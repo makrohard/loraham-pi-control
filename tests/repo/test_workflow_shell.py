@@ -128,30 +128,63 @@ def test_the_helper_does_not_wrap_a_verdict():
     assert WORKFLOWS                                                  # something is checked
     for wf in WORKFLOWS:
         for lineno, line in enumerate(wf.read_text().splitlines(), 1):
-            stripped = line.strip()
-            if stripped.startswith("#"):
-                continue
-            m = re.search(r"\b(?:retry\s+\d+|backoff)\s+(.*)", stripped)
-            if not m:
-                continue
-            argv = m.group(1).split()
-            # skip leading VAR=value assignments, then take the program
-            while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+            why = _retried_problem(line)
+            assert not why, f"{wf.name}:{lineno} {why}: {line.strip()}"
+
+
+# sudo's short options that take an operand (sudo(8)): the operand is popped with them, never read as the program. A
+# long option or an attached operand (`-uroot`) is refused as unsupported rather than guessed.
+_SUDO_OPERAND = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T"}
+
+
+def _retried_problem(line: str) -> str:
+    """"" when the line retries nothing or only an acquisition, else what is wrong with it."""
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        return ""
+    m = re.search(r"\b(?:retry\s+\d+|backoff)\s+(.*)", stripped)
+    if not m:
+        return ""
+    argv = m.group(1).split()
+    # skip leading VAR=value assignments, then take the program
+    while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+        argv.pop(0)
+    if not argv:
+        return "retries nothing"
+    if argv[0] == "sudo":                                     # the program sudo runs
+        argv = argv[1:]
+        while argv and argv[0].startswith("-"):
+            flag = argv.pop(0)
+            if flag in _SUDO_OPERAND:
+                if not argv:
+                    return "retries an unsupported sudo form"
                 argv.pop(0)
-            assert argv, f"{wf.name}:{lineno} retries nothing: {stripped}"
-            if argv[0] == "sudo":                                     # the program sudo runs
-                argv = argv[1:]
-                while argv and argv[0].startswith("-"):
-                    argv.pop(0)
-            program, rest = argv[0], " ".join(argv[1:])
-            assert not (program in {"apt-get", "apt"} and re.search(r"\binstall\b", rest)
-                        and "--download-only" not in rest), f"{wf.name}:{lineno} retries an install: {stripped}"
-            verdict = (
-                program in {"pip-audit", "pytest", "bandit", "ruff"}
-                or (program in {"python", "python3"} and "-m pytest" in rest)
-                or (program == "node" and "tests/" in rest)
-            )
-            assert not verdict, f"{wf.name}:{lineno} retries a verdict: {stripped}"
+            elif not re.fullmatch(r"-[A-Za-z]+", flag) or set(flag[1:]) & {f[1] for f in _SUDO_OPERAND}:
+                return "retries an unsupported sudo form"
+        if not argv:
+            return "retries nothing"
+    program, rest = argv[0], " ".join(argv[1:])
+    if program in {"apt-get", "apt"} and re.search(r"\binstall\b", rest) and "--download-only" not in rest:
+        return "retries an install"
+    if (program in {"pip-audit", "pytest", "bandit", "ruff"}
+            or (program in {"python", "python3"} and "-m pytest" in rest)
+            or (program == "node" and "tests/" in rest)):
+        return "retries a verdict"
+    return ""
+
+
+@pytest.mark.parametrize("line, why", [
+    ("retry 3 sudo apt-get install -y x", "retries an install"),
+    ("retry 3 sudo -u root apt-get install -y x", "retries an install"),         # the operand is not the program
+    ("retry 3 sudo -E -u root apt-get install -y x", "retries an install"),
+    ("retry 3 sudo -u root apt-get install --download-only -y x", ""),
+    ("retry 3 sudo -uroot apt-get install -y x", "retries an unsupported sudo form"),   # an attached operand
+    ("retry 3 sudo -u", "retries an unsupported sudo form"),
+    ("retry 3 sudo --user root apt-get install -y x", "retries an unsupported sudo form"),
+    ("retry 3 sudo apt-get update", ""),
+])
+def test_the_retry_guard_reads_the_program_sudo_runs(line, why):
+    assert _retried_problem(line) == why
 
 
 # --- backoff: the transfer backoff in the same helper file ----------------------------------------
