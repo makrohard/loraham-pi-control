@@ -1271,6 +1271,27 @@ def _meshcore_steps():
      "[Errno -2] Name or service not known')': /simple/pynacl/\n"
      "ERROR: Could not find a version that satisfies the requirement pynacl (from versions: none)\n"
      "ERROR: No matching distribution found for pynacl\n", "external"),
+    # the same two measured outages ending on the other line of the pair (an older pip's last word)
+    ("WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) "
+     "after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.invalid', "
+     "port=443): Failed to resolve 'pypi.invalid' ([Errno -2] Name or service not known)\")': "
+     "/simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl (from versions: none)\n", "external"),
+    ("WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) "
+     "after connection broken by 'NewConnectionError('<pip._vendor.urllib3.connection."
+     "HTTPSConnection object at 0x7f7be4770ad0>: Failed to establish a new connection: "
+     "[Errno -2] Name or service not known')': /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl (from versions: none)\n", "external"),
+    # MIXED HISTORY: one index timed out, another answered and listed its versions: the version
+    # asked for does not exist, whichever of the two lines pip ends on
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: 1.5.0)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: 1.5.0)\n",
+     "unmarked"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
