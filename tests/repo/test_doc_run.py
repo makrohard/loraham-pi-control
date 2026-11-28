@@ -602,6 +602,7 @@ def test_the_apt_stage_runs_only_before_a_block_that_runs_apt(tmp_path, blocks, 
     p, g, _ = _run(tmp_path, page(*blocks))
     assert p.returncode == 0, p.stdout + p.stderr
     cs = _cmds(g)
+    assert [r.split("\t")[0] for r in runs(g)] == [_run_of("001"), _run_of("002"), _run_of("003")]  # the blocks ran
     if before is None:
         assert not STAGE_CALLS & set(cs) and not (g / "home" / "doc-run" / "stage").exists()
     else:
@@ -634,6 +635,24 @@ def test_an_apt_stage_failure_that_is_no_transfer_is_a_failure(tmp_path, step, r
     assert p.returncode == 1, p.stdout + p.stderr
     assert p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage=stage-apt rc={rc}"
     assert "EXTERNAL" not in p.stdout and len(runs(g)) == 2
+
+
+@pytest.mark.parametrize("kw, blocks, verdict, transfer", [
+    ({"answer": ("dry", "0", "")}, ("sudo apt-get update",), "stage=stage-apt (the dry-run names no package)", DOWNLOAD),
+    ({"fail_on": "cat > doc-run/stage/bootstrap-deps.sh"}, ("sudo apt-get update",),
+     "stage=stage-apt (the script was not written)", UPDATE),
+    ({"fail_on": "cat > doc-run/stage/requirements.lock"}, (PIP_BLOCK,), "stage=stage-pip (the lock was not written)",
+     PIP_DL),
+])
+def test_a_stage_that_cannot_prepare_its_transfer_is_a_failure_and_the_block_does_not_run(tmp_path, kw, blocks,
+                                                                                            verdict, transfer):
+    if "answer" in kw:
+        _answer(tmp_path, *kw.pop("answer"))                # rc 0 with no `Inst` line
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, *blocks), **kw)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == f"DOC-RUN-FAILED {verdict}"
+    cs = _cmds(g)
+    assert transfer not in cs and not any(_run_of("003") in c for c in cs)
 
 
 def test_the_pip_stage_runs_right_before_the_pip_block_which_alone_reads_only_the_wheels(tmp_path):
@@ -713,6 +732,8 @@ def test_the_page_apt_blocks_run_with_the_apt_bound_written_right_before_and_rem
 def test_a_page_without_apt_gets_no_apt_bound(tmp_path):
     p, g, _ = _run(tmp_path, page(FETCH, CLONE, PIP_BLOCK))
     assert p.returncode == 0, p.stdout + p.stderr
+    assert [r.split("\t")[0] for r in runs(g)] == [                     # the blocks ran, none with the drop-in
+        _run_of("001"), _run_of("002"), f"PIP_NO_INDEX=1 PIP_FIND_LINKS={g / 'home'}/doc-run/stage/wheels {_run_of('003')}"]
     assert BOUND_WRITE not in _cmds(g) and BOUND_RM not in _cmds(g)
 
 
