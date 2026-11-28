@@ -1265,7 +1265,8 @@ def plan_hash(svc, op: str, target: str, inst=None, band: str = "", plan=None) -
     """W2: a confirm page's freshness token, the sha256 of the core's start/restart plan (no choice taken; `plan`: the
     one the page shows, G1-W2 1), the target's saved run config and its radio's row (the daemon starts with the row's
     settings and grant). The detached job recomputes it under every lock; another value refuses the run. The config
-    is hashed with the start's first-start value in it (MT v6 §3.3): the page hashes before that save, the job after."""
+    is hashed with the start's first-start value in it (MT v6 §3.3): the page hashes before that save, the job after;
+    an explicit save of that same value in between is that same confirmed run."""
     row = [dataclasses.asdict(r) for r in radios.load(svc._paths).radios if inst is not None and r.id == inst.rid]
     plan = dataclasses.asdict(plan or svc.run_action(op, target, apply=False, band=band, inst=inst))
     cfg, first = svc.stack_config(target, band, inst), first_start_backend(svc, svc._owner_stack_id(target),

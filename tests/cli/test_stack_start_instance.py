@@ -430,9 +430,9 @@ def test_a_running_unsaved_spi_radio_restarts_on_spi_in_its_plan_and_its_apply(b
         0, ["meshtastic"], None), out
 
 
-@pytest.mark.parametrize("op", ["start", "restart"])
-def test_a_confirmed_web_job_of_an_unsaved_spi_radio_runs_across_its_first_start_save(box, tmp_path, monkeypatch, op):
-    # §3.3 + W2: the confirm page hashes the config its job's first-start save makes, so the job runs what was confirmed
+def _confirmed_web_job(box, tmp_path, monkeypatch, op, between=None):
+    """r2's web `op` as the console runs it: the confirm page's plan_hash, `between()` (a change before the job), then
+    `lhpc _stack-start --plan-hash` for a reserved, tracked attempt: (rc, launched component ids, the attempt's detail)."""
     import os
 
     from lhpc.core import instances, jobresult, jobs, procident
@@ -448,15 +448,33 @@ def test_a_confirmed_web_job_of_an_unsaved_spi_radio_runs_across_its_first_start
     inst = instances.copy_of(svc, "meshtastic", "r2")[0]
     plan = svc.run_action(op, "meshtastic", apply=False, inst=inst)
     shown = instances.plan_hash(svc, op, "meshtastic", inst, "", plan)          # what the confirm page carries
+    if between:
+        between()
     log, aid = f"web-{op}-meshtastic-r2.log", "b" * 32
     assert jobresult.reserve(svc._paths, log, aid, op, "meshtastic", "meshtastic", [])
     assert jobs.write_job_marker(svc._paths, log, os.getpid(), "meshtastic", op,
                                  ident=procident.proc_identity(os.getpid()), attempt_id=aid)
     rc = cli.main(["_stack-start", "meshtastic", "--web-result", log, "--attempt-id", aid, "--radio", "r2",
                    "--plan-hash", shown, *(["--restart"] if op == "restart" else [])])
-    detail = (jobresult.read_one(svc._paths, log) or {}).get("detail", "")
+    return rc, launched, (jobresult.read_one(svc._paths, log) or {}).get("detail", "")
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_a_confirmed_web_job_of_an_unsaved_spi_radio_runs_across_its_first_start_save(box, tmp_path, monkeypatch, op):
+    # §3.3 + W2: the confirm page hashes the config its job's first-start save makes, so the job runs what was confirmed
+    rc, launched, detail = _confirmed_web_job(box, tmp_path, monkeypatch, op)
     assert (rc, launched, _saved_backend(tmp_path, "r2")) == (
         0, ["loraham-daemon", "meshtastic-bridge", "meshtastic"], "daemon"), detail
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_a_confirmed_web_job_whose_build_lost_transparent_radio_is_plan_changed_and_launches_nothing(
+        box, tmp_path, monkeypatch, op):
+    # W2: the page confirmed the first start's daemon plan; with an older build before the job the start runs spi
+    exe = tmp_path / "build" / "tools" / "meshtasticd" / "meshtasticd"
+    rc, launched, detail = _confirmed_web_job(box, tmp_path, monkeypatch, op, between=lambda: exe.write_bytes(OLDER))
+    assert (rc != 0, launched, _saved_backend(tmp_path, "r2")) == (True, [], None), detail
+    assert f"Cannot {op} 'meshtastic': the plan changed since it was confirmed" in detail, detail
 
 
 @pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
