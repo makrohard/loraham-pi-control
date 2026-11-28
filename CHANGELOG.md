@@ -13,8 +13,8 @@ Changed
   once, it was r1's).
 - `lhpc update` refuses an update that builds from source, as `install` does, while a mandatory system dependency is
   missing, naming its install command (it used to build and then fail).
-- A settings save no longer fails with an error while a stack's settings file does not read; it is refused, naming
-  the file.
+- A settings save that checks ports is refused, naming the file, while a stack's settings file does not read (it no
+  longer fails with an error).
 
 Upgrading from 0.14.4
 
