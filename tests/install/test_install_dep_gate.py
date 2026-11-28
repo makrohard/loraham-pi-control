@@ -53,7 +53,8 @@ def test_runtime_group_capability_is_excluded_from_the_gate(tmp_path):
     # Build headers + spidev present so only the spi/gpio GROUP capability is unmet; group caps gate
     # start, not install -> they appear in neither block nor warn. (meshtasticd itself is a managed
     # build now, so its presence is not an apt dependency at all.)
-    svc = _svc(tmp_path, paths=("/usr/include/yaml-cpp/yaml.h", "/dev/spidev0.0"), groups=())
+    svc = _svc(tmp_path, paths=("/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h", "/dev/spidev0.0"),
+               groups=())
     gate = svc.install_dep_gate("meshtastic")
     assert gate["block"] == [] and gate["warn"] == []
     assert any(d["runtime"] for d in svc.system_deps("meshtastic"))   # the group cap still surfaces

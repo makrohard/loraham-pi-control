@@ -211,11 +211,12 @@ A component with a per-radio `backend` enum param (Reticulum, Meshtastic: `daemo
 `require` with `backend = "<value>"`, add dependencies per value with `backend_depends = { <value> = ["<component>"] }`
 (an optional component named there is admitted though optional), derive a hidden file key with
 `from_backend = { <value> = "<text>" }` and write a file key (not a flag) on one backend only with
-`only_backend = "<value>"`: each instance gets only its backend's entries. On the `backend` param, `spi_radio_default = "<value>"` is what an unsaved
-instance on an SPI-model radio reads. `backend_marker = { <value> = "<text>" }` with `marker_path` (runtime-root
-relative) and `marker_note`: that backend needs the text inside that file; the start refuses it otherwise
-(`<stack>@<rid>: backend <value> needs <marker_note>`), and an unsaved instance's first start saves the param's
-default only when its marker is found. Nothing else reads the file.
+`only_backend = "<value>"`: each instance gets only its backend's entries. On the `backend` param,
+`spi_radio_default = "<value>"` is what an unsaved instance on an SPI-model radio reads.
+`backend_marker = { <value> = "<text>" }` with `marker_path` (runtime-root relative) and `marker_note`: that backend
+needs the text inside that file; the start refuses it otherwise (`<stack>@<rid>: backend <value> needs <marker_note>`),
+and an unsaved instance's first start saves the param's default only when its marker is found. Nothing else reads the
+file.
 
 ## The lifecycle
 

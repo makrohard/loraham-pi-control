@@ -298,6 +298,18 @@ def test_meshtastic_and_spi_copyboxes_are_executable(tmp_path):
     assert "/boot/firmware/config.txt" in spi["install"] and "Enable SPI" not in spi["install"]
 
 
+def test_meshtastic_blocks_its_install_on_jsoncpp_on_a_box_with_its_other_build_libraries(tmp_path):
+    # the firmware's JSON packet serializer includes json/json.h: a box with the yaml-cpp set is still told
+    svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h"}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    blocked = [d["install"] for d in svc.install_dep_gate("meshtastic")["block"] if "jsoncpp" in d["install"]]
+    assert blocked == ["sudo apt install -y libjsoncpp-dev"], svc.install_dep_gate("meshtastic")
+    svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h",
+                                                     "/usr/include/jsoncpp/json/json.h"}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    assert [d for d in svc.install_dep_gate("meshtastic")["block"] if "jsoncpp" in d["install"]] == []
+
+
 def test_no_dependency_surface_ever_advises_apt_install_systemd(tmp_path):
     # systemd is not installable by package: `apt install systemd` is nonsense on a non-systemd host.
     # No dependency surface may emit it, and the systemd controller-dep must name the real fallback.
