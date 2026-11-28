@@ -30,6 +30,8 @@ Changed
 - A settings save that checks ports is refused, naming the file, while a stack's settings file does not read (it no
   longer fails with an error).
 - A daemon on a USB radio no longer waits for a reboot after a change of the SPI chip-select mode.
+- Builds use PlatformIO's own build cache when `PLATFORMIO_BUILD_CACHE_DIR` is set for LHPC (unset: no cache, as
+  before).
 - A stack settings file that does not read no longer breaks the Apps page, firewall view, webserver apply, other
   stacks' starts or the remote console at boot; no page port is then suggested, pre-opened or saved, naming it.
 - A stack settings file that does not read no longer breaks the dashboard; that instance's own settings page still
