@@ -80,3 +80,11 @@ def test_the_install_plan_carries_the_support_warning(tmp_path, arch, stack, exp
     res = _svc(tmp_path, arch).install(stack, apply=False)
     assert res.ok is True, res.summary
     assert [ln for ln in res.details if " unsupported on " in ln] == expected
+    assert not expected or res.details[-len(expected):] == expected       # after the plan's own lines
+
+
+def test_an_install_of_every_stack_names_each_one_a_pc_cannot_run(tmp_path):
+    res = _svc(tmp_path, "x86_64\n").install(None, apply=False)
+    assert res.ok is True, res.summary
+    assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (needs SPI)"
+    assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
