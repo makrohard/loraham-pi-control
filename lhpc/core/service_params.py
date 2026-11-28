@@ -9,7 +9,6 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import commands as _commands
 from . import config_save, daemon_control, listeners, runtime_fs, spi_mode, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
@@ -823,10 +822,16 @@ class ParamsConfigMixin:
         # saving a local value IDENTICAL to the global silently un-save it — breaking
         # the documented migration (set the SSID per stack, then change the global to
         # its base) whenever the global equalled the value being localized.
+        _saved, _counts = _instances.store(self, sid, cfg_band, inst), self._owner_param_counts(owner)
+
+        def _default(ch):        # MT A1e: a STORED `spi_radio_default` param (the backend) has none: a choice is kept
+            if getattr(ch.param, "spi_radio_default", "") and self._resolve_stored(_saved, ch.kind, ch.comp.id, ch.param.name,
+                                                                                   _counts[ch.kind == "f"].get(ch.param.name, 0))[0] is not None:
+                return None
+            return ("" if getattr(ch.param, "validator", "") in self._IDENTITY_ENFORCE
+                    else self._param_default_canon(ch.param, cfg_band, band, inst))
         stack_set, stack_remove, switched = config_save.plan_store(
-            clean_params, clean_auto, key_of=lambda ch: _store_key(ch.kind, ch.comp, ch.param),
-            default_of=lambda ch: ("" if getattr(ch.param, "validator", "") in self._IDENTITY_ENFORCE
-                                   else self._param_default_canon(ch.param, cfg_band, band, inst)),
+            clean_params, clean_auto, key_of=lambda ch: _store_key(ch.kind, ch.comp, ch.param), default_of=_default,
             switches=_STACK_SWITCHES, stacks=self.stacks(), sid=sid,
             auto_on={c.id for st in self.stacks() for c in st.components if c.autostart_default})
         _gps_now = USE_GPS_PARAM in switched
@@ -1986,13 +1991,8 @@ class ParamsConfigMixin:
                             break
                     values[p.name] = panel.get(p.key, "")
                     continue
-                if getattr(p, "from_backend", ()):      # B1: the backend's value (`type`; a socket names THIS radio, none: blank)
-                    v = dict(p.from_backend).get(_instances.backend_of(self, self._owner_stack_id(target), c, rid := getattr(inst, "rid", "") or ""), "")
-                    values[p.name] = "" if "{rid}" in v and not rid else (inst.subst(v) if rid else _commands.TEMPLATE.subst(v))
-                    continue
-                if getattr(p, "only_backend", "") and p.only_backend != _instances.backend_of(
-                        self, self._owner_stack_id(target), c, getattr(inst, "rid", "") or ""):
-                    values[p.name] = ""                 # another backend: the key is left out (config.omits)
+                if (bv := _instances.backend_value(self, self._owner_stack_id(target), c, p, inst)) is not None:
+                    values[p.name] = bv                 # B1 from_backend / only_backend: the instance's backend decides
                     continue
                 if getattr(p, "panel_power", False):    # RADIO-POWER 3c: the panel's POWER; none refuses (never `power=`)
                     values[p.name], secret_error = _radio_start.panel_power(self, self._owner_stack_id(target), getattr(inst, "rid", ""))

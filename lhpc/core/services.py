@@ -25,6 +25,7 @@ from . import (
     instance_liveness,
     instances,
     known_bands,
+    meshcom_image,
     radio_start,
     spi_mode,
     stackupdates,
@@ -87,36 +88,6 @@ __all__ = [
 # enough to sail past an ordinary EXCLUSIVE config SAVE (milliseconds), short enough that it does NOT hang
 # for the whole auto-install run when the auto-install boundary holds config EXCLUSIVE — it refuses instead.
 _CONFIG_STABLE_SHARED_TIMEOUT_S = 3.0
-
-
-def _qemu_boots_extradio(toks) -> bool:
-    """Does this QEMU argv boot an EXTERNAL-RADIO MeshCom image?
-
-    Reads the actual `-drive` specification — `-drive file=<path>,if=mtd` (and the `-drive=`
-    spelling) — and requires the image to be a PlatformIO `extradio` build:
-    `<...>/.pio/build/qemu-headless-extradio*/flash.bin`. The word appearing SOMEWHERE in the
-    argv proves nothing: a `--env` label, a log path or an unrelated argument would match, while
-    the guest still boots a plain image with no transmitter behind it."""
-    import posixpath
-    specs = []
-    for i, t in enumerate(toks):
-        if t == "-drive" and i + 1 < len(toks):
-            specs.append(toks[i + 1])
-        elif t.startswith("-drive="):
-            specs.append(t.split("=", 1)[1])
-    for spec in specs:
-        for part in str(spec).split(","):
-            if not part.startswith("file="):
-                continue
-            path = part.split("=", 1)[1]
-            head, leaf = posixpath.split(path)
-            head, env = posixpath.split(head)
-            head, build = posixpath.split(head)
-            if (leaf == "flash.bin" and build == "build"
-                    and posixpath.basename(head) == ".pio"
-                    and env.startswith("qemu-headless-extradio")):
-                return True
-    return False
 
 
 from . import web_client
@@ -741,7 +712,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if any(t.endswith("qemu-system-xtensa") or "/qemu-system-xtensa" in t for t in toks):
             # The image the guest BOOTS decides, unconditionally — a stray `--backend loraham`
             # on the emulator command line must not stand in for the external-radio firmware.
-            return "rf" if _qemu_boots_extradio(toks) else "no-rf"
+            return "rf" if meshcom_image.boots_extradio(toks) else "no-rf"
         return "rf" if backend_ok else "unknown"
 
     def _overlay_gui_unavailable(self, snap) -> None:

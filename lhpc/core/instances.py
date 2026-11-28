@@ -7,7 +7,6 @@ import contextlib
 import dataclasses
 import hashlib
 import json
-import mmap
 import re
 
 from . import commands, known_bands, radio_models, radios, resources
@@ -84,6 +83,19 @@ def _stored_backend(svc, sid: str, comp, stored: dict):
     return prm, svc._resolve_stored(stored, "r", comp.id, BACKEND, count)[0]
 
 
+def backend_value(svc, sid: str, comp, p, inst):
+    """File param `p`'s value from the backend instance `inst` of keyed `comp` runs (None: `p` follows no backend):
+    `from_backend` = that backend's value (a `{rid}` socket names THIS radio; without one it is blank), `only_backend`
+    on another backend = "" (the key is left out, config.omits)."""
+    rid = getattr(inst, "rid", "") or ""
+    if getattr(p, "from_backend", ()):
+        v = dict(p.from_backend).get(backend_of(svc, sid, comp, rid), "")
+        return "" if "{rid}" in v and not rid else (inst.subst(v) if rid else commands.TEMPLATE.subst(v))
+    if getattr(p, "only_backend", "") and p.only_backend != backend_of(svc, sid, comp, rid):
+        return ""
+    return None
+
+
 def _saved_backend(svc, sid: str, comp, stored: dict, rid: str = "") -> str:
     """The backend a stack settings dict `stored` of radio `rid` gives keyed `comp`: its value when among the choices,
     else the static default (static_default); "" for a component without the param."""
@@ -108,18 +120,18 @@ _MARKERS: dict = {}       # (path, needle) -> (st_mtime_ns, st_size, found)
 
 
 def marker_ok(path, needle: str) -> bool:
-    """`needle` is inside file `path` (a byte search, cached by the file's (st_mtime_ns, st_size)); a missing, empty
-    or unreadable file is not ok."""
+    """`needle` is inside file `path` (a byte search in chunks, never a mapping a concurrent rewrite could fault, cached
+    by the file's (st_mtime_ns, st_size)); a missing, empty or unreadable file is not ok."""
     try:
         st = path.stat()
         hit = _MARKERS.get((str(path), needle))
         if hit is not None and hit[:2] == (st.st_mtime_ns, st.st_size):
             return hit[2]
-        found = False
-        if st.st_size:
-            with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                found = mm.find(needle.encode()) >= 0
-    except (OSError, ValueError):
+        found, want, tail = False, needle.encode(), b""
+        with open(path, "rb") as fh:
+            while not found and (chunk := fh.read(1 << 20)):
+                found, tail = want in tail + chunk, (tail + chunk)[-len(want):]
+    except OSError:
         return False
     _MARKERS[(str(path), needle)] = (st.st_mtime_ns, st.st_size, found)
     return found

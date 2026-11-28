@@ -196,3 +196,19 @@ def test_a_posted_backend_other_than_the_static_default_is_stored_and_kept(web, 
     assert again["c_backend"] == "daemon"
     assert c.post("/stacks/meshtastic/config", data={**again, "_csrf": token}).status_code == 302
     assert _stored(tmp_path, "meshtastic@r2.toml").get("backend") == "daemon"       # a second round trip keeps it
+
+
+def test_spi_posted_over_a_saved_daemon_is_stored_and_a_round_trip_keeps_it(web, tmp_path, csrf):
+    # A1e T5g (an operator's backend choice persists): a stored backend has no default in the save canon; red-before
+    # (2584ac4a): `spi` equal to the static default removed the saved daemon, the instance was unsaved again
+    radios_fixture.write(tmp_path, SPI_ROWS)
+    c = web()
+    token = csrf(c, "/stacks?cfg=meshtastic")
+    post = {**_form(c, "meshtastic", "r2"), "_csrf": token, "c_node_name": "Field", "c_node_short": "F1"}
+    assert c.post("/stacks/meshtastic/config", data={**post, "c_backend": "daemon"}).status_code == 302
+    assert c.post("/stacks/meshtastic/config", data={**post, "c_backend": "spi"}).status_code == 302
+    assert _stored(tmp_path, "meshtastic@r2.toml").get("backend") == "spi"
+    again = _form(c, "meshtastic", "r2")
+    assert again["c_backend"] == "spi"
+    assert c.post("/stacks/meshtastic/config", data={**again, "_csrf": token}).status_code == 302
+    assert _stored(tmp_path, "meshtastic@r2.toml").get("backend") == "spi"          # the round trip keeps it
