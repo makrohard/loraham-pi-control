@@ -9,7 +9,15 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config_save, daemon_control, listeners, platforms, runtime_fs, spi_mode, validators
+from . import (
+    config_save,
+    daemon_control,
+    listeners,
+    platforms,
+    runtime_fs,
+    spi_mode,
+    validators,
+)
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
@@ -555,10 +563,13 @@ class ParamsConfigMixin:
         life = self._lifecycle()
         s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # B1 note M7: the backends in use
         # A stack backend this machine cannot run (the platform support list): its devices have no remedy here (the
-        # manifest's is the Pi's config.txt), so they carry the list's reason instead of a command.
+        # manifest's is the Pi's config.txt), so they carry the list's reason instead of a command, name the switch
+        # to the stack's daemon backend when it has one, and only warn (the list's "never a refusal").
         arch = platforms.kernel_arch(self._system.fs)
         default_backend = _instances.radio_backend(self, s, "") if s else ""
-        out, by_key, decls = [], {}, {}
+        has_daemon_backend = any(p.name == _instances.BACKEND and "daemon" in p.choices
+                                 for c in (s.components if s else ()) for p in c.run_params)
+        out, by_key, decls, not_here = [], {}, {}, set()
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
             for req in c.requires:
@@ -589,7 +600,10 @@ class ParamsConfigMixin:
                 why = platforms.unsupported(arch, target, req.backend or default_backend)
                 no_device_here = bool(why) and (req.check_file or "").startswith("/dev/")
                 if no_device_here:
-                    what = f"{target}: {why} — {what}"
+                    switch = f"; use the daemon backend: lhpc config {s.id}@<rid> backend daemon" \
+                        if has_daemon_backend else ""
+                    what = f"{why}{switch} — {what}"
+                    not_here.add(key)
                 entry = {"what": what,
                          "install": "" if pending or no_device_here else req.install,
                          "satisfied": sat,
@@ -613,7 +627,7 @@ class ParamsConfigMixin:
         for key, entry in by_key.items():
             ds = decls.get(key, ())
             entry["gui"] = bool(ds) and all(g for g, _o in ds)
-            entry["mandatory"] = any((not g) and (not o) for g, o in ds)
+            entry["mandatory"] = key not in not_here and any((not g) and (not o) for g, o in ds)
         return out
 
     def config_view(self, target: str, band: str = "", rid: str = "") -> dict:

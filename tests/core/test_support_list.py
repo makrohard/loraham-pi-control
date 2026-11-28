@@ -138,25 +138,52 @@ def test_an_install_of_every_stack_names_each_one_the_list_names(tmp_path, monke
 
 
 _SPI_REMEDY = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+_PC = "unsupported on x86_64 (needs SPI)"
+_SWITCH = "; use the daemon backend: lhpc config reticulum@<rid> backend daemon"
 
 
-@pytest.mark.parametrize("arch, install, why", [
-    ("x86_64\n", "", "meshtastic: unsupported on x86_64 (needs SPI) — "),   # a PC cannot make the device
-    ("aarch64\n", _SPI_REMEDY, ""),                                          # a Pi keeps its remedy
-])
-def test_a_device_a_pc_cannot_have_gets_the_support_reason_not_the_pi_remedy(tmp_path, arch, install, why):
+@pytest.mark.parametrize("arch", ["x86_64\n", "aarch64\n"])
+def test_a_device_a_pc_cannot_have_warns_with_the_support_reason_not_the_pi_remedy(tmp_path, monkeypatch, arch):
     """The install dep gate (the one classifier of the CLI, web and auto-install gates) on a stack this machine cannot
-    run: its missing device needs no Pi-only command but the support list's reason; the auto-install plan prints no
-    /boot/firmware command on a PC."""
+    run: its missing device needs no Pi-only command but the support list's reason, and it only warns (the list is
+    never a refusal); a stack with a daemon backend names the switch. A Pi keeps the device's block and remedy."""
+    pc = arch.startswith("x86")
     svc = _svc(tmp_path, arch)
-    dev = [d for d in svc.install_dep_gate("meshtastic")["block"] if d["install"] == install
-           and d["what"].startswith(why + "SPI device")]
-    assert len(dev) == 1, svc.install_dep_gate("meshtastic")["block"]
-    plan = svc.auto_install(source="pinned", tests=False, apply=False).details
-    blocked = [ln for ln in plan if ln.startswith("  [blocked] meshtastic: missing mandatory deps — run: ")]
-    assert len(blocked) == 1, plan
-    assert (_SPI_REMEDY in blocked[0], "/boot/firmware" in "".join(plan)) == ((False, False) if why else (True, True))
-    # the backend a requirement names counts too: r2 runs Reticulum's spi backend
-    ret = [(d["what"].partition(" — ")[0], d["install"]) for d in svc.install_dep_gate("reticulum")["block"]
-           if " unsupported on " in d["what"]]
-    assert ret == ([("reticulum: unsupported on x86_64 (needs SPI)", "")] if why else []), ret
+    gate = svc.install_dep_gate("meshtastic")
+    dev = {k: [(d["what"].partition("SPI device")[0].removesuffix(" — "), d["install"]) for d in gate[k]
+               if "SPI device" in d["what"]] for k in ("block", "warn")}      # (the text before the device, command)
+    assert dev == ({"block": [], "warn": [(_PC, "")]} if pc else {"block": [("", _SPI_REMEDY)], "warn": []}), dev
+    plan = "\n".join(svc.auto_install(source="pinned", tests=False, apply=False).details)
+    assert ("/boot/firmware" in plan) is (not pc)                  # the auto-install plan prints no Pi command on a PC
+    # the backend a requirement names counts too: r2 runs Reticulum's spi backend, which has a daemon backend
+    ret = {k: [d["what"].partition(" — ")[0] for d in svc.install_dep_gate("reticulum")[k] if _PC in d["what"]]
+           for k in ("block", "warn")}
+    assert ret == ({"block": [], "warn": [_PC + _SWITCH]} if pc else {"block": [], "warn": []}), ret
+    if pc:                                                          # the named switch is the remedy
+        from lhpc.adapters.cli import main as cli
+        monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+        assert cli.main(["config", "reticulum@r2", "backend", "daemon"]) == 0
+        svc._invalidate_config()
+        assert [d for d in svc.install_dep_gate("reticulum")["warn"] if _PC in d["what"]] == []
+
+
+def test_the_pc_device_warning_reads_once_in_the_cli_and_on_the_confirm_page(tmp_path, capsys):
+    """The command-less entry through its consumers: the CLI's install gate prints it as one warning line naming the
+    stack once; the install confirm page shows the reason in the warning note without an empty command box."""
+    import re
+
+    from lhpc.adapters.cli import main as cli
+    from lhpc.adapters.web.app import create_app
+    svc = _svc(tmp_path, "x86_64\n")
+    cli._print_install_dep_gate(svc, "meshtastic", check=True)
+    out = capsys.readouterr().out
+    assert [ln.partition(" — ")[0] for ln in out.splitlines() if _PC in ln] == \
+        [f"WARN  optional dependency not installed for 'meshtastic': {_PC}"], out
+    app = create_app(service_factory=lambda: svc)
+    app.config["SESSION_COOKIE_SECURE"] = False
+    c = app.test_client()
+    csrf = c.get("/stacks").get_data(as_text=True).split('name="_csrf" value="')[1].split('"')[0]
+    cf = c.post("/action", data={"_csrf": csrf, "op": "install", "target": "meshtastic"}).get_data(as_text=True)
+    blocks, _, warns = cf.partition('class="depnote depnote-warn"')     # the mandatory note comes first
+    assert f"{_PC} — SPI device" in warns and _PC not in blocks
+    assert re.findall(r'id="(?:opt)?dep-\d+"></pre>', cf) == []                   # no empty command box
