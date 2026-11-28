@@ -1245,6 +1245,12 @@ def _meshcore_steps():
     return typed(net), typed(own)
 
 
+# One retry warning of a measured pip outage (pip 25 on Debian 13, the index stalled), its `total=` left open.
+_M6_RETRY = ("WARNING: Retrying (Retry(total={}, connect=None, read=None, redirect=None, status=None)) after "
+             "connection broken by 'ConnectTimeoutError(<pip._vendor.urllib3.connection.HTTPSConnection object at "
+             "0x7fb95b59d010>, 'Connection to 192.0.2.1 timed out. (connect timeout=15)')': /simple/blinker/\n")
+
+
 @pytest.mark.parametrize("step_output, expect", [
     # the decisive (last) error line of a fetching step is a transport failure → EXTERNAL
     ("ERROR: Could not install packages due to an OSError: HTTPSConnectionPool(host='pypi.org',"
@@ -1326,6 +1332,61 @@ def _meshcore_steps():
      "Failed to resolve pypi.invalid: /simple/pynacl/\n"
      "ERROR: Could not find a version that satisfies the requirement PyNaCl==99 (from versions: none)\n"
      "ERROR: No matching distribution found for PyNaCl==99\n", "external"),
+    # PEP 503 punctuation: runs of -_. are one - (my_pkg.name and my__pkg..name are my-pkg-name)
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/my-pkg-name/\n"
+     "ERROR: Could not find a version that satisfies the requirement my_pkg.name==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for my_pkg.name==99\n", "external"),
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/my-pkg-name/\n"
+     "ERROR: Could not find a version that satisfies the requirement my__pkg..name==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for my__pkg..name==99\n", "external"),
+    # a retry line that names no index page: no evidence for the project
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # the requirement's name ends at an extra or a marker
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement PyNaCl[tests]==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for PyNaCl[tests]==99\n", "external"),
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl; python_version >= \"3\" "
+     "(from versions: none)\n", "external"),
+    # a URL or a path names no project: its scheme or directory is never read as one
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/https/\n"
+     "ERROR: Could not find a version that satisfies the requirement https://example.invalid/pynacl.tar.gz "
+     "(from versions: none)\n", "unmarked"),
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/file/\n"
+     "ERROR: Could not find a version that satisfies the requirement file:///src/pynacl (from versions: none)\n",
+     "unmarked"),
+    # pip prints a call's retries as one run directly before its "no version" pair, as measured (pip 25, a stalled
+    # index): the run of total=4..0 is the call's own
+    ("".join(_M6_RETRY.format(n) for n in range(4, -1, -1))
+     + "ERROR: Could not find a version that satisfies the requirement blinker==1.9.0 (from versions: none)\n"
+     "ERROR: No matching distribution found for blinker==1.9.0\n", "external"),
+    # ... and output of the step before that run is not part of it
+    ("Requirement already satisfied: pynacl in ./venv/lib/python3.13/site-packages (1.5.0)\n"
+     + "".join(_M6_RETRY.format(n) for n in range(4, -1, -1))
+     + "ERROR: Could not find a version that satisfies the requirement blinker==1.9.0 (from versions: none)\n"
+     "ERROR: No matching distribution found for blinker==1.9.0\n", "external"),
+    # an EARLIER call of the same project whose retries ran out and that then installed it: its retries are not the
+    # decisive call's
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "Successfully installed pynacl-1.5.0\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # any other line between the retries and the pair ends the run
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "Processing ./vendor/pynacl\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
