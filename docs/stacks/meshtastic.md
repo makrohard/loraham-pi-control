@@ -127,7 +127,8 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
   further radio's YAML sets `General.MACAddress` to a MAC derived from the box's `/etc/machine-id` and the radio id,
   so two radios of one box are two nodes. A new machine-id (a reflash) gives r2..r64 new node numbers.
 - A new image, `lhpc clean meshtastic --purge` or a deleted `state/<rid>/meshtasticd` gives the node a
-  new key; its node number stays (r1: the Pi's MAC; rN: the same machine-id, the same MAC).
+  new key. After a purge or a deleted state its node number stays (the same MAC); a new image keeps r1's (the Pi's
+  MAC) and, with its new machine-id, gives r2..r64 new ones.
   A peer that stored the old key drops node-info carrying the new one, so direct messages fail both
   ways (`PKI_UNKNOWN_PUBKEY`, `NO_CHANNEL`) while broadcasts on a shared channel work. On the peer,
   remove the node (`meshtastic --remove-node '!<node id>'`); it learns the new key from the next

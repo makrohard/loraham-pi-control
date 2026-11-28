@@ -459,7 +459,7 @@ def test_with_a_machine_id_r2s_spi_yaml_differs_from_0_14_4_by_its_mac_line_only
     import json
 
     import radios_fixture
-    from lhpc.core import commands, instances, spi_mode
+    from lhpc.core import instances, spi_mode
     monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "soft")
     radios_fixture.write(tmp_path)
     svc = ControllerService(system=FakeSystem(files={"/etc/machine-id": "abc\n"}).system,
@@ -472,5 +472,5 @@ def test_with_a_machine_id_r2s_spi_yaml_differs_from_0_14_4_by_its_mac_line_only
         # r2: the base's commented example becomes the active key, and the added APIPort follows the section's last
         # active key, now that one (update_yaml), so it moves below it
         want = golden[name] if rid == "r1" else golden[name].replace("  APIPort: 4536\n", "", 1).replace(
-            "#  MACAddress: AA:BB:CC:DD:EE:FF\n", f"  MACAddress: {commands.instance_mac('abc', 'r2')}\n  APIPort: 4536\n")
+            "#  MACAddress: AA:BB:CC:DD:EE:FF\n", "  MACAddress: 02:40:5B:B4:09:D3\n  APIPort: 4536\n")   # sha256("abc" + "r2")[:5]
         assert got == want, rid
