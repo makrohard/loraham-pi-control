@@ -27,21 +27,41 @@ TARGET = "~/loraham-pi-control/src/loraham-pi-control"
 FETCH = f"curl -fsSL {RAW}bootstrap-deps.sh -o bootstrap-deps.sh"
 CLONE = f"git clone {LHPC} {TARGET}"
 
-# The guest: every call logged with the command and whether ~/.curlrc exists at that moment (its ssh options in
-# opts.log); the machine-id, boot id, reboot and systemd state answered by the fake; anything else run in the
-# scratch HOME through bash, stdin passed on.
+# The guest: every call logged with the command and whether ~/.curlrc and the apt drop-in exist at that moment (its
+# ssh options in opts.log); the machine-id, boot id, reboot and systemd state answered by the fake; the stage commands
+# answered by name: each call takes the next line of answer-<step> ("ok" by default, else an rc, printing out-<step>
+# first), the dry-run answering "ok" with its fixture `Inst` lines; the drop-in's two calls run as sent with sudo dropped
+# and the drop-in's path mapped to $G/bound (each written file's bytes appended to bound-writes); any other sudo or
+# timeout call refused (rc 97); anything else run in the scratch HOME through bash, stdin passed on.
 FAKE_SSH = r"""#!/usr/bin/env bash
 G=$FAKE_GUEST; o=(); while [ $# -gt 0 ] && [ "$1" != guest ]; do o+=("$1"); shift; done; shift; cmd="$*"
 printf '%s\n' "${o[*]}" >> "$G/opts.log"
-printf '%s\tcurlrc=%s\n' "$cmd" "$([ -e "$G/home/.curlrc" ] && echo yes || echo no)" >> "$G/calls.log"
+printf '%s\tcurlrc=%s\tbound=%s\n' "$cmd" "$([ -e "$G/home/.curlrc" ] && echo yes || echo no)" \
+  "$([ -e "$G/bound" ] && echo yes || echo no)" >> "$G/calls.log"
 f=$(cat "$G/fail_on" 2>/dev/null) || f=
 if [ -n "$f" ] && [[ $cmd == *"$f"* ]]; then exit 1; fi
+stage() {
+  a=ok; if [ -s "$G/answer-$1" ]; then a=$(head -n 1 "$G/answer-$1"); sed -i 1d "$G/answer-$1"; fi
+  if [ "$a" = ok ]; then [ "$1" != dry ] || printf '%s\n' "$DRY_INST"; exit 0; fi
+  cat "$G/out-$1" 2>/dev/null; exit "$a"
+}
+DRY_INST='Inst zstd (1.5.7 Debian:13 [amd64])
+Inst nginx (1.26.3-3 Debian:13 [amd64])
+Inst python3-venv (3.13.5-1 Debian:13 [amd64])'
+BOUND=/etc/apt/apt.conf.d/99doc-run-bound
 case $cmd in
+  "sudo timeout -k 10 300 apt-get update -o APT::Update::Error-Mode=any") stage update;;
+  "bash doc-run/stage/bootstrap-deps.sh --dry-run") stage dry;;
+  "sudo timeout -k 10 300 apt-get install --download-only "*) stage download;;
+  "timeout -k 10 300 bash -c 'python3 -m venv doc-run/stage/pip "*) stage pip;;
+  "sudo sh -c '"*"$BOUND"*|"sudo rm -f $BOUND") c=${cmd#sudo }; c=${c//$BOUND/$G/bound}; rc=0; bash -c "$c" || rc=$?
+    if [ "$rc" = 0 ] && [[ $c == "sh -c"* ]]; then cat "$G/bound" >> "$G/bound-writes"; fi; exit "$rc";;
   "cat /etc/machine-id") m=$(cat "$G/idmode")
     case $m in fail) exit 255;; host) exec cat "$FAKE_DRIVER/machine-id";; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
   "cat /proc/sys/kernel/random/boot_id") exec cat "$G/boot_id";;
   "sudo systemctl reboot") echo "boot-2" > "$G/boot_id"; exit 0;;
   "systemctl is-system-running") echo running; exit 0;;
+  "sudo "*|"timeout "*) echo "fake ssh: no answer for: $cmd" >&2; exit 97;;     # never a real sudo or transfer
 esac
 cd "$G/home" && exec env -i HOME="$G/home" PATH=/usr/bin:/bin bash -c "$cmd"
 """
@@ -67,8 +87,15 @@ exec "$REAL_PYTHON" "$@"
 # The tools a person's login PATH has in the guest (the scratch .profile prepends their dir, so a host /etc/profile
 # that resets PATH cannot let a real tool run): git and curl record their calls.
 GUEST_GIT = '#!/bin/sh\necho "git $*" >> "$HOME/../tools.log"\n'
-GUEST_CURL = '#!/bin/sh\necho "curl $*" >> "$HOME/../tools.log"\n'
+GUEST_CURL = ('#!/bin/sh\necho "curl $*" >> "$HOME/../tools.log"\ncase "$*" in *http_code*) printf 200;; esac\n'
+              'while [ $# -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done\n')    # an empty file at -o
 PROBE = '#!/bin/sh\necho probe-ran\n'
+# sudo, pip and lhpc record their calls (pip and lhpc with the pip environment they see); `python3 -m venv <dir>` makes
+# <dir>/bin/pip and <dir>/bin/lhpc as such recorders: the real page's blocks run on them.
+_RECORD = '#!/bin/sh\necho "{name} $* PIP_NO_INDEX=${{PIP_NO_INDEX-}} PIP_FIND_LINKS=${{PIP_FIND_LINKS-}}" >> "$HOME/../tools.log"\n'
+GUEST_PYTHON3 = ('#!/bin/sh\necho "python3 $*" >> "$HOME/../tools.log"\n'
+                 'if [ "$1" = -m ] && [ "$2" = venv ]; then eval d=\\${$#}; mkdir -p "$d/bin"\n'
+                 '  for t in pip lhpc; do cp "$HOME/../tools/record-$t" "$d/bin/$t"; done; fi\n')
 
 
 def _exe(path: Path, text: str) -> None:
@@ -96,6 +123,10 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
     _exe(tools / "git", GUEST_GIT)
     _exe(tools / "curl", GUEST_CURL)
     _exe(tools / "lhpc-probe", PROBE)
+    _exe(tools / "python3", GUEST_PYTHON3)
+    for name in ("sudo", "pip", "lhpc"):
+        _exe(tools / name, _RECORD.format(name=name))
+        _exe(tools / f"record-{name}", _RECORD.format(name=name))
     _exe(g / "ssh", FAKE_SSH)
     _exe(drv / "bin" / "git", FAKE_DRIVER_GIT)
     _exe(drv / "bin" / "python3", FAKE_DRIVER_PY)
@@ -134,7 +165,7 @@ def calls(g: Path) -> list[str]:
 
 
 def runs(g: Path) -> list[str]:
-    return [c for c in calls(g) if c.startswith("bash -l -eo pipefail doc-run/")]
+    return [c for c in calls(g) if "bash -l -eo pipefail doc-run/" in c.split("\t")[0]]
 
 
 def first_name() -> str:
@@ -229,13 +260,15 @@ def test_a_guest_command_that_is_empty_or_blank_is_a_stop_with_no_guest_call(tmp
     assert calls(g) == []
 
 
-def test_the_curl_config_exists_only_while_the_fetch_block_runs(tmp_path):
-    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo three"))
+@pytest.mark.parametrize("last", [["echo three"], ["sudo apt-get update", "pip install --require-hashes -r x"]])
+def test_the_curl_config_exists_only_while_the_fetch_block_runs(tmp_path, last):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, *last))
     assert p.returncode == 0, p.stdout + p.stderr
-    assert [r.split("\t")[1] for r in runs(g)] == ["curlrc=yes", "curlrc=no", "curlrc=no"]
-    # every write the doc-run made in the guest: its own dir and the git config, nothing for apt, pip or curl (beside
-    # what a bare login shell of this host writes into a fresh HOME)
-    assert sorted(x.name for x in (g / "home").iterdir()) == sorted({".gitconfig", "doc-run", *_login_baseline(tmp_path)})
+    assert [r.split("\t")[1] for r in runs(g)] == ["curlrc=yes"] + ["curlrc=no"] * (1 + len(last))
+    # every write the doc-run made in the guest's HOME: its own dir and the git config, nothing for apt, pip or curl
+    # (beside the page's own download and what a bare login shell of this host writes into a fresh HOME)
+    assert sorted(x.name for x in (g / "home").iterdir()) == sorted(
+        {".gitconfig", "doc-run", "bootstrap-deps.sh", *_login_baseline(tmp_path)})
 
 
 def test_the_page_clone_reads_the_mirror_through_the_lanes_insteadof_lines(tmp_path):
@@ -347,6 +380,20 @@ NODIST = "ERROR: No matching distribution found for x\n"
      "E: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the declared package set (see above).\n"
      "       Run: sudo apt-get update  — a stale or incomplete package list is the usual cause.\n", True),
     ("E: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the declared package set (see above).\n",
+     False),
+    # the apt stage's update (Error-Mode any) as measured on Debian 13: each index an E:, then apt's index summary
+    ("".join(f"E: Failed to fetch mirror+file:/etc/apt/mirrors/{s}/InRelease  Could not resolve 'nonexistent.invalid'\n"
+             for s in ("debian.list/dists/trixie", "debian.list/dists/trixie-updates",
+                       "debian.list/dists/trixie-backports", "debian-security.list/dists/trixie-security"))
+     + "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", True),
+    ("E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  404  Not Found\n"
+     "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", False),
+    # a connect that timed out (a blackhole), as measured on both VMs; the same through a local proxy is not
+    ("E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Unable to connect to "
+     "192.0.2.1:3128:\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n",
+     True),
+    ("E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Unable to connect to "
+     "127.0.0.1:3128:\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n",
      False),
     # pip 26.2.1 and 25.1.1 as measured; a version that does not exist; a hash mismatch
     (PIP26 + NOVER + NODIST, True),
@@ -491,6 +538,219 @@ def test_a_staging_failure_is_a_failure_and_no_block_runs(tmp_path, kw, stage):
     assert "EXTERNAL" not in p.stdout and runs(g) == [] and block_files == []
 
 
+# --- (e) the apt and pip stages and the page apt bound ------------------------------------------------------------
+
+UPDATE = "sudo timeout -k 10 300 apt-get update -o APT::Update::Error-Mode=any"
+DRY = "bash doc-run/stage/bootstrap-deps.sh --dry-run"
+DOWNLOAD = "sudo timeout -k 10 300 apt-get install --download-only -y --no-install-recommends zstd nginx python3-venv"
+PIP_DL = ("timeout -k 10 300 bash -c 'python3 -m venv doc-run/stage/pip && doc-run/stage/pip/bin/pip download "
+          "--require-hashes --no-deps -r doc-run/stage/requirements.lock -d doc-run/stage/wheels'")
+BOUND = "/etc/apt/apt.conf.d/99doc-run-bound"
+BOUND_WRITE = f"sudo sh -c 'test ! -e {BOUND} && cat > {BOUND}.new && mv {BOUND}.new {BOUND}'"
+BOUND_RM = f"sudo rm -f {BOUND}"
+BOUND_CONF = 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "0";\n'
+STAGE_CALLS = {UPDATE, DRY, DOWNLOAD, PIP_DL, BOUND_WRITE, BOUND_RM}
+PIP_BLOCK = "pip install --require-hashes -r x"
+INDEX_DNS = ("E: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Could not resolve "
+             "'deb.debian.org'\n")
+ARCHIVE_DNS = ("E: Failed to fetch http://deb.debian.org/debian/pool/main/n/nginx/nginx_1.26.3-3_amd64.deb  Could not "
+               "resolve 'deb.debian.org'\nE: Unable to fetch some archives, maybe run apt-get update or try with "
+               "--fix-missing?\n")
+
+
+def _answer(tmp_path, step: str, rcs: str, out: str = "") -> None:
+    """The fake guest's answers to a stage command, one per call in order ("ok" or an rc; later calls "ok")."""
+    g = tmp_path / "guest"
+    g.mkdir(exist_ok=True)
+    (g / f"answer-{step}").write_text("\n".join(rcs.split()) + "\n")
+    (g / f"out-{step}").write_text(out)
+
+
+def _cmds(g: Path) -> list[str]:
+    return [c.split("\t")[0] for c in calls(g)]
+
+
+def _at(cs: list[str], cmd: str) -> int:
+    """The position of the first call `cmd`; its absence is an assertion failure."""
+    assert cmd in cs, f"no guest call {cmd!r}"
+    return cs.index(cmd)
+
+
+def _run_of(n: str) -> str:
+    return f"bash -l -eo pipefail doc-run/{n}.sh"
+
+
+def test_the_apt_stage_fetches_the_lists_and_the_dry_runs_set_before_the_first_apt_block(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo three", "sudo apt-get update", "sudo apt-get install -y x"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    cs = _cmds(g)
+    write = "mkdir -p doc-run/stage && cat > doc-run/stage/bootstrap-deps.sh"
+    at = _at(cs, write)
+    # after the staging and the blocks before it, right before the first apt block's own calls, each call once
+    assert _at(cs, "cat >> .gitconfig") < _at(cs, _run_of("003")) < at
+    assert cs[at:at + 5] == [write, UPDATE, DRY, DOWNLOAD, "mkdir -p doc-run && cat > doc-run/004.sh"]
+    assert [c for c in cs if c in (write, UPDATE, DRY, DOWNLOAD)] == [write, UPDATE, DRY, DOWNLOAD]
+    assert (g / "home" / "doc-run" / "stage" / "bootstrap-deps.sh").read_bytes() == (REPO / "bootstrap-deps.sh").read_bytes()
+
+
+@pytest.mark.parametrize("blocks, before", [
+    ((FETCH, CLONE, "echo three"), None),                                       # no apt line: no stage
+    ((FETCH, CLONE, "sudo bash bootstrap-deps.sh --spi-mode skip"), "003"),    # bootstrap-deps.sh alone is apt
+    ((FETCH, "echo x apt-get-like", CLONE), None),                              # a word that only contains apt-get
+])
+def test_the_apt_stage_runs_only_before_a_block_that_runs_apt(tmp_path, blocks, before):
+    p, g, _ = _run(tmp_path, page(*blocks))
+    assert p.returncode == 0, p.stdout + p.stderr
+    cs = _cmds(g)
+    if before is None:
+        assert not STAGE_CALLS & set(cs) and not (g / "home" / "doc-run" / "stage").exists()
+    else:
+        assert _at(cs, UPDATE) < _at(cs, DOWNLOAD) < _at(cs, _run_of(before))
+
+
+@pytest.mark.parametrize("step, out", [("update", INDEX_DNS), ("download", ARCHIVE_DNS)])
+def test_the_apt_stage_out_of_time_on_a_transfer_is_external_and_the_block_does_not_run(tmp_path, step, out):
+    _answer(tmp_path, step, "100 100 100", out)
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE, "sudo apt-get update"))
+    assert p.returncode == 75, p.stdout + p.stderr
+    decisive = " ".join(out.splitlines()[0].split())
+    assert p.stdout.splitlines() == ["EXTERNAL-UNAVAILABLE what=doc-run-stage-apt", decisive]
+    cs = _cmds(g)
+    stage_cmd = UPDATE if step == "update" else DOWNLOAD
+    assert cs.count(stage_cmd) == 3                      # BACKOFF_WAITS "0 0", TOTAL 0: three attempts, then out
+    assert _run_of("003") not in cs and "backoff:" in (ev / "stage-apt.log").read_text()
+
+
+@pytest.mark.parametrize("step, rc, out", [
+    # the dry-run fetches nothing: its failure is the stage's, even with an index line that reads like a transfer
+    ("dry", 5, "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Could not resolve "
+               "'deb.debian.org'\nE: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the "
+               "declared package set (see above).\n"),
+    ("download", 100, "E: Unable to locate package x\n"),                # a decisive line that is no transfer
+])
+def test_an_apt_stage_failure_that_is_no_transfer_is_a_failure(tmp_path, step, rc, out):
+    _answer(tmp_path, step, f"{rc} {rc} {rc}", out)
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "sudo apt-get update", "echo four"))
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage=stage-apt rc={rc}"
+    assert "EXTERNAL" not in p.stdout and len(runs(g)) == 2
+
+
+def test_the_pip_stage_runs_right_before_the_pip_block_which_alone_reads_only_the_wheels(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo three", PIP_BLOCK, "echo five"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    home = g / "home"
+    prefix = f"PIP_NO_INDEX=1 PIP_FIND_LINKS={home}/doc-run/stage/wheels "
+    cs = _cmds(g)
+    at = _at(cs, PIP_DL)
+    assert cs[at - 1:at + 3] == ["mkdir -p doc-run/stage && cat > doc-run/stage/requirements.lock", PIP_DL,
+                                 "mkdir -p doc-run && cat > doc-run/004.sh", prefix + _run_of("004")]
+    assert [r.split("\t")[0] for r in runs(g)] == [
+        _run_of("001"), _run_of("002"), _run_of("003"), prefix + _run_of("004"), _run_of("005")]
+    assert (home / "doc-run" / "stage" / "requirements.lock").read_bytes() == (REPO / "requirements.lock").read_bytes()
+    # pip's own environment settings reach the block's processes
+    assert f"pip {PIP_BLOCK[4:]} PIP_NO_INDEX=1 PIP_FIND_LINKS={home}/doc-run/stage/wheels" in (
+        g / "tools.log").read_text().splitlines()
+
+
+def test_the_pip_stage_out_of_time_on_a_transfer_is_external_and_the_block_does_not_run(tmp_path):
+    out = (SHORT + "'NewConnectionError('<pip._vendor.urllib3.connection.HTTPSConnection object at 0x7f>: Failed to "
+           "establish a new connection: [Errno -2] Name or service not known')': /simple/blinker/\n"
+           "ERROR: Could not find a version that satisfies the requirement blinker==1.9.0 (from versions: none)\n"
+           "ERROR: No matching distribution found for blinker==1.9.0\n")
+    _answer(tmp_path, "pip", "1 1 1", out)
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, PIP_BLOCK))
+    assert p.returncode == 75, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=doc-run-stage-pip"
+    cs = _cmds(g)
+    assert cs.count(PIP_DL) == 3 and not any(_run_of("003") in c for c in cs)
+
+
+def test_two_pip_blocks_are_a_deviation_with_no_guest_call(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, PIP_BLOCK, "pip install --require-hashes -r y"))
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == (
+        "DOC-RUN-FAILED stage=deviation (2 blocks with 'pip install --require-hashes', not at most one)")
+    assert calls(g) == []
+
+
+@pytest.mark.parametrize("step, what, rcs", [
+    ("update", "apt", "124 124 124"),
+    ("download", "apt", "124 124 124"),
+    ("pip", "pip", "124 124 124"),
+    ("update", "apt", "137 137 137"),                    # timeout's KILL after the grace: the same verdict
+])
+def test_a_stage_attempt_that_ran_past_its_bound_is_external_with_the_timeout_line(tmp_path, step, what, rcs):
+    _answer(tmp_path, step, rcs)
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "sudo apt-get update", PIP_BLOCK))
+    assert p.returncode == 75, p.stdout + p.stderr
+    assert p.stdout.splitlines() == [f"EXTERNAL-UNAVAILABLE what=doc-run-stage-{what}", "timeout: no end within 300 s"]
+    blocked = "003" if what == "apt" else "004"
+    assert not any(_run_of(blocked) in c for c in _cmds(g))
+
+
+def test_a_stage_attempt_that_ran_past_its_bound_once_is_ridden_out(tmp_path):
+    _answer(tmp_path, "update", "124 ok")
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "sudo apt-get update"))
+    assert p.returncode == 0 and p.stdout.splitlines()[0] == "DOC-RUN-OK blocks=3", p.stdout + p.stderr
+    assert _cmds(g).count(UPDATE) == 2
+
+
+def test_the_page_apt_blocks_run_with_the_apt_bound_written_right_before_and_removed_right_after(tmp_path):
+    p, g, _ = _run(tmp_path, PAGE.read_text())
+    assert p.returncode == 0, p.stdout + p.stderr
+    cs = _cmds(g)
+    for n in ("002", "003"):                             # the page's apt-get / bootstrap-deps.sh blocks
+        at = _at(cs, _run_of(n))
+        assert cs[at - 1:at + 2] == [BOUND_WRITE, _run_of(n), BOUND_RM]
+    assert cs.count(BOUND_WRITE) == cs.count(BOUND_RM) == 2           # none around blocks 001, 004-007
+    assert _at(cs, DOWNLOAD) < _at(cs, BOUND_WRITE)                  # after the apt stage
+    assert [r.split("\t")[2] for r in runs(g)] == ["bound=no", "bound=yes", "bound=yes", "bound=no", "bound=no",
+                                                    "bound=no"]
+    assert (g / "bound-writes").read_text() == BOUND_CONF * 2 and not (g / "bound").exists()
+
+
+def test_a_page_without_apt_gets_no_apt_bound(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, PIP_BLOCK))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert BOUND_WRITE not in _cmds(g) and BOUND_RM not in _cmds(g)
+
+
+def test_an_apt_bound_that_cannot_be_written_is_a_failure_and_the_block_does_not_run(tmp_path):
+    p, g, _ = _run(tmp_path, PAGE.read_text(), fail_on="sudo sh -c 'test ! -e")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002"
+    cs = _cmds(g)
+    assert _run_of("002") not in cs and BOUND_RM not in cs
+
+
+def test_an_existing_apt_bound_is_refused_never_overwritten(tmp_path):
+    (tmp_path / "guest").mkdir()
+    (tmp_path / "guest" / "bound").write_text("a guest's own\n")
+    p, g, _ = _run(tmp_path, PAGE.read_text())
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002"
+    cs = _cmds(g)
+    assert _run_of("002") not in cs and BOUND_RM not in cs
+    assert (g / "bound").read_text() == "a guest's own\n" and not (g / "bound-writes").exists()
+
+
+def test_a_failing_apt_block_still_removes_the_apt_bound_then_ends_with_its_own_verdict(tmp_path):
+    p, g, _ = _run(tmp_path, PAGE.read_text(), fail_on=_run_of("002"))
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED block=002 rc=1"
+    cs = _cmds(g)
+    at = _at(cs, _run_of("002"))
+    assert cs[at + 1:at + 2] == [BOUND_RM] and not (g / "bound").exists()
+
+
+def test_an_apt_bound_that_cannot_be_removed_ends_the_run(tmp_path):
+    p, g, _ = _run(tmp_path, PAGE.read_text(), fail_on=BOUND_RM)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002 (not removed)"
+    assert _run_of("003") not in _cmds(g)
+
+
 # --- the real page ----------------------------------------------------------------------------------------------
 
 def _page_blocks() -> list[str]:
@@ -504,6 +764,15 @@ def test_the_page_runs_as_written_and_extracts_with_its_anchors(tmp_path):
                        capture_output=True, text=True, check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     assert p.stdout.splitlines()[0] == f"DOC-RUN-OK extract-only blocks={len(_page_blocks())}"
+    # on the fake guest: the apt stage before block 002 (its first apt-get line), the pip stage before block 004 (its
+    # hashed pip line), which alone runs with pip's no-index settings
+    p, g, _ = _run(tmp_path / "run", PAGE.read_text())
+    assert p.returncode == 0 and p.stdout.splitlines()[0] == f"DOC-RUN-OK blocks={len(_page_blocks())}", p.stdout + p.stderr
+    cs = _cmds(g)
+    assert _at(cs, _run_of("001")) < _at(cs, UPDATE) < _at(cs, DOWNLOAD) < _at(cs, _run_of("002"))
+    assert _at(cs, _run_of("003")) < _at(cs, PIP_DL) < _at(cs, "mkdir -p doc-run && cat > doc-run/004.sh")
+    assert [r.split("\t")[0] for r in runs(g) if "PIP_NO_INDEX" in r] == [
+        f"PIP_NO_INDEX=1 PIP_FIND_LINKS={g / 'home'}/doc-run/stage/wheels {_run_of('004')}"]
 
 
 def test_the_pages_lhpc_block_is_the_readmes_manual_block():
