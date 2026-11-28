@@ -14,9 +14,10 @@ run, with the hardware connected, reachable and set up. `live` prints that line 
 | **RF fast** | every present radio sends and receives one nonce frame through the daemon | the frame rows 7–11 | the boxes only: no PC peer, no Bluetooth, no PIN |
 | **RF full** | RF fast, plus every stack on air with a real peer | rows 1–12 | the PC peers below |
 | **rns** | Reticulum's two radios on one node | row 13 | box H's board 868 and Meshstick, the RNode |
+| **mt** | Meshtastic through the daemon | rows 14–15 | box H's Meshstick and board 433, the Zero's board 433, the Station G2 |
 
-`LANE=fast|full|rns` picks the rows (default `fast`); row 13 has a lane of its own, so the RNode's frames of a lane stay
-within the 10 per run; `ROWS_ONLY="<id> ..."` runs single rows. RF fast is not the release
+`LANE=fast|full|rns|mt` picks the rows (default `fast`); row 13 and rows 14–15 have lanes of their own, so the RNode's
+and the Meshstick's frames of a lane stay within the 10 per run; `ROWS_ONLY="<id> ..."` runs single rows. RF fast is not the release
 matrix's fast lane ([test matrix](../../docs/test-matrix.md)).
 
 The rows, in run order (the `ROWS` table in `rf-proof.sh` is the only place that defines them):
@@ -35,6 +36,8 @@ The rows, in run order (the `ROWS` table in `rf-proof.sh` is the only place that
 | 5 | Reticulum + MeshChat | the Zero, board 868 (direct SPI) | the Heltec RNode through the PC's shared rnsd | as-is / read only |
 | 12 | Reticulum (daemon backend) + MeshChat | box H, Meshstick 868 | the Heltec RNode through the PC's shared rnsd | as-is / read only |
 | 6 | chat | box H, board 433 | the Zero, board 433 | as-is / as-is |
+| 14 | Meshtastic, daemon backend (lane mt) | box H, Meshstick 868 | the Station G2 | as-is (the daemon's POWER) / low, restored; both ways, the stick unplugged and replugged, both ways again |
+| 15 | Meshtastic 433, daemon <-> spi (lane mt) | box H, board 433 (daemon) | the Zero, board 433 (direct SPI) | as-is / as-is |
 | 13 | Reticulum: two radios, one node (lane rns) | box H, board 868 (the owner) + Meshstick 868 (the member) | the Heltec RNode through the PC's shared rnsd | as-is, the owner at minimum for the member's exchange (restored) / read only |
 
 A row-6 direction passes only when its word is in the receiving radio's log and on the other box's chat screen (the
@@ -90,6 +93,22 @@ listener on the box, connected before the G2 sends (Meshtastic keeps no history 
 queue, read with meshcore-cli. That read takes the messages out of the queue, so a MeshCore client already running there
 (the web UI, an interactive meshcore-cli) makes row 4 NOT RUN. A direction passes only with both checks. Their evidence holds
 markers only: `SEEN <nonce> <time>` (the app gives no RSSI), and for row 3 `LISTENER-ENDED <rc>` when its listener ended early.
+Rows 14 and 15 run Meshtastic through the daemon. Each reads the radio's saved `backend` (row 14 `daemon`; row 15
+`daemon` on box H, `spi` on the Zero), else STOP; the kit sets neither. Their prerequisite (an operator step before the
+run, kept): `lhpc config meshtastic@<rid> backend spi` once on the Zero's board 433; box H's radios read `daemon`. On the
+daemon the power read is the radio's daemon STATUS (POWER within the cap, HIGHPOWER=0: `max_power` is spi-only), and
+each box send is followed by the bridge's `QueueStatus res=0` line in its start log
+(`logs/start-meshtastic-bridge-<band>-<rid>.log`): only other `res` values are the FAIL "refused", none is a FAIL too.
+Row 15 first reads the bridge on box H: below 0.1.2 or without EU_433 it is a STOP.
+Row 14's unplug finds the Meshstick by its serial and turns it off and on through its hub port's `disable` (the port is
+resolved once before; the kernel logs `USB disconnect` and a new device number), or, on a hub without `disable`, through
+the device's `authorized` (the driver unbinds and binds, no re-enumeration; the REPORT names which). The undo (on) is
+journalled before the off; the writes go through `sudo -n tee`, checked with `sudo -n -l` first (no sudoers line: STOP).
+The daemon's STATUS must lose the radio within 30 s and have it ready again within 60 s, else the leg FAILs; then both
+directions run again. After a clean leg (the USB list differs in the stick's device number only, the kernel's USB events
+are exactly its two, none for `authorized`) box H's USB guard compares against the list after the leg and reads its
+kernel log from then on; any other change is a STOP. At RS a radio on the daemon counts its Meshtastic log as a mirror
+of the daemon's frames, the kit's own sends included.
 
 ## The pre-step M
 

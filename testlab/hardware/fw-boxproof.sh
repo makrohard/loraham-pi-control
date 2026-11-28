@@ -165,7 +165,7 @@ fwstate() { X "$1" "$LH firewall"; }
 ROWRID='^r[24]$'   # the radios this proof's rows use: r2 (meshtastic@r2 starts) and r4 (FW3 off, FW5 on, FW6's try)
 pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17, its radio model's cap) and its radio has one row with no
   # high-power grant; else WHY = the reason. Reads only and never STOPs (the recovery uses it too). The cap table is CAPS_PY's
-  # (radio_models power_default_dbm), the one mtpre always read. Meshtastic: max_power (meshtasticd's cap before its first frame) in
+  # (radio_models power_default_dbm), the one mtpre always read. Meshtastic on spi: max_power (meshtasticd's cap before its first frame) in
   # pdom's mt-power domain 1..17 (0 is no cap: LHPC's own domain starts at 1, manifest.example.toml max_power min = 1, and
   # Meshtastic reads a 0 power as "the maximum"; no max_power line, meshtasticd's default 20, is no value). A daemon: its STATUS
   # (jstatus: one POWER in pdom, HIGHPOWER=0). Any other stack: no check here, so no start. MP = the value read.
@@ -177,6 +177,8 @@ pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17,
   X "$1-radios.txt" "$PY -c '$RADIOS_PY'"; [ "$XRC" = 0 ] || { WHY="the radio rows were not read (rc $XRC)"; return 1; }
   X "$1-caps.txt" "$PY -c '$CAPS_PY'"; [ "$XRC" = 0 ] || { WHY="the model caps were not read (rc $XRC)"; return 1; }
   if [ "$st" = meshtastic ]; then X "$1-maxpower.txt" "$LH config $2 list"
+    # on the daemon backend meshtasticd is a daemon client (max_power is spi-only): its radio's daemon STATUS, as a daemon's
+    [ "$XRC" = 0 ] && body "$1-maxpower.txt" | grep -qE '^ *backend *= *daemon( |$)' && { st=daemon; X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; }
   elif [ "${3:-}" = cold ]; then X "$1-dcfg.txt" "$PY -c '$DCFG_PY' $r"
   else X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; fi
   [ "$XRC" = 0 ] || { WHY="the power was not read (rc $XRC)"; return 1; }; [ "$MODE" = dry ] && return 0

@@ -571,7 +571,7 @@ def test_each_word_reaches_only_its_own_sender(base, row):
 def test_a_stop_in_the_listener_window_leaves_no_listener(dry, runner_copy):
     """D3: a STOP between the listener's start and its reaping (here a planted one right after the start) ends the row;
     the row's EXIT trap ends the listener (in dry a real marked process), so nothing of it outlives the run."""
-    anchor = '  tx R3-g2 1 "$n1" -- peer 3-peer-send.txt'             # the G2's send: inside the listener's window
+    anchor = '  tx "R$id-g2" 1 "$n1" -- peer "$id-peer-send$t.txt"'   # the G2's send (mt_dirs, rows 3 + 14): inside the listener's window
     planted = runner_copy("rf-proof.sh", lambda t: t.replace(anchor, "  stop planted-in-the-window\n" + anchor, 1))
     tag = uuid.uuid4().hex
     d = dry("full", script=planted, DRY_TAG=tag)

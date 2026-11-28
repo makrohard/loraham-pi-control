@@ -321,6 +321,19 @@ def test_r4s_refusal_counts_only_when_r4_does_not_run(tmp_path, runset, r4rc, pa
         assert "FAIL: FW6: meshtastic@r4" in p.stdout and (evd / "F6-r4-stop.txt").exists()
 
 
+@pytest.mark.parametrize("backend, status, want", [
+    ("daemon", "POWER=10 HIGHPOWER=0\\n", "OK MP=10"),
+    ("daemon", "POWER=18 HIGHPOWER=0\\n", "WHY=POWER '18' outside 0..17 dBm (no restore could set it back)"),
+    ("daemon", "POWER=10 HIGHPOWER=1\\n", "WHY=HIGHPOWER is '1', not 0"), ("spi", "POWER=18 HIGHPOWER=0\\n", "OK MP=10")])
+def test_a_meshtastic_on_the_daemon_backend_is_power_checked_as_a_daemon_client(tmp_path, backend, status, want):
+    # red-before (6f94872c): on daemon the list has no max_power (spi-only): "WHY=no max_power value", it never started
+    mp = "10" if backend == "spi" else "(none)"
+    p, evd = canned(tmp_path, body='pwrok T meshtastic@r2 && echo "OK MP=$MP" || echo "WHY=$WHY"',
+                    mp=mp + f"\\n    backend = {backend}", status=status)
+    assert [ln for ln in p.stdout.splitlines() if ln.split(" ")[0] == "OK" or ln.split("=")[0] == "WHY"] == [want], p.stdout + p.stderr
+    assert (evd / "T-status.txt").exists() == (backend == "daemon")
+
+
 def test_r4_is_never_started_above_its_models_cap(tmp_path):
     # red-before (44b611ca): meshtastic@r4 went to gstart with no power read at all; the PineDio tops out at 14 dBm
     p, evd = canned(tmp_path, body="r4refused", mp="15")

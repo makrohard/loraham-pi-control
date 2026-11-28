@@ -351,6 +351,16 @@ def test_meshtastic_counts_air_frames_and_the_kits_own_sends(tmp_path, log, extr
     _rs(tmp_path, BASE, {MT: log}, "", want, extra=extra)
 
 
+@pytest.mark.parametrize("extra, want", [
+    ("keep MT_H_r1 daemon; keep MTX_H_r1 1; ", "r1 1|"),   # on the daemon: its log mirrors the daemon's frames, the kit's send is one of them
+    ("keep MT_H_r1 spi; keep MTX_H_r1 1; ", "r1 2|"),      # on spi: its own frames + the kit's own send (unchanged)
+    ("keep MTX_H_r1 1; ", "r1 2|"),                        # no backend read by the kit: the safe side, as spi
+], ids=["daemon", "spi", "unread"])
+def test_a_meshtastic_radio_on_the_daemon_counts_its_log_as_a_mirror(tmp_path, extra, want):
+    # red-before (6f94872c): daemon "r1 2|" (the Meshtastic log and the kit's send counted on top of the daemon's frames)
+    _rs(tmp_path, BASE, {MT: SELF + AIR}, "", want, extra=extra)
+
+
 def test_row_3_records_its_own_send_before_it_runs():
     text = (HW / "rf-proof.sh").read_text()
     body = text[text.index("row_3() {"):text.index("row_4() {")]
@@ -441,3 +451,189 @@ def test_the_end_scan_fails_on_an_address_read_in_the_run(tmp_path):
     r, _ = source_only(tmp_path, f'SCRATCH=$EVD/s; mkdir -p "$SCRATCH"; echo {ADDR} > "$SCRATCH/lxmf.list"; OPERATOR_CALL=ZZ9ZZZ; '
                                  f'echo "x {ADDR}" > "$EVD/y.txt"; secret_scan; echo AFTER')
     assert "FAIL: RE: the box's LXMF address in the evidence" in r.stderr and "AFTER" not in r.stdout
+
+
+# ---- rows 14 + 15: Meshtastic on the daemon backend (lane mt) --------------------------------------------------------------
+
+MT_LEGS_14 = ["peer -> box", "box -> peer", "unplug + replug", "peer -> box after the replug", "box -> peer after the replug"]
+
+
+def test_the_mt_lane_runs_rows_14_and_15_with_their_backend_reads(tmp_path):
+    # red-before (6f94872c): "STOP: LANE=fast|full|rns", rc 2 (no lane mt, no rows 14 + 15)
+    d = dry(tmp_path, "mt")
+    assert d.rc == 0, d.err[-2000:]
+    assert [(r[0], r[5], r[8]) for r in d.rows("REPORT")] == [("14", leg, "DRY-PASS") for leg in MT_LEGS_14] + [
+        ("15", "box -> peer", "DRY-PASS"), ("15", "peer -> box", "DRY-PASS")]
+    assert re.search(r"^  \[dry\] H > 14-mtbe\.txt: \S+/lhpc config meshtastic@r5 backend \| ", block(d.out, 14), re.MULTILINE)
+    b15 = block(d.out, 15)
+    assert re.search(r"^  \[dry\] H > 15-mtbe-a\.txt: \S+/lhpc config meshtastic@r1 backend \| ", b15, re.MULTILINE)
+    assert re.search(r"^  \[dry\] Z > 15-mtbe-b\.txt: \S+/lhpc config meshtastic@r1 backend \| ", b15, re.MULTILINE)
+    full = dry(tmp_path, "full")
+    assert full.rc == 0 and not {r[0] for r in full.rows("REPORT")} & {"14", "15"}   # its own lane: the full lane's budget
+
+
+# a Meshtastic row (ROW: 14 or 15) on stand-in boxes: the backend reads answer BEA (row 14, row 15's A) and BEB (row 15's B),
+# the bridge read BRV; any other command is only recorded; mt_up (the power read, then the start) is where it would go on
+MTROW = ('MODE=live; needs() { return 0; }; undo_mark() { echo 0; }; nonce() { echo rfkit 0a1b2c3d; }; '
+         'must() { case $2 in 14-mtbe.txt|15-mtbe-a.txt) printf "%s\\n" "$BEA" > "$OUT/$2";; 15-mtbe-b.txt) printf "%s\\n" "$BEB" > "$OUT/$2";; '
+         '15-brv.txt) printf "BRV %s\\n" "$BRV" > "$OUT/$2";; *) echo "MUST $2" >> "$EVD/ran.txt";; esac; XRC=0; }; '
+         'mt_up() { echo REACHED; exit 0; }; keep KH r5; keep KZ r1; "row_$ROW" H:KH Z:KZ')
+
+
+@pytest.mark.parametrize("row, bea, beb, stop", [
+    ("14", "spi", "", "row 14: backend reads 'spi', not daemon"), ("14", "", "", "row 14: backend reads '', not daemon"),
+    ("15", "spi", "spi", "row 15: backend reads 'spi', not daemon"), ("15", "daemon", "daemon", "row 15: backend reads 'daemon', not spi")])
+def test_a_meshtastic_row_stops_unless_each_radio_saves_its_backend_and_sets_nothing(tmp_path, row, bea, beb, stop):
+    # red-before (6f94872c): "row_14: command not found", rc 127 (no rows 14 + 15)
+    r, evd = source_only(tmp_path, MTROW, ROW=row, BEA=bea, BEB=beb, BRV="0.1.2 True")
+    assert r.returncode == 2 and "REACHED" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == [f"STOP: {stop} (the row's backend): the kit sets nothing, no TX"]
+    assert not (evd / "ran.txt").exists()                  # nothing after the reads: no set, no start
+
+
+@pytest.mark.parametrize("brv, stop", [("0.1.2 True", None), ("0.1.10 True", None), ("0.1.1 True", "bridge 0.1.1, EU_433 True"),
+                                       ("0.1.2 False", "bridge 0.1.2, EU_433 False"), ("", "bridge unreadable, EU_433 unreadable")])
+def test_row_15_needs_the_bridge_with_eu_433_before_anything_starts(tmp_path, brv, stop):
+    # red-before (6f94872c): "row_15: command not found", rc 127
+    r, evd = source_only(tmp_path, MTROW, ROW="15", BEA="daemon", BEB="spi", BRV=brv)
+    if stop is None:
+        assert r.returncode == 0 and "REACHED" in r.stdout, r.stdout + r.stderr
+    else:
+        assert r.returncode == 2 and "REACHED" not in r.stdout, r.stdout + r.stderr
+        assert stop_lines(r) == [f"STOP: row 15 needs M0b ({stop})"]
+    assert not (evd / "ran.txt").exists()
+
+
+MTUP = ('MODE=live; started() { echo "START $3"; }; dpower() { echo "DPOWER $*"; }; spower() { echo "SPOWER $*"; }; '
+        'pmust() { echo "PMUST $*"; echo 10 > "$OUT/$2"; XRC=0; }; must() { : > "$OUT/$2"; XRC=0; }; mt_ports() { printf "4935 9975 "; }; '
+        'mt_up 14 H r5 "$BE" ""')
+
+
+@pytest.mark.parametrize("be, want", [
+    ("daemon", ["START daemon@r5", "DPOWER H r5 R14-H-r5", "START meshtastic@r5"]),
+    ("spi", ["PMUST H 14-cap.txt mt_cap r5", "START meshtastic@r5", "SPOWER H mt_pget r5 R14-H-r5"])])
+def test_a_meshtastic_radio_on_the_daemon_reads_the_daemons_power_before_its_start(tmp_path, be, want):
+    # red-before (6f94872c): "mt_up: command not found" (row 3 read max_power + lora.tx_power only: spi-only keys)
+    r, _ = source_only(tmp_path, MTUP, BE=be)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [ln for ln in r.stdout.splitlines() if ln.split(" ")[0] in ("START", "DPOWER", "SPOWER", "PMUST")] == want
+
+
+QS = ('MODE=live; QM=4; printf "ROW r5 meshstick-1262 868 True serial=X port= hp=False\\n" > "$OUT/R0-H-radios.txt"; '
+      'must() { printf "%b" "$QS" > "$OUT/$2"; echo "$3" > "$EVD/cmd.txt"; XRC=0; }; mtqs H r5 14-qs.txt; echo "RC=$?"')
+
+
+@pytest.mark.parametrize("qs, fail", [("QueueStatus res=0 \\n", None), ("QueueStatus res=3 \\nQueueStatus res=0 \\n", None),
+                                      ("QueueStatus res=3 \\n", "the daemon refused the TX (res=3)"),
+                                      ("", "no QueueStatus after the send (14-qs.txt)")])
+def test_a_daemon_side_send_passes_only_with_a_queuestatus_res_0_after_it(tmp_path, qs, fail):
+    # red-before (6f94872c): "mtqs: command not found" (no TX_RESULT check of a Meshtastic send on the daemon)
+    r, evd = source_only(tmp_path, QS, QS=qs)
+    assert "tail -n +4 {RT}/logs/start-meshtastic-bridge-868-r5.log " in (evd / "cmd.txt").read_text()
+    if fail is None:
+        assert r.returncode == 0 and "RC=0" in r.stdout and "H:r5: the daemon took the send (QueueStatus res=0)" in r.stdout, r.stderr
+    else:
+        assert r.returncode == 1 and "RC=" not in r.stdout and f"FAIL: {fail}" in r.stderr, r.stdout + r.stderr
+
+
+def test_row_14_reads_the_bridge_log_mark_before_its_send_and_queuestatus_after(tmp_path):
+    d = dry(tmp_path, "mt")
+    files = re.findall(r"^  \[dry\] H > (14-(?:qsn|box-send|qs)(?:-r)?\.txt)", block(d.out, 14), re.MULTILINE)
+    assert files == ["14-qsn.txt", "14-box-send.txt", "14-qs.txt", "14-qsn-r.txt", "14-box-send-r.txt", "14-qs-r.txt"]
+
+
+@pytest.mark.parametrize("mode, path, on, off", [
+    ("disable", "/sys/devices/platform/dry/usb1/1-0:1.0/usb1-port3/disable", "0", "1"),
+    ("authorized", "/sys/bus/usb/devices/1-3/authorized", "1", "0")])
+def test_the_unplug_journals_the_port_on_before_it_turns_it_off_on_the_resolved_path(tmp_path, mode, path, on, off):
+    # red-before (6f94872c): no row 14 in any lane (no unplug)
+    d = dry(tmp_path, "mt", DRY_USBMODE=mode)
+    assert d.rc == 0, d.err[-2000:]
+    lines = block(d.out, 14).splitlines()
+    port = next(i for i, x in enumerate(lines) if x.startswith("  [dry] H > 14-port.txt: "))
+    read = "\n".join(lines[port:next(i for i, x in enumerate(lines) if x.startswith("data: row 14: "))])
+    assert "p=$(readlink -f $D/port" in read and '= "MSTICK01" ]' in read   # resolved once, by the radio's serial
+    undo = lines.index(f"  [dry] undo += H: echo {on} | sudo -n tee {path} > /dev/null")
+    w_off = lines.index(f"  [dry] H > 14-off.txt: echo {off} | sudo -n tee {path} > /dev/null")
+    w_on = lines.index(f"  [dry] H > 14-on.txt: echo {on} | sudo -n tee {path} > /dev/null")
+    assert port < undo < w_off < w_on
+    assert f"| unplug + replug | {mode}: gone from the daemon's STATUS and back | — | DRY-PASS" in d.out
+
+
+# row 14's unplug leg on a stand-in box H: the port read (PMODE, SUDO), the USB list before and after (the hub's dev HUB, the
+# stick's NEWDEV), the daemon's STATUS gone/back (GONE, BACK: their exit status), the kernel log since the leg's mark (KERN)
+UNPLUG = ('MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/order.txt"; }; '
+          'printf "ROW r5 meshstick-1262 868 True serial=MSTICK01 port= hp=False\\n" > "$OUT/R0-H-radios.txt"; '
+          'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\nSUDO %s\\n" "$PMODE" "$SUDO";; '
+          '14-usb0.txt) printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
+          '14-usb1.txt) printf "%s\\n" "1-1 0424:2514 dev=$HUB ser=" "1-3 1a86:55d4 dev=$NEWDEV ser=MSTICK01";; '
+          '14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; 14-gone.txt) XRC=$GONE;; 14-back.txt) XRC=$BACK;; '
+          '14-off.txt|14-on.txt) echo "WRITE $f" >> "$EVD/order.txt";; esac > "$OUT/$f"; }; must() { X "$@"; }; '
+          'boxkern() { printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt"; }; '
+          'mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"')
+GONEK = "2026-11-28T10:00:01+0000 box kernel: usb 1-3: USB disconnect, device number 5"
+NEWK = "2026-11-28T10:00:07+0000 box kernel: usb 1-3: new full-speed USB device number 6 using xhci_hcd"
+DIS = {"PMODE": "disable /sys/x/1-0:1.0/usb1-port3/disable", "SUDO": "yes", "HUB": "2", "NEWDEV": "6", "GONE": "0", "BACK": "0",
+       "KERN": GONEK + "\n" + NEWK}
+AUTH = DIS | {"PMODE": "authorized /sys/bus/usb/devices/1-3/authorized", "NEWDEV": "5",
+              "KERN": "2026-11-28T10:00:07+0000 box kernel: usb 1-3: authorized to connect"}
+
+
+@pytest.mark.parametrize("env", [DIS, AUTH], ids=["disable", "authorized"])
+def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_path, env):
+    # red-before (6f94872c): "mt_unplug: command not found"; with no move every later usbguard / send of the lane STOPs
+    r, evd = source_only(tmp_path, UNPLUG, **env)
+    assert r.returncode == 0 and "DONE" in r.stdout, r.stdout + r.stderr
+    assert r.stdout.splitlines()[-2:] == ["USBL_H=14-usb1.txt", "USBT_H=1100"]
+    on = "0" if env is DIS else "1"
+    assert (evd / "order.txt").read_text().splitlines() == [
+        f"UNDO echo {on} | sudo -n tee {env['PMODE'].split()[1]} > /dev/null", "WRITE 14-off.txt", "WRITE 14-on.txt", "KERN 1000"]
+
+
+@pytest.mark.parametrize("env, why", [
+    (DIS | {"KERN": DIS["KERN"] + "\n2026-11-28T10:00:08+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"},
+     "USB list: < 1-3 1a86:55d4 ser=MSTICK01|> 1-3 1a86:55d4 ser=MSTICK01; USB events: 3"),
+    (DIS | {"HUB": "3"}, "USB list: < 1-1 0424:2514 ser=|< 1-3 1a86:55d4 ser=MSTICK01|> 1-1 0424:2514 ser=|> 1-3 1a86:55d4 ser=MSTICK01; USB events: 2"),
+    (AUTH | {"NEWDEV": "6"}, "USB list or events after the authorized toggle")], ids=["extra-event", "other-device", "auth-changed"])
+def test_an_unplug_that_changed_more_than_its_device_stops_and_keeps_the_guard_on_r0(tmp_path, env, why):
+    r, _ = source_only(tmp_path, UNPLUG, **env)
+    assert r.returncode == 2 and "DONE" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == [f"STOP: row 14: the bench changed in a way the kit did not make ({why}): the USB guard stays on R0"]
+
+
+@pytest.mark.parametrize("env, fail", [
+    (DIS | {"KERN": NEWK}, "no 'usb 1-3: USB disconnect' in the kernel log after the disable"),
+    (DIS | {"KERN": GONEK + "\n" + NEWK.replace("number 6", "number 5"), "NEWDEV": "5"},
+     "no new device number for usb 1-3 after the replug (before 5, after '5')"),
+    (DIS | {"GONE": "3"}, "the daemon's STATUS still has the radio 30 s after the disable write"),
+    (DIS | {"BACK": "3"}, "the daemon's STATUS has no ready radio 60 s after the replug"),
+    (AUTH | {"KERN": GONEK}, "the kernel log after the authorized toggle is not one unbind/bind of usb 1-3")],
+    ids=["no-disconnect", "same-devnum", "not-gone", "not-back", "auth-event"])
+def test_an_unplug_the_kernel_or_the_daemon_does_not_show_is_a_fail_with_the_port_on_again(tmp_path, env, fail):
+    r, evd = source_only(tmp_path, UNPLUG, **env)
+    assert r.returncode == 1 and "DONE" not in r.stdout and f"FAIL: {fail}" in r.stderr, r.stdout + r.stderr
+    assert "WRITE 14-on.txt" in (evd / "order.txt").read_text()      # the port is on again before any check
+
+
+def test_an_unplug_without_sudo_for_the_port_write_stops_before_any_write(tmp_path):
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | {"SUDO": "no"}))
+    assert r.returncode == 2 and stop_lines(r) == ["STOP: row 14: sudo -n tee /sys/x/1-0:1.0/usb1-port3/disable is not allowed on H: no unplug"]
+    assert not (evd / "order.txt").exists()
+
+
+# usbguard on a stand-in box H whose sysfs list now reads as after row 14's unplug (the stick's new device number)
+GUARD = ('MODE=live; BOXES=H; PW_H=x; usbsnap() { : > "$OUT/$1-byid.txt"; : > "$OUT/$1-kern.txt"; }; : > "$OUT/R0-usb-byid.txt"; '
+         'printf "1-3 1a86:55d4 dev=5 ser=MSTICK01\\n" > "$OUT/R0-H-usb.txt"; printf "1-3 1a86:55d4 dev=6 ser=MSTICK01\\n" > "$OUT/14-usb1.txt"; '
+         'must() { cp "$OUT/14-usb1.txt" "$OUT/$2"; XRC=0; }; XIN() { echo "$4" > "$EVD/kern-cmd.txt"; printf "0\\n" > "$OUT/$2"; XRC=0; }; '
+         'keep T0_H 1000; $MOVE usbguard post-14; echo GUARD-PASSED')
+
+
+@pytest.mark.parametrize("move", ["keep USBL_H 14-usb1.txt; keep USBT_H 1100;", ""], ids=["moved", "r0"])
+def test_the_usb_guard_after_row_14_reads_the_moved_baseline(tmp_path, move):
+    # red-before (6f94872c): the guard compared R0-H-usb.txt and read the kernel log since T0 only: a STOP after row 14
+    r, evd = source_only(tmp_path, GUARD.replace("$MOVE", move))
+    if move:
+        assert r.returncode == 0 and "GUARD-PASSED" in r.stdout, r.stdout + r.stderr
+        assert "journalctl -k --since @1100 " in (evd / "kern-cmd.txt").read_text()
+    else:
+        assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's USB device list changed since R0"]

@@ -3,14 +3,14 @@
 # daemon (RF fast), and every stack goes on air with its real peer (RF full). It reads the lab from lab.local.env (the dry
 # run: lab.example.env with its simulated bench) and the box passwords (and the MeshCore PIN) from stdin.
 #
-# RUN:    LANE=fast|full|rns bash rf-proof.sh dry                      (first; no box, no peer, no TX)
+# RUN:    LANE=fast|full|rns|mt bash rf-proof.sh dry                      (first; no box, no peer, no TX)
 #         printf '%s\n' "$PW_H" "$PW_Z" ["$PIN"] | LANE=... INTHEAD=... INTCI=... FORMS_OK=... FORMS_HEAD=... \
 #           bash rf-proof.sh live 2>&1 | tee <log under /home>
 #         A Ctrl-C that also ends tee does not cut the recovery (the script ignores SIGPIPE): the evidence directory (undo
 #         journal, RESULT.md, UNRESOLVED.txt) is the record.
 # A live run needs the transmit and lab permission and the GO for that run, with the hardware connected and set up.
 #
-# INPUTS (env): LANE (fast|full|rns, default fast); ROWS_ONLY (row ids, overrides the lane); LAB_ENV (the lab file); INTHEAD (the
+# INPUTS (env): LANE (fast|full|rns|mt, default fast); ROWS_ONLY (row ids, overrides the lane); LAB_ENV (the lab file); INTHEAD (the
 #  Zero's head, 40 hex), INTHEAD_H (box H's head, default INTHEAD), INTCI (a green CI run of INTHEAD); FORMS_OK (the confirmed
 #  form names at FORMS_HEAD = INTHEAD); TRACKER_CALL (row 2: the tracker's call-SSID, on stdin to the box only); TRACKER_DBM
 #  (row 2: the tracker's power from its portal); TRACKER_ASIS (1: row 2 runs the tracker as-is, no TRACKER_DBM, no power check;
@@ -60,6 +60,8 @@ ROWS=(
   "5  full stack Z:Z868        peer:rnode    as-is,read   -"
   "12 full stack H:HMS         peer:rnode    as-is,read   -"
   "6  full stack H:H433        Z:Z433        as-is,as-is  -"
+  "14 mt   stack H:HMS         peer:g2       as-is,low    abe=daemon"
+  "15 mt   stack H:H433        Z:Z433        as-is,as-is  abe=daemon,bbe=spi"
   "13 rns  stack H:H868        peer:rnode    as-is,read   member=H:HMS,zero=Z:Z868"
 )
 # The worst-case frames of a row per endpoint ("A B"): frame rows one each way; row 1 the box's three console attempts, and
@@ -70,22 +72,28 @@ ROWS=(
 # kind (owner, owner after the member's stop; no box send: rnsback "in the member leg"), the RNode 3 each; the member leg is H's
 # member <-> the Zero on 868.3 (the RNode hears neither): the owner 3 (start's announce, proof) + 5 (the announce call, the send,
 # its slip, the proof of the Zero's message: reserved on every node radio, the node picks one) + 1 (the leave's proof) = 9; the
-# member 5; the Zero 5 (its MeshChat start's announce, its send and slip, its proof of H's message).
-declare -A WORST=([1]="3 4" [2]="1 1" [3]="1 1" [4]="1 1" [5]="5 5" [6]="1 1" [12]="7 5" [13]="9 8 5 5")
+# member 5; the Zero 5 (its MeshChat start's announce, its send and slip, its proof of H's message). Row 14: row 3's two
+# directions before and after the unplug + the node's start broadcast (one position frame, the GO-F row 3 run), the G2 its two
+# texts; row 15 each box its start broadcast, its text and its relay of the other's (a node rebroadcasts). Rows 14 + 15 are
+# their own lane (mt), as row 13: the Meshstick's frames of the full lane (rows 8 + 12) leave no room for them.
+declare -A WORST=([1]="3 4" [2]="1 1" [3]="1 1" [4]="1 1" [5]="5 5" [6]="1 1" [12]="7 5" [13]="9 8 5 5" [14]="3 2" [15]="3 3")
 declare -A RROW=(); RIDS=
 for l in "${ROWS[@]}"; do read -r id lane kind a b pw fl <<< "$l"; RROW[$id]="$l"; RIDS="$RIDS $id"; done
 rowf() { local id lane kind a b pw fl; read -r id lane kind a b pw fl <<< "${RROW[$1]}"; case $2 in lane) echo "$lane";; kind) echo "$kind";;
   a) echo "$a";; b) echo "$b";; power) echo "$pw";; flags) echo "$fl";; esac; }
 rowname() { case $1 in 1) echo meshcom;; 2) echo "kiss + graywolf";; 3) echo meshtastic;; 4) echo meshcore;; 5) echo "reticulum + meshchat";; 6) echo chat;;
-  12) echo "reticulum (daemon backend) + meshchat";; 13) echo "reticulum: two radios, one node";; *) echo daemon;; esac; }
+  12) echo "reticulum (daemon backend) + meshchat";; 13) echo "reticulum: two radios, one node";; 14) echo "meshtastic (daemon backend)";;
+  15) echo "meshtastic 433 daemon <-> spi";; *) echo daemon;; esac; }
 rflag() { rowf "$1" flags | tr ',' '\n' | sed -n "s/^$2=//p"; }   # rflag <row> <name>: a row's flag value (flags a=<v>,b=<v>)
 rmember() { rflag "$1" member; }   # a row's third endpoint (flags member=<box:KEY>)
 rzero() { rflag "$1" zero; }       # row 13's fourth: the Zero's radio, the member leg's peer (flags zero=<box:KEY>)
 reps() { rowf "$1" a; rowf "$1" b; rmember "$1"; rzero "$1"; }   # every endpoint of a row: A, B, the member, the Zero
-declare -A LEGS=([13]="owner join member leave rejoin off")   # a stack row's own legs (default: box->peer peer->box)
+declare -A LEGS=([13]="owner join member leave rejoin off" [14]="box->peer peer->box unplug box->peer-replug peer->box-replug")   # a stack row's own legs (default: box->peer peer->box)
 dirs() { if [ "$(rowf "$1" kind)" = frame ]; then echo "A->B B->A"; [ "$(rowf "$1" flags)" = same-box ] && echo stop-isolation; else echo "${LEGS[$1]:-box->peer peer->box}"; fi; }
 dirtext() { case $1 in box-\>peer) echo "box -> peer";; peer-\>box) echo "peer -> box";; owner) echo "owner both ways";; join) echo "member joins";;
-  member) echo "member both ways";; leave) echo "member stops";; rejoin) echo "member joins again";; off) echo "owner stops";; *) echo "$1";; esac; }
+  member) echo "member both ways";; leave) echo "member stops";; rejoin) echo "member joins again";; off) echo "owner stops";;
+  unplug) echo "unplug + replug";; box-\>peer-replug) echo "box -> peer after the replug";; peer-\>box-replug) echo "peer -> box after the replug";;
+  *) echo "$1";; esac; }
 
 # ---- 3. FORMS: the box-side commands ({RT} = the box's runtime path, {LH} = its lhpc) ---------------------------------------
 # A Reticulum radio on the daemon backend: its txpower as its section renders it (the panel's one function; the CLI has no read
@@ -161,6 +169,13 @@ declare -A F=(
   [mc_send]="{RT}/src/meshcore-cli/.venv/bin/meshcore-cli -t 127.0.0.1 -p {cport} public '{n}'"
   [mc_pget]="{RT}/src/meshcore-cli/.venv/bin/meshcore-cli -t 127.0.0.1 -p {cport} get tx"
   [mt_cap]="{LH} config meshtastic@{rid} max_power | sed -n 's/^ *value *= *//p'"
+  [mt_be]="{LH} config meshtastic@{rid} backend | sed -n 's/^ *value *= *//p'"
+  # Meshtastic on the daemon: the bridge logs the daemon's answer to each frame meshtasticd queued (its TX_RESULT) as
+  # `QueueStatus res=<n> free=..` (loraham-meshtastic-bridge 0.1.2 node.py:234) in that start's log (radio_start.start_log_name)
+  [mt_qsn]="cat {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | wc -l"
+  [mt_qs]="tail -n +{from} {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | grep -oE 'QueueStatus res=-?[0-9]+ '"
+  # the installed bridge's version and whether it offers EU_433 (M0b: 0.1.2): "BRV <version> <True|False>"
+  [mt_brv]="{RT}/src/loraham-meshtastic-bridge/.venv/bin/python -c 'import loraham_mt as m, loraham_mt.radio as r; print(\"BRV\", m.__version__, \"EU_433\" in [k.name for k in r.REGIONS])'"
   [rt_get]="{LH} config reticulum@{rid} {k} | sed -n 's/^ *value *= *//p'"
   [rt_pget]="{LH} config reticulum@{rid} txpower | sed -n 's/^ *value *= *//p'"
   [rt_dpget]="cd {RT} && ./venv/lhpc/bin/python -c '$RTPOW_PY' {rid}"
@@ -195,7 +210,9 @@ declare -A F=(
 CHAT_READY='Ctrl-K: Konf'   # the chat client's footer
 # The forms each row needs (rt_send is optional in rows 5 and 12: their box -> peer is NOT RUN without it; row 13's member leg is
 # its two bounded sends, so it needs it).
-declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_cap mt_send mt_pget rx_mt rx_mt_app" [4]="start stop mc_send mc_pget rx_mc rx_mc_app"
+declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_cap mt_send mt_pget rx_mt rx_mt_app"
+  [14]="start stop mt_be mt_send rx_mt rx_mt_app mt_qsn mt_qs" [15]="start stop mt_be mt_brv mt_cap mt_pget mt_send rx_mt rx_mt_app mt_qsn mt_qs"
+  [4]="start stop mc_send mc_pget rx_mc rx_mc_app"
   [5]="start stop rt_get rt_pget rx_mchat" [6]="start stop chat_client rx_rf" [12]="start stop rt_get rt_dpget rx_mchat rt_announce"
   [13]="start stop rt_get rt_dpget rt_pget rx_mchat rt_join rt_own rt_dfreq rt_rfseen rt_zfreq rt_announce rt_send")
 # The pre-step M (mcset.py, from the RF sheet's MCSET-PRESTEP-v4): per stack row, the instance settings it copies from the stack's
@@ -698,6 +715,9 @@ dryout() { local w=$1 f=$2 c=$3 o; : > "$OUT/$f"
         [ "$o" = meshcore-webui ] && [ -e "$SCRATCH/dry-webui-stopped" ] && [ -z "${DRY_MC_WEBUI_STAYS:-}" ] || echo "OTHER $o"; done > "$OUT/$f";;
     *" stack stop meshcore-webui@"*) : > "$SCRATCH/dry-webui-stopped";;
     *'echo "MCID none"'*) case " ${DRY_NOMCID:-} " in *" $w "*) echo "MCID none";; *) echo "MCID yes";; esac > "$OUT/$f";;   # DRY_NOMCID=<box>...
+    *"sudo -n -l tee"*) case "${DRY_USBMODE:-disable}" in   # the unplug's port read (USBPORT); DRY_USBMODE=authorized: no port disable
+        disable) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE disable /sys/devices/platform/dry/usb1/1-0:1.0/usb1-port3/disable" "SUDO yes";;
+        *) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE authorized /sys/bus/usb/devices/1-3/authorized" "SUDO yes";; esac > "$OUT/$f";;
     *"$MCHASH_PY"*) echo "LXMF ${DRY_MCHASH:-00112233445566778899aabbccddeeff}" > "$OUT/$f";;
     *"$PCANN_PY"*) { case " ${DRY_PCANNMISS:-} " in *" ${f%%-*} "*) ;; *) echo "PCANN dry rf-daemon.log";; esac   # DRY_PCANNMISS=<id>...
       echo "WINDOW dry"; } > "$OUT/$f";; esac; }   # another MeshCore client
@@ -777,21 +797,25 @@ tx() { local k=$1 c=$2 cls=$3 sep=${4:-} rad n e f b
   for b in $BOXES; do X $b "TXG-boot-$b.txt" "cat /proc/sys/kernel/random/boot_id"; [ "$MODE" = dry ] || [ "$(body "TXG-boot-$b.txt")" = "$(getk BOOT_$b)" ] || stop "tx $k: box $b rebooted (boot id changed)"; done
   usbsnap TXG-usb; [ "$MODE" = dry ] || { cmp -s "$OUT/R0-usb-byid.txt" "$OUT/TXG-usb-byid.txt" || stop "tx $k: a PC peer re-enumerated or vanished"
     ! grep -qiE "$USBEV" "$OUT/TXG-usb-kern.txt" || stop "tx $k: a USB event in the PC's kernel log since R0 (TXG-usb-kern.txt)"; }
-  case "$rad" in [HZ]:*) b=${rad%%:*}; must "$b" "TXG-$b-usb.txt" "$USBLIST"; [ "$MODE" = dry ] || cmp -s "$OUT/R0-$b-usb.txt" "$OUT/TXG-$b-usb.txt" || stop "tx $k: box $b's USB device list changed since R0";; esac
+  case "$rad" in [HZ]:*) b=${rad%%:*}; must "$b" "TXG-$b-usb.txt" "$USBLIST"; [ "$MODE" = dry ] || cmp -s "$OUT/$(usbl "$b")" "$OUT/TXG-$b-usb.txt" || stop "tx $k: box $b's USB device list changed since R0";; esac
   say "TX | $rad | $c | $cls | $([ "$e" = reserve ] && echo reserve || echo "$e $f")"; drylog "TX $rad $c $cls $e"
   [ "$e" = reserve ] || { local TXCTX=1; "$@"; }; }
 usbsnap() { if [ "$MODE" = dry ]; then echo "  [dry] PC USB snapshot $1"; printf '%s\n' ${DRY_BYID:-} | awk '{print $1, "../../dry"}' > "$OUT/$1-byid.txt"; : > "$OUT/$1-kern.txt"; return 0; fi
   capture "$1-byid.txt" bash -c "ls -l /dev/serial/by-id/ 2>/dev/null | awk 'NR > 1 {print \$9, \$11}'"   # both through the redactor
   capture "$1-kern.txt" journalctl -k --since "@$T0" --no-pager -o short-iso; [ "$XRC" = 0 ] || stop "journalctl -k (rc $XRC)"; }
-boxkern() {   # boxkern <box> <file>: the box's kernel log since its R0 clock, as root (sudo -S, the password on stdin); first line uid 0
+# the box's USB guard baseline: its sysfs USB list file and the clock its kernel log is read from; R0's, moved only by row 14's
+# clean unplug leg (mt_unplug)
+usbl() { getk "USBL_$1" "R0-$1-usb.txt"; }; usbt() { getk "USBT_$1" "$(getk "T0_$1" 0)"; }
+boxkern() {   # boxkern <box> <file> [<since>]: the box's kernel log since <since> (default its guard clock, usbt), as root (sudo -S,
+  # the password on stdin); first line uid 0
   local pw; [ "$1" = H ] && pw=$PW_H || pw=$PW_Z
-  XIN "$1" "$2" "$pw" "sudo -S -p '' sh -c 'id -u; journalctl -k --since @$(getk "T0_$1" 0) --no-pager -o short-iso'"; [ "$MODE" = dry ] && return 0
+  XIN "$1" "$2" "$pw" "sudo -S -p '' sh -c 'id -u; journalctl -k --since @${3:-$(usbt "$1")} --no-pager -o short-iso'"; [ "$MODE" = dry ] && return 0
   [ "$XRC" = 0 ] && [ "$(head -n 1 "$OUT/$2")" = 0 ] || stop "$2: box $1's kernel log is not readable as root (rc $XRC)"; }
 usbguard() {   # usbguard <tag>: PC by-id + kernel log, each present box's USB list + kernel log, all against R0; any change = STOP
   [ "$MODE" = dry ] && { echo "  [dry] USB guard $1: PC by-id + kernel log; boxes $BOXES: sysfs USB list + kernel log (sudo -S, stdin)"; return 0; }
   usbsnap "G-$1-usb"; cmp -s "$OUT/R0-usb-byid.txt" "$OUT/G-$1-usb-byid.txt" || stop "USB guard $1: a PC serial device re-enumerated or vanished"
   ! grep -qiE "$USBEV" "$OUT/G-$1-usb-kern.txt" || stop "USB guard $1: a USB event in the PC's kernel log since R0"
-  local b ev; for b in $BOXES; do must $b "G-$1-$b-usb.txt" "$USBLIST"; cmp -s "$OUT/R0-$b-usb.txt" "$OUT/G-$1-$b-usb.txt" || stop "USB guard $1: box $b's USB device list changed since R0"
+  local b ev; for b in $BOXES; do must $b "G-$1-$b-usb.txt" "$USBLIST"; cmp -s "$OUT/$(usbl "$b")" "$OUT/G-$1-$b-usb.txt" || stop "USB guard $1: box $b's USB device list changed since R0"
     boxkern $b "G-$1-$b-kern.txt"; ev=$(sed 1d "$OUT/G-$1-$b-kern.txt" | grep -ciE "$USBEV") || true
     [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $b's kernel log since R0"; done
   ok "USB guard $1: no re-enumeration on the PC and the boxes $BOXES"; }
@@ -1189,37 +1213,149 @@ ackjudge() {   # ackjudge <file> <nonce>: row 2 peer -> box: the Graywolf helper
   ! grep -qx CALL-DIFF "$OUT/$1" || fail "row 2 peer -> box: the ACK frame's source differs from the given call (not the tracker's ACK)"
   grep -qx CALL-MATCH "$OUT/$1" || fail "row 2 peer -> box: Graywolf has '$2' acked, but no ACK frame in the rf log"; }
 
-row_3() {   # Meshtastic box radio 868 (EU_868 LongFast) <-> the Station G2 (set to 1, its lowest, restored after)
-  local b=${1%%:*} k=${1#*:}
+row_3() {   # Meshtastic box radio 868 (EU_868 LongFast, direct SPI) <-> the Station G2 (set to 1, its lowest, restored after)
   needs $(rforms 3) || { notrun_row 3 "form not confirmed: $NEEDS_MISSING"; return 0; }
-  local m r n1 n2 cap ap wp got pr lp seen=; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; r=$(getk "$k"); n1=$(nonce); n2=$(nonce)
-  pmust "$b" 3-cap.txt mt_cap "$r"; cap=$(body 3-cap.txt | tail -n 1)   # the cap every frame of the node is clamped to
-  [ "$MODE" = dry ] || jcap "$cap" || stop "row 3: meshtastic@$r max_power '$cap' is not 1..17: nothing starts"
-  started "$b" 3-start.txt "meshtastic@$r"
-  ap=$(rport 4403 "$r"); wp=$(rport 9443 "$r")
-  must "$b" 3-ready.txt "for i in \$(seq 1 30); do (exec 3<>/dev/tcp/127.0.0.1/$ap) 2>/dev/null && { echo READY $ap; exit 0; }; sleep 1; done; echo NOT-READY $ap; exit 3"
-  must "$b" 3-listen.txt "ss -Htlnp | grep -F '\"meshtasticd\"' || true"
-  [ "$MODE" = dry ] || { got=$(body 3-listen.txt | mt_ports); [ "$got" = "$(printf '%s\n' "$ap" "$wp" | sort -n | tr '\n' ' ')" ] \
-    || fail "row 3: meshtastic@$r's meshtasticd listens on '$got', want exactly '$ap $wp' (its own API and web ports)"; ok "row 3: meshtastic@$r binds $ap + $wp, ready on $ap"; }
-  spower "$b" mt_pget "$r" "R3-$b-$r"
+  local m n1 n2 b=${1%%:*} r; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; r=$(getk "${1#*:}"); n1=$(nonce); n2=$(nonce)
+  mt_up 3 "$b" "$r" spi ""
   ppower R3-g2 g2 mt-power 1
-  leg "peer->box"   # the leg that runs now: a FAIL from here is its FAIL (runrow)
+  mt_dirs 3 "$b" "$r" "$n1" "$n2" ""
+  undo_to "$m"; }
+# the Meshtastic rows (3, 14, 15) share these steps; a radio's backend picks its power read and the QueueStatus check
+mt_up() {   # mt_up <id> <box> <rid> <spi|daemon> <tag>: the power read before anything starts, meshtastic@<rid> started on its own
+  # API and web ports. spi: max_power (meshtasticd's cap before its first frame) 1..17, then the node's lora.tx_power. daemon
+  # (max_power is spi-only): the daemon started first and its STATUS POWER read (dpower: <= min(17, the model cap), HIGHPOWER=0)
+  local id=$1 b=$2 r=$3 be=$4 t=$5 cap ap wp got q="R$1-$2-$3"
+  if [ "$be" = daemon ]; then started "$b" "$id-daemon$t.txt" "daemon@$r"; dpower "$b" "$r" "$q"
+  else pmust "$b" "$id-cap$t.txt" mt_cap "$r"; cap=$(body "$id-cap$t.txt" | tail -n 1)   # the cap every frame of the node is clamped to
+    [ "$MODE" = dry ] || jcap "$cap" || stop "row $id: meshtastic@$r max_power '$cap' is not 1..17: nothing starts"; fi
+  started "$b" "$id-start$t.txt" "meshtastic@$r"
+  ap=$(rport 4403 "$r"); wp=$(rport 9443 "$r")
+  must "$b" "$id-ready$t.txt" "for i in \$(seq 1 30); do (exec 3<>/dev/tcp/127.0.0.1/$ap) 2>/dev/null && { echo READY $ap; exit 0; }; sleep 1; done; echo NOT-READY $ap; exit 3"
+  must "$b" "$id-listen$t.txt" "ss -Htlnp | grep -F '\"meshtasticd\"' || true"
+  [ "$MODE" = dry ] || { got=$(body "$id-listen$t.txt" | mt_ports); [ "$got" = "$(printf '%s\n' "$ap" "$wp" | sort -n | tr '\n' ' ')" ] \
+    || fail "row $id: meshtastic@$r's meshtasticd listens on '$got', want exactly '$ap $wp' (its own API and web ports)"; ok "row $id: meshtastic@$r binds $ap + $wp, ready on $ap"; }
+  [ "$be" = daemon ] || spower "$b" mt_pget "$r" "$q"; }
+mtpw() { [ "$(getk "MT_$1_$2")" = daemon ] && printf 'daemon POWER '; printf '%s dBm (as-is)' "$(getk "P_R$3-$1-$2" as-is)"; }   # mtpw <box> <rid> <id>
+mtread() {   # mtread <id> <box> <rid> <backend> <tag>: the radio's saved Meshtastic backend, read only (the kit sets nothing: a
+  # one-time lab setting, hardware-proof.md), else STOP; RS counts the radio's Meshtastic log by it (mtrids)
+  local id=$1 b=$2 r=$3 be=$4 t=$5 o
+  must "$b" "$id-mtbe$t.txt" "$(form mt_be rid="$r")"; o=$(body "$id-mtbe$t.txt" | tail -n 1)
+  [ "$MODE" = dry ] || [ "$o" = "$be" ] || stop "row $id: backend reads '$o', not $be (the row's backend): the kit sets nothing, no TX"
+  keep "MT_${b}_$r" "$be"; }
+rband() { awk -v r="$2" '$1 == "ROW" && $2 == r {print $4}' "$OUT/R0-$1-radios.txt" 2>/dev/null; }   # rband <box> <rid>: its band (R0)
+mtqmark() {   # mtqmark <box> <rid> <file>: QM = the first line after the bridge log's last (where the QueueStatus judge reads from)
+  must "$1" "$3" "$(form mt_qsn band="$(rband "$1" "$2")" rid="$2")"; QM=$(body "$3" | tail -n 1 | tr -dc 0-9); QM=$(( ${QM:-0} + 1 )); }
+mtqs() {   # mtqs <box> <rid> <file>: the daemon took the send: a `QueueStatus res=0` after QM, else FAIL (only res != 0: refused; none)
+  must "$1" "$3" "$(form mt_qs band="$(rband "$1" "$2")" rid="$2" from="$QM")"; [ "$MODE" = dry ] && return 0
+  local res; res=$(body "$3" | sed -n 's/^QueueStatus res=\(-\{0,1\}[0-9]*\) *$/\1/p')
+  printf '%s\n' "$res" | grep -qx 0 && { ok "$1:$2: the daemon took the send (QueueStatus res=0)"; return 0; }
+  [ -n "$res" ] || fail "no QueueStatus after the send ($3)"
+  fail "the daemon refused the TX (res=$(printf '%s\n' "$res" | sort -u | paste -sd ,))"; }
+mt_dirs() {   # mt_dirs <id> <box> <rid> <nonce in> <nonce out> <suffix>: the G2 -> box, then box -> G2 (row 3's two directions;
+  # suffix -replug: after the unplug, files *-r.txt)
+  local id=$1 b=$2 r=$3 n1=$4 n2=$5 s=$6 t= lp pr seen=; [ -z "$s" ] || t=-r
+  leg "peer->box$s"   # the leg that runs now: a FAIL from here is its FAIL (runrow)
   # Meshtastic on the box listens BEFORE the G2 sends (no history to read later); reaped before any check that can end the row
-  XBG=1 apprx "$b" 3-box-app.txt "$(form rx_mt_app rid="$r" n="$n1" s=90)" "$n1" once; lp=$SPAWN; trap 'lkill "$lp"' EXIT
+  XBG=1 apprx "$b" "$id-box-app$t.txt" "$(form rx_mt_app rid="$r" n="$n1" s=90)" "$n1" once; lp=$SPAWN; trap 'lkill "$lp"' EXIT
   [ "$MODE" = dry ] || sleep 10
-  tx R3-g2 1 "$n1" -- peer 3-peer-send.txt "$VMT" mt-send "$n1"; [ "$XRC" = 0 ] || stop "row 3: the G2 send failed"
-  reapx "$lp"; trap - EXIT; lp=; appseen 3-box-app.txt "$n1"; seen=$?
-  boxrx "$b" 3-box-rx.txt rx_mt "$r" "$n1" 90 || fail "not heard: $n1"
+  tx "R$id-g2" 1 "$n1" -- peer "$id-peer-send$t.txt" "$VMT" mt-send "$n1"; [ "$XRC" = 0 ] || stop "row $id: the G2 send failed"
+  reapx "$lp"; trap - EXIT; lp=; appseen "$id-box-app$t.txt" "$n1"; seen=$?
+  boxrx "$b" "$id-box-rx$t.txt" rx_mt "$r" "$n1" 90 || fail "not heard: $n1"
   case $seen in 0) ;; 2) fail "the Meshtastic listener on the box ended before its time: $n1";;
     *) fail "in the radio log, not in Meshtastic on the box: $n1";; esac
-  REPORT 3 meshtastic "$b ($r)" "868, EU_868 LongFast" "Station G2" "peer -> box" "yes (RX on $r, in Meshtastic)" "the G2 at 1 (lowest)" PASS
-  leg "box->peer"   # the leg that runs now: a FAIL from here is its FAIL (runrow)
-  BG=1 peer 3-peer-read.txt "$VMT" mt-read "$n2" 90; pr=$SPAWN; [ "$MODE" = dry ] || sleep 10
-  keep "MTX_${b}_$r" $(( $(getk "MTX_${b}_$r" 0) + 1 ))   # its log never carries this send: RS adds it (mtled)
-  tx "R3-$b-$r" 1 "$n2" -- must "$b" 3-box-send.txt "$(form mt_send rid="$r" n="$n2")"; reap "$pr"
-  result 3-peer-read.txt "$n2" || fail "not heard: $n2"
-  REPORT 3 meshtastic "$b ($r)" "868, EU_868 LongFast" "Station G2" "box -> peer" yes "$(getk "P_R3-$b-$r" as-is) dBm (as-is)" PASS
+  REPORT "$id" "$(rowname "$id")" "$b ($r)" "868, EU_868 LongFast" "Station G2" "$(dirtext "peer->box$s")" "yes (RX on $r, in Meshtastic)" "the G2 at 1 (lowest)" PASS
+  leg "box->peer$s"   # the leg that runs now: a FAIL from here is its FAIL (runrow)
+  BG=1 peer "$id-peer-read$t.txt" "$VMT" mt-read "$n2" 90; pr=$SPAWN; [ "$MODE" = dry ] || sleep 10
+  keep "MTX_${b}_$r" $(( $(getk "MTX_${b}_$r" 0) + 1 ))   # its log never carries this send: RS adds it (mtled; not on the daemon)
+  [ "$(getk "MT_${b}_$r")" != daemon ] || mtqmark "$b" "$r" "$id-qsn$t.txt"
+  tx "R$id-$b-$r" 1 "$n2" -- must "$b" "$id-box-send$t.txt" "$(form mt_send rid="$r" n="$n2")"; reap "$pr"
+  result "$id-peer-read$t.txt" "$n2" || fail "not heard: $n2"
+  [ "$(getk "MT_${b}_$r")" != daemon ] || mtqs "$b" "$r" "$id-qs$t.txt"
+  REPORT "$id" "$(rowname "$id")" "$b ($r)" "868, EU_868 LongFast" "Station G2" "$(dirtext "box->peer$s")" yes "$(mtpw "$b" "$r" "$id")" PASS; }
+row_14() {   # Meshtastic on box H's Meshstick through the daemon (the product default) <-> the Station G2: row 3's two directions,
+  # the stick unplugged and replugged (mt_unplug), both directions again
+  needs $(rforms 14) || { notrun_row 14 "form not confirmed: $NEEDS_MISSING"; return 0; }
+  local m n1 n2 n3 n4 b=${1%%:*} r; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; r=$(getk "${1#*:}")
+  n1=$(nonce); n2=$(nonce); n3=$(nonce); n4=$(nonce)
+  mtread 14 "$b" "$r" "$(rflag 14 abe)" ""
+  mt_up 14 "$b" "$r" daemon ""
+  ppower R14-g2 g2 mt-power 1
+  mt_dirs 14 "$b" "$r" "$n1" "$n2" ""
+  leg unplug; mt_unplug 14 "$b" "$r"
+  mt_dirs 14 "$b" "$r" "$n3" "$n4" -replug
   undo_to "$m"; }
+# the unplug: the USB device of the radio (found by its serial, the radio list's identity) off and on through its hub port's
+# `disable` (a real disconnect: the device leaves and comes back with a new device number), else through its `authorized` (the
+# driver unbinds and binds again: no re-enumeration). The port is resolved ONCE before (the device's directory vanishes at
+# disable=1); the write's undo (on) is journalled BEFORE the off. The writes go through `sudo -n tee` (checked first: sudo -n -l).
+USBPORT='n=0; for d in /sys/bus/usb/devices/[0-9]*-*; do case $d in *:*) continue;; esac; [ "$(cat $d/serial 2>/dev/null)" = "{ser}" ] || continue; n=$((n + 1)); D=$d; done
+[ "$n" = 1 ] || { echo "DEVICES $n"; exit 3; }; echo "DEV ${D##*/} $(cat $D/idVendor):$(cat $D/idProduct) $(cat $D/devnum)"; p=$(readlink -f $D/port 2>/dev/null) || p=
+if [ -n "$p" ] && [ -e "$p/disable" ]; then t=$p/disable; echo "MODE disable $t"; else t=$D/authorized; echo "MODE authorized $t"; fi
+sudo -n -l tee "$t" > /dev/null 2>&1 && echo "SUDO yes" || echo "SUDO no"'
+mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STATUS loses the radio (<= 30 s) and has it again (<= 60 s);
+  # the kernel log since the leg's mark: disable = this device's `USB disconnect` + `new ... device number <m>` (m != before),
+  # authorized = its `authorized to connect` and no USB event. Then the box's USB guard baseline (usbl/usbt) moves to after the
+  # leg, only when exactly this device changed (the list in its dev= only / not at all; the kernel's USB events exactly its two /
+  # none), else STOP: the bench changed in a way the kit did not make
+  local id=$1 b=$2 r=$3 ser dev vp d0 mode tg on off t0 t1 ev st=-; ser=$(awk -v r="$r" '$1 == "ROW" && $2 == r {print $6}' "$OUT/R0-$b-radios.txt" 2>/dev/null)
+  ser=${ser#serial=}; [ -n "$ser" ] || [ "$MODE" = dry ] || stop "row $id: $b:$r has no USB serial in R0's radio list: no unplug"
+  must "$b" "$id-port.txt" "${USBPORT//\{ser\}/$ser}"
+  read -r _ dev vp d0 <<< "$(body "$id-port.txt" | grep '^DEV ' | tail -n 1)"; read -r _ mode tg <<< "$(body "$id-port.txt" | grep '^MODE ' | tail -n 1)"
+  [ "$(body "$id-port.txt" | grep '^SUDO ' | tail -n 1)" = "SUDO yes" ] || [ "$MODE" = dry ] || stop "row $id: sudo -n tee $tg is not allowed on $b: no unplug"
+  case "$mode" in disable) on=0; off=1;; authorized) on=1; off=0;; *) stop "row $id: the USB port of $b:$r is unreadable ($id-port.txt)";; esac
+  data "row $id: $b:$r = USB $dev ($vp, device $d0), unplug through $mode ($tg)"
+  must "$b" "$id-usb0.txt" "$USBLIST"; must "$b" "$id-t0.txt" "date +%s"; t0=$(body "$id-t0.txt" | tail -n 1)
+  [ "$MODE" = dry ] || [[ "$t0" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b ($id-t0.txt): no unplug"
+  undo_push "$b" "echo $on | sudo -n tee $tg > /dev/null"
+  must "$b" "$id-off.txt" "echo $off | sudo -n tee $tg > /dev/null"
+  [ "$MODE" = dry ] || sleep 5
+  X "$b" "$id-gone.txt" "for i in \$(seq 1 30); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) sleep 1;; *) echo \"GONE \$s\"; exit 0;; esac; done; echo STILL-READY; exit 3"
+  [ "$XRC" = 0 ] || st="the daemon's STATUS still has the radio 30 s after the $mode write"
+  must "$b" "$id-on.txt" "echo $on | sudo -n tee $tg > /dev/null"
+  X "$b" "$id-back.txt" "for i in \$(seq 1 60); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) echo \"BACK \$s\"; exit 0;; esac; sleep 1; done; echo NOT-BACK; exit 3"
+  [ "$XRC" = 0 ] || [ "$st" != - ] || st="the daemon's STATUS has no ready radio 60 s after the replug"
+  boxkern "$b" "$id-kern.txt" "$t0"; must "$b" "$id-usb1.txt" "$USBLIST"; must "$b" "$id-t1.txt" "date +%s"; t1=$(body "$id-t1.txt" | tail -n 1)
+  [ "$MODE" = dry ] || {
+    [[ "$t1" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b after the replug ($id-t1.txt): the USB guard stays on R0"
+    [ "$st" = - ] || fail "$st"
+    ev=$(sed 1d "$OUT/$id-kern.txt" | grep -iE "$USBEV") || true
+    if [ "$mode" = disable ]; then printf '%s\n' "$ev" | grep -qF "usb $dev: USB disconnect" || fail "no 'usb $dev: USB disconnect' in the kernel log after the disable"
+      local m2; m2=$(printf '%s\n' "$ev" | sed -n "s/.*usb $dev: new [a-z]*-speed USB device number \([0-9]*\) .*/\1/p" | tail -n 1)
+      [ -n "$m2" ] && [ "$m2" != "$d0" ] || fail "no new device number for usb $dev after the replug (before $d0, after '${m2}')"
+    else [ -z "$ev" ] && sed 1d "$OUT/$id-kern.txt" | grep -qF "usb $dev: authorized to connect" || fail "the kernel log after the authorized toggle is not one unbind/bind of usb $dev"; fi
+    local dl; dl=$(diff "$OUT/$id-usb0.txt" "$OUT/$id-usb1.txt" | grep '^[<>]' | sed 's/ dev=[0-9]*//') || true
+    if [ "$mode" = disable ]; then [ "$(printf '%s\n' "$dl" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$dl" | cut -c3- | sort -u | grep -c "^$dev ")" = 1 ] \
+        && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! printf '%s\n' "$ev" | grep -vqF "usb $dev: " \
+        || stop "row $id: the bench changed in a way the kit did not make (USB list: $(printf '%s' "$dl" | paste -sd '|'); USB events: $(printf '%s\n' "$ev" | grep -c .)): the USB guard stays on R0"
+    else [ -z "$dl" ] && [ -z "$ev" ] || stop "row $id: the bench changed in a way the kit did not make (USB list or events after the authorized toggle): the USB guard stays on R0"; fi; }
+  keep "USBL_$b" "$id-usb1.txt"; keep "USBT_$b" "$t1"
+  REPORT "$id" "$(rowname "$id")" "$b ($r)" "868, EU_868 LongFast" "Station G2" "$(dirtext unplug)" "$mode: gone from the daemon's STATUS and back" — PASS; }
+row_15() {   # Meshtastic 433 box <-> box: box H's H433 through the daemon, the Zero's Z433 on spi (the daemon side needs the bridge
+  # with EU_433: M0b, 0.1.2), one text each way, each box listening before the other sends
+  needs $(rforms 15) || { notrun_row 15 "form not confirmed: $NEEDS_MISSING"; return 0; }
+  local m n1 n2 ba=${1%%:*} bb=${2%%:*} ra rb bea beb v e; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; ra=$(getk "${1#*:}"); rb=$(getk "${2#*:}")
+  n1=$(nonce); n2=$(nonce); bea=$(rflag 15 abe); beb=$(rflag 15 bbe)
+  mtread 15 "$ba" "$ra" "$bea" -a; mtread 15 "$bb" "$rb" "$beb" -b
+  must "$ba" 15-brv.txt "$(form mt_brv)"; read -r _ v e <<< "$(body 15-brv.txt | grep '^BRV ' | tail -n 1)"
+  [ "$MODE" = dry ] || { [ "$e" = True ] && [ "$(printf '%s\n' 0.1.2 "$v" | sort -V | head -n 1)" = 0.1.2 ]; } || stop "row 15 needs M0b (bridge ${v:-unreadable}, EU_433 ${e:-unreadable})"
+  mt_up 15 "$ba" "$ra" "$bea" -a; mt_up 15 "$bb" "$rb" "$beb" -b
+  mt_b2b 15 "$ba" "$ra" "$bb" "$rb" "$n1" "box->peer"
+  mt_b2b 15 "$bb" "$rb" "$ba" "$ra" "$n2" "peer->box"
+  undo_to "$m"; }
+mt_b2b() {   # mt_b2b <id> <from box> <rid> <to box> <rid> <nonce> <direction>: one text between two box nodes; the QueueStatus check
+  # when the sender is on the daemon
+  local id=$1 fb=$2 fr=$3 tb=$4 tr=$5 n=$6 t=-$2 lp seen=
+  leg "$7"
+  XBG=1 apprx "$tb" "$id-app$t.txt" "$(form rx_mt_app rid="$tr" n="$n" s=90)" "$n" once; lp=$SPAWN; trap 'lkill "$lp"' EXIT
+  [ "$MODE" = dry ] || sleep 10
+  keep "MTX_${fb}_$fr" $(( $(getk "MTX_${fb}_$fr" 0) + 1 ))
+  [ "$(getk "MT_${fb}_$fr")" != daemon ] || mtqmark "$fb" "$fr" "$id-qsn$t.txt"
+  tx "R$id-$fb-$fr" 1 "$n" -- must "$fb" "$id-send$t.txt" "$(form mt_send rid="$fr" n="$n")"
+  reapx "$lp"; trap - EXIT; lp=; appseen "$id-app$t.txt" "$n"; seen=$?
+  boxrx "$tb" "$id-rx$t.txt" rx_mt "$tr" "$n" 90 || fail "not heard: $n"
+  case $seen in 0) ;; 2) fail "the Meshtastic listener on $tb ended before its time: $n";; *) fail "in the radio log of $tb, not in Meshtastic there: $n";; esac
+  [ "$(getk "MT_${fb}_$fr")" != daemon ] || mtqs "$fb" "$fr" "$id-qs$t.txt"
+  REPORT "$id" "$(rowname "$id")" "$fb ($fr) -> $tb ($tr)" "433, EU_433 LongFast" "the other box" "$(dirtext "$7")" "yes (RX on $tb:$tr, in Meshtastic)" "$(mtpw "$fb" "$fr" "$id")" PASS; }
 
 row_4() {   # MeshCore box radio 869.618 (eu_uk_narrow) <-> the T-Deck Pro (BLE; its power is read, never changed)
   local b=${1%%:*} k=${1#*:}
@@ -1559,10 +1695,14 @@ txcount() { local a= rid band h; while read -r _ rid _ band _; do h=4096
     a="$a $rid:$band:$h"; done < <(grep -E '^ROW ' "$OUT/R0-$1-radios.txt" 2>/dev/null); printf '%s %s%s' "$RUNTX" "$(getk "T0_$1" 0)" "$a"; }
 # rnsrids <box>: <rid>=<backend> of each radio a Reticulum row ran the node on (RNS_<box>_<rid>, read live by the row)
 rnsrids() { sed -n "s/^RNS_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/state.env" | sort -u | tr '\n' ' '; }
-# txjudge <R0 facts> <RS facts> <T0> <reticulum backends> <kit radios> <running radios>: "<rid> <frames>" per radio, else "<rid>
+# mtrids <box>: <rid>=<backend> of each radio a Meshtastic row read the backend of (MT_<box>_<rid>, mtread)
+mtrids() { sed -n "s/^MT_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/state.env" | sort -u | tr '\n' ' '; }
+# txjudge <R0 facts> <RS facts> <T0> <reticulum backends> <kit radios> <running radios> <the kit's Meshtastic sends> <meshtastic
+# backends>: "<rid> <frames>" per radio, else "<rid>
 # UNREADABLE". frames = max(the daemon's TX + its transmit ERRORs of the run, the mirrors' TX) + the direct TX. A radio's own
 # Reticulum log is a mirror where the kit read its backend as daemon (the frames went through the daemon), else direct (spi,
-# or a backend not read: the safe side). UNREADABLE (fail closed: no evidence is never 0): a count not a number; an RF log present at R0 (even
+# or a backend not read: the safe side); the same for its Meshtastic log (mtrids), whose kit sends (mtled) are then the daemon's
+# frames too, not added. UNREADABLE (fail closed: no evidence is never 0): a count not a number; an RF log present at R0 (even
 # empty) gone at RS; a file with records at R0 that keeps none from before T0 (lost lines: two rolls, a Clear); a run log
 # smaller, with another head, ERRORs gone, or its cut file changed (any cut loses lines: runtime_fs.cap_start_log); a radio of
 # R0 without its facts at RS; a radio that could send (the kit sent on it: TXR > 0, an instance ran on it at R0, or the kit
@@ -1570,12 +1710,12 @@ rnsrids() { sed -n "s/^RNS_$1_\(r[1-9][0-9]*\)=\(daemon\|spi\)$/\1=\2/p" "$OUT/s
 # log at all (the daemon creates its log at start: daemon_rflog.cpp:67, so a running radio without one logs nothing); a radio
 # the kit sent on that counts 0.
 txjudge() {
-  awk -v t0="$3" -v rr="$4" -v kr="${5:-}" -v ar="${6:-}" -v ml="${7:-}" '
+  awk -v t0="$3" -v rr="$4" -v kr="${5:-}" -v ar="${6:-}" -v ml="${7:-}" -v mr="${8:-}" '
     function n(v) {return v ~ /^[0-9]+$/}
     FNR == NR {if ($1 == "F") {f0[$2 " " $4] = 1; cov[$2] = 1; if (n($5) && $5 > 0) had[$2 " " $4] = 1}
       if ($1 == "L") l0[$2] = $3 " " $4 " " $5 " " $6; next}
     $1 == "F" {k = $2 " " $4; seen[k] = 1; cov[$2] = 1; id[$2] = 1; if ($4 == "rf-meshtastic.log") mf[$2] = 1
-      if (!n($5) || !n($7) || (k in had && ($6 == "-" || $6 > t0))) u[$2] = 1; else c[$2, $3] += $7; next}
+      if (!n($5) || !n($7) || (k in had && ($6 == "-" || $6 > t0))) u[$2] = 1; else c[$2, ($4 == "rf-meshtastic.log" ? "mt" : $3)] += $7; next}
     $1 == "L" {id[$2] = 1; ls[$2] = 1; split(l0[$2], a, " ")
       if (($2 in l0) && n($3) && n($5) && n(a[1]) && n(a[3]) && $3 >= a[1] && $4 "" == a[2] "" && $5 >= a[3] && $6 "" == a[4] "") e[$2] = $5 - a[3]; else u[$2] = 1}
     END {for (k in f0) if (!(k in seen)) {split(k, p, " "); u[p[1]] = 1}
@@ -1583,9 +1723,11 @@ txjudge() {
       split(rr, R, " "); for (i in R) {split(R[i], q, "="); if (q[2] == "daemon") vd[q[1]] = 1}; split(kr, K, " "); for (i in K) {kit[K[i]] = 1; id[K[i]] = 1}
       split(ar, A, " "); for (i in A) {act[A[i]] = 1; id[A[i]] = 1}
       split(ml, M, " "); for (i in M) {split(M[i], q, "="); if (n(q[2])) mled[q[1]] = q[2]}
+      split(mr, D, " "); for (i in D) {split(D[i], q, "="); if (q[2] == "daemon") md[q[1]] = 1}
       for (r in id) {if ((r in kit || r in act) && !(r in cov)) u[r] = 1
         if (r in u) {print r, "UNREADABLE"; continue}
-        d = c[r, "daemon"] + e[r]; g = c[r, "mirror"] + (r in vd ? c[r, "rns"] : 0); t = (d > g ? d : g) + c[r, "direct"] + (r in vd ? 0 : c[r, "rns"]) + (r in mf ? mled[r] : 0)
+        d = c[r, "daemon"] + e[r]; g = c[r, "mirror"] + (r in vd ? c[r, "rns"] : 0) + (r in md ? c[r, "mt"] : 0)
+        t = (d > g ? d : g) + c[r, "direct"] + (r in vd ? 0 : c[r, "rns"]) + (r in md ? 0 : c[r, "mt"] + (r in mf ? mled[r] : 0))
         print r, (r in kit && t == 0 ? "UNREADABLE" : t)}}' \
     "$1" "$2" | sort; }
 # txlines <file> <radios>: exactly one "<rid> <frames|UNREADABLE>" per radio named, no other radio
@@ -1605,7 +1747,7 @@ row_RS() {
   [ "$MODE" = dry ] || { [ ! -s "$EVD/UNRESOLVED.txt" ] || fail "RS: unresolved after verify: $(tr '\n' '|' < "$EVD/UNRESOLVED.txt")"; }
   local b pr; for b in $BOXES; do must $b "RS-$b-tx.txt" "$(txcount $b "R0-$b-tx.txt")"
     must $b "RS-$b-boot.txt" "cat /proc/sys/kernel/random/boot_id"; [ "$MODE" = dry ] && continue; eq "RS $b: no reboot" "$(body "RS-$b-boot.txt")" "$(getk BOOT_$b)"
-    txjudge "$OUT/R0-$b-tx.txt" "$OUT/RS-$b-tx.txt" "$(getk "T0_$b" 0)" "$(rnsrids $b)" "$(kitrids $b)" "$(runrids $b)" "$(mtled $b)" > "$OUT/RS-$b-tx-run.txt" \
+    txjudge "$OUT/R0-$b-tx.txt" "$OUT/RS-$b-tx.txt" "$(getk "T0_$b" 0)" "$(rnsrids $b)" "$(kitrids $b)" "$(runrids $b)" "$(mtled $b)" "$(mtrids $b)" > "$OUT/RS-$b-tx-run.txt" \
       || fail "RS $b: the TX count judge failed (rc $?): no count, no pass"
     txlines "$OUT/RS-$b-tx-run.txt" "$(grep -E '^ROW ' "$OUT/R0-$b-radios.txt" | awk '{print $2}' | tr '\n' ' ')" \
       || fail "RS $b: the TX count has not exactly one valid line per radio of R0's hardware list ($(tr '\n' '|' < "$OUT/RS-$b-tx-run.txt"))"
@@ -1757,7 +1899,8 @@ ROW r4 pinedio-usb-1262 868 True serial= port=1-1 hp=True'
     hp 'no read' 1; [ $? = 2 ] ) || sc power-guards "dpower/spower/hpower: a bad power, grant, cap or read is not a STOP"
   ! declare -f | grep -nE 'notrun[_a-z]* [0-9].*(power|HIGHPOWER|above (7|17))' | grep -v -e TRACKER_DBM -e 'serial answers' | grep -q . || sc power-guards "a power guard ends in NOT RUN"
   before() { case "$(declare -f "$1")" in *"$2"*"$3"*) return 0;; *) return 1;; esac; }
-  before row_1 'R1-$b-$r-d' 1-start.txt && before row_2 'R2-$b-$r-d' 2-start.txt && before row_3 'pmust "$b" 3-cap.txt mt_cap' 3-start.txt && before row_4 'R4-$b-$r-d' 4-start.txt \
+  before row_1 'R1-$b-$r-d' 1-start.txt && before row_2 'R2-$b-$r-d' 2-start.txt && before mt_up 'pmust "$b" "$id-cap$t.txt" mt_cap' 'started "$b" "$id-start$t.txt"' \
+    && before mt_up 'dpower "$b" "$r" "$q"' 'started "$b" "$id-start$t.txt"' && before row_4 'R4-$b-$r-d' 4-start.txt \
     || sc power-guards "a stack starts before its power read"
   before rnsx 'tx "$pk" 2 control --reserve' '-tx2-go.txt' && before rnsx 'tx "$x" 1 control --reserve' '-tx2-go.txt' && before row_2 'tx R2-tracker 1 control --reserve' '2-box-send.txt' \
     || sc power-guards "an automatic send is not reserved before the send that triggers it"
@@ -1869,11 +2012,11 @@ for v in $(compgen -v PEER_); do [[ $v =~ ^PEER_[a-z0-9]+$ ]] && export "$v"; do
 export RFPROOF_RNS_CONFIG=$RNSCFG   # the peer's Reticulum exchange takes the shared rnsd's RPC key from its config
 [[ "$NPREFIX" =~ ^[a-z]{2,6}$ ]] || stop "NONCE_PREFIX: 2..6 of a-z"
 # the rows of this run (the table order)
-LANE=${LANE:-fast}; case "$LANE" in fast|full|rns) ;; *) stop "LANE=fast|full|rns";; esac
+LANE=${LANE:-fast}; case "$LANE" in fast|full|rns|mt) ;; *) stop "LANE=fast|full|rns|mt";; esac
 if [ -n "${ROWS_ONLY:-}" ]; then for r in $ROWS_ONLY; do [ -n "${RROW[$r]:-}" ] || stop "ROWS_ONLY: '$r' is not a row id"; done
   [ -z "$(printf '%s\n' $ROWS_ONLY | sort | uniq -d)" ] || stop "ROWS_ONLY names a row twice"
   RUN=$(for r in $RIDS; do case " $ROWS_ONLY " in *" $r "*) echo "$r";; esac; done | tr '\n' ' ')
-else RUN=$(for r in $RIDS; do case "$LANE $(rowf "$r" lane)" in "fast fast"|"full fast"|"full full"|"rns rns") echo "$r";; esac; done | tr '\n' ' '); fi   # rns: its own
+else RUN=$(for r in $RIDS; do case "$LANE $(rowf "$r" lane)" in "fast fast"|"full fast"|"full full"|"rns rns"|"mt mt") echo "$r";; esac; done | tr '\n' ' '); fi   # rns: its own
 RUN=${RUN% }
 # stdin: the box passwords, then the PIN (live only), read once, then closed
 unset MC_PIN PW_H PW_Z
