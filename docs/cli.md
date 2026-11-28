@@ -72,6 +72,9 @@ sudo bash bootstrap-deps.sh --spi-mode soft-cs --with-gui   # ONLY on a machine 
 
 It runs on a Raspberry Pi, or on Debian 13 / Ubuntu 26.04 on x86_64; on any other platform it prints a
 warning and continues.
+Off a Pi it leaves `config.txt` alone (any `--spi-mode` acts as `skip`), installs no Pi-only package
+(`liblgpio-dev`), grants only the hardware groups the system has, and skips the
+[time source](operations.md#clock) when the machine has a hardware clock.
 
 `bootstrap-deps.sh` flags:
 
