@@ -2,14 +2,15 @@
 
 A stack's artifact covers some of its components; a component another one names by `backend_depends` and the
 artifact does not cover is installed from source at its manifest pin, and builds like any source. The one definition
-(`components`) serves install, update, build and their remedies; `adopt` is the install's own step.
+(`components`) serves install, update, build and their remedies; `adopt` is the install's own step;
+`build_block_reason` is the one build gate of `lhpc build` and the console's build job.
 """
 from __future__ import annotations
 
 import contextlib
 import dataclasses
 
-from . import instances, reslock, source_registry
+from . import instances, reslock, source_registry, web_client
 from .service_base import ActionResult, AdmissionRefused
 
 
@@ -23,6 +24,16 @@ def components(svc, stack_id: str) -> tuple:
     named = {d for c in st.components for d in instances.backend_extra(c, {b for b, _ in c.backend_depends})}
     return tuple(c for c in st.components
                  if c.id in named and c.source and c.source.pin_commit and c.id not in spec.covers)
+
+
+def build_block_reason(svc, target: str) -> str:
+    """Why `target` cannot build on the binary channel, or "" when it builds: the stack and what its artifact covers
+    have no source tree to build from; the web client and `components` build like any source."""
+    sid = svc.stack_of(target) or target
+    blk = svc.binary_block_reason(sid, "build")
+    if not blk or target == web_client.COMPONENT or target in {c.id for c in components(svc, sid)}:
+        return ""
+    return blk
 
 
 def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> ActionResult:

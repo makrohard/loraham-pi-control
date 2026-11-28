@@ -3,7 +3,7 @@
 Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
 from __future__ import annotations
 
-from . import jobs, procident, runtime_fs, validators
+from . import binary_extras, jobs, procident, runtime_fs, validators
 from . import rflog as _rflog
 from .model import RunState
 from .paths import PathContainmentError
@@ -146,8 +146,8 @@ class JobsOpsMixin:
                 # source-only selectors are validated against the source tuple.
                 if (_cerr := self.channel_error(_sid, source)):
                     return None, "blocked", _cerr
-            elif op in ("build", "test") and (_blk := self.binary_block_reason(
-                    _sid, "build" if op == "build" else "host tests")):
+            elif ((op == "build" and (_blk := binary_extras.build_block_reason(self, target)))
+                    or (op == "test" and (_blk := self.binary_block_reason(_sid, "host tests")))):
                 return None, "blocked", _blk
             items, err = self._resolve(target)
             if err:

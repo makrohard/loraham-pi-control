@@ -48,9 +48,7 @@ class BuildOpsMixin:
         # A binary-installed stack has no source tree to build FROM (and its artifacts would be
         # overwritten by a half-built one). Refuse with the switch-back command, never attempt it.
         _sid = self.stack_of(target) or target
-        # A binary install's extras (binary_extras.components: sources the artifact does not cover) build like any source.
-        if (target != web_client.COMPONENT and target not in {c.id for c in binary_extras.components(self, _sid)}
-                and (_blk := self.binary_block_reason(_sid, "build"))):
+        if (_blk := binary_extras.build_block_reason(self, target)):
             return ActionResult(False, f"Refusing to build '{target}': {_blk}",
                                 next_commands=[f"lhpc install {_sid} --source pinned --yes"],
                                 data={"binary_channel": True})

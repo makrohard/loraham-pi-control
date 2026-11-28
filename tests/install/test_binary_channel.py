@@ -774,18 +774,22 @@ def test_build_refused_on_binary_stack(tmp_path, monkeypatch, binary_receipt):
     assert any("--source pinned" in c for c in res.next_commands)
 
 
+def _binary_meshtastic_with_adopted_bridge(svc, binary_receipt):
+    """meshtastic on the binary channel with its bridge adopted at the manifest pin (binary_extras.adopt's result)."""
+    binary_receipt(svc, "meshtastic")
+    bridge = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic-bridge")
+    svc._paths.resolve_source(bridge.source.path).mkdir(parents=True)
+    source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+        source_rel=bridge.source.path, remote=bridge.source.remote, selector="pinned",
+        resolved_commit=bridge.source.pin_commit, adopted_at=2.0, txn_id="txn-1", components=(bridge.id,)))
+
+
 def test_build_of_a_binary_install_extra_is_not_refused(tmp_path, monkeypatch, binary_receipt):
     """On a binary meshtastic the bridge (binary_extras: a backend's source the artifact does not cover) builds;
     the stack build stays refused. Kill pair: meshcom-gps-relay is uncovered too but shares the covered
     meshcom-qemu tree the artifact overlays, so its build stays refused (the refusal's own reason)."""
-    from lhpc.core import source_registry
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
-    binary_receipt(svc, "meshtastic")
-    bridge = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic-bridge")
-    svc._paths.resolve_source(bridge.source.path).mkdir(parents=True)       # adopted by the binary install
-    source_registry.write_record(svc._paths, source_registry.RegistryRecord(
-        source_rel=bridge.source.path, remote=bridge.source.remote, selector="pinned",
-        resolved_commit=bridge.source.pin_commit, adopted_at=2.0, txn_id="txn-1", components=(bridge.id,)))
+    _binary_meshtastic_with_adopted_bridge(svc, binary_receipt)
     plan = svc.build("meshtastic-bridge", apply=False)
     assert plan.ok and plan.summary == "Build plan for 'meshtastic-bridge': 1 component(s).", plan.summary
     assert not plan.data.get("binary_channel")
@@ -816,6 +820,22 @@ def test_web_job_refuses_build_on_binary_stack(tmp_path, monkeypatch, binary_rec
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     binary_receipt(svc)
     _job, state, reason = svc.spawn_web_job("build", "daemon")
+    assert state == "blocked" and "prebuilt binary" in reason
+
+
+def test_web_job_build_of_a_binary_install_extra_passes_the_binary_gate(tmp_path, monkeypatch, binary_receipt):
+    """The console's build job takes `lhpc build`'s one gate (binary_extras.build_block_reason): on a binary
+    meshtastic the bridge passes it, the stack and the uncovered-but-overlaid meshcom-gps-relay stay refused. The
+    build round is stubbed to stop right after the gate, so nothing spawns."""
+    from lhpc.core import web_build
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    _binary_meshtastic_with_adopted_bridge(svc, binary_receipt)
+    monkeypatch.setattr(web_build, "round_for", lambda *a, **kw: ([], "", "past the binary gate"))
+    assert svc.spawn_web_job("build", "meshtastic-bridge")[1:] == ("blocked", "past the binary gate")
+    _job, state, reason = svc.spawn_web_job("build", "meshtastic")
+    assert state == "blocked" and "prebuilt binary" in reason
+    binary_receipt(svc, "meshcom")
+    _job, state, reason = svc.spawn_web_job("build", "meshcom-gps-relay")
     assert state == "blocked" and "prebuilt binary" in reason
 
 
