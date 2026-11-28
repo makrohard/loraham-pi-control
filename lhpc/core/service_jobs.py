@@ -303,9 +303,9 @@ class JobsOpsMixin:
                 main_id = s.main if s else None
                 pi = next((i for i, (c, _, _) in enumerate(bj) if c.id == main_id), 0)
                 ordered = [bj[pi]] + [j for i, j in enumerate(bj) if i != pi]
-                ordered.sort(key=lambda j: j[0].id == web_client.COMPONENT)   # last: its CLI child holds admission
+                ordered.sort(key=lambda j: op == "build" and j[0].id == web_client.COMPONENT)   # last: it holds admission
                 spawn_fns = [(lambda c=c: _spawn_cli("build", c.id, [], env={"PYTHONUNBUFFERED": "1"}))  # live log
-                             if c.id == web_client.COMPONENT
+                             if op == "build" and c.id == web_client.COMPONENT
                              else (lambda c=c, st=st, nm=nm: _spawn_build(c, st, nm)) for (c, st, nm) in ordered]
 
             round_lock = build_plan.round_lock(self._paths, self._system.fs)  # "" = this box runs jobs in parallel

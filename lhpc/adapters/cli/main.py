@@ -1742,8 +1742,8 @@ def _run(argv: list[str] | None = None) -> int:
             return _g
         res = svc.build(args.target, apply=True, on_admit=lambda: jobresult.mark_running(svc._paths, web, aid))
         rc = _render(res)
-        jobresult.terminalize(svc._paths, web, aid, "done" if rc == 0 else "failed",
-                              detail="" if rc == 0 else "build failed", refusal=jobresult.refusal_from(res))
+        # No detail: a failed build's banner names its log, which holds the cause (service_maintenance).
+        jobresult.terminalize(svc._paths, web, aid, "done" if rc == 0 else "failed", refusal=jobresult.refusal_from(res))
         return rc
     if args.command == "logs":
         return _render(svc.logs(args.target, lines=args.lines))

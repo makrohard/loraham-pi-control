@@ -1,5 +1,6 @@
-"""The typed `none_compatible` refusal travels from the detached web install job to the console (the job
-result's `refusal` field)."""
+"""The console's detached CLI jobs and their child: the typed `none_compatible` refusal travels from the web
+install job to the console (the job result's `refusal` field), and the web client's Build runs as
+`lhpc build meshtastic-web --web-result …` (its line kept, its gates, its log, its banner)."""
 import os
 
 import pytest
@@ -104,7 +105,7 @@ def _web_box(tmp_path, monkeypatch, binary_receipt, line):
     return svc
 
 
-def _web_calls(svc, monkeypatch, fetch=lambda: None):
+def _web_calls(svc, monkeypatch, fetch=lambda: None, install_ok=True):
     """web_client.install and Lifecycle.build stubbed (real signatures); each call is recorded with the
     attempt's state at that moment."""
     from lhpc.core import web_client
@@ -114,7 +115,8 @@ def _web_calls(svc, monkeypatch, fetch=lambda: None):
 
     def install(svc_, selector_="", apply=False):
         calls.append(("install", selector_, apply, jobresult.read_one(svc._paths, _WEB_LOG)["state"]))
-        return ActionResult(True, f"Installed the web client ({selector_}).")
+        return ActionResult(install_ok, f"Installed the web client ({selector_})." if install_ok
+                            else "Could not install the web client: index unreachable.")
 
     def build(self, comp, timeout=None, log_base=None, redactor=None, should_cancel=None,
               on_log_open=None, marker_extra="", inputs=None, rev=None):
@@ -146,6 +148,18 @@ def test_the_web_build_child_keeps_a_recorded_stable_line(tmp_path, monkeypatch,
     assert _build_child(svc, monkeypatch) == 0
     assert calls == [("install", "stable", True, "running")]
     assert jobresult.read_one(svc._paths, _WEB_LOG)["state"] == "done"
+
+
+@pytest.mark.needs_session                 # the job marker carries this process's identity
+def test_a_failed_web_build_childs_banner_names_its_log_and_the_retry(tmp_path, monkeypatch, binary_receipt):
+    """The banner of a failed console Build of the web client: the static hint, the retry and its log (which holds
+    web_client.install's message) — no generic stored word in it."""
+    svc = _web_box(tmp_path, monkeypatch, binary_receipt, "stable")
+    _web_calls(svc, monkeypatch, install_ok=False)
+    assert _build_child(svc, monkeypatch) == 1
+    assert [(t["state"], t["hint"]) for t in svc.running_tasks() if t.get("log") == _WEB_LOG] == [
+        ("failed", "Build failed — open the log to see the error. Retry: lhpc build meshtastic-web --yes"
+                   " — log: logs/build-meshtastic-web.log")]
 
 
 @pytest.mark.needs_session                 # the job marker carries this process's identity

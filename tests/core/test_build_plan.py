@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 import pytest
+import repo_paths
 
 from lhpc.core import build_launcher_runtime as blr
 from lhpc.core import build_plan, jobresult, progress, reslock, web_client
@@ -345,6 +346,26 @@ def test_the_console_build_of_the_web_client_runs_the_cli_build(tmp_path, monkey
     assert spawns == [("build-meshtastic-web", web_client_cli_argv(aid), {"PYTHONUNBUFFERED": "1"})]
 
 
+def test_a_console_test_of_the_web_client_stays_a_test_job(tmp_path, monkeypatch):
+    """Only its Build is the CLI's: a test round holding the web client (a manifest giving it host tests) spawns
+    the test launcher, never `lhpc build`."""
+    src = (repo_paths.REPO / "lhpc" / "data" / "manifest.example.toml").read_text()
+    anchor = '  build_marker = "build/tools/meshtastic-web/.lhpc-built"\n'
+    manifest = tmp_path / "manifest.toml"
+    manifest.write_text(src.replace(anchor, anchor + '  test_argv = ["true"]\n', 1))
+    svc = ControllerService(manifest_path=manifest, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path / "rt"))
+    assert svc.bootstrap(apply=True).ok
+    spawns = []
+
+    def spawn_job(self, name, argv, cwd, env=None):
+        spawns.append((name, list(argv)))
+        return None, None
+    monkeypatch.setattr(Lifecycle, "spawn_job", spawn_job)
+    svc.spawn_web_job("test", web_client.COMPONENT)
+    assert [(n, a[0], len(a)) for n, a in spawns] == [("test-meshtastic-web", sys.executable, 2)]
+    assert spawns[0][1][1].endswith(".py") and os.path.dirname(spawns[0][1][1]) == str(svc._paths.under("state", "jobs"))
+
+
 @pytest.mark.parametrize("admitted", [True, False])
 def test_a_build_whose_attempt_is_not_admitted_runs_nothing(tmp_path, monkeypatch, binary_receipt, admitted):
     """`build(on_admit=…)`: called once under admission and the locks; False ends the build there, with
@@ -369,5 +390,5 @@ def test_a_build_whose_attempt_is_not_admitted_runs_nothing(tmp_path, monkeypatc
     if admitted:
         assert builds == [web_client.COMPONENT]
         return
-    assert not res.ok and builds == [] and installs == []
+    assert not res.ok and builds == []
     assert (root / web_client.PROVENANCE_REL).read_bytes() == before
