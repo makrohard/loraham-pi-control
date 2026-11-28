@@ -239,12 +239,22 @@ def test_labfs_overlay_missing_present_and_uptime(tmp_path, monkeypatch):
 def test_labfs_has_every_filesystem_probe_and_the_simulated_groups_exist(tmp_path, monkeypatch):
     # LabFs wraps the product's FileSystem: a probe it lacks fails only in the lab (a binary stack install there
     # once ended on a missing group_exists). The simulated hardware's spi/gpio groups exist even where the host has
-    # none; any other group is the host's answer.
+    # none; any other group is the host's answer. The completeness check reads LabFs's own methods: a probe it
+    # gained by inheritance or a mixin would also fail it (LabFs is a plain wrapper today).
     probes = {n for n in vars(FileSystem) if not n.startswith("_")}     # the protocol's methods, not Python's names
+    assert {"exists", "group_exists"} <= probes
     assert probes - set(vars(LabFs)) == set()
-    fs = LabFs(FakeSystem(absent_group_names=frozenset({"spi", "gpio", "dialout"})),
+    fs = LabFs(FakeSystem(absent_group_names=frozenset({"spi", "gpio", "plugdev"})),
                make_lab_root(tmp_path, monkeypatch))
-    assert (fs.group_exists("spi"), fs.group_exists("gpio"), fs.group_exists("dialout")) == (True, True, False)
+    assert tuple(fs.group_exists(g) for g in ("spi", "gpio", "dialout", "plugdev")) == (True, True, True, False)
+
+
+def test_lab_service_start_gate_finds_no_missing_group_for_meshtastic(tmp_path, monkeypatch):
+    # The path the testlab run failed on: a lab service's start gate asks the lab filesystem whether the
+    # component's groups exist (lifecycle present_groups -> LabFs.group_exists).
+    svc = ControllerService(paths=make_lab_root(tmp_path, monkeypatch))
+    comp = next(c for st in svc.stacks() if st.id == "meshtastic" for c in st.components if c.id == "meshtastic")
+    assert [r.groups for r in svc._lifecycle().missing_requirements(comp) if r.groups] == []
 
 
 # --- spawn guard / boot identity ----------------------------------------------------------
