@@ -99,8 +99,9 @@ The daemon backend still needs a meshtasticd with transparent radio (the dev lan
 (the OBS package's), which links X11/libinput/xkbcommon for an on-device UI. Steps: a managed PlatformIO 6.1.19 venv → `pio run -e
 native` → the **link gate** (`meshtastic-link-gate.sh`: `readelf -d` + `ldd` must show no SDL, X11,
 Wayland, Mesa/GL, LLVM, PulseAudio, ALSA, libinput, xkbcommon or GTK; fail-closed) → the CLI venv.
-The stack's build then fetches the **web client** as its own component (`meshtastic-web-assets.sh`:
-the meshtastic/web release LHPC pins by version and sha256, verified on every install — v2.7.2,
+The stack's build then installs the **web client** as its own component on its recorded line
+([the web client](../provenance.md#the-web-client)) — by default the meshtastic/web release LHPC pins by
+version and sha256 (`meshtastic-web-assets.sh`, verified on every install — v2.7.2,
 independent of the firmware's `bin/web.version`, which is upstream's ESP32 last-known-good). The completion marker lives in the checkout and
 is written after the last step, so an updated checkout reads *Build required to start* until rebuilt. A
 native build takes about 2¾ h on a Pi Zero 2W.

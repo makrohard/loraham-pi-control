@@ -80,6 +80,25 @@ def _unit_plumbing_refusal(flag: str, unit: str, use: str):
 
 
 
+def _web_job_gate(svc, web: str, expected: str, op: str, target: str, aid: str) -> int | None:
+    """The three gates a console job's child passes before it touches the box: its result name is bound to
+    this target, the parent tracked this attempt, and the startup flag is cleared. None = passed, else 3
+    (nothing changed)."""
+    import os as _os
+
+    from lhpc.core import jobresult, webjob_gate
+    if web != expected:
+        print(f"web {op}: result name is not bound to this target — refusing.")
+        return 3
+    if not webjob_gate.verify_tracked(svc._paths, web, op, target, aid, _os.getpid()):
+        print(f"web {op}: parent tracking not confirmed — refusing (no mutation).")
+        return 3
+    if not jobresult.mark_gate_passed(svc._paths, web, aid):
+        print(f"web {op}: could not clear the startup flag — refusing (no mutation).")
+        return 3
+    return None
+
+
 def _apply_flow(run, yes: bool) -> int:
     """Show a dry-run plan, then apply it after confirmation (or with --yes)."""
     plan = run(False)
@@ -751,6 +770,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_build = sub.add_parser("build", help="Build a stack/component")
     p_build.add_argument("target", help="Stack/component id")
     p_build.add_argument("--yes", action="store_true", help="Apply without confirmation")
+    # Internal (console job only, as install's): the web client's Build runs here as a detached job.
+    p_build.add_argument("--web-result", default="", help=argparse.SUPPRESS)
+    p_build.add_argument("--attempt-id", default="", help=argparse.SUPPRESS)
 
     p_logs = sub.add_parser("logs", help="Show a bounded tail of a component's log")
     p_logs.add_argument("target", help="Stack/component id")
@@ -1247,19 +1269,10 @@ def _run(argv: list[str] | None = None) -> int:
         # zero-change install must acquire the authoritative source guard and record admission (mark_running →
         # admitted) before finishing, so a no-op reports admitted+done, never a false "blocked". One terminal
         # result across all exits.
-        import os as _os
-
-        from lhpc.core import jobresult, webjob_gate
+        from lhpc.core import jobresult
         aid = getattr(args, "attempt_id", "") or ""
-        if web != f"install-{args.stack}.log":                 # strictly bound to install-<stack>.log
-            print("web install: result name is not bound to this target — refusing.")
-            return 3
-        if not webjob_gate.verify_tracked(svc._paths, web, "install", args.stack or "", aid, _os.getpid()):
-            print("web install: parent tracking not confirmed — refusing (no mutation).")
-            return 3
-        if not jobresult.mark_gate_passed(svc._paths, web, aid):
-            print("web install: could not clear the startup flag — refusing (no mutation).")
-            return 3
+        if (_g := _web_job_gate(svc, web, f"install-{args.stack}.log", "install", args.stack or "", aid)) is not None:
+            return _g
         _wchan = args.source or (svc.default_channel(args.stack) if args.stack else "pinned")
         # The BUILD dep gate applies to source installs only (see _do_install).
         res = None                                         # the dep gate carries no pin refusal
@@ -1413,22 +1426,14 @@ def _run(argv: list[str] | None = None) -> int:
         # locked operation; the hook marks the attempt RUNNING under every lock, right before the
         # first mutation (for a restart: before the stop) — a superseded attempt cancels there, only a
         # first-start save before it (MT v6 §3.3). ONE terminal marker write across all exits.
-        import os as _os
-
-        from lhpc.core import instances, jobresult, webjob_gate
+        from lhpc.core import instances, jobresult
         from lhpc.core.outcomes import manual_required_only
         from lhpc.core.services import ActionResult as _AR
         op = "restart" if args.restart else "start"
         web, aid = args.web_result or "", args.attempt_id or ""
-        if web != f"web-{op}-{args.target}" + (f"-{args.radio}" if args.radio else "") + ".log":   # bound to it
-            print(f"web {op}: result name is not bound to this target — refusing.")
-            return 3
-        if not webjob_gate.verify_tracked(svc._paths, web, op, args.target, aid, _os.getpid()):
-            print(f"web {op}: parent tracking not confirmed — refusing (no mutation).")
-            return 3
-        if not jobresult.mark_gate_passed(svc._paths, web, aid):
-            print(f"web {op}: could not clear the startup flag — refusing (no mutation).")
-            return 3
+        _bound = f"web-{op}-{args.target}" + (f"-{args.radio}" if args.radio else "") + ".log"
+        if (_g := _web_job_gate(svc, web, _bound, op, args.target, aid)) is not None:
+            return _g
 
         inst = None
         if args.radio:
@@ -1727,7 +1732,19 @@ def _run(argv: list[str] | None = None) -> int:
                       + "\n  ".join(ap_gap["commands"]))
         return 0
     if args.command == "build":
-        return _apply_flow(lambda a: svc.build(args.target, apply=a), yes=args.yes)
+        if not args.web_result:
+            return _apply_flow(lambda a: svc.build(args.target, apply=a), yes=args.yes)
+        # The console's job: the three gates, then the service APPLY path directly (never `_apply_flow`,
+        # so nothing is printed before the build's step), one terminal result across all exits.
+        from lhpc.core import jobresult
+        web, aid = args.web_result, args.attempt_id or ""
+        if (_g := _web_job_gate(svc, web, f"build-{args.target}.log", "build", args.target, aid)) is not None:
+            return _g
+        res = svc.build(args.target, apply=True, on_admit=lambda: jobresult.mark_running(svc._paths, web, aid))
+        rc = _render(res)
+        jobresult.terminalize(svc._paths, web, aid, "done" if rc == 0 else "failed",
+                              detail="" if rc == 0 else "build failed", refusal=jobresult.refusal_from(res))
+        return rc
     if args.command == "logs":
         return _render(svc.logs(args.target, lines=args.lines))
     if args.command == "rflog":

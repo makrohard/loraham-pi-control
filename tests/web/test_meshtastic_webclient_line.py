@@ -110,3 +110,34 @@ def test_r8_control_another_stack_has_no_web_client_control(web, tmp_path):
     client, _svc = _console(web, tmp_path)
     doc = parse(client.get("/stacks/kiss/body").get_data(as_text=True))
     assert not doc.present("webclient-line")
+
+
+def _fields(doc, form):
+    return {i["name"]: i["value"] or "" for i in doc.within(form).find("input") if i["name"]}
+
+
+def test_r9_the_web_clients_build_on_the_page_runs_the_cli_build(web, tmp_path, monkeypatch):
+    """RED before: the page's Build of the web client (and a stale op=build POST) rendered a launcher of its
+    steps, which fetched the pin over a recorded stable/dev line. The rendered form, then its confirm form."""
+    import sys
+
+    from lhpc.core import jobresult
+    from lhpc.core.lifecycle import Lifecycle
+    spawns = []
+
+    def spawn_job(self, name, argv, cwd, env=None):
+        spawns.append(list(argv))
+        return None, None                          # "could not start": the argv is what we check
+    monkeypatch.setattr(Lifecycle, "spawn_job", spawn_job)
+    client, svc = _console(web, tmp_path, line="stable", version="2.7.1")
+    doc = parse(client.get("/stacks?open=meshtastic").get_data(as_text=True))
+    builds = [f for f in doc.find("form") if {("op", "build"), ("target", web_client.COMPONENT)}
+              <= set(_fields(doc, f).items())]
+    assert len(builds) == 1, len(builds)
+    confirm = parse(client.post("/action", data=_fields(doc, builds[0])).get_data(as_text=True))
+    forms = [f for f in confirm.find("form") if _fields(confirm, f).get("confirmed") == "yes"]
+    assert len(forms) == 1, len(forms)
+    client.post("/action", data=_fields(confirm, forms[0]))
+    aid = jobresult.read_one(svc._paths, "build-meshtastic-web.log")["attempt_id"]
+    assert spawns == [[sys.executable, "-m", "lhpc", "build", web_client.COMPONENT, "--yes",
+                       "--web-result", "build-meshtastic-web.log", "--attempt-id", aid]]

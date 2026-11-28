@@ -24,6 +24,7 @@ from . import (
     build_plan,
     instance_liveness,
     instances,
+    jobresult,
     known_bands,
     meshcom_image,
     radio_start,
@@ -1641,10 +1642,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             if on_admit is not None and not on_admit():
                 if _retire_note:
                     self.binary_recover()      # put the set-aside artifact back
-                return ActionResult(False, "Install superseded before admission — nothing was changed.",
-                                    details=["  nothing to run here — this console attempt was "
-                                             "replaced or dismissed in the task banner before it "
-                                             "was admitted; the banner shows the current one"])
+                return jobresult.superseded("Install superseded before admission — nothing was changed.")
             for path, comp, selector, resolved in groups:
                 dest = self._paths.resolve_source(path)
                 # DESCRIPTOR-PROVEN skip: only a healthy managed DIRECTORY is "already

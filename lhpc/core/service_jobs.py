@@ -3,7 +3,7 @@
 Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
 from __future__ import annotations
 
-from . import binary_extras, jobs, procident, runtime_fs, validators
+from . import binary_extras, jobs, procident, runtime_fs, validators, web_client
 from . import rflog as _rflog
 from .model import RunState
 from .paths import PathContainmentError
@@ -196,20 +196,17 @@ class JobsOpsMixin:
                     jobresult.terminalize(self._paths, log, aid, "failed", detail=terr[:200])
                 return outcome
 
-            def _spawn_install():
-                name = f"install-{target}"
-                log, aid = name + ".log", uuid.uuid4().hex
-                if not jobresult.reserve(self._paths, log, aid, "install", target,
-                                         self.stack_of(target) or "", src_keys):
-                    return None, aid, "could not record the install job (a live attempt exists)"
+            def _spawn_cli(op, cid, keys, args=(), env=None):   # the CLI's own `lhpc <op> <cid> --yes` as the job
+                log, aid = f"{op}-{cid}.log", uuid.uuid4().hex
+                if not jobresult.reserve(self._paths, log, aid, op, cid, self.stack_of(cid) or "", keys):
+                    return None, aid, f"could not record the {op} job (a live attempt exists)"
                 with jobresult.settle_on_raise(self._paths, log, aid):
-                    argv = [sys.executable, "-m", "lhpc", "install", target, "--yes", "--source", source,
-                            "--web-result", log, "--attempt-id", aid]
-                    ln, pid = life.spawn_job(name, argv, runtime)
+                    argv = [sys.executable, "-m", "lhpc", op, cid, "--yes", *args, "--web-result", log, "--attempt-id", aid]
+                    ln, pid = life.spawn_job(log[:-4], argv, runtime, env=env)
                     if not ln or not pid:
                         jobresult.terminalize(self._paths, log, aid, "failed", detail="could not start")
-                        return None, aid, f"could not start install for '{target}'"
-                return log, aid, (ln, pid, target)
+                        return None, aid, f"could not start {op} for '{cid}'"
+                return log, aid, (ln, pid, cid)
 
             def _spawn_build(c, steps, name):
                 log, aid = name + ".log", uuid.uuid4().hex
@@ -292,7 +289,7 @@ class JobsOpsMixin:
 
             # ---- ordered job list (primary first) ----
             if op == "install":
-                spawn_fns = [_spawn_install]
+                spawn_fns = [lambda: _spawn_cli("install", target, src_keys, ("--source", source))]
             else:
                 bj = []
                 for c in comps:
@@ -306,7 +303,10 @@ class JobsOpsMixin:
                 main_id = s.main if s else None
                 pi = next((i for i, (c, _, _) in enumerate(bj) if c.id == main_id), 0)
                 ordered = [bj[pi]] + [j for i, j in enumerate(bj) if i != pi]
-                spawn_fns = [(lambda c=c, st=st, nm=nm: _spawn_build(c, st, nm)) for (c, st, nm) in ordered]
+                ordered.sort(key=lambda j: j[0].id == web_client.COMPONENT)   # last: its CLI child holds admission
+                spawn_fns = [(lambda c=c: _spawn_cli("build", c.id, [], env={"PYTHONUNBUFFERED": "1"}))  # live log
+                             if c.id == web_client.COMPONENT
+                             else (lambda c=c, st=st, nm=nm: _spawn_build(c, st, nm)) for (c, st, nm) in ordered]
 
             round_lock = build_plan.round_lock(self._paths, self._system.fs)  # "" = this box runs jobs in parallel
             plog, paid, pout = _launch(spawn_fns[0], _adm_stack)   # primary first; blocked -> NO secondaries

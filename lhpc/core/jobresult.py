@@ -299,6 +299,15 @@ def remove(paths, log, attempt_id) -> bool:
         return _unlink(paths, log)
 
 
+def superseded(summary: str):
+    """The result of a console attempt replaced or dismissed in the task banner before it was admitted (its job's
+    `on_admit` returned False): nothing was run."""
+    from .service_base import ActionResult
+    return ActionResult(False, summary, details=["  nothing to run here — this console attempt was replaced or "
+                                                 "dismissed in the task banner before it was admitted; the banner "
+                                                 "shows the current one"])
+
+
 def supersede(paths, log) -> bool:
     """A later successful build of the same target (the CLI's) makes a stored FAILED marker stale:
     unlink it, under the per-log lock. Any other state (running, unsafe, done) is left as it is.

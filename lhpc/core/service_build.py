@@ -42,7 +42,7 @@ class BuildOpsMixin:
     @invalidates_snapshot
     def build(self, target: str, apply: bool = False, auto_install_ctx=None,
               on_component_log=None, log_base_override: str = "",
-              redactor=None, should_cancel=None) -> ActionResult:
+              redactor=None, should_cancel=None, on_admit=None) -> ActionResult:
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         # A binary-installed stack has no source tree to build FROM (and its artifacts would be
@@ -190,6 +190,8 @@ class BuildOpsMixin:
                                          "problem on the box; report it with this message"])
         try:
             with self._source_operation_guard(src_paths, op="build"):
+                if on_admit is not None and not on_admit():      # a console job's (main.py `build --web-result`)
+                    return jobresult.superseded(f"Build of '{target}' superseded before admission — nothing was run.")
                 # A MeshCore build recreates src/openhop-core/.venv — the interpreter an orphaned
                 # plugin manager (a manager or node that died without its graceful shutdown) may
                 # still be running from. LHPC never spawned those processes and cannot see them;

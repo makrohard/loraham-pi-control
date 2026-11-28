@@ -12,11 +12,13 @@ import ast
 import fcntl
 import os
 import subprocess
+import sys
 
 import pytest
 
 from lhpc.core import build_launcher_runtime as blr
-from lhpc.core import build_plan, progress, reslock
+from lhpc.core import build_plan, jobresult, progress, reslock, web_client
+from lhpc.core.jobs import JobResult, JobState
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.manifest import load_manifest
 from lhpc.core.paths import Paths
@@ -315,3 +317,57 @@ def test_no_console_round_installs_one_local_directory_twice():
             built.update(c.id for c in comps)
             if not again:
                 break
+
+
+# ---- the web client's console Build is the CLI's `lhpc build meshtastic-web` ------------------
+
+_WEB_LOG = "build-meshtastic-web.log"
+
+
+def web_client_cli_argv(aid):
+    """The console job of the web client's Build: the CLI's build, bound to its result and attempt."""
+    return [sys.executable, "-m", "lhpc", "build", web_client.COMPONENT, "--yes",
+            "--web-result", _WEB_LOG, "--attempt-id", aid]
+
+
+def test_the_console_build_of_the_web_client_runs_the_cli_build(tmp_path, monkeypatch):
+    """RED before: the console rendered a launcher of the component's steps, which fetched the pin
+    and left a recorded stable/dev line and the paired meshtasticd behind."""
+    svc, _root = _box(tmp_path)
+    spawns = []
+
+    def spawn_job(self, name, argv, cwd, env=None):
+        spawns.append((name, list(argv), env))
+        return None, None                          # "could not start": the spawn is what we check
+    monkeypatch.setattr(Lifecycle, "spawn_job", spawn_job)
+    svc.spawn_web_job("build", web_client.COMPONENT)
+    aid = jobresult.read_one(svc._paths, _WEB_LOG)["attempt_id"]
+    assert spawns == [("build-meshtastic-web", web_client_cli_argv(aid), {"PYTHONUNBUFFERED": "1"})]
+
+
+@pytest.mark.parametrize("admitted", [True, False])
+def test_a_build_whose_attempt_is_not_admitted_runs_nothing(tmp_path, monkeypatch, binary_receipt, admitted):
+    """`build(on_admit=…)`: called once under admission and the locks; False ends the build there, with
+    no step run and the web client's record untouched (True: the same setup reaches the step)."""
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    svc, root = _box(tmp_path)
+    binary_receipt(svc, "meshtastic", commits=dict.fromkeys(svc.binary_spec("meshtastic").covers, "a" * 40))
+    (root / web_client.ROOT_REL).mkdir(parents=True, exist_ok=True)
+    web_client.write_provenance(svc._paths, {"web_version": "2.7.1", "selector": "binary", "meshtasticd": "a" * 40})
+    before = (root / web_client.PROVENANCE_REL).read_bytes()
+    builds, installs, admits = [], [], []
+
+    def build(self, comp, timeout=None, log_base=None, redactor=None, should_cancel=None,
+              on_log_open=None, marker_extra="", inputs=None, rev=None):
+        builds.append(comp.id)
+        return JobResult(name=f"build-{comp.id}", state=JobState.SUCCEEDED, returncode=0, log_path="")
+    monkeypatch.setattr(Lifecycle, "build", build)
+    monkeypatch.setattr(web_client, "install",
+                        lambda svc, selector_="", apply=False: installs.append(selector_))
+    res = svc.build(web_client.COMPONENT, apply=True, on_admit=lambda: admits.append(1) or admitted)
+    assert admits == [1]
+    if admitted:
+        assert builds == [web_client.COMPONENT]
+        return
+    assert not res.ok and builds == [] and installs == []
+    assert (root / web_client.PROVENANCE_REL).read_bytes() == before

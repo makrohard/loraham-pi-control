@@ -398,6 +398,40 @@ def test_stack_start_runner_refuses_an_untracked_attempt(tmp_path, monkeypatch):
                  "--attempt-id", _A]) == 3                             # the process-log namespace
 
 
+def test_web_install_child_refuses_an_untracked_attempt(tmp_path, monkeypatch):
+    """Install's web child passes the same gate as `_stack-start`'s (one helper): an attempt its parent
+    never tracked (no job marker) is refused, nothing installed, the attempt never admitted."""
+    from lhpc.adapters.cli.main import main
+    svc = _svc(tmp_path)
+    _runner_env(monkeypatch, tmp_path)
+    calls = []
+    monkeypatch.setattr(ControllerService, "install",
+                        lambda self, stack_id=None, apply=False, source="pinned", on_admit=None, **kw:
+                        calls.append(stack_id))
+    assert jobresult.reserve(svc._paths, "install-daemon.log", _A, "install", "daemon", "daemon", [])
+    assert main(["install", "daemon", "--yes", "--source", "binary", "--web-result", "install-daemon.log",
+                 "--attempt-id", _A]) == 3
+    assert calls == []
+    assert jobresult.read_one(svc._paths, "install-daemon.log")["state"] == "starting"
+
+
+@pytest.mark.needs_session                 # the job marker carries this process's identity
+def test_web_build_child_refuses_an_attempt_without_a_result(tmp_path, monkeypatch):
+    """The build child's startup-flag gate: a tracked job whose attempt was never reserved cannot clear
+    its startup flag, so nothing is built."""
+    from lhpc.adapters.cli.main import main
+    svc = _svc(tmp_path)
+    _runner_env(monkeypatch, tmp_path)
+    calls = []
+    monkeypatch.setattr(ControllerService, "build", lambda self, target, apply=False, **kw: calls.append(target))
+    ident = procident.proc_identity(os.getpid())
+    assert jobs.write_job_marker(svc._paths, "build-meshtastic-web.log", os.getpid(), "meshtastic-web", "build",
+                                 ident=ident, attempt_id=_A)
+    assert main(["build", "meshtastic-web", "--yes", "--web-result", "build-meshtastic-web.log",
+                 "--attempt-id", _A]) == 3
+    assert calls == []
+
+
 def test_stack_start_runner_admits_under_the_hook_and_records_done(tmp_path, monkeypatch):
     from lhpc.adapters.cli.main import main
     svc = _svc(tmp_path)
@@ -584,6 +618,60 @@ def test_spawn_web_job_secondary_raise_releases_its_admission(tmp_path, monkeypa
     assert jobresult.read_one(svc._paths, calls[1] + ".log")["state"] == "failed"   # settled
     (tmp_path / updater_units.UNINSTALL_GUARD).write_text('{"pid": 1, "nonce": "x"}')
     assert svc.hmac_apply_start("meshcom", "enable").data.get("admission_blocked")
+
+
+def _admitted_round(svc, monkeypatch, tmp_path):
+    """spawn_web_job with every spawn admitted and tracked; the spawns are recorded, nothing runs."""
+    from lhpc.core.lifecycle import Lifecycle
+    _runner_env(monkeypatch, tmp_path)
+    spawns = []
+
+    def spawn(self, name, argv, cwd, env=None):
+        spawns.append((name, list(argv)))
+        return f"{name}.log", os.getpid()
+    monkeypatch.setattr(Lifecycle, "spawn_job", spawn)
+    monkeypatch.setattr(ControllerService, "_track_or_terminate",
+                        lambda self, *a, **k: (jobs.TrackOutcome.TRACKED, ""))
+    monkeypatch.setattr(ControllerService, "_web_admit_handshake", lambda self, log, aid: ("admitted", ""))
+    return spawns
+
+
+def _web_client_argv(svc):
+    import sys
+    aid = jobresult.read_one(svc._paths, "build-meshtastic-web.log")["attempt_id"]
+    return [sys.executable, "-m", "lhpc", "build", "meshtastic-web", "--yes",
+            "--web-result", "build-meshtastic-web.log", "--attempt-id", aid]
+
+
+def test_the_meshtastic_stack_build_runs_the_web_clients_cli_build_last(tmp_path, monkeypatch):
+    """RED before: the stack's Build gave the web client a launcher of its steps, like its siblings."""
+    import sys
+    svc = _svc(tmp_path)
+    spawns = _admitted_round(svc, monkeypatch, tmp_path)
+    log, admission, _ = svc.spawn_web_job("build", "meshtastic")
+    assert log and admission == "admitted"
+    assert [n for n, _ in spawns] == ["build-meshtastic", "build-meshtastic-bridge", "build-meshtastic-web"]
+    jobs_dir = svc._paths.under("state", "jobs")
+    for _n, argv in spawns[:2]:                     # the launchers: a generated .py under state/jobs
+        assert argv[0] == sys.executable and len(argv) == 2
+        assert argv[1].endswith(".py") and os.path.dirname(argv[1]) == str(jobs_dir)
+    assert spawns[2][1] == _web_client_argv(svc)
+
+
+def test_the_web_clients_job_is_spawned_last_whatever_the_round_order(tmp_path, monkeypatch):
+    """Its CLI child holds task admission for its run, and each later spawn here takes it: it goes last."""
+    from lhpc.core import web_build
+    svc = _svc(tmp_path)
+    spawns = _admitted_round(svc, monkeypatch, tmp_path)
+    real = web_build.round_for
+
+    def round_for(svc_, requested, stack):
+        comps, note, refusal = real(svc_, requested, stack)
+        by = {c.id: c for c in comps}
+        return [by["meshtastic"], by["meshtastic-web"], by["meshtastic-bridge"]], note, refusal
+    monkeypatch.setattr(web_build, "round_for", round_for)
+    svc.spawn_web_job("build", "meshtastic")
+    assert [n for n, _ in spawns] == ["build-meshtastic", "build-meshtastic-bridge", "build-meshtastic-web"]
 
 
 def test_spawn_start_job_raise_before_spawn_settles_the_attempt(tmp_path, monkeypatch):
