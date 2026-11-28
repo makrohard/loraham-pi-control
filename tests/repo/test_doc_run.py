@@ -214,6 +214,13 @@ def test_every_guest_call_ends_a_dead_connection_so_a_wait_bound_can_fire(tmp_pa
     assert set(opts) == {"-o ServerAliveInterval=10 -o ServerAliveCountMax=3"}
 
 
+@pytest.mark.parametrize("value", ["", " ", "\t"])
+def test_a_guest_command_that_is_empty_or_blank_is_a_stop_with_no_guest_call(tmp_path, value):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE), env_extra={"DOC_RUN_SSH": value})
+    assert p.returncode == 2 and p.stdout.splitlines()[0] == "STOP: DOC_RUN_SSH is not set", p.stdout + p.stderr
+    assert calls(g) == []
+
+
 def test_the_curl_config_exists_only_while_the_fetch_block_runs(tmp_path):
     p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo three"))
     assert p.returncode == 0, p.stdout + p.stderr

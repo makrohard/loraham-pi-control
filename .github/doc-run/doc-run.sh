@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # doc-run.sh <doc.md> <FROM sha> <evidence dir> — runs every ```bash block of an install page, in page order, on a
 # fresh guest, as a person at that machine would (docs/install-pc.md "How this page is tested").
-#   DOC_RUN_SSH   the guest as an ssh command line (e.g. "ssh -o BatchMode=yes -i key -p 2222 lhpc@127.0.0.1")
+#   DOC_RUN_SSH   the guest as an ssh command line, argv[0] = the ssh binary (e.g. "ssh -o BatchMode=yes -i key
+#                 -p 2222 lhpc@127.0.0.1")
 #   DOC_RUN_SOURCE  development only: a local clone holding FROM, for a FROM not on GitHub yet (the page's raw URL
 #                 then reads FROM's tree copied into the guest, and the LHPC mirror is cloned from that clone)
 # doc-run.sh --extract-only <doc.md> <FROM sha> <evidence dir> — stage (a) only, no guest.
@@ -56,9 +57,9 @@ done
 say "extracted ${#BLOCKS[@]} blocks; raw URL x$raw_n -> FROM; reset after the clone line"
 [ "$only" = 1 ] && { verdict "DOC-RUN-OK extract-only blocks=${#BLOCKS[@]}"; exit 0; }
 
-[ -n "${DOC_RUN_SSH-}" ] || { verdict "STOP: DOC_RUN_SSH is not set"; exit 2; }
 WORK=$EV; . "$REPO/.github/lane-b/guest.sh"         # g, wait_reboot, wait_up (guest.sh reads G_SSH at call time)
-read -r -a G_SSH <<< "$DOC_RUN_SSH"
+read -r -a G_SSH <<< "${DOC_RUN_SSH-}"
+[ "${#G_SSH[@]}" -gt 0 ] || { verdict "STOP: DOC_RUN_SSH is not set"; exit 2; }   # unset, empty or blank
 # A dead connection (the guest going down under a poll) ends that call after ~30 s, so every wait's bound can fire.
 G_SSH=("${G_SSH[0]}" -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "${G_SSH[@]:1}")
 . "$REPO/.github/scripts/retry.sh"                   # backoff: the lanes' transfer backoff
