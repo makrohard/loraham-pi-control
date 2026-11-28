@@ -70,6 +70,26 @@ def test_the_start_result_carries_the_support_warning_also_when_it_fails(tmp_pat
     assert res.details[-1] == f"  [warning] kiss@{rid}: unsupported on x86_64 (x)"
 
 
+@pytest.mark.parametrize("band, rid", [("433", "r1"), ("868", "r2")])
+def test_the_start_result_carries_the_support_warning_when_it_succeeds(tmp_path, monkeypatch, band, rid):
+    """A start that comes up names what this machine cannot run too (the warning is no failure hint only)."""
+    from lhpc.core.lifecycle import Lifecycle, StartLaunch
+    svc = _svc(tmp_path, "x86_64\n")
+    monkeypatch.setattr(instances, "support_warnings", _echo_instance)
+    monkeypatch.setattr(ControllerService, "hardware_configured", lambda self: True)
+    monkeypatch.setattr(ControllerService, "_ensure_daemon", lambda self, *a, **k: ([], True, ""))
+    for name in ("is_built", "_source_present"):
+        monkeypatch.setattr(ControllerService, name, lambda self, c: True)
+    monkeypatch.setattr(ControllerService, "install_blocker", lambda self, c: "")
+    monkeypatch.setattr(ControllerService, "start_blocking_requirements", lambda self, comp: [])
+    monkeypatch.setattr(Lifecycle, "start", lambda self, s, c, *a, **k: StartLaunch(True, ""))
+    monkeypatch.setattr(ControllerService, "_ready_endpoints_present", lambda self, c, inst: (True, ["up"]))
+    monkeypatch.setattr(ControllerService, "_run_post_start", lambda self, *a, **k: (None, ""))
+    res = svc.run_action("start", "kiss", band=band, apply=True)
+    assert res.ok is True, (res.summary, res.details)
+    assert res.details[-1] == f"  [warning] kiss@{rid}: unsupported on x86_64 (x)"
+
+
 @pytest.mark.parametrize("arch, stack, expected", [
     ("x86_64\n", "meshtastic", ["  [warning] meshtastic: unsupported on x86_64 (needs SPI)"]),
     ("x86_64\n", "reticulum", []),                 # its backend is chosen per instance, at start
@@ -81,6 +101,19 @@ def test_the_install_plan_carries_the_support_warning(tmp_path, arch, stack, exp
     assert res.ok is True, res.summary
     assert [ln for ln in res.details if " unsupported on " in ln] == expected
     assert not expected or res.details[-len(expected):] == expected       # after the plan's own lines
+
+
+@pytest.mark.parametrize("arch, expected", [
+    ("x86_64\n", ["  [warning] meshtastic: unsupported on x86_64 (needs SPI)"]),
+    ("aarch64\n", []),
+])
+def test_the_applied_install_carries_the_support_warning(tmp_path, arch, expected):
+    """Applied, too: the fake system clones nothing, so the install fails on its source on every machine, and only the
+    PC's result names what it cannot run."""
+    res = _svc(tmp_path, arch).install("meshtastic", apply=True)
+    assert (res.ok, res.summary) == (False, "Install (adopt/verify sources): completed with 1 failure(s).")
+    assert [ln for ln in res.details if " unsupported on " in ln] == expected
+    assert not expected or res.details[-len(expected):] == expected       # after the install's own lines
 
 
 def test_an_install_of_every_stack_names_each_one_a_pc_cannot_run(tmp_path):

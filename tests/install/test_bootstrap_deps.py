@@ -584,7 +584,8 @@ def test_off_a_pi_the_time_source_runs_only_without_a_hardware_clock(tmp_path, m
     assert r.returncode == 0, r.stderr
     (merged,) = _merged_install(apt)
     assert "cmake" in merged.split()
-    assert ({"chrony", "gpsd", "fake-hwclock"} <= set(merged.split())) is runs
+    time_source = {"chrony", "gpsd", "fake-hwclock"}
+    assert time_source & set(merged.split()) == (time_source if runs else set())     # all three or none
     assert ("time source SKIPPED: this machine has a hardware clock" in r.stdout) is not runs
 
 
@@ -609,7 +610,7 @@ def test_off_a_pi_only_the_hardware_groups_the_system_has_are_granted(tmp_path, 
     assert r.returncode == 0, r.stderr
     hw = [ln for ln in um.splitlines() if "spi" in ln or "gpio" in ln]
     assert hw == ([] if granted is None else [f"usermod -aG {granted} {_USER}"])
-    assert "usermod -aG plugdev" in um                      # the USB grant is not a hardware group: unchanged
+    assert f"usermod -aG plugdev {_USER}" in um.splitlines()   # the USB grant is not a hardware group: unchanged
 
 
 def test_on_a_pi_the_hardware_groups_are_granted_without_a_lookup(tmp_path):

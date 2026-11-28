@@ -55,7 +55,6 @@ from a component with a `kernel_cs_since` commit (the daemon, Reticulum's `rns`)
 build contains that commit, or names the refusal its start gets with kernel chip selects; on a soft or
 off box the line adds that this is checked at start only with kernel chip selects. On an x86_64 PC it lists
 the stack backends the PC cannot run: Meshtastic and Reticulum's `spi` backend (*unsupported on x86_64 (needs SPI)*).
-An install of Meshtastic, or a start of either, is not refused; it shows a `[warning]` with the same text.
 
 ### deps
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the
@@ -147,6 +146,8 @@ operation: [operations](operations.md#install-channels).
   until they are installed). Never prompts or applies.
 - The binary channel installs the newest published binary for this box, whatever commits it was
   built from ([provenance](provenance.md#the-binary-channel)).
+- On an x86_64 PC an install of Meshtastic is not refused; its result ends with a `[warning]` naming what the PC
+  cannot run ([doctor](#doctor)).
 
 ### auto-install
 `lhpc auto-install [--source binary|pinned|dev|stable] [--tests] [--tx] [--status]
@@ -325,7 +326,8 @@ stack that already runs changes nothing; a GPS feed running without a position s
 
 **Instances.** A stack has one instance on each enabled radio of its bands, `<stack>@<rid>` (`rid` is
 the radio's id in `config/radios.toml`); nothing is listed first. A stack with fixed ports (Reticulum,
-one node) runs one instance at a time: a start of a second is refused, naming the one that runs.
+one node) runs one instance at a time: a start of a second is refused, naming the one that runs. On an x86_64
+PC a start of a backend the PC cannot run ([doctor](#doctor)) is not refused; it ends with a `[warning]` naming it.
 - `lhpc stack start|stop|restart <stack>@<rid>` acts on that instance alone, on its radio's band.
 - A bare `<stack>` is refused with the radios it can run on (`kiss can run on r1 or r3: use kiss@r1 or
   kiss@r3`): `lhpc stack start|stop|restart|poststart`, a bare `lhpc kill` and `lhpc config <stack>` (with
