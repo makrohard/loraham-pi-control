@@ -54,8 +54,8 @@ per-install choice; `lhpc status --versions` shows the current one. Policy:
 
 On the binary channel:
 
-- **No source tree for what the binary covers**: host tests and `build` refuse; a backend's source part the binary
-  does not cover is the exception ([Meshtastic's bridge](stacks/meshtastic.md#backends)); the bounded TX test works.
+- **No source tree for what the binary covers**: host tests refuse; `build` refuses too, except for a backend's source
+  part the binary does not cover ([Meshtastic's bridge](stacks/meshtastic.md#backends)); the bounded TX test works.
 - **meshcom runs open auth** ([stacks/meshcom.md](stacks/meshcom.md)).
 - **Every binary mutation needs the stack stopped** — install, update, retire, uninstall and
   clean recheck this under the operation locks.
