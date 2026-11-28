@@ -10,6 +10,8 @@ Added
   grants only the groups the system has, and a stack start no longer requires a group the system does not have.
 - On a PC, `lhpc doctor`, an install or start of Meshtastic and a start of Reticulum's `spi` backend say *unsupported
   on x86_64 (needs SPI)*; nothing is refused.
+- On a Debian 13 or Ubuntu 26.04 PC, the daemon and MeshCom install from a prebuilt x86 binary, as on a Pi;
+  Meshtastic installs from source there.
 
 Fixed
 
