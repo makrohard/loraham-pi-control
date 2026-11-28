@@ -6,10 +6,10 @@
 # bound checked between calls: a wait may overrun it by one such call). 180 s is over 2x the longest silence of an
 # aarch64 TCG guest seen in lane-b's samples (74 s, a gap between the sampler's calls). One home: doc-run.sh takes it.
 SSH_ALIVE=(-o ServerAliveInterval=10 -o ServerAliveCountMax=18)
-G_SSH=(ssh -q "${SSH_ALIVE[@]}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+G_SSH=(ssh "${SSH_ALIVE[@]}" -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
        -o ConnectTimeout=5 -i "$WORK/key" -p 2222 lhpc@127.0.0.1)
 g() { "${G_SSH[@]}" "$@"; }
-gcp() { scp -q "${SSH_ALIVE[@]}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+gcp() { scp "${SSH_ALIVE[@]}" -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
           -i "$WORK/key" -P 2222 "$1" "lhpc@127.0.0.1:$2"; }
 
 # Every writer into the evidence (a pidfile <f>) has a state record <f>.state: "none" from the job's first step,
