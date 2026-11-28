@@ -219,8 +219,8 @@ to them is one click. With other networks the Webserver Apply passes and the nex
 sets them. A page saved on a port another page held keeps that page's networks in the firewall
 until the next apply; nginx admits only the new page's. A pre-opened port has no listener until
 its page is exposed. While a stack's settings file does not read, no page port is pre-opened and the
-Firewall panel names the file; the firewall then reads changes pending, and an apply in that state
-closes the ports only pre-opened (an exposed page keeps its row).
+Firewall panel names the file. Where the applied firewall holds pre-opened rows that this drops, it
+reads changes pending, and an apply in that state closes those ports (an exposed page keeps its row).
 
 A restart refused by the gate says *restart was not performed; the running stack was left up* with
 the same reason; the dry run (`lhpc stack start <id>` / `lhpc stack restart <id>` without `--yes`)
