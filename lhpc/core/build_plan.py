@@ -1,9 +1,9 @@
 """The one build plan: which components a build covers, in which order, which sources it locks and
 what its receipt records. Plain functions over explicit inputs, shared by the CLI build
 (`ControllerService.build`), the console's detached build (`spawn_web_job`) and the detached
-launcher (`build_launcher_runtime`), so changing any of these rules changes one place. Beside them, which stack's
-binary ships a component, and the refusal a binary update of such a component names (it asks the service for the
-stack's channel check)."""
+launcher (`build_launcher_runtime`), so changing any of these rules changes one place. Beside them, which binary
+stack holds a component and whether its artifact ships it, and the refusal a binary update of such a component names
+(it asks the service for the stack's channel check)."""
 
 from __future__ import annotations
 
@@ -105,23 +105,32 @@ def artifact_capable(stack, comp_id: str) -> bool:
     return spec is not None and comp_id in spec.covers
 
 
-def covering_stack(stacks, comp_id: str) -> str:
-    """The stack whose binary artifact ships component `comp_id`; "" for a stack id, an uncovered component or an
-    unknown name (a stack's own id never counts: meshtastic is both)."""
-    return next((st.id for st in stacks if st.id != comp_id and st.component(comp_id) is not None
-                 and artifact_capable(st, comp_id)), "")
+def binary_stack(stacks, comp_id: str) -> tuple[str, bool]:
+    """(the stack with a binary channel that holds component `comp_id`, whether its artifact ships it); ("", False) for
+    a stack id, a component of a stack without one, or an unknown name (a stack's own id never counts: meshtastic is
+    both)."""
+    st = next((s for s in stacks if s.id != comp_id and s.component(comp_id) is not None
+               and getattr(s, "binary", None) is not None), None)
+    return (st.id, artifact_capable(st, comp_id)) if st else ("", False)
 
 
-def binary_update_refusal(svc, target: str, err: str) -> tuple[str, str]:
-    """(reason, next command) of a refused binary update of `target` (`err`: its channel_error). A covered component
-    updates with its stack: the refusal names that stack — its binary update where the stack's binary is available
-    here, else the stack's own reason and the target's source update."""
-    owner = covering_stack(svc.stacks(), target)
-    owner_err = svc.channel_error(owner, svc.BINARY_CHANNEL) if owner else ""
-    if owner and not owner_err:
-        return f"it ships in the '{owner}' binary — update the stack", f"lhpc update {owner} --source binary --yes"
-    return (f"it ships in the '{owner}' binary; {owner_err}" if owner else err,
-            f"lhpc update {target} --source pinned --yes")
+def binary_update_refusal(svc, target: str, err: str) -> tuple[str, list[str]]:
+    """(reason, next commands) of a refused binary update of `target` (`err`: its channel_error). A component of a
+    binary stack updates with that stack: the refusal names it. One the binary ships: the stack's binary update where
+    it is available here, else the stack's own reason and the target's source update. One it does not ship (lhpc's own
+    GPS bridges, the stack's CLI, a part sharing a shipped component's checkout): the stack's update — on its binary
+    where available, else on its own lane — and lhpc's own update."""
+    owner, ships = binary_stack(svc.stacks(), target)
+    if not owner:
+        return err, [f"lhpc update {target} --source pinned --yes"]
+    owner_err = svc.channel_error(owner, svc.BINARY_CHANNEL)
+    if ships:
+        if not owner_err:
+            return f"it ships in the '{owner}' binary — update the stack", [f"lhpc update {owner} --source binary --yes"]
+        return f"it ships in the '{owner}' binary; {owner_err}", [f"lhpc update {target} --source pinned --yes"]
+    why = f"it has no binary of its own; it updates with the '{owner}' stack or, when lhpc runs it itself, with lhpc"
+    stack_update = f"lhpc update {owner} --yes" if owner_err else f"lhpc update {owner} --source binary --yes"
+    return (f"{why}; {owner_err}" if owner_err else why), [stack_update, "lhpc self-update"]
 
 
 def consumed_sources(comp, by_id: dict, source_dir, binary: bool = False) -> list[tuple[str, str]]:

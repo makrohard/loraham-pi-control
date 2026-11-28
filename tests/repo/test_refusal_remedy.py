@@ -200,10 +200,13 @@ DYNAMIC = {
     ("lhpc/core/service_binary_ops.py", "_retire_body"): (1,
         "built only when the stack's components run: one stop per running instance (G1-C60 NOTE)",
         ("tests/install/test_binary_install.py::test_binary_retire_refuses_while_running",)),
-    ("lhpc/core/service_maintenance.py", "update"): (2,
-        "built only inside `if running:`, `owners` their stacks (the preflight and the recheck)",
+    ("lhpc/core/service_maintenance.py", "update"): (3,
+        "built only inside `if running:`, `owners` their stacks (the preflight and the recheck); the binary "
+        "refusal's list is `build_plan.binary_update_refusal`'s, a non-empty literal in every branch",
         ("tests/core/test_uninstall_safety.py::test_update_refuses_while_target_running",
-         "tests/core/test_op_serialization.py::test_update_rechecks_running_after_locks")),
+         "tests/core/test_op_serialization.py::test_update_rechecks_running_after_locks",
+         "tests/install/test_binary_install.py::test_update_of_a_covered_component_names_its_stack",
+         "tests/install/test_binary_install.py::test_update_of_an_uncovered_component_of_a_binary_stack_names_its_stack")),
 }
 
 

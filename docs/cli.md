@@ -374,6 +374,8 @@ is a host test too; it runs against the pinned upstream in the built environment
   ```
 
   else the stack's reason and the component's source update.
+  A component the binary does not ship is refused the same way; it updates with its stack or, when lhpc runs it
+  itself, with lhpc ([self-update](#self-update)).
 - Switching channels is an `install`, and the CLI says so.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (one
   exception, in [selections](provenance.md#selections)); a named

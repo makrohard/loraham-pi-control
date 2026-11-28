@@ -1222,17 +1222,46 @@ def test_a_covered_component_where_its_stacks_binary_is_unavailable_keeps_the_so
 
 
 @pytest.mark.parametrize("target, target_os, reason", [
-    ("meshtastic-cli", "aarch64-trixie", "no prebuilt binary is published"),     # not in meshtastic's covers
+    ("loraham-kiss-tnc", "aarch64-trixie", "no prebuilt binary is published"),   # its stack (kiss) has no binary
     ("meshtastic", "", "this platform is not a supported binary target"),        # a stack whose id is a component's
 ])
-def test_a_stack_or_an_uncovered_component_keeps_its_own_refusal(tmp_path, monkeypatch, target, target_os, reason):
-    """Control (green before the fix too): a stack id, or a component the stack's binary does not cover, keeps its
-    own refusal (kills the own-id and coverage mutants)."""
+def test_a_stack_or_a_component_of_a_stack_without_a_binary_keeps_its_own_refusal(tmp_path, monkeypatch, target,
+                                                                                   target_os, reason):
+    """Control (green before the fix too): a stack id, or a component of a stack that declares no binary, keeps its
+    own refusal (kills the own-id and binary-stack mutants)."""
     svc = _svc(tmp_path, monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: target_os)
     res = svc.update(target, apply=False, source="binary")
     assert not res.ok and reason in res.summary and "ships in" not in res.summary
     assert res.next_commands == [f"lhpc update {target} --source pinned --yes"]
+
+
+UNSHIPPED = "it has no binary of its own; it updates with the '{}' stack or, when lhpc runs it itself, with lhpc"
+
+
+@pytest.mark.parametrize("comp, stack", [("meshtastic-cli", "meshtastic"), ("meshtastic-gps", "meshtastic"),
+                                         ("meshcom-gps", "meshcom"), ("meshcom-gps-relay", "meshcom")])
+def test_update_of_an_uncovered_component_of_a_binary_stack_names_its_stack(tmp_path, monkeypatch, binary_receipt,
+                                                                             comp, stack):
+    """A bare `lhpc update <component>` of a component the stack's binary does not ship (its CLI, lhpc's own GPS
+    bridges, a part on the shipped component's checkout): the CLI's lane is `binary` (stack_lane), and nothing of its
+    own updates there, so the refusal names the stack's binary update and lhpc's own update."""
+    svc = _svc(tmp_path, monkeypatch)
+    binary_receipt(svc, stack)
+    res = svc.update(comp, apply=False, source=svc.stack_lane(comp))
+    assert not res.ok and UNSHIPPED.format(stack) in res.summary and "ships in" not in res.summary
+    assert res.next_commands == [f"lhpc update {stack} --source binary --yes", "lhpc self-update"]
+
+
+def test_an_uncovered_component_where_its_stacks_binary_is_unavailable_names_the_stacks_own_update(tmp_path,
+                                                                                                    monkeypatch):
+    # never a pointer to a command refused in turn: no `--source pinned` of a component without a source
+    svc = _svc(tmp_path, monkeypatch)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "")
+    res = svc.update("meshtastic-gps", apply=False, source="binary")
+    assert not res.ok and UNSHIPPED.format("meshtastic") in res.summary
+    assert "this platform is not a supported binary target" in res.summary
+    assert res.next_commands == ["lhpc update meshtastic --yes", "lhpc self-update"]
 
 
 def test_update_source_binary_refuses_the_all_target(tmp_path, monkeypatch):

@@ -1530,7 +1530,7 @@ class MaintenanceOpsMixin:
                     next_commands=["lhpc install daemon --yes"])
             if err := self.channel_error(target, source):
                 why, nxt = build_plan.binary_update_refusal(self, target, err)
-                return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=[nxt])
+                return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=nxt)
             return self.binary_install(target, apply=apply)
         # A binary-installed stack updates binary→binary: whether the PUBLISHED artifact has
         # caught up with the manifest pins is decided by the install's pin check against the

@@ -4,8 +4,8 @@
 
 Fixed
 
-- `lhpc update <component>` for a component shipped in its stack's binary names the stack to update instead of
-  saying no binary is published.
+- `lhpc update <component>` for a component of a stack with a published binary names the stack to update (and
+  lhpc's own update for a part lhpc runs) instead of saying no binary is published.
 
 ## 0.14.4
 
