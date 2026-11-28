@@ -4,6 +4,7 @@ config/instances.toml and its two CLI verbs are gone (DEC-W344): nothing is list
 from __future__ import annotations
 
 import dataclasses
+import functools
 import hashlib
 import json
 import re
@@ -81,6 +82,19 @@ def support_warnings(svc, sid: str, inst) -> list:
     why = platforms.unsupported(platforms.kernel_arch(svc._system.fs), sid,
                                 radio_backend(svc, stack, getattr(inst, "rid", "") or ""))
     return [f"{sid}: {why}"] if why else []
+
+
+def warns_unsupported(install):
+    """The service's `install`, whose result (plan or applied) ends with the support list's `[warning]` lines for
+    each stack it covers that this machine cannot run (no instance yet: the stack's default backend). Never a
+    refusal."""
+    @functools.wraps(install)
+    def wrapped(svc, stack_id=None, *args, **kwargs):
+        res = install(svc, stack_id, *args, **kwargs)
+        sids = [stack_id] if stack_id else [st.id for st in svc.stacks()]
+        warns = [f"  [warning] {w}" for sid in sids for w in support_warnings(svc, sid, None)]
+        return dataclasses.replace(res, details=[*res.details, *warns]) if warns else res
+    return wrapped
 
 
 def support_doctor_lines(svc) -> list:
