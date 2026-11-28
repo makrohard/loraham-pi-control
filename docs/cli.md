@@ -53,7 +53,9 @@ config.txt asks for and the one the running kernel booted with, and the refusal 
 the two disagree or either is unsupported ([deps](#deps)). One line per installed SPI user built
 from a component with a `kernel_cs_since` commit (the daemon, Reticulum's `rns`) says whether its
 build contains that commit, or names the refusal its start gets with kernel chip selects; on a soft or
-off box the line adds that this is checked at start only with kernel chip selects.
+off box the line adds that this is checked at start only with kernel chip selects. On an x86_64 PC it lists
+the stack backends the PC cannot run: Meshtastic and Reticulum's `spi` backend (*unsupported on x86_64 (needs SPI)*).
+A start of one is not refused; it shows a `[warning]` with the same text.
 
 ### deps
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the

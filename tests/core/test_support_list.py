@@ -1,0 +1,63 @@
+"""The platform support list in the controller: a start of a stack backend this machine cannot run carries a
+`[warning]` naming it, and the doctor lists the rows that apply. Never a refusal."""
+import pytest
+
+import radios_fixture
+from lhpc.core import commands, instances
+from lhpc.core import config as _cfg
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.services import ControllerService
+
+
+def _svc(tmp_path, arch):
+    radios_fixture.write(tmp_path)
+    radios_fixture.reticulum_backend(tmp_path, ["r2"])          # r2 runs the direct-SPI node, r1 the default daemon
+    files = {"/proc/sys/kernel/arch": arch} if arch else {}
+    svc = ControllerService(system=FakeSystem(files=files).system, paths=Paths(runtime_root=tmp_path))
+    _cfg.save_hardware_setup(svc._paths, "loraham")
+    svc._invalidate_config()
+    return svc
+
+
+@pytest.mark.parametrize("arch, sid, rid, expected", [
+    ("x86_64\n", "meshtastic", "", ["meshtastic: unsupported on x86_64 (needs SPI)"]),
+    ("x86_64\n", "reticulum", "r2", ["reticulum: unsupported on x86_64 (needs SPI)"]),
+    ("x86_64\n", "reticulum", "r1", []),                       # the daemon backend runs on a PC
+    ("x86_64\n", "kiss", "r1", []),
+    ("aarch64\n", "meshtastic", "", []),
+    ("aarch64\n", "reticulum", "r2", []),
+    (None, "meshtastic", "", []),                              # no CPU to read: as before
+])
+def test_support_warnings_follow_the_instance_backend(tmp_path, arch, sid, rid, expected):
+    svc = _svc(tmp_path, arch)
+    assert instances.support_warnings(svc, sid, commands.Instance(rid) if rid else None) == expected
+
+
+@pytest.mark.parametrize("arch, lines", [
+    ("x86_64\n", ["  meshtastic spi backend: unsupported on x86_64 (needs SPI)",
+                  "  reticulum spi backend: unsupported on x86_64 (needs SPI)"]),
+    ("aarch64\n", []),
+])
+def test_the_doctor_lists_the_rows_that_apply(tmp_path, arch, lines):
+    details = _svc(tmp_path, arch).doctor().details
+    assert any(ln.partition(":")[0] == "runtime root" for ln in details)
+    assert [ln for ln in details if " backend: unsupported on " in ln] == lines
+
+
+def test_the_start_plan_carries_the_support_warning(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, "x86_64\n")
+    monkeypatch.setattr(instances, "support_warnings", lambda svc_, sid, inst: [f"{sid}: unsupported on x86_64 (x)"])
+    res = svc.run_action("start", "kiss", band="433", apply=False)
+    assert res.ok is True, res.summary
+    assert res.details[-1] == "  [warning] kiss: unsupported on x86_64 (x)"
+
+
+def test_the_start_result_carries_the_support_warning_also_when_it_fails(tmp_path, monkeypatch):
+    """A start that fails (here: no daemon installed) still names what this machine cannot run: it may be why."""
+    svc = _svc(tmp_path, "x86_64\n")
+    monkeypatch.setattr(instances, "support_warnings", lambda svc_, sid, inst: [f"{sid}: unsupported on x86_64 (x)"])
+    res = svc.run_action("start", "kiss", band="433", apply=True)
+    assert res.ok is False
+    assert "  [BLOCKED] daemon: not installed — run: lhpc install daemon" in res.details
+    assert res.details[-1] == "  [warning] kiss: unsupported on x86_64 (x)"
