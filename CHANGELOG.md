@@ -54,6 +54,13 @@ Fixed
   lhpc's own update for a part lhpc runs) instead of saying no binary is published.
 - A component without an update of its own, named where a stack is wanted, points at its stack's update and lhpc's own
   instead of at itself.
+- A 32-bit OS on a 64-bit CPU (such as 32-bit Raspberry Pi OS on a Pi 4/5) no longer gets a prebuilt binary it
+  cannot run; a new install builds from source.
+
+Upgrading from 0.14.4
+
+- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): `lhpc install <stack> --source pinned
+  --yes` for each such stack.
 
 ## 0.14.4
 

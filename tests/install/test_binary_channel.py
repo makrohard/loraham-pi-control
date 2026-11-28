@@ -77,18 +77,51 @@ def test_other_target_disables_binary(tmp_path, monkeypatch):
     assert not ok and "aarch64-bookworm" in why
 
 
-@pytest.mark.parametrize("arch, os_release, target", [
-    ("aarch64\n", 'ID=debian\nVERSION_CODENAME=trixie\n', "aarch64-trixie"),
-    ("x86_64\n", 'ID=debian\nVERSION_CODENAME=trixie\n', "amd64-trixie"),
-    ("x86_64\n", 'ID=ubuntu\nVERSION_CODENAME="resolute"\n', "amd64-resolute"),
-    ("armv7l\n", 'ID=debian\nVERSION_CODENAME=trixie\n', ""),           # no binary is built for 32-bit Arm
-    ("x86_64\n", 'ID=debian\n', ""),                                       # no codename: no target
-    (None, 'ID=debian\nVERSION_CODENAME=trixie\n', ""),                   # no CPU to read
-])
-def test_binary_target_is_the_cpu_and_the_codename(tmp_path, arch, os_release, target):
+A64, X64 = "/lib/ld-linux-aarch64.so.1", "/lib64/ld-linux-x86-64.so.2"     # the arch's ELF interpreter
+TRIXIE = 'ID=debian\nVERSION_CODENAME=trixie\n'
+
+
+def _box(tmp_path, arch, os_release=TRIXIE, loaders=()):
     files = {"/etc/os-release": os_release, **({"/proc/sys/kernel/arch": arch} if arch else {})}
-    svc = ControllerService(system=FakeSystem(files=files).system, paths=Paths(runtime_root=tmp_path))
-    assert svc.binary_target() == target
+    return ControllerService(system=FakeSystem(files=files, paths=set(loaders)).system,
+                             paths=Paths(runtime_root=tmp_path))
+
+
+@pytest.mark.parametrize("arch, os_release, loaders, target", [
+    ("aarch64\n", TRIXIE, {A64}, "aarch64-trixie"),
+    ("x86_64\n", TRIXIE, {X64}, "amd64-trixie"),
+    ("x86_64\n", 'ID=ubuntu\nVERSION_CODENAME="resolute"\n', {X64}, "amd64-resolute"),
+    ("aarch64\n", TRIXIE, set(), ""),                # a 32-bit OS on a 64-bit kernel (Pi 4/5): no aarch64 userland
+    ("x86_64\n", TRIXIE, set(), ""),                 # an i386 userland on an amd64 kernel
+    ("x86_64\n", TRIXIE, {A64}, ""),                 # only the other arch's interpreter
+    ("armv7l\n", TRIXIE, {A64, X64}, ""),            # no binary is built for 32-bit Arm
+    ("x86_64\n", 'ID=debian\n', {X64}, ""),         # no codename: no target
+    (None, TRIXIE, {A64, X64}, ""),                   # no CPU to read
+])
+def test_binary_target_is_the_cpu_its_userland_and_the_codename(tmp_path, arch, os_release, loaders, target):
+    assert _box(tmp_path, arch, os_release, loaders).binary_target() == target
+
+
+@pytest.mark.parametrize("loaders, available, channel", [
+    ({X64}, (True, ""), "binary"),
+    (set(), (False, "this platform is not a supported binary target"), "pinned"),
+])
+def test_a_pc_without_an_amd64_userland_installs_from_source(tmp_path, loaders, available, channel):
+    svc = _box(tmp_path, "x86_64\n", loaders=loaders)
+    assert svc.binary_available("daemon") == available
+    assert svc.default_channel("daemon") == channel
+
+
+def test_a_binary_install_on_a_box_that_cannot_run_it_is_pointed_to_source(tmp_path, binary_receipt):
+    """A box that installed a binary before its userland was checked: the bare update stays on the binary lane and
+    is refused with the source install as the next command, never another binary it cannot run."""
+    svc = _box(tmp_path, "x86_64\n")
+    binary_receipt(svc, "daemon")
+    assert svc.stack_lane("daemon") == "binary"
+    res = svc.binary_install("daemon")
+    assert (res.ok, res.summary, res.next_commands) == (
+        False, "Cannot install 'daemon' from binary: this platform is not a supported binary target",
+        ["lhpc install daemon --source pinned --yes"])
 
 
 @pytest.mark.parametrize("target", ["amd64-trixie", "amd64-resolute"])

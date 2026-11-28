@@ -35,9 +35,9 @@ class BinaryChannelMixin:
 
     def binary_target(self) -> str:
         """This box's artifact target id, '<arch>-<codename>' e.g. 'aarch64-trixie', 'amd64-resolute' ('' when unsupported).
-        CPU and os-release are read through the system's fs seam (platforms.kernel_arch)."""
+        CPU, the arch's ELF interpreter and os-release are read through the system's fs seam (platforms.kernel_arch)."""
         arch = _ARCH.get(platforms.kernel_arch(self._system.fs))
-        if not arch:
+        if not arch or not self._system.fs.exists(platforms.ELF_LOADER[arch]):
             return ""
         osrel = next((line.split("=", 1)[1].strip().strip('"') for line in
                       self._system.fs.read_text("/etc/os-release", 8192).splitlines()
