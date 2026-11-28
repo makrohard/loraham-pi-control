@@ -6,6 +6,11 @@ Changed
 
 - Meshtastic's dev lane builds upstream `develop` (tip of tree) instead of `master`.
 
+Upgrading from 0.14.4
+
+- A Meshtastic installed from the dev lane stays on its `master` commit until `lhpc update meshtastic --source dev
+  --yes` moves it to `develop`; its warning about commits only this checkout has means `master`'s, which stay upstream.
+
 ## 0.14.4
 
 - MeshCom-Firmware: 2dcac7d85 -> 5bca4703b (v4.40a.11.22-42-g5bca4703), used by meshcom-firmware

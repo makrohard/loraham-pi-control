@@ -1363,9 +1363,9 @@ main = "meshtastic"
 
     # A NORMAL managed Git source, so Meshtastic gets the ordinary pinned / stable / dev selectors
     # and the existing Check / Update / Build flows — no bespoke update path. `pinned` (the
-    # known-working line) follows the latest STABLE release tag of master (v2.8.x are
-    # prereleases), as `stable` does (`branch`); `dev` clones and builds the develop tip
-    # (`dev_branch`, upstream's tip of tree). The pinned line is proven on the Zero 2W by
+    # known-working line) builds the manifest pin, a STABLE release tag of master (v2.8.x are
+    # prereleases); `stable` follows master's release tags (`branch`); `dev` clones and builds
+    # the develop tip (`dev_branch`, upstream's tip of tree). The pinned line is proven on the Zero 2W by
     # the release test matrix (native build, uputronics dual HAT, 868 up + region applied).
     # The config template still ships WITH lhpc (config_file.base = {asset}/…), so nothing is
     # cloned merely to read a yaml.

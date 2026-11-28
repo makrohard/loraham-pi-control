@@ -1724,8 +1724,8 @@ def test_an_unavailable_dev_branch_is_named_and_the_install_falls_back_to_the_pi
     capsys.readouterr()
     assert box.cli("install", "s", "--source", "dev", "--yes") == 0
     out = capsys.readouterr().out
-    assert "selector unavailable: branch 'gone' could not be obtained" in out, out   # RED before: main's tip c3
-    assert "FELL BACK to fallback: manifest pin (dev unreachable)" in out and box.head() == box.c[0], out
+    assert "selector unavailable" in out and "'gone'" in out, out      # names the branch (the owner row's form)
+    assert box.head() == box.c[0] and box.selector() == "pinned", out  # the fallback: the pin (RED before: c3)
 
 
 def test_a_dev_auto_install_freezes_the_dev_branch(box, git):
@@ -1757,6 +1757,24 @@ def test_a_dev_checkout_on_the_old_branch_moves_to_the_dev_branch_on_a_dev_updat
     assert _check_detail(box, capsys)[0] == "update available"         # c3 lacks develop's d1
     assert box.cli("update", "s", "--source", "dev", "--yes") == 0
     assert box.head() == d1 and git(box.dest, "rev-parse", "--abbrev-ref", "HEAD") == "develop"
+
+
+def test_a_dev_checkout_on_the_old_branch_beside_a_diverged_dev_branch_moves_on_an_explicit_dev_update(box, git, capsys):
+    """The real upstream's topology (plan A1: master and develop diverged): the box's dev checkout is on `branch`'s tip,
+    which the dev branch never contains. Check cannot place it (the dev lane's history is the dev branch's), auto-install
+    keeps it and names the step (never sideways), and `update --source dev` moves it onto the dev branch."""
+    assert box.cli("install", "s", "--source", "dev", "--yes") == 0
+    assert box.head() == box.c[2] and git(box.dest, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+    d1 = box.side(box.c[1], "develop")                                 # from c2: c3 is not on develop
+    box.use(GH, dev_branch="develop")
+    assert _check_detail(box, capsys)[0] == "could not check"
+    capsys.readouterr()
+    assert box.cli("auto-install", "--source", "dev", "--yes") == 0
+    out = capsys.readouterr().out
+    assert box.head() == box.c[2] and "[kept] src/app" in out and "--source dev" in out, out   # kept, its step named
+    assert box.cli("update", "s", "--source", "dev", "--yes") == 0
+    assert box.head() == d1 and git(box.dest, "rev-parse", "--abbrev-ref", "HEAD") == "develop"
+    assert box.selector() == "dev" and _check_detail(box, capsys)[0] == "current"
 
 
 def test_an_unknown_verdict_reads_unchecked_once_the_source_is_installed(box, capsys, web):
