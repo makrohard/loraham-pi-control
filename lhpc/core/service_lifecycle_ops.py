@@ -642,7 +642,7 @@ class LifecycleOpsMixin:
         boot-restore claim hook: invoked ONLY on the apply path, AFTER admission +
         config-stability + the lifecycle/resource bundle are all held and BEFORE any mutation
         (incl. the feed clear) — it revalidates the restore evidence and durably journals the
-        attempt; returning an ActionResult cancels the start with ZERO side effects. It must
+        attempt; returning an ActionResult cancels the start (only a first-start save precedes it). It must
         never be routed through ambient/thread-local state (Waitress shares this service across
         threads). Lock order (admission → config → lifecycle) is enforced by
         test_hook_runs_after_every_lock_before_any_mutation (tests/test_boot_restore.py)."""
@@ -695,8 +695,8 @@ class LifecycleOpsMixin:
                     target, _order, _op_band, _radio, position, position_note, inst)
                 if _r is not None:
                     return _r
-                # BOOT-RESTORE CLAIM HOOK: every lock held, nothing mutated yet. A refusal
-                # cancels the start with zero side effects.
+                # BOOT-RESTORE CLAIM HOOK: every lock held, nothing mutated yet but a first-start
+                # save (MT v6 §3.3). A refusal cancels the start.
                 if _before_start_locked is not None:
                     _hook_refusal = _before_start_locked()
                     if _hook_refusal is not None:

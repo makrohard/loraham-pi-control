@@ -430,6 +430,35 @@ def test_a_running_unsaved_spi_radio_restarts_on_spi_in_its_plan_and_its_apply(b
         0, ["meshtastic"], None), out
 
 
+@pytest.mark.parametrize("op", ["start", "restart"])
+def test_a_confirmed_web_job_of_an_unsaved_spi_radio_runs_across_its_first_start_save(box, tmp_path, monkeypatch, op):
+    # §3.3 + W2: the confirm page hashes the config its job's first-start save makes, so the job runs what was confirmed
+    import os
+
+    from lhpc.core import instances, jobresult, jobs, procident
+    from lhpc.core.lifecycle import Lifecycle
+    _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    _stops_end_r2(monkeypatch, tmp_path)
+    launched, launch = [], Lifecycle.start
+    monkeypatch.setattr(Lifecycle, "start", lambda self, stack, comp, *a, **kw: launched.append(comp.id) or launch(
+        self, stack, comp, *a, **kw))
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    monkeypatch.setenv("LHPC_WEBJOB_GATE_TIMEOUT_S", "0.3")
+    svc = cli.ControllerService()
+    inst = instances.copy_of(svc, "meshtastic", "r2")[0]
+    plan = svc.run_action(op, "meshtastic", apply=False, inst=inst)
+    shown = instances.plan_hash(svc, op, "meshtastic", inst, "", plan)          # what the confirm page carries
+    log, aid = f"web-{op}-meshtastic-r2.log", "b" * 32
+    assert jobresult.reserve(svc._paths, log, aid, op, "meshtastic", "meshtastic", [])
+    assert jobs.write_job_marker(svc._paths, log, os.getpid(), "meshtastic", op,
+                                 ident=procident.proc_identity(os.getpid()), attempt_id=aid)
+    rc = cli.main(["_stack-start", "meshtastic", "--web-result", log, "--attempt-id", aid, "--radio", "r2",
+                   "--plan-hash", shown, *(["--restart"] if op == "restart" else [])])
+    detail = (jobresult.read_one(svc._paths, log) or {}).get("detail", "")
+    assert (rc, launched, _saved_backend(tmp_path, "r2")) == (
+        0, ["loraham-daemon", "meshtastic-bridge", "meshtastic"], "daemon"), detail
+
+
 @pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
 def test_the_restart_plan_on_a_build_without_transparent_radio_is_refused_with_the_starts_line(
         box, tmp_path, monkeypatch, binary):

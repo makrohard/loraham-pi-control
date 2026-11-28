@@ -350,7 +350,7 @@ class JobsOpsMixin:
         truncates). One attempt per log: a second Start while one runs is a typed refusal. The child
         proves it was tracked (`webjob_gate`), then runs the ordinary locked `start()`/`restart()`
         with a hook that marks the attempt RUNNING under every lock and before any mutation — a
-        superseded attempt cancels with zero side effects."""
+        superseded attempt cancels with no side effect but a first-start save (MT v6 §3.3)."""
         import contextlib as _contextlib
         import sys
         import uuid

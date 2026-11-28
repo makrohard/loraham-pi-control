@@ -510,8 +510,8 @@ class StopOpsMixin:
         `_before_restart_locked` (PRIVATE, keyword-only) is the detached web job's admission hook:
         invoked on the apply path at the restart transaction's pre-mutation boundary — admission +
         config stability + the restart lifecycle bundle held, preflight and the GPS position done —
-        and BEFORE the stop; returning an ActionResult cancels the restart with ZERO side effects
-        (the running stack is never stopped). It is NOT handed to the nested start."""
+        and BEFORE the stop; returning an ActionResult cancels the restart before the stop (the running stack is
+        never stopped; a first-start save at the entry stays, as a start's does). It is NOT handed to the nested start."""
         band, _why = instances.radio_band(self, target, inst, band)
         if _why or (_r := self._controller_refusal(target)) is not None:
             return ActionResult(False, f"Refusing to restart: {_why}") if _why else _r

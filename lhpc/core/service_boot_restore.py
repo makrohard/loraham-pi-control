@@ -456,7 +456,7 @@ class BootRestoreOpsMixin:
     def _boot_claim_hook(self, journal, item):
         """The `_before_start_locked` closure for ONE item: under every start lock, revalidate the
         exact evidence and durably transition pending -> attempting. Returning an ActionResult
-        cancels the start with zero side effects."""
+        cancels the start (only its first-start save precedes the hook, MT v6 §3.3)."""
         def hook():
             life = self._lifecycle()
             valid, _issues, dir_state = life.owned_inventory()
