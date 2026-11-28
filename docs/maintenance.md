@@ -58,7 +58,8 @@ dispatch only), a newer run of a workflow cancels that branch's older run of it;
 run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](install-pc.md#how-this-page-is-tested)).
 
 `.github/workflows/wsl2-probe.yml`, on dispatch only, not a required check: the WSL2 probe, the first
-five blocks of that page (up to the reboot) in WSL2 Debian with systemd on a Windows runner, ending in one result line.
+five blocks of that page (up to the reboot) in WSL2 Debian with systemd on a Windows runner, ending in one result line,
+also when a stage hangs: every step has its own time bound, and the line names a stage that ended on it.
 
 No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
 `tests/test-fetch-qemu.sh` in `pin-validation`.

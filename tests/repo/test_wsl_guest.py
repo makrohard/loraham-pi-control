@@ -1,8 +1,10 @@
 """The WSL2 guest seam (.github/doc-run/wsl-guest.sh) as doc-run.sh calls it: argv[0] of DOC_RUN_SSH with guest.sh's
 ssh options put after it (doc-run.sh "G_SSH=..."), against a fake wsl.exe that records what it was given."""
+import re
 import subprocess
 
 import pytest
+import yaml
 
 import repo_paths
 
@@ -77,3 +79,61 @@ def test_no_command_words_is_a_usage_error_and_reaches_no_guest(tmp_path):
     p, argv, _ = _g(tmp_path, [])
     assert p.returncode == 2 and "usage" in p.stderr
     assert argv is None
+
+
+# ---- the workflow: every step bounded, so the result line survives a hung stage (G2 391 B1, N2, N3) ----------------------
+
+WORKFLOW = repo_paths.REPO / ".github" / "workflows" / "wsl2-probe.yml"
+
+
+def _job():
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"]["probe"]
+
+
+def _step(key, value):
+    return next(s for s in _job()["steps"] if s.get(key) == value)
+
+
+def test_every_step_has_its_own_bound_and_all_fit_in_the_jobs():
+    job = _job()
+    bounds = [s.get("timeout-minutes") for s in job["steps"]]
+    assert all(isinstance(b, int) and b > 0 for b in bounds), bounds
+    assert sum(bounds) <= job["timeout-minutes"], (sum(bounds), job["timeout-minutes"])
+
+
+def test_the_result_line_names_each_stage_with_that_stages_own_bound():
+    by_id = {s["id"]: s["timeout-minutes"] for s in _job()["steps"] if "id" in s}
+    stages = re.findall(r"(\w+):(\d+):(\$\{\{ [^}]+ \}\})", _step("name", "The result line")["env"]["STAGES"])
+    assert [(n, int(b)) for n, b, _ in stages] == [("wsl", by_id["wsl"]), ("systemd", by_id["sysd"]), ("page", by_id["page"])]
+    assert [o for _, _, o in stages] == ["${{ steps.wsl.outcome }}", "${{ steps.sysd.outcome }}", "${{ steps.page.outcome }}"]
+
+
+def test_the_host_id_stays_out_of_the_uploaded_evidence():
+    page = _step("id", "page")["run"]
+    assert 'hid=$(cygpath -u "$RUNNER_TEMP")/host-id' in page and 'DOC_RUN_HOST_ID="$hid"' in page
+    assert "$EV/host-id" not in page
+
+
+@pytest.mark.parametrize("stages, want", [
+    ("wsl:25:success systemd:15:failure page:55:skipped",
+     "WSL2-PROBE RESULT: stage systemd ended failure (failed, or timed out after its bound of 15 min)"),
+    ("wsl:25:success systemd:15:success page:55:cancelled",
+     "WSL2-PROBE RESULT: stage page ended cancelled (failed, or timed out after its bound of 55 min)"),
+    ("wsl:25:success systemd:15:success page:55:success",
+     "WSL2-PROBE RESULT: WSL2 kernel k-WSL2, Debian VERSION_ID 13, systemd running; doc-run 001-005: no verdict ; no block ran"),
+], ids=["systemd-hung", "page-hung", "all-ran"])
+def test_the_result_line_names_a_stage_that_ended_before_its_own_line(tmp_path, stages, want):
+    # red-before (19957bbd): a hung stage gave "doc-run 001-005: no verdict", the stage unnamed
+    ev, summary = tmp_path / "ev", tmp_path / "summary"
+    env = {"PATH": "/usr/bin:/bin", "EV": str(ev), "GITHUB_STEP_SUMMARY": str(summary), "STAGES": stages,
+           "KERNEL": "k-WSL2", "VER": "13", "STATE": "running"}
+    r = subprocess.run(["bash", "-c", _step("name", "The result line")["run"]], env=env, capture_output=True, text=True,
+                       timeout=30, check=False)
+    assert r.returncode == 0, r.stderr
+    assert (ev / "result.txt").read_text() == want + "\n" == summary.read_text()
+
+
+def test_a_driver_without_python3_ends_in_its_own_result_line():
+    assert ('python3 --version | tee -a "$EV/runner.txt" || {\n'
+            '  echo "WSL2-PROBE RESULT: no python3 on the driver" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"; exit 1; }'
+            ) in _step("id", "page")["run"]
