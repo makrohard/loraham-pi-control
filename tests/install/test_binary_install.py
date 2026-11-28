@@ -1236,7 +1236,9 @@ def test_a_stack_or_a_component_of_a_stack_without_a_binary_keeps_its_own_refusa
     assert res.next_commands == [f"lhpc update {target} --source pinned --yes"]
 
 
-UNSHIPPED = "it has no binary of its own; it updates with the '{}' stack or, when lhpc runs it itself, with lhpc"
+def _names_its_stack(summary: str, stack: str) -> bool:
+    """The refusal's category (no binary of its own) and its owner, not its whole wording."""
+    return "no binary of its own" in summary and f"with the '{stack}' stack" in summary
 
 
 @pytest.mark.parametrize("comp, stack", [("meshtastic-cli", "meshtastic"), ("meshtastic-gps", "meshtastic"),
@@ -1249,7 +1251,7 @@ def test_update_of_an_uncovered_component_of_a_binary_stack_names_its_stack(tmp_
     svc = _svc(tmp_path, monkeypatch)
     binary_receipt(svc, stack)
     res = svc.update(comp, apply=False, source=svc.stack_lane(comp))
-    assert not res.ok and UNSHIPPED.format(stack) in res.summary and "ships in" not in res.summary
+    assert not res.ok and _names_its_stack(res.summary, stack) and "ships in" not in res.summary
     assert res.next_commands == [f"lhpc update {stack} --source binary --yes", "lhpc self-update"]
 
 
@@ -1259,7 +1261,7 @@ def test_an_uncovered_component_where_its_stacks_binary_is_unavailable_names_the
     svc = _svc(tmp_path, monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "")
     res = svc.update("meshtastic-gps", apply=False, source="binary")
-    assert not res.ok and UNSHIPPED.format("meshtastic") in res.summary
+    assert not res.ok and _names_its_stack(res.summary, "meshtastic")
     assert "this platform is not a supported binary target" in res.summary
     assert res.next_commands == ["lhpc update meshtastic --yes", "lhpc self-update"]
 

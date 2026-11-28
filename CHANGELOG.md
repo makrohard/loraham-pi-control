@@ -6,7 +6,7 @@ Fixed
 
 - `lhpc update <component>` for a component of a stack with a published binary names the stack to update (and
   lhpc's own update for a part lhpc runs) instead of saying no binary is published.
-- A component without a source of its own, named where a stack is wanted, points at its stack's update and lhpc's own
+- A component without an update of its own, named where a stack is wanted, points at its stack's update and lhpc's own
   instead of at itself.
 
 ## 0.14.4

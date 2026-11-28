@@ -129,7 +129,7 @@ def test_a_component_without_a_source_points_at_its_stack_and_lhpc_never_at_itse
     res = svc.update(comp, source=svc.stack_lane(comp))
     assert not res.ok and f"component of the '{stack}' stack" in res.summary
     assert res.next_commands == [f"lhpc install {stack}", f"lhpc update {stack}", "lhpc self-update"]
-    assert any(f"lhpc install {stack}" in d for d in res.details)
+    assert f"lhpc install {stack}" in [d.split(": ", 1)[-1] for d in res.details]   # the detail line's command, whole
     assert not any(f"lhpc update {comp}" in d for d in res.details)
 
 
