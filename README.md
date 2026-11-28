@@ -16,9 +16,7 @@ from a web interface, also on your phone, or from the command line.
 
   > ## → [Get a ready-made image](https://github.com/makrohard/loraham-images)
 
-- **A Linux PC (x86) with a [USB stick](#hardware)?** Install it yourself:
-  **[manual install](#manual-install)** (the steps are written and proven for a Pi). Skip the Pi-specific steps: use
-  `--spi-mode skip`, leave out `lhpc hardware loraham`; add your stick as in [USB radios](docs/usb-radios.md).
+- **A Linux PC (x86) with a [USB stick](#hardware)?** Install it yourself: **[install on a PC](docs/install-pc.md)**.
 
 - **No hardware?** Try it in your browser or in the test lab:
 
@@ -114,7 +112,7 @@ Position (GPS) is one global source with a per-stack switch: [GPS](docs/gps.md).
 
 From a freshly flashed card to running stacks, in order.
 
-#### 1. Prepare the card *(PC: skip — use your installed Linux)*
+#### 1. Prepare the card *(PC: [install on a PC](docs/install-pc.md))*
 
 Raspberry Pi Imager: pick your **model**, **Raspberry Pi OS Lite (64-bit)**, and set **hostname,
 username, Wi-Fi + country, enable SSH** before flashing.
@@ -178,7 +176,7 @@ bash bootstrap-deps.sh --dry-run
 sudo bash bootstrap-deps.sh --spi-mode soft-cs
 ```
 
-*(PC: `--spi-mode skip`)*
+*(PC: [install on a PC](docs/install-pc.md))*
 
 - **Root required** (`sudo bash …`); the script itself never calls sudo.
 - **`--spi-mode` is required** — `soft-cs` (every board) ·
@@ -264,7 +262,7 @@ lhpc config operator --callsign YOURCALL  # optional; YOURCALL = your base calls
 lhpc hardware loraham                     # pick your radio setup from the catalog:
 ```
 
-*(PC: skip; add your stick as in [USB radios](docs/usb-radios.md))*
+*(PC: [install on a PC](docs/install-pc.md))*
 
 <details><summary><em>The hardware catalog — every <code>lhpc hardware</code> setup</em></summary>
 

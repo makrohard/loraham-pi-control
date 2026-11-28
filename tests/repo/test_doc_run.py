@@ -1,0 +1,394 @@
+"""The doc-run (.github/doc-run/doc-run.sh + classify.py): an install page's bash blocks run in order on a guest, with
+the one stated test deviation, each block in its own login shell, a red block judged as a failed transfer or a
+failure. The guest is a fake `ssh` (DOC_RUN_SSH) that runs the command in a scratch HOME, so the real run loop is
+exercised; git on the driver and in the guest is a fake, so nothing reaches the network."""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import repo_paths
+
+REPO = repo_paths.REPO
+DOC_RUN = REPO / ".github" / "doc-run" / "doc-run.sh"
+CLASSIFY = REPO / ".github" / "doc-run" / "classify.py"
+MS = REPO / ".github" / "scripts" / "mirror-sources.py"
+PAGE = REPO / "docs" / "install-pc.md"
+FROM = "0123456789abcdef0123456789abcdef01234567"
+RAW = "https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/"
+LHPC = "https://github.com/makrohard/loraham-pi-control.git"
+TARGET = "~/loraham-pi-control/src/loraham-pi-control"
+FETCH = f"curl -fsSL {RAW}bootstrap-deps.sh -o bootstrap-deps.sh"
+CLONE = f"git clone {LHPC} {TARGET}"
+
+# The guest: every call logged with the command and whether ~/.curlrc exists at that moment; the machine-id, boot id,
+# reboot and systemd state answered by the fake; anything else run in the scratch HOME through bash, stdin passed on.
+FAKE_SSH = r"""#!/usr/bin/env bash
+G=$FAKE_GUEST; shift; cmd="$*"
+printf '%s\tcurlrc=%s\n' "$cmd" "$([ -e "$G/home/.curlrc" ] && echo yes || echo no)" >> "$G/calls.log"
+f=$(cat "$G/fail_on" 2>/dev/null) || f=
+if [ -n "$f" ] && [[ $cmd == *"$f"* ]]; then exit 1; fi
+case $cmd in
+  "cat /etc/machine-id") m=$(cat "$G/idmode")
+    case $m in fail) exit 255;; host) exec cat /etc/machine-id;; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
+  "cat /proc/sys/kernel/random/boot_id") exec cat "$G/boot_id";;
+  "sudo systemctl reboot") echo "boot-2" > "$G/boot_id"; exit 0;;
+  "systemctl is-system-running") echo running; exit 0;;
+esac
+cd "$G/home" && exec env -i HOME="$G/home" PATH=/usr/bin:/bin bash -c "$cmd"
+"""
+# git on the driver: a mirror clone makes its directory, or fails as $FAKE_DRIVER/gitmode says.
+FAKE_DRIVER_GIT = r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE_DRIVER/git.log"
+case "$(cat "$FAKE_DRIVER/gitmode" 2>/dev/null)" in
+  dns) echo "fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com" >&2; exit 128;;
+  notfound) echo "fatal: repository 'https://github.com/x/y.git/' not found" >&2; exit 128;;
+esac
+if [ "$1" = clone ]; then mkdir -p "${@: -1}" && echo mirror > "${@: -1}/HEAD"; fi
+"""
+# python3 on the driver: the real one, except that `mirror-sources.py config` fails when $FAKE_DRIVER/configfail exists.
+FAKE_DRIVER_PY = r"""#!/usr/bin/env bash
+if [ -e "$FAKE_DRIVER/configfail" ] && [ "${2-}" = config ]; then exit 1; fi
+exec "$REAL_PYTHON" "$@"
+"""
+# The tools a person's login PATH has in the guest (the scratch .profile prepends their dir, so a host /etc/profile
+# that resets PATH cannot let a real tool run): git and curl record their calls.
+GUEST_GIT = '#!/bin/sh\necho "git $*" >> "$HOME/../tools.log"\n'
+GUEST_CURL = '#!/bin/sh\necho "curl $*" >> "$HOME/../tools.log"\n'
+PROBE = '#!/bin/sh\necho probe-ran\n'
+
+
+def _exe(path: Path, text: str) -> None:
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def page(*blocks: str, prose: str = "") -> str:
+    return prose + "".join(f"\nStep {i}:\n\n```bash\n{b}\n```\n" for i, b in enumerate(blocks, 1))
+
+
+def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
+         env_extra=None):
+    """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir)."""
+    g, drv, ev = tmp_path / "guest", tmp_path / "driver", tmp_path / "ev"
+    tools = g / "tools"
+    for d in (g / "home", tools, drv / "bin"):
+        d.mkdir(parents=True, exist_ok=True)
+    (g / "home" / ".profile").write_text(f'PATH="{tools}:$PATH"\n')
+    (g / "idmode").write_text(idmode)
+    (g / "boot_id").write_text("boot-1\n")
+    if fail_on:
+        (g / "fail_on").write_text(fail_on)
+    _exe(tools / "git", GUEST_GIT)
+    _exe(tools / "curl", GUEST_CURL)
+    _exe(tools / "lhpc-probe", PROBE)
+    _exe(g / "ssh", FAKE_SSH)
+    _exe(drv / "bin" / "git", FAKE_DRIVER_GIT)
+    _exe(drv / "bin" / "python3", FAKE_DRIVER_PY)
+    (drv / "gitmode").write_text(gitmode)
+    if configfail:
+        (drv / "configfail").write_text("")
+    doc = tmp_path / "page.md"
+    doc.write_text(text)
+    env = {"PATH": f"{drv / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "FAKE_GUEST": str(g),
+           "FAKE_DRIVER": str(drv), "REAL_PYTHON": sys.executable, "DOC_RUN_SSH": f"{g / 'ssh'} guest",
+           "BACKOFF_WAITS": "0 0", "BACKOFF_TOTAL": "0", **(env_extra or {})}
+    args = ["bash", str(DOC_RUN), *(["--extract-only"] if extract_only else []), str(doc), FROM, str(ev)]
+    p = subprocess.run(args, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
+                       check=False)
+    return p, g, ev
+
+
+def _login_baseline(tmp_path) -> set[str]:
+    """The entries a bare login shell of this host leaves in a fresh HOME holding only the scratch .profile."""
+    home = tmp_path / "baseline"
+    home.mkdir()
+    (home / ".profile").write_text("true\n")
+    subprocess.run(["env", "-i", f"HOME={home}", "PATH=/usr/bin:/bin", "bash", "-l", "-c", "true"], check=True,
+                   stdin=subprocess.DEVNULL)
+    return {x.name for x in home.iterdir()}
+
+
+def calls(g: Path) -> list[str]:
+    f = g / "calls.log"
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def runs(g: Path) -> list[str]:
+    return [c for c in calls(g) if c.startswith("bash -l -eo pipefail doc-run/")]
+
+
+def first_name() -> str:
+    return subprocess.run([sys.executable, str(MS), "name", LHPC], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+# --- (a) extraction and the one stated deviation ---------------------------------------------------------------
+
+def test_the_bash_blocks_are_extracted_in_page_order_and_other_fences_are_skipped(tmp_path):
+    text = ("```text\n```bash\nnot a block\n```\n"
+            + page(FETCH, CLONE)
+            + "<details><summary>x</summary>\n\n```bash\necho in-details\n```\n</details>\n"
+            + "```sh\necho a-sh-fence\n```\n")
+    p, _, ev = _run(tmp_path, text, extract_only=True)
+    assert p.returncode == 0 and p.stdout.splitlines()[0] == "DOC-RUN-OK extract-only blocks=3", p.stdout + p.stderr
+    blocks = sorted((ev / "blocks").glob("*.sh"))
+    assert [b.name for b in blocks] == ["001.sh", "002.sh", "003.sh"]
+    assert blocks[2].read_text() == "echo in-details\n"
+    assert not any("a-sh-fence" in b.read_text() or "not a block" in b.read_text() for b in blocks)
+
+
+def test_a_page_without_a_bash_block_fails(tmp_path):
+    p, _, _ = _run(tmp_path, "# nothing\n```sh\nls\n```\n", extract_only=True)
+    assert p.returncode == 1 and p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=extract (no bash block)"
+
+
+def test_the_deviation_puts_from_in_the_raw_url_and_the_reset_right_after_the_clone_line(tmp_path):
+    p, _, ev = _run(tmp_path, page(FETCH, f"mkdir -p x\n{CLONE}\necho next"), extract_only=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (ev / "blocks" / "001.sh").read_text() == FETCH.replace("/main/", f"/{FROM}/") + "\n"
+    assert (ev / "blocks" / "002.sh").read_text().splitlines() == [
+        "mkdir -p x", CLONE, f"git -C {TARGET} reset --hard {FROM}", "echo next"]
+
+
+@pytest.mark.parametrize("text, why", [
+    (page("echo hi", CLONE, prose=f"See {RAW}bootstrap-deps.sh.\n"), f"no {RAW} in the blocks"),  # prose: not counted
+    (page(FETCH, "echo no clone"), f"0 lines 'git clone {LHPC}', not one"),
+    (page(FETCH, CLONE, CLONE), f"2 lines 'git clone {LHPC}', not one"),
+    (page(FETCH, f"git clone {LHPC} ~/elsewhere"), f"the clone target is '~/elsewhere', not {TARGET}"),
+])
+def test_the_deviation_refuses_any_other_anchor_count(tmp_path, text, why):
+    p, _, _ = _run(tmp_path, text, extract_only=True)
+    assert p.returncode == 1 and p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage=deviation ({why})", p.stdout
+
+
+# --- (e) the run loop ------------------------------------------------------------------------------------------
+
+def test_each_block_runs_in_its_own_login_shell_from_its_file_with_stdin_closed(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "cat\necho after-cat > m3", "lhpc-probe > m4"))
+    assert p.returncode == 0 and p.stdout.splitlines()[0] == "DOC-RUN-OK blocks=4", p.stdout + p.stderr
+    home = g / "home"
+    assert (home / "m3").read_text() == "after-cat\n"            # cat got EOF, the next line ran
+    assert (home / "m4").read_text() == "probe-ran\n"            # the login PATH (.profile) reached the block
+    writes = [c for c in calls(g) if c.startswith("mkdir -p doc-run && cat > doc-run/")]
+    assert [r.split("\t")[0] for r in runs(g)] == [f"bash -l -eo pipefail doc-run/00{i}.sh" for i in range(1, 5)]
+    assert len(writes) == 4
+    tools_log = (g / "tools.log").read_text().splitlines()
+    assert tools_log == [FETCH.replace("/main/", f"/{FROM}/"), CLONE.replace("~", str(home)),
+                         f"git -C {home}/loraham-pi-control/src/loraham-pi-control reset --hard {FROM}"]
+
+
+def test_a_red_block_stops_the_run_with_its_rc(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo error: boom; exit 3", "echo later > m4"))
+    assert p.returncode == 3 and p.stdout.splitlines()[0] == "DOC-RUN-FAILED block=003 rc=3", p.stdout + p.stderr
+    assert "EXTERNAL-UNAVAILABLE" not in p.stdout and not (g / "home" / "m4").exists()
+    assert len(runs(g)) == 3
+
+
+def test_a_reboot_block_is_a_reboot_the_run_waits_for(tmp_path):
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE, "sudo reboot", "echo after > m4"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    cs = [c.split("\t")[0] for c in calls(g)]
+    assert "sudo systemctl reboot" in cs and "bash -l -eo pipefail doc-run/003.sh" not in cs
+    assert cs.index("sudo systemctl reboot") < cs.index("bash -l -eo pipefail doc-run/004.sh")
+    assert (g / "boot_id").read_text() == "boot-2\n" and (g / "home" / "m4").exists()
+    assert "boot-2" in (ev / "block-003.log").read_text()
+
+
+def test_the_curl_config_exists_only_while_the_fetch_block_runs(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "echo three"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert [r.split("\t")[1] for r in runs(g)] == ["curlrc=yes", "curlrc=no", "curlrc=no"]
+    # every write the doc-run made in the guest: its own dir and the git config, nothing for apt, pip or curl (beside
+    # what a bare login shell of this host writes into a fresh HOME)
+    assert sorted(x.name for x in (g / "home").iterdir()) == sorted({".gitconfig", "doc-run", *_login_baseline(tmp_path)})
+
+
+def test_the_page_clone_reads_the_mirror_through_the_lanes_insteadof_lines(tmp_path):
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE))
+    assert p.returncode == 0, p.stdout + p.stderr
+    want = subprocess.run([sys.executable, str(MS), "config", str(ev / "remotes.txt"),
+                           f"{g / 'home'}/doc-run/mirrors"], capture_output=True, text=True, check=True).stdout
+    assert (g / "home" / ".gitconfig").read_text() == want
+    assert f"file://{g / 'home'}/doc-run/mirrors/{first_name()}" in want
+    assert (g / "home" / "doc-run" / "mirrors" / first_name() / "HEAD").exists()
+
+
+# --- transfers: the verdict of a red block ----------------------------------------------------------------------
+
+def test_a_block_that_failed_on_a_transfer_is_external_and_sent_once(tmp_path):
+    block = "echo 'curl: (6) Could not resolve host: example.invalid' >&2; exit 6"
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, block))
+    assert p.returncode == 75, p.stdout + p.stderr
+    assert p.stdout.splitlines()[:2] == ["EXTERNAL-UNAVAILABLE what=doc-run-block-003",
+                                         "curl: (6) Could not resolve host: example.invalid"]
+    assert len(runs(g)) == 3
+
+
+def test_a_typed_build_failure_is_judged_by_the_step_log_it_names(tmp_path):
+    step = tmp_path / "guest" / "home" / "build-x.log"
+    block = (f"echo \"fatal: unable to access 'https://h.invalid/x.git/': Could not resolve host: h.invalid\" > {step}"
+             f"\necho '  [failed] build x (rc 1, log {step})'\necho 'ERR   Build failed'\nexit 1")
+    p, _, ev = _run(tmp_path, page(FETCH, CLONE, block))
+    assert p.returncode == 75 and p.stdout.splitlines()[:2] == [
+        "EXTERNAL-UNAVAILABLE what=doc-run-block-003",
+        "fatal: unable to access 'https://h.invalid/x.git/': Could not resolve host: h.invalid"], p.stdout
+    assert (ev / "step-003.log").exists()
+
+
+SHORT = "WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by "
+PIP26 = (SHORT + "'NameResolutionError(\"HTTPSConnection(host='pypi.org', port=443): Failed to resolve 'pypi.org' "
+         "([Errno -2] Name or service not known)\")': /simple/x/\n")
+PIP25 = (SHORT + "'NewConnectionError('<pip._vendor.urllib3.connection.HTTPSConnection object at 0x7f>: Failed to "
+         "establish a new connection: [Errno -2] Name or service not known')': /simple/x/\n")
+NOVER = "ERROR: Could not find a version that satisfies the requirement x (from versions: none)\n"
+NODIST = "ERROR: No matching distribution found for x\n"
+
+
+@pytest.mark.parametrize("log, external", [
+    ("curl: (6) Could not resolve host: example.invalid\n", True),
+    ("curl: (7) Failed to connect to 2606:4700::1111 port 443 after 3 ms: Connection refused\n", True),
+    ("curl: (7) Failed to connect to ::1 port 8443 after 0 ms: Connection refused\n", False),
+    ("curl: (7) Failed to connect to [::1]:8443 after 0 ms: Connection refused\n", False),
+    ("curl: (7) Failed to connect to 127.0.0.1 port 8443 after 0 ms: Connection refused\n", False),
+    ("curl: (7) Failed to connect to localhost port 8443 after 0 ms: Connection refused\n", False),
+    ("error: boom\n", False),
+    ("curl: (22) The requested URL returned error: 404\n", False),
+    ("curl: (6) Could not resolve host: a.invalid\nretried fine\nerror: boom\n", False),    # the decisive line only
+    ("ERR   stack meshcom: readiness timed out\n", False),                                  # LHPC's own summary
+    ("download failed: <urlopen error [Errno -3] Temporary failure in name resolution> — retrying in 300 s\n"
+     "ERR   Binary install of 'meshcom' refused: download failed: <urlopen error [Errno -3] Temporary failure in "
+     "name resolution>\n", True),
+    # apt, as measured on Debian 13 and Ubuntu 26.04
+    ("E: Failed to fetch http://deb.debian.org/debian/pool/main/n/nginx/nginx_1.26.3-3_amd64.deb  Could not resolve "
+     "'deb.debian.org'\nE: Some files failed to download\n", True),
+    ("E: Unable to locate package nosuchpkg\n", False),
+    ("E: Failed to fetch http://deb.debian.org/debian/pool/main/x/x.deb  404  Not Found [IP: 151.101.2.132 80]\n"
+     "E: Unable to fetch some archives, maybe run apt-get update or try with --fix-missing?\n", False),
+    ("W: Failed to fetch mirror+file:/etc/apt/mirrors/debian.list/dists/trixie/InRelease  Could not resolve "
+     "'nonexistent.invalid'\nE: Unable to locate package nginx\n", True),
+    ("W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  404  Not Found\n"
+     "E: Unable to locate package nginx\n", False),
+    ("W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Could not resolve 'x.invalid'\n"
+     "E: Package 'nginx' has no installation candidate\n", True),
+    ("E: Package 'nginx' has no installation candidate\n", False),
+    # pip 26.2.1 and 25.1.1 as measured; a version that does not exist; a hash mismatch
+    (PIP26 + NOVER + NODIST, True),
+    (PIP25 + NOVER + NODIST, True),
+    (NOVER.replace("none", "1.0") + NODIST, False),
+    (PIP26 + "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE.\n", False),
+])
+def test_a_red_block_is_external_only_when_its_decisive_line_is_a_failed_transfer(tmp_path, log, external):
+    f = tmp_path / "block.log"
+    f.write_text(log)
+    p = subprocess.run([sys.executable, str(CLASSIFY), "doc-run-block-001", str(f)], capture_output=True, text=True,
+                       check=False)
+    if external:
+        assert p.returncode == 0 and p.stdout.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=doc-run-block-001", p
+    else:
+        assert p.returncode == 1 and p.stdout == "", p
+
+
+def test_the_typed_line_is_dropped_by_lhpcs_own_pattern_object(tmp_path):
+    """classify.py uses build_regression.TYPED_BUILD_FAILURE itself: a line that pattern does not match is kept (so a
+    drifted copy would show), and the step log a typed line names is the one it reads."""
+    sys.path.insert(0, str(CLASSIFY.parent))
+    try:
+        import classify
+    finally:
+        sys.path.remove(str(CLASSIFY.parent))
+    from lhpc.core import build_regression as br
+    assert classify.br.TYPED_BUILD_FAILURE.pattern == br.TYPED_BUILD_FAILURE.pattern
+    typed = "  [failed] build x (rc 1, log /l/build-x.log)\n"
+    assert classify.step_log("noise\n" + typed) == "/l/build-x.log"
+    assert classify.external("w", "error: boom\n" + typed) == ""                       # dropped: error: decides
+    kept = "  [failed] build x (rc 1, logfile /l/build-x.log) fatal: Could not resolve host: h\n"
+    assert classify.step_log(kept) == "" and classify.external("w", kept) != ""      # kept: not the typed form
+
+
+# --- (b) mirror prefetch, (c) the driver host, (d) staging ------------------------------------------------------
+
+def test_a_mirror_fetch_that_ran_out_on_a_transfer_is_external_with_no_guest_contact(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE), gitmode="dns")
+    assert p.returncode == 75, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == f"EXTERNAL-UNAVAILABLE what=doc-run-mirror-{first_name()}"
+    assert "Could not resolve host: github.com" in p.stdout.splitlines()[1] and calls(g) == []
+
+
+def test_a_mirror_fetch_that_failed_otherwise_is_a_failure_with_no_guest_contact(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE), gitmode="notfound")
+    assert p.returncode == 1 and p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage=mirror-{first_name()} rc=128"
+    assert calls(g) == []
+
+
+@pytest.mark.parametrize("idmode, stop", [
+    ("host", "STOP: DOC_RUN_SSH reaches this host"),
+    ("empty", "STOP: cannot read the target's machine-id"),
+    ("fail", "STOP: cannot read the target's machine-id"),
+])
+def test_a_guest_that_is_not_provably_another_host_gets_no_write(tmp_path, idmode, stop):
+    assert Path("/etc/machine-id").read_text().strip(), "the driver host has no machine-id to compare"
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE), idmode=idmode)
+    assert p.returncode == 2 and p.stdout.splitlines()[0] == stop, p.stdout + p.stderr
+    assert [c.split("\t")[0] for c in calls(g)] == ["cat /etc/machine-id"]
+    assert (ev / "mirrors" / first_name()).is_dir()                      # the prefetch ran before the guard
+    assert sorted(x.name for x in (g / "home").iterdir()) == [".profile"]   # no block ran, nothing was written
+
+
+def test_with_a_good_id_the_staging_follows_the_guard_and_precedes_the_blocks(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE))
+    assert p.returncode == 0, p.stdout + p.stderr
+    cs = [c.split("\t")[0] for c in calls(g)]
+    order = [cs.index("cat /etc/machine-id"),
+             next(i for i, c in enumerate(cs) if "tar -xf - -C doc-run/mirrors" in c),
+             cs.index("cat >> .gitconfig"), cs.index("bash -l -eo pipefail doc-run/001.sh")]
+    assert order == sorted(order)
+
+
+@pytest.mark.parametrize("kw, stage", [
+    ({"fail_on": "tar -xf - -C doc-run/mirrors"}, "staging-{name} rc=1"),
+    ({"configfail": True}, "staging-config rc=1"),
+    ({"fail_on": "cat >> .gitconfig"}, "staging-gitconfig rc=1"),
+])
+def test_a_staging_failure_is_a_failure_and_no_block_runs(tmp_path, kw, stage):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE), **kw)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage={stage.format(name=first_name())}"
+    block_files = [c for c in calls(g) if c.startswith("mkdir -p doc-run && cat > doc-run/")]
+    assert "EXTERNAL" not in p.stdout and runs(g) == [] and block_files == []
+
+
+# --- the real page ----------------------------------------------------------------------------------------------
+
+def _page_blocks() -> list[str]:
+    return re.findall(r"^```bash\n(.*?)^```$", PAGE.read_text(), re.M | re.S)
+
+
+def test_the_page_runs_as_written_and_extracts_with_its_anchors(tmp_path):
+    for b in _page_blocks():
+        assert not re.search(r"<[A-Za-z_-]+>", b) and "ssh " not in b and "tmux" not in b, b
+    p = subprocess.run(["bash", str(DOC_RUN), "--extract-only", str(PAGE), FROM, str(tmp_path / "ev")],
+                       capture_output=True, text=True, check=False)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert p.stdout.splitlines()[0] == f"DOC-RUN-OK extract-only blocks={len(_page_blocks())}"
+
+
+def test_the_pages_lhpc_block_is_the_readmes_manual_block():
+    readme = (REPO / "README.md").read_text()
+    manual = re.search(r"<summary><em>Manual — clone / .*?^```bash\n(.*?)^```$", readme, re.M | re.S).group(1)
+    assert manual in _page_blocks()
+
+
+@pytest.mark.parametrize("answer, ok", [("200", True), ("302", False), ("204", False), ("404", False)])
+def test_the_webgui_block_passes_only_on_200(tmp_path, answer, ok):
+    block = next(b for b in _page_blocks() if "http_code" in b)
+    (tmp_path / "curl").write_text(f"#!/bin/sh\nprintf {answer}\n")
+    (tmp_path / "curl").chmod(0o755)
+    p = subprocess.run(["bash", "-eo", "pipefail", "-c", block], capture_output=True, text=True, check=False,
+                       env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    assert (p.returncode == 0) is ok, p.stdout + p.stderr
+    assert ("WebGUI answers 200" in p.stdout) is ok

@@ -1,0 +1,107 @@
+# Install on a PC
+
+LHPC on a Linux PC (x86_64) with a [USB stick](usb-radios.md), from an installed system to running stacks. You
+sit at the PC: every step runs in a terminal there, as your own user with sudo rights.
+
+## Contents
+
+- [1. Supported systems](#1-supported-systems)
+- [2. Check what will be installed](#2-check-what-will-be-installed)
+- [3. Install dependencies](#3-install-dependencies)
+- [4. Install lhpc](#4-install-lhpc)
+- [5. Reboot](#5-reboot)
+- [6. Install the stacks](#6-install-the-stacks)
+- [7. The WebGUI](#7-the-webgui)
+- [8. The radio](#8-the-radio)
+- [Firewall](#firewall)
+- [How this page is tested](#how-this-page-is-tested)
+
+## 1. Supported systems
+
+Debian 13 and Ubuntu 26.04 on amd64, a server or cloud install. On another distribution `bootstrap-deps.sh` warns
+and goes on. A PC has no SPI bus: Meshtastic and Reticulum's `spi` backend do not run on it
+([doctor](cli.md#doctor) lists them).
+
+## 2. Check what will be installed
+
+Fetch the dependency script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/bootstrap-deps.sh -o bootstrap-deps.sh
+```
+
+Then simulate its package set (read-only, needs no root; exit codes: [deps](cli.md#deps)):
+
+```bash
+bash bootstrap-deps.sh --dry-run
+```
+
+## 3. Install dependencies
+
+```bash
+sudo bash bootstrap-deps.sh --spi-mode skip
+```
+
+What it does beyond apt: the list under [README step 4](../README.md#4-install-dependencies). The USB radios'
+udev rule and `plugdev` come from here.
+
+## 4. Install lhpc
+
+The one-liner `install.sh` does the same ([README step 5](../README.md#5-install-lhpc)); by hand:
+
+```bash
+mkdir -p ~/loraham-pi-control/src
+git clone https://github.com/makrohard/loraham-pi-control.git ~/loraham-pi-control/src/loraham-pi-control
+python3 -m venv --system-site-packages ~/loraham-pi-control/venv/lhpc
+~/loraham-pi-control/venv/lhpc/bin/pip install --require-hashes --no-deps --ignore-installed -r ~/loraham-pi-control/src/loraham-pi-control/requirements.lock
+~/loraham-pi-control/venv/lhpc/bin/pip install --no-deps --no-build-isolation -e ~/loraham-pi-control/src/loraham-pi-control
+~/loraham-pi-control/venv/lhpc/bin/lhpc bootstrap --yes
+mkdir -p ~/.local/bin && ln -sfn ~/loraham-pi-control/venv/lhpc/bin/lhpc ~/.local/bin/lhpc
+export PATH="$HOME/loraham-pi-control/venv/lhpc/bin:$PATH"
+```
+
+## 5. Reboot
+
+Applies the `plugdev` membership to the user services that start the stacks, and the `PATH` with `lhpc` on it.
+
+```bash
+sudo reboot
+```
+
+## 6. Install the stacks
+
+The daemon and MeshCom come as prebuilt binaries; the rest is built from source.
+
+```bash
+lhpc auto-install --yes
+lhpc status
+```
+
+## 7. The WebGUI
+
+The install started it on `https://127.0.0.1:8443/`. Check that it answers:
+
+```bash
+code=$(curl -fsS -k -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/)
+test "$code" = 200
+echo "WebGUI answers $code"
+```
+
+Open it in the browser on the PC. From another machine: [README step 8](../README.md#8-the-webgui--and-reaching-it-from-another-machine).
+
+## 8. The radio
+
+Plug the stick in and add it on the console's *Add Hardware* page ([Adding a stick](usb-radios.md#adding-a-stick));
+step 3 did the USB setup.
+
+## Firewall
+
+LHPC's managed firewall is nftables ([Firewall](firewall.md)); Ubuntu's ufw stays as it is.
+
+## How this page is tested
+
+`.github/doc-run/doc-run.sh` runs every `bash` block of this page in order on a fresh Debian 13 and Ubuntu 26.04
+cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation: the commit under
+test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. A block that is
+exactly `sudo reboot` is run as a reboot the script waits for. A failed download reads `EXTERNAL-UNAVAILABLE`,
+never a pass.
