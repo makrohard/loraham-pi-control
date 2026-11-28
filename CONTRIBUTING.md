@@ -37,8 +37,8 @@ Read the rules for what you change first:
 - **House rules:** `python tools/check_houserules.py <base>..HEAD` passes before you push
   ([the check](docs/maintenance.md#policy)), every row but one: the attribution row accepts only the
   maintainer's and his release bot's commit authors, so on an outside contributor's commits it reads HARD.
-  CI runs it on every pull request and on pushes to `dev` and
-  `main`, and a HARD line fails the job.
+  CI runs it on every pull request and on pushes to `dev` and `main`, and a HARD line fails the job:
+  an outside contributor's pull request fails it, and the maintainer handles it by hand.
 
 ## Branches
 

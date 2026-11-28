@@ -171,10 +171,10 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
 - **`main` is the latest release.** Every released tip is tagged; `install.sh` clones it,
   `self-update` fast-forwards boxes along it, the image builder reads it. It only fast-forwards,
   and only to a commit whose checks are green, by one of the three paths below.
-- **`dev` is the integration branch.** Every change lands as one complete commit, squash-merged
-  from a topic branch rebased on `dev`; `dev` is not rewritten during a cycle. The reference box
-  runs it (`lhpc status` reports its identity as `identity UNSAFE (checkout branch 'dev' != 'main')`:
-  expected there, wrong on an operator's box).
+- **`dev` is the integration branch.** Every change is one complete commit on a topic branch
+  rebased on `dev`, and lands by a fast-forward of `dev` to it; `dev` is not rewritten during a
+  cycle. The reference box runs it (`lhpc status` reports its identity as
+  `identity UNSAFE (checkout branch 'dev' != 'main')`: expected there, wrong on an operator's box).
 - **During a minor's cycle `dev` carries the last released version**; the release commit sets
   `pyproject.toml` and `lhpc/version.py` to the new version, and its `CHANGELOG.md` section is
   written once, before the tag ([docs and CHANGELOG](#docs-and-changelog)).
@@ -196,7 +196,7 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     top of `main` instead, then CI, fast-forward `main`, tag.
   - **The bot's patch** is cut from `main` on its schedule, also while `dev` carries unreleased
     work; `dev` never gates it. The bot then opens a pull request bringing the release into `dev`:
-    **squash-merge it** (`dev` is linear, a merge commit cannot land).
+    **land it by fast-forward**, pushing its head to `dev` (its text names the command).
 
   A patch is the tag plus its changelog section, with CI and testlab green on the released SHA; no
   GitHub Release.
@@ -299,9 +299,10 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
   linear history, required checks `test (3.11)`, `test (3.12)`, `test (3.13)`, `pin-validation`,
   `testlab`, `meshcore-host` and `release-verify` on the pushed SHA (they ran on the release branch,
   so the fast-forward passes without a PR); `dev`: the same minus `pin-validation` and
-  `release-verify`; `v*` tags: no deletion, no update. Pull requests: squash only, title and body
-  become the commit, the branch is deleted on merge. The repository admin is the bypass actor of
-  all three (every bypass logged).
+  `release-verify`; `v*` tags: no deletion, no update. Pull requests: GitHub offers squash and merge
+  commit (not rebase) and deletes the branch on merge; neither button is used: a pull request lands
+  by fast-forward to its head (above). The repository admin is the bypass actor of all three (every
+  bypass logged).
 
 ## Moving a pin
 

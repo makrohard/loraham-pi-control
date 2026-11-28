@@ -168,7 +168,7 @@ Before step 1 (each line was missed or found late in a real run):
 ### Bot patch
 
 The bot releases pin moves from `main` and opens a pull request back into `dev`:
-**squash-merge it** ([branches and releases](docs/maintenance.md#branches-and-releases)). Stages,
+**land it by fast-forward** ([branches and releases](docs/maintenance.md#branches-and-releases)). Stages,
 holds and recovery: its [README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md).
 The maintainer reads its summary and closes what it leaves open.
 
