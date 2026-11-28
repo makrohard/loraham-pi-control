@@ -617,6 +617,36 @@ def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_pat
         f"UNDO @usbw H {env['PMODE'].split()[1]} {on}", "WRITE 14-off.txt", "WRITE 14-on.txt", "KERN 1000"]
 
 
+# the same leg, then box H's next guard (post-14), on one box timeline: the journal holds the stick's two lines (second
+# 1098, the new-device line at OWNS), the box clock reads 1099; LATE ("<second> <line>") is logged right after the leg's
+# kernel log read, and the clock reads 1100 from then on (the second boundary passed)
+TL = (UNPLUG.replace('''14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; ''', '''14-t0.txt) echo 1000;; 14-t1.txt) [ -e "$EVD/late" ] && echo 1100 || echo 1099;; ''')
+      .replace("14-usb1.txt) printf", "14-usb1.txt|G-post-14-H-usb.txt) printf")
+      .replace("boxkern() { case $2 in G-*)", "boxkern() { case $2 in G-14-pre-*)")
+      .replace('''*) printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt";; esac; }; ''',
+               '''*) local t l; { echo 0; while read -r t l; do [ "$t" -lt "${3:-$(usbt "$1")}" ] || printf "%s\\n" "$l"; done < "$EVD/jrn"; } > "$OUT/$2"; '''
+               '''[ "$2" != 14-kern.txt ] || [ -z "${LATE:-}" ] || { echo "$LATE" >> "$EVD/jrn"; : > "$EVD/late"; };; esac; }; '''
+               '''printf "%s\\n" "1098 $GONEK" "${OWNS:-1098} $NEWK" > "$EVD/jrn"; ''')
+      .replace('mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"', 'mt_unplug 14 H r5; echo LEG-PASS; usbbox post-14 H; echo GUARD-CLEAN'))
+OTHERK = "2026-11-28T10:00:09+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"
+GONE2K = "2026-11-28T10:00:09+0000 box kernel: usb 1-3: USB disconnect, device number 6"
+
+
+@pytest.mark.parametrize("env, clean", [
+    ({"LATE": f"1099 {OTHERK}"}, False), ({"OWNS": "1099"}, True), ({"OWNS": "1099", "LATE": f"1099 {GONE2K}"}, False),
+    ({"OWNS": "1099", "LATE": f"1099 {OTHERK}"}, False)],
+    ids=["event-after-the-kernel-read", "own-lines-in-second-t1", "stick-again-in-second-t1", "other-in-second-t1"])
+def test_box_hs_guard_after_the_unplug_sees_every_usb_event_but_the_legs_own_two(tmp_path, env, clean):
+    # G2-406 #1 red-before (a7609700): t1 was read after the leg's kernel log: the event after that read fell before
+    # the next guard's window (clean, no STOP); the leg's own new-device line in second t1 STOPped the next guard
+    r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK} | env))
+    assert "LEG-PASS" in r.stdout, r.stdout + r.stderr
+    if clean:
+        assert r.returncode == 0 and "GUARD-CLEAN" in r.stdout, r.stdout + r.stderr
+    else:
+        assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: 1 USB event line(s) in box H's kernel log since R0"]
+
+
 @pytest.mark.parametrize("env, why", [
     (DIS | {"PREHUB": "3", "HUB": "3"}, "box H's USB device list changed since R0"),
     (DIS | {"PREKERN": "2026-11-28T09:59:58+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"},
@@ -660,6 +690,7 @@ def test_an_unplug_the_kernel_or_the_daemon_does_not_show_is_a_fail_with_the_por
 
 
 TB = "1|Traceback (most recent call last):\\nAssertionError: no conf socket of r5"
+TB2 = "1|Traceback (most recent call last):\\nAssertionError: more than one STATUS line"   # the reader's two-status-lines exit
 
 
 @pytest.mark.parametrize("status, why", [
@@ -670,8 +701,9 @@ TB = "1|Traceback (most recent call last):\\nAssertionError: no conf socket of r
     (f"{UP}\n0|STATUS RADIO=UNPLUGGED RADIO=READY TX=0\n{UP}", "2 RADIO= words"),
     (f"{UP}\n0|STATUS RADIO=UNPLUGGED TX=0\\nSTATUS RADIO=READY TX=0\n{UP}",
      "no STATUS line: RC=0 STATUS RADIO=UNPLUGGED TX=0|STATUS RADIO=READY TX=0"),
-    (f"{UP}\n0|STATUS RADIO=FAILED TX=0\n{UP}", "FAILED")],
-    ids=["exception", "reader-rc", "no-status", "garbled-ready", "two-radio", "two-lines", "failed"])
+    (f"{UP}\n0|STATUS RADIO=FAILED TX=0\n{UP}", "FAILED"),
+    (f"{UP}\n{TB2}\n{UP}", "the STATUS reader failed: RC=1 Traceback (most recent call last):|AssertionError: more than one STATUS line")],
+    ids=["exception", "reader-rc", "no-status", "garbled-ready", "two-radio", "two-lines", "failed", "two-status-reply"])
 def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_journalled(tmp_path, status, why):
     # red-before (f3b08b38): every answer without RADIO=READY counted as gone (rc and form unread), the next READY as
     # back: PASS (two-radio: read as READY, a FAIL); never a STOP
@@ -681,21 +713,15 @@ def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_j
                              f"({why}; 14-gone.txt): the undo writes the port back"]
     order = (evd / "order.txt").read_text().splitlines()
     assert order == ["UNDO @usbw H /sys/x/1-0:1.0/usb1-port3/disable 0", "WRITE 14-off.txt"]   # the undo (on) is journalled
-    assert "USBL_H" not in (evd / "state.env").read_text()
+    st = (evd / "state.env").read_text()
+    assert "USBL_H" not in st and "USBT_H" not in st                            # the guard baseline stays on R0
 
 
-@pytest.mark.parametrize("chunks, out, rc", [
-    ([b"RADIO=UNPLUGGED\n", b"STATUS RADIO=UNPLUGGED TX=0\n"], "STATUS RADIO=UNPLUGGED TX=0", 0),
-    ([b"TX=1\nRADIO=READY\nSTATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
-    ([b"STATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
-    ([b"TX=1\nRADIO=READY\n"], "AssertionError: EOF before the STATUS line", 1),
-    ([b"RSSI=-90\n" * 500], "AssertionError: no STATUS line", 1)],
-    ids=["push-then-status", "pushes-and-status-in-one", "status-only", "eof-without-status", "4096-without-status"])
-def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeypatch, chunks, out, rc):
-    # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
-    # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line. The real STATUS_PY, its
-    # socket dirs swapped for "." (the reader runs in the socket's own dir: a short AF_UNIX path, no host /tmp)
-    r, _ = source_only(tmp_path, 'printf "%s" "$STATUS_PY"')
+def run_reader(tmp_path, monkeypatch, var, answers):
+    # the real reader program <var>, its socket dirs swapped for "." (it runs in the socket's own dir: a short AF_UNIX
+    # path, no host /tmp), against a fake conf socket: connection k gets the chunks answers[k]; returns the run and the
+    # requests the socket got
+    r, _ = source_only(tmp_path, f'printf "%s" "${var}"')
     prog = r.stdout
     assert prog.count('("/run/loraham","/tmp")') == 1
     sd = tmp_path / "s"
@@ -704,15 +730,16 @@ def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeyp
     monkeypatch.chdir(sd)
     srv.bind("loraconf-r9.sock")
     monkeypatch.undo()
-    srv.listen(1)
+    srv.listen(len(answers))
     got = []
 
     def serve():
-        c, _ = srv.accept()
-        with c:
-            got.append(c.recv(64))
-            for ch in chunks:
-                c.sendall(ch)
+        for chunks in answers:
+            c, _ = srv.accept()
+            with c:
+                got.append(c.recv(64))
+                for ch in chunks:
+                    c.sendall(ch)
 
     th = threading.Thread(target=serve, daemon=True)
     th.start()
@@ -720,9 +747,49 @@ def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeyp
                        capture_output=True, text=True, timeout=60, check=False)
     th.join(30)
     srv.close()
+    return p, got
+
+
+def outcome(p, rc):
+    return p.stdout.strip() if rc == 0 else p.stderr.strip().splitlines()[-1]
+
+
+@pytest.mark.parametrize("chunks, out, rc", [
+    ([b"RADIO=UNPLUGGED\n", b"STATUS RADIO=UNPLUGGED TX=0\n"], "STATUS RADIO=UNPLUGGED TX=0", 0),
+    ([b"TX=1\nRADIO=READY\nSTATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
+    ([b"STATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
+    ([b"TX=1\nRADIO=READY\n"], "AssertionError: EOF before the STATUS line", 1),
+    ([b"RSSI=-90\n" * 500], "AssertionError: no STATUS line", 1),
+    ([b"STATUS RADIO=UNPLUGGED TX=0\nSTATUS RADIO=READY TX=0\n"], "AssertionError: more than one STATUS line", 1),
+    ([b"STATUS RADIO=UNPLUGGED TX=0\nTX=1\nRADIO=READY\nSTATUS RADIO=READY TX=0\n"], "AssertionError: more than one STATUS line", 1)],
+    ids=["push-then-status", "pushes-and-status-in-one", "status-only", "eof-without-status", "4096-without-status",
+         "two-status-lines", "two-status-lines-around-pushes"])
+def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeypatch, chunks, out, rc):
+    # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
+    # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line; (a7609700, G2-406 #2)
+    # two STATUS lines in one answer: the first printed, rc 0
+    p, got = run_reader(tmp_path, monkeypatch, "STATUS_PY", [chunks])
     assert got == [b"GET STATUS\n"]
     assert p.returncode == rc, p.stdout + p.stderr
-    assert (p.stdout.strip() if rc == 0 else p.stderr.strip().splitlines()[-1]) == out
+    assert outcome(p, rc) == out
+
+
+ST, SS = b"STATUS RADIO=READY TX=0\n", b"STATS tx=3 rx=5\n"
+
+
+@pytest.mark.parametrize("answers, out, rc", [
+    ([[b"TX=1\n", ST], [b"RADIO=READY\n" + SS]], "STATUS RADIO=READY TX=0\nSTATS tx=3 rx=5", 0),
+    ([[ST + b"STATUS RADIO=UNPLUGGED TX=0\n"]], "AssertionError: more than one STATUS line", 1),
+    ([[ST], [SS + b"TX=1\nSTATS tx=4 rx=5\n"]], "AssertionError: more than one STATS line", 1)],
+    ids=["pushes-skipped", "two-status-lines", "two-stats-lines"])
+def test_the_tx_status_reader_prints_one_status_and_one_stats_line(tmp_path, monkeypatch, answers, out, rc):
+    # TXSTAT_PY (the frame rows' STATUS + STATS read, one connection each), the same one-reply rule as STATUS_PY.
+    # red-before (a7609700): two lines of a kind in one answer: the first printed, rc 0. answers = the connections the
+    # reader makes (a failed STATUS read opens no STATS connection)
+    p, got = run_reader(tmp_path, monkeypatch, "TXSTAT_PY", answers)
+    assert got == [b"GET STATUS\n", b"GET STATS\n"][:len(answers)]
+    assert p.returncode == rc, p.stdout + p.stderr
+    assert outcome(p, rc) == out
 
 
 @pytest.mark.parametrize("status, why", [

@@ -221,19 +221,21 @@ declare -A MJOB=([1]="J1 meshcom meshcom.toml mc_callsign" [2]="J2 graywolf gray
   [3]="J3 meshtastic meshtastic@{band}.toml node_name,node_short" [4]="J4 meshcore meshcore.toml file_node_name")
 rforms() { if [ "$(rowf "$1" kind)" = frame ]; then echo "start stop tx_text rx_rf dtxr$(case "$(rowf "$1" power)" in *min*) echo " dset";; esac)"; else echo "${RFORMS[$1]}"; fi; }
 # ---- 4. the box-side helpers (python, run on the box) ----------------------------------------------------------------------
-# STATUS_PY: a radio's daemon STATUS line (read only); a line of another kind (the daemon's pushed RADIO=, TX=, CAD=, RSSI=) is skipped
+# STATUS_PY: a radio's daemon STATUS line (read only); a line of another kind (the daemon's pushed RADIO=, TX=, CAD=, RSSI=) is skipped; two
+# STATUS lines in the answer are its assert (one GET STATUS has one reply)
 STATUS_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r; s=socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(b"GET STATUS\n"); b=b""; t=None
 while t is None and len(b) < 4096:
- c=s.recv(4096); assert c, "EOF before the STATUS line"; b+=c; t=next((x for x in b.split(b"\n")[:-1] if x.startswith(b"STATUS ")),None)
-assert t, "no STATUS line"; print(t.decode().strip())'
-# TXSTAT_PY: a radio's daemon STATUS and STATS lines (read only), one connection each; a line of another kind is skipped
+ c=s.recv(4096); assert c, "EOF before the STATUS line"; b+=c; t=[x for x in b.split(b"\n")[:-1] if x.startswith(b"STATUS ")] or None
+assert t, "no STATUS line"; assert len(t) == 1, "more than one STATUS line"; print(t[0].decode().strip())'
+# TXSTAT_PY: a radio's daemon STATUS and STATS lines (read only), one connection each; a line of another kind is skipped;
+# two STATUS (STATS) lines in one answer are its assert
 TXSTAT_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r
 for q in ("STATUS", "STATS"):
     s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(("GET " + q + "\n").encode()); b = b""; t = None
     while t is None and len(b) < 8192:
         c = s.recv(4096); assert c, "EOF before the " + q + " line"; b += c
-        t = next((x for x in b.split(b"\n")[:-1] if x.startswith(q.encode() + b" ")), None)
-    assert t, "no " + q + " line"; s.close(); print(t.decode())'
+        t = [x for x in b.split(b"\n")[:-1] if x.startswith(q.encode() + b" ")] or None
+    assert t, "no " + q + " line"; assert len(t) == 1, "more than one " + q + " line"; s.close(); print(t[0].decode())'
 # MCHASH_PY: the LXMF delivery address of the box's MeshChat, read only from its identity file (the manifest runs MeshChat with
 # --storage-dir {runtime}/state/meshchat and no --identity-file: its identity is <storage>/identity); prints the hash only
 # MCID: R0's prerequisite read of the Reticulum rows' boxes (read only): MeshChat's identity exists (it is written at MeshChat's
@@ -808,6 +810,7 @@ usbsnap() { if [ "$MODE" = dry ]; then echo "  [dry] PC USB snapshot $1"; printf
 # the box's USB guard baseline: its sysfs USB list file and the clock its kernel log is read from; R0's, moved only by row 14's
 # clean unplug leg (mt_unplug)
 usbl() { getk "USBL_$1" "R0-$1-usb.txt"; }; usbt() { getk "USBT_$1" "$(getk "T0_$1" 0)"; }
+usbo() { local o; o=$(getk "USBO_$1"); [ -n "$o" ] && echo "$OUT/$o" || echo /dev/null; }   # the last unplug's own USB event lines
 boxpw() { [ "$1" = H ] && printf '%s' "$PW_H" || printf '%s' "$PW_Z"; }   # boxpw <box>: its password (sudo -S, on stdin only)
 usbw() {   # usbw <box> <file> <sysfs path> <value>: one USB port write as root (sudo -S, the password on stdin); XRC 0 only with uid 0
   XIN "$1" "$2" "$(boxpw "$1")" "sudo -S -p '' sh -c 'id -u; echo $4 > $3'"; [ "$MODE" = dry ] && return 0
@@ -824,10 +827,10 @@ usbguard() {   # usbguard <tag>: PC by-id + kernel log, each present box's USB l
   local b; for b in $BOXES; do usbbox "$1" "$b"; done
   ok "USB guard $1: no re-enumeration on the PC and the boxes $BOXES"; }
 usbbox() {   # usbbox <tag> <box>: the box's USB list (G-<tag>-<box>-usb.txt) is its guard list (usbl) and its kernel log since its
-  # guard clock (usbt) has no USB event, else STOP
+  # guard clock (usbt) has no USB event but the last unplug's own (usbo, whole lines: its clock second can hold them), else STOP
   local ev; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
   cmp -s "$OUT/$(usbl "$2")" "$OUT/G-$1-$2-usb.txt" || stop "USB guard $1: box $2's USB device list changed since R0"
-  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -ciE "$USBEV") || true
+  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -iE "$USBEV" | grep -vxF -f "$(usbo "$2")" | grep -c .) || true
   [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $2's kernel log since R0"; }
 # the pure power judges; each prints the value, or the reason with rc 1
 jstatus() {   # jstatus "<daemon STATUS line>": exactly one POWER in the power domain (pdom) and exactly one HIGHPOWER, = 0
@@ -1342,7 +1345,8 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
   if [ "$XRC" = 3 ]; then [ "$st" != - ] || st="the daemon's STATUS has no ready radio 60 s after the replug"
   elif [ "$MODE" != dry ]; then v=$(jradio "$XRC" "$(body "$id-back.txt")") && [ "$v" = READY ] \
     || stop "row $id: the daemon's STATUS of $b:$r after the replug is not RADIO=READY (${v}; $id-back.txt)"; fi
-  boxkern "$b" "$id-kern.txt" "$t0"; must "$b" "$id-usb1.txt" "$USBLIST"; must "$b" "$id-t1.txt" "date +%s"; t1=$(body "$id-t1.txt" | tail -n 1)
+  # the guard clock t1 is read before the leg's kernel log and USB list: an event after either read stays after t1 (the next guard reads it)
+  must "$b" "$id-t1.txt" "date +%s"; t1=$(body "$id-t1.txt" | tail -n 1); boxkern "$b" "$id-kern.txt" "$t0"; must "$b" "$id-usb1.txt" "$USBLIST"
   [ "$MODE" = dry ] || {
     [[ "$t1" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b after the replug ($id-t1.txt): the USB guard stays on R0"
     [ "$st" = - ] || fail "$st"
@@ -1356,7 +1360,8 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
         && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! printf '%s\n' "$ev" | grep -vqF "usb $dev: " \
         || stop "row $id: the bench changed in a way the kit did not make (USB list: $(printf '%s' "$dl" | paste -sd '|'); USB events: $(printf '%s\n' "$ev" | grep -c .)): the USB guard stays on R0"
     else [ -z "$dl" ] && [ -z "$ev" ] || stop "row $id: the bench changed in a way the kit did not make (USB list or events after the authorized toggle): the USB guard stays on R0"; fi; }
-  keep "USBL_$b" "$id-usb1.txt"; keep "USBT_$b" "$t1"
+  { printf '%s\n' "${ev-}" | grep . || true; } > "$OUT/$id-own.txt"   # the leg's own USB event lines: the next guard reads second t1 again
+  keep "USBL_$b" "$id-usb1.txt"; keep "USBT_$b" "$t1"; keep "USBO_$b" "$id-own.txt"
   REPORT "$id" "$(rowname "$id")" "$b ($r)" "868, EU_868 LongFast" "Station G2" "$(dirtext unplug)" "$mode: gone from the daemon's STATUS and back" — PASS; }
 row_15() {   # Meshtastic 433 box <-> box: box H's H433 through the daemon, the Zero's Z433 on spi (the daemon side needs the bridge
   # with EU_433: M0b, 0.1.2), one text each way, each box listening before the other sends
