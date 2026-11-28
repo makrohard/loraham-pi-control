@@ -6,8 +6,8 @@ Added
 
 - `bootstrap-deps.sh` knows its platform: a Raspberry Pi, or Debian 13 / Ubuntu 26.04 on x86_64. On any other it
   prints a warning and continues.
-- On a PC, `bootstrap-deps.sh` leaves out the Pi-only parts (`config.txt`, `liblgpio-dev`, the spi/gpio grant, the
-  time source when the PC has a hardware clock); a stack start no longer requires a group the system does not have.
+- On a PC, `bootstrap-deps.sh` leaves out `config.txt`, `liblgpio-dev` and, with a hardware clock, the time source; it
+  grants only the groups the system has, and a stack start no longer requires a group the system does not have.
 - On a PC, `lhpc doctor`, an install or start of Meshtastic and a start of Reticulum's `spi` backend say *unsupported
   on x86_64 (needs SPI)*; nothing is refused.
 
