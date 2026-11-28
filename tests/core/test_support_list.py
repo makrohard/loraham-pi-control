@@ -162,6 +162,8 @@ def test_a_pc_s_system_deps_name_the_spi_backend_instead_of_a_pi_command(tmp_pat
     mt = _missing(svc, "meshtastic")
     assert mt and all(d["install"] == "" and d["unsupported"] == f"meshtastic: {WHY}" and d["what"].endswith(f" — {WHY}")
                       for d in mt)                                  # an unkeyed stack: every requirement (stated risk)
+    sat = [d for d in svc.system_deps("meshtastic") if d["satisfied"]]
+    assert sat and all(d["unsupported"] == "" and d["install"] and WHY not in d["what"] for d in sat)   # only a miss
     spi = next(d for d in mt if d["what"].startswith(_req(svc, "meshtastic", _spidev).note))
     assert spi["what"] == f"{_req(svc, 'meshtastic', _spidev).note} — {WHY}"
     rt = {d["what"].partition(" — ")[0]: d for d in _missing(svc, "reticulum")}
@@ -245,10 +247,13 @@ def test_a_pi_s_doctor_keeps_the_config_txt_command(tmp_path):
     assert [ln for ln in details if WHY in ln] == []
 
 
-def _mt_spi_item(svc):
+_CURL = "sudo apt install -y ca-certificates curl"
+
+
+def _mt_items(svc):
     (svc._paths.runtime_root / svc.stack("meshtastic").main_component.source.path).mkdir(parents=True)   # installed
     sec = next(s for s in svc.dependency_overview()["sections"] if s["stack"] == "meshtastic")
-    return next(d for d in sec["deps"] if d["label"] == _req(svc, "meshtastic", _spidev).note)
+    return {d["label"]: d for d in sec["deps"]}
 
 
 @pytest.mark.parametrize("arch, detail, install", [
@@ -257,10 +262,13 @@ def _mt_spi_item(svc):
 ])
 def test_the_dependencies_page_names_what_a_pc_cannot_run(tmp_path, arch, detail, install):
     svc = _svc(tmp_path, arch)
-    item = _mt_spi_item(svc)
-    assert item == {"label": _req(svc, "meshtastic", _spidev).note, "satisfied": False, "mandatory": True,
-                    "detail": detail, "install": install, "op": None, "target": None, "runtime": False, "note": "",
-                    "restart_pending": False, "gui": False}
+    items = _mt_items(svc)
+    spi, curl = _req(svc, "meshtastic", _spidev).note, _req(svc, "meshtastic", lambda r: r.install == _CURL).note
+    assert items[spi] == {"label": spi, "satisfied": False, "mandatory": True, "detail": detail, "install": install,
+                          "op": None, "target": None, "runtime": False, "note": "", "restart_pending": False, "gui": False}
+    assert items[curl] == {"label": curl, "satisfied": True, "mandatory": True, "detail": "present", "install": _CURL,
+                           "op": None, "target": None, "runtime": False, "note": "", "restart_pending": False,
+                           "gui": False}                                # a satisfied one: as before, on every machine
 
 
 def _start_lines(svc, sid, cid):
