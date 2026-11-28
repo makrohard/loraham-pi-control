@@ -81,8 +81,7 @@ def _derived(p) -> bool:
     """DEC-W384q: a hidden row computed from the instance (its sockets, ports, paths): LHPC sets it; a save refuses it
     and a stored value is never read. Secret hidden rows (keys, passwords) are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
-                and (getattr(p, "default_template", "") or "{rid}" in str(p.default) or "{instance_mac}" in str(p.default)
-                     or getattr(p, "panel_power", False)))             # restart_marker_payload: read the committed marker itself
+                and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "panel_power", False)))             # restart_marker_payload: read the committed marker itself
 
 # MeshCore's position is controller-owned: a LIVE source feeds it through the meshcore-gps
 # bridge, and `fixed` writes static coordinates. Either way the values come from the one
@@ -1897,7 +1896,8 @@ class ParamsConfigMixin:
         # describe a source the lifecycle did not plan for. Empty when GPS is off or when the
         # consumer needs no device (`fixed` uses the app's own fixed-position support), and the
         # param is `omit_if_empty`, so the key then vanishes rather than being written blank.
-        gps_values = self._gps_config_values(target, inst)            # K7: its instance's feed
+        tokens = {**self._gps_config_values(target, inst),            # K7: its instance's feed; M2d: rN's own MAC
+                  "{instance_mac}": _instances.instance_mac(self, getattr(inst, "rid", "") or "")}
 
         # W3-13, K8d: a client's socket keys name its instance's radio; without one the token stays and the launch refuses
 
@@ -1907,11 +1907,8 @@ class ParamsConfigMixin:
                        .replace("{hardware}", hardware)
                        .replace("{band}", cfg_band)     # for per-band config keys
                        .replace("{lhpc_python}", sys.executable))
-            if "{gps_" in out:
-                for token, value in gps_values.items():
-                    out = out.replace(token, value)
-            if "{instance_mac}" in out:                 # M2d: this radio's own MAC (its node number), r1: none
-                out = out.replace("{instance_mac}", _instances.instance_mac(self, getattr(inst, "rid", "") or ""))
+            for token, value in tokens.items():
+                out = out.replace(token, value)
             return out
 
         stored = self.file_config_values(target, band, inst)

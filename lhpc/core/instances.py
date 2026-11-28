@@ -87,8 +87,8 @@ MACHINE_ID = "/etc/machine-id"    # the box's identity, read through the injecte
 
 
 def instance_mac(svc, rid: str) -> str:
-    """`{instance_mac}` of radio `rid`: commands.instance_mac of the box's machine-id ("" on r1 or without one)."""
-    return commands.instance_mac(svc._system.fs.read_text(MACHINE_ID, 64).strip(), rid)
+    """`{instance_mac}` of radio `rid`: commands.instance_mac of the box's machine-id ("" on r1, unread, or without one)."""
+    return commands.instance_mac(svc._system.fs.read_text(MACHINE_ID, 64).strip(), rid) if commands.instance_index(rid) else ""
 
 
 def backend_value(svc, sid: str, comp, p, inst):
