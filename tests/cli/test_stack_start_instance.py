@@ -356,3 +356,14 @@ def test_the_restart_plan_of_an_unsaved_spi_radio_shows_what_its_apply_runs_and_
     assert plan.ok and plan.details == ["  [daemon] start/ensure --radio 868", "  [start] meshtastic-bridge (band 868)",
                                         "  [start] meshtastic (band 868)"], (plan.summary, plan.details)
     assert _saved_backend(tmp_path, "r2") is None                                  # the plan wrote nothing
+
+
+@pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
+def test_the_restart_plan_on_a_build_without_transparent_radio_is_refused_with_the_starts_line(
+        box, tmp_path, monkeypatch, binary):
+    # §3.3 / N12: the restart's dry plan takes the start's first-start view, its refusal too (read2 N1)
+    from lhpc.core import instances
+    _meshtastic_box(box, tmp_path, monkeypatch, binary)
+    svc = cli.ControllerService()
+    plan = svc.restart("meshtastic", inst=instances.copy_of(svc, "meshtastic", "r3")[0])
+    assert (plan.ok, plan.summary) == (False, f"Refusing to restart: meshtastic@r3: {REFUSED}"), (plan.summary, plan.details)

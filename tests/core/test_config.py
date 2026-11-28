@@ -55,6 +55,19 @@ def test_non_utf8_pre_image_is_a_typed_refusal(tmp_path):
     assert res.ok is False and p.read_bytes() == b"# \xff\n"
 
 
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("body", [b"# \xff\n", b"node_name = \n"], ids=["non-utf8", "malformed"])
+def test_a_backend_save_over_a_file_that_does_not_read_is_a_typed_refusal(tmp_path, body):
+    # MT A1e: a stored backend has no default, read before the transaction for a posted backend only (no hardware
+    # list: the stack's own file, no instance ports to check first); red-before (46ddb405): ConfigError out of the save
+    from stores_fixture import own_file
+    svc = ControllerService(paths=_paths(tmp_path))
+    p = own_file(svc, "meshtastic")
+    p.write_bytes(body)
+    res = svc.save_config_bundle("meshtastic", values={"backend": "spi"})
+    assert res.ok is False and p.read_bytes() == body, res
+
+
 def test_operator_absent_by_default(tmp_path):
     cfg = load_config(_paths(tmp_path))
     assert not cfg.operator.configured
