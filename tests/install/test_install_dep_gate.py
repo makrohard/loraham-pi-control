@@ -89,22 +89,27 @@ def test_cli_install_refuses_on_mandatory_and_never_installs(tmp_path, monkeypat
     assert "Refusing to install 'chat'" in out and "libncurses-dev" in out
 
 
-@pytest.mark.parametrize("argv, lane, gated", [
-    (["meshtastic", "--source", "dev"], "", True), (["meshtastic", "--source", "binary"], "", False),
-    (["meshtastic"], "", True),                         # its installed source lane (stack_lane "")
-    (["meshtastic"], "binary", False),                  # binary-installed: a download
-    ([], "", True),                                     # a bare update: every installed stack it updates from source
-], ids=["source-dev", "source-binary", "source-lane", "binary-lane", "bare"])
-def test_cli_update_from_source_refuses_on_mandatory_and_never_updates(tmp_path, monkeypatch, capsys, argv, lane,
-                                                                        gated):
+_MT = {"meshtastic"}
+
+
+@pytest.mark.parametrize("argv, lanes, installed, gated", [
+    (["meshtastic", "--source", "dev"], {}, _MT, True), (["meshtastic", "--source", "binary"], {}, _MT, False),
+    (["meshtastic"], {}, _MT, True),                    # its installed source lane (stack_lane "")
+    (["meshtastic"], {"meshtastic": "binary"}, _MT, False),     # binary-installed: a download
+    ([], {}, _MT, True),                                # a bare update: every installed stack it updates from source
+    ([], {}, {"chat"}, False),                          # bare: a stack never installed is not updated, so not gated
+    ([], {"meshtastic": "binary"}, _MT, False),         # bare: each stack by its own lane, here a download
+], ids=["source-dev", "source-binary", "source-lane", "binary-lane", "bare", "bare-not-installed", "bare-binary-lane"])
+def test_cli_update_from_source_refuses_on_mandatory_and_never_updates(tmp_path, monkeypatch, capsys, argv, lanes,
+                                                                        installed, gated):
     # An update that builds from source takes install's gate first; the binary lane downloads and is not gated.
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
     cli.main(["bootstrap", "--yes"]); capsys.readouterr()
     _patch_gate(monkeypatch, {"meshtastic": {"block": [{"what": "jsoncpp headers", "mandatory": True,
                                                         "install": "sudo apt install -y libjsoncpp-dev"}],
                                              "warn": []}})
-    monkeypatch.setattr(ControllerService, "stack_lane", lambda self, t: lane if t else "")
-    monkeypatch.setattr(ControllerService, "is_installed", lambda self, t: t == "meshtastic")
+    monkeypatch.setattr(ControllerService, "stack_lane", lambda self, t: lanes.get(t, ""))
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, t: t in installed)
     ran = []
     monkeypatch.setattr(ControllerService, "update",
                         lambda self, *a, **k: ran.append(k.get("source")) or ActionResult(True, "x"))
