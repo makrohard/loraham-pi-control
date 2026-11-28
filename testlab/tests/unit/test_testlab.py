@@ -17,11 +17,11 @@ from pathlib import Path
 import lhpc_testlab as testlab
 import pytest
 from lhpc_testlab import nm, ops, provider, rules, scenarios, supervisor
-from lhpc_testlab.system import LabRunner, build_lab_system
+from lhpc_testlab.system import LabFs, LabRunner, build_lab_system
 from lhpc_testlab.testing import make_lab_root
 
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem, RealSystem
+from lhpc.core.probes.backends import FakeSystem, FileSystem, RealSystem
 from lhpc.core.services import ControllerService
 
 pytestmark = pytest.mark.lab_serial         # resets and fake daemons (testlab/tests/conftest.py)
@@ -234,6 +234,17 @@ def test_labfs_overlay_missing_present_and_uptime(tmp_path, monkeypatch):
     supervisor.advance_boot(paths, reason="test")
     up = float(fs.read_text("/proc/uptime", 64).split()[0])
     assert 0.0 <= up < 60.0                            # simulated epoch, just reset
+
+
+def test_labfs_has_every_filesystem_probe_and_the_simulated_groups_exist(tmp_path, monkeypatch):
+    # LabFs wraps the product's FileSystem: a probe it lacks fails only in the lab (a binary stack install there
+    # once ended on a missing group_exists). The simulated hardware's spi/gpio groups exist even where the host has
+    # none; any other group is the host's answer.
+    probes = {n for n in vars(FileSystem) if not n.startswith("_")}     # the protocol's methods, not Python's names
+    assert probes - set(vars(LabFs)) == set()
+    fs = LabFs(FakeSystem(absent_group_names=frozenset({"spi", "gpio", "dialout"})),
+               make_lab_root(tmp_path, monkeypatch))
+    assert (fs.group_exists("spi"), fs.group_exists("gpio"), fs.group_exists("dialout")) == (True, True, False)
 
 
 # --- spawn guard / boot identity ----------------------------------------------------------
