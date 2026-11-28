@@ -270,7 +270,7 @@ def _mt(launches, rid):
 
 
 def test_meshtastic_on_a_usb_radio_starts_through_the_daemon_and_its_bridge(box, tmp_path, monkeypatch):
-    # D2/D3: the default backend reaches any radio; red-before (f7ac6d92): rc 1, "meshtastic drives SPI radios only"
+    # D2/D3: the default backend reaches any radio
     rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)("start", "meshtastic@r3")
     assert (rc, _mt(launches, "r3")) == (0, ["meshtastic-bridge", "meshtastic"]), out
     assert _saved_backend(tmp_path, "r3") is None                 # its static default is the default: nothing saved
@@ -279,7 +279,7 @@ def test_meshtastic_on_a_usb_radio_starts_through_the_daemon_and_its_bridge(box,
 @pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
 def test_meshtastic_on_a_usb_radio_without_a_transparent_build_is_refused_with_the_one_line(
         box, tmp_path, monkeypatch, binary):
-    # D4: offered and installable on any radio, only its start is refused; red-before (f7ac6d92): the SPI-only line
+    # D4: offered and installable on any radio, only its start is refused
     from lhpc.core import instances
     run = _meshtastic_box(box, tmp_path, monkeypatch, binary)
     assert "r3" in instances.eligible(cli.ControllerService().stack("meshtastic"), cli.ControllerService())
@@ -288,7 +288,7 @@ def test_meshtastic_on_a_usb_radio_without_a_transparent_build_is_refused_with_t
 
 
 def test_the_first_start_of_an_unsaved_spi_radio_saves_daemon_on_a_transparent_build(box, tmp_path, monkeypatch):
-    # D3 ("daemon where the build supports transparent"); red-before (f7ac6d92): nothing saved, meshtasticd alone
+    # D3 ("daemon where the build supports transparent")
     rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)("start", "meshtastic@r2")
     assert (rc, _saved_backend(tmp_path, "r2")) == (0, "daemon"), out
     assert [c for c, _b, r in launches if r == "r2"] == ["loraham-daemon", "meshtastic-bridge", "meshtastic"], launches
@@ -313,7 +313,7 @@ def test_a_saved_backend_wins_over_the_build(box, tmp_path, monkeypatch):
 
 def test_the_first_start_beside_the_radios_running_daemon_is_planned_and_run_as_its_client(box, tmp_path, monkeypatch):
     # F1/F7: decided BEFORE the claims are read, so the daemon serving r2 is no conflict of the static spi claims;
-    # the plan shows the apply's backend and writes nothing. red-before (f7ac6d92): blocked by the daemon on r2
+    # the plan shows the apply's backend and writes nothing
     from lhpc.core import instances
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE,
                           procs={4200: ["loraham_daemon", "--radio", "868", "--id", "r2"]})
@@ -330,8 +330,7 @@ def test_the_first_start_beside_the_radios_running_daemon_is_planned_and_run_as_
 
 
 def test_spi_chosen_after_the_first_start_is_kept_and_runs(box, tmp_path, monkeypatch):
-    # A1e (an operator's backend choice persists); red-before (2584ac4a): `backend spi` removed the saved daemon and
-    # the next start saved daemon again and ran the bridge
+    # A1e (an operator's backend choice persists): a saved `backend spi` stays, the next start runs meshtasticd alone
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
     rc, out, _launches = run("start", "meshtastic@r2")
     assert (rc, _saved_backend(tmp_path, "r2")) == (0, "daemon"), out
@@ -345,8 +344,8 @@ def test_spi_chosen_after_the_first_start_is_kept_and_runs(box, tmp_path, monkey
 
 def test_spi_on_an_older_build_is_no_choice_and_a_transparent_build_decides_at_the_next_start(
         box, tmp_path, monkeypatch):
-    # control (A1e T5h, green on 2584ac4a and after; the docs' "decided at its first start on a build with
-    # transparent radio"): before that, `backend spi` on an unsaved SPI radio is the shown value, nothing is kept
+    # control (A1e T5h; the docs' "decided at its first start on a build with transparent radio"): before that,
+    # `backend spi` on an unsaved SPI radio is the shown value, nothing is kept
     run = _meshtastic_box(box, tmp_path, monkeypatch, OLDER)
     rc, out, _launches = run("start", "meshtastic@r2")
     assert (rc, _saved_backend(tmp_path, "r2")) == (0, None), out
@@ -359,7 +358,7 @@ def test_spi_on_an_older_build_is_no_choice_and_a_transparent_build_decides_at_t
 
 def test_the_restart_plan_of_an_unsaved_spi_radio_shows_what_its_apply_runs_and_writes_nothing(
         box, tmp_path, monkeypatch):
-    # §3.3 / N12: the restart's dry plan takes the start's first-start view; red-before (2584ac4a): the spi order
+    # §3.3: the restart's plan takes its start's first-start step
     from lhpc.core import instances
     _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
     svc = cli.ControllerService()
@@ -369,10 +368,50 @@ def test_the_restart_plan_of_an_unsaved_spi_radio_shows_what_its_apply_runs_and_
     assert _saved_backend(tmp_path, "r2") is None                                  # the plan wrote nothing
 
 
+def _stops_end_r2(monkeypatch, tmp_path):
+    """Lifecycle.stop ends what r2's instance runs: its records are gone, each component STOPPED."""
+    from lhpc.core.lifecycle import Lifecycle
+    from lhpc.core.outcomes import CompResult, Outcome
+
+    def stop(self, comp, band=None, **kw):
+        for f in (tmp_path / "state" / "owned").glob(f"{comp.id}__*__r2.json"):
+            f.unlink()
+        return CompResult(component=comp.id, action="stop", outcome=Outcome.STOPPED, summary="stopped")
+    monkeypatch.setattr(Lifecycle, "stop", stop)
+
+
+def test_the_restart_of_an_unsaved_spi_radio_runs_its_plan_and_saves_daemon(box, tmp_path, monkeypatch):
+    # §3.3: the restart takes its start's first-start step, the apply's save before the restart's guards
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    _stops_end_r2(monkeypatch, tmp_path)
+    rc, out, launches = run("restart", "meshtastic@r2")
+    assert (rc, [c for c, _b, r in launches if r == "r2"], _saved_backend(tmp_path, "r2")) == (
+        0, ["loraham-daemon", "meshtastic-bridge", "meshtastic"], "daemon"), out
+
+
+def test_a_running_unsaved_spi_radio_restarts_on_spi_in_its_plan_and_its_apply(box, tmp_path, monkeypatch):
+    # §3.3 + the backend save rule (a running instance's backend changes at its next start): plan and apply agree
+    import radios_fixture
+    from lhpc.core import instances
+    pid = radios_fixture.NO_PID + 1
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    radios_fixture.launch_record(tmp_path, "meshtastic", "meshtastic", "r2", "868", pid)
+    radios_fixture.live_records(monkeypatch, [pid])
+    _stops_end_r2(monkeypatch, tmp_path)
+    svc = cli.ControllerService()
+    assert instances.running_keys(svc, "meshtastic") == ["meshtastic@r2"]
+    plan = svc.restart("meshtastic", inst=instances.copy_of(svc, "meshtastic", "r2")[0])
+    assert plan.ok and [d for d in plan.details if d.split()[0] in ("[daemon]", "[start]")] == [
+        "  [start] meshtastic (band 868)"], (plan.summary, plan.details)
+    rc, out, launches = run("restart", "meshtastic@r2")
+    assert (rc, [c for c, _b, r in launches if r == "r2"], _saved_backend(tmp_path, "r2")) == (
+        0, ["meshtastic"], None), out
+
+
 @pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
 def test_the_restart_plan_on_a_build_without_transparent_radio_is_refused_with_the_starts_line(
         box, tmp_path, monkeypatch, binary):
-    # §3.3 / N12: the restart's dry plan takes the start's first-start view, its refusal too
+    # §3.3: the restart's plan takes its start's first-start step, its refusal too
     from lhpc.core import instances
     _meshtastic_box(box, tmp_path, monkeypatch, binary)
     svc = cli.ControllerService()

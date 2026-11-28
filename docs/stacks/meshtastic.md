@@ -60,9 +60,9 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
   before; on a USB radio the save and the start are refused.
 
 A USB radio runs `daemon`, its only backend. An unsaved SPI radio's backend is decided at its first start on a build
-with transparent radio: it is then saved `daemon`. Until then it runs `spi` (what earlier versions ran) and nothing is
-saved, so choosing `spi` then keeps nothing. After that a choice is kept, `spi` included
-(`lhpc config meshtastic@<rid> backend daemon|spi`, then restart).
+with transparent radio while it is stopped (a restart of the running instance keeps `spi`): it is then saved `daemon`.
+Until then it runs `spi` (what earlier versions ran) and nothing is saved, so choosing `spi` then keeps nothing. After
+that a choice is kept, `spi` included (`lhpc config meshtastic@<rid> backend daemon|spi`, then restart).
 
 ## Native build
 

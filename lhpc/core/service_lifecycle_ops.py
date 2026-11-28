@@ -653,7 +653,8 @@ class LifecycleOpsMixin:
             return _r
         if (_r := self._meshcore_mode_refusal(target, inst)) is not None:
             return _r
-        with instances.first_start(self, self._owner_stack_id(target), inst, apply) as _r:   # plan MT v6 §3.3
+        with (instances.first_start(self, self._owner_stack_id(target), inst, apply) if not _ensured  # plan MT v6 §3.3
+              else contextlib.nullcontext()) as _r:                     # (a restart's start: taken at its entry)
             return _r or self._start_entry(target, apply, stop_owners, band, auto_install_ctx, _before_start_locked,
                                            _operator, _ensured, position, position_note, inst)
 
