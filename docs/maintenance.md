@@ -46,8 +46,10 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
   manifest-pinned `meshtastic` package and Reticulum/LXMF/driver checkouts
 
 `.github/workflows/testlab.yml`, on the same events: the `testlab` job runs the lab lanes on an
-aarch64 runner; `release-verify` installs, builds, starts and identity-proves every stack a pin
-release may move, on pushes to `main` and on dispatch with `release_verify=true` only
+aarch64 runner (`testlab-x86` runs them on x86_64 outside release runs, not a required check:
+[testlab.md](testlab.md#the-x86-leg)); `release-verify` installs, builds, starts and
+identity-proves every stack a pin release may move, on pushes to `main` and on dispatch with
+`release_verify=true` only
 ([testlab.md](testlab.md#running-the-verification-lanes)); `slow-build`, on the same triggers
 and only after `testlab` passed, is the slow-target build row below. On a `cons/*` branch (run by
 dispatch only), a newer run of a workflow cancels that branch's older run of it; nothing else is cancelled.

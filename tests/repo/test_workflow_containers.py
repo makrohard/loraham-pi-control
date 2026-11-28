@@ -95,7 +95,7 @@ def test_every_container_job_ends_with_one_inline_sweep_on_a_hosted_runner():
         assert re.fullmatch(r"ubuntu-[0-9.]+(-arm)?", job["runs-on"]), (name, job["runs-on"])   # GitHub-hosted
         texts.add(last["run"])
     assert len(texts) == 1, texts
-    assert len(list(_sweeps())) == 3                         # testlab, release-verify, slow-build
+    assert len(list(_sweeps())) == 4                         # testlab, testlab-x86, release-verify, slow-build
 
 
 def test_the_quota_steps_container_is_the_one_its_step_removes():
