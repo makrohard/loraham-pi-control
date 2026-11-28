@@ -231,7 +231,8 @@ Each stack document lists its claims; a band, a TCP port and a serial device are
 way. A claim marked `advisory = true` (the single MeshCore companion-client slot,
 [meshcore](stacks/meshcore.md#command-line-client)) is reported as a conflict but never blocks a
 start. A claim marked `claims_if = "spi"` or `"usb"` is made only on a radio with that transport (the
-daemon's `spi.bus.0` is `"spi"`: a USB radio's daemon is no SPI bus user).
+daemon's `spi.bus.0` is `"spi"`: a USB radio's daemon is no SPI bus user); a start without a radio makes it while a
+radio on the hardware list has that transport.
 
 ## Daemon control
 

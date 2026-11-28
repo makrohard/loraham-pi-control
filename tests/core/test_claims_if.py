@@ -1,8 +1,8 @@
 """A claim may say `claims_if = "spi" | "usb"`; it is made only when the radio's transport is the one named. At load
 a `claims_if = "usb"` claim is dropped (no component makes one) and a `claims_if = "spi"` claim kept; per radio a
 start keeps it on an SPI radio only (instances.on_radio: tests/core/test_usb_daemon_start.py and
-tests/cli/test_stack_start_instance.py); a radio of no known transport (not on the list, or none) keeps it. The
-daemon's `spi.bus.0` claim is the one that carries it."""
+tests/cli/test_stack_start_instance.py); a radio of no known transport (not on the list) keeps it, and a start without
+a radio keeps it while a radio of that transport is listed. The daemon's `spi.bus.0` claim is the one that carries it."""
 import pytest
 
 from lhpc.core.config import HW_SETUPS
@@ -49,6 +49,22 @@ def test_a_radio_of_no_known_transport_keeps_the_daemons_spi_bus_claim(tmp_path,
     daemon = svc.stack("daemon").component("loraham-daemon")
     assert any(r.key == "spi.bus.0" for r in daemon.resources)                  # anchor: the template claims it
     assert any(r.key == "spi.bus.0" for r in instances.on_radio(svc, daemon, rid).resources) is kept
+
+
+
+_DIY433 = radios_fixture.radios.Radio("r1", "diy", "ch341-rfm98pw-433", "433", usb_serial="DIY43301")
+
+
+@pytest.mark.parametrize("rows, kept", [((radios_fixture.R1, radios_fixture.R3), True), ((_DIY433,), False)],
+                         ids=["an-spi-radio-listed", "usb-only"])
+def test_a_start_without_a_radio_claims_the_spi_bus_only_while_an_spi_radio_is_listed(tmp_path, rows, kept):
+    # `lhpc stack start reticulum` runs without a radio: the daemon in its run order is the one whose kept-running
+    # warning ("its next start is refused") and launch gate read this claim; a USB-only box has no SPI bus user.
+    radios_fixture.write(tmp_path, rows)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    daemon = [c for _s, c in svc._run_order("reticulum") if c.id == "loraham-daemon"]
+    assert len(daemon) == 1                                                       # anchor: the daemon is in the order
+    assert any(r.key == "spi.bus.0" for r in daemon[0].resources) is kept
 
 
 def test_every_setup_until_l5_is_spi():

@@ -54,18 +54,19 @@ def for_backend(comp, backends):
 
 
 def on_radio(svc, comp, rid: str):
-    """`comp` as it runs on radio `rid`: a claim with `claims_if` is kept only when it names the radio's transport
-    ("spi", or "usb" for a USB model); without a radio, or for one not on the list or of an unknown model, every claim
-    is kept."""
-    if not rid or not any(r.claims_if for r in comp.resources):
+    """`comp` as it runs on radio `rid`, or without a radio ("") on the radios of the hardware list: a claim with
+    `claims_if` is kept only when it names the transport of that radio (of one of them: "spi", or "usb" for a USB
+    model); every claim is kept when there is no such radio (not on the list, an empty list) or one is of an unknown
+    model."""
+    if not any(r.claims_if for r in comp.resources):
         return comp
     models = radio_models.load()
-    row = next((r for r in radios.load(svc._paths, models).radios if r.id == rid), None)
-    have = getattr(models.get(row.model), "transport", "") if row is not None else ""
-    if not have:
+    rows = [r for r in radios.load(svc._paths, models).radios if not rid or r.id == rid]
+    have = {getattr(models.get(r.model), "transport", "").split("-")[0] for r in rows}
+    if not have or "" in have:
         return comp
     return dataclasses.replace(comp, resources=tuple(
-        r for r in comp.resources if not r.claims_if or r.claims_if == have.split("-")[0]))
+        r for r in comp.resources if not r.claims_if or r.claims_if in have))
 
 
 def backend_extra(comp, backends) -> list:
