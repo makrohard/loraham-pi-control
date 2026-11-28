@@ -4,7 +4,10 @@ for), rows 8 and 9 drive both ends at the minimum with an undo from the recorded
 copies each stack row's instance settings, keeps them, and names every job that is not a PASS."""
 import os
 import re
+import socket
 import subprocess
+import sys
+import threading
 
 import pytest
 from test_rf_proof import run_dry, table_rows
@@ -665,8 +668,10 @@ TB = "1|Traceback (most recent call last):\\nAssertionError: no conf socket of r
     (f"{UP}\n0|ERR busy\n{UP}", "no STATUS line: RC=0 ERR busy"),
     (f"{UP}\n0|xSTATUS RADIO=READY TX=0\n{UP}", "no STATUS line: RC=0 xSTATUS RADIO=READY TX=0"),
     (f"{UP}\n0|STATUS RADIO=UNPLUGGED RADIO=READY TX=0\n{UP}", "2 RADIO= words"),
+    (f"{UP}\n0|STATUS RADIO=UNPLUGGED TX=0\\nSTATUS RADIO=READY TX=0\n{UP}",
+     "no STATUS line: RC=0 STATUS RADIO=UNPLUGGED TX=0|STATUS RADIO=READY TX=0"),
     (f"{UP}\n0|STATUS RADIO=FAILED TX=0\n{UP}", "FAILED")],
-    ids=["exception", "reader-rc", "no-status", "garbled-ready", "two-radio", "failed"])
+    ids=["exception", "reader-rc", "no-status", "garbled-ready", "two-radio", "two-lines", "failed"])
 def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_journalled(tmp_path, status, why):
     # red-before (f3b08b38): every answer without RADIO=READY counted as gone (rc and form unread), the next READY as
     # back: PASS (two-radio: read as READY, a FAIL); never a STOP
@@ -678,6 +683,45 @@ def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_j
     assert order == ["UNDO @usbw H /sys/x/1-0:1.0/usb1-port3/disable 0", "WRITE 14-off.txt"]   # the undo (on) is journalled
     assert "USBL_H" not in (evd / "state.env").read_text()
 
+
+@pytest.mark.parametrize("chunks, out, rc", [
+    ([b"RADIO=UNPLUGGED\n", b"STATUS RADIO=UNPLUGGED TX=0\n"], "STATUS RADIO=UNPLUGGED TX=0", 0),
+    ([b"TX=1\nRADIO=READY\nSTATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
+    ([b"STATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
+    ([b"TX=1\nRADIO=READY\n"], "AssertionError: EOF before the STATUS line", 1)],
+    ids=["push-then-status", "pushes-and-status-in-one", "status-only", "eof-without-status"])
+def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeypatch, chunks, out, rc):
+    # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
+    # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line. The real STATUS_PY, its
+    # socket dirs swapped for "." (the reader runs in the socket's own dir: a short AF_UNIX path, no host /tmp)
+    r, _ = source_only(tmp_path, 'printf "%s" "$STATUS_PY"')
+    prog = r.stdout
+    assert prog.count('("/run/loraham","/tmp")') == 1
+    sd = tmp_path / "s"
+    sd.mkdir()
+    srv = socket.socket(socket.AF_UNIX)
+    monkeypatch.chdir(sd)
+    srv.bind("loraconf-r9.sock")
+    monkeypatch.undo()
+    srv.listen(1)
+    got = []
+
+    def serve():
+        c, _ = srv.accept()
+        with c:
+            got.append(c.recv(64))
+            for ch in chunks:
+                c.sendall(ch)
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    p = subprocess.run([sys.executable, "-I", "-c", prog.replace('("/run/loraham","/tmp")', '(".",)'), "r9"], cwd=sd,
+                       capture_output=True, text=True, timeout=60, check=False)
+    th.join(30)
+    srv.close()
+    assert got == [b"GET STATUS\n"]
+    assert p.returncode == rc, p.stdout + p.stderr
+    assert (p.stdout.strip() if rc == 0 else p.stderr.strip().splitlines()[-1]) == out
 
 @pytest.mark.parametrize("status, why", [
     (f"{UP}\n{UNP}\n{TB}", "the STATUS reader failed: RC=1 Traceback (most recent call last):|AssertionError: no conf socket of r5"),

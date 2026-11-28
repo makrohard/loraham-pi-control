@@ -221,10 +221,11 @@ declare -A MJOB=([1]="J1 meshcom meshcom.toml mc_callsign" [2]="J2 graywolf gray
   [3]="J3 meshtastic meshtastic@{band}.toml node_name,node_short" [4]="J4 meshcore meshcore.toml file_node_name")
 rforms() { if [ "$(rowf "$1" kind)" = frame ]; then echo "start stop tx_text rx_rf dtxr$(case "$(rowf "$1" power)" in *min*) echo " dset";; esac)"; else echo "${RFORMS[$1]}"; fi; }
 # ---- 4. the box-side helpers (python, run on the box) ----------------------------------------------------------------------
-STATUS_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r; s=socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(b"GET STATUS\n"); b=b""
-while not b.endswith(b"\n") and len(b) < 4096:
- c=s.recv(4096 - len(b)); assert c, "EOF before the end of the STATUS line"; b+=c
-print(b.decode().strip())'
+# STATUS_PY: a radio's daemon STATUS line (read only); a line of another kind (the daemon's pushed RADIO=, TX=, CAD=, RSSI=) is skipped
+STATUS_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r; s=socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(b"GET STATUS\n"); b=b""; t=None
+while t is None and len(b) < 4096:
+ c=s.recv(4096); assert c, "EOF before the STATUS line"; b+=c; t=next((x for x in b.split(b"\n")[:-1] if x.startswith(b"STATUS ")),None)
+assert t, "no STATUS line"; print(t.decode().strip())'
 # TXSTAT_PY: a radio's daemon STATUS and STATS lines (read only), one connection each; a line of another kind is skipped
 TXSTAT_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r
 for q in ("STATUS", "STATS"):
