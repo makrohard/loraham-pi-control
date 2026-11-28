@@ -715,9 +715,9 @@ dryout() { local w=$1 f=$2 c=$3 o; : > "$OUT/$f"
         [ "$o" = meshcore-webui ] && [ -e "$SCRATCH/dry-webui-stopped" ] && [ -z "${DRY_MC_WEBUI_STAYS:-}" ] || echo "OTHER $o"; done > "$OUT/$f";;
     *" stack stop meshcore-webui@"*) : > "$SCRATCH/dry-webui-stopped";;
     *'echo "MCID none"'*) case " ${DRY_NOMCID:-} " in *" $w "*) echo "MCID none";; *) echo "MCID yes";; esac > "$OUT/$f";;   # DRY_NOMCID=<box>...
-    *"sudo -n -l tee"*) case "${DRY_USBMODE:-disable}" in   # the unplug's port read (USBPORT); DRY_USBMODE=authorized: no port disable
-        disable) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE disable /sys/devices/platform/dry/usb1/1-0:1.0/usb1-port3/disable" "SUDO yes";;
-        *) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE authorized /sys/bus/usb/devices/1-3/authorized" "SUDO yes";; esac > "$OUT/$f";;
+    *'echo "MODE disable $p/disable"'*) case "${DRY_USBMODE:-disable}" in   # the unplug's port read (USBPORT); DRY_USBMODE=authorized: no port disable
+        disable) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE disable /sys/devices/platform/dry/usb1/1-0:1.0/usb1-port3/disable";;
+        *) printf '%s\n' "DEV 1-3 1a86:55d4 5" "MODE authorized /sys/bus/usb/devices/1-3/authorized";; esac > "$OUT/$f";;
     *"$MCHASH_PY"*) echo "LXMF ${DRY_MCHASH:-00112233445566778899aabbccddeeff}" > "$OUT/$f";;
     *"$PCANN_PY"*) { case " ${DRY_PCANNMISS:-} " in *" ${f%%-*} "*) ;; *) echo "PCANN dry rf-daemon.log";; esac   # DRY_PCANNMISS=<id>...
       echo "WINDOW dry"; } > "$OUT/$f";; esac; }   # another MeshCore client
@@ -736,7 +736,7 @@ dryframes() {   # dryframes <where> <command> <stdin>: the FRAME of a send form,
 # ---- 7. the ONE journal and the ONE recovery path -----------------------------------------------------------------------------
 rec() { printf '%s\n' "$*" >> "$OUT/UNRESOLVED.txt" && return 0
   echo "STOP: unresolved and NOT RECORDED (UNRESOLVED.txt not writable): $*" >&2; [ "${RECOVERING:-0}" = 1 ] && return 1; exit 2; }
-undo_push() { [ "$MODE" = dry ] && { echo "  [dry] undo += $1: $([[ $2 == "@pset "* ]] && printf '%s' "$2" || rt "$1" "$2")"; return 0; }; local n
+undo_push() { [ "$MODE" = dry ] && { echo "  [dry] undo += $1: $([[ $2 == "@pset "* || $2 == "@usbw "* ]] && printf '%s' "$2" || rt "$1" "$2")"; return 0; }; local n
   n=$(( $(cat "$EVD/undo.seq" 2>/dev/null || echo 0) + 1 )) && echo "$n" > "$EVD/undo.seq" || stop "undo journal: id counter not written ('$2' not dispatched)"
   printf 'u%s\t%s\t%s\n' "$n" "$1" "$2" >> "$EVD/undo.list" || stop "undo journal: append failed for '$2' (not dispatched)"; }
 undo_mark() { [ "$MODE" = dry ] && { echo 0; return; }; local n; n=$(wc -l < "$EVD/undo.list") || { echo "undo journal: unreadable (no mark)" >&2; return 1; }; echo "$n"; }
@@ -752,6 +752,7 @@ undo_to() {   # undo_to <mark>: run and remove every undo above <mark>, newest f
     if grep -qxF -- "$id" "$EVD/undo.done" 2>/dev/null; then echo "undo journal: $id already ran (its removal had failed), not run again" >&2
     else local urc; case "$c" in   # each undo in a subshell: a refused or failed one is reported, the older ones still run
         "@pset "*) read -r _ uw ut uv <<< "$c"; ( XNOSTOP=1 pset --restore "$uw" "UNDO-$id.txt" "$ut" "$uv"; exit "${XRC:-1}" ); urc=$?;;
+        "@usbw "*) read -r _ uw ut uv <<< "$c"; ( XNOSTOP=1 usbw "$uw" "UNDO-$id.txt" "$ut" "$uv"; exit "${XRC:-1}" ); urc=$?;;
         *) ( XNOSTOP=1 X "$w" "UNDO-$id.txt" "$c"; exit "$XRC" ); urc=$?;; esac
       if [ "$urc" != 0 ]; then rec "$w: $c (rc $urc)" || true; rc=1; n=$((n - 1)); continue; fi
       echo "$id" >> "$EVD/undo.done" || { rec "undo journal: $id ran but is not recorded as run" || true; rc=1; }; fi
@@ -806,6 +807,10 @@ usbsnap() { if [ "$MODE" = dry ]; then echo "  [dry] PC USB snapshot $1"; printf
 # the box's USB guard baseline: its sysfs USB list file and the clock its kernel log is read from; R0's, moved only by row 14's
 # clean unplug leg (mt_unplug)
 usbl() { getk "USBL_$1" "R0-$1-usb.txt"; }; usbt() { getk "USBT_$1" "$(getk "T0_$1" 0)"; }
+boxpw() { [ "$1" = H ] && printf '%s' "$PW_H" || printf '%s' "$PW_Z"; }   # boxpw <box>: its password (sudo -S, on stdin only)
+usbw() {   # usbw <box> <file> <sysfs path> <value>: one USB port write as root (sudo -S, the password on stdin); XRC 0 only with uid 0
+  XIN "$1" "$2" "$(boxpw "$1")" "sudo -S -p '' sh -c 'id -u; echo $4 > $3'"; [ "$MODE" = dry ] && return 0
+  [ "$XRC" = 0 ] && [ "$(head -n 1 "$OUT/$2")" = 0 ] || { [ "$XRC" != 0 ] || XRC=1; }; }
 boxkern() {   # boxkern <box> <file> [<since>]: the box's kernel log since <since> (default its guard clock, usbt), as root (sudo -S,
   # the password on stdin); first line uid 0
   local pw; [ "$1" = H ] && pw=$PW_H || pw=$PW_Z
@@ -1287,11 +1292,11 @@ row_14() {   # Meshtastic on box H's Meshstick through the daemon (the product d
 # the unplug: the USB device of the radio (found by its serial, the radio list's identity) off and on through its hub port's
 # `disable` (a real disconnect: the device leaves and comes back with a new device number), else through its `authorized` (the
 # driver unbinds and binds again: no re-enumeration). The port is resolved ONCE before (the device's directory vanishes at
-# disable=1); the write's undo (on) is journalled BEFORE the off. The writes go through `sudo -n tee` (checked first: sudo -n -l).
+# disable=1); the write's undo (on, the journal kind @usbw) is journalled BEFORE the off. Each write runs as root through
+# `sudo -S` with the box password on stdin (usbw; no sudoers line on the box), checked first (uid 0, the target exists).
 USBPORT='n=0; for d in /sys/bus/usb/devices/[0-9]*-*; do case $d in *:*) continue;; esac; [ "$(cat $d/serial 2>/dev/null)" = "{ser}" ] || continue; n=$((n + 1)); D=$d; done
 [ "$n" = 1 ] || { echo "DEVICES $n"; exit 3; }; echo "DEV ${D##*/} $(cat $D/idVendor):$(cat $D/idProduct) $(cat $D/devnum)"; p=$(readlink -f $D/port 2>/dev/null) || p=
-if [ -n "$p" ] && [ -e "$p/disable" ]; then t=$p/disable; echo "MODE disable $t"; else t=$D/authorized; echo "MODE authorized $t"; fi
-sudo -n -l tee "$t" > /dev/null 2>&1 && echo "SUDO yes" || echo "SUDO no"'
+if [ -n "$p" ] && [ -e "$p/disable" ]; then echo "MODE disable $p/disable"; else echo "MODE authorized $D/authorized"; fi'
 mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STATUS loses the radio (<= 30 s) and has it again (<= 60 s);
   # the kernel log since the leg's mark: disable = this device's `USB disconnect` + `new ... device number <m>` (m != before),
   # authorized = its `authorized to connect` and no USB event. Then the box's USB guard baseline (usbl/usbt) moves to after the
@@ -1301,17 +1306,19 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
   ser=${ser#serial=}; [ -n "$ser" ] || [ "$MODE" = dry ] || stop "row $id: $b:$r has no USB serial in R0's radio list: no unplug"
   must "$b" "$id-port.txt" "${USBPORT//\{ser\}/$ser}"
   read -r _ dev vp d0 <<< "$(body "$id-port.txt" | grep '^DEV ' | tail -n 1)"; read -r _ mode tg <<< "$(body "$id-port.txt" | grep '^MODE ' | tail -n 1)"
-  [ "$(body "$id-port.txt" | grep '^SUDO ' | tail -n 1)" = "SUDO yes" ] || [ "$MODE" = dry ] || stop "row $id: sudo -n tee $tg is not allowed on $b: no unplug"
   case "$mode" in disable) on=0; off=1;; authorized) on=1; off=0;; *) stop "row $id: the USB port of $b:$r is unreadable ($id-port.txt)";; esac
   data "row $id: $b:$r = USB $dev ($vp, device $d0), unplug through $mode ($tg)"
   must "$b" "$id-usb0.txt" "$USBLIST"; must "$b" "$id-t0.txt" "date +%s"; t0=$(body "$id-t0.txt" | tail -n 1)
   [ "$MODE" = dry ] || [[ "$t0" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b ($id-t0.txt): no unplug"
-  undo_push "$b" "echo $on | sudo -n tee $tg > /dev/null"
-  must "$b" "$id-off.txt" "echo $off | sudo -n tee $tg > /dev/null"
+  XIN "$b" "$id-root.txt" "$(boxpw "$b")" "sudo -S -p '' sh -c 'id -u; [ -e $tg ] && echo TARGET'"
+  [ "$MODE" = dry ] || { [ "$XRC" = 0 ] && [ "$(head -n 1 "$OUT/$id-root.txt")" = 0 ] && grep -qx TARGET "$OUT/$id-root.txt"; } \
+    || stop "row $id: no root on $b for the port write (sudo -S) or no $tg: no unplug"
+  undo_push "$b" "@usbw $b $tg $on"
+  usbw "$b" "$id-off.txt" "$tg" "$off"; [ "$XRC" = 0 ] || stop "row $id: the $mode write ($off) failed on $b (rc $XRC)"
   [ "$MODE" = dry ] || sleep 5
   X "$b" "$id-gone.txt" "for i in \$(seq 1 30); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) sleep 1;; *) echo \"GONE \$s\"; exit 0;; esac; done; echo STILL-READY; exit 3"
   [ "$XRC" = 0 ] || st="the daemon's STATUS still has the radio 30 s after the $mode write"
-  must "$b" "$id-on.txt" "echo $on | sudo -n tee $tg > /dev/null"
+  usbw "$b" "$id-on.txt" "$tg" "$on"; [ "$XRC" = 0 ] || stop "row $id: the $mode write ($on) failed on $b (rc $XRC): the undo writes it again"
   X "$b" "$id-back.txt" "for i in \$(seq 1 60); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) echo \"BACK \$s\"; exit 0;; esac; sleep 1; done; echo NOT-BACK; exit 3"
   [ "$XRC" = 0 ] || [ "$st" != - ] || st="the daemon's STATUS has no ready radio 60 s after the replug"
   boxkern "$b" "$id-kern.txt" "$t0"; must "$b" "$id-usb1.txt" "$USBLIST"; must "$b" "$id-t1.txt" "date +%s"; t1=$(body "$id-t1.txt" | tail -n 1)

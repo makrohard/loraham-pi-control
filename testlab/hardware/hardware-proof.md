@@ -103,7 +103,8 @@ Row 15 first reads the bridge on box H: below 0.1.2 or without EU_433 it is a ST
 Row 14's unplug finds the Meshstick by its serial and turns it off and on through its hub port's `disable` (the port is
 resolved once before; the kernel logs `USB disconnect` and a new device number), or, on a hub without `disable`, through
 the device's `authorized` (the driver unbinds and binds, no re-enumeration; the REPORT names which). The undo (on) is
-journalled before the off; the writes go through `sudo -n tee`, checked with `sudo -n -l` first (no sudoers line: STOP).
+journalled before the off; each write and its undo run as root through `sudo -S` with the box password on stdin (no
+sudoers line on the box), checked first: no uid 0 or no target is a STOP.
 The daemon's STATUS must lose the radio within 30 s and have it ready again within 60 s, else the leg FAILs; then both
 directions run again. After a clean leg (the USB list differs in the stick's device number only, the kernel's USB events
 are exactly its two, none for `authorized`) box H's USB guard compares against the list after the leg and reads its

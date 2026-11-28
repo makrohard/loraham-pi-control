@@ -553,27 +553,30 @@ def test_the_unplug_journals_the_port_on_before_it_turns_it_off_on_the_resolved_
     port = next(i for i, x in enumerate(lines) if x.startswith("  [dry] H > 14-port.txt: "))
     read = "\n".join(lines[port:next(i for i, x in enumerate(lines) if x.startswith("data: row 14: "))])
     assert "p=$(readlink -f $D/port" in read and '= "MSTICK01" ]' in read   # resolved once, by the radio's serial
-    undo = lines.index(f"  [dry] undo += H: echo {on} | sudo -n tee {path} > /dev/null")
-    w_off = lines.index(f"  [dry] H > 14-off.txt: echo {off} | sudo -n tee {path} > /dev/null")
-    w_on = lines.index(f"  [dry] H > 14-on.txt: echo {on} | sudo -n tee {path} > /dev/null")
-    assert port < undo < w_off < w_on
+    root = lines.index(f"  [dry] H > 14-root.txt: (stdin) sudo -S -p '' sh -c 'id -u; [ -e {path} ] && echo TARGET'")
+    undo = lines.index(f"  [dry] undo += H: @usbw H {path} {on}")
+    w_off = lines.index(f"  [dry] H > 14-off.txt: (stdin) sudo -S -p '' sh -c 'id -u; echo {off} > {path}'")
+    w_on = lines.index(f"  [dry] H > 14-on.txt: (stdin) sudo -S -p '' sh -c 'id -u; echo {on} > {path}'")
+    assert port < root < undo < w_off < w_on
     assert f"| unplug + replug | {mode}: gone from the daemon's STATUS and back | — | DRY-PASS" in d.out
 
 
-# row 14's unplug leg on a stand-in box H: the port read (PMODE, SUDO), the USB list before and after (the hub's dev HUB, the
+# row 14's unplug leg on a stand-in box H: the port read (PMODE), the root check (ROOT: sudo -S's uid), the USB list before and after (the hub's dev HUB, the
 # stick's NEWDEV), the daemon's STATUS gone/back (GONE, BACK: their exit status), the kernel log since the leg's mark (KERN)
 UNPLUG = ('MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/order.txt"; }; '
           'printf "ROW r5 meshstick-1262 868 True serial=MSTICK01 port= hp=False\\n" > "$OUT/R0-H-radios.txt"; '
-          'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\nSUDO %s\\n" "$PMODE" "$SUDO";; '
+          'XIN() { local f=$2; XRC=0; case $f in 14-root.txt) printf "%s\\nTARGET\\n" "$ROOT";; 14-off.txt|14-on.txt) echo 0; echo "WRITE $f" >> "$EVD/order.txt";; '
+          'esac > "$OUT/$f"; }; '
+          'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\n" "$PMODE";; '
           '14-usb0.txt) printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
           '14-usb1.txt) printf "%s\\n" "1-1 0424:2514 dev=$HUB ser=" "1-3 1a86:55d4 dev=$NEWDEV ser=MSTICK01";; '
           '14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; 14-gone.txt) XRC=$GONE;; 14-back.txt) XRC=$BACK;; '
-          '14-off.txt|14-on.txt) echo "WRITE $f" >> "$EVD/order.txt";; esac > "$OUT/$f"; }; must() { X "$@"; }; '
+          'esac > "$OUT/$f"; }; must() { X "$@"; }; '
           'boxkern() { printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt"; }; '
           'mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"')
 GONEK = "2026-11-28T10:00:01+0000 box kernel: usb 1-3: USB disconnect, device number 5"
 NEWK = "2026-11-28T10:00:07+0000 box kernel: usb 1-3: new full-speed USB device number 6 using xhci_hcd"
-DIS = {"PMODE": "disable /sys/x/1-0:1.0/usb1-port3/disable", "SUDO": "yes", "HUB": "2", "NEWDEV": "6", "GONE": "0", "BACK": "0",
+DIS = {"PMODE": "disable /sys/x/1-0:1.0/usb1-port3/disable", "ROOT": "0", "HUB": "2", "NEWDEV": "6", "GONE": "0", "BACK": "0",
        "KERN": GONEK + "\n" + NEWK}
 AUTH = DIS | {"PMODE": "authorized /sys/bus/usb/devices/1-3/authorized", "NEWDEV": "5",
               "KERN": "2026-11-28T10:00:07+0000 box kernel: usb 1-3: authorized to connect"}
@@ -587,7 +590,7 @@ def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_pat
     assert r.stdout.splitlines()[-2:] == ["USBL_H=14-usb1.txt", "USBT_H=1100"]
     on = "0" if env is DIS else "1"
     assert (evd / "order.txt").read_text().splitlines() == [
-        f"UNDO echo {on} | sudo -n tee {env['PMODE'].split()[1]} > /dev/null", "WRITE 14-off.txt", "WRITE 14-on.txt", "KERN 1000"]
+        f"UNDO @usbw H {env['PMODE'].split()[1]} {on}", "WRITE 14-off.txt", "WRITE 14-on.txt", "KERN 1000"]
 
 
 @pytest.mark.parametrize("env, why", [
@@ -615,10 +618,26 @@ def test_an_unplug_the_kernel_or_the_daemon_does_not_show_is_a_fail_with_the_por
     assert "WRITE 14-on.txt" in (evd / "order.txt").read_text()      # the port is on again before any check
 
 
-def test_an_unplug_without_sudo_for_the_port_write_stops_before_any_write(tmp_path):
-    r, evd = source_only(tmp_path, UNPLUG, **(DIS | {"SUDO": "no"}))
-    assert r.returncode == 2 and stop_lines(r) == ["STOP: row 14: sudo -n tee /sys/x/1-0:1.0/usb1-port3/disable is not allowed on H: no unplug"]
+def test_an_unplug_without_root_for_the_port_write_stops_before_any_write(tmp_path):
+    # the box gives root through sudo -S with its password only (no sudoers line is added): a real grant is checked first
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | {"ROOT": "1000"}))
+    assert r.returncode == 2 and stop_lines(r) == [
+        "STOP: row 14: no root on H for the port write (sudo -S) or no /sys/x/1-0:1.0/usb1-port3/disable: no unplug"]
     assert not (evd / "order.txt").exists()
+
+
+# undo_to on a journal with one @usbw entry; XIN answers UID as the first line of sudo -S's output
+USBW_UNDO = ('MODE=live; PW_H=pw-h; printf "u1\\tH\\t@usbw H /sys/x/usb1-port3/disable 0\\n" > "$EVD/undo.list"; : > "$EVD/undo.done"; '
+             'XIN() { printf "%s|%s\\n" "$3" "$4" > "$EVD/xin.txt"; printf "%s\\n" "$UID_" > "$OUT/$2"; XRC=0; }; undo_to 0; echo "RC=$?"')
+
+
+@pytest.mark.parametrize("uid, rc", [("0", "0"), ("1000", "1")])
+def test_the_port_undo_runs_as_root_with_the_password_on_stdin(tmp_path, uid, rc):
+    # the undo of the port write needs root as the write did (the journal kind @usbw, as @pset): a plain undo command has no stdin
+    r, evd = source_only(tmp_path, USBW_UNDO, UID_=uid)
+    assert f"RC={rc}" in r.stdout, r.stdout + r.stderr
+    assert (evd / "xin.txt").read_text() == "pw-h|sudo -S -p '' sh -c 'id -u; echo 0 > /sys/x/usb1-port3/disable'\n"
+    assert (evd / "undo.list").read_text() == ("" if uid == "0" else "u1\tH\t@usbw H /sys/x/usb1-port3/disable 0\n")
 
 
 # usbguard on a stand-in box H whose sysfs list now reads as after row 14's unplug (the stick's new device number)
