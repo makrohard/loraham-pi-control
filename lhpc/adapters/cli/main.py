@@ -1411,8 +1411,8 @@ def _run(argv: list[str] | None = None) -> int:
         # GATE FIRST: the parent must have identity-tracked THIS attempt before anything runs; an
         # untracked child exits without touching the box. The start/restart itself is the ordinary
         # locked operation; the hook marks the attempt RUNNING under every lock, right before the
-        # first mutation (for a restart: before the stop) — a superseded attempt cancels there with
-        # zero side effects. ONE terminal marker write across all exits.
+        # first mutation (for a restart: before the stop) — a superseded attempt cancels there, only a
+        # first-start save before it (MT v6 §3.3). ONE terminal marker write across all exits.
         import os as _os
 
         from lhpc.core import instances, jobresult, webjob_gate
