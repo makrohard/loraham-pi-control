@@ -295,6 +295,10 @@ jobs:
             backoff sh -c 'rm -rf "$1" && git clone --quiet --mirror "$2" "$1"' _ "$dir" "$remote"
           done < srcmirror/remotes.txt
           python3 .github/scripts/mirror-sources.py config srcmirror/remotes.txt /srcmirror > srcmirror/gitconfig
+          # The dev lane of the daemon leg clones exactly the recorded develop commit (testlab/meshtastic-develop.sha).
+          python3 .github/scripts/mirror-sources.py pin-dev srcmirror lhpc/data/manifest.example.toml meshtastic \
+            "$(cat testlab/meshtastic-develop.sha)" \
+            || { echo "::error::STOP: testlab/meshtastic-develop.sha names a commit the firmware mirror lacks"; exit 1; }
 
       - name: Build the lab image from THIS commit's Dockerfile
         run: |
