@@ -1,9 +1,9 @@
 """SPI-REFUSAL (PLAN-SPI-REFUSAL v4): an instance that drives the radio itself (reticulum, meshtastic on
 `backend = spi`) is OFFERED and STARTED on SPI radios only (instances.eligible / radio_refusal, copy_of's refusal); what runs
-and what a Stop reaches stay the inventory (radios_of, stack_instances, the running keys). Box H's list: r1 loraham 433,
+and what a Stop reaches stay the inventory (radios_of, stack_instances, the running keys). The list: r1 loraham 433,
 r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB).
 Reticulum's refusal is per interface since its `backend` setting (plan reti v21 §1, B1), Meshtastic's since its own
-(plan MT v6 §3.1, D2; it was `radio_access = "spi"` before): these tests save `backend = spi` for both on every radio
+(plan MT v6 §3.1, D2): these tests save `backend = spi` for both on every radio
 (`_spi_backend`), so they hold for that backend; the default `daemon` is in test_reticulum_backend.py and
 test_meshtastic_backend.py."""
 from __future__ import annotations

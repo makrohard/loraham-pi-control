@@ -185,7 +185,7 @@ def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch
 
 def test_a_cli_edit_of_an_unsaved_spi_meshtastic_stores_no_backend_and_lists_spi(tmp_path, monkeypatch, capsys):
     # plan MT v6 §3.3 (T5e): saves are overrides-only against the STATIC default (spi on an SPI-model radio), so a
-    # legacy instance edited before its first start stays unsaved; red-before (250557b1): no backend row at all
+    # legacy instance edited before its first start stays unsaved
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)              # r2: the LoRaHAM board's 868, an SPI model
     real = ControllerService
     monkeypatch.setattr(cli, "ControllerService",

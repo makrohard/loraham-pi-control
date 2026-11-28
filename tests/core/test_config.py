@@ -220,6 +220,19 @@ def test_update_toml_uncomments_sets_and_skips_blank():
     assert "txpower = 17" in out2 and "# txpower" not in out2   # set -> uncommented
 
 
+@pytest.mark.parametrize("writer, base, key_line", [
+    ("update_toml", '[s]\nfast = true\n', "fast = "), ("update_yaml", "s:\n  fast: true\n", "fast: ")])
+def test_an_only_backend_flag_is_left_out_on_another_backend_and_written_on_its_own(writer, base, key_line):
+    # plan MT v6 §3.1: an `only_backend` key is omitted on another backend (its value blank), a flag's too
+    from lhpc.core import config
+    from lhpc.core.model import FileParam
+    params = [FileParam("fast", "fast", "s", kind="flag", default="false", only_backend="spi")]
+    write = getattr(config, writer)
+    assert key_line not in write(base, params, {"fast": ""}, lambda s: s)              # another backend: no key
+    assert [ln.strip() for ln in write(base, params, {"fast": "false"}, lambda s: s).splitlines()
+            if key_line in ln] == [key_line + "false"]                                  # its backend: false kept
+
+
 def test_render_keyval_file():
     from lhpc.core.config import render_keyval
     from lhpc.core.model import FileParam
