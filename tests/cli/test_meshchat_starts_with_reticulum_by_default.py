@@ -93,6 +93,29 @@ def test_a_meshchat_not_built_is_blocked_with_its_remedy_and_the_start_is_non_su
     assert rc != 0 and "Run FAILED for 'reticulum': " in out, out
 
 
+def test_a_meshchat_off_its_pinned_selection_names_the_stack_update_not_its_own_build(box, tmp_path, monkeypatch):
+    # The `update` verb keeps the stack (it moves the checkout back to its pin); only a build names the part alone.
+    from lhpc.core import source_registry
+    from lhpc.core.model import SourceState
+    run = _reticulum(box, tmp_path, monkeypatch)
+    _stale(monkeypatch)
+    svc = ControllerService(paths=Paths(runtime_root=tmp_path))
+    assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+        svc.stack("reticulum").component("meshchat").source.path, "", "pinned", "", 1.0, "", ("meshchat",)))
+    real = ControllerService.build_snapshot
+
+    def snapshot(self, *a, **k):
+        snap = real(self, *a, **k)
+        for ss in snap.stacks:
+            if "meshchat" in ss.components:
+                ss.components["meshchat"].source_state = SourceState.DIFFERS
+        return snap
+    monkeypatch.setattr(ControllerService, "build_snapshot", snapshot)
+    rc, out, launches = run("start", "reticulum@r2")
+    assert "  [blocked] meshchat: its sources changed since the last build — rebuild first (lhpc update reticulum)" \
+        in out and _launched(launches, "meshchat") == [], out
+
+
 def test_a_stack_restart_selects_meshchat_by_default(box, tmp_path, monkeypatch):
     # The documented recipe after an interface change (T1). Red before: the restart plan held the node only.
     _reticulum(box, tmp_path, monkeypatch)

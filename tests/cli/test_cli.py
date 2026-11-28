@@ -500,6 +500,21 @@ def test_the_upgrade_step_is_the_start_refusals_remedy_and_makes_the_bridge_star
     assert svc().install_blocker(bridge) == ""
 
 
+def test_a_missing_part_without_build_steps_names_the_install_on_its_lane_alone(tmp_path):
+    """An absent part with nothing to build (libch341, a pure checkout) on a stack installed from source: the install
+    on the stack's recorded lane is the whole remedy, no build after it."""
+    from lhpc.core import source_registry
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    daemon, part = svc.stack("daemon").main_component, svc.stack("daemon").component("libch341")
+    assert part.source and not part.build_steps and not svc._source_present(part)
+    assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+        daemon.source.path, "", "stable", "", 1.0, "", (daemon.id,)))
+    assert svc.install_blocker(part) == "not installed — run: lhpc install daemon --source stable --yes"
+
+
 @pytest.mark.parametrize("lane, remedy", [
     ("pinned", "lhpc install meshtastic --source pinned --yes && lhpc build meshtastic"),   # a required part
     (None, "lhpc install meshtastic"),          # nothing recorded: the bare form, its default channel (binary here)
