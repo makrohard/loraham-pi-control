@@ -84,6 +84,26 @@ def support_warnings(svc, sid: str, inst) -> list:
     return [f"{sid}: {why}"] if why else []
 
 
+def unsupported_req(svc, sid: str, req) -> str:
+    """Why this machine cannot act on requirement `req` of stack `sid` ("" = it can): the support list for the
+    requirement's backend — its own `backend` key, else the stack's radio_access when no component of the stack is
+    keyed, else none (a shared requirement of a keyed stack). Read on the manifest's stack, so every reader's in-use
+    view keys the same. A key declared with and without a backend takes the mark of the declaration the reader keeps
+    first (none such today)."""
+    stack = svc.stack(sid)
+    if stack is None:
+        return ""
+    backend = req.backend or ("" if any(keyed(c) for c in stack.components) else stack.radio_access)
+    return platforms.unsupported(platforms.kernel_arch(svc._system.fs), sid, backend) if backend else ""
+
+
+def mark_unsupported(svc, sid: str, reqs) -> list:
+    """The missing requirements `reqs` of stack `sid`, each one this machine cannot run returned with no command and
+    its note naming the reason (unsupported_req), so req_remediation() prints no command meant for another machine."""
+    return [dataclasses.replace(r, install="", note=f"{r.note or r.check_file or r.cmd} — {why}")
+            if (why := unsupported_req(svc, sid, r)) else r for r in reqs]
+
+
 def warns_unsupported(install):
     """The service's `install`, whose result (plan or applied) ends with the support list's `[warning]` lines for
     each stack it covers that this machine cannot run (no instance yet: the stack's default backend). Never a

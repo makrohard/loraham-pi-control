@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from . import instances, jobs, runtime_fs, stable_lane, validators
 from . import lifecycle as lifecycle_mod
 from .abortflag import AbortFlag
+from .deps import dep_remedy
 from .lifecycle import GUI_MISSING_HINT
 from .model import RunState
 from .paths import PathContainmentError
@@ -969,10 +970,7 @@ class AutoInstallOpsMixin:
                 gate = self.install_dep_gate(st.id)
                 if gate["block"]:
                     blocked_any = True
-                    cmds = "; ".join(sorted({d.get("install", "") for d in gate["block"]
-                                             if d.get("install")}))
-                    details.append(f"  [blocked] {st.id}: missing mandatory deps — "
-                                   f"run: {cmds or 'see doctor'}")
+                    details.append(f"  [blocked] {st.id}: missing mandatory deps — {dep_remedy(gate['block'])}")
                 if gate["warn"]:
                     cmds = "; ".join(sorted({d.get("install", "") for d in gate["warn"]
                                              if d.get("install")}))
@@ -1312,10 +1310,8 @@ class AutoInstallOpsMixin:
                         emit(f"  [warn] {st.id}: {_kind} dep not installed: {d['what']}"
                              + (f" -> {d['install']}" if d.get("install") else ""))
                     if gate["block"]:
-                        cmds = "; ".join(sorted({d.get("install", "") for d in gate["block"]
-                                                 if d.get("install")}))
                         r["status"] = "blocked"
-                        r["detail"] = f"missing mandatory system deps — run: {cmds or 'see doctor'}"
+                        r["detail"] = f"missing mandatory system deps — {dep_remedy(gate['block'])}"
                         failed_stacks.add(st.id)
                         emit(f"==== {st.id}: BLOCKED ({r['detail']}) ====")
                         bw()

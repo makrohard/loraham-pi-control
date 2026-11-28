@@ -121,3 +121,171 @@ def test_an_install_of_every_stack_names_each_one_a_pc_cannot_run(tmp_path):
     assert res.ok is True, res.summary
     assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (needs SPI)"
     assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
+
+
+# ---- the requirement lines: a PC gets the reason, never a Raspberry Pi command (F-VM2) ----
+SPI_CMD = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+WHY = "unsupported on x86_64 (needs SPI)"
+
+
+def _req(svc, sid, pred):
+    return next(r for c in svc.stack(sid).components for r in c.requires if pred(r))
+
+
+def _spidev(r):
+    return r.check_file == "/dev/spidev0.0"
+
+
+def _x11(r):
+    return r.install == "sudo apt install -y libx11-dev"
+
+
+def test_a_requirement_reads_its_own_backend_else_the_unkeyed_stacks(tmp_path, monkeypatch):
+    import dataclasses
+    svc = _svc(tmp_path, "x86_64\n")
+    assert instances.unsupported_req(svc, "meshtastic", _req(svc, "meshtastic", _spidev)) == WHY   # radio_access
+    assert instances.unsupported_req(svc, "reticulum", _req(svc, "reticulum", _spidev)) == WHY     # backend = spi
+    assert instances.unsupported_req(svc, "reticulum", _req(svc, "reticulum", _x11)) == ""         # shared
+    real = ControllerService.stack
+    monkeypatch.setattr(ControllerService, "stack", lambda self, sid: dataclasses.replace(real(self, sid), radio_access="spi")
+                        if sid == "reticulum" else real(self, sid))
+    assert instances.unsupported_req(svc, "reticulum", _req(svc, "reticulum", _x11)) == ""         # keyed: never
+    assert instances.unsupported_req(_svc(tmp_path, "aarch64\n"), "meshtastic", _req(svc, "meshtastic", _spidev)) == ""
+
+
+def _missing(svc, sid):
+    return [d for d in svc.system_deps(sid) if not d["satisfied"]]
+
+
+def test_a_pc_s_system_deps_name_the_spi_backend_instead_of_a_pi_command(tmp_path):
+    svc = _svc(tmp_path, "x86_64\n")
+    mt = _missing(svc, "meshtastic")
+    assert mt and all(d["install"] == "" and d["unsupported"] == f"meshtastic: {WHY}" and d["what"].endswith(f" — {WHY}")
+                      for d in mt)                                  # an unkeyed stack: every requirement (stated risk)
+    spi = next(d for d in mt if d["what"].startswith(_req(svc, "meshtastic", _spidev).note))
+    assert spi["what"] == f"{_req(svc, 'meshtastic', _spidev).note} — {WHY}"
+    rt = {d["what"].partition(" — ")[0]: d for d in _missing(svc, "reticulum")}
+    assert rt[_req(svc, "reticulum", _spidev).note.partition(" — ")[0]]["unsupported"] == f"reticulum: {WHY}"
+    x11 = next(d for d in _missing(svc, "reticulum") if d["install"] == "sudo apt install -y libx11-dev")
+    assert (x11["unsupported"], x11["what"]) == ("", _req(svc, "reticulum", _x11).note)   # sideband's: as before
+    assert sorted(d["install"] for d in _missing(svc, "reticulum") if d["install"]) == [
+        "lhpc build reticulum", "sudo apt install -y libx11-dev"]
+
+
+@pytest.mark.parametrize("arch", ["aarch64\n", None])
+def test_a_pi_s_system_deps_keep_their_commands(tmp_path, arch):
+    svc = _svc(tmp_path, arch)
+    for sid in ("meshtastic", "reticulum"):
+        assert [d["unsupported"] for d in svc.system_deps(sid)] == [""] * len(svc.system_deps(sid))
+    spi = next(d for d in svc.system_deps("meshtastic") if d["install"] == SPI_CMD)
+    assert spi == {"what": _req(svc, "meshtastic", _spidev).note, "install": SPI_CMD, "unsupported": "",
+                   "satisfied": False, "runtime": False, "gui": False, "provisioned": False, "mandatory": True}
+
+
+@pytest.mark.parametrize("arch, lines", [
+    ("x86_64\n", [f"  [blocked] meshtastic: missing mandatory deps — meshtastic: {WHY}",
+                  f"  [blocked] reticulum: missing mandatory deps — reticulum: {WHY}"]),
+    ("aarch64\n", [f"  [blocked] meshtastic: missing mandatory deps — run: {SPI_CMD}; sudo apt install -y "
+                   "libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev "
+                   "libbluetooth-dev pkg-config",
+                   f"  [blocked] reticulum: missing mandatory deps — run: {SPI_CMD}; sudo apt install -y "
+                   "python3-libgpiod python3-spidev; sudo apt install -y python3-spidev"]),
+])
+def test_the_auto_install_preflight_names_what_a_pc_cannot_run(tmp_path, arch, lines):
+    details = _svc(tmp_path, arch).auto_install(apply=False).details
+    blocked = [ln for ln in details if ln.startswith(("  [blocked] meshtastic:", "  [blocked] reticulum:"))]
+    assert blocked == lines
+
+
+@pytest.mark.needs_session
+@pytest.mark.parametrize("arch, detail", [
+    ("x86_64\n", f"missing mandatory system deps — meshtastic: {WHY}"),
+    ("aarch64\n", f"missing mandatory system deps — run: {SPI_CMD}; sudo apt install -y libyaml-cpp-dev libuv1-dev "
+                  "libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config"),
+])
+def test_the_auto_install_run_blocks_a_pc_s_spi_stack_with_its_reason(tmp_path, monkeypatch, arch, detail):
+    """Stubs as the dep gate's own run test (tests/install/test_install_dep_gate.py): the run reaches the real gate."""
+    from lhpc.core.install import Installer, PlanAction
+    from lhpc.core.service_base import ActionResult
+    monkeypatch.setattr(ControllerService, "_frozen_ref", lambda self, comp, source: (("f" * 40, "frozen: stub"), ""))
+    monkeypatch.setattr(Installer, "adopt_source",
+                        lambda self, comp, force=False, source="pinned", pinned_expected=None, locked=False:
+                        PlanAction("adopt", "", f"adopt {comp.id}", status="done", detail="ok"))
+    monkeypatch.setattr(ControllerService, "build",
+                        lambda self, t, apply=False, auto_install_ctx=None, **k: ActionResult(True, "built"))
+    monkeypatch.setattr(ControllerService, "test",
+                        lambda self, t, tx=False, apply=False, auto_install_ctx=None, **k: ActionResult(True, "tested"))
+    lines = []
+    _svc(tmp_path, arch).auto_install(apply=True, tests=True, emit=lines.append)
+    blocked = [ln for ln in lines if ln.startswith("==== meshtastic: BLOCKED")]
+    assert blocked == [f"==== meshtastic: BLOCKED ({detail}) ===="]
+
+
+def _doctor_dep_lines(details):
+    return [ln for ln in details if ln.startswith("    [system] ")]
+
+
+def test_a_pc_s_doctor_names_the_spi_backend_and_offers_no_pi_command(tmp_path):
+    svc = _svc(tmp_path, "x86_64\n")
+    details = svc.doctor().details
+    note = _req(svc, "meshtastic", _spidev).note
+    assert f"    [system] {note} — missing: /dev/spidev0.0 — {WHY}" in details
+    rnote = _req(svc, "reticulum", _spidev).note
+    assert f"    [system] {rnote} — missing: /dev/spidev0.0 — {WHY}" in details
+    assert [ln for ln in details if "/boot/firmware/config.txt" in ln] == []       # no dep line, no next command
+    assert [ln for ln in _doctor_dep_lines(details) if ln.endswith(WHY) and "| run yourself:" in ln] == []
+
+
+def test_a_pi_s_doctor_keeps_the_config_txt_command(tmp_path):
+    svc = _svc(tmp_path, "aarch64\n")
+    details = svc.doctor().details
+    note = _req(svc, "meshtastic", _spidev).note
+    assert f"    [system] {note} — missing: /dev/spidev0.0 | run yourself: {SPI_CMD}" in details
+    assert f"  {SPI_CMD}" in details                                               # the next commands
+    assert [ln for ln in details if WHY in ln] == []
+
+
+def _mt_spi_item(svc):
+    (svc._paths.runtime_root / svc.stack("meshtastic").main_component.source.path).mkdir(parents=True)   # installed
+    sec = next(s for s in svc.dependency_overview()["sections"] if s["stack"] == "meshtastic")
+    return next(d for d in sec["deps"] if d["label"] == _req(svc, "meshtastic", _spidev).note)
+
+
+@pytest.mark.parametrize("arch, detail, install", [
+    ("x86_64\n", f"missing: /dev/spidev0.0 — {WHY}", ""),
+    ("aarch64\n", "missing: /dev/spidev0.0", SPI_CMD),
+])
+def test_the_dependencies_page_names_what_a_pc_cannot_run(tmp_path, arch, detail, install):
+    svc = _svc(tmp_path, arch)
+    item = _mt_spi_item(svc)
+    assert item == {"label": _req(svc, "meshtastic", _spidev).note, "satisfied": False, "mandatory": True,
+                    "detail": detail, "install": install, "op": None, "target": None, "runtime": False, "note": "",
+                    "restart_pending": False, "gui": False}
+
+
+def _start_lines(svc, sid, cid):
+    from lhpc.core.lifecycle import req_remediation
+    comp = next(c for c in svc.stack(sid).components if c.id == cid)
+    return [req_remediation(r, False) for r in svc.start_blocking_requirements(comp)], comp
+
+
+@pytest.mark.parametrize("covered", [False, True])                    # both return paths of the start gate
+def test_a_pc_s_start_gate_names_the_spi_backend_and_no_command(tmp_path, monkeypatch, covered):
+    if covered:
+        monkeypatch.setattr(ControllerService, "binary_covers", lambda self, cid: True)
+        monkeypatch.setattr(ControllerService, "binary_requirement_class", lambda self, cid, req: "blocker")
+    svc = _svc(tmp_path, "x86_64\n")
+    lines, _ = _start_lines(svc, "meshtastic", "meshtastic")
+    assert f"missing {_req(svc, 'meshtastic', _spidev).note} — {WHY}" in lines
+    assert lines and all(ln.endswith(f" — {WHY}") for ln in lines)                # no "(<command>)" on any line
+    rlines, _ = _start_lines(svc, "reticulum", "rns")
+    assert f"missing {_req(svc, 'reticulum', _spidev).note} — {WHY}" in rlines
+    assert [ln for ln in rlines if "/boot/firmware/config.txt" in ln or "(sudo apt" in ln] == []
+
+
+def test_a_pi_s_start_gate_keeps_every_requirement_as_it_is(tmp_path):
+    from lhpc.core.lifecycle import req_remediation
+    svc = _svc(tmp_path, "aarch64\n")
+    lines, comp = _start_lines(svc, "meshtastic", "meshtastic")
+    assert lines == [req_remediation(r, False) for r in svc._lifecycle().missing_requirements(comp)]
+    assert f"missing {_req(svc, 'meshtastic', _spidev).note} ({SPI_CMD})" in lines

@@ -60,6 +60,7 @@ from lhpc.core import (
     web_client,
 )
 from lhpc.core import config as _config
+from lhpc.core import deps as _deps
 from lhpc.core import hotplug as _hotplug
 from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
@@ -2476,8 +2477,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                        if (op == "build" or (op == "install" and source != service.BINARY_CHANNEL))
                        else [])                     # a binary download needs no build toolchain
             if missing:
-                flash("System dependencies missing — install them first: "
-                      + "; ".join(d["install"] for d in missing if d["install"]), "warn")
+                flash(f"System dependencies missing — {_deps.dep_remedy(missing)}", "warn")
                 return _redirect_for(target, rid)
             job, admission, reason = service.spawn_web_job(op, target, source=source)
             if admission == "blocked":

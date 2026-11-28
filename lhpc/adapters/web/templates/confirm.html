@@ -16,7 +16,7 @@
           they are installed. Run each in a terminal, then start the {{ op }} again:
           {% for d in missing_deps %}
             <div>{{ d.what }}:</div>
-            {{ cmdbox('dep-' ~ loop.index0, d.install) }}
+            {% if d.install %}{{ cmdbox('dep-' ~ loop.index0, d.install) }}{% endif %}
           {% endfor %}
         </div>
       {% endif %}

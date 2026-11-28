@@ -56,8 +56,19 @@ class DepItem:
     #                      --with-gui). Still SHOWN — it is warn-level, never a mandatory core miss.
 
 
+def dep_remedy(entries) -> str:
+    """The one-line remedy of missing system_deps entries that block an install, build or auto-install: "run: <each
+    command once, sorted>", then each backend this machine cannot run, joined by "; "; "run: see doctor" when there
+    is neither."""
+    cmds = sorted({d["install"] for d in entries if d.get("install")})
+    parts = ([f"run: {'; '.join(cmds)}"] if cmds else []) + sorted(
+        {d["unsupported"] for d in entries if d.get("unsupported")})
+    return "; ".join(parts) or "run: see doctor"
+
+
 def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
-                 build_free=None, classify=None, artifact_note="", artifact_repair=None) -> list:
+                 build_free=None, classify=None, artifact_note="", artifact_repair=None,
+                 unsupported=None) -> list:
     """Every dependency of `stack_id`'s components, grouped by kind. `lifecycle`
     supplies the bounded `missing_requirements` probe; `comp_index` maps component
     id -> Component manifest-wide (for build/runtime edge resolution).
@@ -76,6 +87,9 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
         lambda cid, _req: "irrelevant" if _free(cid) else "blocker")
     _artifact_note = artifact_note
     _repair = artifact_repair if callable(artifact_repair) else (lambda _cid: "")
+    # `unsupported(stack, req) -> str`: why this machine cannot run the requirement's backend ("" = it can;
+    # instances.unsupported_req). Absent (tests, other callers): never.
+    _unsupported = unsupported if callable(unsupported) else (lambda _st, _req: "")
     stack = next((s for s in stacks if s.id == stack_id), None)
     if stack is None:
         return []
@@ -137,6 +151,10 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
                     # remedy is NOT the source-build command the manifest carries.
                     detail = _artifact_note or detail
                     _fix = _repair(c.id) or _fix
+            # A backend this machine cannot run: after the classifier, so no command of any kind is offered for it.
+            why = "" if sat else _unsupported(stack, req)
+            if why:
+                detail, _fix, pending = f"{detail} — {why}", "", False
             out.append(DepItem(
                 kind="system", component=c.id,
                 label=req.note or req.cmd or req.check_file or req.absent_file or req.module,

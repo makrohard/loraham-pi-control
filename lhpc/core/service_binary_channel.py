@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 
 from . import binary_receipt as brx
-from . import platforms, source_registry
+from . import instances, platforms, source_registry
 from .web_client import COMPONENT as WEB_CLIENT
 
 # The targets the builder publishes for, with the stacks it builds there (None: every stack that declares a binary); the
@@ -248,7 +248,7 @@ class BinaryChannelMixin:
         """`missing_requirements(comp)` minus the ones a binary artifact makes IRRELEVANT, via the
         shared classifier. Returns `Requirement` objects unchanged for ordinary blockers; an
         artifact-managed one is returned with the binary remedy substituted, so `req_remediation()`
-        and every downstream renderer keep working untouched."""
+        and every downstream renderer keep working untouched; so is one this machine cannot run (no command)."""
         import dataclasses as _dc
         miss = self._lifecycle().missing_requirements(comp)
         # A CONDITIONAL soft dependency must never block a start. `gpsd` is only real when the
@@ -258,7 +258,7 @@ class BinaryChannelMixin:
         miss = [r for r in miss
                 if not (getattr(r, "gps", False) and not self._local_gpsd_needed())]
         if not miss or not self.binary_covers(comp.id):
-            return miss
+            return instances.mark_unsupported(self, self._owner_stack_id(comp.id), miss)
         out = []
         for req in miss:
             verdict = self.binary_requirement_class(comp.id, req)
@@ -267,7 +267,7 @@ class BinaryChannelMixin:
             out.append(req if verdict != "artifact-missing" else
                        _dc.replace(req, install=self.binary_artifact_repair(comp.id),
                                    note=self.ARTIFACT_MISSING_NOTE))
-        return out
+        return instances.mark_unsupported(self, self._owner_stack_id(comp.id), out)
 
     def binary_block_reason(self, stack_id: str, action: str = "build") -> str:
         """Reason string for actions a binary-installed stack cannot do (build, host tests,

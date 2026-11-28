@@ -10,6 +10,8 @@ Added
   grants only the groups the system has, and a stack start no longer requires a group the system does not have.
 - On a PC, `lhpc doctor`, an install or start of Meshtastic and a start of Reticulum's `spi` backend say *unsupported
   on x86_64 (needs SPI)*; nothing is refused.
+- On a PC, install, auto-install, doctor, the Dependencies page and a start name that SPI backend as unsupported
+  instead of a Raspberry Pi `config.txt` command; the web's missing-dependency warning uses auto-install's `run:` line.
 - On a Debian 13 or Ubuntu 26.04 PC, the daemon and MeshCom install from a prebuilt x86 binary, as on a Pi;
   Meshtastic installs from source there.
 - Install LHPC on a Debian 13 or Ubuntu 26.04 PC with the new guide, docs/install-pc.md.

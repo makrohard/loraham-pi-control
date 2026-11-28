@@ -579,8 +579,11 @@ class ParamsConfigMixin:
                 what = req.note or req.cmd or req.check_file or req.absent_file
                 if req.groups and not sat:
                     what = f"{what} — {GROUP_RESTART_HINT if pending else GROUP_MISSING_HINT}"
+                why = "" if sat else _instances.unsupported_req(self, s.id, req)    # a backend this machine cannot run
+                what = f"{what} — {why}" if why else what
                 entry = {"what": what,
-                         "install": "" if pending else req.install,
+                         "install": "" if (pending or why) else req.install,
+                         "unsupported": f"{s.id}: {why}" if why else "",
                          "satisfied": sat,
                          # run-time capabilities (group membership AND a must-not-run service) gate start,
                          # not install -> excluded from the install gate, still surfaced here.

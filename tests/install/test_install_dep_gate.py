@@ -194,8 +194,6 @@ def test_auto_install_gate_blocks_before_any_source_work(tmp_path, monkeypatch):
     # Stub freeze/adopt/build/test so the run reaches the per-stack loop fast — but leave the REAL
     # dep gate in place. `chat` has sources AND a mandatory dep missing (ncurses header) -> it must
     # be BLOCKED by the early gate, before its source phase is ever entered.
-    # (meshtastic is no longer usable here: it declares no source, so it is outside the
-    # install/build/test scope entirely — its deps surface on the Dependencies page instead.)
     from lhpc.core.install import Installer, PlanAction
     monkeypatch.setattr(ControllerService, "_frozen_ref",
                         lambda self, comp, source: (("f" * 40, "frozen: stub"), ""))
@@ -272,3 +270,20 @@ def test_managed_qemu_satisfied_by_in_root_artifact(tmp_path):
     svc = ControllerService(system=FakeSystem(paths={qpath}).system, paths=Paths(runtime_root=tmp_path))
     comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcom-qemu")
     assert "qemu-system-xtensa" not in {r.cmd for r in svc._lifecycle().missing_requirements(comp)}
+
+
+@pytest.mark.parametrize("entries, line", [
+    ([{"install": "sudo apt install -y b"}, {"install": "sudo apt install -y a"}, {"install": "sudo apt install -y a"}],
+     "run: sudo apt install -y a; sudo apt install -y b"),                         # a Pi: as the joins before
+    ([{"install": "", "unsupported": "meshtastic: unsupported on x86_64 (needs SPI)"}] * 2,
+     "meshtastic: unsupported on x86_64 (needs SPI)"),
+    ([{"install": "", "unsupported": "reticulum: unsupported on x86_64 (needs SPI)"}, {"install": "lhpc build x"},
+      {"install": "", "unsupported": "meshtastic: unsupported on x86_64 (needs SPI)"}],
+     "run: lhpc build x; meshtastic: unsupported on x86_64 (needs SPI); reticulum: unsupported on x86_64 (needs SPI)"),
+    ([{"install": ""}, {"what": "no command"}], "run: see doctor"),
+])
+def test_a_blocked_gate_s_remedy_is_one_line(entries, line):
+    """The one remedy line of a refused install, build or auto-install: each command once, then what this machine
+    cannot run."""
+    from lhpc.core import deps
+    assert deps.dep_remedy(entries) == line

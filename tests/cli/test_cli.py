@@ -1586,3 +1586,29 @@ def test_the_changelog_upgrade_sequence_runs_in_its_printed_order(box, tmp_path,
     assert rc == 0, out
     assert ("rns", "", "r2") in launches, launches          # one band (868): the launch carries none, its radio r2
     assert "rnode_framing = yes" in (tmp_path / "state" / "reticulum" / "config").read_text().split("[[LoRa r2]]", 1)[1]
+
+
+@pytest.mark.parametrize("arch", ["x86_64\n", "aarch64\n"])
+def test_install_check_names_what_a_pc_cannot_run_instead_of_a_pi_command(tmp_path, monkeypatch, capsys, arch):
+    """`lhpc install meshtastic --check` on a PC names Meshtastic's SPI backend as unsupported and prints no Raspberry
+    Pi config.txt command; on a Pi the blocked report keeps it."""
+    from lhpc.adapters.cli import main as cli
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    spi_cmd = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+    system = FakeSystem(files={"/proc/sys/kernel/arch": arch}).system
+    real = ControllerService
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: real(system=system, paths=Paths(runtime_root=tmp_path)))
+    note = next(r.note for c in real(system=system).stack("meshtastic").components for r in c.requires
+                if r.check_file == "/dev/spidev0.0")
+    assert main(["install", "meshtastic", "--check"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert "ERR   Install is blocked for 'meshtastic': missing mandatory system dependencies" in lines
+    if arch.startswith("x86"):
+        assert f"  meshtastic: {note} — unsupported on x86_64 (needs SPI)" in lines
+        assert [ln for ln in lines if "/boot/firmware/config.txt" in ln or ln == "Install them, then retry:"] == []
+    else:
+        assert f"  meshtastic: {note}" in lines
+        assert lines[lines.index("Install them, then retry:"):][:3] == [
+            "Install them, then retry:", "  sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev "
+            "libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config", f"  {spi_cmd}"]

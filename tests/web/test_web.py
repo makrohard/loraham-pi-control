@@ -704,6 +704,31 @@ def test_install_confirm_shows_missing_system_deps(web, csrf):
     assert "Missing system dependencies" in cf and "libncurses-dev" in cf
 
 
+_SPI_CMD = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+_MT_BUILD = ("sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev "
+             "libssl-dev libbluetooth-dev pkg-config")
+
+
+@pytest.mark.parametrize("arch, boxes, flash", [
+    ("x86_64\n", [], "System dependencies missing — meshtastic: unsupported on x86_64 (needs SPI)"),
+    ("aarch64\n", [_MT_BUILD, _SPI_CMD],
+     f"System dependencies missing — run: {_SPI_CMD}; {_MT_BUILD}"),
+])
+def test_a_meshtastic_install_s_dependency_remedy_follows_the_machine(web, csrf, arch, boxes, flash):
+    """A PC cannot run Meshtastic's SPI backend: the confirm page and the refusal name it and offer no Raspberry Pi
+    command; a Pi keeps its commands."""
+    from lhpc.core.probes.backends import FakeSystem as _Fake
+    c = web(system=_Fake(files={"/proc/sys/kernel/arch": arch}).system)
+    doc = parse(c.post("/action", data={"_csrf": csrf(c), "op": "install", "target": "meshtastic"}).get_data(as_text=True))
+    dep_boxes = [el.text for el in doc.find("pre", class_="next") if (el["id"] or "").startswith("dep-")]
+    assert dep_boxes == boxes
+    bad = doc.find("div", class_="depnote-bad")
+    assert len(bad) == 1 and (("unsupported on x86_64 (needs SPI)" in bad[0].text) == (not boxes))
+    page = parse(c.post("/action", data={"_csrf": csrf(c), "op": "install", "target": "meshtastic",
+                                         "confirmed": "yes"}, follow_redirects=True).get_data(as_text=True))
+    assert [el.text for el in page.find("p", class_="flash") if "System dependencies" in el.text] == [flash]
+
+
 @pytest.mark.needs_session  # spawns a real process; identity_complete needs sid>0 (skips under sid==0)
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_install_runs_as_live_logged_job(web, csrf):
