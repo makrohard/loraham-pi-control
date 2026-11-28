@@ -16,6 +16,7 @@ TEMPLATED = {
     ("graywolf", "key", "tcp.port.8001"),
     ("meshtastic", "address", "127.0.0.1:4403"), ("meshtastic", "address", "127.0.0.1:9443"),
     ("meshtastic", "key", "tcp.port.4403"), ("meshtastic", "key", "tcp.port.9443"),
+    ("meshtastic-bridge", "address", "127.0.0.1:24380"), ("meshtastic-bridge", "key", "tcp.port.24380"),
     ("meshcom-bridge", "param", "7000"), ("meshcom-bridge", "address", "127.0.0.1:7000"),
     ("meshcom-bridge", "key", "tcp.port.7000"),
     ("meshcom-qemu", "address", "127.0.0.1:18083"), ("meshcom-qemu", "address", "127.0.0.1:12323"),

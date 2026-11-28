@@ -806,7 +806,8 @@ def test_candidate_derivation_deny_endpoints_are_dual_wildcard(tmp_path):
     svc = _svc(tmp_path)
     cand = svc.firewall_candidate()
     denies = [e for e in cand["endpoints"] if e["deny_default"]]
-    assert {e["port"] for e in denies} == {4403, 9443, 4536, 9576}     # K4b: meshtastic@r1 and @r2 (+ 133)
+    assert {e["port"] for e in denies} == {4403, 9443, 4536, 9576,     # K4b: meshtastic@r1 and @r2 (+ 133)
+                                           24380, 24513}               # its daemon bridge's (plan MT v6 §3.2)
     for e in denies:
         assert e["family"] == "dual" and e["addr"] == "*" and not e["selected"]
     fw.intent_hash(cand)               # valid candidate

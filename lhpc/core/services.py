@@ -1960,7 +1960,9 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 return
             stk, comp = idx[cid]
             if instances.keyed(comp):     # its instance's backend: claims, requirements, dependencies (B1 note C1)
-                comp = instances.for_backend(comp, {instances.backend_of(self, stk.id, comp, rid)})
+                backends = {instances.backend_of(self, stk.id, comp, rid)}
+                allowed_optional.update(instances.backend_extra(comp, backends))   # its backend admits them (optional too)
+                comp = instances.for_backend(comp, backends)
                 idx[cid] = (stk, comp)
             if comp.optional and cid not in allowed_optional:
                 return                    # soft dependency the operator hasn't opted into

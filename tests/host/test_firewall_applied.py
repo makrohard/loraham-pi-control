@@ -912,11 +912,12 @@ def _full_list(lab, long_cidrs):
 
 @pytest.mark.parametrize("long_cidrs", [False, True], ids=["m7-one-network", "m9-32-networks"])
 def test_a_full_64_radio_list_applies_within_every_bound(tmp_path, monkeypatch, long_cidrs):
-    # red on 085034cf (evidence-caps-v1/m7): 256 endpoint rows / 226 ingress were refused over the 128 / 32 caps
+    # red on 085034cf (evidence-caps-v1/m7): 256 endpoint rows / 226 ingress were refused over the 128 / 32 caps;
+    # 320 rows since the Meshtastic daemon bridge (one more deny listener per radio, plan MT v6 §3.2)
     lab = Lab(tmp_path, monkeypatch, (R1, R2))
     svc = _full_list(lab, long_cidrs)
     cand = svc.firewall_candidate()
-    assert (len(cand["endpoints"]), len(cand["proxy_ingress"])) == (256, 226)
+    assert (len(cand["endpoints"]), len(cand["proxy_ingress"])) == (320, 226)
     assert fw.validate_candidate(cand) == [] and fh.validate_candidate(cand) == []
     assert len(json.dumps(cand).encode()) <= fh.MAX_CANDIDATE_BYTES
     assert lab.apply() == fh.EXIT_OK

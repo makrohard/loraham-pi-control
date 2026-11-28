@@ -9,6 +9,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import commands as _commands
 from . import config_save, daemon_control, listeners, runtime_fs, spi_mode, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
@@ -406,7 +407,10 @@ class ParamsConfigMixin:
 
     def _band_default(self, p, band: str, inst=None) -> str:
         """model.band_default with the pin preset and the power default of the instance's radio row (K6; a band caller:
-        its band's first radio); the list is read only for a param with pin defaults or a radio power."""
+        its band's first radio); the list is read only for a param with pin defaults, a radio power or an
+        `spi_radio_default` (instances.static_default: that radio's model decides)."""
+        if getattr(p, "spi_radio_default", ""):
+            return _instances.static_default(self._paths, p, getattr(inst, "rid", "") or "")   # as backend_of: a radio's
         rid = getattr(inst, "rid", "") or _instances.band_radio(self._paths, band) if getattr(p, "preset_defaults", ()) or getattr(p, "radio_power", False) else ""
         return band_default(p, band, *((_radio_start.row_preset(self._paths, rid), _radio_start.power_window(self, rid)[0]) if rid else ("", None)))
 
@@ -1984,7 +1988,11 @@ class ParamsConfigMixin:
                     continue
                 if getattr(p, "from_backend", ()):      # B1: the backend's value (`type`; a socket names THIS radio, none: blank)
                     v = dict(p.from_backend).get(_instances.backend_of(self, self._owner_stack_id(target), c, rid := getattr(inst, "rid", "") or ""), "")
-                    values[p.name] = (v.replace("{rid}", rid) if rid else "") if "{rid}" in v else v
+                    values[p.name] = "" if "{rid}" in v and not rid else (inst.subst(v) if rid else _commands.TEMPLATE.subst(v))
+                    continue
+                if getattr(p, "only_backend", "") and p.only_backend != _instances.backend_of(
+                        self, self._owner_stack_id(target), c, getattr(inst, "rid", "") or ""):
+                    values[p.name] = ""                 # another backend: the key is left out (config.omits)
                     continue
                 if getattr(p, "panel_power", False):    # RADIO-POWER 3c: the panel's POWER; none refuses (never `power=`)
                     values[p.name], secret_error = _radio_start.panel_power(self, self._owner_stack_id(target), getattr(inst, "rid", ""))

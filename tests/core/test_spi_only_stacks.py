@@ -1,10 +1,11 @@
-"""SPI-REFUSAL (PLAN-SPI-REFUSAL v4): a stack with `radio_access = "spi"` (reticulum, meshtastic: they drive the radio
-themselves) is OFFERED and STARTED on SPI radios only (instances.eligible / radio_refusal, copy_of's refusal); what runs
+"""SPI-REFUSAL (PLAN-SPI-REFUSAL v4): an instance that drives the radio itself (reticulum, meshtastic on
+`backend = spi`) is OFFERED and STARTED on SPI radios only (instances.eligible / radio_refusal, copy_of's refusal); what runs
 and what a Stop reaches stay the inventory (radios_of, stack_instances, the running keys). Box H's list: r1 loraham 433,
 r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB).
-Reticulum's refusal is per interface since its `backend` setting (plan reti v21 §1, B1): these tests save
-`backend = spi` on every radio (`_spi_backend`), so they hold for that backend; the default `daemon` is in
-test_reticulum_backend.py."""
+Reticulum's refusal is per interface since its `backend` setting (plan reti v21 §1, B1), Meshtastic's since its own
+(plan MT v6 §3.1, D2; it was `radio_access = "spi"` before): these tests save `backend = spi` for both on every radio
+(`_spi_backend`), so they hold for that backend; the default `daemon` is in test_reticulum_backend.py and
+test_meshtastic_backend.py."""
 from __future__ import annotations
 
 import contextlib
@@ -31,14 +32,15 @@ def why(target, rid, kind="USB-CH341", alts=None):
     owner = "meshtastic" if sid.startswith("meshtastic") else "reticulum"
     if alts is None:                                            # F34: Reticulum runs on 868 only, r1 is 433
         alts = ("r1", "r2") if owner == "meshtastic" else ("r2",)
-    who = owner if owner == "meshtastic" else "reticulum with backend spi"
+    who = f"{owner} with backend spi"
     tail = ("use " + " or ".join(f"{owner}@{r}" for r in alts)) if alts else "add an SPI radio on the Hardware page"
     return f"{owner}@{rid}: {who} drives SPI radios only, {rid} is a {kind} radio: {tail}"
 
 
 def _spi_backend(tmp_path, rows):
-    """Reticulum on the direct driver (`backend = spi`) on every radio of `rows`."""
-    radios_fixture.reticulum_backend(tmp_path, [r.id for r in rows])
+    """Reticulum and Meshtastic on the direct driver (`backend = spi`) on every radio of `rows`."""
+    for sid in ("reticulum", "meshtastic"):
+        radios_fixture.reticulum_backend(tmp_path, [r.id for r in rows], sid=sid)
 
 
 def _svc(tmp_path, rows=BOX_H):
@@ -93,8 +95,7 @@ def test_t1_an_unknown_radio_access_is_a_manifest_error():
 def test_t1_the_shipped_spi_stacks_are_reticulum_and_meshtastic_every_other_is_daemon(tmp_path):
     svc = _svc(tmp_path)
     access = {s.id: getattr(s, "radio_access", "daemon") for s in svc.stacks()}     # red-before: no stack is "spi"
-    assert {k for k, v in access.items() if v == "spi"} == {"meshtastic"}           # reticulum: per interface (B1)
-    assert set(access.values()) == {"spi", "daemon"}
+    assert set(access.values()) == {"daemon"}           # both per interface: reticulum (B1), meshtastic (MT v6 §3.1)
     assert {s.id for s in svc.stacks() if instances.access(svc, s, "r2") == "spi"} == {"reticulum", "meshtastic"}
 
 
@@ -105,8 +106,8 @@ def test_t13_an_unknown_empty_or_usb_model_is_refused_for_an_spi_stack_only(tmp_
     radio = radios.Radio("r4", "x", model, "868")
     assert instances.radio_refusal(svc.stack("reticulum"), radio, models, "spi") == \
         f"reticulum with backend spi drives SPI radios only, r4 is a {kind} radio"
-    assert instances.radio_refusal(svc.stack("meshtastic"), radio, models) == \
-        f"meshtastic drives SPI radios only, r4 is a {kind} radio"
+    assert instances.radio_refusal(svc.stack("meshtastic"), radio, models, "spi") == \
+        f"meshtastic with backend spi drives SPI radios only, r4 is a {kind} radio"
     assert instances.radio_refusal(svc.stack("kiss"), radio, models) == ""
     assert instances.radio_refusal(svc.stack("reticulum"), radio, models, "daemon") == ""
     assert instances.radio_refusal(svc.stack("reticulum"), radios.Radio("r2", "h", "loraham", "868"), models, "spi") == ""

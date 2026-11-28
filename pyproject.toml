@@ -71,7 +71,8 @@ packages = [
           "data/meshcore-webui-constraints.txt",
           "data/meshcore-cli-constraints.txt",
           "data/openhop-repeater-constraints.txt",
-          "data/meshchat-constraints.txt"]
+          "data/meshchat-constraints.txt",
+          "data/meshtastic-bridge-constraints.txt"]
 "lhpc.adapters.web" = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]

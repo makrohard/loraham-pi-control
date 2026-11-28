@@ -300,6 +300,7 @@ class RunParam:
     # The manifest's default when it carries instance tokens; `default` is its template value (no radio). "" = none.
     default_template: str = ""
     card_ident: int = 0           # F30: >0 = shown in the Home card's Running on line (order), e.g. a node name or call
+    spi_radio_default: str = ""   # a `backend` param: what an UNSAVED instance on an SPI-model radio reads (a choice)
 
 
 def emit_param(p: RunParam, value) -> list[str]:
@@ -366,6 +367,7 @@ class FileParam:
     # reti B2: a daemon-panel PARAM (FREQ…): on the daemon backend the value is that panel row's (radio_start.
     # panel_section), never stored here; on spi a shown one is the Config page's own, a hidden one is left out.
     from_panel: str = ""
+    only_backend: str = ""       # written only on that backend of the instance; on another one it is omitted
 
 
 @dataclass(frozen=True)
@@ -458,6 +460,9 @@ class Component:
     endpoints: tuple[EndpointSpec, ...] = ()
     depends_on: tuple[str, ...] = ()     # component ids this one needs at runtime
     backend_depends: tuple = ()          # ((backend, (component ids, …)), …): needed only with that `backend` value
+    backend_marker: tuple = ()           # ((backend, needle), …): that backend needs `needle` inside `marker_path`
+    marker_path: str = ""                # runtime-root-relative file the backend_marker needles are searched in
+    marker_note: str = ""                # what a backend whose marker is missing needs (its start refusal line)
     build_requires: tuple[str, ...] = ()  # source component ids whose CHECKOUT this one's
                                           # build consumes (e.g. daemon -> radiolib); enforced
                                           # for update inclusion + uninstall refcounting

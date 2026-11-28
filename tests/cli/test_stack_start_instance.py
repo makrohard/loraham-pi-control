@@ -213,3 +213,106 @@ def test_a_meshtastic_start_whose_trace_directory_is_a_file_launches_nothing(box
     assert rc != 0 and "logs/r2" in out, out
     assert not (tmp_path / "config" / "files" / "r2" / "meshtasticd.yaml").exists()
     assert not [c for c, _band, rid in launches if rid == "r2"], launches     # nothing of meshtastic@r2 launched
+
+
+# ---- Meshtastic's backend at its start (plan MT v6 §3.3): the first start of an unsaved instance decides it --------
+
+CAPABLE, OLDER = b"\x7fELF meshtasticd ... TransparentDevice ...", b"\x7fELF meshtasticd ... RF95 ..."
+PORTS = (24513, 4536, 9576, 24646, 4669, 9709)       # r2's and r3's bridge, API and web ports (base + 133 x (n - 1))
+REFUSED = ("backend daemon needs a meshtasticd build with transparent radio (the dev lane); use backend spi on an SPI "
+           "radio or switch Meshtastic to the dev lane")
+
+
+def _meshtastic_box(box, tmp_path, monkeypatch, binary=None, procs=None):
+    """Box (r3 a USB Meshtastic stick on 868, r2 the LoRaHAM SPI board's 868), meshtastic named on both radios;
+    `binary`: the bytes of the built meshtasticd (None: not built); `procs`: what runs."""
+    from lhpc.core import config as cfgmod
+    from lhpc.core.commands import Instance
+    from lhpc.core.lifecycle import Lifecycle
+    from lhpc.core.paths import Paths
+    from lhpc.core.services import ControllerService
+    run = box((R3, R2_868), procs=procs, ports=PORTS)
+    monkeypatch.setattr(Lifecycle, "missing_requirements", lambda self, comp, *a, **k: [])
+    monkeypatch.setattr(ControllerService, "_run_post_start", lambda self, *a, **k: (None, ""))   # region: no CLI here
+    for rid in ("r2", "r3"):
+        cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshtastic", {"node_name": "TEST", "node_short": "T"},
+                                   inst=Instance(rid))
+    if binary is not None:
+        exe = tmp_path / "build" / "tools" / "meshtasticd" / "meshtasticd"
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(binary)
+    return run
+
+
+def _saved_backend(tmp_path, rid):
+    """The `backend` meshtastic@<rid>'s settings file saves (read here, not with the code under test), None: none."""
+    import tomllib
+    f = tmp_path / "config" / "stacks" / f"meshtastic@{rid}.toml"
+    return tomllib.loads(f.read_text()).get("backend") if f.exists() else None
+
+
+def _mt(launches, rid):
+    return [c for c, _band, r in launches if r == rid and c.startswith("meshtastic")]
+
+
+def test_meshtastic_on_a_usb_radio_starts_through_the_daemon_and_its_bridge(box, tmp_path, monkeypatch):
+    # D2/D3: the default backend reaches any radio; red-before (f7ac6d92): rc 1, "meshtastic drives SPI radios only"
+    rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)("start", "meshtastic@r3")
+    assert (rc, _mt(launches, "r3")) == (0, ["meshtastic-bridge", "meshtastic"]), out
+    assert _saved_backend(tmp_path, "r3") is None                 # its static default is the default: nothing saved
+
+
+@pytest.mark.parametrize("binary", [OLDER, None], ids=["older-build", "not-built"])
+def test_meshtastic_on_a_usb_radio_without_a_transparent_build_is_refused_with_the_one_line(
+        box, tmp_path, monkeypatch, binary):
+    # D4: offered and installable on any radio, only its start is refused; red-before (f7ac6d92): the SPI-only line
+    from lhpc.core import instances
+    run = _meshtastic_box(box, tmp_path, monkeypatch, binary)
+    assert "r3" in instances.eligible(cli.ControllerService().stack("meshtastic"), cli.ControllerService())
+    rc, out, launches = run("start", "meshtastic@r3")
+    assert rc == 1 and f"meshtastic@r3: {REFUSED}" in out and launches == [], (out, launches)
+
+
+def test_the_first_start_of_an_unsaved_spi_radio_saves_daemon_on_a_transparent_build(box, tmp_path, monkeypatch):
+    # D3 ("daemon where the build supports transparent"); red-before (f7ac6d92): nothing saved, meshtasticd alone
+    rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)("start", "meshtastic@r2")
+    assert (rc, _saved_backend(tmp_path, "r2")) == (0, "daemon"), out
+    assert [c for c, _b, r in launches if r == "r2"] == ["loraham-daemon", "meshtastic-bridge", "meshtastic"], launches
+
+
+def test_the_first_start_of_an_unsaved_spi_radio_on_an_older_build_runs_spi_and_saves_nothing(
+        box, tmp_path, monkeypatch):
+    # D4 (an SPI radio with an older meshtasticd keeps running on spi): the 0.14.4 start, nothing decided early
+    rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, OLDER)("start", "meshtastic@r2")
+    assert (rc, _mt(launches, "r2"), _saved_backend(tmp_path, "r2")) == (0, ["meshtastic"], None), out
+
+
+def test_a_saved_backend_wins_over_the_build(box, tmp_path, monkeypatch):
+    from lhpc.core import config as cfgmod
+    from lhpc.core.commands import Instance
+    from lhpc.core.paths import Paths
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "meshtastic", {"backend": "spi"}, inst=Instance("r2"))
+    rc, out, launches = run("start", "meshtastic@r2")
+    assert (rc, _mt(launches, "r2"), _saved_backend(tmp_path, "r2")) == (0, ["meshtastic"], "spi"), out
+
+
+def test_the_first_start_beside_the_radios_running_daemon_is_planned_and_run_as_its_client(box, tmp_path, monkeypatch):
+    # F1/F7: decided BEFORE the claims are read, so the daemon serving r2 is no conflict of the static spi claims;
+    # the plan shows the apply's backend and writes nothing. red-before (f7ac6d92): blocked by the daemon on r2
+    import radios_fixture
+    from lhpc.core import instances
+    monkeypatch.setitem(radios_fixture.INSTANCE_READY, "/tmp/loraconf-r2.sock",
+                        b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n")
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE,
+                          procs={4200: ["loraham_daemon", "--radio", "868", "--id", "r2"]})
+    svc = cli.ControllerService()
+    comp = svc.stack("meshtastic").component("meshtastic")
+    assert instances.backend_of(svc, "meshtastic", comp, "r2") == "spi"           # unsaved: the static default
+    plan = svc.start("meshtastic", inst=instances.copy_of(svc, "meshtastic", "r2")[0])
+    assert plan.ok and "  [start] meshtastic-bridge (band 868)" in plan.details, (plan.summary, plan.details)
+    assert _saved_backend(tmp_path, "r2") is None                                  # the plan wrote nothing
+    rc, out, launches = run("start", "meshtastic@r2")
+    assert (rc, _mt(launches, "r2"), _saved_backend(tmp_path, "r2")) == (0, ["meshtastic-bridge", "meshtastic"],
+                                                                          "daemon"), out
+    assert ("loraham-daemon", "868", "r2") not in launches                         # its running daemon serves it

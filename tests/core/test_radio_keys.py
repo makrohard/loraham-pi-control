@@ -4,7 +4,7 @@ radio; no list, none or two radios keep the band (fail-closed: two radios of one
 import pytest
 import radios_fixture
 
-from lhpc.core import radio_start, radios
+from lhpc.core import commands, radio_start, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -60,11 +60,12 @@ def test_w4_1_two_radios_on_one_band_refuse_the_client_naming_both(tmp_path, mon
 
 
 def test_w4_1_the_shared_band_key_blocks_a_direct_user_beside_the_bands_daemon(tmp_path):
-    # Meshtastic (a direct SPI user) on a band of two radios: its claim is the band's shared key, so the running
-    # daemon of that band is its blocker — fail-closed, never admitted beside it (B4-D39).
+    # Meshtastic (a direct SPI user: meshtastic@r1, unsaved on an SPI-model radio reads backend spi, plan MT v6 §3.3;
+    # a band caller reads daemon) on a band of two radios: the band's running daemon holds the band's shared key,
+    # so it is its blocker — fail-closed, never admitted beside it (B4-D39).
     svc = _svc(tmp_path, TWO_868, cmdlines_data={100: ["loraham_daemon", "--radio", "868", "--id", "r1"]},
                unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1"})
-    blockers = svc.run_blockers("meshtastic", "868")
+    blockers = svc.run_blockers("meshtastic", "868", inst=commands.Instance("r1", band="868"))
     assert any(b["resource"] == "loraham.radio.868 (radios r1, r2)" for b in blockers), blockers
 
 

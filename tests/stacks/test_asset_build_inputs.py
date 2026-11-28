@@ -29,6 +29,7 @@ from seams import readable_heads
 EXPECTED = {
     "graywolf": ("scripts/graywolf-fetch.sh",),
     "meshtastic": ("scripts/meshtastic-link-gate.sh",),
+    "meshtastic-bridge": ("meshtastic-bridge-constraints.txt",),
     "meshtastic-web": ("scripts/meshtastic-web-assets.sh",),
     "meshcom-qemu": ("scripts/meshtastic-link-gate.sh",),
     "meshcore-node": ("meshcore_host", "openhop-repeater-constraints.txt"),

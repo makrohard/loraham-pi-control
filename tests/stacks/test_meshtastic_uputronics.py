@@ -426,3 +426,29 @@ def test_preset_defaults_is_a_file_param_key_only():
     from lhpc.core.manifest import ManifestError, _parse_param
     with pytest.raises(ManifestError, match="preset_defaults"):
         _parse_param({"name": "cs", "kind": "int", "preset_defaults": {"uputronics-ce0": "8"}}, "c")
+
+
+# --- backend spi renders what 0.14.4 rendered (plan MT v6 §3.1, T1) -------------------------------------------------
+
+# meshtasticd.yaml as 389920cd (0.14.4) rendered it for meshtastic@r1 (433) and @r2 (868) on the LoRaHAM list, soft and
+# kernel chip selects, default settings, its runtime root written as <runtime>.
+SPI_389920CD = Path(__file__).with_name("meshtasticd_spi_389920cd.json")
+
+
+@pytest.mark.parametrize("saved", [None, "spi"], ids=["unsaved", "saved-spi"])
+@pytest.mark.parametrize("name", ["r1-433-soft", "r1-433-kernel", "r2-868-soft", "r2-868-kernel"])
+def test_the_spi_backend_renders_the_0_14_4_yaml_byte_for_byte(tmp_path, monkeypatch, name, saved):
+    import json
+
+    import radios_fixture
+    from lhpc.core import instances, spi_mode
+    rid, _band, mode = name.split("-")
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: mode)
+    radios_fixture.write(tmp_path)
+    if saved:
+        radios_fixture.reticulum_backend(tmp_path, [rid], saved, sid="meshtastic")
+    svc, _ = _svc(tmp_path)
+    inst = instances.copy_of(svc, "meshtastic", rid)[0]
+    assert all(w.status == "written" for w in svc.write_config_files("meshtastic", inst.band, inst=inst))
+    got = (tmp_path / "config" / "files" / rid / "meshtasticd.yaml").read_text().replace(str(tmp_path), "<runtime>")
+    assert got == json.loads(SPI_389920CD.read_text())[name]

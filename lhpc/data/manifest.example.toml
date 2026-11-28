@@ -1155,8 +1155,7 @@ main = "graywolf"
 id = "meshtastic"
 name = "Meshtastic"
 license = "free"   # F32: the Home card's licence mark (README "Free to use" column)
-radio_access = "spi"     # meshtasticd drives the RF95 directly: SPI radios only (instances.radio_refusal)
-summary = "Native meshtasticd on the RF95 (433 or 868). Run ROOTLESS by lhpc as a user process. Direct SPI — conflicts with the LoRaHAM daemon."
+summary = "Native meshtasticd (433 or 868), run ROOTLESS by lhpc as a user process: through the daemon (backend daemon, the default; any radio) or driving the RF95 directly (backend spi, SPI radios only)."
 main = "meshtastic"
 
   # Prebuilt-binary channel: replaces the multi-hour PlatformIO native build. The artifact
@@ -1216,8 +1215,15 @@ main = "meshtastic"
   reads_position = true
   band = "868"
   bands = ["433", "868"]
-  purpose = "meshtasticd driving the RF95 directly; lhpc starts/stops it rootless with a runtime config."
+  purpose = "meshtasticd on this radio: through the LoRaHAM daemon (backend daemon) or driving the RF95 directly (backend spi); lhpc starts/stops it rootless with a runtime config."
   tx_capable = true
+  # backend daemon: meshtasticd's `Lora: Module: transparent` reaches the radio through the bridge and the daemon
+  # (instances.for_backend); that needs a binary with the transparent module (firmware develop >= 0e5bebdd), checked
+  # only at its start (instances.marker_refusal; an unsaved SPI radio's first start saves daemon only on such a build).
+  backend_depends = { daemon = ["loraham-daemon", "meshtastic-bridge"] }
+  backend_marker = { daemon = "TransparentDevice" }
+  marker_path = "build/tools/meshtasticd/meshtasticd"
+  marker_note = "a meshtasticd build with transparent radio (the dev lane); use backend spi on an SPI radio or switch Meshtastic to the dev lane"
   # The GPS feed must exist BEFORE meshtasticd opens it — the device is its `GPS: SerialPath:`.
   # The feed is optional, so this edge is inert unless the global GPS plan admits it (see
   # `_gps_components_for`); it exists to fix the ORDER, not to force the component.
@@ -1312,7 +1318,7 @@ main = "meshtastic"
     { kind = "exec", label = "gps mode", required = true, argv = ["meshtastic", "--host", "127.0.0.1:{port:4403}", "--set", "position.gps_mode", "{gps_mode}"], paths = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"] },
     { kind = "exec", label = "node identity", required = true, argv = ["meshtastic", "--host", "127.0.0.1:{port:4403}", "--set-owner", "{param:node_name}", "--set-owner-short", "{param:node_short}"], paths = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"] },
   ]
-  note = "ONE-TIME setup (free the radio + stop the packaged service auto-starting): `sudo systemctl disable --now meshtasticd`. SPI must be enabled (config.txt: dtparam=spi=on, dtoverlay=spi0-0cs). lhpc runs/stops it WITHOUT root ONLY WHEN you are in the spi+gpio groups — see System dependencies below; grant with the shown command (then log out/in or reboot) if missing. Shares the SPI radio with the LoRaHAM daemon. Region + node name are applied automatically after start (config: Region / Node name)."
+  note = "ONE-TIME setup (free the radio + stop the packaged service auto-starting): `sudo systemctl disable --now meshtasticd`. Backend spi: SPI must be enabled (config.txt: dtparam=spi=on, dtoverlay=spi0-0cs). lhpc runs/stops it WITHOUT root ONLY WHEN you are in the spi+gpio groups — see System dependencies below; grant with the shown command (then log out/in or reboot) if missing. Shares the SPI radio with the LoRaHAM daemon. Region + node name are applied automatically after start (config: Region / Node name)."
 
     # PERSISTED per-stack GPS switch. The GLOBAL source (`lhpc gps`) says WHERE position comes
     # from; this says whether THIS stack uses it. Both are needed: a non-off global source must
@@ -1360,6 +1366,16 @@ main = "meshtastic"
     kind = "str"
     default = ""
     label = "Node name (short, max 4 bytes) — required"
+    # Per radio: how meshtasticd reaches it (as reticulum's). An unsaved instance on an SPI-model radio reads `spi`
+    # (what <= 0.14.4 ran) until its first start, which saves `daemon` on a build with transparent radio
+    # (instances.first_start_backend); the claims, requirements and yaml keys below follow it (`backend` keys).
+    [[stack.component.param]]
+    name = "backend"
+    kind = "enum"
+    choices = ["daemon", "spi"]
+    default = "daemon"
+    spi_radio_default = "spi"
+    label = "Radio access — daemon (any radio) or spi (the direct driver, SPI radios only); takes effect at the next start"
 
     # A NORMAL managed Git source, so Meshtastic gets the ordinary pinned / stable / dev selectors
     # and the existing Check / Update / Build flows — no bespoke update path. `pinned` (the
@@ -1410,10 +1426,12 @@ main = "meshtastic"
     note = "Managed Meshtastic Python CLI (pinned venv inside the runtime root) — applies the LoRa region after start; without it the node cannot transmit."
     [[stack.component.require]]
     check_file = "/dev/spidev0.0"
+    backend = "spi"
     install = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
     note = "SPI device (RF95 on SPI0). REBOOT after enabling. Soft chip selects (dtparam=spi=on + dtoverlay=spi0-0cs): only /dev/spidev0.0, each radio drives its CS as a GPIO (every board). Kernel chip selects (dtparam=spi=on alone): /dev/spidev0.0 = CE0 = GPIO 8 and /dev/spidev0.1 = CE1 = GPIO 7, the kernel serialises every transfer (LoRaHAM / Uputronics; not Waveshare, CS 21). See docs/cli.md#deps."
     [[stack.component.require]]
     groups = ["spi", "gpio"]
+    backend = "spi"
     install = "sudo usermod -aG spi,gpio $USER"
     note = "spi + gpio group membership — needed to run meshtasticd WITHOUT root"
     [[stack.component.require]]
@@ -1522,16 +1540,37 @@ main = "meshtastic"
       # clamps whatever the node's own `lora.tx_power` asks for to this value. Without it a fresh
       # node (tx_power unset -> the region maximum) transmits at the RF95's 20 dBm. A lower
       # tx_power the owner set on the node is kept (LHPC never writes lora.tx_power).
+      # The radio module, from the instance's backend: `transparent` reaches the radio through the bridge at
+      # TransparentDevice (this radio's bridge port); `RF95` drives it over SPI. The RF95 keys below
+      # (`only_backend = "spi"`) are left out on daemon.
+      [[stack.component.config_file.param]]
+      name = "module"
+      key = "Module"
+      section = "Lora"
+      kind = "str"
+      hidden = true
+      from_backend = { daemon = "transparent", spi = "RF95" }
+      label = "Radio module (from the radio's backend)"
+      [[stack.component.config_file.param]]
+      name = "transparent_device"
+      key = "TransparentDevice"
+      section = "Lora"
+      kind = "str"
+      hidden = true
+      omit_if_empty = true
+      from_backend = { daemon = "127.0.0.1:{port:24380}", spi = "" }
+      label = "Bridge address (from the radio's backend)"
       [[stack.component.config_file.param]]
       name = "max_power"
       key = "RF95_MAX_POWER"
+      only_backend = "spi"
       radio_power = true
       section = "Lora"
       kind = "int"
       default = "17"
       min = 1
       max = 20
-      label = "Max TX power, dBm (caps the node's own setting; 20 needs this raised)"
+      label = "Max TX power, dBm (caps the node's own setting; 20 needs this raised) (backend spi only)"
       [[stack.component.config_file.param]]
       name = "loglevel"
       key = "LogLevel"
@@ -1566,23 +1605,25 @@ main = "meshtastic"
       [[stack.component.config_file.param]]
       name = "cs"
       key = "CS"
+      only_backend = "spi"
       section = "Lora"
       kind = "int"
       default = "7"
       band_defaults = { "433" = "8", "868" = "7" }
       # The board decides, not the band: on Uputronics' crossed setup 868 sits on CE0 (the daemon's presets).
       preset_defaults = { "uputronics-ce0" = "8", "uputronics-ce1" = "7" }
-      label = "Lora CS pin"
+      label = "Lora CS pin (backend spi only)"
       advanced = true
       [[stack.component.config_file.param]]
       name = "irq"
       key = "IRQ"
+      only_backend = "spi"
       section = "Lora"
       kind = "int"
       default = "16"
       band_defaults = { "433" = "25", "868" = "16" }
       preset_defaults = { "uputronics-ce0" = "25", "uputronics-ce1" = "16" }
-      label = "Lora IRQ pin (DIO0)"
+      label = "Lora IRQ pin (DIO0) (backend spi only)"
       advanced = true
       # OPTIONAL-ABSENT (no default, no band_defaults). The Uputronics RF95 boards have NO reset line
       # (NC, vendor-confirmed) and NO Busy pin (RF95 has none — the old "DIO1" label was wrong). Writing
@@ -1593,18 +1634,20 @@ main = "meshtastic"
       [[stack.component.config_file.param]]
       name = "reset"
       key = "Reset"
+      only_backend = "spi"
       section = "Lora"
       kind = "int"
       omit_if_empty = true
-      label = "Lora Reset pin (leave empty for Uputronics — no reset line)"
+      label = "Lora Reset pin (leave empty for Uputronics — no reset line) (backend spi only)"
       advanced = true
       [[stack.component.config_file.param]]
       name = "busy"
       key = "Busy"
+      only_backend = "spi"
       section = "Lora"
       kind = "int"
       omit_if_empty = true
-      label = "Lora Busy pin (leave empty for Uputronics — RF95 has no busy pin)"
+      label = "Lora Busy pin (leave empty for Uputronics — RF95 has no busy pin) (backend spi only)"
       advanced = true
 
     [[stack.component.endpoint]]
@@ -1643,15 +1686,28 @@ main = "meshtastic"
     key = "tcp.port.{port:9443}"
     kind = "tcp-port"
     mode = "exclusive"
+    # backend daemon: a client of this radio's daemon; backend spi: owns the RF95 and the bus.
+    [[stack.component.resource]]
+    key = "loraham.daemon-socket.{radio:868}"
+    kind = "daemon-socket"
+    mode = "consumer"
+    backend = "daemon"
+    [[stack.component.resource]]
+    key = "loraham.daemon-socket.{radio:433}"
+    kind = "daemon-socket"
+    mode = "consumer"
+    backend = "daemon"
     [[stack.component.resource]]
     key = "loraham.radio.{radio:868}"
     kind = "radio-band"
     mode = "exclusive"
+    backend = "spi"
     note = "Owns the RF95 -> conflicts with the LoRaHAM daemon (shared SPI radio)."
     [[stack.component.resource]]
     key = "loraham.radio.{radio:433}"
     kind = "radio-band"
     mode = "exclusive"
+    backend = "spi"
     [[stack.component.resource]]
     # meshtasticd drives /dev/spidev0.0 directly and takes NO part in the daemon's
     # spi0.lock, so it cannot be interleaved with another bus user. Claiming this key
@@ -1661,6 +1717,57 @@ main = "meshtastic"
     # Kernel chip selects remove that hazard; the refusal of the pair stays.
     key = "spi.bus.0.unlocked"
     kind = "spi-bus"
+    mode = "exclusive"
+    backend = "spi"
+
+  # backend daemon's link to the radio (makrohard/loraham-meshtastic-bridge): meshtasticd's transparent module
+  # connects to it at TransparentDevice, and it puts the frames on this radio through the LoRaHAM daemon, the one
+  # runtime applier of the radio rows (SET + read-back). Optional: only a `backend = daemon` instance admits it
+  # (meshtastic's backend_depends); its TX power ceiling is the radio panel's POWER.
+  [[stack.component]]
+  id = "meshtastic-bridge"
+  name = "Meshtastic daemon bridge"
+  kind = "service"
+  purpose = "Transparent-radio link of meshtasticd (backend daemon) to the LoRaHAM daemon's radio."
+  tx_capable = true
+  optional = true
+  # No depends_on: its need of the daemon is meshtastic's backend_depends (daemon first, then this), so the daemon's
+  # dependents (stop cascade, locks) count a meshtastic instance only on backend daemon.
+  # Its own venv, every dependency pinned by the shipped constraints file (protobuf only).
+  build_steps = [
+    { argv = ["python3", "-m", "venv", ".venv"] },
+    { argv = [".venv/bin/pip", "install", "--disable-pip-version-check", "-c", "{asset}/meshtastic-bridge-constraints.txt", "."], announce = "[install] loraham-meshtastic-bridge (protobuf pinned) into {source}/.venv — pip is quiet off-TTY; progress: watch {source}/.venv/lib grow" },
+  ]
+  bin = ".venv/bin/loraham-meshtastic-bridge"
+  build_marker = ".venv/.lhpc-build-complete"
+  readiness = "endpoint"
+  run_argv = [".venv/bin/loraham-meshtastic-bridge", "--listen", "127.0.0.1:{port:24380}", "--conf-socket", "/tmp/loraconf-{rid}.sock", "--data-socket", "/tmp/loraf-{rid}.sock", "--max-power", "{daemon:power}"]
+  run_cwd = "{source}"
+    [stack.component.source]
+    path = "src/loraham-meshtastic-bridge"
+    remote = "https://github.com/makrohard/loraham-meshtastic-bridge.git"
+    branch = "main"
+    pin_commit = "adf0031816e90e9f147053b2cd9a52e22c728d71"
+    pin_tag = "v0.1.2"
+
+    [stack.component.process]
+    instance_arg = ["--listen", "127.0.0.1:{port:24380}"]   # this instance's exact argv token pair
+    exec_name = "loraham-meshtastic-bridge"
+
+    [stack.component.run_env]
+    PYTHONUNBUFFERED = "1"
+
+    [[stack.component.endpoint]]
+    kind = "tcp"
+    address = "127.0.0.1:{port:24380}"
+    ready = true
+    role = "listener"
+    firewall = { auth = "none", deny = true }
+    description = "Meshtastic transparent radio link (meshtasticd only)"
+
+    [[stack.component.resource]]
+    key = "tcp.port.{port:24380}"
+    kind = "tcp-port"
     mode = "exclusive"
 
   # The browser UI meshtasticd serves (`RootPath`), as its OWN component (lhpc/core/web_client.py):

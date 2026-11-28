@@ -268,16 +268,43 @@ def _comp(**extra):
     return {"stack": [{"id": "x", "component": [{"id": "c", "kind": "service", **extra}]}]}
 
 
+_BE = {"name": "backend", "kind": "enum", "choices": ["a", "c"], "default": "a"}
+_MARK = {"backend_marker": {"a": "N"}, "marker_path": "build/x", "marker_note": "a build with N"}
+
+
+def _cf(**param):
+    """A config file with one param carrying `param`'s keys."""
+    return {"path": "{runtime}/config/files/x.yaml", "fmt": "yaml-update", "param": [{"name": "p", "key": "P", **param}]}
+
+
 @pytest.mark.parametrize("extra,match", [
     ({"resource": [{"key": "k", "kind": "spi-bus", "backend": "spi"}]}, "no `backend` enum param"),
     ({"param": [{"name": "backend", "choices": ["a"]}], "require": [{"cmd": "x", "backend": "b"}]}, "not one of"),
     ({"param": [{"name": "backend", "choices": ["a"]}], "require": [{"cmd": "x", "gui": True, "backend": "a"}]},
      "`gui` or `absent_file`"),
     ({"backend_depends": {"a": ["c2"]}}, "no `backend` enum param"),
+    # plan MT v6 §3.1/§3.3 (T11): only_backend, backend_marker + marker_path + marker_note, spi_radio_default
+    ({"param": [_BE], "config_file": _cf(only_backend="b")}, "not one of"),
+    ({"param": [_BE], "config_file": _cf(only_backend="a", from_backend={"a": "x"}, hidden=True)}, "both only_backend"),
+    ({"config_file": _cf(only_backend="a")}, "no `backend` enum param"),
+    ({"param": [_BE], **_MARK, "backend_marker": {"b": "N"}}, "not one of"),
+    ({"param": [_BE], "backend_marker": {"a": "N"}}, "come together"),
+    ({"param": [_BE], **_MARK, "marker_path": "/usr/bin/x"}, "runtime-root relative"),
+    ({"param": [_BE], **_MARK, "marker_path": "build/../x"}, "runtime-root relative"),
+    ({"param": [{**_BE, "spi_radio_default": "b"}]}, "not one of"),
+    ({"param": [_BE, {"name": "other", "kind": "enum", "choices": ["a"], "spi_radio_default": "a"}]},
+     "a key of the `backend` param only"),
 ])
 def test_a_backend_key_is_checked_at_load(extra, match):
     with pytest.raises(manifest.ManifestError, match=match):
         manifest.parse_manifest(_comp(**extra))
+
+
+def test_the_backend_keys_load_when_they_name_the_choices():
+    c = manifest.parse_manifest(_comp(param=[{**_BE, "spi_radio_default": "c"}], **_MARK,
+                                      config_file=_cf(only_backend="c")))[0].components[0]
+    assert (c.backend_marker, c.marker_path, c.run_params[0].spi_radio_default,
+            c.config_file.params[0].only_backend) == ((("a", "N"),), "build/x", "c", "c")
 
 
 # ---- the live readers (C3) and the auto-install readers (M7) ---------------------------------------------------------

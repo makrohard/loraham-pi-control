@@ -29,15 +29,16 @@ def _manifest_bases():
 
 
 def test_t_p1_the_radio_bases_are_disjoint_over_r1_to_r64_and_from_the_fixed_and_page_ports():
-    # DEC-W348 (PORTS-LIMIT-OPTIONS-v3): base + 133 x (n - 1) for r1..r64, the top port 26462.
+    # DEC-W348 (PORTS-LIMIT-OPTIONS-v3): base + 133 x (n - 1) for r1..r64, the top port 32759 (the Meshtastic bridge's
+    # r64), below Linux's default ephemeral range (32768 up), so no outgoing connection's local port can take one.
     slotted, fixed = _manifest_bases()
     ports = [b + commands.PORT_STEP * k for b in slotted for k in range(commands.PORT_RADIOS)]
-    assert len(set(ports)) == len(ports) == 10 * 64 and max(ports) == 26462
+    assert len(set(ports)) == len(ports) == 11 * 64 and max(ports) == 32759 < 32768
     assert not set(ports) & (fixed | set(range(8444, 8449)))
 
 
 def test_t_p1_the_bases_are_the_manifests():
-    # the ten slotted bases are exactly the bases the manifest's own listener templates name, the four fixed
+    # the eleven slotted bases are exactly the bases the manifest's own listener templates name, the four fixed
     # ports exactly the TCP listeners without a template
     from lhpc.core import listeners
     slotted, fixed = _manifest_bases()

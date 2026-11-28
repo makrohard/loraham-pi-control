@@ -9,6 +9,7 @@ import launch_band_fixture
 import radios_fixture
 
 from lhpc.core.paths import Paths
+from lhpc.core import instances
 from lhpc.core import jobs as jobs_mod
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ActionResult, ControllerService
@@ -993,7 +994,9 @@ def test_dead_conf_868_of_both_blocks_868_daemon_and_direct_stack(tmp_path):
         unix_replies={"/tmp/loraconf-r1.sock": _RDYP1}).system,          # 868 CONF down
         paths=Paths(runtime_root=tmp_path))
     assert "868" in svc._daemon_claimed_bands()
-    assert any("r2" in b["resource"] for b in svc.run_blockers("meshtastic"))   # blocks direct-SPI 868
+    # meshtastic@r2 on the direct driver (an unsaved SPI-model radio reads backend spi; a band caller reads daemon)
+    m2 = instances.copy_of(svc, "meshtastic", "r2")[0]
+    assert any("r2" in b["resource"] for b in svc.run_blockers("meshtastic", inst=m2))   # blocks direct-SPI 868
     launch_band_fixture.set_launch_band(svc, "meshtastic", "868")
     assert any("loraham.radio.r2" in c.message for c in svc._observed_conflicts())  # true conflict
 
@@ -1368,7 +1371,6 @@ def test_a_non_advisory_exclusive_claim_still_blocks(tmp_path):
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
-    from lhpc.core import instances
     fake = FakeSystem(cmdlines_data={301: ["meshtasticd"]})
     radios_fixture.write(tmp_path)
     radios_fixture.reticulum_backend(tmp_path, ["r2"])                 # the direct-SPI node (B1): its SPI claims
@@ -1390,10 +1392,11 @@ def _dsvc(tmp_path, radio):
 def test_meshtastic_868_beside_the_daemon_on_433_is_warned(tmp_path):
     from lhpc.core.service_lifecycle_ops import SPI_SHARED_WARNING
     svc = _dsvc(tmp_path, "433")
-    assert svc._spi_shared_warning("meshtastic", band="868") == SPI_SHARED_WARNING
+    m2 = instances.copy_of(svc, "meshtastic", "r2")[0]        # unsaved on an SPI-model radio: backend spi
+    assert svc._spi_shared_warning("meshtastic", band="868", inst=m2) == SPI_SHARED_WARNING
     assert svc.save_config_bundle(
-        "meshtastic", values={"node_name": "Field Node", "node_short": "FN1"}).ok
-    plan = svc.start("meshtastic", band="868")
+        "meshtastic", values={"node_name": "Field Node", "node_short": "FN1"}, inst=m2).ok
+    plan = svc.start("meshtastic", band="868", inst=m2)
     assert f"  [warning] {SPI_SHARED_WARNING}" in plan.details, plan.details
 
 

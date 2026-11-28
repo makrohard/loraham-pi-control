@@ -1134,7 +1134,7 @@ def update_ini(text: str, params, values, subst) -> str:
     want: dict = {}
     for prm in params:
         raw = subst(str(values.get(prm.name, prm.default)))
-        if getattr(prm, "omit_if_empty", False) and raw.strip() == "":
+        if omits(prm) and raw.strip() == "":
             continue
         key = subst(prm.key)
         if any(ch in key for ch in _INI_UNSAFE) or not key.strip():
@@ -1200,7 +1200,7 @@ def update_toml(text: str, params, values, subst) -> str:
     for p in params:
         raw = subst(str(values.get(p.name, p.default)))
         blank = p.kind != "flag" and raw.strip() == ""
-        if blank and getattr(p, "omit_if_empty", False):
+        if blank and omits(p):
             drop.add((p.section, p.key))
             continue
         if blank:
@@ -1258,6 +1258,12 @@ def _yaml_value(kind: str, value: str) -> str:
     return v   # YAML bare scalar (ints/strings unquoted, as meshtasticd uses)
 
 
+def omits(p) -> bool:
+    """A blank value of file param `p` OMITS its key (and removes the base's active line): `omit_if_empty`, or
+    `only_backend` (blank on any other backend of the instance)."""
+    return bool(getattr(p, "omit_if_empty", False) or getattr(p, "only_backend", ""))
+
+
 def update_yaml(text: str, params, values, subst) -> str:
     """Update declared `section.key` entries in a block-indented YAML file,
     preserving everything else. Updates the FIRST occurrence of each key in its
@@ -1276,7 +1282,7 @@ def update_yaml(text: str, params, values, subst) -> str:
     for p in params:
         raw = subst(str(values.get(p.name, p.default)))
         if p.kind != "flag" and raw.strip() == "":
-            if getattr(p, "omit_if_empty", False):
+            if omits(p):
                 remove.add((p.section, p.key))     # optional-absent + unset -> OMIT the key
             continue
         want[(p.section, p.key)] = _yaml_value(p.kind, raw)

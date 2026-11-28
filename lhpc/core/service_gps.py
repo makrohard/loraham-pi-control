@@ -828,7 +828,8 @@ class GpsOpsMixin:
         """THE single rule for an optional component's place on the operator's surfaces —
         "hidden" | "listed" | "tickable":
           * hidden   — nothing an operator runs: a library/firmware (nothing to run), a production
-                       GPS feed (the resolved position plan is its only admitter) or a `test_fixture`
+                       GPS feed (the resolved position plan is its only admitter), a component named by a
+                       `backend_depends` (the instance's backend is its only admitter) or a `test_fixture`
                        (runs deliberately, by name, never with the stack);
           * listed   — shown on the Settings card as "run on demand": a one-shot/interactive
                        CLIENT (the MeshCore CLI, a REPL in the operator's terminal) is run by name,
@@ -842,7 +843,8 @@ class GpsOpsMixin:
         Non-optional -> "hidden"."""
         from .model import ComponentKind
         if (not c.optional or c.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE)
-                or c.test_fixture or c.id in self._all_gps_feed_ids()):
+                or c.test_fixture or c.id in self._all_gps_feed_ids()
+                or any(c.id in deps for st in self.stacks() for o in st.components for _b, deps in o.backend_depends)):
             return "hidden"
         return "tickable" if c.kind == ComponentKind.SERVICE else "listed"
 

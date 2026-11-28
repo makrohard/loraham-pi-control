@@ -42,6 +42,15 @@ SOCKETS = {
 }
 
 
+# A component added after the base (no golden row): its whole r1 argv. Meshtastic's daemon bridge (plan MT v6 §3.2):
+# r1's listen port (the base 24380), r1's daemon sockets, its POWER ceiling (here 14).
+NEW = {
+    "meshtastic-bridge": [".venv/bin/loraham-meshtastic-bridge",                       # run_cwd = its source
+                          "--listen", "127.0.0.1:24380", "--conf-socket", "/tmp/loraconf-r1.sock",
+                          "--data-socket", "/tmp/loraf-r1.sock", "--max-power", "14"],
+}
+
+
 # K4b: the base token -> r1's (its {instance_dir} path is `r1/` now, no instance keeps the base path)
 K4B_PATHS = {
     "loraham-voice": {"/rt/config/files/loraham_voice": "/rt/config/files/r1/loraham_voice"},
@@ -94,7 +103,9 @@ def test_r1_argv_equals_the_base_but_for_the_two_named_exceptions():
     base, now = json.loads(GOLDEN.read_text()), _resolve()
     # Stage L5 (W7-8, an I11 difference, A:142): the daemon's argv exists only per radio, with the radio's own
     # RF-log path `{runtime}/logs/<rid>/rf-daemon.log`; it has no template form and leaves this table (T-D1 holds it).
-    assert set(now) == set(base) - {"loraham-daemon"}
+    assert set(now) == set(base) - {"loraham-daemon"} | set(NEW)
+    for cid, argv in NEW.items():                                    # a component the base did not have: its r1 argv
+        assert now.pop(cid) == argv, cid
     for cid, argv in now.items():
         extra = EXCEPTIONS.get(cid, [])
         assert argv[len(argv) - len(extra):] == extra, cid       # each exception is really there
