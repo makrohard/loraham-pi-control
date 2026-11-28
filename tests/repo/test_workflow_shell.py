@@ -118,7 +118,8 @@ def test_exhausting_the_attempts_returns_the_commands_own_status():
 def test_the_helper_does_not_wrap_a_verdict():
     """The one rule that keeps this helper honest. `pip-audit` exits 1 on a REAL vulnerability and
     `pytest` exits 1 on a REAL failure, so retrying either converts a true red into green. Only
-    idempotent acquisition may be wrapped.
+    idempotent acquisition may be wrapped: an apt install only as `--download-only` (a retried install
+    unpacks and configures again after a local failure).
 
     The check reads the PROGRAM being retried, not the whole line: `retry 3 pip install .[dev]
     pip-audit` installs the auditor and is fine, while `retry 3 pip-audit .` would run it and is
@@ -138,7 +139,13 @@ def test_the_helper_does_not_wrap_a_verdict():
             while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
                 argv.pop(0)
             assert argv, f"{wf.name}:{lineno} retries nothing: {stripped}"
+            if argv[0] == "sudo":                                     # the program sudo runs
+                argv = argv[1:]
+                while argv and argv[0].startswith("-"):
+                    argv.pop(0)
             program, rest = argv[0], " ".join(argv[1:])
+            assert not (program in {"apt-get", "apt"} and re.search(r"\binstall\b", rest)
+                        and "--download-only" not in rest), f"{wf.name}:{lineno} retries an install: {stripped}"
             verdict = (
                 program in {"pip-audit", "pytest", "bandit", "ruff"}
                 or (program in {"python", "python3"} and "-m pytest" in rest)

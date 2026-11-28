@@ -4,6 +4,7 @@ failure. The guest is a fake `ssh` (DOC_RUN_SSH) that runs the command in a scra
 exercised; git on the driver and in the guest is a fake, so nothing reaches the network."""
 from __future__ import annotations
 
+import importlib.util
 import re
 import shutil
 import subprocess
@@ -37,7 +38,7 @@ f=$(cat "$G/fail_on" 2>/dev/null) || f=
 if [ -n "$f" ] && [[ $cmd == *"$f"* ]]; then exit 1; fi
 case $cmd in
   "cat /etc/machine-id") m=$(cat "$G/idmode")
-    case $m in fail) exit 255;; host) exec cat /etc/machine-id;; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
+    case $m in fail) exit 255;; host) exec cat "$FAKE_DRIVER/machine-id";; empty) exit 0;; *) echo "$m"; exit 0;; esac;;
   "cat /proc/sys/kernel/random/boot_id") exec cat "$G/boot_id";;
   "sudo systemctl reboot") echo "boot-2" > "$G/boot_id"; exit 0;;
   "systemctl is-system-running") echo running; exit 0;;
@@ -55,9 +56,11 @@ case "$(cat "$FAKE_DRIVER/gitmode" 2>/dev/null)" in
 esac
 if [ "$1" = clone ]; then mkdir -p "${@: -1}" && echo mirror > "${@: -1}/HEAD"; fi
 """
-# python3 on the driver: the real one, except that `mirror-sources.py config` fails when $FAKE_DRIVER/configfail exists.
+# python3 on the driver: the real one, except that `mirror-sources.py config` fails when $FAKE_DRIVER/configfail exists
+# and the `mirror-sources.py` subcommand named in $FAKE_DRIVER/msfail fails.
 FAKE_DRIVER_PY = r"""#!/usr/bin/env bash
 if [ -e "$FAKE_DRIVER/configfail" ] && [ "${2-}" = config ]; then exit 1; fi
+if [[ $1 == */mirror-sources.py ]] && [ "$(cat "$FAKE_DRIVER/msfail" 2>/dev/null)" = "${2-}" ]; then exit 1; fi
 if [ -e "$FAKE_DRIVER/classifyfail" ] && [[ $1 == */classify.py ]]; then exit 1; fi
 exec "$REAL_PYTHON" "$@"
 """
@@ -78,8 +81,9 @@ def page(*blocks: str, prose: str = "") -> str:
 
 
 def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
-         env_extra=None, from_sha=FROM):
-    """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir)."""
+         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail=""):
+    """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir).
+    `host_id`: this driver's machine-id file (DOC_RUN_HOST_ID; None: no such file)."""
     g, drv, ev = tmp_path / "guest", tmp_path / "driver", tmp_path / "ev"
     tools = g / "tools"
     for d in (g / "home", tools, drv / "bin"):
@@ -98,11 +102,15 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
     (drv / "gitmode").write_text(gitmode)
     if configfail:
         (drv / "configfail").write_text("")
+    if msfail:
+        (drv / "msfail").write_text(msfail)
+    if host_id is not None:
+        (drv / "machine-id").write_text(host_id)
     doc = tmp_path / "page.md"
     doc.write_text(text)
     env = {"PATH": f"{drv / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "FAKE_GUEST": str(g),
            "FAKE_DRIVER": str(drv), "REAL_PYTHON": sys.executable, "REAL_GIT": shutil.which("git"),
-           "DOC_RUN_SSH": f"{g / 'ssh'} guest",
+           "DOC_RUN_SSH": f"{g / 'ssh'} guest", "DOC_RUN_HOST_ID": str(drv / "machine-id"),
            "BACKOFF_WAITS": "0 0", "BACKOFF_TOTAL": "0", **(env_extra or {})}
     args = ["bash", str(DOC_RUN), *(["--extract-only"] if extract_only else []), str(doc), from_sha, str(ev)]
     p = subprocess.run(args, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
@@ -324,6 +332,16 @@ NODIST = "ERROR: No matching distribution found for x\n"
     ("W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Could not resolve 'x.invalid'\n"
      "E: Package 'nginx' has no installation candidate\n", True),
     ("E: Package 'nginx' has no installation candidate\n", False),
+    # an index on a local address (a mirror or proxy on this machine) failed: never a transfer
+    ("W: Failed to fetch http://127.0.0.1:3142/deb.debian.org/debian/dists/trixie/InRelease  Could not connect to "
+     "127.0.0.1:3142 (127.0.0.1), connection timed out\nE: Unable to locate package nginx\n", False),
+    ("W: Failed to fetch http://localhost:3142/deb.debian.org/debian/dists/trixie/InRelease  Could not connect to "
+     "localhost:3142 (127.0.0.1), connection timed out\nE: Unable to locate package nginx\n", False),
+    ("W: Failed to fetch http://[::1]:3142/deb.debian.org/debian/dists/trixie/InRelease  Connection failed "
+     "[IP: ::1 3142]\nE: Unable to locate package nginx\n", False),
+    # the known limit: one extra index failed on the network, and the package is in none of the others
+    ("W: Failed to fetch https://repo.example.org/apt/dists/trixie/InRelease  Could not resolve 'repo.example.org'\n"
+     "E: Unable to locate package nosuchpkg\n", True),
     # the page's update + dry-run block, the lists not fetched: bootstrap-deps.sh's own verdict follows apt's lines
     ("W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Could not resolve 'deb.debian.org'\n"
      "E: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the declared package set (see above).\n"
@@ -393,11 +411,9 @@ def test_a_step_log_path_with_a_quote_is_read_whole(tmp_path):
 def test_the_typed_line_is_dropped_by_lhpcs_own_pattern_object(tmp_path):
     """classify.py uses build_regression.TYPED_BUILD_FAILURE itself: a line that pattern does not match is kept (so a
     drifted copy would show), and the step log a typed line names is the one it reads."""
-    sys.path.insert(0, str(CLASSIFY.parent))
-    try:
-        import classify
-    finally:
-        sys.path.remove(str(CLASSIFY.parent))
+    spec = importlib.util.spec_from_file_location("doc_run_classify", CLASSIFY)
+    classify = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(classify)
     from lhpc.core import build_regression as br
     assert classify.br.TYPED_BUILD_FAILURE.pattern == br.TYPED_BUILD_FAILURE.pattern
     typed = "  [failed] build x (rc 1, log /l/build-x.log)\n"
@@ -422,18 +438,34 @@ def test_a_mirror_fetch_that_failed_otherwise_is_a_failure_with_no_guest_contact
     assert calls(g) == []
 
 
-@pytest.mark.parametrize("idmode, stop", [
-    ("host", "STOP: DOC_RUN_SSH reaches this host"),
-    ("empty", "STOP: cannot read the target's machine-id"),
-    ("fail", "STOP: cannot read the target's machine-id"),
+@pytest.mark.parametrize("idmode, host_id, stop, guest_calls", [
+    ("host", "driver-id\n", "STOP: DOC_RUN_SSH reaches this host", ["cat /etc/machine-id"]),     # the same id
+    ("empty", "driver-id\n", "STOP: cannot read the target's machine-id", ["cat /etc/machine-id"]),
+    ("fail", "driver-id\n", "STOP: cannot read the target's machine-id", ["cat /etc/machine-id"]),
+    ("guest-id", "", "STOP: cannot read this host's machine-id", []),                # nothing to compare with
+    ("guest-id", None, "STOP: cannot read this host's machine-id", []),
 ])
-def test_a_guest_that_is_not_provably_another_host_gets_no_write(tmp_path, idmode, stop):
-    assert Path("/etc/machine-id").read_text().strip(), "the driver host has no machine-id to compare"
-    p, g, ev = _run(tmp_path, page(FETCH, CLONE), idmode=idmode)
+def test_a_guest_that_is_not_provably_another_host_gets_no_write(tmp_path, idmode, host_id, stop, guest_calls):
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE), idmode=idmode, host_id=host_id)
     assert p.returncode == 2 and p.stdout.splitlines()[0] == stop, p.stdout + p.stderr
-    assert [c.split("\t")[0] for c in calls(g)] == ["cat /etc/machine-id"]
+    assert [c.split("\t")[0] for c in calls(g)] == guest_calls
     assert (ev / "mirrors" / first_name()).is_dir()                      # the prefetch ran before the guard
     assert sorted(x.name for x in (g / "home").iterdir()) == [".profile"]   # no block ran, nothing was written
+
+
+@pytest.mark.parametrize("msfail, stage", [("list", "mirror-list"), ("name", f"mirror-name ({LHPC})")])
+def test_a_mirror_list_or_name_that_fails_is_a_failure_with_its_stage_first(tmp_path, msfail, stage):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE), msfail=msfail)
+    assert p.returncode == 1 and p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage={stage}", p.stdout + p.stderr
+    assert calls(g) == []
+
+
+def test_an_evidence_dir_of_an_earlier_run_is_a_stop_first(tmp_path):
+    (tmp_path / "ev" / "blocks").mkdir(parents=True)
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE))
+    assert p.returncode == 2 and p.stdout.splitlines()[0] == (
+        f"STOP: {tmp_path / 'ev'}/blocks exists (an evidence dir of an earlier run)"), p.stdout + p.stderr
+    assert calls(g) == []
 
 
 def test_with_a_good_id_the_staging_follows_the_guard_and_precedes_the_blocks(tmp_path):

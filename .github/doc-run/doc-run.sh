@@ -5,11 +5,13 @@
 #                 -p 2222 lhpc@127.0.0.1")
 #   DOC_RUN_SOURCE  development only: a local clone holding FROM, for a FROM not on GitHub yet (the page's raw URL
 #                 then reads FROM's tree copied into the guest, and the LHPC mirror is cloned from that clone)
+#   DOC_RUN_HOST_ID  test seam: the file this host's machine-id is read from (default /etc/machine-id)
 # doc-run.sh --extract-only <doc.md> <FROM sha> <evidence dir> — stage (a) only, no guest.
 # Stages, each ending the run on failure before the next: (a) extract + the one stated test deviation, (b) the git
 # mirrors fetched on this driver, (c) the guest is not this host, (d) the mirrors staged in the guest, (e) the blocks.
 # stdout's FIRST line is the verdict: DOC-RUN-OK, DOC-RUN-FAILED ..., EXTERNAL-UNAVAILABLE what=... (rc 75) or STOP
-# (rc 2). Progress goes to stderr and <evidence dir>/progress.log.
+# (rc 2); only a usage error prints nothing there (the usage on stderr, rc 2). Progress goes to stderr and
+# <evidence dir>/progress.log.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -21,7 +23,7 @@ REBOOT_BOUND=1200
 only=0; [ "${1-}" = --extract-only ] && { only=1; shift; }
 [ $# -eq 3 ] && [[ $2 =~ ^[0-9a-f]{40}$ ]] || { echo "usage: doc-run.sh [--extract-only] <doc.md> <FROM sha, 40 hex> <evidence dir>" >&2; exit 2; }
 DOC=$1 FROM=$2 EV=$3
-[ ! -e "$EV/blocks" ] || { echo "doc-run: $EV/blocks exists (an evidence dir of an earlier run)" >&2; exit 2; }
+[ ! -e "$EV/blocks" ] || { echo "STOP: $EV/blocks exists (an evidence dir of an earlier run)"; exit 2; }
 mkdir -p "$EV/blocks"
 say() { echo "$*" | tee -a "$EV/progress.log" >&2; }
 verdict() { echo "$1"; say "$1"; }
@@ -65,10 +67,11 @@ G_SSH=("${G_SSH[0]}" "${SSH_ALIVE[@]}" "${G_SSH[@]:1}")   # a dead connection en
 MS=$REPO/.github/scripts/mirror-sources.py
 
 # (b) The git sources the page and lhpc clone, fetched here (no guest contact) with the transfer backoff.
-{ echo "$LHPC_REMOTE"; python3 "$MS" list "$REPO/lhpc/data/manifest.example.toml"; } > "$EV/remotes.txt"
+{ echo "$LHPC_REMOTE"; python3 "$MS" list "$REPO/lhpc/data/manifest.example.toml"; } > "$EV/remotes.txt" \
+  || fail "stage=mirror-list"
 mkdir -p "$EV/mirrors"; NAMES=()
 while read -r remote; do
-  name=$(python3 "$MS" name "$remote"); NAMES+=("$name")
+  name=$(python3 "$MS" name "$remote") || fail "stage=mirror-name ($remote)"; NAMES+=("$name")
   src=$remote; [ "$remote" = "$LHPC_REMOTE" ] && [ -n "${DOC_RUN_SOURCE-}" ] && src=$DOC_RUN_SOURCE
   rc=0; backoff sh -c 'rm -rf "$1" && git clone --quiet --mirror "$2" "$1"' _ "$EV/mirrors/$name" "$src" \
     > "$EV/mirror-$name.log" 2>&1 || rc=$?
@@ -85,7 +88,8 @@ while read -r remote; do
 done < "$EV/remotes.txt"
 
 # (c) Never this host: the guest's machine-id is read (its first contact) and must be another one.
-own=$(cat /etc/machine-id 2>/dev/null || true)
+own=$(cat "${DOC_RUN_HOST_ID:-/etc/machine-id}" 2>/dev/null) || own=
+[ -n "$own" ] || { verdict "STOP: cannot read this host's machine-id"; exit 2; }
 gid=$(g cat /etc/machine-id) || gid=
 [ -n "$gid" ] || { verdict "STOP: cannot read the target's machine-id"; exit 2; }
 [ "$gid" != "$own" ] || { verdict "STOP: DOC_RUN_SSH reaches this host"; exit 2; }
