@@ -1571,12 +1571,17 @@ def overview_entry(svc, row, e: dict) -> dict:
 
 def commands_by_radio(svc, comp, rids) -> dict:
     """{rid: the command `comp`'s instance on radio rid runs} for the radio cards `rids` (K8f S4-3, D2-CTX B4, D3 B2: two
-    radios of one band are two commands, never one band value); a radio its stack cannot address says why."""
+    radios of one band are two commands, never one band value); a radio its stack cannot address says why, and so does
+    an instance whose settings file does not read (that line instead of its command)."""
     from . import instances
+    from .config import ConfigError
     out = {}
     for rid in rids:
         inst, why = instances.copy_of(svc, svc.stack_of(comp.id) or comp.id, rid)
-        out[rid] = svc.manual_start_command(comp, inst) if inst is not None else f"(no run command: {why})"
+        try:
+            out[rid] = svc.manual_start_command(comp, inst) if inst is not None else f"(no run command: {why})"
+        except ConfigError as exc:                  # that instance's file does not read: the value says why
+            out[rid] = f"(no run command: {exc})"
     return out
 
 
