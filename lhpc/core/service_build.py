@@ -795,7 +795,7 @@ class BuildOpsMixin:
             return ready
         sid = self.stack_of(comp.id) or comp.id
         if comp.source and not self._source_present(comp):
-            return f"not installed — run: lhpc install {sid}"
+            return f"not installed — run: {self.install_remedy(sid, comp)}"
         if not self._build_complete(comp):
             return f"not built — run: {self.build_remedy(sid, comp.id)}"
         return ""

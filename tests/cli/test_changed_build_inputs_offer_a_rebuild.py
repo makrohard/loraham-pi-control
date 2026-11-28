@@ -192,7 +192,8 @@ def test_an_unbuilt_source_dependency_is_named_to_build_first(box, web, tmp_path
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     for cid in ("loraham-daemon", "radiolib"):
         svc._lifecycle().source_dir(svc.stack("daemon").component(cid)).mkdir(parents=True, exist_ok=True)
-    assert dict(svc.start_readiness("daemon")[0])["radiolib"] == f"not built — run: {svc.build_remedy('daemon', 'radiolib')}"
+    # A build provider builds with its stack (its consumer rebuilds too), never alone: not `skippable`.
+    assert dict(svc.start_readiness("daemon")[0])["radiolib"] == "not built — run: lhpc build daemon"
     body = web().get("/stacks/daemon/body").get_data(as_text=True)
     assert "radiolib not built" in body and "Build this dependency first" in body, body
 

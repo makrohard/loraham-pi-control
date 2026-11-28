@@ -439,11 +439,9 @@ def test_install_without_source_uses_the_pinned_default(monkeypatch, tmp_path, c
     assert seen and seen[-1] == "dev"          # an explicit selector still wins
 
 
-def test_the_upgrade_step_adds_the_meshtastic_bridge_and_keeps_the_installed_checkout(monkeypatch, tmp_path, capsys):
-    """CHANGELOG "Upgrading from 0.14.4": a Meshtastic installed before has no bridge. The step's command names its
-    source channel, so a box where Meshtastic is published (binary by default) does not take the binary channel; its
-    plan (the read-only preview of the step's apply) adopts the bridge alone and leaves the installed checkout, with
-    no note to switch its lane."""
+def _upgraded_meshtastic(monkeypatch, tmp_path, capsys, lane):
+    """A box where Meshtastic is published (binary by default) with Meshtastic installed from source on `lane`
+    (its checkout + its record; None: no record) and no bridge yet."""
     import subprocess
 
     from lhpc.adapters.cli import main as cli_main
@@ -455,18 +453,63 @@ def test_the_upgrade_step_adds_the_meshtastic_bridge_and_keeps_the_installed_che
     capsys.readouterr()
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")   # Meshtastic published
     monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t: {"block": [], "warn": []})
-    checkout = tmp_path / "rt" / "src" / "meshtastic-firmware"                 # the installed Meshtastic, dev lane
+    checkout = tmp_path / "rt" / "src" / "meshtastic-firmware"
     checkout.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(checkout)], check=True)
-    assert source_registry.write_record(Paths(runtime_root=tmp_path / "rt"), source_registry.RegistryRecord(
-        "src/meshtastic-firmware", "", "dev", "", 1.0, "", ("meshtastic",)))
-    assert cli_main.main(["install", "meshtastic", "--source", "dev", "--check"]) == 0
+    assert lane is None or source_registry.write_record(Paths(runtime_root=tmp_path / "rt"),
+        source_registry.RegistryRecord("src/meshtastic-firmware", "", lane, "", 1.0, "", ("meshtastic",)))
+    return lambda: ControllerService(paths=Paths(runtime_root=tmp_path / "rt"))     # a fresh read per step
+
+
+STEP = "lhpc install meshtastic --source dev --yes && lhpc build meshtastic-bridge"
+
+
+def test_the_upgrade_step_is_the_start_refusals_remedy_and_makes_the_bridge_startable(monkeypatch, tmp_path, capsys):
+    """CHANGELOG "Upgrading from 0.14.4": a Meshtastic installed before has no bridge. The start refusal and the step
+    name ONE remedy: the install on its recorded lane (the bare form takes the binary channel where Meshtastic is
+    published), which adopts the bridge alone and keeps the installed checkout, then the bridge's own build (a stack
+    build would rebuild meshtasticd). Walked to the start gate passing."""
+    import re
+    import subprocess
+    from pathlib import Path
+
+    from lhpc.adapters.cli import main as cli_main
+    from lhpc.core.lifecycle import BUILD_MARKER_TEXT
+    svc = _upgraded_meshtastic(monkeypatch, tmp_path, capsys, "dev")
+    bridge = svc().stack("meshtastic").component("meshtastic-bridge")
+    assert svc().install_blocker(bridge) == f"not installed — run: {STEP}"
+    log = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+    top = " ".join(re.search(r"^## Unreleased\n(.*?)^## ", log, re.S | re.M).group(1).split())
+    assert "Upgrading from 0.14.4" in top and f"`{STEP}`" in top, top
+    assert cli_main.main(["install", "meshtastic", "--source", "dev", "--check"]) == 0     # the step's first command
     lines = capsys.readouterr().out.splitlines()
     assert lines == [
         "OK    Install (adopt/verify sources): 1 change(s) planned (dry run).",
         "  [exists] meshtastic: source present (unknown) — unknown",
         "  [planned] meshtastic-bridge: adopt loraham-meshtastic-bridge -> src/loraham-meshtastic-bridge",
         "", "Next:", "  lhpc install meshtastic --source dev --yes"], lines
+    src = svc()._lifecycle().source_dir(bridge)
+    subprocess.run(["git", "init", "-q", str(src)], check=True)               # its apply: the bridge adopted
+    subprocess.run(["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                    "--allow-empty", "-m", "bridge"], check=True)
+    assert svc().install_blocker(bridge) == "not built — run: lhpc build meshtastic-bridge"
+    plan = svc().build("meshtastic-bridge", apply=False)                       # the step's second command, its plan
+    assert plan.ok and [d.split(":")[0] for d in plan.details] == ["  [build] meshtastic-bridge"], plan.details
+    (src / bridge.build_marker).parent.mkdir(parents=True)
+    (src / bridge.build_marker).write_text(BUILD_MARKER_TEXT + svc()._consumed_source_lines(bridge))  # its build
+    assert svc().install_blocker(bridge) == ""
+
+
+@pytest.mark.parametrize("lane, remedy", [
+    ("pinned", "lhpc install meshtastic --source pinned --yes && lhpc build meshtastic"),   # a required part
+    (None, "lhpc install meshtastic"),          # nothing recorded: the bare form, its default channel (binary here)
+])
+def test_a_missing_source_part_names_its_stacks_recorded_lane_else_the_bare_install(monkeypatch, tmp_path, capsys,
+                                                                                    lane, remedy):
+    svc = _upgraded_meshtastic(monkeypatch, tmp_path, capsys, lane)
+    (tmp_path / "rt" / "src" / "meshtastic-firmware" / ".git").rename(tmp_path / "rt" / "moved")
+    (tmp_path / "rt" / "src" / "meshtastic-firmware").rmdir()                 # Meshtastic's own checkout gone
+    assert svc().install_blocker(svc().stack("meshtastic").component("meshtastic")) == f"not installed — run: {remedy}"
 
 
 # --------------------------------------------------------------------------------------------------

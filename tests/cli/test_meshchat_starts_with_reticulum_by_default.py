@@ -88,7 +88,7 @@ def test_a_meshchat_not_built_is_blocked_with_its_remedy_and_the_start_is_non_su
         monkeypatch.setattr(ControllerService, "_source_present", lambda self, c: c.id != "meshchat")
     rc, out, launches = run("start", "reticulum@r2")
     assert "  [verified] rns: started" in out and _launched(launches, "rns") == ["r2"], out
-    assert "  [blocked] meshchat: its sources changed since the last build — rebuild first (lhpc build reticulum)" \
+    assert "  [blocked] meshchat: its sources changed since the last build — rebuild first (lhpc build meshchat)" \
         in out and _launched(launches, "meshchat") == [], out
     assert rc != 0 and "Run FAILED for 'reticulum': " in out, out
 

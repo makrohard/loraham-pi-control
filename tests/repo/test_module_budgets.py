@@ -24,7 +24,7 @@ BUDGETS = {
     "service_base.py": (166, 0),
     "service_admission.py": (457, 0),  # split-s4: split from services.py; K4b: a stop locks its running instances' bands; K6: lowered
     "service_auto_install.py": (1875, 16),
-    "service_binary_channel.py": (289, 18),  # trackF-c3: the web client keeps its own selector; U8: lowered (binary_behind out); chain-A G2: one binary readiness rule for start, freshness and install
+    "service_binary_channel.py": (297, 18),  # trackF-c3: the web client keeps its own selector; U8: lowered (binary_behind out); chain-A G2: one binary readiness rule for start, freshness and install; J1-f16c: one remedy for a missing source part (install_remedy, its lane + the part's build)
     "service_binary_ops.py": (1104, 5),  # trackF-c3: the web client follows meshtastic's binary install; chain-A G2: the kept binary by sha, an unstamped receipt dated by its entry, the readiness rule, kept checkouts named
     "service_boot_restore.py": (674, 2),  # co-19: a start refused before the claim keeps its reason; K6: lowered (no band-marker source); K8f S4-4a: a radio's daemon item fails by name (G1-K8F-S4-4A B1/B2)
     "service_build.py": (819, 11),  # split-s5: split from service_lifecycle_ops.py; U8: one start readiness (start_readiness for the web gate and the page), paid by binary_behind out of service_binary_channel.py; G2-RELP5b: +1, it reads the run order

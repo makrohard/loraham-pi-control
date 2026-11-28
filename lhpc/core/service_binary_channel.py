@@ -236,7 +236,21 @@ class BinaryChannelMixin:
         """
         if comp_id and self.binary_covers(comp_id):
             return self.binary_artifact_repair(comp_id)
-        return f"lhpc {source_registry.stale_build_verb(self._paths, self.stack(stack_id), comp_id, source_state)} {stack_id}"
+        stack = self.stack(stack_id)
+        verb = source_registry.stale_build_verb(self._paths, stack, comp_id, source_state)
+        # A part nothing else of its stack needs (`skippable`) builds alone: a stack build rebuilds every part.
+        return f"lhpc {verb} {comp_id if verb == 'build' and stack and stack.skippable(comp_id) else stack_id}"
+
+    def install_remedy(self, stack_id: str, comp) -> str:
+        """THE command that makes the absent source component `comp` startable: its stack's recorded source lane + the
+        part's build (install adopts only); the bare form (default channel) on the binary channel or with no lane."""
+        src = getattr((st := self.stack(stack_id)) and st.main_component, "source", None)
+        lane = "" if src is None or self.on_binary_channel(stack_id) else \
+            source_registry.recorded_selector(self._paths, src.path, default="")
+        if not lane:
+            return f"lhpc install {stack_id}"
+        build = f" && {self.build_remedy(stack_id, comp.id)}" if comp.build_steps else ""
+        return f"lhpc install {stack_id} --source {lane} --yes{build}"
 
     def _local_gpsd_needed(self) -> bool:
         """Is a gpsd on THIS box actually part of the configured position source?

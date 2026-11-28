@@ -9,6 +9,7 @@ import pytest
 
 from lhpc.core import binary_install as bi
 from lhpc.core import config as cfgmod
+from lhpc.core import source_registry
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -96,6 +97,9 @@ def test_an_uncovered_component_of_a_binary_stack_is_judged_on_its_own_source(tm
     monkeypatch.setattr(ControllerService, "binary_spec",
                         lambda self, sid: narrowed if sid == "meshcom" else real(self, sid))
     binary_receipt(svc, "meshcom")
+    main_src = svc.stack("meshcom").main_component.source.path     # a record left by an earlier source install:
+    assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(   # the binary channel still wins
+        main_src, "", "dev", "", 1.0, "", (svc.stack("meshcom").main,)))
     bridge = svc.stack("meshcom").component("meshcom-bridge")
     qemu = svc.stack("meshcom").component("meshcom-qemu")
     assert svc.on_binary_channel("meshcom") and not svc._source_present(bridge)

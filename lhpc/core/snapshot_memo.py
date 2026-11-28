@@ -178,6 +178,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "inheritable_global": "read-only",
     "install_blocker": "read-only",
     "install_dep_gate": "read-only",
+    "install_remedy": "read-only",
     "interactive_shown": "read-only",
     "is_built": "read-only",
     "is_installed": "read-only",
