@@ -15,6 +15,7 @@ import radios_fixture
 import yaml
 
 from lhpc.core import commands, instances, spi_mode
+from lhpc.core.config import Config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -129,7 +130,7 @@ def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_clai
                                ("loraham.daemon-socket.{radio:433}", "consumer")]
     assert _requires(mt) == [*_COMMON_REQUIRES, _UNIT]                             # no spidev, no spi/gpio groups
     bridge = next(c for _s, c in order if c.id == "meshtastic-bridge")
-    argv = commands.expand_argv(bridge.run_argv, bridge, {}, None, "/rt", "/rt/src/b", "868",
+    argv = commands.expand_argv(bridge.run_argv, bridge, {}, Config().operator, "/rt", "/rt/src/b", "868",
                                 inst=instances.copy_of(_svc(tmp_path), SID, "r4")[0], daemon={"power": "14"})
     assert argv == [".venv/bin/loraham-meshtastic-bridge",        # its own venv: a launch runs in its source
                     "--listen", "127.0.0.1:24779", "--conf-socket", "/tmp/loraconf-r4.sock",   # r4: 24380 + 3 x 133

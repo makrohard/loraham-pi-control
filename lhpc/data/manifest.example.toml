@@ -1759,7 +1759,7 @@ main = "meshtastic"
   bin = ".venv/bin/loraham-meshtastic-bridge"
   build_marker = ".venv/.lhpc-build-complete"
   readiness = "endpoint"
-  run_argv = [".venv/bin/loraham-meshtastic-bridge", "--listen", "127.0.0.1:{port:24380}", "--conf-socket", "/tmp/loraconf-{rid}.sock", "--data-socket", "/tmp/loraf-{rid}.sock", "--max-power", "{daemon:power}"]
+  run_argv = [".venv/bin/loraham-meshtastic-bridge", "--listen", "127.0.0.1:{port:24380}", "{param:conf_socket}", "{param:data_socket}", "--max-power", "{daemon:power}"]
   run_cwd = "{source}"
     [stack.component.source]
     path = "src/loraham-meshtastic-bridge"
@@ -1774,6 +1774,25 @@ main = "meshtastic"
 
     [stack.component.run_env]
     PYTHONUNBUFFERED = "1"
+
+    # The radio's daemon sockets (the daemon's own addresses, per radio), as the MeshCom bridge declares them.
+    [[stack.component.param]]
+    name = "conf_socket"
+    kind = "str"
+    validator = "path"
+    arg = "--conf-socket"
+    default = "/tmp/loraconf-{rid}.sock"
+    label = "Daemon config socket (this instance's radio)"
+    advanced = true
+
+    [[stack.component.param]]
+    name = "data_socket"
+    kind = "str"
+    validator = "path"
+    arg = "--data-socket"
+    default = "/tmp/loraf-{rid}.sock"
+    label = "Daemon framed data socket (this instance's radio)"
+    advanced = true
 
     [[stack.component.endpoint]]
     kind = "tcp"

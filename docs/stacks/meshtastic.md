@@ -37,6 +37,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | `use_gps` | `on` | use the global position source |
 | `rf_log` | `on` | `logs/<rid>/rf-meshtastic.log` — meshtasticd's own per-packet JSON trace (`Logging.TraceFile`). Decrypt ([maintenance](../maintenance.md#rf-logs)) reads the peers' keys from `prefs/nodes.proto`, which meshtasticd saves with a delay (a key learned within a minute of the last save waits for the next), so a direct message can show `no-key` while `lhpc meshtastic --nodes` already lists the key |
 | `loglevel`, `max_nodes`, `ble`, `mqtt`, `cs`, `irq`, `reset`, `busy`, `ssl_key`, `ssl_cert`, `web_root` | advanced | YAML keys (`cs`, `irq`, `reset`, `busy`: backend `spi` only). `cs`/`irq` default 7/16 (868) and 8/25 (433); `reset`/`busy` are omitted when empty — the Uputronics RF95 boards have neither line, and BCM 6/13 are the daemon's LEDs |
+| `data_socket` / `conf_socket` | `/tmp/loraf-<rid>.sock` / `/tmp/loraconf-<rid>.sock` | advanced, backend `daemon`: the bridge's link to the instance's radio daemon |
 
 Region, node identity, GPS mode and fixed position are device settings applied through the
 managed CLI after start (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
