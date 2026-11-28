@@ -276,6 +276,12 @@ NODIST = "ERROR: No matching distribution found for x\n"
     ("W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease  Could not resolve 'x.invalid'\n"
      "E: Package 'nginx' has no installation candidate\n", True),
     ("E: Package 'nginx' has no installation candidate\n", False),
+    # the page's update + dry-run block, the lists not fetched: bootstrap-deps.sh's own verdict follows apt's lines
+    ("W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Could not resolve 'deb.debian.org'\n"
+     "E: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the declared package set (see above).\n"
+     "       Run: sudo apt-get update  — a stale or incomplete package list is the usual cause.\n", True),
+    ("E: Unable to locate package zstd\nERROR: dry-run: apt could not resolve the declared package set (see above).\n",
+     False),
     # pip 26.2.1 and 25.1.1 as measured; a version that does not exist; a hash mismatch
     (PIP26 + NOVER + NODIST, True),
     (PIP25 + NOVER + NODIST, True),

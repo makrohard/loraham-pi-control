@@ -30,9 +30,11 @@ Fetch the dependency script:
 curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/bootstrap-deps.sh -o bootstrap-deps.sh
 ```
 
-Then simulate its package set (read-only, needs no root; exit codes: [deps](cli.md#deps)):
+Then refresh the package lists (a fresh cloud image has none or only some) and simulate the script's package set
+(the simulation is read-only; exit codes: [deps](cli.md#deps)):
 
 ```bash
+sudo apt-get update
 bash bootstrap-deps.sh --dry-run
 ```
 

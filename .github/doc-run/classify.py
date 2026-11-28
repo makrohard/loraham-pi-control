@@ -8,9 +8,9 @@
 
 The rule is the lab's (testlab/lhpc_testlab/transfer_line.py) and the typed-failure pattern is
 lhpc's (lhpc/core/build_regression.py), both loaded by path: stdlib only, no install needed.
-What only a doc-run meets is added here: a block's output mixes LHPC's own `OK`/`ERR` summary
-lines with the tools' lines, so those summaries are dropped (they are never the decisive line), and
-apt runs in a block, so apt's lines are judged too. A decisive line naming a local address is never
+What only a doc-run meets is added here: a block's output mixes LHPC's own summary lines (`OK`/`ERR`,
+bootstrap-deps.sh's dry-run verdict) with the tools' lines, so those summaries are dropped (they are
+never the decisive line), and apt runs in a block, so apt's lines are judged too. A decisive line naming a local address is never
 a transfer.
 """
 from __future__ import annotations
@@ -34,7 +34,8 @@ tl = _load("transfer_line", REPO / "testlab" / "lhpc_testlab" / "transfer_line.p
 br = _load("build_regression", REPO / "lhpc" / "core" / "build_regression.py")
 
 _LHPC_STATUS = re.compile(r"^(?:OK|ERR) {2,}\S")             # lhpc/adapters/cli/main.py `_render`
-_APT_SUMMARY = re.compile(r"^E: (?:Some files failed to download|Unable to fetch some archives)")
+_APT_SUMMARY = re.compile(r"^E: (?:Some files failed to download|Unable to fetch some archives)"
+                          r"|^ERROR: dry-run: apt could not resolve")           # bootstrap-deps.sh's own summary
 _APT_FETCH = re.compile(r"^([EW]): Failed to fetch \S+\s{2,}(.*)$")
 _APT_NO_PACKAGE = re.compile(r"^E: (?:Unable to locate package \S+|Package '\S+' has no installation"
                              r" candidate)")
