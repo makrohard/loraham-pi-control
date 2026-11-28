@@ -103,7 +103,11 @@ LHPC's managed firewall is nftables ([Firewall](firewall.md)); Ubuntu's ufw stay
 ## How this page is tested
 
 `.github/doc-run/doc-run.sh` runs every `bash` block of this page in order on a fresh Debian 13 and Ubuntu 26.04
-cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation: the commit under
-test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. A block that is
-exactly `sudo reboot` is run as a reboot the script waits for. A download that ran out on the network or the
+cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation in the commands: the
+commit under test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. A block
+that is exactly `sudo reboot` is run as a reboot the script waits for. Before the first block that runs apt and
+before the block that runs pip, it fetches the packages and wheels those blocks download, with the lanes' transfer
+backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks then run as written: apt finds the
+package archives in its cache (its `apt-get update` still runs, with a short network timeout), and pip reads only
+those wheels. A download that ran out on the network or the
 server reads `EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.

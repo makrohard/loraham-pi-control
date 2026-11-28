@@ -8,7 +8,8 @@
 #   DOC_RUN_HOST_ID  test seam: the file this host's machine-id is read from (default /etc/machine-id)
 # doc-run.sh --extract-only <doc.md> <FROM sha> <evidence dir> — stage (a) only, no guest.
 # Stages, each ending the run on failure before the next: (a) extract + the one stated test deviation, (b) the git
-# mirrors fetched on this driver, (c) the guest is not this host, (d) the mirrors staged in the guest, (e) the blocks.
+# mirrors fetched on this driver, (c) the guest is not this host, (d) the mirrors staged in the guest, (e) the blocks,
+# with the apt packages and the Python wheels fetched before the first block that needs them.
 # stdout's FIRST line is the verdict: DOC-RUN-OK, DOC-RUN-FAILED ..., EXTERNAL-UNAVAILABLE what=... (rc 75) or STOP
 # (rc 2); only a usage error prints nothing there (the usage on stderr, rc 2). Progress goes to stderr and
 # <evidence dir>/progress.log.
@@ -19,6 +20,7 @@ RAW=https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/
 LHPC_REMOTE=https://github.com/makrohard/loraham-pi-control.git
 CLONE_TARGET='~/loraham-pi-control/src/loraham-pi-control'
 REBOOT_BOUND=1200
+STAGE_T=300                                          # one stage attempt's bound, inside the guest (+10 s grace)
 
 only=0; [ "${1-}" = --extract-only ] && { only=1; shift; }
 [ $# -eq 3 ] && [[ $2 =~ ^[0-9a-f]{40}$ ]] || { echo "usage: doc-run.sh [--extract-only] <doc.md> <FROM sha, 40 hex> <evidence dir>" >&2; exit 2; }
@@ -56,6 +58,16 @@ for b in "${BLOCKS[@]}"; do
   if [ -n "${DOC_RUN_SOURCE-}" ]; then sed -i "s#${RAW//./\\.}#file://\$HOME/doc-run/src/#g" "$b"
   else sed -i "s#${RAW//./\\.}#${RAW%main/}$FROM/#g" "$b"; fi
 done
+# The blocks that download packages: apt (an `apt-get` line or one that runs bootstrap-deps.sh) and pip (its hashed
+# install line, at most one block).
+APT_RE='(^|[[:space:]])(apt-get|bash bootstrap-deps\.sh)([[:space:]]|$)'
+PIP_LINE='pip install --require-hashes'
+APT_BLOCKS=(); PIP_BLOCKS=()
+for b in "${BLOCKS[@]}"; do
+  grep -Eq "$APT_RE" "$b" && APT_BLOCKS+=("$b")
+  grep -qF "$PIP_LINE" "$b" && PIP_BLOCKS+=("$b")
+done
+[ "${#PIP_BLOCKS[@]}" -le 1 ] || fail "stage=deviation (${#PIP_BLOCKS[@]} blocks with '$PIP_LINE', not at most one)"
 say "extracted ${#BLOCKS[@]} blocks; raw URL x$raw_n -> FROM; reset after the clone line"
 [ "$only" = 1 ] && { verdict "DOC-RUN-OK extract-only blocks=${#BLOCKS[@]}"; exit 0; }
 
@@ -111,6 +123,42 @@ fi
 
 # (e) The blocks: each in a new ssh login, a login shell, from its file, stdin closed; the first red ends the run.
 CURLRC='retry = 8\nretry-connrefused\nretry-max-time = 1800\n'
+# While a page apt block runs: each apt network wait bounded, no retry (the packages are staged; its update still
+# runs). It bounds the single waits, not the block's wall time.
+BOUND=/etc/apt/apt.conf.d/99doc-run-bound
+BOUND_CONF='Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "0";\n'
+has() { local x; for x in "${@:2}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
+# stage_fetch <apt|pip> <guest command>: one transfer of a stage under the backoff (each attempt bounded by STAGE_T
+# inside the guest); when it runs out the run ends: EXTERNAL-UNAVAILABLE on a transfer or a stall, else DOC-RUN-FAILED.
+stage_fetch() {
+  local rc=0 ext; backoff g "$2" >> "$EV/stage-$1.log" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    verdict "EXTERNAL-UNAVAILABLE what=doc-run-stage-$1"$'\n'"timeout: no end within $STAGE_T s"; exit 75; fi
+  if ext=$(python3 "$HERE/classify.py" "doc-run-stage-$1" "$EV/stage-$1.log"); then verdict "$ext"; exit 75; fi
+  fail "stage=stage-$1 rc=$rc"
+}
+stage_apt() {   # the tree's dependency script in the guest; the lists, its set, the set's archives in apt's cache
+  local t0 pkgs rc=0; t0=$(date +%s)
+  g 'mkdir -p doc-run/stage && cat > doc-run/stage/bootstrap-deps.sh' < "$REPO/bootstrap-deps.sh" \
+    || fail "stage=stage-apt (the script was not written)"
+  stage_fetch apt "sudo timeout -k 10 $STAGE_T apt-get update -o APT::Update::Error-Mode=any"
+  pkgs=$(g 'bash doc-run/stage/bootstrap-deps.sh --dry-run' 2>> "$EV/stage-apt.log" | tee -a "$EV/stage-apt.log" \
+         | awk '/^Inst /{print $2}' | tr '\n' ' ') || rc=$?                  # no transfer: a failure is the stage's
+  [ "$rc" -eq 0 ] || fail "stage=stage-apt rc=$rc"
+  [ -n "$pkgs" ] || fail "stage=stage-apt (the dry-run names no package)"
+  stage_fetch apt "sudo timeout -k 10 $STAGE_T apt-get install --download-only -y --no-install-recommends ${pkgs% }"
+  say "stage apt rc 0 $(( $(date +%s) - t0 ))s"
+}
+stage_pip() {   # the tree's lock in the guest; its wheels downloaded by the guest's own Python
+  local t0; t0=$(date +%s)
+  g 'mkdir -p doc-run/stage && cat > doc-run/stage/requirements.lock' < "$REPO/requirements.lock" \
+    || fail "stage=stage-pip (the lock was not written)"
+  stage_fetch pip "timeout -k 10 $STAGE_T bash -c 'python3 -m venv doc-run/stage/pip && doc-run/stage/pip/bin/pip \
+download --require-hashes --no-deps -r doc-run/stage/requirements.lock -d doc-run/stage/wheels'"
+  say "stage pip rc 0 $(( $(date +%s) - t0 ))s"
+}
+apt_staged=0
 for b in "${BLOCKS[@]}"; do
   n=$(basename "$b" .sh); t0=$(date +%s)
   if [ "$(tr -s ' \n' ' ' < "$b" | sed 's/^ //; s/ $//')" = "sudo reboot" ]; then
@@ -120,11 +168,19 @@ for b in "${BLOCKS[@]}"; do
     wait_up "$REBOOT_BOUND" >> "$EV/block-$n.log" 2>&1 || fail "block=$n (not up within ${REBOOT_BOUND}s)"
     say "block $n rc 0 $(( $(date +%s) - t0 ))s (reboot)"; continue
   fi
+  apt=0; has "$b" "${APT_BLOCKS[@]}" && apt=1
+  if [ "$apt" = 1 ] && [ "$apt_staged" = 0 ]; then stage_apt; apt_staged=1; fi
+  run="bash -l -eo pipefail doc-run/$n.sh"
+  if has "$b" "${PIP_BLOCKS[@]}"; then
+    stage_pip; run="PIP_NO_INDEX=1 PIP_FIND_LINKS=$(printf %q "$ghome/doc-run/stage/wheels") $run"; fi
   g "mkdir -p doc-run && cat > doc-run/$n.sh" < "$b" || fail "block=$n (the block file was not written)"
-  fetch=0; for r in "${RAW_BLOCKS[@]}"; do [ "$r" = "$b" ] && fetch=1; done
+  fetch=0; has "$b" "${RAW_BLOCKS[@]}" && fetch=1
   if [ "$fetch" = 1 ]; then printf "$CURLRC" | g 'test ! -e .curlrc && cat > .curlrc' || fail "stage=curlrc block=$n"; fi
-  rc=0; g "bash -l -eo pipefail doc-run/$n.sh" < /dev/null > "$EV/block-$n.log" 2>&1 || rc=$?
+  if [ "$apt" = 1 ]; then printf "$BOUND_CONF" | g "sudo sh -c 'test ! -e $BOUND && cat > $BOUND.new && mv $BOUND.new $BOUND'" \
+    || fail "stage=apt-bound block=$n"; fi
+  rc=0; g "$run" < /dev/null > "$EV/block-$n.log" 2>&1 || rc=$?
   if [ "$fetch" = 1 ]; then g 'rm -f .curlrc' || fail "stage=curlrc block=$n (not removed)"; fi
+  if [ "$apt" = 1 ]; then g "sudo rm -f $BOUND" || fail "stage=apt-bound block=$n (not removed)"; fi
   say "block $n rc $rc $(( $(date +%s) - t0 ))s"
   [ "$rc" -eq 0 ] && continue
   step=$(python3 "$HERE/classify.py" steplog "$EV/block-$n.log") || step=     # no step log: the block's own verdict
