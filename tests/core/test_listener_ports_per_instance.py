@@ -2,6 +2,9 @@
 radio's port of its own base (its store, or the save's value for the saving instance only: base + 133 x (n - 1),
 W348), and each radio r1..r64 without a saved instance holds the stack's template instance (the manifest bases), so
 a save is refused exactly where two owners would share a port on some radio. Two radios on 433 (r1, r2)."""
+import re
+
+import pytest
 import radios_fixture
 
 from lhpc.core import instances
@@ -57,3 +60,20 @@ def test_a_saved_base_is_judged_on_its_own_radio_not_projected_to_r64(tmp_path):
     svc = _svc(tmp_path)
     r = _save(svc, "kiss@r1", {"kiss_port": "60000"})
     assert r.ok, r.details
+
+
+@pytest.mark.parametrize("body, error", [
+    (b"node_name = \n", r"Invalid value \(at line 1, column 13\)"),
+    (b"\xff\n", "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte")], ids=["malformed", "not-utf-8"])
+@pytest.mark.parametrize("target, values", [("meshtastic@r2", {"node_name": "TEST"}), ("kiss@r1", {"kiss_port": "8050"})],
+                         ids=["its-own-file", "another-stacks-save"])
+def test_a_port_save_while_a_stack_file_does_not_read_is_refused_naming_the_file(tmp_path, body, error, target, values):
+    # no port of that file's instance is known, so no port can be judged (fail-closed); nothing is written
+    svc = _svc(tmp_path)
+    bad, own = tmp_path / "config/stacks/meshtastic@r2.toml", tmp_path / f"config/stacks/{target}.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(body)
+    r = _save(svc, target, values)
+    assert (r.ok, r.summary, len(r.details)) == (False, f"Config not saved for '{target.partition('@')[0]}'.", 1), r
+    assert re.fullmatch(rf"{re.escape(str(bad))}: {error}", r.details[0]), r.details
+    assert bad.read_bytes() == body and (own == bad or not own.exists())
