@@ -59,7 +59,7 @@ def _env(tmp_path, monkeypatch, devices, rows="spi", listing=None):
         (tmp_path / "config").mkdir(parents=True, exist_ok=True)
         (tmp_path / "config" / "radios.toml").write_text(radios.render(tuple(rows)))
     scan = ua.Scan(listing or ua.Probe.PRESENT, tuple(devices))
-    monkeypatch.setattr(ua, "scan", lambda *a, **k: scan)
+    monkeypatch.setattr(ua, "scan", lambda sys_root: scan)
     monkeypatch.setattr(ua, "node_access", lambda *a, **k: ua.Probe.PRESENT)
 
 

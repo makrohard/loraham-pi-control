@@ -193,9 +193,12 @@ def _device(entry: Path) -> UsbDevice:
                      _read(entry / "serial", missing=Probe.ABSENT))
 
 
-def scan(sys_root: Path | str = "/sys") -> Scan:
+def scan(sys_root: Path | str | None) -> Scan:
     """Every USB device entry of `<sys_root>/bus/usb/devices` (interface entries, whose names hold a `:`,
-    are skipped), sorted by port. No descriptor is read from the device itself."""
+    are skipped), sorted by port. No descriptor is read from the device itself. The root is the service's
+    System's (`System.sys_root`); None is a System without a USB bus: listed, no devices."""
+    if sys_root is None:
+        return Scan(Probe.PRESENT, ())
     base = Path(sys_root) / "bus" / "usb" / "devices"
     try:
         names = sorted(os.listdir(base))
@@ -335,9 +338,11 @@ def rule_state(models: dict, etc_root: Path | str = "/") -> RuleState:
     return RuleState.CURRENT if have == want else RuleState.STALE
 
 
-def ch341_module(sys_root: Path | str = "/sys") -> Probe:
+def ch341_module(sys_root: Path | str | None) -> Probe:
     """`spi_ch341` loaded: PRESENT (`/sys/module/spi_ch341` is a directory), ABSENT (it does not exist),
-    UNKNOWN (`/sys/module` itself unreadable, or anything else)."""
+    UNKNOWN (`/sys/module` itself unreadable, or anything else). None (no USB bus): ABSENT."""
+    if sys_root is None:
+        return Probe.ABSENT
     modules = Path(sys_root) / "module"
     try:
         st = os.stat(modules / CH341_MODULE)
@@ -357,11 +362,14 @@ def _absent_if_dir(parent: Path) -> Probe:
     return Probe.ABSENT if stat.S_ISDIR(st.st_mode) else Probe.UNKNOWN
 
 
-def ch341_binding(port, sys_root: Path | str = "/sys") -> Binding:
+def ch341_binding(port, sys_root: Path | str | None) -> Binding:
     """Who holds interface `<port>:1.0`: PRESENT (spi-ch341), ABSENT (no driver, or another one, named),
-    UNKNOWN (bad port, the interface directory absent or unreadable, `driver` not a link)."""
+    UNKNOWN (bad port, the interface directory absent or unreadable, `driver` not a link). None (no USB bus):
+    ABSENT."""
     if not _port_ok(port):
         return Binding(Probe.UNKNOWN)
+    if sys_root is None:
+        return Binding(Probe.ABSENT)
     iface = Path(sys_root) / "bus" / "usb" / "devices" / f"{port}:1.0"
     try:
         os.listdir(iface)

@@ -19,7 +19,8 @@ def build_lab_system(paths) -> System:
     return System(runner=LabRunner(real.runner, paths),
                   procfs=real.procfs,
                   fs=LabFs(real.fs, paths),
-                  unix=real.unix)
+                  unix=real.unix,
+                  sys_root=real.sys_root)
 
 
 class LabRunner:

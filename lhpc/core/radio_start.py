@@ -31,12 +31,12 @@ def start_plan(svc, rid: str) -> tuple:
         settings = _settings(svc, radio, model)
     except ValueError as exc:
         return None, str(exc), ()
-    refusal = radio_daemon.start_refusal(radio, _daemon_procs(svc)) or usb_precheck(radio, model) or ""
+    refusal = radio_daemon.start_refusal(radio, _daemon_procs(svc)) or usb_precheck(radio, model, svc._system.sys_root) or ""
     rf_log = svc._resolved_param_value("daemon", "run", svc.DAEMON_ID, rflog.RF_LOG_PARAM, radio.band,
                                        daemon_inst(radio.id, radio.band))   # K8f S4-4c: this radio's daemon store
     port = ""
     if model.transport != "spi":                       # DEC-W35: the daemon opens the stick by its port now
-        port, why = stick_port(radio.usb_serial, radio.usb_port)
+        port, why = stick_port(radio.usb_serial, radio.usb_port, _scan(svc))
         refusal = refusal or (f"{radio.id}: {why}" if why else "")
     params = radio_daemon.daemon_params(radio, model, settings, rf_log=rf_log, usb_port=port)
     return params, refusal, settings.notes
@@ -112,12 +112,17 @@ def no_list_notice(paths) -> str:
 USB_SETUP_HINT = "set up USB access first: the Hardware section's USB setup (a copy-paste command)"
 
 
-def stick_port(serial: str, port: str, scan=None) -> tuple:
+def _scan(svc):
+    """The attached USB devices as the service's System lists them (its sysfs root)."""
+    from . import usb_access
+    return usb_access.scan(svc._system.sys_root)
+
+
+def stick_port(serial: str, port: str, found) -> tuple:
     """DEC-W35: (port, "") of a USB radio's stick now, or ("", why). A serial is resolved to the port sysfs lists it
     on (the stick may have been replugged anywhere); a serial-less radio's stick is its stored port, which must be
-    listed. Start, verify and Detect all use this one answer."""
+    listed. Start, verify and Detect all use this one answer; `found` is the caller's scan."""
     from . import usb_access
-    found = usb_access.scan() if scan is None else scan
     if found.listing is not usb_access.Probe.PRESENT:
         return "", "the USB device list cannot be read"
     if serial:
@@ -133,13 +138,13 @@ def stick_port(serial: str, port: str, scan=None) -> tuple:
     return port, ""
 
 
-def usb_precheck(radio, model) -> str:
+def usb_precheck(radio, model, sys_root) -> str:
     """Table P (B5): "" when the radio may start, else the refusal. An SPI row always passes; a USB row is checked
     against the attached sticks and its node's access (usb_flow.start_precheck, which never raises). A node this
     account cannot open adds the USB setup's pointer (P10)."""
     from . import usb_access, usb_flow
     effective, _configured, euid = _groups()
-    v = usb_flow.start_precheck(radio, model, usb_access.scan,
+    v = usb_flow.start_precheck(radio, model, lambda: usb_access.scan(sys_root),
                                 lambda d: usb_access.node_access(d, effective, euid))
     if v.outcome == "proceed":
         return ""
@@ -179,9 +184,10 @@ def doctor_usb(svc) -> list:
         return []
     models = radio_models.load()
     effective, configured, euid = _groups()
+    root = svc._system.sys_root
     probes = usb_flow.UsbProbes(
-        scan=usb_access.scan, rule_state=lambda: usb_access.rule_state(models),
-        ch341_module=usb_access.ch341_module, ch341_binding=usb_access.ch341_binding,
+        scan=lambda: usb_access.scan(root), rule_state=lambda: usb_access.rule_state(models),
+        ch341_module=lambda: usb_access.ch341_module(root), ch341_binding=lambda p: usb_access.ch341_binding(p, root),
         plugdev=lambda: usb_access.plugdev(effective, configured), libusb=usb_access.libusb,
         node_access=lambda d: usb_access.node_access(d, effective, euid),
         hotplug_for=lambda rid: usb_access.Probe.UNKNOWN)
@@ -406,7 +412,6 @@ def _account() -> str:
 def radio_list_lines(svc) -> list:
     """A26: `lhpc hardware`'s radio list, one line per radio of the list: rN, its type (model), band and USB port (his
     four fields), and "disabled" (kept by his word). At most one USB scan, none without a USB row."""
-    from . import usb_access
     state = radios.load(svc._paths)
     if state.kind == radios.ABSENT:
         return ["  no hardware list"]
@@ -414,7 +419,7 @@ def radio_list_lines(svc) -> list:
         return [f"  hardware list unreadable: {'; '.join(state.reasons)}"]
     models = radio_models.load()
     usb = {r.id: m for r in state.radios if (m := models.get(r.model)) is not None and m.transport != "spi"}
-    found = usb_access.scan() if usb else None
+    found = _scan(svc) if usb else None
     return [f"  {r.id}  {r.model}  {r.band} MHz  {_usb_port_text(r, usb[r.id], found) if r.id in usb else '-'}"
             + ("" if r.enabled else "  disabled")
             for r in state.radios]
@@ -445,7 +450,7 @@ def hardware_view(svc) -> dict:
     from . import daemon_control, instances, usb_access, usb_flow
     state = radios.load(svc._paths)
     models = radio_models.load()
-    found = usb_access.scan()                       # the sticks to bind, and (B) to add as new USB radios
+    found = _scan(svc)                              # the sticks to bind, and (B) to add as new USB radios
     procs = _daemon_procs_once(svc)                 # one /proc read for every card's Remove (DEC-W39)
     rows = []
     for r in state.radios:
@@ -591,7 +596,7 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     m = models.get(model_id) if isinstance(model_id, str) else None
     if m is None or m.transport == "spi":
         return False, f"unknown USB model {model_id!r}", False
-    found = usb_access.scan()
+    found = _scan(svc)
     choice = next((c for c in usb_flow.usb_choices(found, m).items if c.port == port), None)
     if choice is None:
         return False, f"no stick of {m.id} is listed on port {port}", False
@@ -641,7 +646,7 @@ def _bind_usb(svc, rid: str, port: str) -> tuple:
     model = radio_models.load().get(old.model) if old else None
     if old is None or model is None:
         return False, f"there is no USB radio {rid}", False
-    found = usb_access.scan()
+    found = _scan(svc)
     choice = next((c for c in usb_flow.usb_choices(found, model).items if c.port == port), None)
     if choice is None:
         return False, f"no stick of {model.id} is listed on port {port}", False
@@ -1349,7 +1354,7 @@ def verify_identity(svc, rid: str) -> str:
     if radio is None:
         return f"radio {rid} is no longer in the hardware list"
     model = radio_models.load()[radio.model]
-    port = stick_port(radio.usb_serial, radio.usb_port)[0] if model.transport != "spi" else ""
+    port = stick_port(radio.usb_serial, radio.usb_port, _scan(svc))[0] if model.transport != "spi" else ""
     return radio_daemon.check_bound(status, radio, model, port) or ""
 
 

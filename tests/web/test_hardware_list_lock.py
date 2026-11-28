@@ -48,7 +48,7 @@ def _two_sticks(monkeypatch):
     d0 = next(d for d in base.devices if d.port == "1-1.3")
     second = dataclasses.replace(d0, port="1-1.4", serial=Field(Probe.PRESENT, "MSTICK0002"))
     both = dataclasses.replace(base, devices=(*base.devices, second))
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: both)
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: both)
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
 
 

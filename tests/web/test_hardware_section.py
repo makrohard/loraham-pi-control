@@ -7,6 +7,7 @@ from htmlq import parse
 
 from lhpc.core import radios, usb_access
 from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.usb_access import Probe
 
 STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"     # the Meshstick on 1-1.3, no serial
@@ -17,7 +18,7 @@ ROWS = (radios.Radio("r1", "low", "loraham", "433"),
 
 def _box(web, tmp_path, monkeypatch, rows=ROWS, access=Probe.PRESENT):
     radios_fixture.write(tmp_path, rows)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: access)
     monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: usb_access.RuleState.MISSING)   # stub: not the host's /etc
     monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: usb_access.Membership.ABSENT)      # stub: not the host's groups
@@ -186,3 +187,23 @@ def test_an_invalid_list_says_so_inline_as_on_the_hardware_page(web, tmp_path, m
     assert line.partition(":")[0] == "The hardware list is invalid" and inline.present("hardware-list-state")
     assert inline.by_id("hardware-list-state").text == line
     assert inline.present("hw-add")                                            # anchor: the rest of the block
+
+
+def test_the_add_page_offers_the_sticks_of_the_services_sysfs_root(web, tmp_path, monkeypatch):
+    # The page lists the sticks the service's System sees (its sysfs root), never this host's: the Meshstick tree
+    # offers 1-1.3; the default fake (no USB bus) offers no stick on the same page.
+    radios_fixture.write(tmp_path, ROWS[:1])
+    monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: usb_access.RuleState.MISSING)   # stub: not the host's /etc
+    monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: usb_access.Membership.ABSENT)      # stub: not the host's groups
+    tree = web(system=_sysfs(STICKS)).get("/hardware/add").get_data(as_text=True)
+    r = web().get("/hardware/add")
+    bare = r.get_data(as_text=True)
+    assert 'data-add-port="1-1.3"' in tree
+    assert r.status_code == 200 and 'id="hw-addhat"' in bare and 'data-add-port=' not in bare   # the page, no stick
+
+
+def _sysfs(root):
+    """A fake whose USB probes read the sysfs tree `root` (set on the instance)."""
+    fake = FakeSystem()
+    fake.sys_root = str(root)
+    return fake.system

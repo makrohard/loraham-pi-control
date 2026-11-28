@@ -5,6 +5,7 @@ BOUND= after READY, `<serial>@<port>`), on a faked USB listing and a faked CONF 
 from __future__ import annotations
 
 import radios_fixture
+import repo_paths
 
 from lhpc.core import radio_start, radios, usb_access
 from lhpc.core.paths import Paths
@@ -25,7 +26,7 @@ def _svc(tmp_path, monkeypatch, devices, status=b""):
     (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
     (tmp_path / "state").mkdir(exist_ok=True)
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"), STICK))
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: Scan(Probe.PRESENT, tuple(devices)))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: Scan(Probe.PRESENT, tuple(devices)))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     replies = {"/tmp/loraconf-r2.sock": status} if status else {}
     return ControllerService(system=FakeSystem(unix_replies=replies).system, paths=Paths(runtime_root=tmp_path))
@@ -61,3 +62,28 @@ def test_bound_with_an_unreadable_serial_is_accepted_on_the_resolved_port_only(t
 def test_bound_names_the_serial_and_the_resolved_port(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, [_dev("3-1", "CHE1W868")], status=b"STATUS RADIO=READY ID=r2 BOUND=CHE1W868@3-1\n")
     assert radio_start.verify_identity(svc, "r2") == ""
+
+
+STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"   # the Meshstick on 1-1.3
+
+
+def test_the_start_reads_the_services_sysfs_root_not_the_hosts(tmp_path, monkeypatch):
+    """Every USB scan reads the service's System: a fake with the Meshstick tree resolves the serial-less radio's
+    port from that tree; the default fake (no USB bus) has no stick, whatever this host has plugged in."""
+    (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
+    radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),
+                                    radios.Radio("r2", "stick", "meshstick-1262", "868", usb_port="1-1.3")))
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    paths = Paths(runtime_root=tmp_path)
+    params, why, _notes = radio_start.start_plan(
+        ControllerService(system=_sysfs(STICKS), paths=paths), "r2")
+    assert why == "" and params["usb_port"] == "1-1.3"
+    _params, why, _notes = radio_start.start_plan(ControllerService(system=FakeSystem().system, paths=paths), "r2")
+    assert why == "r2: no stick on port 1-1.3: plug the stick into port 1-1.3"
+
+
+def _sysfs(root):
+    """A fake whose USB probes read the sysfs tree `root` (set on the instance)."""
+    fake = FakeSystem()
+    fake.sys_root = str(root)
+    return fake.system

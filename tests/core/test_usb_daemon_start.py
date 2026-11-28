@@ -18,7 +18,7 @@ def test_a_usb_radios_daemon_start_reaches_the_launch_with_its_preset(tmp_path, 
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),
                                     radios.Radio("r3", "stick", "meshstick-1262", "868", usb_port="1-1.3")))
     real_scan = usb_access.scan
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: real_scan(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: real_scan(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(ControllerService, "hardware_configured", lambda self: True)
     monkeypatch.setattr(ControllerService, "radio_bands", lambda self: ["433", "868"])
@@ -46,7 +46,7 @@ def test_a_shared_band_starts_each_radios_daemon_with_its_own_preset(tmp_path, m
                                     radios.Radio("r2", "high", "loraham", "868"),
                                     radios.Radio("r3", "stick", "meshstick-1262", "868", usb_port="1-1.3")))
     real_scan = usb_access.scan
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: real_scan(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: real_scan(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(ControllerService, "hardware_configured", lambda self: True)
     monkeypatch.setattr(ControllerService, "radio_bands", lambda self: ["433", "868"])

@@ -22,7 +22,7 @@ def _svc(tmp_path, monkeypatch, rows, devices=(), ready=()):
     (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
     (tmp_path / "state").mkdir(exist_ok=True)
     radios_fixture.write(tmp_path, rows)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: Scan(Probe.PRESENT, tuple(devices)))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: Scan(Probe.PRESENT, tuple(devices)))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(radio_start, "_daemon_procs", lambda svc: [])
     replies = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=-\n".encode() for r in ready}

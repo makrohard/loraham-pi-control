@@ -109,7 +109,7 @@ def _public(tmp_path, monkeypatch, capsys, web, rows):
     from htmlq import parse
     from lhpc.adapters.cli import main as cli
     from lhpc.core import usb_access
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: usb_access.Scan(usb_access.Probe.PRESENT, ()))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: usb_access.Scan(usb_access.Probe.PRESENT, ()))
     svc, fake = _svc(tmp_path, rows)
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
 

@@ -41,9 +41,9 @@ spi_bus = spi.SpiBus
 libusb = ch341.Libusb
 
 
-def _scan():
+def _scan(svc):
     from .. import usb_access
-    return usb_access.scan()
+    return usb_access.scan(svc._system.sys_root)
 
 
 def _lock_path(svc):
@@ -57,10 +57,10 @@ def _port_tuple(port: str) -> tuple:
     return (int(bus), *(int(p) for p in chain.split(".")))
 
 
-def _stick_port(serial: str, port: str):
+def _stick_port(svc, serial: str, port: str):
     """(port, "") of the stick to open, or ("", why): radio_start.stick_port on this module's scan (DEC-W35)."""
     from .. import radio_start
-    return radio_start.stick_port(serial, port, _scan())
+    return radio_start.stick_port(serial, port, _scan(svc))
 
 
 def _search(bus, chip: str):
@@ -141,7 +141,7 @@ def detect_radio(svc, rid: str) -> Detected:
         return _refused(rid, f"{owner} drives the {row.band} MHz radio itself; stop it first", model.chip)
     if model.transport == "spi":
         return _run(rid, model.chip, _open_spi(svc, dict(variant.pins), model.chip))
-    port, why = _stick_port(row.usb_serial, row.usb_port)
+    port, why = _stick_port(svc, row.usb_serial, row.usb_port)
     if why:
         return _refused(rid, why, model.chip)
     return _run(rid, model.chip, _open_usb(model, dict(variant.pins), row.usb_serial, port))
@@ -186,7 +186,7 @@ def detect_stick(svc, model_id: str, port: str) -> Detected:
     if (bad := _list_refusal(state, who)) is not None:
         return bad
     rows = state.radios if state.kind == radios.VALID else ()
-    scan = _scan()
+    scan = _scan(svc)
     dev = next((d for d in scan.devices if d.port == port), None)
     serial = dev.serial.value if dev is not None and dev.serial.state is Probe.PRESENT else ""
     unread = dev is not None and dev.serial.state is Probe.UNKNOWN

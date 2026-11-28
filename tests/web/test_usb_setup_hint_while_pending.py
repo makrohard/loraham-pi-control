@@ -20,7 +20,7 @@ DENIED = "plugdev is effective and the udev rule is current, yet this account st
 
 def _box(web, tmp_path, monkeypatch, rows, member):
     radios_fixture.write(tmp_path, rows)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.ABSENT)        # this account cannot open it
     monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: RuleState.CURRENT)    # stub: not the host's /etc
     monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: member)                  # stub: not the host's groups

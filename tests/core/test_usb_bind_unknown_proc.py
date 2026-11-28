@@ -20,7 +20,7 @@ ROWS = (radios.Radio("r1", "low", "loraham", "433"),
 def _svc(tmp_path, monkeypatch, **fake):
     radios_fixture.write(tmp_path, ROWS)
     real_scan = usb_access.scan
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: real_scan(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: real_scan(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     return ControllerService(system=FakeSystem(**fake).system, paths=Paths(runtime_root=tmp_path))
 

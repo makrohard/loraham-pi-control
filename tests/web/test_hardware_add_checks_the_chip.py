@@ -16,7 +16,7 @@ SPI = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "
 
 def _env(web, tmp_path, monkeypatch):
     radios_fixture.write(tmp_path, SPI)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     return web()
 

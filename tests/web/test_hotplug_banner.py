@@ -6,12 +6,15 @@ import html
 import re
 
 import radios_fixture
+import repo_paths
 
 from htmlq import parse
 
 from lhpc.core import radios, usb_access
+from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.usb_access import Field, Probe, Scan, UsbDevice
 
+STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"     # the Meshstick on 1-1.3, no serial
 ROWS = (radios.Radio("r1", "low", "loraham", "433"),
         radios.Radio("r2", "stick", "meshstick-1262", "868", usb_serial="26073012"),
         radios.Radio("r3", "spare", "meshstick-1262", "868", enabled=False, usb_port="1-1.4"))
@@ -28,7 +31,7 @@ class _Usb:
 
     def __init__(self, monkeypatch, *devices):
         self.devices, self.listing = list(devices), Probe.PRESENT
-        monkeypatch.setattr(usb_access, "scan", lambda *a, **k: Scan(self.listing, tuple(self.devices)))
+        monkeypatch.setattr(usb_access, "scan", lambda sys_root: Scan(self.listing, tuple(self.devices)))
 
 
 def _box(web, tmp_path, monkeypatch, *devices):
@@ -243,12 +246,11 @@ def test_the_scan_is_taken_under_the_stores_lock(web, tmp_path, monkeypatch):
     # The banner's own render (hotplug.banner): Home also scans USB for its other banners since W272.
     from lhpc.core import hotplug
     from lhpc.core.paths import Paths
-    from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
     _c, usb = _box(web, tmp_path, monkeypatch, *BOUND)
     lock, held = tmp_path / "state" / "hotplug.json.lock", []
 
-    def scan(*a, **k):
+    def scan(sys_root):
         with open(lock, "a+") as fh:                              # another open file: blocked while the render holds it
             try:
                 fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -352,3 +354,26 @@ def test_a_mixed_banner_closes_whole(web, tmp_path, monkeypatch, csrf):
 def test_a_serialless_unlisted_stick_is_named_by_its_port(web, tmp_path, monkeypatch):
     c, _usb = _box(web, tmp_path, monkeypatch, *BOUND, _dev("1-7"))
     assert any(x.endswith("new stick: no serial on port 1-7, not in the hardware list") for x in _lines(c))
+
+
+def test_the_banner_reads_the_services_sysfs_root_not_the_hosts(web, tmp_path):
+    # The scan is the service's System's: the Meshstick tree's stick on 1-1.3 is new (not in an SPI-only list); the
+    # default fake has no USB bus, so the same page shows no banner and records nothing, whatever this host has.
+    from lhpc.core.paths import Paths
+    tree_root, bare_root = tmp_path / "tree", tmp_path / "bare"
+    for root in (tree_root, bare_root):
+        radios_fixture.write(root, ROWS[:1])
+    tree = web(paths=Paths(runtime_root=tree_root), system=_sysfs(STICKS))
+    bare = web(paths=Paths(runtime_root=bare_root))
+    assert [x for x in _lines(tree) if "1-1.3" in x] == _lines(tree) and len(_lines(tree)) == 1, _lines(tree)
+    r = bare.get("/")
+    page = r.get_data(as_text=True)
+    assert r.status_code == 200 and "</html>" in page                       # the page rendered ...
+    assert 'id="hardware-changes"' not in page and not _store(bare_root).exists()   # ... with no banner, nothing kept
+
+
+def _sysfs(root):
+    """A fake whose USB probes read the sysfs tree `root` (set on the instance)."""
+    fake = FakeSystem()
+    fake.sys_root = str(root)
+    return fake.system

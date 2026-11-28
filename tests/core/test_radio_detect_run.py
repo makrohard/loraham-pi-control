@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 import radios_fixture
+import repo_paths
 
 from lhpc.core import radio_daemon, radio_start, radios
 from lhpc.core.paths import Paths
@@ -15,6 +16,8 @@ from lhpc.core.radio_detect import DetectRefused, ch341, run
 from lhpc.core.services import ControllerService
 from lhpc.core.usb_access import Field, Probe, Scan, UsbDevice
 
+DETECT_SCAN = run._scan                     # Detect's own listing, before a _Box replaces it
+STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"     # the Meshstick on 1-1.3, no serial
 ROWS = (radios.Radio("r1", "low", "loraham", "433"),
         radios.Radio("r2", "stick", "meshstick-1262", "868", usb_serial="26073012"),
         radios.Radio("r3", "spare", "meshstick-1262", "868", enabled=False, usb_port="1-1.4"))
@@ -68,7 +71,7 @@ class _Box:
         monkeypatch.setattr(radio_start, "_daemon_procs", lambda svc: list(procs))
         monkeypatch.setattr(ControllerService, "_direct_radio_owners",
                             lambda self, bands: {b: owner for b in bands} if owner else {})
-        monkeypatch.setattr(run, "_scan", lambda: Scan(Probe.PRESENT, tuple(devices)))
+        monkeypatch.setattr(run, "_scan", lambda svc: Scan(Probe.PRESENT, tuple(devices)))
 
         def spi_bus(pins, chip_, lock):
             self.opened.append(("spi", dict(pins), chip_, str(lock)))
@@ -206,6 +209,21 @@ def test_add_a_stick_detects_a_listed_unheld_stick(tmp_path, monkeypatch):
     res = run.detect_stick(box.svc, "meshstick-1262", "1-1.3")
     assert res.line == "meshstick-1262 on port 1-1.3: SX1262 found (SX1261 V2D 2D02)"
     assert box.selected == [(0x1A86, 0x5512, "MSTICK02", (1, 1, 3))]
+
+
+@pytest.mark.parametrize("tree, line, selected", [
+    (str(STICKS), "meshstick-1262 on port 1-1.3: SX1262 found (SX1261 V2D 2D02)", [(0x1A86, 0x5512, "", (1, 1, 3))]),
+    (None, "Detect refused: meshstick-1262 on port 1-1.3: no stick is plugged in on port 1-1.3", []),
+], ids=["tree", "no-usb-bus"])
+def test_add_detect_lists_the_sticks_of_the_services_sysfs_root(tmp_path, monkeypatch, tree, line, selected):
+    # Detect's own scan, unpatched: the stick comes from the service's sysfs tree, never this host's /sys.
+    box = _Box(tmp_path, monkeypatch, chip=_Chip("sx1262"))
+    monkeypatch.setattr(run, "_scan", DETECT_SCAN)
+    fake = FakeSystem(files={"/proc/uptime": "100.0 200.0\n"})
+    fake.sys_root = tree
+    box.svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    assert run.detect_stick(box.svc, "meshstick-1262", "1-1.3").line == line
+    assert box.selected == selected
 
 
 def test_add_a_stick_held_by_a_running_radio_is_refused_first(tmp_path, monkeypatch):

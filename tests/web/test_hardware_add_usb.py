@@ -27,7 +27,7 @@ NAME = "mstick 868"           # `<model short> <band>`: the model table's short 
 def _env(tmp_path, monkeypatch, rows=SPI, access=Probe.PRESENT):
     if rows is not None:
         radios_fixture.write(tmp_path, rows)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: access)
 
 

@@ -16,7 +16,7 @@ ROWS = (radios.Radio("r1", "low", "loraham", "433"),
 
 def _page(web, tmp_path, monkeypatch, rule, member):
     radios_fixture.write(tmp_path, ROWS)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: rule)          # stub: the host's /etc
     monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: member)           # stub: the host's groups

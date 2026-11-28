@@ -29,7 +29,7 @@ def _run(tmp_path, monkeypatch, capsys, rows=ROWS, devices=(), listing=Probe.PRE
     elif rows is not None:
         radios_fixture.write(tmp_path, rows)
     scans = []
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: (scans.append(1), Scan(listing, tuple(devices)))[1])
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: (scans.append(1), Scan(listing, tuple(devices)))[1])
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
     rc = cli.main(["hardware"])

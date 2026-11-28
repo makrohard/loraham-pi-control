@@ -186,7 +186,7 @@ def _banner(svc, scan, now) -> dict:
         with _locked(svc._paths):
             state_list = radios.load(svc._paths)
             seen_now = (None if state_list.kind == radios.INVALID else
-                        observe(usb_access.scan() if scan is None else scan, radio_models.load(), state_list.radios))
+                        observe(usb_access.scan(svc._system.sys_root) if scan is None else scan, radio_models.load(), state_list.radios))
             state = _read(svc._paths) or {"seen": baseline(state_list.radios), "events": [], "seq": 0, "quiet": []}
             rows, write = state_list.radios, False
             if seen_now is not None and seen_now != state["seen"]:

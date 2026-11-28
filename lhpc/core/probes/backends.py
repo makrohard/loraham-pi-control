@@ -868,12 +868,14 @@ class RealUnixClient:
 
 @dataclass
 class System:
-    """Facade bundling the four backends used by the probes."""
+    """Facade bundling the four backends used by the probes, and the sysfs root the USB probes read (None: no
+    USB bus, the default of a System built in a test)."""
 
     runner: CommandRunner
     procfs: ProcFs
     fs: FileSystem
     unix: UnixClient
+    sys_root: str | None = None
 
 
 def RealSystem() -> System:
@@ -882,6 +884,7 @@ def RealSystem() -> System:
         procfs=RealProcFs(),
         fs=RealFileSystem(),
         unix=RealUnixClient(),
+        sys_root="/sys",
     )
 
 
@@ -917,6 +920,7 @@ class FakeSystem:
     # configured_group_names={...} while effective_group_names=frozenset().
     effective_group_names: frozenset[str] = frozenset({"spi", "gpio"})
     configured_group_names: frozenset[str] = frozenset({"spi", "gpio"})
+    sys_root: str | None = None                                  # a sysfs tree for the USB probes (None: no USB bus)
 
     # CommandRunner
     def run(self, argv: list[str], timeout: float,
@@ -995,4 +999,4 @@ class FakeSystem:
 
     @property
     def system(self) -> System:
-        return System(runner=self, procfs=self, fs=self, unix=self)
+        return System(runner=self, procfs=self, fs=self, unix=self, sys_root=self.sys_root)

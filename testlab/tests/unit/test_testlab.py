@@ -21,7 +21,7 @@ from lhpc_testlab.system import LabRunner, build_lab_system
 from lhpc_testlab.testing import make_lab_root
 
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import FakeSystem, RealSystem
 from lhpc.core.services import ControllerService
 
 pytestmark = pytest.mark.lab_serial         # resets and fake daemons (testlab/tests/conftest.py)
@@ -74,6 +74,12 @@ def test_classify_deny_simulate_pass():
     assert rules.classify(["busctl", "call"])[0] == "simulate"
     assert rules.classify(["systemctl", "--user", "show", "u"])[0] == "simulate"
     assert rules.classify(["gcc", "-o", "x", "x.c"])[0] == "pass"
+
+
+def test_the_lab_system_reads_its_hosts_usb_bus(tmp_path, monkeypatch):
+    # The lab's USB probes read the real host, as the product does (its runner and filesystem are wrapped, not its
+    # sysfs root).
+    assert build_lab_system(make_lab_root(tmp_path, monkeypatch)).sys_root == RealSystem().sys_root == "/sys"
 
 
 def test_runner_denies_and_logs(tmp_path, monkeypatch):

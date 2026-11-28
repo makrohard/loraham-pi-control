@@ -25,7 +25,7 @@ ROUTES = ("/hardware", "/hardware/add", "/hardware/radio/r2", "/", "/stacks?open
 def _box(web, tmp_path, monkeypatch):
     """A list with a USB radio on a PC without the udev rule: the USB setup is needed."""
     radios_fixture.write(tmp_path, ROWS)
-    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: usb_access.RuleState.MISSING)
     monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: usb_access.Membership.ABSENT)

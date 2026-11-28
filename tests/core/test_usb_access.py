@@ -789,3 +789,13 @@ def test_loading_the_cli_web_and_bootstrap_modules_does_not_load_usb_access():
     out = subprocess.run([sys.executable, "-c", code], cwd=repo_paths.REPO, capture_output=True, text=True,
                          check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_a_system_without_a_usb_bus_lists_no_device_and_no_module():
+    """A System without a sysfs root (`sys_root` None, a test's default) has no USB bus: the listing reads, empty;
+    spi_ch341 is not loaded and no port is bound. A real root keeps its own answers (the tests above); a bad port
+    stays unknown whatever the root."""
+    assert ua.scan(None) == ua.Scan(Probe.PRESENT, ())
+    assert ua.ch341_module(None) is Probe.ABSENT
+    assert ua.ch341_binding("1-1.3", None) == ua.Binding(Probe.ABSENT)
+    assert ua.ch341_binding("../x", None) == ua.Binding(Probe.UNKNOWN)
