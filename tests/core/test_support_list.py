@@ -139,7 +139,8 @@ def test_an_install_of_every_stack_names_each_one_the_list_names(tmp_path, monke
 
 _SPI_REMEDY = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
 _PC = "unsupported on x86_64 (needs SPI)"
-_SWITCH = "; use the daemon backend: lhpc config reticulum@<rid> backend daemon"
+def _switch(sid):
+    return f"; use the daemon backend: lhpc config {sid}@<rid> backend daemon"
 
 
 @pytest.mark.parametrize("arch", ["x86_64\n", "aarch64\n"])
@@ -152,13 +153,13 @@ def test_a_device_a_pc_cannot_have_warns_with_the_support_reason_not_the_pi_reme
     gate = svc.install_dep_gate("meshtastic")
     dev = {k: [(d["what"].partition("SPI device")[0].removesuffix(" — "), d["install"]) for d in gate[k]
                if "SPI device" in d["what"]] for k in ("block", "warn")}      # (the text before the device, command)
-    assert dev == ({"block": [], "warn": [(_PC, "")]} if pc else {"block": [("", _SPI_REMEDY)], "warn": []}), dev
+    assert dev == ({"block": [], "warn": [(_PC + _switch("meshtastic"), "")]} if pc else {"block": [("", _SPI_REMEDY)], "warn": []}), dev
     plan = "\n".join(svc.auto_install(source="pinned", tests=False, apply=False).details)
     assert ("/boot/firmware" in plan) is (not pc)                  # the auto-install plan prints no Pi command on a PC
     # the backend a requirement names counts too: r2 runs Reticulum's spi backend, which has a daemon backend
     ret = {k: [d["what"].partition(" — ")[0] for d in svc.install_dep_gate("reticulum")[k] if _PC in d["what"]]
            for k in ("block", "warn")}
-    assert ret == ({"block": [], "warn": [_PC + _SWITCH]} if pc else {"block": [], "warn": []}), ret
+    assert ret == ({"block": [], "warn": [_PC + _switch("reticulum")]} if pc else {"block": [], "warn": []}), ret
     if pc:                                                          # the named switch is the remedy
         from lhpc.adapters.cli import main as cli
         monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
@@ -178,12 +179,12 @@ def test_the_pc_device_warning_reads_once_in_the_cli_and_on_the_confirm_page(tmp
     cli._print_install_dep_gate(svc, "meshtastic", check=True)
     out = capsys.readouterr().out
     assert [ln.partition(" — ")[0] for ln in out.splitlines() if _PC in ln] == \
-        [f"WARN  optional dependency not installed for 'meshtastic': {_PC}"], out
+        [f"WARN  optional dependency not installed for 'meshtastic': {_PC}{_switch('meshtastic')}"], out
     app = create_app(service_factory=lambda: svc)
     app.config["SESSION_COOKIE_SECURE"] = False
     c = app.test_client()
     csrf = parse(c.get("/stacks").get_data(as_text=True)).field_default("_csrf")
     doc = parse(c.post("/action", data={"_csrf": csrf, "op": "install", "target": "meshtastic"}).get_data(as_text=True))
-    assert f"{_PC} — SPI device" in doc.within(doc.find("div", class_="depnote-warn")[0]).text
+    assert f"{_PC}{_switch('meshtastic')} — SPI device" in doc.within(doc.find("div", class_="depnote-warn")[0]).text
     assert [b for b in doc.find("div", class_="depnote-bad") if _PC in b.text] == []
     assert [p for p in doc.find("pre", class_="next") if not p.text.strip()] == []     # no empty command box
