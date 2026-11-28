@@ -175,23 +175,24 @@ already holds a resource it needs. The modes:
 The radio claims:
 
 - `loraham.radio.<band>` — **provider** on the daemon for the band it runs; **exclusive** for a
-  direct radio user (meshtastic, reticulum). One stack per radio, in both start checks and the status; a holder no
-  record tells holds the whole band. Known, accepted limitation: the one known conflict this lets through is an
-  Uputronics dual board with a stack on each module (CE0 + CE1).
+  direct radio user (meshtastic or reticulum on backend `spi`). One stack per radio, in both start checks and the
+  status; a holder no record tells holds the whole band. Known, accepted limitation: the one known conflict this lets
+  through is an Uputronics dual board with a stack on each module (CE0 + CE1).
 - `loraham.daemon-socket.<band>` — **provider** on the daemon, **consumer** on every daemon-client
-  stack (kiss, meshcom, meshcore).
+  stack (kiss, meshcom, meshcore; meshtastic and reticulum on backend `daemon`).
 - `spi.bus.0` — the shared SPI bus, **cooperative** in group `spi.bus.0`: the daemon (and the
   Reticulum node) serialise every transfer through the daemon's fail-closed
   `<runtime>/state/loraham/spi0.lock` flock, so they may share the bus on opposite bands.
-- `spi.bus.0.unlocked` — meshtasticd drives the bus without that lock and claims this key
-  **exclusive**; so does the Reticulum node. `meshtastic + reticulum` is refused; `daemon +
+- `spi.bus.0.unlocked` — meshtasticd on backend `spi` drives the bus without that lock and claims this key
+  **exclusive**; so does the Reticulum node on backend `spi`. `meshtastic + reticulum` is refused; `daemon +
   meshtastic` on opposite bands is allowed (the policy below).
 
 **SPI policy.** With soft chip selects there is one SPI node, `/dev/spidev0.0` (overlay `spi0-0cs`;
 the chip selects are driven from userspace as GPIOs); kernel chip selects are below. The daemon's 433 radio
 is CS 8, its 868 radio CS 7, and meshtasticd's 868 radio CS 7. The daemon and the Reticulum
-interface take `spi0.lock`; meshtasticd does not. LHPC refuses meshtastic + reticulum together and
-allows daemon + meshtastic on opposite bands.
+interface take `spi0.lock`; meshtasticd on backend `spi` does not. LHPC refuses meshtastic + reticulum together and
+allows daemon + meshtastic on opposite bands. On backend `daemon` meshtasticd never opens the bus (its frames go
+through the daemon), so this policy and the warning below are about backend `spi` only.
 
 Chip-select mode (`lhpc/core/spi_mode.py`). Two boot configurations are supported:
 - soft: `dtparam=spi=on` + `dtoverlay=spi0-0cs`;
@@ -215,7 +216,7 @@ corrupted on either band — 433: 8/8 control and 15/16 soak frames received int
 39/40. At one of the 16 overlaps (22:56:59Z) meshtasticd logged RadioLib `err=-16`
 (`RADIOLIB_ERR_SPI_WRITE_FAILED`) and aborted on its `setStandby` assertion, and the daemon's frame
 of that second was never transmitted (`STATS TXERR 1`, no daemon log line). So on the shared bus
-the pair daemon 433 + meshtasticd 868 is **not safe under concurrent transmission**: one real
+the pair daemon 433 + meshtasticd 868 (backend `spi`) is **not safe under concurrent transmission**: one real
 overlap gave an SPI write failure, a meshtasticd crash and a lost daemon frame.
 
 Decided by the maintainer (2026-10-04): **allow, but warn.** The pair stays admitted, with this

@@ -191,6 +191,24 @@ def test_a_legacy_unsaved_running_instance_on_an_spi_radio_reads_spi(tmp_path):
         assert not (tmp_path / "config" / "stacks" / "meshtastic@r2.toml").exists()
 
 
+def test_the_shared_spi_warning_is_about_backend_spi_only(tmp_path):
+    # docs/architecture.md, SPI policy: on backend daemon meshtasticd never opens the bus, so a start of the daemon on
+    # 433 beside it on 868 carries no warning, nor the reverse; the same daemon start beside meshtasticd on spi does.
+    from lhpc.core.service_lifecycle_ops import SPI_SHARED_WARNING
+    warned = f"  [warning] {SPI_SHARED_WARNING}"
+    with _box(tmp_path / "spi", (SID, SID, "r2", "868")) as svc:
+        assert warned in svc.start("daemon", band="433").details
+    _backend(tmp_path / "daemon", "r2", "daemon")
+    _binary(tmp_path / "daemon", CAPABLE)
+    with _box(tmp_path / "daemon", (SID, SID, "r2", "868"), ("daemon", "loraham-daemon", "r2", "868")) as svc:
+        plan = svc.start("daemon", band="433")
+        assert plan.ok and warned not in plan.details, (plan.summary, plan.details)
+    with _box(tmp_path / "daemon", ("daemon", "loraham-daemon", "r1", "433")) as svc:
+        r2 = instances.copy_of(svc, SID, "r2")[0]
+        assert svc.save_config_bundle(SID, values={"node_name": "Field Node", "node_short": "FN1"}, inst=r2).ok
+        plan = svc.start(SID, band="868", inst=r2)
+        assert plan.ok and warned not in plan.details, (plan.summary, plan.details)
+
 # ---- the marker search (T8) -----------------------------------------------------------------------------------------
 
 def test_the_marker_is_a_byte_search_cached_by_the_files_mtime_and_size(tmp_path):
