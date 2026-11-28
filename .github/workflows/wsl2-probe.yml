@@ -23,12 +23,15 @@ jobs:
       WSL_UTF8: "1"
     steps:
       - name: LF line endings for the checkout
+        timeout-minutes: 2
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
 
       - name: WSL2 here?
         id: wsl
+        timeout-minutes: 25
         run: |
           set -uo pipefail
           export MSYS_NO_PATHCONV=1
@@ -64,6 +67,7 @@ jobs:
       - name: systemd and the user lhpc in the distro
         id: sysd
         if: steps.wsl.outputs.avail == 'true'
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           export MSYS_NO_PATHCONV=1
@@ -83,7 +87,9 @@ jobs:
           esac
 
       - name: The page, blocks 001-005, at ${{ github.sha }}
+        id: page
         if: steps.wsl.outputs.avail == 'true' && steps.sysd.outputs.stop != 'true'
+        timeout-minutes: 55
         run: |
           set -uo pipefail
           if ! python3 --version > /dev/null 2>&1; then
@@ -93,28 +99,41 @@ jobs:
             chmod 755 "$shim/python3"
             export PATH="$shim:$PATH"
           fi
-          python3 --version | tee -a "$EV/runner.txt"
+          python3 --version | tee -a "$EV/runner.txt" || {
+            echo "WSL2-PROBE RESULT: no python3 on the driver" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          # the Windows host id stays out of the uploaded evidence: doc-run reads it from the runner's temp dir
+          hid=$(cygpath -u "$RUNNER_TEMP")/host-id
           powershell.exe -NoProfile -Command '(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Cryptography).MachineGuid' \
-            | tr -d '\r' > "$EV/host-id"
-          [ -s "$EV/host-id" ] || { echo "no host id"; exit 1; }
+            | tr -d '\r' > "$hid"
+          [ -s "$hid" ] || { echo "no host id"; exit 1; }
           cut=$EV/install-pc-001-005.md
           awk '/^```bash$/ { n++ } n == 6 { exit } { print }' docs/install-pc.md > "$cut"
           n=$(grep -c '^```bash$' "$cut")
           [ "$n" = 5 ] || { echo "the cut page holds $n bash blocks, not 5"; exit 1; }
-          export DOC_RUN_SSH="$PWD/.github/doc-run/wsl-guest.sh" DOC_RUN_HOST_ID="$EV/host-id"
+          export DOC_RUN_SSH="$PWD/.github/doc-run/wsl-guest.sh" DOC_RUN_HOST_ID="$hid"
           rc=0; bash .github/doc-run/doc-run.sh "$cut" "$GITHUB_SHA" "$EV/doc-run" > "$EV/verdict.txt" || rc=$?
           echo "rc=$rc" >> "$EV/verdict.txt"
 
       - name: The result line
         if: always()
+        timeout-minutes: 5
         env:
           KERNEL: ${{ steps.wsl.outputs.kernel }}
           VER: ${{ steps.wsl.outputs.ver }}
           STATE: ${{ steps.sysd.outputs.state }}
+          STAGES: "wsl:25:${{ steps.wsl.outcome }} systemd:15:${{ steps.sysd.outcome }} page:55:${{ steps.page.outcome }}"
         run: |
           set -uo pipefail
           EV=${EV:-$(cygpath -u "$GITHUB_WORKSPACE")/wsl2-probe}
           mkdir -p "$EV"
+          # a stage that failed or hit its bound (a hung wsl.exe call) ends before its own line: name it
+          for s in $STAGES; do
+            IFS=: read -r name bound outcome <<< "$s"
+            case $outcome in failure|cancelled)
+              [ -s "$EV/result.txt" ] || echo "WSL2-PROBE RESULT: stage $name ended $outcome (failed, or timed out after its bound of $bound min)" \
+                | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY" ;;
+            esac
+          done
           if [ ! -s "$EV/result.txt" ]; then
             verdict=$(head -n 1 "$EV/verdict.txt" 2>/dev/null) || verdict=
             rc=$(grep '^rc=' "$EV/verdict.txt" 2>/dev/null) || rc=
@@ -128,6 +147,7 @@ jobs:
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
+        timeout-minutes: 10
         with:
           name: wsl2-probe
           path: wsl2-probe
