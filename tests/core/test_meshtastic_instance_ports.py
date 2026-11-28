@@ -63,7 +63,7 @@ def _mac_svc(tmp_path, machine_id=MACHINE_ID, rows=None):
 
 
 def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_none(tmp_path):
-    # red-before (2584ac4a): no MACAddress on any radio, so r2 shared r1's node number
+    # without a MACAddress r2 would share r1's node number
     from lhpc.core import commands
     svc = _mac_svc(tmp_path)
     r1 = _rendered(svc, tmp_path, "r1")[1]["General"]

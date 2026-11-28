@@ -269,6 +269,28 @@ def _mt(launches, rid):
     return [c for c, _band, r in launches if r == rid and c.startswith("meshtastic")]
 
 
+def test_meshtastic_on_the_daemon_starts_with_txmode_and_the_lbt_rows_never_a_radio_row_or_power(
+        box, tmp_path, monkeypatch):
+    # plan MT v6 §3.5: the bridge sets the radio rows and POWER is its ceiling; the start sends TXMODE + the LBT rows
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    svc = cli.ControllerService()
+    fake, path = svc._system.runner, "/tmp/loraconf-r3.sock"         # the FakeSystem (its unix client: watched)
+    fake.unix_replies[path] = b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=DIRECT\n"     # TXMODE needs its SET
+    request = fake.request
+
+    def daemon(p, payload, timeout, max_bytes):                  # the daemon takes the SET: its STATUS says so
+        if payload == b"SET TXMODE=MANAGED\n":
+            fake.unix_replies[p] = fake.unix_replies[p].replace(b"TXMODE=DIRECT", b"TXMODE=MANAGED")
+        return request(p, payload, timeout, max_bytes)
+    monkeypatch.setattr(fake, "request", daemon)
+    assert svc.save_daemon_params("meshtastic", {"POWER": "12", "CADIDLE": "60"}, rid="r3").ok
+    rc, out, _launches = run("start", "meshtastic@r3")
+    sets = sorted(d.decode().strip() for p, d in fake.sent if d.startswith(b"SET "))
+    assert (rc, {p for p, _d in fake.sent}, sets) == (0, {path}, sorted([
+        "SET TXMODE=MANAGED", "SET TXQUEUE=1", "SET CADMONITOR=0", "SET CADRSSI=-90", "SET CADWAIT=1000",
+        "SET CADIDLE=60", "SET CADTXAFTERTIMEOUT=1"])), out
+
+
 def test_meshtastic_on_a_usb_radio_starts_through_the_daemon_and_its_bridge(box, tmp_path, monkeypatch):
     # D2/D3: the default backend reaches any radio
     rc, out, launches = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)("start", "meshtastic@r3")

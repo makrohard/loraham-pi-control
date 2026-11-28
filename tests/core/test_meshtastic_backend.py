@@ -55,7 +55,7 @@ def _backends(svc):
 
 @contextlib.contextmanager
 def _box(tmp_path, *holders):
-    """The radio list BOX_H with `holders` running as real sleep processes under their spec's argv, each with its
+    """The four-radio list with `holders` running as real sleep processes under their spec's argv, each with its
     launch record: (stack, component, rid, band)."""
     radios_fixture.write(tmp_path, BOX_H)
     procs = [subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True)
