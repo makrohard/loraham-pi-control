@@ -22,6 +22,8 @@ Upgrading from 0.14.4
   bridge): until then a backend `daemon` start is refused and prints the commands.
 - A Meshtastic installed from the dev lane stays on its `master` commit until `lhpc update meshtastic --source dev
   --yes` moves it to `develop`; its warning about commits only this checkout has means `master`'s, which stay upstream.
+- A Meshtastic installed before has no bridge yet (backend `daemon` needs it): run `lhpc install meshtastic --yes`
+  before its next start; it adds the bridge and keeps the installed checkout.
 
 Fixed
 
