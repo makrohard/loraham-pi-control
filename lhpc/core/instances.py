@@ -957,6 +957,18 @@ def store(svc, sid: str, cfg_band: str, inst=None) -> dict:
     return svc._stack_config_cached(sid, "", store_inst(svc, sid, cfg_band, inst))
 
 
+def is_stored(svc, sid: str, cfg_band: str, inst, ch, count: int) -> bool:
+    """MT A1e: does the instance's own file (store) hold the posted param `ch`? Read for such a param only (a backend
+    save), never for every save; a file that does not read holds nothing here: the save's transaction reads it again
+    and gives it its typed refusal."""
+    from .config import ConfigError
+    try:
+        saved = store(svc, sid, cfg_band, inst)
+    except (ConfigError, OSError, ValueError):
+        return False
+    return svc._resolve_stored(saved, ch.kind, ch.comp.id, ch.param.name, count)[0] is not None
+
+
 
 def instance_rels(paths, stack, rels, keep: int, base: tuple = ()) -> list:
     """7d: `rels` plus, for every instance of `stack`, the same with `<rid>` after their first `keep` segments (the

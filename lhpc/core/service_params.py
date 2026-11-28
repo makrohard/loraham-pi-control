@@ -822,11 +822,11 @@ class ParamsConfigMixin:
         # saving a local value IDENTICAL to the global silently un-save it — breaking
         # the documented migration (set the SSID per stack, then change the global to
         # its base) whenever the global equalled the value being localized.
-        _saved, _counts = _instances.store(self, sid, cfg_band, inst), self._owner_param_counts(owner)
+        _counts = self._owner_param_counts(owner)
 
         def _default(ch):        # MT A1e: a STORED `spi_radio_default` param (the backend) has none: a choice is kept
-            if getattr(ch.param, "spi_radio_default", "") and self._resolve_stored(_saved, ch.kind, ch.comp.id, ch.param.name,
-                                                                                   _counts[ch.kind == "f"].get(ch.param.name, 0))[0] is not None:
+            if getattr(ch.param, "spi_radio_default", "") and _instances.is_stored(
+                    self, sid, cfg_band, inst, ch, _counts[ch.kind == "f"].get(ch.param.name, 0)):
                 return None
             return ("" if getattr(ch.param, "validator", "") in self._IDENTITY_ENFORCE
                     else self._param_default_canon(ch.param, cfg_band, band, inst))
