@@ -56,17 +56,21 @@ def test_a_group_the_system_does_not_have_is_no_start_requirement(tmp_path, abse
     assert any(r.groups for r in miss) is expect_missing
 
 
-@pytest.mark.parametrize("lookup, expected", [("found", True), (KeyError("spi"), False), (OSError(5, "EIO"), True)])
-def test_real_filesystem_group_exists_reads_the_group_database(monkeypatch, lookup, expected):
+@pytest.mark.parametrize("name", ["spi", "gpio"])
+@pytest.mark.parametrize("lookup, expected", [("found", True), (KeyError("x"), False), (OSError(5, "EIO"), True)])
+def test_real_filesystem_group_exists_reads_the_group_database(monkeypatch, name, lookup, expected):
     import grp
     from lhpc.core.probes.backends import RealFileSystem
+    asked = []
 
-    def getgrnam(name):
+    def getgrnam(n):
+        asked.append(n)
         if isinstance(lookup, Exception):
             raise lookup
         return object()
     monkeypatch.setattr(grp, "getgrnam", getgrnam)
-    assert RealFileSystem().group_exists("spi") is expected
+    assert RealFileSystem().group_exists(name) is expected
+    assert asked == [name]                                   # the group asked about, and only it
 
 
 def test_system_deps_shows_group_capability_with_grant_command(tmp_path):
