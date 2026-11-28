@@ -105,5 +105,5 @@ LHPC's managed firewall is nftables ([Firewall](firewall.md)); Ubuntu's ufw stay
 `.github/doc-run/doc-run.sh` runs every `bash` block of this page in order on a fresh Debian 13 and Ubuntu 26.04
 cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation: the commit under
 test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. A block that is
-exactly `sudo reboot` is run as a reboot the script waits for. A failed download reads `EXTERNAL-UNAVAILABLE`,
-never a pass.
+exactly `sudo reboot` is run as a reboot the script waits for. A download that ran out on the network or the
+server reads `EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.

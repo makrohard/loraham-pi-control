@@ -68,9 +68,12 @@ def external(what: str, block_log: str, step: str = "") -> str:
         return ""
     line = lines[at].strip()
     if _APT_DECISIVE.match(line):
+        # "no package" is an outage when an index fetch failed on the network or the server, never on a local
+        # address (a local mirror or proxy). Known limit: one index that failed + a package in none of the others
+        # reads the same; apt's output cannot tell the two apart.
         transfer = _apt_network(line) or bool(
             _APT_NO_PACKAGE.match(line)
-            and any(ln.startswith("W: ") and _apt_network(ln) for ln in lines))
+            and any(ln.startswith("W: ") and _apt_network(ln) and not _LOCAL.search(ln) for ln in lines))
         ext = f"EXTERNAL-UNAVAILABLE what={what}\n{' '.join(line.split())[:300]}\n" if transfer else ""
     else:
         ext = tl.external_unavailable(what, "\n".join(lines))
