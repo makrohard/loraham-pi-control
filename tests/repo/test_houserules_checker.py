@@ -4,9 +4,9 @@ range with that line HARD, each WARN condition passes it with that line WARN, a 
 The checker is a new invariant, so these are negative and positive fixture tests; no parent tree
 existed for a red-before. Assertions read the exit code and each line's verdict token, never prose.
 
-The attribution row reads the branch from CI's environment: `_run` and `_attribution` drop those variables unless a
-test sets them, so the runner's own branch never decides a test. The file's other checker calls inherit the
-environment, which holds while no CI branch carries an AI tool's name.
+The attribution row reads the branch from CI's environment: every test starts without those variables
+(tests/conftest.py `_no_ci_branch`) and a test that needs one passes it to `_run`, so the runner's own branch never
+decides a test.
 """
 import os
 import subprocess
@@ -71,14 +71,9 @@ def _commit(repo, files, msg=RED, author="makrohard"):
     _git(repo, "commit", "-q", "-m", msg, author=author)
 
 
-def _env(**ci):
-    """os.environ without CI's branch variables, plus the ones a test sets."""
-    return {**{k: v for k, v in os.environ.items() if k not in ("GITHUB_HEAD_REF", "GITHUB_REF_NAME")}, **ci}
-
-
 def _run(repo, *extra, ci=None):
     p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD", *extra], cwd=repo,
-                       capture_output=True, text=True, check=False, env=_env(**(ci or {})))
+                       capture_output=True, text=True, check=False, env={**os.environ, **(ci or {})})
     rows = {line.split()[0]: line.split()[-1] for line in p.stdout.splitlines()[1:] if line.strip()}
     rows["VERDICT"] = p.stdout.split("VERDICT", 1)[1].split()[0] if "VERDICT" in p.stdout else None
     return p.returncode, rows
@@ -619,7 +614,7 @@ def test_flasks_request_object_in_code_is_not_an_attribution_word(repo):
 
 def _attribution(repo):
     p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD"], cwd=repo, capture_output=True, text=True,
-                       check=False, env=_env())
+                       check=False)
     line = next(x for x in p.stdout.splitlines() if x.startswith("attribution"))
     return p.returncode, line.split()[-1], line.split("; words ", 1)[1].rsplit(None, 1)[0]
 

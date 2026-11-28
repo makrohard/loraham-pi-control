@@ -205,6 +205,15 @@ def _isolated_runtime_root(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_ci_branch(monkeypatch):
+    """HERMETIC: tools/check_houserules.py judges the branch CI names (GITHUB_HEAD_REF, else GITHUB_REF_NAME), and
+    every checker a test starts inherits the environment: the runner's own branch must never decide a test. A test
+    that needs one passes it to the checker explicitly."""
+    for name in ("GITHUB_HEAD_REF", "GITHUB_REF_NAME"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_binary_network(monkeypatch):
     """HERMETIC: the binary channel is the first lhpc feature that can fetch over HTTPS, and the
     CLI/web defaults route the three heavy stacks through it. A test that reaches the real
