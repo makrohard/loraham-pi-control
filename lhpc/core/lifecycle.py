@@ -294,8 +294,7 @@ class Lifecycle:
                 # stays blocked (fail-closed), never spawning a child that dies on a raw permission
                 # error. Read through the injectable seam so tests drive it with FakeSystem. A group the
                 # system does not have (a PC has no spi/gpio) is no requirement; an existing one still is.
-                need = {g for g in req.groups if self.system.fs.group_exists(g)}
-                if not need <= self.system.fs.effective_groups():
+                if not self.present_groups(req) <= self.system.fs.effective_groups():
                     missing.append(req)
                 continue
             if req.absent_file:
@@ -337,10 +336,15 @@ class Lifecycle:
         `usermod -aG`) but not yet EFFECTIVE in this process (restart/reboot pending). Such a req is
         still 'missing' for the START gate above (fail-closed), but the fix is a restart — NOT another
         usermod — so the render sites swap the grant command for GROUP_RESTART_HINT. False for a
-        non-group req or a genuinely-ungranted one."""
-        g = set(req.groups)
+        non-group req or a genuinely-ungranted one. Only the groups the system has count (present_groups)."""
+        g = self.present_groups(req)
         return bool(g) and g <= self.system.fs.configured_groups() \
             and not g <= self.system.fs.effective_groups()
+
+    def present_groups(self, req) -> set:
+        """The groups of a groups Requirement this system has: a group it does not have (a PC has no spi/gpio) is no
+        requirement; an existing one still is."""
+        return {g for g in req.groups if self.system.fs.group_exists(g)}
 
     def source_dir(self, comp: Component) -> Path:
         return self.paths.resolve_source(comp.source.path) if comp.source else self.paths.runtime_root

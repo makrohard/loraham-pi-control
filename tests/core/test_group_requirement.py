@@ -94,6 +94,18 @@ def test_group_capability_is_excluded_from_the_install_gate(tmp_path):
     assert any(d["runtime"] and not d["satisfied"] for d in svc.system_deps("meshtastic"))
 
 
+@pytest.mark.parametrize("absent, configured, pending", [
+    ({"gpio"}, {"spi"}, True),                # spi granted, not yet effective; gpio does not exist here
+    ({"gpio"}, set(), False),                 # spi not granted: the fix is a grant, not a restart
+    (set(), {"spi"}, False),                  # a Pi: gpio is still missing from the grant
+])
+def test_a_pending_restart_counts_only_the_groups_the_system_has(tmp_path, absent, configured, pending):
+    svc = _svc(tmp_path, effective=set(), configured=configured, absent=absent)
+    sd = [d for d in svc.system_deps("meshtastic") if d["runtime"]][0]
+    assert sd["satisfied"] is False
+    assert (GROUP_RESTART_HINT in sd["what"]) is pending
+
+
 def test_two_tier_group_states_gate_on_effective_hint_on_configured(tmp_path):
     from lhpc.core import deps
     comp_index = {}
