@@ -2,6 +2,8 @@
 one is taken, a named refusal when none is (the plan of record: UNATTENDED/B1b-page-ports/plan/PLAN-v3.md 3a48dcfb).
 The two-radio default list and an added radio: tests/web/test_stackweb.py. Through the public paths: the bulk
 `stack_webs_configure_apply`, the single `stack_web_view` + `stack_web_configure`, and `plan_stack_exposure`."""
+import re
+
 import pytest
 import radios_fixture
 
@@ -175,3 +177,55 @@ def test_a_port_param_save_is_judged_with_its_own_value_against_the_shared_owner
     assert not r.ok and any("port 8444 is already the graywolf@r1 web page's listener" in d for d in r.details), \
         r.details
     assert svc.save_config("kiss", {"kiss_port": "8070"}).ok              # its own move is judged by its new value
+
+
+# A stack settings file that does not read (as the settings-save rows of tests/core/test_listener_ports_per_instance.py):
+# no port owner is known, so no port is suggested and no page is saved (fail-closed), naming the file.
+UNREADABLE = pytest.mark.parametrize("body, error", [
+    (b"node_name = \n", r"Invalid value \(at line 1, column 13\)"),
+    (b"\xff\n", "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte")], ids=["malformed", "not-utf-8"])
+
+
+def _unreadable(tmp_path, body):
+    bad = tmp_path / "config/stacks/meshtastic@r2.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(body)
+    return rf"the stack listeners are unknown: {re.escape(str(bad))}: "
+
+
+@UNREADABLE
+def test_an_unsaved_page_s_panel_suggests_no_port_while_a_stack_file_does_not_read(tmp_path, body, error):
+    svc = _svc(tmp_path)
+    why = _unreadable(tmp_path, body) + error
+    v = svc.stack_web_view("meshtastic@r1")
+    assert v["suggested_port"] is None and re.fullmatch(rf"meshtastic@r1: {why}", v["suggested_note"]), v
+    assert [row["port"] for row in svc.stack_webs_overview()["stacks"]] == [None] * len(svc.stack_web_eligible())
+    assert svc._page_ports() == {}                                        # nothing for the firewall to pre-open
+
+
+@UNREADABLE
+def test_a_page_save_while_a_stack_file_does_not_read_is_refused_naming_it(tmp_path, body, error):
+    svc = _svc(tmp_path)
+    why = _unreadable(tmp_path, body) + error
+    store = tmp_path / "config/local.toml"
+    before = store.read_bytes() if store.exists() else None
+    r = svc.stack_web_configure("meshtastic@r1", port=8501)
+    assert (r.ok, r.summary, len(r.details)) == (False, "cannot configure 'meshtastic@r1' web UI — unmet "
+                                                        "requirement(s):", 1), r
+    assert re.fullmatch(rf"  - {why}", r.details[0]), r.details
+    assert (store.read_bytes() if store.exists() else None) == before
+
+
+@UNREADABLE
+def test_the_bulk_apply_of_saved_pages_while_a_stack_file_does_not_read_is_refused_naming_it(tmp_path, body, error):
+    svc = _svc(tmp_path)
+    ok, r = _bulk(svc)                                    # every page saved: the walk reads no listener
+    assert ok, (r.summary, r.details)
+    saved, store = _saved(svc), (tmp_path / "config/local.toml").read_bytes()
+    why = _unreadable(tmp_path, body) + error
+    svc._invalidate_config()
+    r = svc.stack_webs_configure_apply(**POLICY)
+    assert (r.ok, r.summary, len(r.details)) == (False, "cannot configure the stack web UIs — unmet requirement(s):",
+                                                 1), r
+    assert re.fullmatch(rf"  - {why}", r.details[0]), r.details
+    assert (tmp_path / "config/local.toml").read_bytes() == store and _saved(svc) == saved

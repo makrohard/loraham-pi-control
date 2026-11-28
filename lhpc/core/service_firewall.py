@@ -181,6 +181,8 @@ class FirewallOpsMixin:
             # nothing, so an empty list never reads "any"; nor is the console's or a listener's port pre-opened, even
             # where a hand-edited page port took one.
             from . import listeners
+            if self._owners_unknown():
+                return out                     # the listeners are unknown: no page is pre-opened (the view says why)
             reserved = {int(ws.port), *listeners.stack_listeners(self), *self._fw_page_port_conflicts()}
             out += [{"proto": "tcp", "family": "ipv4", "addr": "*", "port": port,
                      "allow_cidrs": [] if ap_managed else nets}
@@ -193,7 +195,7 @@ class FirewallOpsMixin:
         port is never pre-opened (`_fw_proxy_ingress`); the Firewall panel and `lhpc firewall` show the line."""
         from . import listeners
         cfg = self.config()
-        owners, pages = listeners.stack_listeners(self), {}
+        owners, pages = ({} if self._owners_unknown() else listeners.stack_listeners(self)), {}
         for sid, swc in (cfg.stackweb or {}).items():
             if getattr(swc, "port", 0):
                 pages.setdefault(int(swc.port), []).append(sid)
@@ -1176,7 +1178,8 @@ class FirewallOpsMixin:
             "mode": cand["mode"],
             "endpoints": rows,
             "proxy_ingress": cand["proxy_ingress"],           # locked/informational
-            "port_conflicts": list(self._fw_page_port_conflicts().values()),
+            "port_conflicts": ([f"{why} — no page port is pre-opened until that file reads"]
+                               if (why := self._owners_unknown()) else []) + list(self._fw_page_port_conflicts().values()),
             "ssh_ports": list(getattr(fwcfg, "ssh_ports", ()) or ()),
             "ap": cand["ap"],
             "status": st,

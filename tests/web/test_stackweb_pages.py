@@ -578,3 +578,19 @@ def test_every_instance_page_keeps_its_own_page_and_the_submenu_page_switches_ra
     wrap = doc.within(doc.by_id("stack-webservers-meshcom"))
     assert sorted(a["href"] for a in wrap.within(wrap.find("span", class_="bandswitch")[0]).find("a")) == [
         "/stacks/meshcom/menu/stack-webservers-meshcom?radio=r1", "/stacks/meshcom/menu/stack-webservers-meshcom?radio=r2"]
+
+
+def test_the_apps_page_renders_and_a_page_panel_names_a_stack_file_that_does_not_read(tmp_path, web):
+    # no port owner is known while it does not read, so no port is suggested (tests/web/test_stackweb_default_ports.py)
+    c = _two_radio_web(tmp_path, web)
+    bad = tmp_path / "config/stacks/meshtastic@r2.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(b"node_name = \n")
+    assert (c.get("/stacks").status_code, c.get("/stacks/menus").status_code) == (200, 200)
+    r = c.get("/stacks/meshtastic/body?radio=r1")
+    assert r.status_code == 200
+    doc = parse(r.get_data(as_text=True))
+    panel = doc.by_id("stack-webserver-meshtastic@r1")
+    assert panel is not None
+    assert (f"meshtastic@r1: the stack listeners are unknown: {bad}: Invalid value (at line 1, column 13)"
+            in " ".join(doc.within(panel).text.split()))
