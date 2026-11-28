@@ -6,19 +6,21 @@ Group membership is read through the injectable System seam, so tests drive it w
 """
 
 
+import pytest
+
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.lifecycle import GROUP_MISSING_HINT, GROUP_RESTART_CMD, GROUP_RESTART_HINT
 
 
-def _svc(tmp_path, groups=None, *, effective=None, configured=None):
+def _svc(tmp_path, groups=None, *, effective=None, configured=None, absent=()):
     # meshtasticd binary + SPI device present so ONLY the group requirement varies. By default the
     # process is EFFECTIVELY in `groups` and CONFIGURED into the same set (no restart pending); the two
     # tiers can be set independently to exercise the "granted, restart pending" state.
     eff = frozenset(effective if effective is not None else (groups or ()))
     cfg = frozenset(configured if configured is not None else (groups or ()))
-    fake = FakeSystem(effective_group_names=eff, configured_group_names=cfg,
+    fake = FakeSystem(effective_group_names=eff, configured_group_names=cfg, absent_group_names=frozenset(absent),
                       paths={"/usr/include/yaml-cpp/yaml.h", "/dev/spidev0.0",
                              str(tmp_path / "build/tools/meshtastic-cli/.venv/bin/meshtastic")})
     # meshtasticd is BUILT from a managed checkout now, so adopt the source and its build header:
@@ -40,6 +42,31 @@ def test_missing_requirements_flags_group_only_when_not_in_all_groups(tmp_path):
         life = svc._lifecycle()
         miss = life.missing_requirements(_meshtastic_comp(svc))
         assert any(r.groups for r in miss) is expect_missing, (groups, expect_missing)
+
+
+@pytest.mark.parametrize("absent, effective, expect_missing", [
+    ({"spi", "gpio"}, set(), False),          # a PC: neither group exists, so neither is required
+    ({"gpio"}, set(), True),                  # spi exists and the process is not in it
+    ({"gpio"}, {"spi"}, False),
+    (set(), set(), True),                     # a Pi: both exist, membership still decides
+])
+def test_a_group_the_system_does_not_have_is_no_start_requirement(tmp_path, absent, effective, expect_missing):
+    svc = _svc(tmp_path, effective=effective, configured=effective, absent=absent)
+    miss = svc._lifecycle().missing_requirements(_meshtastic_comp(svc))
+    assert any(r.groups for r in miss) is expect_missing
+
+
+@pytest.mark.parametrize("lookup, expected", [("found", True), (KeyError("spi"), False), (OSError(5, "EIO"), True)])
+def test_real_filesystem_group_exists_reads_the_group_database(monkeypatch, lookup, expected):
+    import grp
+    from lhpc.core.probes.backends import RealFileSystem
+
+    def getgrnam(name):
+        if isinstance(lookup, Exception):
+            raise lookup
+        return object()
+    monkeypatch.setattr(grp, "getgrnam", getgrnam)
+    assert RealFileSystem().group_exists("spi") is expected
 
 
 def test_system_deps_shows_group_capability_with_grant_command(tmp_path):

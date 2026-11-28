@@ -89,6 +89,7 @@ class FileSystem(Protocol):
     def is_char_device(self, path: str) -> bool: ...
     def effective_groups(self) -> frozenset[str]: ...   # process's EFFECTIVE group names (start gate)
     def configured_groups(self) -> frozenset[str]: ...  # operator's CONFIGURED group names (hint)
+    def group_exists(self, name: str) -> bool: ...      # the group is in the group database (start gate)
     def read_text(self, path: str, max_bytes: int) -> str: ...   # bounded; "" on any OSError
     def statvfs(self, path: str) -> dict | None: ...    # {"total_b","free_b","dev"}; None on OSError
     def listdir(self, path: str, max_entries: int) -> list[str]: ...  # bounded; [] on any OSError
@@ -791,6 +792,18 @@ class RealFileSystem:
             gids = list(set(os.getgroups()) | {os.getgid()})   # fallback if the passwd entry is absent
         return self._names_for_gids(gids)
 
+    def group_exists(self, name: str) -> bool:
+        """The group is in the group database. A PC has no spi/gpio groups, and a group the system does not
+        have is no start requirement; an unreadable database counts as present (fail-closed)."""
+        import grp
+        try:
+            grp.getgrnam(name)
+        except KeyError:
+            return False
+        except OSError:
+            return True
+        return True
+
 
 def _authenticate_tmp_peer(sock: socket.socket, path: str) -> None:
     """Authenticate the peer of a COMPATIBILITY `/tmp` socket via SO_PEERCRED before trusting a reply
@@ -917,6 +930,7 @@ class FakeSystem:
     # configured_group_names={...} while effective_group_names=frozenset().
     effective_group_names: frozenset[str] = frozenset({"spi", "gpio"})
     configured_group_names: frozenset[str] = frozenset({"spi", "gpio"})
+    absent_group_names: frozenset[str] = frozenset()              # groups the system does not have (a PC)
 
     # CommandRunner
     def run(self, argv: list[str], timeout: float,
@@ -974,6 +988,9 @@ class FakeSystem:
 
     def configured_groups(self) -> frozenset[str]:
         return self.configured_group_names
+
+    def group_exists(self, name: str) -> bool:
+        return name not in self.absent_group_names
 
     # UnixClient
     sent: list[tuple[str, bytes]] = field(default_factory=list)

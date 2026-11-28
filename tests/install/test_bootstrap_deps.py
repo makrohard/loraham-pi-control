@@ -243,7 +243,7 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
          wifi_iw_absent=False, fake_hwclock_absent=False, nm_devs=None, defroute_dev=None,
          chrony_conf=None, gpsd_default=None, lhpc_gps_source=None, runtime_root_env=True,
          operator_home=None, systemd_running=True, udev_running=True, usb_seams=True, extra_env=None, no_systemctl=False,
-         platform_machine="aarch64", platform_os_release='ID=debian\nVERSION_ID="13"\n'):
+         platform_machine="aarch64", platform_os_release='ID=debian\nVERSION_ID="13"\n', rtc=False, host_groups=None):
     fb, apt, um = _fakebin(tmp_path, no_sudo=no_sudo)
     if operator_home is not None:
         # The operator's home from `getent passwd` — a tmp dir, never a real user's home.
@@ -251,6 +251,14 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
         g.write_text('#!/usr/bin/env bash\nif [ "$1" = passwd ] && [ -n "${2:-}" ]; then\n'
                      f'\techo "$2:x:1000:1000::{operator_home}:/bin/bash"; exit 0\nfi\n'
                      'exec /usr/bin/getent "$@"\n')
+        g.chmod(0o755)
+    if host_groups is not None:
+        # The host's group database: `getent group <name>` answers from host_groups only (the real host's
+        # groups never count); every other getent call goes on as before.
+        g = fb / "getent"
+        rest = g.read_text().split("\n", 1)[1] if g.exists() else 'exec /usr/bin/getent "$@"\n'
+        g.write_text('#!/usr/bin/env bash\nif [ "$1" = group ]; then\n'
+                     f'\tcase " {" ".join(host_groups)} " in *" $2 "*) echo "$2:x:999:"; exit 0 ;; esac; exit 2\nfi\n' + rest)
         g.chmod(0o755)
     if wifi_iw_absent:
         (fb / "iw").unlink()                           # box without iw: `command -v iw` fails
@@ -279,8 +287,10 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
     # The platform: a Pi unless a test names another (the host's own `uname -m` and /etc/os-release never count).
     os_release = tmp_path / "os-release"
     os_release.write_text(platform_os_release)
+    if rtc:
+        (tmp_path / "rtc0").touch()                    # the machine's hardware clock (never the host's /dev/rtc0)
     env = {**os.environ, "PATH": path, "CONFIG_TXT": str(config),
-           "UNAME_M": platform_machine, "OS_RELEASE": str(os_release),
+           "UNAME_M": platform_machine, "OS_RELEASE": str(os_release), "RTC_DEV": str(tmp_path / "rtc0"),
            "MEMINFO": str(meminfo), "SWAPS": str(swaps),
            "LHPC_SWAPFILE": str(swapfile or (tmp_path / "swap.lhpc")),
            "FSTAB": str(fstab or (tmp_path / "fstab")),
@@ -550,6 +560,63 @@ def test_an_unsupported_platform_warns_and_the_run_goes_on(tmp_path, machine, os
     assert r.returncode == 0, r.stderr
     assert f"[bootstrap-deps] WARNING: unsupported platform ({seen}):" in r.stderr
     assert len(_merged_install(apt)) == 1
+
+
+@pytest.mark.parametrize("machine, os_release, has_lgpio", [("aarch64", _DEBIAN13, True), ("x86_64", _DEBIAN13, False),
+                                                            ("x86_64", _UBUNTU2604, False)])
+def test_the_pi_only_packages_ride_the_transaction_on_a_pi_only(tmp_path, machine, os_release, has_lgpio):
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"], platform_machine=machine,
+                             platform_os_release=os_release)
+    assert r.returncode == 0, r.stderr
+    (merged,) = _merged_install(apt)
+    assert "cmake" in merged.split()
+    assert ("liblgpio-dev" in merged.split()) is has_lgpio
+
+
+@pytest.mark.parametrize("machine, rtc, runs", [
+    ("aarch64", True, True),                  # a Pi: as before, whatever clock it has
+    ("aarch64", False, True),
+    ("x86_64", True, False),                  # a PC with its hardware clock: skipped
+    ("x86_64", False, True),                  # a PC without one: as on a Pi
+])
+def test_off_a_pi_the_time_source_runs_only_without_a_hardware_clock(tmp_path, machine, rtc, runs):
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"], platform_machine=machine, rtc=rtc)
+    assert r.returncode == 0, r.stderr
+    (merged,) = _merged_install(apt)
+    assert "cmake" in merged.split()
+    assert ({"chrony", "gpsd", "fake-hwclock"} <= set(merged.split())) is runs
+    assert ("time source SKIPPED: this machine has a hardware clock" in r.stdout) is not runs
+
+
+@pytest.mark.parametrize("mode", ["soft-cs", "hardware-cs"])
+def test_off_a_pi_config_txt_stays_untouched(tmp_path, mode):
+    r, cfg, _apt, _um = _run(tmp_path, ["--spi-mode", mode], platform_machine="x86_64", config_seed="# pc\n")
+    assert r.returncode == 0, r.stderr
+    assert cfg.read_text() == "# pc\n"
+    assert f"SPI: --spi-mode {mode} is for a Raspberry Pi; this machine uses skip." in r.stdout
+
+
+def test_on_a_pi_the_spi_mode_still_writes_config_txt(tmp_path):
+    r, cfg, _apt, _um = _run(tmp_path, ["--spi-mode", "soft-cs"], config_seed="# pi\n")
+    assert r.returncode == 0, r.stderr
+    assert cfg.read_text() == "# pi\ndtparam=spi=on\ndtoverlay=spi0-0cs\n"
+
+
+@pytest.mark.parametrize("host_groups, granted", [((), None), (("spi",), "spi"), (("spi", "gpio"), "spi,gpio")])
+def test_off_a_pi_only_the_hardware_groups_the_system_has_are_granted(tmp_path, host_groups, granted):
+    r, _cfg, _apt, um = _run(tmp_path, ["--spi-mode", "skip"], platform_machine="x86_64",
+                             host_groups=("plugdev", *host_groups))
+    assert r.returncode == 0, r.stderr
+    hw = [ln for ln in um.splitlines() if "spi" in ln or "gpio" in ln]
+    assert hw == ([] if granted is None else [f"usermod -aG {granted} {_USER}"])
+    assert "usermod -aG plugdev" in um                      # the USB grant is not a hardware group: unchanged
+
+
+def test_on_a_pi_the_hardware_groups_are_granted_without_a_lookup(tmp_path):
+    """A Pi grants spi,gpio as before, even when the lookup would not find them: a failed grant stays loud."""
+    r, _cfg, _apt, um = _run(tmp_path, ["--spi-mode", "skip"], host_groups=("plugdev",))
+    assert r.returncode == 0, r.stderr
+    assert f"usermod -aG spi,gpio {_USER}" in um.splitlines()
 
 
 # --- small-RAM swapfile provisioning --------------------------------------------------------------

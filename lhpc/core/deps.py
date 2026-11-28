@@ -23,7 +23,7 @@ from .lifecycle import (
     GROUP_RESTART_HINT,
     GUI_MISSING_HINT,
 )
-from .platforms import platform_sh
+from .platforms import PI_ONLY_PACKAGES, platform_sh
 
 NOT_EXECUTED_NOTE = "not executed by LHPC — run it yourself"
 
@@ -908,7 +908,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             for pkg in m.group(1).split():
                 if pkg.startswith("-"):               # drop flag tokens (-y, --no-install-recommends…)
                     continue
-                if pkg not in seen_pkgs:
+                if pkg not in seen_pkgs and pkg not in PI_ONLY_PACKAGES:
                     seen_pkgs.add(pkg)
                     apt_pkgs.append(pkg)
         elif c not in seen_blocks:
@@ -1079,7 +1079,11 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     # The platform (lhpc/core/platforms.py): a Pi by its CPU, a PC by x86 + a listed distribution. Unsupported is
     # a warning, never a stop. $PLATFORM picks the platform-specific steps below.
     out("# --- platform (pi / pc-debian13 / pc-ubuntu2604; unsupported = warning, continue) ---------------",
-        platform_sh())
+        platform_sh(),
+        "# The Pi-only packages ride the merged transaction on a Pi only.",
+        f'PI_PKGS="{" ".join(PI_ONLY_PACKAGES)}"',
+        '[ "$PLATFORM" = pi ] || PI_PKGS=""',
+        "")
 
     out("# polkitd (authorization daemon for the console's power buttons AND its Network panel —",
         "# systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run",
@@ -1165,6 +1169,12 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\tfi',
         '\tfi',
         "fi",
+        "# A PC keeps time in its battery-backed clock: off a Pi the time source runs only without one.",
+        'RTC_DEV="${RTC_DEV:-/dev/rtc0}"',
+        'if [ -z "$NO_TIME_SOURCE" ] && [ "$PLATFORM" != pi ] && [ -e "$RTC_DEV" ]; then',
+        '\tNO_TIME_SOURCE=1',
+        '\techo "[bootstrap-deps] time source SKIPPED: this machine has a hardware clock ($RTC_DEV)."',
+        "fi",
         '[ -n "$NO_TIME_SOURCE" ] && TIME_PKGS=""',
         "")
 
@@ -1190,7 +1200,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             '		echo "ERROR: dry-run: apt-get is not available — cannot simulate the transaction." >&2',
             "		exit 5",
             "	fi",
-            f'	DRY_PKGS="{pkgs_line} $POLKIT_PKG $TIME_PKGS"',
+            f'	DRY_PKGS="{pkgs_line} $PI_PKGS $POLKIT_PKG $TIME_PKGS"',
             "	# Simulate the DEFAULT transaction: same flags, same package set. The time-source",
             "	# pre-flight runs ABOVE this block, so $TIME_PKGS is already empty on a box configured",
             "	# for direct NMEA and the simulation reflects that (verified on box E, 2026-09-14).",
@@ -1247,6 +1257,11 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t"") echo "ERROR: --spi-mode is required (soft-cs | hardware-cs | skip)." >&2; usage; exit 2 ;;',
         '\t*) echo "ERROR: unknown --spi-mode: $SPI_MODE (soft-cs | hardware-cs | skip)." >&2; exit 2 ;;',
         "esac",
+        "# The SPI modes are a Pi's boot config: off a Pi config.txt stays untouched.",
+        'if [ "$PLATFORM" != pi ] && [ "$SPI_MODE" != skip ]; then',
+        '\techo "[bootstrap-deps] SPI: --spi-mode $SPI_MODE is for a Raspberry Pi; this machine uses skip."',
+        "\tSPI_MODE=skip",
+        "fi",
         'if [ -n "$SWAP_SIZE_MB" ]; then',
         "\t# Whole-string tests, no pipe: under pipefail an early-exiting `grep -q` reader can kill its",
         "\t# writer (SIGPIPE, 141) and invert the test; a per-line grep also passed a multi-line value.",
@@ -1381,7 +1396,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         # $POLKIT_PKG (polkitd, or empty when BOTH power and network controls are opted out)
         # rides the SAME merged transaction the dry-run simulates — an empty unquoted
         # expansion adds no argument.
-        out("    $POLKIT_PKG $TIME_PKGS")
+        out("    $PI_PKGS $POLKIT_PKG $TIME_PKGS")
         out("")
 
         if any(pkg == "nginx" or pkg.startswith("nginx-") for pkg in pk):
@@ -1851,12 +1866,24 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         # it is exactly what makes the rootless stacks unable to reach the radio. So it is reported
         # loudly and settled at the END, the same way the swap verdict is.
         out("# --- hardware group membership (granted to the resolved operator, never root) ------------",
-            f'if usermod -aG {groups_csv} "$OP"; then',
-            f'\techo "[bootstrap-deps] granted {groups_csv} to $OP — log out/in (or reboot) to take effect."',
-            "else",
-            f'\techo "ERROR: could not grant {groups_csv} to $OP — do those groups exist on this'
+            "# Off a Pi only the groups this system has: a PC has no SPI/GPIO header and no spi/gpio groups.",
+            f'HW_GROUPS="{groups_csv}"',
+            'if [ "$PLATFORM" != pi ]; then',
+            '\t_have=""',
+            '\tfor g in ${HW_GROUPS//,/ }; do',
+            '\t\tif getent group "$g" >/dev/null; then _have="${_have:+$_have,}$g"; fi',
+            "\tdone",
+            '\t[ "$_have" = "$HW_GROUPS" ] || echo "[bootstrap-deps] groups: $HW_GROUPS not all on this machine; granting only: ${_have:-none}."',
+            '\tHW_GROUPS="$_have"',
+            "fi",
+            'if [ -n "$HW_GROUPS" ]; then',
+            '\tif usermod -aG "$HW_GROUPS" "$OP"; then',
+            '\t\techo "[bootstrap-deps] granted $HW_GROUPS to $OP — log out/in (or reboot) to take effect."',
+            "\telse",
+            '\t\techo "ERROR: could not grant $HW_GROUPS to $OP — do those groups exist on this'
             ' system? Rootless SPI/GPIO access will NOT work until this is resolved." >&2',
-            "\t_GROUPS_FAILED=1",
+            "\t\t_GROUPS_FAILED=1",
+            "\tfi",
             "fi",
             "")
 

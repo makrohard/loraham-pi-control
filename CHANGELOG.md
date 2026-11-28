@@ -6,6 +6,8 @@ Added
 
 - `bootstrap-deps.sh` knows its platform: a Raspberry Pi, or Debian 13 / Ubuntu 26.04 on x86_64. On any other it
   prints a warning and continues.
+- On a PC, `bootstrap-deps.sh` leaves out the Pi-only parts (`config.txt`, `liblgpio-dev`, the spi/gpio grant, the
+  time source when the PC has a hardware clock); a stack start no longer requires a group the system does not have.
 
 ## 0.14.4
 
