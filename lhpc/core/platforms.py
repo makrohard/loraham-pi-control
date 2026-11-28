@@ -36,6 +36,10 @@ SUPPORTED_X86 = tuple(p.distro for p in PLATFORMS if not p.pi)
 # backend of the same stack (one through the daemon's USB radio) is never on it.
 PI_ONLY = (("meshtastic", "spi", "needs SPI"), ("reticulum", "spi", "needs SPI"))
 KERNEL_ARCH = "/proc/sys/kernel/arch"
+# Per artifact arch, the ELF interpreter every published artifact names (its psABI path; `file` on each published
+# executable shows it): present only when the userland is that arch, so a 32-bit OS on a 64-bit kernel has none. A
+# static or musl artifact would need another check.
+ELF_LOADER = {"aarch64": "/lib/ld-linux-aarch64.so.1", "amd64": "/lib64/ld-linux-x86-64.so.2"}
 
 
 def kernel_arch(fs) -> str:
