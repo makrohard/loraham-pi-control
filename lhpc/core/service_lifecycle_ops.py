@@ -1091,7 +1091,7 @@ class LifecycleOpsMixin:
                            f"'{bl['holder_stack']}' ({bl['holder']})")
         if not blockers and (_spi := self._spi_shared_warning(target, band, radio, prep.inst)):
             details.append(f"  [warning] {_spi}")
-        details += [f"  [warning] {w}" for w in _ohs.start_warnings(self, target, prep.inst)]
+        details += [f"  [warning] {w}" for w in (*_ohs.start_warnings(self, target, prep.inst), *instances.support_warnings(self, target, prep.inst))]
         return ActionResult(True, f"Run plan for '{instances.key(target, prep.inst)}': {len(order)} component(s) in order.",
                             details=details,
                             next_commands=[f"lhpc stack start {instances.named(self, target, prep.inst, band)} --yes"],
@@ -1618,7 +1618,7 @@ class LifecycleOpsMixin:
         if ok and (_ohw := _ohs.start_warnings(self, target, prep.inst)):
             out = [*out, *(f"  [warning] {w}" for w in _ohw)]
             warned = {**warned, "openhop_warnings": _ohw}   # the stack page's start note too
-        return ActionResult(ok, summary, details=out, results=tuple(results), data=warned,
+        return ActionResult(ok, summary, details=[*out, *(f"  [warning] {w}" for w in instances.support_warnings(self, target, prep.inst))], results=tuple(results), data=warned,
                             next_commands=[f"lhpc status {target}", f"lhpc logs {target}",
                                            f"lhpc stack stop {instances.named(self, target, prep.inst, prep.cfg_band)}"])
 

@@ -32,6 +32,32 @@ PI_ONLY_PACKAGES = ("liblgpio-dev",)
 
 SUPPORTED_X86 = tuple(p.distro for p in PLATFORMS if not p.pi)
 
+# The support list: the stack backends a PC cannot run, with the reason. Keyed by stack AND backend, so another
+# backend of the same stack (one through the daemon's USB radio) is never on it.
+PI_ONLY = (("meshtastic", "spi", "needs SPI"), ("reticulum", "spi", "needs SPI"))
+KERNEL_ARCH = "/proc/sys/kernel/arch"
+
+
+def kernel_arch(fs) -> str:
+    """This machine's CPU (`uname -m`) through the FileSystem seam; "" when unreadable (a fake system)."""
+    return fs.read_text(KERNEL_ARCH, 64).strip()
+
+
+def unsupported(machine, stack: str, backend: str) -> str:
+    """'' when the stack's backend runs here, else "unsupported on <machine> (<why>)". Only an x86 machine is held
+    to the list; an unknown one is not. A warning, never a refusal."""
+    if machine not in X86_MACHINES:
+        return ""
+    for s, b, why in PI_ONLY:
+        if (s, b) == (stack, backend):
+            return f"unsupported on {machine} ({why})"
+    return ""
+
+
+def doctor_lines(machine) -> list[str]:
+    """The doctor's support-list lines for this machine: one per row that applies here."""
+    return [f"{s} {b} backend: {why}" for s, b, _ in PI_ONLY if (why := unsupported(machine, s, b))]
+
 
 def os_release_id(text) -> tuple[str, str] | None:
     """(ID, VERSION_ID) from the text of /etc/os-release, quotes removed; None when either key is missing,
