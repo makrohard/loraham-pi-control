@@ -1387,6 +1387,12 @@ _M6_RETRY = ("WARNING: Retrying (Retry(total={}, connect=None, read=None, redire
      "Processing ./vendor/pynacl\n"
      "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
      "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # ... also a line that only contains the word "Retry" (it is no pip retry warning)
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "Retrying the download in 5 s\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
