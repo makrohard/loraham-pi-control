@@ -1,8 +1,10 @@
 """The platform support list in the controller: a start of a stack backend this machine cannot run carries a
 `[warning]` naming it (and so does its install), and the doctor lists the rows that apply. Never a refusal."""
-import pytest
+from dataclasses import replace
 
+import pytest
 import radios_fixture
+
 from lhpc.core import commands, instances
 from lhpc.core import config as _cfg
 from lhpc.core.paths import Paths
@@ -166,6 +168,20 @@ def test_a_device_a_pc_cannot_have_warns_with_the_support_reason_not_the_pi_reme
         assert cli.main(["config", "reticulum@r2", "backend", "daemon"]) == 0
         svc._invalidate_config()
         assert [d for d in svc.install_dep_gate("reticulum")["warn"] if _PC in d["what"]] == []
+
+
+def test_a_stack_without_a_daemon_backend_names_no_switch(tmp_path, monkeypatch):
+    """The switch is named only when the stack has a daemon backend: Meshtastic with an spi-only backend param (as it
+    was before its daemon backend) warns with the reason alone."""
+    svc = _svc(tmp_path, "x86_64\n")
+    st = svc.stack("meshtastic")
+    spi_only = replace(st, components=tuple(
+        replace(c, run_params=tuple(replace(p, choices=("spi",)) if p.name == instances.BACKEND else p
+                                    for p in c.run_params)) for c in st.components))
+    stack = svc.stack
+    monkeypatch.setattr(svc, "stack", lambda sid: spi_only if sid == "meshtastic" else stack(sid))
+    warn = [d["what"].partition(" — ")[0] for d in svc.install_dep_gate("meshtastic")["warn"] if _PC in d["what"]]
+    assert warn == [_PC], warn
 
 
 def test_the_pc_device_warning_reads_once_in_the_cli_and_on_the_confirm_page(tmp_path, capsys):
