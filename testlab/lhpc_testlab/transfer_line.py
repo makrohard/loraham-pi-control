@@ -27,10 +27,13 @@ _TRANSPORT = re.compile(
     r"|curl: \((?:5|6|7|28|35|52|56)\)")
 _CURL = re.compile(r"curl: \(\d+\)")
 # pip's outage shape: its retries ran out on a connection error, and only then it reports that
-# no version satisfies the requirement. A version that does not exist has no exhausted retry.
+# no version satisfies the requirement (pip 25 and 26 end on the second of these two lines). A
+# version that does not exist has no exhausted retry.
 _PIP_EXHAUSTED = re.compile(r"Retry\(total=0\b.*(?:NewConnectionError|ConnectTimeoutError"
-                            r"|ReadTimeoutError|name resolution)")
-_PIP_NOT_FOUND = "Could not find a version that satisfies the requirement"
+                            r"|ReadTimeoutError|NameResolutionError|Failed to resolve"
+                            r"|name resolution)")
+_PIP_NOT_FOUND = re.compile(r"Could not find a version that satisfies the requirement"
+                            r"|No matching distribution found for")
 
 
 def external_unavailable(what: str, text: str) -> str:
@@ -48,7 +51,7 @@ def external_unavailable(what: str, text: str) -> str:
         if _TRANSPORT.search(cause):
             line = f"{line} ({cause})"
     if not (_TRANSPORT.search(line)
-            or (_PIP_NOT_FOUND in line
+            or (_PIP_NOT_FOUND.search(line)
                 and any(_PIP_EXHAUSTED.search(x) for x in lines[:at]))):
         return ""
     return f"EXTERNAL-UNAVAILABLE what={what}\n{' '.join(line.split())[:300]}\n"

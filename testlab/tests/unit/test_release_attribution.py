@@ -1242,8 +1242,28 @@ def _meshcore_steps():
     ("WARNING: Retrying (Retry(total=4, connect=None)) after connection broken by "
      "'ConnectionError(...)': /simple/pynacl/\n"
      "ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/\n", "unmarked"),
+    # pip 26.2.1 and 25.1.1 as measured on an unresolvable index: they END on "No matching
+    # distribution found", after the "Could not find a version" line
+    ("WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) "
+     "after connection broken by 'NameResolutionError(\"HTTPSConnection(host='pypi.invalid', "
+     "port=443): Failed to resolve 'pypi.invalid' ([Errno -2] Name or service not known)\")': "
+     "/simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl\n", "external"),
+    ("WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) "
+     "after connection broken by 'NewConnectionError('<pip._vendor.urllib3.connection."
+     "HTTPSConnection object at 0x7f7be4770ad0>: Failed to establish a new connection: "
+     "[Errno -2] Name or service not known')': /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl\n", "external"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
+    ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
+     "1.5.0)\nERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # an exhausted retry before a decisive line that is not "no version": not a transfer
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by "
+     "'NameResolutionError(\"...: Failed to resolve 'pypi.invalid'\")': /simple/pynacl/\n"
+     "ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE.\n", "unmarked"),
     ("something nobody classified\n", "unmarked"),
 ])
 def test_a_fetching_build_step_is_judged_by_its_decisive_line(monkeypatch, step_output, expect):
