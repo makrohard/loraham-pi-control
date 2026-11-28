@@ -378,8 +378,9 @@ is a host test too; it runs against the pinned upstream in the built environment
   the stack's update (on its binary where available here, else on its own lane) and lhpc's own
   ([self-update](#self-update)).
 - Switching channels is an `install`, and the CLI says so.
-- An update from source (any `--source` but `binary`) refuses, as `install` does, while a mandatory system
-  dependency is missing, and names its install command.
+- An update that builds from source (a stack's lane or `--source`, not `binary`; a bare `lhpc update`: each
+  installed stack it updates so) refuses, as `install` does, while a mandatory system dependency is missing, and names
+  its install command.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (one
   exception, in [selections](provenance.md#selections)); a named
   `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over

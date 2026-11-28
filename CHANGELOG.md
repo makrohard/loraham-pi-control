@@ -11,8 +11,8 @@ Changed
   sends after a CAD timeout, with a 1 s CAD wait (other stacks keep theirs).
 - A second Meshtastic radio on one box is its own node: from r2 on, each radio gets its own node number (r2's changes
   once, it was r1's).
-- `lhpc update <stack>` from source refuses, as `install` does, while a mandatory system dependency is missing,
-  naming its install command (it used to build and then fail).
+- `lhpc update` refuses an update that builds from source, as `install` does, while a mandatory system dependency is
+  missing, naming its install command (it used to build and then fail).
 
 Upgrading from 0.14.4
 
