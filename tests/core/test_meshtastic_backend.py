@@ -76,7 +76,6 @@ def _box(tmp_path, *holders):
 
 @pytest.mark.parametrize("binary", [None, OLDER, CAPABLE], ids=["not-built", "older-build", "transparent-build"])
 def test_an_unsaved_instance_reads_spi_on_an_spi_radio_and_daemon_on_any_other_whatever_the_build(tmp_path, binary):
-    # red-before (250557b1): "" on every radio (no backend param), and meshtastic offered on r1/r2 only
     svc = _svc(tmp_path)
     _binary(tmp_path, binary)
     assert _backends(svc) == {"r1": "spi", "r2": "spi", "r3": "daemon", "r4": "daemon"}
@@ -123,7 +122,6 @@ def _order(svc, rid):
 
 def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_claim(tmp_path):
     ids, mt, order = _order(_svc(tmp_path), "r4")
-    # red-before (250557b1): no daemon, no bridge, the radio-band and bus claims
     assert [i for i in ids if i in ("loraham-daemon", "meshtastic-bridge", SID)] == [
         "loraham-daemon", "meshtastic-bridge", SID]
     assert _radio_side(mt) == [("loraham.daemon-socket.{radio:868}", "consumer"),
@@ -132,8 +130,9 @@ def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_clai
     bridge = next(c for _s, c in order if c.id == "meshtastic-bridge")
     argv = commands.expand_argv(bridge.run_argv, bridge, {}, None, "/rt", "/rt/src/b", "868",
                                 inst=instances.copy_of(_svc(tmp_path), SID, "r4")[0], daemon={"power": "14"})
-    assert argv[1:] == ["--listen", "127.0.0.1:24779", "--conf-socket", "/tmp/loraconf-r4.sock",
-                        "--data-socket", "/tmp/loraf-r4.sock", "--max-power", "14"]       # r4: 24380 + 3 x 133
+    assert argv == [".venv/bin/loraham-meshtastic-bridge",        # its own venv: a launch runs in its source
+                    "--listen", "127.0.0.1:24779", "--conf-socket", "/tmp/loraconf-r4.sock",   # r4: 24380 + 3 x 133
+                    "--data-socket", "/tmp/loraf-r4.sock", "--max-power", "14"]
 
 
 def test_the_spi_backend_runs_as_before(tmp_path):
@@ -154,7 +153,6 @@ def _lora(tmp_path, svc, rid):
 
 @pytest.mark.parametrize("mode", ["soft", "kernel"])
 def test_the_daemon_yaml_names_the_bridge_and_leaves_every_rf95_key_out(tmp_path, monkeypatch, mode):
-    # red-before (250557b1): Module RF95 with CS / IRQ / RF95_MAX_POWER; operator pins are kept for spi only
     monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: mode)
     svc = _svc(tmp_path)
     for rid in ("r2", "r4"):
