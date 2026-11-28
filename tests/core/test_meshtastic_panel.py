@@ -2,13 +2,13 @@
 panel shows Meshtastic's LongFast values, its radio rows greyed: the bridge is their one runtime applier (SET +
 read-back). LHPC sends TXMODE and the LBT rows once at the start, never the radio rows or POWER, and there is no Apply
 live. The panel's POWER is the bridge's TX power ceiling (`--max-power {daemon:power}`), fixed at the bridge's start.
-On `backend = spi` there is no panel. Box H: r1 loraham 433, r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio
-868 (USB)."""
+On `backend = spi` there is no panel. The list: r1 loraham 433, r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4
+PineDio 868 (USB). The start's SETs through the public start: tests/cli/test_stack_start_instance.py."""
 from __future__ import annotations
 
 import radios_fixture
 
-from lhpc.core import commands, daemon_params, instances, radio_start
+from lhpc.core import commands, instances, radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -47,7 +47,6 @@ def _sets(fake):
 def test_the_panel_shows_on_a_daemon_radio_and_none_on_spi(tmp_path):
     svc, _fake = _svc(tmp_path)
     view = svc.daemon_params_view("meshtastic", rid="r4")
-    # red-before (df0dbce9): {} — Meshtastic had no daemon panel
     assert view and (view["app_applied"], view["save_only"], view["can_apply"]) == (True, False, False), view
     assert svc.daemon_params_view("meshtastic", rid="r2") == {}           # an unsaved SPI radio: spi until its start
     radios_fixture.reticulum_backend(tmp_path, ["r4"], "spi", sid="meshtastic")
@@ -65,23 +64,9 @@ def test_the_panel_starts_from_longfast_with_the_radio_rows_greyed(tmp_path):
         "SYNC": "0x2B", "POWER": "14", "TXMODE": "MANAGED", "CADWAIT": "1000", "CADTXAFTERTIMEOUT": "1"}
     assert r3["FREQ"]["value"] == "433.875"
     assert sorted(n for n, r in r4.items() if r["app_owned"]) == sorted(("MODE", *RADIO_ROWS))
-    # the LBT rows of the other stacks keep the daemon's base
-    assert [(daemon_params.default_value(s, "868", "CADWAIT"), daemon_params.default_value(s, "868", "CADTXAFTERTIMEOUT"))
-            for s in ("meshtastic", "kiss", "meshcom")] == [("1000", "1"), ("1500", "0"), ("1500", "0")]
 
 
-# ---- the start's apply, Apply live --------------------------------------------------------------------------------------
-
-def test_the_start_sends_txmode_and_the_lbt_rows_never_a_radio_row_or_power(tmp_path):
-    svc, fake = _svc(tmp_path)
-    assert svc.save_daemon_params("meshtastic", {"POWER": "12", "CADIDLE": "60"}, rid="r4").ok
-    lines, _tx_ok, gate = svc._apply_stack_daemon_params("meshtastic", "868", "r4")
-    # red-before (df0dbce9): no line, {} — nothing applied for a stack that was no daemon client
-    assert gate == "" and "  [ok] 868: TXMODE already MANAGED" in lines, lines    # the daemon's STATUS has it already
-    assert _sets(fake) == {"TXQUEUE": "1", "CADMONITOR": "0", "CADRSSI": "-90", "CADWAIT": "1000", "CADIDLE": "60",
-                           "CADTXAFTERTIMEOUT": "1"}, lines
-    assert {p for p, _d in fake.sent} == {"/tmp/loraconf-r4.sock"}
-
+# ---- Apply live -----------------------------------------------------------------------------------------------------
 
 def test_apply_live_is_refused_while_it_runs(tmp_path, monkeypatch):
     svc, fake = _svc(tmp_path)

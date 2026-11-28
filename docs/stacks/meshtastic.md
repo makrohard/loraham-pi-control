@@ -138,7 +138,7 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
   (That line and "Started Tx"/"Completed sending" are DEBUG: `lhpc config meshtastic@<rid> loglevel debug`.)
 - The node number follows the node's MAC: r1's is the Pi's Bluetooth MAC (its YAML sets no `MACAddress`); each
   further radio's YAML sets `General.MACAddress` to a MAC derived from the box's `/etc/machine-id` and the radio id,
-  so two radios of one box are two nodes. A new machine-id (a reflash) gives r2..r64 new node numbers.
+  so two radios of one box are two nodes.
 - A new image, `lhpc clean meshtastic --purge` or a deleted `state/<rid>/meshtasticd` gives the node a
   new key. After a purge or a deleted state its node number stays (the same MAC); a new image keeps r1's (the Pi's
   MAC) and, with its new machine-id, gives r2..r64 new ones.

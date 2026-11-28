@@ -602,7 +602,7 @@ def test_app_apply_holds_the_band_claim_against_a_competing_start(tmp_path, monk
 
 def test_meshtastic_panel_on_a_daemon_radio_has_no_apply_live(web, tmp_path):
     # plan MT v6 §3.5: its bridge sets the radio rows, LHPC sends TXMODE + the LBT rows at the start: Save, never Apply
-    # live. red-before (df0dbce9): no daemon panel
+    # live
     import radios_fixture
     radios_fixture.reticulum_backend(tmp_path, ["r1"], "daemon", sid="meshtastic")
     row = _row(web().get("/stacks?open=meshtastic&radio=r1").get_data(as_text=True), "meshtastic")
