@@ -325,9 +325,12 @@ def setup_needed(rule: RuleState, member: Membership) -> bool:
     return not (rule is RuleState.CURRENT and member in (Membership.MEMBER, Membership.PENDING))
 
 
-def rule_state(models: dict, etc_root: Path | str = "/") -> RuleState:
-    """The installed udev rule vs the text the table renders now: CURRENT, MISSING, STALE (a row added since
-    the bootstrap ran, or an edited or partial file) or UNKNOWN (unreadable)."""
+def rule_state(models: dict, etc_root: Path | str | None) -> RuleState:
+    """The installed udev rule under `etc_root` (the System's, `System.etc_root`) vs the text the table renders now:
+    CURRENT, MISSING, STALE (a row added since the bootstrap ran, or an edited or partial file) or UNKNOWN
+    (unreadable). None is a System without an installed rule: MISSING."""
+    if etc_root is None:
+        return RuleState.MISSING
     want = udev_rules_text(models).encode()
     try:
         have = (Path(etc_root) / RULES_PATH.lstrip("/")).read_bytes()

@@ -21,6 +21,7 @@ import stat
 import struct
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -868,14 +869,42 @@ class RealUnixClient:
 
 @dataclass
 class System:
-    """Facade bundling the four backends used by the probes, and the sysfs root the USB probes read (None: no
-    USB bus, the default of a System built in a test)."""
+    """Facade bundling the four backends used by the probes, and the host facts the USB probes read: the sysfs
+    root (None: no USB bus), the root holding the udev rule (None: no rule installed) and the group reader
+    (None: no group can be named, UNKNOWN). The defaults are a System built in a test: no host read."""
 
     runner: CommandRunner
     procfs: ProcFs
     fs: FileSystem
     unix: UnixClient
     sys_root: str | None = None
+    etc_root: str | None = None
+    usb_groups: Callable[[], tuple] | None = None
+
+
+def _gid_name(gid: int) -> str:
+    import grp
+    return grp.getgrgid(gid).gr_name
+
+
+def host_usb_groups() -> tuple:
+    """(effective group names, the account's configured group names, euid) of this process for the USB access
+    checks, the names as frozensets (the library's input type). A group that cannot be named makes that set None,
+    which the library reads as UNKNOWN: never a guessed "no access"."""
+    import grp
+    import pwd
+    euid = os.geteuid()
+    try:
+        effective = frozenset(_gid_name(g) for g in {os.getegid(), *os.getgroups()})
+    except (KeyError, OSError):
+        effective = None
+    try:
+        pw = pwd.getpwuid(euid)
+        configured = frozenset({g.gr_name for g in grp.getgrall() if pw.pw_name in g.gr_mem}
+                               | {_gid_name(pw.pw_gid)})
+    except (KeyError, OSError):
+        configured = None
+    return effective, configured, euid
 
 
 def RealSystem() -> System:
@@ -885,6 +914,8 @@ def RealSystem() -> System:
         fs=RealFileSystem(),
         unix=RealUnixClient(),
         sys_root="/sys",
+        etc_root="/",
+        usb_groups=host_usb_groups,
     )
 
 
@@ -921,6 +952,7 @@ class FakeSystem:
     effective_group_names: frozenset[str] = frozenset({"spi", "gpio"})
     configured_group_names: frozenset[str] = frozenset({"spi", "gpio"})
     sys_root: str | None = None                                  # a sysfs tree for the USB probes (None: no USB bus)
+    etc_root: str | None = None                                  # a root holding the udev rule (None: none installed)
 
     # CommandRunner
     def run(self, argv: list[str], timeout: float,
@@ -999,4 +1031,7 @@ class FakeSystem:
 
     @property
     def system(self) -> System:
-        return System(runner=self, procfs=self, fs=self, unix=self, sys_root=self.sys_root)
+        # The USB group reader answers from the fake's group fields (one group model for SPI and USB); euid -1 =
+        # unknown, so node_access never stats a real /dev node.
+        return System(runner=self, procfs=self, fs=self, unix=self, sys_root=self.sys_root, etc_root=self.etc_root,
+                      usb_groups=lambda: (self.effective_group_names, self.configured_group_names, -1))

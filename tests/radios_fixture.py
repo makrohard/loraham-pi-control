@@ -15,6 +15,16 @@ def write(root, rows=RADIOS):
     (root / "config" / "radios.toml").write_text(radios.render(tuple(rows)))
 
 
+def udev_rule_root(root) -> str:
+    """An etc root under `root` holding the current USB udev rule (what the USB host setup installs), for a
+    System's `etc_root`: the rule read through the service, never the host's /etc."""
+    from lhpc.core import radio_models, usb_access
+    rule = root / "etc-root" / usb_access.RULES_PATH.lstrip("/")
+    rule.parent.mkdir(parents=True, exist_ok=True)
+    rule.write_text(usb_access.udev_rules_text(radio_models.load()))
+    return str(root / "etc-root")
+
+
 def reticulum_backend(root, rids, value="spi"):
     """Save Reticulum's `backend` (plan reti v21 §1, B1) on each radio of `rids` under the runtime root `root`: a test
     of the direct-SPI node (its claims, requirements, no daemon) saves `spi`; the default is `daemon`."""

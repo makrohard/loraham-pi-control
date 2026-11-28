@@ -7,6 +7,7 @@ import radios_fixture
 import repo_paths
 
 from lhpc.core import radios, usb_access
+from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.radio_detect import run
 from lhpc.core.usb_access import Membership, Probe, RuleState
 
@@ -59,3 +60,47 @@ def test_the_bind_points_at_the_setup_only_while_it_is_needed(web, tmp_path, mon
     page = _text(c)
     assert says in page and (SETUP in page) is anchor
     assert (RELOGIN in page) is (member is Membership.PENDING)          # H21: the login is blamed only when pending
+
+
+def _system_box(web, tmp_path, monkeypatch, rows, fake):
+    """No rule_state or plugdev stub: the line reads the service's System (its groups, its udev rule root). The node
+    check is a recorder with node_access's signature: it says ABSENT and keeps the groups and euid it was given."""
+    radios_fixture.write(tmp_path, rows)
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
+    seen = []
+
+    def node_access(device, effective_groups, euid, **kw):
+        seen.append((effective_groups, euid))
+        return Probe.ABSENT
+    monkeypatch.setattr(usb_access, "node_access", node_access)
+    monkeypatch.setattr(run, "detect_stick", lambda svc, model, port: run.Detected("found", "found", "", ""))
+    return web(system=fake.system), seen
+
+
+def _granted(tmp_path):
+    """plugdev granted, not yet effective, with the current rule under the System's etc root: PENDING."""
+    fake = FakeSystem(effective_group_names=frozenset(), configured_group_names=frozenset({"plugdev"}))
+    fake.etc_root = radios_fixture.udev_rule_root(tmp_path)
+    return fake
+
+
+@pytest.mark.parametrize("fake, says", [(_granted, RELOGIN), (lambda tmp_path: FakeSystem(), ADD_SETUP)],
+                         ids=["granted", "default"])
+def test_the_add_line_reads_the_systems_groups_and_rule(web, tmp_path, monkeypatch, csrf, fake, says):
+    system = fake(tmp_path)
+    c, seen = _system_box(web, tmp_path, monkeypatch, SPI, system)
+    c.post("/hardware/add", data={"_csrf": csrf(c), "model": "meshstick-1262", "port": "1-1.3"})
+    calls = list(seen)
+    assert says in _text(c)
+    assert calls == [(system.effective_group_names, -1)]          # the fake's groups, never the host's
+
+
+@pytest.mark.parametrize("fake, says", [(_granted, RELOGIN), (lambda tmp_path: FakeSystem(), SETUP)],
+                         ids=["granted", "default"])
+def test_the_bind_line_reads_the_systems_groups_and_rule(web, tmp_path, monkeypatch, csrf, fake, says):
+    system = fake(tmp_path)
+    c, seen = _system_box(web, tmp_path, monkeypatch, USB, system)
+    c.post("/hardware/bind", data={"_csrf": csrf(c), "rid": "r2", "port": "1-1.3"})
+    calls = list(seen)
+    assert says in _text(c)
+    assert calls == [(system.effective_group_names, -1)]          # the fake's groups, never the host's

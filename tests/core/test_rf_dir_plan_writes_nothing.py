@@ -41,7 +41,7 @@ def test_a_refused_plan_creates_nothing(tmp_path):
 def test_a_plan_with_params_but_a_refusal_creates_nothing(tmp_path, monkeypatch):
     # e.g. a USB stick that is not there: the plan has its params and refuses; nothing is created for it.
     svc = _svc(tmp_path)
-    monkeypatch.setattr(radio_start, "usb_precheck", lambda radio, model, sys_root: "the stick is not plugged in")
+    monkeypatch.setattr(radio_start, "usb_precheck", lambda radio, model, system: "the stick is not plugged in")
     params, refusal, _notes = radio_start.launch_plan(svc, "r1")
     assert params is not None and refusal == "the stick is not plugged in"
     assert not (tmp_path / "logs").exists()

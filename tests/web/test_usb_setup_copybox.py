@@ -6,6 +6,7 @@ import radios_fixture
 import repo_paths
 
 from lhpc.core import radios, usb_access
+from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.usb_access import Membership, Probe, RuleState
 
 STICKS = repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick"
@@ -36,4 +37,31 @@ def test_a_host_without_the_rule_shows_the_copybox(web, tmp_path, monkeypatch):
 
 def test_a_host_without_plugdev_shows_the_copybox(web, tmp_path, monkeypatch):
     page = _page(web, tmp_path, monkeypatch, RuleState.CURRENT, Membership.ABSENT)
+    assert 'id="usb-copybox"' in page
+
+
+def _system_page(web, tmp_path, monkeypatch, fake):
+    """GET /hardware with the rule and the groups read through the service's System (no rule_state or plugdev stub):
+    the same current-rule etc root for every case, so two responses differ only in the fake's groups."""
+    radios_fixture.write(tmp_path, ROWS)
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    fake.etc_root = radios_fixture.udev_rule_root(tmp_path)
+    res = web(system=fake.system).get("/hardware")
+    return res.status_code, res.get_data(as_text=True)
+
+
+def test_the_systems_rule_and_plugdev_show_no_copybox(web, tmp_path, monkeypatch):
+    plugdev = frozenset({"plugdev"})
+    status, page = _system_page(web, tmp_path, monkeypatch,
+                                FakeSystem(effective_group_names=plugdev, configured_group_names=plugdev))
+    assert status == 200 and 'data-rid="r2"' in page
+    assert 'id="usb-copybox"' not in page
+
+
+def test_the_systems_rule_without_plugdev_shows_the_copybox(web, tmp_path, monkeypatch):
+    """Control of the pair (green before the fix on a host without the rule or without plugdev; the pair is red on
+    any host)."""
+    status, page = _system_page(web, tmp_path, monkeypatch, FakeSystem())         # the fake's groups: spi, gpio
+    assert status == 200 and 'data-rid="r2"' in page
     assert 'id="usb-copybox"' in page

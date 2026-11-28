@@ -528,6 +528,11 @@ def test_an_unreadable_rule_file_is_unknown(tmp_path, break_it):
     assert ua.rule_state(MODELS, tmp_path) is ua.RuleState.UNKNOWN
 
 
+def test_a_system_without_an_etc_root_has_no_rule_installed():
+    # None = a System built in a test: no rule is installed, and the host's /etc is never read.
+    assert ua.rule_state(MODELS, None) is ua.RuleState.MISSING
+
+
 def test_spi_ch341_loaded_not_loaded_unknown(root):
     """T-U2, B5 (module): /sys/module/spi_ch341 present / absent; /sys/module itself unreadable is unknown."""
     assert ua.ch341_module(root) is Probe.PRESENT

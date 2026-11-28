@@ -8,6 +8,7 @@ import repo_paths
 
 from lhpc.core import radio_start, radios, usb_access
 from lhpc.core.paths import Paths
+from lhpc.core.probes import backends
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 from lhpc.core.usb_access import Probe
@@ -66,10 +67,10 @@ def test_a_refused_usb_radio_is_never_launched(tmp_path, monkeypatch):
 
 
 def test_the_access_inputs_are_the_librarys_types():
-    # The library judges groups only as a frozenset (anything else is UNKNOWN): the inputs this box gives it
-    # are real answers, never UNKNOWN from a wrong type.
+    # The library judges groups only as a frozenset (anything else is UNKNOWN): the inputs the real reader gives it
+    # are real answers, never UNKNOWN from a wrong type. It reads this host on purpose: types only.
     from lhpc.core.usb_access import Membership
-    effective, configured, euid = radio_start._groups()
+    effective, configured, euid = backends.host_usb_groups()
     assert type(effective) is frozenset and type(configured) is frozenset and type(euid) is int
     assert usb_access.plugdev(effective, configured) is not Membership.UNKNOWN
 
@@ -77,11 +78,49 @@ def test_the_access_inputs_are_the_librarys_types():
 def test_a_group_that_cannot_be_named_is_unknown_never_no_access(monkeypatch):
     def unnamed(gid):
         raise KeyError(gid)
-    monkeypatch.setattr(usb_access, "_group_name", unnamed)
-    effective, configured, _euid = radio_start._groups()
+    monkeypatch.setattr(backends, "_gid_name", unnamed)
+    effective, configured, _euid = backends.host_usb_groups()
     assert (effective, configured) == (None, None)
     from lhpc.core.usb_access import Membership
     assert usb_access.plugdev(effective, configured) is Membership.UNKNOWN
+
+
+def test_the_usb_groups_come_from_the_services_system():
+    # A fake answers from its own group fields (euid -1 = unknown: no real /dev node is judged); a System without a
+    # reader names no group, UNKNOWN everywhere. Neither reads this host's groups.
+    spi_gpio = frozenset({"spi", "gpio"})
+    assert radio_start._groups(FakeSystem().system) == (spi_gpio, spi_gpio, -1)
+    bare = backends.System(runner=None, procfs=None, fs=None, unix=None)
+    assert radio_start._groups(bare) == (None, None, -1)
+
+
+def test_the_start_precheck_judges_the_node_with_the_systems_groups(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, SERIALLESS, monkeypatch)
+    seen = []
+
+    def node_access(device, effective_groups, euid, **kw):           # a recorder with node_access's signature
+        seen.append((effective_groups, euid))
+        return Probe.PRESENT
+    monkeypatch.setattr(usb_access, "node_access", node_access)
+    assert radio_start.start_plan(svc, "r2")[1] == ""
+    assert seen == [(frozenset({"spi", "gpio"}), -1)]                   # the fake's groups, never the host's
+
+
+@pytest.mark.parametrize("groups, rule, want", [
+    (frozenset({"plugdev"}), True, ("plugdev_member", "rule_current")),
+    (None, False, ("plugdev_absent", "rule_missing")),
+], ids=["set", "default"])
+def test_the_doctors_group_and_rule_lines_read_the_services_system(tmp_path, monkeypatch, groups, rule, want):
+    """The pair: "default" is its control (green before the fix on a host without plugdev and without the rule, as a
+    CI runner); the pair is red on any host."""
+    from lhpc.core.usb_flow import DOCTOR_TEXTS
+    _svc(tmp_path, SERIALLESS, monkeypatch)                            # the hardware list, the scan and node stubs
+    fake = FakeSystem() if groups is None else FakeSystem(effective_group_names=groups, configured_group_names=groups)
+    if rule:
+        fake.etc_root = radios_fixture.udev_rule_root(tmp_path)
+    lines = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)).doctor().details
+    for key in want:
+        assert "  " + DOCTOR_TEXTS[key] in lines, (key, lines)
 
 
 def test_the_doctor_prints_the_usb_lines_for_a_usb_row(tmp_path, monkeypatch):

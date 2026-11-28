@@ -20,7 +20,9 @@ def build_lab_system(paths) -> System:
                   procfs=real.procfs,
                   fs=LabFs(real.fs, paths),
                   unix=real.unix,
-                  sys_root=real.sys_root)
+                  sys_root=real.sys_root,
+                  etc_root=real.etc_root,
+                  usb_groups=real.usb_groups)
 
 
 class LabRunner:

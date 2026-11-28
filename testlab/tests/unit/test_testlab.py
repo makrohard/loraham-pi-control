@@ -78,8 +78,10 @@ def test_classify_deny_simulate_pass():
 
 def test_the_lab_system_reads_its_hosts_usb_bus(tmp_path, monkeypatch):
     # The lab's USB probes read the real host, as the product does (its runner and filesystem are wrapped, not its
-    # sysfs root).
-    assert build_lab_system(make_lab_root(tmp_path, monkeypatch)).sys_root == RealSystem().sys_root == "/sys"
+    # sysfs root, its udev rule root or its group reader).
+    lab, real = build_lab_system(make_lab_root(tmp_path, monkeypatch)), RealSystem()
+    assert (lab.sys_root, lab.etc_root, lab.usb_groups) == (real.sys_root, real.etc_root, real.usb_groups)
+    assert (real.sys_root, real.etc_root) == ("/sys", "/")
 
 
 def test_runner_denies_and_logs(tmp_path, monkeypatch):

@@ -31,7 +31,7 @@ def start_plan(svc, rid: str) -> tuple:
         settings = _settings(svc, radio, model)
     except ValueError as exc:
         return None, str(exc), ()
-    refusal = radio_daemon.start_refusal(radio, _daemon_procs(svc)) or usb_precheck(radio, model, svc._system.sys_root) or ""
+    refusal = radio_daemon.start_refusal(radio, _daemon_procs(svc)) or usb_precheck(radio, model, svc._system) or ""
     rf_log = svc._resolved_param_value("daemon", "run", svc.DAEMON_ID, rflog.RF_LOG_PARAM, radio.band,
                                        daemon_inst(radio.id, radio.band))   # K8f S4-4c: this radio's daemon store
     port = ""
@@ -138,40 +138,28 @@ def stick_port(serial: str, port: str, found) -> tuple:
     return port, ""
 
 
-def usb_precheck(radio, model, sys_root) -> str:
+def usb_precheck(radio, model, system) -> str:
     """Table P (B5): "" when the radio may start, else the refusal. An SPI row always passes; a USB row is checked
     against the attached sticks and its node's access (usb_flow.start_precheck, which never raises). A node this
     account cannot open adds the USB setup's pointer (P10)."""
     from . import usb_access, usb_flow
-    effective, _configured, euid = _groups()
-    v = usb_flow.start_precheck(radio, model, lambda: usb_access.scan(sys_root),
+    effective, _configured, euid = _groups(system)
+    v = usb_flow.start_precheck(radio, model, lambda: usb_access.scan(system.sys_root),
                                 lambda d: usb_access.node_access(d, effective, euid))
     if v.outcome == "proceed":
         return ""
     return f"{radio.id}: {v.reason}" + (f"; {USB_SETUP_HINT}" if v.copybox else "")
 
 
-def _groups() -> tuple:
-    """(effective group names, the account's configured group names, euid) for the USB access checks, the names
-    as frozensets (the library's input type). A group that cannot be named makes that set None, which the library
-    reads as UNKNOWN: never a guessed "no access"."""
-    import grp
-    import os
-    import pwd
+def _no_groups() -> tuple:
+    return None, None, -1
 
-    from . import usb_access
-    euid = os.geteuid()
-    try:
-        effective = frozenset(usb_access._group_name(g) for g in {os.getegid(), *os.getgroups()})
-    except (KeyError, OSError):
-        effective = None
-    try:
-        pw = pwd.getpwuid(euid)
-        configured = frozenset({g.gr_name for g in grp.getgrall() if pw.pw_name in g.gr_mem}
-                               | {usb_access._group_name(pw.pw_gid)})
-    except (KeyError, OSError):
-        configured = None
-    return effective, configured, euid
+
+def _groups(system) -> tuple:
+    """(effective group names, the account's configured group names, euid) for the USB access checks, from the
+    System's reader (`System.usb_groups`; the real one: backends.host_usb_groups). A System without one names no
+    group: (None, None, -1), which the library reads as UNKNOWN, never a guessed "no access"."""
+    return (system.usb_groups or _no_groups)()
 
 
 def doctor_usb(svc) -> list:
@@ -183,10 +171,10 @@ def doctor_usb(svc) -> list:
     if state.kind != radios.VALID:
         return []
     models = radio_models.load()
-    effective, configured, euid = _groups()
+    effective, configured, euid = _groups(svc._system)
     root = svc._system.sys_root
     probes = usb_flow.UsbProbes(
-        scan=lambda: usb_access.scan(root), rule_state=lambda: usb_access.rule_state(models),
+        scan=lambda: usb_access.scan(root), rule_state=lambda: usb_access.rule_state(models, svc._system.etc_root),
         ch341_module=lambda: usb_access.ch341_module(root), ch341_binding=lambda p: usb_access.ch341_binding(p, root),
         plugdev=lambda: usb_access.plugdev(effective, configured), libusb=usb_access.libusb,
         node_access=lambda d: usb_access.node_access(d, effective, euid),
@@ -384,7 +372,7 @@ _DENIED_MEMBER = (" — plugdev is effective and the udev rule is current, yet t
                   " (another udev rule or the device's mode)")
 
 
-def _access_line(msg: str, no_access: bool) -> tuple:
+def _access_line(svc, msg: str, no_access: bool) -> tuple:
     """(message, copybox) after an add or a bind: the USB setup box is pointed at only while the setup is still needed
     (the page shows it then); with the rule current and plugdev granted but not yet effective there is no box, so the
     line says the membership takes effect at the next login (W18-1) — only when it is PENDING; an effective member that
@@ -392,8 +380,8 @@ def _access_line(msg: str, no_access: bool) -> tuple:
     from . import usb_access
     if not no_access:
         return msg, False
-    effective, configured, _euid = _groups()
-    rule = usb_access.rule_state(radio_models.load())
+    effective, configured, _euid = _groups(svc._system)
+    rule = usb_access.rule_state(radio_models.load(), svc._system.etc_root)
     member = usb_access.plugdev(effective, configured)
     if usb_access.setup_needed(rule, member):
         return msg, True
@@ -469,8 +457,9 @@ def hardware_view(svc) -> dict:
                for c in usb_flow.usb_choices(found, m).items if c.selectable and not _holder(state.radios, c)]
     box = None
     if any(r["choices"] is not None for r in rows):            # W226: only where the USB host setup is not set
-        effective, configured, _ = _groups()
-        if usb_access.setup_needed(usb_access.rule_state(models), usb_access.plugdev(effective, configured)):
+        effective, configured, _ = _groups(svc._system)
+        if usb_access.setup_needed(usb_access.rule_state(models, svc._system.etc_root),
+                                   usb_access.plugdev(effective, configured)):
             box = usb_flow.copybox(svc._paths, _account(), models)
     return {"kind": state.kind, "reasons": list(state.reasons), "rows": rows, "addable": addable, "copybox": box}
 
@@ -625,11 +614,11 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     if reasons:
         return False, "; ".join(reasons), False
     device = next((d for d in found.devices if d.port == port), None)
-    effective, _configured, euid = _groups()
+    effective, _configured, euid = _groups(svc._system)
     access = usb_access.node_access(device, effective, euid) if device else usb_access.Probe.UNKNOWN
-    return (True, *_access_line(f"{rid} added: {m.id} on {band} MHz, " + (f"serial {choice.serial}" if choice.serial
-                                                                         else f"port {port} (no serial)"),
-                                access is usb_access.Probe.ABSENT))
+    added = f"{rid} added: {m.id} on {band} MHz, " + (f"serial {choice.serial}" if choice.serial
+                                                      else f"port {port} (no serial)")
+    return (True, *_access_line(svc, added, access is usb_access.Probe.ABSENT))
 
 
 def bind_usb(svc, rid: str, port: str) -> tuple:
@@ -651,7 +640,7 @@ def _bind_usb(svc, rid: str, port: str) -> tuple:
     if choice is None:
         return False, f"no stick of {model.id} is listed on port {port}", False
     device = next((d for d in found.devices if d.port == port), None)
-    effective, _configured, euid = _groups()
+    effective, _configured, euid = _groups(svc._system)
     access = usb_access.node_access(device, effective, euid) if device else usb_access.Probe.UNKNOWN
     owned = frozenset(r["pid"] for r in svc._lifecycle().owned_records(svc.DAEMON_ID)
                       if svc._lifecycle().verify_owned(r)[0])
@@ -661,8 +650,8 @@ def _bind_usb(svc, rid: str, port: str) -> tuple:
     reasons = radios.save(svc._paths, b.radios)
     if reasons:
         return False, f"{rid}: " + "; ".join(reasons), False
-    return (True, *_access_line(f"{rid} bound to the stick on port {port}" + (f" ({choice.serial})" if choice.serial
-                                                                             else ""), b.copybox))
+    bound = f"{rid} bound to the stick on port {port}" + (f" ({choice.serial})" if choice.serial else "")
+    return (True, *_access_line(svc, bound, b.copybox))
 
 
 def setup_radios(paths, setup_id: str) -> tuple:
