@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Added
+
+- `bootstrap-deps.sh` knows its platform: a Raspberry Pi, or Debian 13 / Ubuntu 26.04 on x86_64. On any other it
+  prints a warning and continues.
+
 Fixed
 
 - `lhpc update <component>` for a component of a stack with a published binary names the stack to update (and

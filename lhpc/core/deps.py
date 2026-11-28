@@ -23,6 +23,7 @@ from .lifecycle import (
     GROUP_RESTART_HINT,
     GUI_MISSING_HINT,
 )
+from .platforms import platform_sh
 
 NOT_EXECUTED_NOTE = "not executed by LHPC — run it yourself"
 
@@ -1073,8 +1074,14 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\t*) echo "ERROR: unknown argument: $1" >&2; usage; exit 2 ;;',
         "\tesac",
         "done",
-        "",
-        "# polkitd (authorization daemon for the console's power buttons AND its Network panel —",
+        "")
+
+    # The platform (lhpc/core/platforms.py): a Pi by its CPU, a PC by x86 + a listed distribution. Unsupported is
+    # a warning, never a stop. $PLATFORM picks the platform-specific steps below.
+    out("# --- platform (pi / pc-debian13 / pc-ubuntu2604; unsupported = warning, continue) ---------------",
+        platform_sh())
+
+    out("# polkitd (authorization daemon for the console's power buttons AND its Network panel —",
         "# systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run",
         "# simulation. It is omitted only when BOTH features are opted out — a rule without its",
         "# daemon would be dead weight, and either rule alone still needs polkitd.",

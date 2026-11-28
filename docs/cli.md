@@ -70,6 +70,9 @@ sudo bash bootstrap-deps.sh --spi-mode soft-cs        # or hardware-cs | skip; -
 sudo bash bootstrap-deps.sh --spi-mode soft-cs --with-gui   # ONLY on a machine with a display
 ```
 
+It runs on a Raspberry Pi, or on Debian 13 / Ubuntu 26.04 on x86_64; on any other platform it prints a
+warning and continues.
+
 `bootstrap-deps.sh` flags:
 
 - `--dry-run` — simulate the default apt transaction; exit 0 only if it resolves cleanly and pulls

@@ -658,7 +658,8 @@ def test_line_groups_of_an_unknown_transport_are_unknown(transports):
 
 @pytest.mark.parametrize("text, expected", [
     ('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nID=debian\nVERSION_ID="13"\n', Probe.PRESENT),
-    ("ID=ubuntu\nID_LIKE=debian\nVERSION_ID='24.04'\n", Probe.PRESENT),
+    ("ID=ubuntu\nID_LIKE=debian\nVERSION_ID='26.04'\n", Probe.PRESENT),
+    ("ID=ubuntu\nVERSION_ID=24.04\n", Probe.ABSENT),
     ("ID=fedora\nVERSION_ID=41\n", Probe.ABSENT),
     ("ID=debian\nVERSION_ID=12\n", Probe.ABSENT),
     ("ID=ubuntu\nVERSION_ID=24.10\n", Probe.ABSENT),
