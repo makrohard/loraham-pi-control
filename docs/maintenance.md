@@ -54,6 +54,9 @@ identity-proves every stack a pin release may move, on pushes to `main` and on d
 and only after `testlab` passed, is the slow-target build row below. On a `cons/*` branch (run by
 dispatch only), a newer run of a workflow cancels that branch's older run of it; nothing else is cancelled.
 
+`.github/workflows/install-pc.yml`, on pushes to `main` and on dispatch, not a required check: the PC install page
+run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](install-pc.md#how-this-page-is-tested)).
+
 No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
 `tests/test-fetch-qemu.sh` in `pin-validation`.
 

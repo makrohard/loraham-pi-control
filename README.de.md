@@ -17,10 +17,8 @@ Smartphone, oder über die Kommandozeile.
 
   > ## → [Fertiges Image holen](https://github.com/makrohard/loraham-images)
 
-- **Ein Linux-PC (x86) mit [USB-Stick](#hardware)?** Selbst installieren:
-  **[manuelle Installation](#manuelle-installation)** (die Schritte sind für einen Pi geschrieben und
-  erprobt). Überspring die Pi-spezifischen Schritte: nimm `--spi-mode skip`, lass `lhpc hardware loraham` weg;
-  richte deinen Stick ein wie unter [USB-Funkgeräte](docs/usb-radios.md).
+- **Ein Linux-PC (x86) mit [USB-Stick](#hardware)?** Selbst installieren: **[Installation auf einem PC](docs/install-pc.md)**
+  (englisch).
 
 - **Keine Hardware?** Im Browser oder im Test-Lab ausprobieren:
 
@@ -120,7 +118,7 @@ Position (GPS) ist eine globale Quelle mit einem Schalter pro Stack: [GPS](docs/
 
 Von der frisch geflashten Karte zu laufenden Stacks, der Reihe nach.
 
-#### 1. Karte vorbereiten *(PC: überspringen — nimm dein installiertes Linux)*
+#### 1. Karte vorbereiten *(PC: [Installation auf einem PC](docs/install-pc.md))*
 
 Raspberry Pi Imager: **Modell** wählen, **Raspberry Pi OS Lite (64-bit)**, und vor dem Flashen
 **Hostname, Benutzername, WLAN + Land, SSH aktivieren** setzen.
@@ -185,7 +183,7 @@ bash bootstrap-deps.sh --dry-run
 sudo bash bootstrap-deps.sh --spi-mode soft-cs
 ```
 
-*(PC: `--spi-mode skip`)*
+*(PC: [Installation auf einem PC](docs/install-pc.md))*
 
 - **Root erforderlich** (`sudo bash …`); das Skript selbst ruft nie sudo auf.
 - **`--spi-mode` ist Pflicht** — `soft-cs` (LoRaHAM Pi / Uputronics / Waveshare, inkl. dual) ·
@@ -271,7 +269,7 @@ lhpc config operator --callsign YOURCALL  # optional; YOURCALL = dein Basis-Rufz
 lhpc hardware loraham                     # dein Funk-Setup aus dem Katalog:
 ```
 
-*(PC: überspringen; richte deinen Stick ein wie unter [USB-Funkgeräte](docs/usb-radios.md))*
+*(PC: [Installation auf einem PC](docs/install-pc.md))*
 
 <details><summary><em>Der Hardware-Katalog — jedes <code>lhpc hardware</code>-Setup</em></summary>
 

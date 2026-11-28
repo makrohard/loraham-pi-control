@@ -1215,6 +1215,21 @@ def test_the_transfer_classifier_is_one_stdlib_module():
     assert names and names <= set(sys.stdlib_module_names) | {"__future__"}, names
 
 
+def test_the_lab_judges_lhpcs_err_line_as_it_stands():
+    """An `ERR` summary stays decisive in the lanes (the doc-run's own filter of LHPC's summary lines is not the
+    lab's): the binary channel's exhausted download names its reason there."""
+    import types
+
+    import lhpc_testlab.release as rel
+    out = ("download failed: <urlopen error [Errno -3] Temporary failure in name resolution> — retrying in 300 s\n"
+           "ERR   Binary install of 'meshcom' refused: download failed: <urlopen error [Errno -3] Temporary "
+           "failure in name resolution>\n")
+    text = rel._step_text(types.SimpleNamespace(stdout=out, stderr=""))
+    err = out.splitlines()[-1]
+    assert text.splitlines()[-1] == err
+    assert rel.external_unavailable("install:meshcom", text).splitlines()[1] == " ".join(err.split())
+
+
 def _meshcore_steps():
     from lhpc.core.manifest import default_manifest_path, load_manifest
     st = next(s for s in load_manifest(default_manifest_path()) if s.id == "meshcore")

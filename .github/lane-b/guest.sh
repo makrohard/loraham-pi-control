@@ -1,5 +1,6 @@
 # Sourced by lane-b.yml's from-topic job (bash, set -euo pipefail) and its evidence steps: the Pi OS guest's
-# preparation, boot and waits, and the stop of every writer into the evidence.
+# preparation, boot and waits, and the stop of every writer into the evidence. Its second consumer is the PC doc-run
+# (.github/doc-run/doc-run.sh and install-pc.yml): g, the waits and stop_writer, with G_SSH set after the source.
 # Needs WORK (pios.img, deb.raw, key, key.pub there) and EV (the evidence dir). Every wait is a bounded poll.
 G_SSH=(ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5
        -i "$WORK/key" -p 2222 lhpc@127.0.0.1)
