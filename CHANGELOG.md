@@ -14,6 +14,16 @@ Added
   Meshtastic installs from source there.
 - Install LHPC on a Debian 13 or Ubuntu 26.04 PC with the new guide, docs/install-pc.md.
 
+Fixed
+
+- A 32-bit OS on a 64-bit CPU (such as 32-bit Raspberry Pi OS on a Pi 4/5) no longer gets a prebuilt binary it
+  cannot run; a new install builds from source.
+
+Upgrading from 0.14.4
+
+- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): `lhpc install <stack> --source pinned
+  --yes` for each such stack.
+
 ## 0.14.4
 
 - MeshCom-Firmware: 2dcac7d85 -> 5bca4703b (v4.40a.11.22-42-g5bca4703), used by meshcom-firmware
