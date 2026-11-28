@@ -5,12 +5,27 @@ that does not may still be taken, but the chances are lower and it will take lon
 
 ## Contents
 
+- [Set up](#set-up)
 - [Before you change code, tests or docs](#before-you-change-code-tests-or-docs)
 - [Branches](#branches)
 - [Commits](#commits)
 - [What should be green](#what-should-be-green)
 - [What a good change looks like](#what-a-good-change-looks-like)
 - [Adding a stack](#adding-a-stack)
+
+## Set up
+
+Python 3.11 or newer, from a clone:
+
+```bash
+git clone https://github.com/makrohard/loraham-pi-control.git
+cd loraham-pi-control
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e '.[dev]' -e ./testlab
+```
+
+The gates in [What should be green](#what-should-be-green) then run from that shell.
 
 ## Before you change code, tests or docs
 
@@ -20,21 +35,23 @@ Read the rules for what you change first:
   deterministic and able to fail, and which rules CI checks.
 - **Docs and CHANGELOG:** [the docs rules](docs/maintenance.md#docs-and-changelog).
 - **House rules:** `python tools/check_houserules.py <base>..HEAD` passes before you push
-  ([the check](docs/maintenance.md#policy)); CI runs it on every pull request and on pushes to `dev` and
+  ([the check](docs/maintenance.md#policy)), every row but one: the attribution row accepts only the
+  maintainer's and his release bot's commit authors, so on an outside contributor's commits it reads HARD.
+  CI runs it on every pull request and on pushes to `dev` and
   `main`, and a HARD line fails the job.
 
 ## Branches
 
 - **Open your PR against `dev`**, from a topic branch rebased on `dev`; it lands as **one
-  commit** (squash-merge).
+  commit**.
 - The branch model: [branches and releases](docs/maintenance.md#branches-and-releases); release
   checklists and incidents: [MAINTAINING](MAINTAINING.md).
 
 ## Commits
 
 - **One change, one commit**, and it is complete: code, its tests and the docs it changes,
-  together. It adds no `CHANGELOG.md` line: a release's section is written once, before its tag
-  ([docs and CHANGELOG](docs/maintenance.md#docs-and-changelog)). Fix-ups are squashed on the
+  together. Its `CHANGELOG.md` lines follow
+  [docs and CHANGELOG](docs/maintenance.md#docs-and-changelog). Fix-ups are squashed on the
   topic branch before it lands.
 - **The subject names the change** in at most 72 characters, present tense, no prefix ritual
   (`firewall: bootstrap renders the operator scripts`, `known-working: a binary stack is told it
@@ -46,8 +63,7 @@ Read the rules for what you change first:
 
 ## What should be green
 
-Run these locally in a venv with `pip install -e .[dev]` and `pip install -e ./testlab` before
-opening the PR. CI runs them and
+Run these locally from the venv of [Set up](#set-up) before opening the PR. CI runs them and
 more on every PR: [what CI enforces](docs/maintenance.md#what-ci-enforces).
 
 | gate | command |
