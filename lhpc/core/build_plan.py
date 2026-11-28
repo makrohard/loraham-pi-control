@@ -128,9 +128,27 @@ def binary_update_refusal(svc, target: str, err: str) -> tuple[str, list[str]]:
         if not owner_err:
             return f"it ships in the '{owner}' binary — update the stack", [f"lhpc update {owner} --source binary --yes"]
         return f"it ships in the '{owner}' binary; {owner_err}", [f"lhpc update {target} --source pinned --yes"]
-    why = f"it has no binary of its own; it updates with the '{owner}' stack or, when lhpc runs it itself, with lhpc"
+    why = f"it has no binary of its own; {updates_with(owner)}"
     stack_update = f"lhpc update {owner} --yes" if owner_err else f"lhpc update {owner} --source binary --yes"
     return (f"{why}; {owner_err}" if owner_err else why), [stack_update, "lhpc self-update"]
+
+
+def updates_with(owner: str) -> str:
+    """What updates a part of stack `owner` that has nothing of its own to update: the stack, or lhpc itself for a part
+    lhpc runs (its GPS bridges). The one phrase both refusals below use."""
+    return f"it updates with the '{owner}' stack or, when lhpc runs it itself, with lhpc"
+
+
+def component_pointers(owner: str, comp_id: str, updatable: bool) -> tuple[list[str], list[str]]:
+    """(detail lines, next commands) for component `comp_id` of stack `owner` named where a stack is wanted: install
+    works on its stack; `lhpc update <comp>` is offered only for a component that updates on its own (`updatable`),
+    else its stack's update and lhpc's own — never the component itself (that update comes back to this refusal)."""
+    install = f"  Install works on whole stacks: lhpc install {owner}"
+    if updatable:
+        return ([install, f"  To refresh just this source:   lhpc update {comp_id}"],
+                [f"lhpc install {owner}", f"lhpc update {comp_id}"])
+    return ([install, f"  It has no source of its own: {updates_with(owner)}"],
+            [f"lhpc install {owner}", f"lhpc update {owner}", "lhpc self-update"])
 
 
 def consumed_sources(comp, by_id: dict, source_dir, binary: bool = False) -> list[tuple[str, str]]:

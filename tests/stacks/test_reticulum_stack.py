@@ -868,25 +868,6 @@ def test_a_receipt_covers_a_dependency_of_a_dependency(tmp_path, monkeypatch):
 # rather than replaced by a synthetic box that would only re-pin the implementation.
 
 
-def test_a_component_id_is_told_which_stack_owns_it():
-    """`install` adopts a whole STACK (a lone component leaves unmet build_requires and
-    a broken run order); `update` refreshes ONE source. That split is deliberate — but
-    `lhpc install rns-lora-interface` answered "Unknown stack" and listed stacks, when
-    the id IS known, just at the other granularity."""
-    from lhpc.core.services import ControllerService
-
-    svc = ControllerService()
-    res = svc._unknown_stack("rns-lora-interface")
-    assert res.ok is False
-    assert "component of the 'reticulum' stack" in res.summary
-    assert "lhpc install reticulum" in res.next_commands
-    assert "lhpc update rns-lora-interface" in res.next_commands
-
-    # A genuine typo still gets the stack list.
-    typo = svc._unknown_stack("retikulum")
-    assert "Unknown stack" in typo.summary and "lhpc list" in typo.next_commands
-
-
 def test_both_radio_bindings_are_probed_separately():
     """The gate checked a dist-packages PATH for gpiod only — version- and
     arch-specific, and blind to spidev. A box with gpiod present and spidev missing

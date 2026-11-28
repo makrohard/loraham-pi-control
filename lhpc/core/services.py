@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import binary_install as binary_install_mod
-from . import config as _cfgmod
 from . import (
+    build_plan,
     instance_liveness,
     instances,
     known_bands,
@@ -29,6 +29,7 @@ from . import (
     spi_mode,
     stackupdates,
 )
+from . import config as _cfgmod
 from . import manifest as manifest_mod
 from . import meshcore_mode as _meshcore_mode
 from . import reticulum_members as _reticulum_members
@@ -2167,13 +2168,11 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         # Say which stack owns it instead of listing stacks and leaving them to guess.
         owner = self.stack_of(stack_id)
         if owner and owner != stack_id:
-            return ActionResult(
-                ok=False,
-                summary=f"'{stack_id}' is a component of the '{owner}' stack, not a stack.",
-                details=[f"  Install works on whole stacks: lhpc install {owner}",
-                         f"  To refresh just this source:   lhpc update {stack_id}"],
-                next_commands=[f"lhpc install {owner}", f"lhpc update {stack_id}"],
-            )
+            # updates on its own: a managed source, or the web client's selector
+            updatable = self.stack(owner).component(stack_id).source is not None or stack_id == web_client.COMPONENT
+            details, nxt = build_plan.component_pointers(owner, stack_id, updatable)
+            return ActionResult(False, f"'{stack_id}' is a component of the '{owner}' stack, not a stack.",
+                                details=details, next_commands=nxt)
         return ActionResult(
             ok=False,
             summary=f"Unknown stack '{stack_id}'.",

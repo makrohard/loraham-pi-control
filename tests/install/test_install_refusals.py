@@ -1,8 +1,10 @@
-"""`lhpc install` refusals name their remedy: a command to run, or "nothing to run here — …" with what
+"""`lhpc install` and `lhpc update` refusals name their remedy: a command to run, or "nothing to run here — …" with what
 the operator fixes first (the refusal-remedy contract of tests/repo/test_refusal_remedy.py, which
 reads the same sites)."""
 
 import types
+
+import pytest
 
 from lhpc.core import binary_install as bi
 from lhpc.core.paths import Paths
@@ -100,3 +102,40 @@ def test_a_switch_whose_checkout_cannot_be_set_aside_names_the_retry(tmp_path, m
     assert not res.ok
     assert res.next_commands == ["lhpc install daemon --source pinned --yes"]
 
+
+def test_a_component_id_is_told_which_stack_owns_it(tmp_path):
+    """`install` adopts a whole STACK (a lone component leaves unmet build_requires and
+    a broken run order); `update` refreshes ONE source. That split is deliberate — but
+    `lhpc install rns-lora-interface` answered "Unknown stack" and listed stacks, when
+    the id IS known, just at the other granularity."""
+    svc = _svc(tmp_path)
+    res = svc._unknown_stack("rns-lora-interface")
+    assert res.ok is False
+    assert "component of the 'reticulum' stack" in res.summary
+    assert "lhpc install reticulum" in res.next_commands
+    assert "lhpc update rns-lora-interface" in res.next_commands
+
+    # A genuine typo still gets the stack list.
+    typo = svc._unknown_stack("retikulum")
+    assert "Unknown stack" in typo.summary and "lhpc list" in typo.next_commands
+
+
+@pytest.mark.parametrize("comp, stack", [("meshtastic-gps", "meshtastic"), ("meshtastic-cli", "meshtastic"),
+                                         ("meshcom-gps", "meshcom"), ("meshcore-gps", "meshcore")])
+def test_a_component_without_a_source_points_at_its_stack_and_lhpc_never_at_itself(tmp_path, comp, stack):
+    """`lhpc update <component>` of a component with no source of its own (on the CLI's lane): the refusal names its
+    stack's update and lhpc's own, never `lhpc update <component>` (that comes straight back here)."""
+    svc = _svc(tmp_path)
+    res = svc.update(comp, source=svc.stack_lane(comp))
+    assert not res.ok and f"component of the '{stack}' stack" in res.summary
+    assert res.next_commands == [f"lhpc install {stack}", f"lhpc update {stack}", "lhpc self-update"]
+    assert any(f"lhpc install {stack}" in d for d in res.details)
+    assert not any(f"lhpc update {comp}" in d for d in res.details)
+
+
+def test_the_web_client_named_as_a_stack_keeps_its_own_update(tmp_path):
+    """Control (green before the fix too): the web client has no source but updates on its own (a fetched package, by
+    selector), so a non-update caller still points at `lhpc update meshtastic-web`."""
+    res = _svc(tmp_path).status("meshtastic-web")
+    assert not res.ok and "component of the 'meshtastic' stack" in res.summary
+    assert res.next_commands == ["lhpc install meshtastic", "lhpc update meshtastic-web"]
