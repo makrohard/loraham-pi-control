@@ -322,10 +322,21 @@ jobs:
       # No Xvfb is started here: the release lane OWNS its display (testlab/tests/release/
       # conftest.py), because one case must run with no graphical session to prove the Voice
       # terminal variant through the production start path.
+      - name: Restore PlatformIO's build cache for the daemon leg (the develop commit + the lab image)
+        # The daemon leg builds meshtasticd from develop with the product's own `pio run`; PlatformIO reuses the
+        # compiled objects it finds here (PLATFORMIO_BUILD_CACHE_DIR). actions/cache restores only a cache saved on
+        # THIS ref or the default branch, saves only when the job passes, and GitHub evicts one unused for 7 days:
+        # a ref's first run, or the first after a week without one, builds cold. A new develop commit or a new
+        # image toolchain is a new key, so a stale object never links.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: piocache
+          key: pio-native-${{ runner.arch }}-${{ hashFiles('testlab/meshtastic-develop.sha', '.devcontainer/Dockerfile') }}
+
       - name: Release verification
         run: |
           . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
-          mkdir -p releaseevidence
+          mkdir -p releaseevidence piocache
           cat > lane.sh <<'LANE'
           set -e
           cd /tmp/repo
@@ -333,6 +344,7 @@ jobs:
           # Clones resolve to the mirrors. A file in HOME, because the product runner forwards
           # HOME to git and drops GIT_CONFIG_GLOBAL (mirror-sources.py).
           cp /srcmirror/gitconfig ~/.gitconfig
+          export PLATFORMIO_BUILD_CACHE_DIR=/piocache   # the daemon leg's develop build (step above)
           python3 -m venv /tmp/venv && . /tmp/venv/bin/activate
           . /tmp/repo/.github/scripts/retry.sh
           backoff pip install -q -e .
@@ -352,10 +364,10 @@ jobs:
               --junitxml=/out/junit-release.xml
           LANE
           crun --user root -v "$PWD":/repo:ro -v "$PWD/srcmirror":/srcmirror:ro \
-            -v lhpc_release_tmp:/tmp -v "$PWD/releaseevidence":/out \
+            -v lhpc_release_tmp:/tmp -v "$PWD/releaseevidence":/out -v "$PWD/piocache":/piocache \
             "$IMG" bash -lc '
               set -e
-              cp -r /repo /tmp/repo && chown -R lhpclab /tmp/repo && chmod a+w /out
+              cp -r /repo /tmp/repo && chown -R lhpclab /tmp/repo /piocache && chmod a+w /out
               install -m 0755 /repo/lane.sh /tmp/lane.sh
               su lhpclab -c /tmp/lane.sh
             '
