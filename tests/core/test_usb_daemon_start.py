@@ -66,10 +66,11 @@ def test_a_shared_band_starts_each_radios_daemon_with_its_own_preset(tmp_path, m
 REBOOT = ("reboot required: config.txt asks for soft SPI chip selects, but the running kernel booted with kernel")
 
 
-@pytest.mark.parametrize("band, launched, line", [
-    ("868", ["r3"], None), ("433", [], f"  [fail] start daemon r1 --radio 433: {REBOOT}")], ids=["usb-r3", "spi-r1"])
-def test_only_an_spi_radios_daemon_waits_for_the_reboot_a_chip_select_change_needs(tmp_path, monkeypatch, band,
-                                                                                   launched, line):
+@pytest.mark.parametrize("band, launched, ok, line", [
+    ("868", ["r3"], True, "  [ok] start daemon r3 --radio 868"),
+    ("433", [], False, f"  [fail] start daemon r1 --radio 433: {REBOOT}")], ids=["usb-r3", "spi-r1"])
+def test_only_an_spi_radios_daemon_waits_for_the_reboot_a_chip_select_change_needs(tmp_path, monkeypatch, real_spawn,
+                                                                                   band, launched, ok, line):
     # the daemon's spi.bus.0 claim is `claims_if = "spi"`: a USB stick's daemon does not use the SPI bus
     from lhpc.core import spi_mode
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),
@@ -84,9 +85,15 @@ def test_only_an_spi_radios_daemon_waits_for_the_reboot_a_chip_select_change_nee
     monkeypatch.setattr(ControllerService, "install_blocker", lambda self, c: "")
     monkeypatch.setattr(spi_mode, "read_config_txt", lambda paths=None: "dtparam=spi=on\ndtoverlay=spi0-0cs\n")
     monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "kernel")
-    spawned = []
-    monkeypatch.setattr(Lifecycle, "_real_spawn", lambda self, argv, *a, **k: spawned.append(argv))
-    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    spawned, replies = [], {}
+
+    def spawn(self, argv, log, cwd=None, env=None):     # an ownable sleeper as r3's daemon, its CONF READY once up
+        spawned.append(list(argv))
+        replies["/tmp/loraconf-r3.sock"] = b"STATUS RADIO=READY ID=r3 BOUND=-@1-1.3 TXMODE=MANAGED\n"
+        return real_spawn(argv, log, cwd, env)
+    monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
+    svc = ControllerService(system=FakeSystem(unix_replies=replies).system, paths=Paths(runtime_root=tmp_path))
     res = svc.start("daemon", apply=True, band=band)
+    assert res.ok is ok and line in res.details, (res.summary, res.details)        # the status + its whole line
     assert [a[a.index("--id") + 1] for a in spawned] == launched, res.details
-    assert [d for d in res.details if REBOOT in d] == ([line] if line else []), res.details
+    assert [d for d in res.details if REBOOT in d] == ([] if ok else [line]), res.details

@@ -230,9 +230,10 @@ transfer in the kernel; the warning is shown in both modes.
 Each stack document lists its claims; a band, a TCP port and a serial device are claimed the same
 way. A claim marked `advisory = true` (the single MeshCore companion-client slot,
 [meshcore](stacks/meshcore.md#command-line-client)) is reported as a conflict but never blocks a
-start. A claim marked `claims_if = "spi"` or `"usb"` is made only on a radio with that transport (the
-daemon's `spi.bus.0` is `"spi"`: a USB radio's daemon is no SPI bus user); a start without a radio makes it while a
-radio on the hardware list has that transport, or while the list is empty or absent.
+start. A claim marked `claims_if = "spi"` or `"usb"` is dropped on a radio of another transport (the
+daemon's `spi.bus.0` is `"spi"`: a USB radio's daemon is no SPI bus user); a radio not on the hardware list keeps
+it, and a start without a radio makes it while a radio on the list has that transport, or while the list is empty or
+absent.
 
 ## Daemon control
 

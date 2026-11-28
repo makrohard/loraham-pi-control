@@ -57,6 +57,25 @@ def test_a_client_start_names_its_running_daemon_waiting_for_a_reboot_on_an_spi_
         "soft SPI chip selects, but the running kernel booted with kernel"] * warned, out
 
 
+_DIY433 = R1.__class__("r1", "diy", "ch341-rfm98pw-433", "433", usb_serial="DIY43301")     # a USB radio on 433
+
+
+@pytest.mark.parametrize("rows, warned", [((_DIY433, R3), False), ((R1, R3), True)], ids=["usb-only", "spi-listed"])
+def test_a_daemon_start_without_a_radio_names_the_running_daemon_waiting_for_a_reboot_only_while_an_spi_radio_is_listed(
+        box, monkeypatch, rows, warned):
+    # `daemon` names no radio: its run order judges the spi.bus.0 claim on the list; a USB-only box has no SPI bus user
+    from lhpc.core import spi_mode
+    monkeypatch.setattr(spi_mode, "read_config_txt", lambda paths=None: "dtparam=spi=on\ndtoverlay=spi0-0cs\n")
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "kernel")
+    box(rows)
+    res = cli.ControllerService().start("daemon", apply=True)
+    assert (res.ok, res.summary) == (True, "'daemon' already healthy — nothing to start."), res.details
+    assert "  [already_healthy] loraham-daemon: already running" in res.details, res.details              # anchor
+    assert [ln for ln in res.details if "[warning]" in ln] == [
+        "  [warning] loraham-daemon: running, but its next start is refused: reboot required: config.txt asks for "
+        "soft SPI chip selects, but the running kernel booted with kernel"] * warned, res.details
+
+
 def test_a_band_caller_takes_the_bands_first_radio(box):
     # K4b (no slots): a band caller (until K6) means the band's first enabled radio, r1; r2 is kiss@r2, an instance
     # like any other, so there is no choice to name.
