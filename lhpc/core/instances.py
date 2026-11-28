@@ -3,9 +3,11 @@ and a stack has one instance on each enabled radio of its bands (radios_of), eac
 config/instances.toml and its two CLI verbs are gone (DEC-W344): nothing is listed first."""
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
+import mmap
 import re
 
 from . import commands, known_bands, radio_models, radios, resources
@@ -45,35 +47,154 @@ def for_backend(comp, backends):
     backends, and depends_on plus their `backend_depends`. An unkeyed component is returned as is."""
     if not keyed(comp):
         return comp
-    extra = [d for b, deps in comp.backend_depends if b in backends for d in deps]
+    extra = backend_extra(comp, backends)
     return dataclasses.replace(
         comp, resources=tuple(r for r in comp.resources if not r.backend or r.backend in backends),
         requires=tuple(q for q in comp.requires if not q.backend or q.backend in backends),
         depends_on=tuple(dict.fromkeys(comp.depends_on + tuple(extra))), backend_depends=())
 
 
+def backend_extra(comp, backends) -> list:
+    """The component ids `comp`'s `backend_depends` adds for the backends `backends` (a set), in manifest order."""
+    return [d for b, deps in comp.backend_depends if b in backends for d in deps]
+
+
 def backend_of(svc, sid: str, comp, rid: str) -> str:
-    """The backend instance `<sid>@<rid>` of keyed `comp` runs: its saved `backend`, else the param's default (no
-    radio, no file, an unreadable file or a value not among the choices: the default; the start path fails closed
-    on a bad file by itself)."""
+    """The backend instance `<sid>@<rid>` of keyed `comp` runs: its saved `backend`, else the static default (no
+    radio, no file, an unreadable file or a value not among the choices: the static default; the start path fails
+    closed on a bad file by itself). Saved config only: no reader reads the binary (backend_marker)."""
     from .config import ConfigError
     if not rid:
         return _saved_backend(svc, sid, comp, {})
+    view = getattr(getattr(svc, "_snapshot_state", None), "first_start", None)
+    if view and view[0] == (sid, rid):
+        return view[1]                    # a start's dry run: what its apply saves first (first_start_view)
     try:
-        return _saved_backend(svc, sid, comp, svc._stack_config_cached(sid, "", commands.Instance(rid)))
+        return _saved_backend(svc, sid, comp, svc._stack_config_cached(sid, "", commands.Instance(rid)), rid)
     except (ConfigError, OSError):
-        return _saved_backend(svc, sid, comp, {})
+        return _saved_backend(svc, sid, comp, {}, rid)
 
 
-def _saved_backend(svc, sid: str, comp, stored: dict) -> str:
-    """The backend a stack settings dict `stored` gives keyed `comp`: its value when among the choices, else the
-    default; "" for a component without the param."""
+def _stored_backend(svc, sid: str, comp, stored: dict):
+    """(the `backend` param of `comp` or None, the value `stored` saves for it or None)."""
     prm = next((p for p in comp.run_params if p.name == BACKEND), None)
     if prm is None:
-        return ""
+        return None, None
     count = sum(1 for c in svc.stack(sid).components for p in c.run_params if p.name == BACKEND)
-    val = str(svc._resolve_stored(stored, "r", comp.id, BACKEND, count)[0] or "")
-    return val if val in prm.choices else prm.default
+    return prm, svc._resolve_stored(stored, "r", comp.id, BACKEND, count)[0]
+
+
+def _saved_backend(svc, sid: str, comp, stored: dict, rid: str = "") -> str:
+    """The backend a stack settings dict `stored` of radio `rid` gives keyed `comp`: its value when among the choices,
+    else the static default (static_default); "" for a component without the param."""
+    prm, val = _stored_backend(svc, sid, comp, stored)
+    if prm is None:
+        return ""
+    return str(val) if str(val or "") in prm.choices else static_default(svc._paths, prm, rid)
+
+
+def static_default(paths, prm, rid: str) -> str:
+    """THE default of param `prm` on radio `rid` before anything is saved: its `spi_radio_default` when `rid` is an
+    SPI-model radio, else its manifest default. Every reader of the default takes it from here (backend_of, the
+    settings views and the overrides-only save), so they never disagree."""
+    if prm.spi_radio_default and rid:
+        row = next((r for r in radios.load(paths).radios if r.id == rid), None)
+        if row is not None and getattr(radio_models.load().get(row.model), "transport", "") == "spi":
+            return prm.spi_radio_default
+    return prm.default
+
+
+_MARKERS: dict = {}       # (path, needle) -> (st_mtime_ns, st_size, found)
+
+
+def marker_ok(path, needle: str) -> bool:
+    """`needle` is inside file `path` (a byte search, cached by the file's (st_mtime_ns, st_size)); a missing, empty
+    or unreadable file is not ok."""
+    try:
+        st = path.stat()
+        hit = _MARKERS.get((str(path), needle))
+        if hit is not None and hit[:2] == (st.st_mtime_ns, st.st_size):
+            return hit[2]
+        found = False
+        if st.st_size:
+            with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                found = mm.find(needle.encode()) >= 0
+    except (OSError, ValueError):
+        return False
+    _MARKERS[(str(path), needle)] = (st.st_mtime_ns, st.st_size, found)
+    return found
+
+
+def _marker_comp(stack):
+    """The keyed component of `stack` that declares a `backend_marker`, else None."""
+    return next((c for c in stack.components if keyed(c) and c.backend_marker), None) if stack is not None else None
+
+
+def _marker_present(svc, comp, backend: str) -> bool:
+    """`backend`'s marker of `comp` is inside its `marker_path` file (a backend without a marker: True)."""
+    needle = dict(comp.backend_marker).get(backend)
+    return not needle or marker_ok(svc._paths.runtime_root / comp.marker_path, needle)
+
+
+def first_start_backend(svc, sid: str, rid: str) -> str:
+    """The backend the start of `<sid>@<rid>` saves first ("" = nothing to save): only for an instance that does not
+    run and has NO saved `backend`, whose keyed component declares `backend_marker`: the param's default when the
+    radio's static default is another one (an SPI-model radio) and the default's marker is in the binary. Otherwise
+    the static default is what it reads, and that is never stored (overrides-only). The binary is read only here and
+    in marker_refusal (both in the start path)."""
+    from .config import ConfigError
+    comp = _marker_comp(svc.stack(sid)) if rid else None
+    if comp is None:
+        return ""
+    try:
+        prm, val = _stored_backend(svc, sid, comp, svc._stack_config_cached(sid, "", commands.Instance(rid)))
+    except (ConfigError, OSError):
+        return ""                                 # a bad file: the start refuses on it by itself
+    if prm is None or val is not None or f"{sid}@{rid}" in running_keys(svc, sid):
+        return ""
+    static = static_default(svc._paths, prm, rid)
+    return prm.default if static != prm.default and _marker_present(svc, comp, prm.default) else ""
+
+
+@contextlib.contextmanager
+def first_start(svc, sid: str, inst, apply: bool):
+    """The FIRST backend-dependent step of a start of `<sid>@<inst.rid>` (plan MT v6 §3.3), before the start gate,
+    claims, requirements and the run order read the backend: the apply saves first_start_backend's value through the
+    per-instance save; a dry run reads that value (first_start_view) and writes nothing. Then the marker refusal on
+    the backend it runs. Yields the refusal (an ActionResult) or None; the start runs inside the block."""
+    from .service_base import ActionResult
+    rid = getattr(inst, "rid", "") or ""
+    first = first_start_backend(svc, sid, rid)
+    with first_start_view(svc, sid, rid, first) if first and not apply else contextlib.nullcontext():
+        res = save_each(svc, sid, [(inst, {BACKEND: first}, {})]) if first and apply else None
+        why = "" if res is not None and not res.ok else marker_refusal(svc, sid, rid)
+        yield (ActionResult(False, f"Refusing to start: {res.summary}", details=res.details) if res is not None
+               and not res.ok else ActionResult(False, f"Refusing to start: {why}") if why else None)
+
+
+@contextlib.contextmanager
+def first_start_view(svc, sid: str, rid: str, backend: str):
+    """While a start's dry run runs: backend_of(`<sid>@<rid>`) reads `backend`, what its apply saves first, so the
+    plan shows what the apply does; nothing is written. Thread-local (Waitress threads share the service); the
+    snapshot memo is dropped on entry and exit so no view leaks into another read."""
+    st = svc._snapshot_state
+    svc.invalidate_snapshot()
+    st.first_start = ((sid, rid), backend)
+    try:
+        yield
+    finally:
+        st.first_start = None
+        svc.invalidate_snapshot()
+
+
+def marker_refusal(svc, sid: str, rid: str) -> str:
+    """Why `<sid>@<rid>` may not start on its backend ("" = it may): that backend's `backend_marker` is not inside the
+    component's `marker_path` file (the component's `marker_note` says what is needed)."""
+    comp = _marker_comp(svc.stack(sid)) if rid else None
+    if comp is None:
+        return ""
+    b = backend_of(svc, sid, comp, rid)
+    return "" if _marker_present(svc, comp, b) else f"{sid}@{rid}: backend {b} needs {comp.marker_note}"
 
 
 def backend_save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> str:
@@ -84,8 +205,8 @@ def backend_save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> st
     comp = next((c for c in stack.components if keyed(c)), None) if stack is not None and rid else None
     if comp is None:
         return ""
-    new = _saved_backend(svc, sid, comp, merged)
-    if new == _saved_backend(svc, sid, comp, current):
+    new = _saved_backend(svc, sid, comp, merged, rid)
+    if new == _saved_backend(svc, sid, comp, current, rid):
         return ""
     if f"{sid}@{rid}" in running_keys(svc, sid):
         return (f"{sid}@{rid} runs: its backend changes at its next start — stop {sid}@{rid} first "

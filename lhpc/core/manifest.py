@@ -84,6 +84,7 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
             card_ident=_card_ident(p, "config_file"),
             from_backend=tuple((str(k), str(v)) for k, v in (p.get("from_backend", {}) or {}).items()),
             from_panel=str(p.get("from_panel", "")),
+            only_backend=str(p.get("only_backend", "") or ""),
         )
         for p in raw.get("param", [])
     )
@@ -129,6 +130,8 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
             raise ManifestError(f"param {prm.name!r} has panel_power and must be a hidden int")
         if prm.from_backend and not (prm.hidden and prm.kind == "str"):
             raise ManifestError(f"param {prm.name!r} has from_backend and must be a hidden str")
+        if prm.only_backend and prm.from_backend:
+            raise ManifestError(f"param {prm.name!r} has both only_backend and from_backend")
         if prm.from_panel and (prm.from_panel not in daemon_params.SECTION_KEYS or (prm.hidden and not prm.omit_if_empty)):
             raise ManifestError(f"param {prm.name!r}: from_panel {prm.from_panel!r} must name a panel row of "
                                 f"{', '.join(daemon_params.SECTION_KEYS)}; a hidden one is omit_if_empty")
@@ -867,17 +870,29 @@ def _asset_inputs(raw: dict) -> tuple[str, ...]:
 
 
 def _check_backend_keys(cid: str, c: Component) -> None:
-    """A `backend` key on a claim, a requirement or `backend_depends` names a value of the component's own `backend`
-    enum param (instances.for_backend reads it per instance); never on a `gui` / `absent_file` requirement, whose
-    readers take the manifest as declared."""
+    """A `backend` key on a claim, a requirement, `backend_depends`, `backend_marker`, a config param's `from_backend` /
+    `only_backend` or the `backend` param's `spi_radio_default` names a value of the component's own `backend` enum
+    param (instances.for_backend reads it per instance); never on a `gui` / `absent_file` requirement, whose readers
+    take the manifest as declared. `backend_marker` comes with a relative `marker_path` and a `marker_note`
+    (instances.marker_ok, marker_refusal)."""
     keyed = ({r.backend for r in c.resources if r.backend} | {q.backend for q in c.requires if q.backend}
              | {b for b, _deps in c.backend_depends}
-             | {b for p in (c.config_file.params if c.config_file else ()) for b, _v in p.from_backend})
-    if not keyed:
+             | {b for p in (c.config_file.params if c.config_file else ()) for b, _v in p.from_backend}
+             | {p.only_backend for p in (c.config_file.params if c.config_file else ()) if p.only_backend}
+             | {b for b, _needle in c.backend_marker})
+    spi_default = {p.name: p.spi_radio_default for p in c.run_params if p.spi_radio_default}
+    if any(name != "backend" for name in spi_default):
+        raise ManifestError(f"component {cid!r}: spi_radio_default is a key of the `backend` param only")
+    if not (bool(c.backend_marker) == bool(c.marker_path) == bool(c.marker_note)):
+        raise ManifestError(f"component {cid!r}: backend_marker, marker_path and marker_note come together")
+    if c.marker_path and (c.marker_path.startswith(("/", "{")) or ".." in c.marker_path.split("/")):
+        raise ManifestError(f"component {cid!r}: marker_path must be runtime-root relative, got {c.marker_path!r}")
+    if not keyed and not spi_default:
         return
     prm = next((p for p in c.run_params if p.name == "backend"), None)
     if prm is None or prm.kind != "enum":
         raise ManifestError(f"component {cid!r} keys entries by backend but declares no `backend` enum param")
+    keyed |= set(spi_default.values())
     if keyed - set(prm.choices):
         raise ManifestError(f"component {cid!r}: backend {sorted(keyed - set(prm.choices))} is not one of "
                             f"its `backend` choices {list(prm.choices)}")
@@ -902,6 +917,9 @@ def _parse_component(raw: dict) -> Component:
         depends_on=tuple(raw.get("depends_on", [])),
         backend_depends=tuple((str(b), tuple(str(d) for d in deps))
                               for b, deps in (raw.get("backend_depends", {}) or {}).items()),
+        backend_marker=tuple((str(b), str(n)) for b, n in (raw.get("backend_marker", {}) or {}).items()),
+        marker_path=str(raw.get("marker_path", "") or ""),
+        marker_note=str(raw.get("marker_note", "") or ""),
         build_requires=tuple(raw.get("build_requires", [])),
         venv_packages=_parse_venv_packages(raw.get("venv_packages"), raw.get("id", "?")),
         build_inputs=_parse_build_inputs(raw),
@@ -967,7 +985,7 @@ def _parse_component(raw: dict) -> Component:
 _PARAM_KEYS = frozenset((
     "name", "kind", "choices", "default", "flag", "label",
     "min", "max", "advanced", "arg", "apply_mode", "band_defaults",
-    "validator", "group", "card_ident",
+    "validator", "group", "card_ident", "spi_radio_default",
 ))
 
 
@@ -995,6 +1013,7 @@ def _parse_param(p: dict, cid: str) -> RunParam:
         validator=p.get("validator", ""),
         group=p.get("group", ""),
         card_ident=_card_ident(p, cid),
+        spi_radio_default=str(p.get("spi_radio_default", "") or ""),
     )
 
 

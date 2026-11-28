@@ -1,0 +1,103 @@
+"""The generic per-instance backend keys of a component, on a fixture stack (no shipped stack; Meshtastic's use is
+tests/core/test_meshtastic_backend.py, Reticulum's tests/core/test_reticulum_backend.py): a component named by the
+instance's `backend_depends` is admitted though optional (plan MT v6 §3.2), `spi_radio_default` is the unsaved
+default on an SPI-model radio, and `backend_marker` scopes the first-start save (§3.3). Box H: r1 loraham 433,
+r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB)."""
+from __future__ import annotations
+
+import radios_fixture
+
+from lhpc.core import instances
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.services import ControllerService
+
+_STACK = '''
+[[stack]]
+id = "x"
+name = "x"
+main = "x-main"
+  [[stack.component]]
+  id = "x-main"
+  name = "x-main"
+  kind = "service"
+  band = "868"
+  bands = ["868"]
+  run_argv = ["sleep", "60"]
+  readiness = "process"
+  backend_depends = { daemon = ["x-helper"] }
+  {extra}
+    [[stack.component.param]]
+    name = "backend"
+    kind = "enum"
+    choices = ["daemon", "spi"]
+    default = "daemon"
+    {param}
+  [[stack.component]]
+  id = "x-helper"
+  name = "x-helper"
+  kind = "service"
+  optional = true
+  run_argv = ["sleep", "60"]
+  readiness = "process"
+'''
+MARKER = 'backend_marker = { daemon = "NEEDLE" }\n  marker_path = "build/x/bin"\n  marker_note = "a build with the needle"'
+
+
+def _svc(tmp_path, extra="", param=""):
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    m = tmp_path / "m.toml"
+    m.write_text(_STACK.replace("{extra}", extra).replace("{param}", param))
+    return ControllerService(manifest_path=m, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+
+
+def _ids(svc, rid):
+    return [c.id for _s, c in svc._run_order("x", instances.copy_of(svc, "x", rid)[0])]
+
+
+def test_a_component_named_by_the_instances_backend_depends_is_admitted_though_optional(tmp_path):
+    svc = _svc(tmp_path)
+    # red-before (250557b1): ["x-main"]: an optional component is admitted only when the operator opted in
+    assert _ids(svc, "r4") == ["x-helper", "x-main"]
+    radios_fixture.reticulum_backend(tmp_path, ["r2"], "spi", sid="x")
+    assert _ids(svc, "r2") == ["x-main"]                       # another backend does not admit it
+
+
+def test_an_spi_radio_default_is_what_an_unsaved_instance_on_an_spi_radio_reads(tmp_path):
+    # red-before: the parent refuses the new param key at load (no behaviour to compare; meshtastic's rows are)
+    svc = _svc(tmp_path, param='spi_radio_default = "spi"')
+    comp = svc.stack("x").component("x-main")
+    assert {r: instances.backend_of(svc, "x", comp, r) for r in ("r2", "r4")} == {"r2": "spi", "r4": "daemon"}
+    assert _ids(svc, "r2") == ["x-main"] and _ids(svc, "r4") == ["x-helper", "x-main"]
+
+
+def _first_start(svc, rid, apply=True):
+    with instances.first_start(svc, "x", instances.copy_of(svc, "x", rid)[0], apply) as refused:
+        return refused
+
+
+def _saved(tmp_path, rid):
+    import tomllib
+    f = tmp_path / "config" / "stacks" / f"x@{rid}.toml"
+    return tomllib.loads(f.read_text()).get("backend") if f.exists() else None
+
+
+def test_the_first_start_save_is_made_only_for_a_component_that_declares_a_backend_marker(tmp_path):
+    # T5d (F6): with the marker found, an unsaved SPI-radio instance is saved `daemon` at its first start; without
+    # `backend_marker` (Reticulum's case) it stays unsaved. The dry run saves nothing.
+    svc = _svc(tmp_path, MARKER, 'spi_radio_default = "spi"')
+    (tmp_path / "build" / "x").mkdir(parents=True)
+    (tmp_path / "build" / "x" / "bin").write_bytes(b"... NEEDLE ...")
+    assert _first_start(svc, "r2", apply=False) is None and _saved(tmp_path, "r2") is None
+    assert _first_start(svc, "r2") is None and _saved(tmp_path, "r2") == "daemon"
+    svc = _svc(tmp_path / "plain", "", 'spi_radio_default = "spi"')
+    assert _first_start(svc, "r2") is None and _saved(tmp_path / "plain", "r2") is None
+
+
+def test_a_missing_marker_refuses_the_start_on_that_backend_with_its_note(tmp_path):
+    svc = _svc(tmp_path, MARKER)
+    refused = _first_start(svc, "r4")
+    assert (refused.ok, refused.summary) == (False, "Refusing to start: x@r4: backend daemon needs a build with the "
+                                                    "needle")
+    radios_fixture.reticulum_backend(tmp_path, ["r2"], "spi", sid="x")
+    assert _first_start(svc, "r2") is None                     # spi declares no marker

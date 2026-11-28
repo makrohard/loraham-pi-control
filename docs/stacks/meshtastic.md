@@ -1,24 +1,25 @@
 # Stack: Meshtastic
 
-Rootless `meshtasticd` driving the RF95 radio **directly over SPI**, on its radio's band (868 or 433 MHz).
-`lhpc` starts and stops it as a user process — no sudo, no systemd. SPI radios only: a USB radio is not offered, its
-start is refused.
+Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **through the LoRaHAM daemon** (backend
+`daemon`, any radio) or **driving the RF95 directly over SPI** (backend `spi`, SPI radios only): [Backends](#backends).
+`lhpc` starts and stops it as a user process — no sudo, no systemd.
 
 | | |
 |---|---|
-| Components | `meshtastic` (main) · `meshtastic-gps` (feed, admitted by the global GPS plan) · `meshtastic-web` (the browser UI, [its own selectors](../provenance.md#the-web-client)) · `meshtastic-cli` (on-demand, `lhpc meshtastic …`) |
+| Components | `meshtastic` (main) · `meshtastic-bridge` (backend `daemon`'s link to the daemon) · `meshtastic-gps` (feed, admitted by the global GPS plan) · `meshtastic-web` (the browser UI, [its own selectors](../provenance.md#the-web-client)) · `meshtastic-cli` (on-demand, `lhpc meshtastic …`) |
 | Source / pin | `src/meshtastic-firmware` ← `meshtastic/firmware`, a managed git source: pinned builds the manifest pin, stable follows `master`'s release tags, `dev` builds the `develop` tip |
 | Run | `build/tools/meshtasticd/meshtasticd -c <runtime>/config/files/<rid>/meshtasticd.yaml -d <runtime>/state/<rid>/meshtasticd` |
 | Endpoints | TCP API `:4403` · web UI `:9443` on r1, each + 133 per further radio (r2: 4536 / 9576), written into the instance's config (`General.APIPort`, `Webserver.Port`) (HTTPS; rootless cannot bind 443) — both bind all interfaces with no auth; containment: [firewall](../firewall.md#what-actually-listens) |
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
 | Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic==2.7.11`, `pycryptodomex==3.23.0` for the RF-log decoder) |
-| Resources | `loraham.radio.{radio:868}` + `{radio:433}` exclusive · `spi.bus.0.unlocked` exclusive · `tcp.port.<api>` + `.<web>` exclusive (4403 / 9443 on r1) |
-| System | `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)), `spi` + `gpio` group membership, the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) |
+| Resources | backend `spi`: `loraham.radio.{radio:868}` + `{radio:433}` exclusive · `spi.bus.0.unlocked` exclusive; backend `daemon`: `loraham.daemon-socket.{radio:868}` + `{radio:433}` consumer, the bridge's `tcp.port.<bridge>` exclusive (24380 on r1, + 133 per further radio) · both: `tcp.port.<api>` + `.<web>` exclusive (4403 / 9443 on r1) |
+| System | backend `spi`: `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)), `spi` + `gpio` group membership, the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) |
 | Install channel | **binary** by default (then the web client, `binary`, in the same run); `--source pinned\|dev\|stable` builds natively. Policy: [provenance](../provenance.md#the-binary-channel) |
 
 ## Contents
 
 - [Settings](#settings)
+- [Backends](#backends)
 - [Native build](#native-build)
 - [Position (GPS)](#position-gps)
 - [Command line (`lhpc meshtastic`)](#command-line-lhpc-meshtastic)
@@ -31,10 +32,11 @@ start is refused.
 |---|---|---|
 | `region` | `EU_868` (433: `EU_433`) | LoRa region — required for TX; applied after start (a failed push fails the start) |
 | `node_name` / `node_short` | *(empty)* | the node's own names (39 / 4 UTF-8 bytes), never the operator callsign; the start is refused until both are set ([architecture](../architecture.md#identity-and-callsigns)) |
-| `max_power` | `17` | TX power cap in dBm (1–20), written to the YAML (`Lora.RF95_MAX_POWER`), so it holds from the first frame; the node's own `lora.tx_power` never exceeds it. 20 dBm: `lhpc config meshtastic@<rid> max_power 20`, then restart |
+| `backend` | `daemon` (an unsaved SPI radio: `spi`) | how meshtasticd reaches the radio: [Backends](#backends); takes effect at the next start |
+| `max_power` | `17` | backend `spi`: TX power cap in dBm (1–20), written to the YAML (`Lora.RF95_MAX_POWER`), so it holds from the first frame; the node's own `lora.tx_power` never exceeds it. 20 dBm: `lhpc config meshtastic@<rid> max_power 20`, then restart |
 | `use_gps` | `on` | use the global position source |
 | `rf_log` | `on` | `logs/<rid>/rf-meshtastic.log` — meshtasticd's own per-packet JSON trace (`Logging.TraceFile`). Decrypt ([maintenance](../maintenance.md#rf-logs)) reads the peers' keys from `prefs/nodes.proto`, which meshtasticd saves with a delay (a key learned within a minute of the last save waits for the next), so a direct message can show `no-key` while `lhpc meshtastic --nodes` already lists the key |
-| `loglevel`, `max_nodes`, `ble`, `mqtt`, `cs`, `irq`, `reset`, `busy`, `ssl_key`, `ssl_cert`, `web_root` | advanced | YAML keys. `cs`/`irq` default 7/16 (868) and 8/25 (433); `reset`/`busy` are omitted when empty — the Uputronics RF95 boards have neither line, and BCM 6/13 are the daemon's LEDs |
+| `loglevel`, `max_nodes`, `ble`, `mqtt`, `cs`, `irq`, `reset`, `busy`, `ssl_key`, `ssl_cert`, `web_root` | advanced | YAML keys (`cs`, `irq`, `reset`, `busy`: backend `spi` only). `cs`/`irq` default 7/16 (868) and 8/25 (433); `reset`/`busy` are omitted when empty — the Uputronics RF95 boards have neither line, and BCM 6/13 are the daemon's LEDs |
 
 Region, node identity, GPS mode and fixed position are device settings applied through the
 managed CLI after start (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
@@ -44,6 +46,20 @@ browsers; if it shows HTTP, switch it to HTTPS for this box.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).
+
+## Backends
+
+- **`daemon`** (the default; any radio of the list): the YAML says `Lora.Module: transparent`, and meshtasticd's
+  transparent radio connects to its bridge (`meshtastic-bridge`, `TransparentDevice: 127.0.0.1:<bridge port>`), which
+  sends and receives through that radio's LoRaHAM daemon; the bridge's TX power ceiling is the radio panel's POWER.
+  It needs a meshtasticd build with transparent radio — today the dev lane
+  (`lhpc install meshtastic --source dev --yes`); on another build the start is refused, naming that.
+- **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
+  before; on a USB radio the save and the start are refused.
+
+An unsaved radio's backend is decided at its first start: an SPI radio is saved `daemon` when the build has transparent
+radio, else it runs `spi` (what earlier versions ran). Set it after that to change it
+(`lhpc config meshtastic@<rid> backend daemon|spi`, then restart).
 
 ## Native build
 
@@ -118,7 +134,12 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
 
 ## Conflicts
 
+Backend `spi`:
+
 - Claims `loraham.radio.<band>` exclusively: not with the daemon on that band (so not with
   kiss/graywolf/chat/voice/meshcom on 433, meshcore on 868), and not with reticulum on that band.
 - `spi.bus.0.unlocked`: `meshtastic + reticulum` is refused on any band pair
   ([architecture](../architecture.md#radios-bands-and-resource-claims)).
+
+Backend `daemon`: a client of its radio's daemon (`loraham.daemon-socket.<radio>` consumer), beside that radio's other
+daemon clients; only its TCP ports and its bridge's are its own.

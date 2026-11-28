@@ -29,7 +29,8 @@ def test_t_g2_each_instance_has_exactly_its_own_rows(tmp_path):
     assert {k: (v["port"], v["deny_default"]) for k, v in rows.items()} == {
         "loraham-kiss-tnc-r1.tcp-8001": (8001, False), "loraham-kiss-tnc-r2.tcp-8001": (8134, False),   # + 133 on r2
         "meshtastic-r1.tcp-4403": (4403, True), "meshtastic-r1.tcp-9443": (9443, True),
-        "meshtastic-r2.tcp-4403": (4536, True), "meshtastic-r2.tcp-9443": (9576, True)}
+        "meshtastic-r2.tcp-4403": (4536, True), "meshtastic-r2.tcp-9443": (9576, True),
+        "meshtastic-bridge-r1.tcp-24380": (24380, True), "meshtastic-bridge-r2.tcp-24380": (24513, True)}
 
 
 def test_an_instance_takes_no_row_from_another_bands_settings(tmp_path):

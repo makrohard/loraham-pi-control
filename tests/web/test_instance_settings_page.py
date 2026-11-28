@@ -139,3 +139,60 @@ def test_an_instances_page_shows_its_own_run_command(box):
     page = c.get("/stacks?cfg=chat&radio=r3").get_data(as_text=True)
     assert "--data-socket /tmp/lora-r3.sock --conf-socket /tmp/loraconf-r3.sock" in page
     assert "/tmp/lora-r1.sock" not in page
+
+
+# ---- Meshtastic's backend: a save stores it only when it differs from the static default (plan MT v6 §3.3, T5e) ----
+
+SPI_ROWS = radios_fixture.RADIOS                         # r1 LoRaHAM 433, r2 LoRaHAM 868: SPI models, unsaved = spi
+
+
+def _form(c, sid, rid):
+    """Every field the instance's Config form posts as rendered (checkboxes only when ticked): a browser's round trip."""
+    import htmlq
+    doc = htmlq.parse(c.get(f"/stacks?cfg={sid}&radio={rid}").get_data(as_text=True))
+    form = next(f for f in doc.find("form") if f["action"] == f"/stacks/{sid}/config")
+    scope = doc.within(form)
+    names = [e["name"] for e in scope.find("select")] + [
+        e["name"] for e in scope.find("input") if e["type"] != "checkbox" or e.has_attr("checked")]
+    return {n: scope.field_default(n) or "" for n in names if n and n != "_csrf"}
+
+
+@pytest.mark.parametrize("binary", [None, b"... TransparentDevice ..."], ids=["no-build", "transparent-build"])
+def test_a_full_form_round_trip_of_an_unsaved_spi_radio_stores_no_backend(web, tmp_path, csrf, binary):
+    # red-before (250557b1) for the first start: nothing saved, backend unread; the round trip itself stores none
+    from lhpc.core import instances
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    radios_fixture.write(tmp_path, SPI_ROWS)
+    if binary:
+        (tmp_path / "build" / "tools" / "meshtasticd").mkdir(parents=True)
+        (tmp_path / "build" / "tools" / "meshtasticd" / "meshtasticd").write_bytes(binary)
+    c = web()
+    token = csrf(c, "/stacks?cfg=meshtastic")
+    form = _form(c, "meshtastic", "r2")
+    assert form.get("c_backend") == "spi", form                    # the view shows the static default
+    import htmlq
+    page = htmlq.parse(c.get("/stacks?cfg=meshtastic&radio=r2").get_data(as_text=True))
+    assert page.find("input", name="c_autostart_meshtastic-bridge") == []   # no tick: the backend admits the bridge
+    r = c.post("/stacks/meshtastic/config", data={**form, "_csrf": token, "c_node_name": "Field", "c_node_short": "F1"})
+    assert r.status_code == 302
+    own = _stored(tmp_path, "meshtastic@r2.toml")
+    assert own and not [k for k in own if k.endswith("backend")], own
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    with instances.first_start(svc, "meshtastic", instances.copy_of(svc, "meshtastic", "r2")[0], True) as refused:
+        pass
+    # the first start decides it (D3): daemon on a transparent build, else it stays unsaved and runs spi
+    assert (_stored(tmp_path, "meshtastic@r2.toml").get("backend"), refused) == ("daemon" if binary else None, None)
+
+
+def test_a_posted_backend_other_than_the_static_default_is_stored_and_kept(web, tmp_path, csrf):
+    radios_fixture.write(tmp_path, SPI_ROWS)
+    c = web()
+    token = csrf(c, "/stacks?cfg=meshtastic")
+    post = {**_form(c, "meshtastic", "r2"), "_csrf": token, "c_node_name": "Field", "c_node_short": "F1"}
+    assert c.post("/stacks/meshtastic/config", data={**post, "c_backend": "daemon"}).status_code == 302
+    assert _stored(tmp_path, "meshtastic@r2.toml").get("backend") == "daemon"
+    again = _form(c, "meshtastic", "r2")
+    assert again["c_backend"] == "daemon"
+    assert c.post("/stacks/meshtastic/config", data={**again, "_csrf": token}).status_code == 302
+    assert _stored(tmp_path, "meshtastic@r2.toml").get("backend") == "daemon"       # a second round trip keeps it

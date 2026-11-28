@@ -3,7 +3,7 @@ serialize against a DIFFERENT stack claiming the same EXCLUSIVE/PROVIDER resourc
 
 import pytest
 
-from lhpc.core import reslock
+from lhpc.core import commands, reslock
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -23,9 +23,11 @@ def test_resource_keys_scoped_by_band_and_sorted(tmp_path):
     # meshtasticd also claims `spi.bus.0.unlocked` (it drives /dev/spidev0.0 without
     # taking spi0.lock), which is how `meshtastic + reticulum` is blocked while the
     # shipped `daemon + meshtastic` pair stays allowed.
-    assert svc._operation_resource_keys("meshtastic") == ["loraham.radio.r2",
+    # meshtastic@r2 (unsaved on an SPI-model radio: backend spi, the direct driver; plan MT v6 §3.3)
+    m2 = commands.Instance("r2", band="868")
+    assert svc._operation_resource_keys("meshtastic", inst=m2) == ["loraham.radio.r2",
                                                           "spi.bus.0.unlocked",
-                                                          "tcp.port.4403", "tcp.port.9443"]
+                                                          "tcp.port.4536", "tcp.port.9576"]   # r2's ports
     keys = svc._operation_resource_keys("meshcore")
     assert "loraham.radio.r2" in keys and keys == sorted(keys)
 

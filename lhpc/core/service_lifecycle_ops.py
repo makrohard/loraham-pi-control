@@ -653,6 +653,13 @@ class LifecycleOpsMixin:
             return _r
         if (_r := self._meshcore_mode_refusal(target, inst)) is not None:
             return _r
+        with instances.first_start(self, self._owner_stack_id(target), inst, apply) as _r:   # plan MT v6 §3.3
+            return _r or self._start_entry(target, apply, stop_owners, band, auto_install_ctx, _before_start_locked,
+                                           _operator, _ensured, position, position_note, inst)
+
+    def _start_entry(self, target, apply, stop_owners, band, auto_install_ctx, _before_start_locked, _operator,
+                     _ensured, position, position_note, inst) -> ActionResult:
+        """start() after its first-start step (instances.first_start): the plan or the guarded apply."""
         from . import reslock
         if auto_install_ctx is not None:
             order = self._run_order(target, inst) or []

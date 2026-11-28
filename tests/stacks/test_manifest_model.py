@@ -130,7 +130,7 @@ def test_stack_dependencies_apps_depend_on_daemon():
     assert deps["daemon"] == []                 # foundation has no stack deps
     for sid in ("chat", "kiss", "meshcom", "meshcore"):
         assert "daemon" in deps[sid], sid       # app stacks depend on the daemon stack
-    assert deps["meshtastic"] == []             # meshtastic is direct, no daemon
+    assert deps["meshtastic"] == []             # its daemon need is per instance (backend_depends), none declared
 
 
 def test_native_chat_kiss_are_daemon_backed():

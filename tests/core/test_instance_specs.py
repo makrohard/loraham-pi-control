@@ -17,9 +17,9 @@ SPECS = [c for st in resolve_exec_paths(load_manifest(), Paths(runtime_root=Path
 
 
 def _inst0(comp):
-    """The instance a band-addressed start renders (radio_start.client_instance): a daemon client's is its band's
-    radio's (here r1); any other component's has the template values."""
-    rid = any("{rid}" in str(p.default or "") for p in comp.run_params)
+    """The instance a band-addressed start renders (radio_start.client_instance): a daemon client's (its argv or a
+    param names `{rid}`) is its band's radio's (here r1); any other component's has the template values."""
+    rid = any("{rid}" in str(x) for x in (*comp.run_argv, *(p.default or "" for p in comp.run_params)))
     return commands.Instance("r1") if rid else commands.TEMPLATE
 
 
@@ -103,8 +103,8 @@ def test_a_fixed_ports_stack_runs_one_instance_at_a_time(tmp_path):
 # A spec named by a path or a port follows its instance's slot; a spec named by its daemon socket follows the
 # radio id, which comes at L5; MeshCom's GPS relay keeps its relative socket path until its slot-k path changes
 # together with MeshCom's run.sh and QEMU serial (L8-MC, the coordinator's decision).
-SLOT_FOLLOWING = {"graywolf", "meshtastic-gps", "meshtastic", "meshcom-bridge", "meshcom-gps", "meshcom-qemu",
-                  "meshcore-gps", "meshcore-node", "meshcore-webui", "meshcore-cli"}
+SLOT_FOLLOWING = {"graywolf", "meshtastic-gps", "meshtastic", "meshtastic-bridge", "meshcom-bridge", "meshcom-gps",
+                  "meshcom-qemu", "meshcore-gps", "meshcore-node", "meshcore-webui", "meshcore-cli"}
 RID_AT_L5 = {"loraham-chat", "loraham-kiss-tnc"}
 L8_MC = {"meshcom-gps-relay"}
 # One stack has at most one instance per radio (I1), so its instances are on distinct radios (ports end at r64,

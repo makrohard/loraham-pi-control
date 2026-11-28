@@ -1,0 +1,3 @@
+# loraham-meshtastic-bridge's Python dependencies, pinned exactly: protobuf, the runtime of its committed generated
+# code (loraham_mt/pb), is its only one, at the version proven with the pinned bridge.
+protobuf==6.33.6

@@ -181,3 +181,19 @@ def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch
     fake.sent.clear()
     cli.main(["config", "daemon@r3", "--apply-daemon"])
     assert {p for p, _b in fake.sent} == {"/tmp/loraconf-r3.sock"} and (("/tmp/loraconf-r3.sock", b"SET SF=9\n") in fake.sent)
+
+
+def test_a_cli_edit_of_an_unsaved_spi_meshtastic_stores_no_backend_and_lists_spi(tmp_path, monkeypatch, capsys):
+    # plan MT v6 §3.3 (T5e): saves are overrides-only against the STATIC default (spi on an SPI-model radio), so a
+    # legacy instance edited before its first start stays unsaved; red-before (250557b1): no backend row at all
+    radios_fixture.write(tmp_path, radios_fixture.RADIOS)              # r2: the LoRaHAM board's 868, an SPI model
+    real = ControllerService
+    monkeypatch.setattr(cli, "ControllerService",
+                        lambda *a, **k: real(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)))
+    assert cli.main(["config", "meshtastic@r2", "node_name", "Field"]) == 0
+    assert cli.main(["config", "meshtastic@r2", "backend", "spi"]) == 0  # the static default: nothing stored
+    own = _stored(tmp_path, "meshtastic@r2.toml")
+    assert own.get("node_name") == "Field" and "backend" not in own, own
+    capsys.readouterr()
+    assert cli.main(["config", "meshtastic@r2", "backend"]) == 0
+    assert "value   = spi" in capsys.readouterr().out
