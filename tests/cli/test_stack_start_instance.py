@@ -225,13 +225,27 @@ REFUSED = ("backend daemon needs a meshtasticd build with transparent radio (the
 
 def _meshtastic_box(box, tmp_path, monkeypatch, binary=None, procs=None):
     """Box (r3 a USB Meshtastic stick on 868, r2 the LoRaHAM SPI board's 868), meshtastic named on both radios;
-    `binary`: the bytes of the built meshtasticd (None: not built); `procs`: what runs."""
+    `binary`: the bytes of the built meshtasticd (None: not built); `procs`: what runs. r2's daemon answers READY once
+    launched or running (the start SETs Meshtastic's TXMODE and LBT rows on it, plan MT v6 §3.5)."""
+    import radios_fixture
     from lhpc.core import config as cfgmod
     from lhpc.core.commands import Instance
     from lhpc.core.lifecycle import Lifecycle
     from lhpc.core.paths import Paths
     from lhpc.core.services import ControllerService
+    replies, r2_ready = dict(radios_fixture.INSTANCE_READY), {
+        "/tmp/loraconf-r2.sock": b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n"}
+    if any(argv[-2:] == ["--id", "r2"] for argv in (procs or {}).values()):
+        replies.update(r2_ready)                                         # r2's daemon runs already
+    monkeypatch.setattr(radios_fixture, "INSTANCE_READY", replies)       # this test's copy: the box's reply table
     run = box((R3, R2_868), procs=procs, ports=PORTS)
+    launch = Lifecycle.start
+
+    def start(self, stack, comp, *a, **kw):
+        if comp.id == "loraham-daemon" and (kw.get("inst") or commands.TEMPLATE).rid == "r2":
+            replies.update(r2_ready)
+        return launch(self, stack, comp, *a, **kw)
+    monkeypatch.setattr(Lifecycle, "start", start)
     monkeypatch.setattr(Lifecycle, "missing_requirements", lambda self, comp, *a, **k: [])
     monkeypatch.setattr(ControllerService, "_run_post_start", lambda self, *a, **k: (None, ""))   # region: no CLI here
     for rid in ("r2", "r3"):
@@ -300,10 +314,7 @@ def test_a_saved_backend_wins_over_the_build(box, tmp_path, monkeypatch):
 def test_the_first_start_beside_the_radios_running_daemon_is_planned_and_run_as_its_client(box, tmp_path, monkeypatch):
     # F1/F7: decided BEFORE the claims are read, so the daemon serving r2 is no conflict of the static spi claims;
     # the plan shows the apply's backend and writes nothing. red-before (f7ac6d92): blocked by the daemon on r2
-    import radios_fixture
     from lhpc.core import instances
-    monkeypatch.setitem(radios_fixture.INSTANCE_READY, "/tmp/loraconf-r2.sock",
-                        b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n")
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE,
                           procs={4200: ["loraham_daemon", "--radio", "868", "--id", "r2"]})
     svc = cli.ControllerService()

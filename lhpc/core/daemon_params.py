@@ -27,12 +27,33 @@ OPERATOR_PARAMS = ("CADWAIT", "CADIDLE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CA
 # RADIO-POWER (his P4; plan audit B1): the stacks whose POWER the operator owns (the app takes LHPC's: never greyed),
 # and of those the ones whose app puts its start-time POWER back on every frequency switch or reconnect, so a POWER
 # change takes effect at their next start (Apply live leaves it out).
-POWER_OWNED = frozenset({"chat", "kiss"})
+POWER_OWNED = frozenset({"chat", "kiss", "meshtastic"})
 POWER_AT_START = frozenset({"kiss"})
 # Reticulum on the daemon (plan reti v21 §1b R7, §1d RED-2): its interface is the one runtime applier — it sends the
 # panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
 # operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
 SAVE_ONLY = frozenset({"reticulum"})
+# Meshtastic on the daemon: its bridge is the one runtime applier of the radio rows (SET + read-back, from meshtasticd's
+# preset), so LHPC applies only TXMODE and the OPERATOR_PARAMS at start, never the radio rows, and there is no Apply
+# live. Its POWER is the bridge's TX ceiling (`{daemon:power}`, --max-power), read at the bridge's start, never SET.
+APP_APPLIED = frozenset({"meshtastic"})
+
+
+def start_sets(stack_id: str, applies: dict) -> dict:
+    """The params of `applies` (its `_daemon_param_applies`) LHPC SETs at the start of `stack_id`: all of them, but for
+    an APP_APPLIED stack TXMODE and the LBT rows only (its bridge SETs the radio rows; POWER is its ceiling)."""
+    return applies if stack_id not in APP_APPLIED else {n: v for n, v in applies.items() if n in LBT_PARAMS}
+
+
+def apply_live_refusal(stack_id: str) -> str:
+    """Why `stack_id`'s daemon parameters have no Apply live ("" when they have one), after "<instance>'s daemon
+    parameters "."""
+    if stack_id in SAVE_ONLY:
+        return ("apply at Save: a radio joined to the Reticulum node reloads them at once, the node's own radio at the "
+                "node's restart")
+    if stack_id in APP_APPLIED:
+        return "apply at its next start: its bridge sets the radio, LHPC sends TXMODE and the LBT rows once before it"
+    return ""
 
 # Params rendered as a dropdown (fixed enum or small discrete range). Must match daemon_control.
 DROPDOWN_CHOICES = {
@@ -152,6 +173,15 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
                      "CRC": "1", "PREAMBLE": "8", "SYNC": "0x12", "POWER": "17"}},
     # The Reticulum profile (plan reti v21 §1b). No PREAMBLE: without a saved one the interface derives it (the RNode
     # preamble for the SF/BW with RNode framing, else 8). POWER = the band cap. 868 only: Reticulum runs on 868 only.
+    # Meshtastic LongFast, as its bridge SETs it (firmware RadioInterface.cpp: the EU_433 / EU_868 regions, the preset's
+    # SF11 / BW250 / CR5, preamble 16, sync 0x2B; the default slot's centre). POWER = the bridge's ceiling. Send after a
+    # CAD timeout and a 1 s CAD wait: meshtasticd does not resend a frame the daemon refused (Meshtastic only).
+    "meshtastic": {
+        "*": {"MODE": "LORA", "TXMODE": "MANAGED", "SF": "11", "BW": "250.0", "CR": "5", "CRC": "1", "LDRO": "AUTO",
+              "PREAMBLE": "16", "SYNC": "0x2B", "POWER": "17", "CADWAIT": "1000", "CADTXAFTERTIMEOUT": "1"},
+        "433": {"FREQ": "433.875"},
+        "868": {"FREQ": "869.525"},
+    },
     "reticulum": {
         "*": {"MODE": "LORA", "TXMODE": "MANAGED", "SF": "8", "BW": "125.0", "CR": "5", "CRC": "1", "LDRO": "AUTO",
               "SYNC": "0x12", "TXQUEUE": "1", "CADIDLE": "50", "CADTXAFTERTIMEOUT": "0"},
@@ -164,8 +194,8 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
 RETICULUM_MIN_POWER = 2
 
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
-# (its base config, nothing greyed). Direct-SPI stacks (meshtastic) have no daemon panel.
-CLIENT_STACKS = ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum")
+# (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
+CLIENT_STACKS = ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum", "meshtastic")
 
 # A SAVE_ONLY panel's param -> its key in the interface's config section (the seam's spelling, loraham-rns-interface
 # section.py). MODE is not rendered: Reticulum is LoRa only (its panel offers LORA alone).
@@ -195,9 +225,11 @@ def default_value(stack_id: str, band: str, name: str, power_default: int | None
 
 def _app_owned(stack_id: str, band: str, name: str) -> bool:
     """True when the client app SETs this param after start (so the panel greys it, and it is
-    overwritten). The daemon has no app (never greyed); LBT timing is never app-owned."""
+    overwritten). The daemon has no app (never greyed); LBT timing is never app-owned; an APP_APPLIED app owns its
+    radio rows only (LHPC applies its TXMODE)."""
     if (not is_client(stack_id) or stack_id in SAVE_ONLY or name in OPERATOR_PARAMS
-            or (name == "POWER" and stack_id in POWER_OWNED)):
+            or (name == "POWER" and stack_id in POWER_OWNED)
+            or (stack_id in APP_APPLIED and name not in RADIO_PARAMS)):
         return False
     per = STACK_DEFAULTS.get(stack_id, {})
     return any(name in per.get(key, {}) for key in (band, "*"))

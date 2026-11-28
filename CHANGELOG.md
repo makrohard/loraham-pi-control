@@ -7,6 +7,8 @@ Changed
 - Meshtastic's dev lane builds upstream `develop` (tip of tree) instead of `master`.
 - Meshtastic runs through the LoRaHAM daemon on any radio (backend daemon; needs a meshtasticd with transparent radio,
   today the dev lane); backend spi keeps the direct RF95 path, and an SPI radio with an older build stays on it.
+- Meshtastic on the daemon has its Daemon radio parameters panel: its POWER is the bridge's TX power ceiling; it
+  sends after a CAD timeout, with a 1 s CAD wait (other stacks keep theirs).
 - A second Meshtastic radio on one box is its own node: from r2 on, each radio gets its own node number (r2's changes
   once, it was r1's).
 

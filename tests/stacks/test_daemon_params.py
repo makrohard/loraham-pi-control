@@ -5,11 +5,31 @@ from lhpc.core import daemon_params as dp
 from lhpc.core import daemon_control
 
 
-def test_client_stacks_and_direct_spi_excluded():
-    for s in ("chat", "kiss", "voice", "meshcom", "meshcore"):
+def test_client_stacks_and_the_daemon_excluded():
+    # meshtastic is a client since its backend daemon (plan MT v6 §3.5); on backend spi it has no panel (radio_start)
+    for s in ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum", "meshtastic"):
         assert dp.is_client(s)
-    assert not dp.is_client("meshtastic")            # direct-SPI: no daemon panel
     assert not dp.is_client("daemon")
+
+
+def test_meshtastic_defaults_are_its_longfast_and_its_cad_rows_are_its_own():
+    # firmware develop RadioInterface.cpp: EU_433 433.0-434.0 / EU_868 869.4-869.65, LONG_FAST SF11 BW250 CR5,
+    # preamble 16, sync 0x2B; the default slot (djb2("LongFast") % slots): 433.875 / 869.525
+    want = {"MODE": "LORA", "SF": "11", "BW": "250.0", "CR": "5", "CRC": "1", "LDRO": "AUTO", "PREAMBLE": "16",
+            "SYNC": "0x2B", "POWER": "17", "TXMODE": "MANAGED", "CADWAIT": "1000", "CADTXAFTERTIMEOUT": "1"}
+    for band, freq in (("433", "433.875"), ("868", "869.525")):
+        assert {n: dp.default_value("meshtastic", band, n) for n in (*want, "FREQ")} == {**want, "FREQ": freq}, band
+    assert dp.default_value("meshtastic", "868", "POWER", power_default=14) == "14"      # a USB radio's model default
+    for s in ("chat", "kiss", "meshcom", "meshcore", "daemon"):                         # the others keep the daemon's
+        assert (dp.default_value(s, "433", "CADWAIT"), dp.default_value(s, "433", "CADTXAFTERTIMEOUT")) == ("1500", "0")
+
+
+def test_meshtastic_greys_only_its_radio_rows_its_bridge_sets():
+    # APP_APPLIED: the bridge sets the radio rows; TXMODE, the LBT rows and the POWER ceiling are the operator's
+    rows = {r["name"]: r["app_owned"] for r in dp.stack_view("meshtastic", "868")}
+    assert {n for n, owned in rows.items() if owned} == {"MODE", "FREQ", "SF", "BW", "CR", "CRC", "LDRO", "PREAMBLE",
+                                                         "SYNC"}
+    assert {n for n, owned in rows.items() if not owned} >= {"POWER", "TXMODE", "CADWAIT", "CADTXAFTERTIMEOUT"}
 
 
 def test_loraham_defaults_match_app_source():

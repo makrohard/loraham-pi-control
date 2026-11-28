@@ -821,14 +821,15 @@ def panel_dp(svc, sid: str, rid: str) -> dict:
 
 def dp_target(svc, target: str, rid: str) -> tuple:
     """(owner stack, is the daemon, rid's band, "") of `target`'s daemon settings on radio `rid`, or ("", False, "",
-    why): rid is no enabled radio, or `target` is no daemon client able to run on it (a SAVE_ONLY stack: only on the
-    daemon backend)."""
+    why): rid is no enabled radio, or `target` is no daemon client able to run on it (a SAVE_ONLY or APP_APPLIED stack:
+    only on the daemon backend)."""
     from . import daemon_params, instances
     _inst, band, why = daemon_radio(svc, rid)
     sid, is_daemon = svc._owner_stack_id(target), svc._is_daemon_target(target)
     if not why and not is_daemon and not (daemon_params.is_client(sid) and rid in instances.radios_able(svc, sid)):
         why = f"{target} has no daemon parameters on {rid}"
-    if not why and sid in daemon_params.SAVE_ONLY and instances.access(svc, svc.stack(sid), rid) != "daemon":
+    if (not why and sid in daemon_params.SAVE_ONLY | daemon_params.APP_APPLIED
+            and instances.access(svc, svc.stack(sid), rid) != "daemon"):
         why = f"{sid}@{rid} uses backend spi: its radio settings are on its Config page"
     return (sid, is_daemon, band, "") if not why else ("", False, "", why)
 
@@ -888,9 +889,10 @@ def params_view(svc, target: str, rid: str) -> dict:
         return {}
     able = None if is_daemon else set(instances.radios_able(svc, sid))
     choose = [r for r in view_radios(svc._paths) if able is None or r[0] in able]     # the radios this panel can show
-    save_only = sid in daemon_params.SAVE_ONLY
+    save_only, app_applied = sid in daemon_params.SAVE_ONLY, sid in daemon_params.APP_APPLIED
     return {"stack": target, "band": band, "rid": rid, "is_daemon": is_daemon, "save_only": save_only,
-            "can_apply": not save_only and (is_daemon or _apply_open(radio_clients(svc, rid, sid))), "radios": choose,
+            "app_applied": app_applied, "can_apply": not (save_only or app_applied)
+            and (is_daemon or _apply_open(radio_clients(svc, rid, sid))), "radios": choose,
             "high_power": svc.high_power_state(band, daemon_control.read_view(svc._system, rid), rid),
             "rows": _panel_rows(svc, sid, rid, band)}
 

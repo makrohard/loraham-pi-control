@@ -51,7 +51,8 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
 
 - **`daemon`** (the default; any radio of the list): the YAML says `Lora.Module: transparent`, and meshtasticd's
   transparent radio connects to its bridge (`meshtastic-bridge`, `TransparentDevice: 127.0.0.1:<bridge port>`), which
-  sends and receives through that radio's LoRaHAM daemon; the bridge's TX power ceiling is the radio panel's POWER.
+  sends and receives through that radio's LoRaHAM daemon; the bridge's TX power ceiling is the POWER of the stack's
+  **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), whose radio rows the bridge sets.
   It needs a meshtasticd build with transparent radio — today the dev lane
   (`lhpc install meshtastic --source dev --yes`); on another build the start is refused, naming that.
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
