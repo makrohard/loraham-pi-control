@@ -20,8 +20,8 @@ Changed
   stacks' starts or the remote console at boot; no page port is then suggested, pre-opened or saved, naming it.
 - A stack settings file that does not read no longer breaks the dashboard; that instance's own settings page still
   answers 409, "Repair or remove it".
-- On a binary Meshtastic install the console's Build of the web client runs, as `lhpc build meshtastic-web` does
-  (it was refused).
+- On a binary Meshtastic install the console no longer refuses the web client's Build (`lhpc build meshtastic-web`
+  never did).
 
 Upgrading from 0.14.4
 

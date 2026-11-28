@@ -202,3 +202,22 @@ def test_a_legacy_override_shows_no_pill_and_no_warning(web, tmp_path, binary_re
     assert doc.by_id("stack-install-daemon") is not None                 # the stack page itself
     assert doc.by_id("pin-override-daemon") is None and "over pin check" not in doc.text
     assert not [a for a in doc.find("a", href="/self-update/apply") if "pin check" in (a["title"] or "")]
+
+
+def test_a_binary_meshtastic_page_renders_the_web_clients_build(web, tmp_path, binary_receipt):
+    """The page literal behind the CHANGELOG line: on a binary meshtastic the stack page renders the web client's
+    Build control (op build, target meshtastic-web), the job binary_extras.build_block_reason admits."""
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    binary_receipt(svc, "meshtastic")
+    assert svc.on_binary_channel("meshtastic")
+    r = web().get("/stacks?open=meshtastic")
+    assert r.status_code == 200
+    doc = parse(r.get_data(as_text=True))
+    assert doc.by_id("stack-install-meshtastic") is not None                 # the stack page itself
+    builds = [f for f in doc.find("form", class_="act")
+              if doc.within(f).find("input", name="op", value="build")
+              and doc.within(f).find("input", name="target", value="meshtastic-web")]
+    assert len(builds) == 1, len(builds)
+    assert [b.text for b in doc.within(builds[0]).find("button")] == ["Build"]
