@@ -152,14 +152,16 @@ def test_the_web_build_child_keeps_a_recorded_stable_line(tmp_path, monkeypatch,
 
 @pytest.mark.needs_session                 # the job marker carries this process's identity
 def test_a_failed_web_build_childs_banner_names_its_log_and_the_retry(tmp_path, monkeypatch, binary_receipt):
-    """The banner of a failed console Build of the web client: the static hint, the retry and its log (which holds
-    web_client.install's message) — no generic stored word in it."""
+    """The banner of a failed console Build of the web client: no stored cause word (the log, which holds
+    web_client.install's message, is the cause), then the exact retry and its log."""
     svc = _web_box(tmp_path, monkeypatch, binary_receipt, "stable")
     _web_calls(svc, monkeypatch, install_ok=False)
     assert _build_child(svc, monkeypatch) == 1
+    rec = jobresult.read_one(svc._paths, _WEB_LOG)
+    assert (rec["state"], rec["detail"]) == ("failed", "")
+    head = svc._JOB_HINT[("build", "failed")]                # the static hint, computed (its wording is not asserted)
     assert [(t["state"], t["hint"]) for t in svc.running_tasks() if t.get("log") == _WEB_LOG] == [
-        ("failed", "Build failed — open the log to see the error. Retry: lhpc build meshtastic-web --yes"
-                   " — log: logs/build-meshtastic-web.log")]
+        ("failed", f"{head} Retry: lhpc build meshtastic-web --yes — log: logs/build-meshtastic-web.log")]
 
 
 @pytest.mark.needs_session                 # the job marker carries this process's identity
