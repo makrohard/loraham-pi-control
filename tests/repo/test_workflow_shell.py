@@ -133,8 +133,17 @@ def test_the_helper_does_not_wrap_a_verdict():
 
 
 # sudo's short options that take an operand (sudo(8)): the operand is popped with them, never read as the program. A
-# long option or an attached operand (`-uroot`) is refused as unsupported rather than guessed.
+# long option, an attached operand (`-uroot`) or a quoted operand is refused as unsupported rather than guessed; sudo's
+# VAR=value operands are skipped.
 _SUDO_OPERAND = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T"}
+
+
+def _skip_assignments(argv: list) -> list:
+    """Pops the leading VAR=value words of `argv` and returns them."""
+    words = []
+    while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+        words.append(argv.pop(0))
+    return words
 
 
 def _retried_problem(line: str) -> str:
@@ -146,21 +155,22 @@ def _retried_problem(line: str) -> str:
     if not m:
         return ""
     argv = m.group(1).split()
-    # skip leading VAR=value assignments, then take the program
-    while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
-        argv.pop(0)
+    _skip_assignments(argv)                                   # leading VAR=value assignments, then the program
     if not argv:
         return "retries nothing"
     if argv[0] == "sudo":                                     # the program sudo runs
-        argv = argv[1:]
+        argv, operands = argv[1:], []
         while argv and argv[0].startswith("-"):
             flag = argv.pop(0)
             if flag in _SUDO_OPERAND:
                 if not argv:
                     return "retries an unsupported sudo form"
-                argv.pop(0)
+                operands.append(argv.pop(0))
             elif not re.fullmatch(r"-[A-Za-z]+", flag) or set(flag[1:]) & {f[1] for f in _SUDO_OPERAND}:
                 return "retries an unsupported sudo form"
+        operands += _skip_assignments(argv)                   # sudo's own VAR=value operands
+        if any(q in word for word in operands for q in "'\""):   # a quoted operand: where it ends is not read here
+            return "retries an unsupported sudo form"
         if not argv:
             return "retries nothing"
     program, rest = argv[0], " ".join(argv[1:])
@@ -182,6 +192,11 @@ def _retried_problem(line: str) -> str:
     ("retry 3 sudo -u", "retries an unsupported sudo form"),
     ("retry 3 sudo --user root apt-get install -y x", "retries an unsupported sudo form"),
     ("retry 3 sudo apt-get update", ""),
+    ("retry 3 sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y x", "retries an install"),  # sudo's VAR=value
+    ("retry 3 sudo -n DEBIAN_FRONTEND=noninteractive apt-get install --download-only -y x", ""),
+    ('retry 3 sudo -p "Password: " apt-get install -y x', "retries an unsupported sudo form"),   # quoted operands
+    ("retry 3 sudo -p 'Password: ' apt-get install --download-only -y x", "retries an unsupported sudo form"),
+    ('retry 3 sudo -n MSG="a b" apt-get install -y x', "retries an unsupported sudo form"),
 ])
 def test_the_retry_guard_reads_the_program_sudo_runs(line, why):
     assert _retried_problem(line) == why

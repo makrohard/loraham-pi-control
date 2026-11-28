@@ -35,7 +35,11 @@ _PIP_EXHAUSTED = re.compile(r"Retry\(total=0\b.*(?:NewConnectionError|ConnectTim
 _PIP_FIND = re.compile(r"Could not find a version that satisfies the requirement")
 _PIP_NOT_FOUND = re.compile(_PIP_FIND.pattern + r"|No matching distribution found for")
 _PIP_VERSIONS = re.compile(r"\(from versions: (?!none\))")
-_PIP_REQUIREMENT = re.compile(r"(?:the requirement|distribution found for) ([A-Za-z0-9][A-Za-z0-9._-]*)")
+# the requirement's project name, ended by a specifier, an extra, a marker or the line end: a URL or a path names no
+# project (`https://…`, `./pkg`), so it never matches
+_PIP_REQUIREMENT = re.compile(r"(?:the requirement|distribution found for) ([A-Za-z0-9][A-Za-z0-9._-]*)"
+                              r"(?=$|[\s\[;<>=!~(@,])")
+_PIP_RETRY = re.compile(r"^\s*WARNING: Retrying \(Retry\(")      # one of pip's retry warnings
 _PIP_RETRY_PROJECT = re.compile(r"/([^/\s]+)/'?\s*$")         # the index page a retry was for: .../simple/<project>/
 
 
@@ -64,19 +68,21 @@ def _pip_project(text: str) -> str:
 
 
 def _pip_outage(lines: list, at: int) -> bool:
-    """The decisive line `lines[at]` is pip's "no version" after the retries of THAT attempt ran out for THAT
-    project, and the nearest "Could not find a version" line (that one or above it) lists no version. The attempt
-    starts after the "no version" lines of an earlier pip call above it; a retry counts only when its index page is
-    the decisive requirement's project. Known limit: one attempt that timed out on one index and found no such
-    project on another reads as an outage; pip's output cannot tell the two apart."""
+    """The decisive line `lines[at]` is pip's "no version" after the retries of THAT call ran out for THAT project,
+    and its "Could not find a version" line lists no version. pip prints a call's retries as one run of retry
+    warnings directly before its "no version" lines, so only that run counts: any other line between (an earlier
+    call's "no version" or "Successfully installed", a step's own output) ends it. A retry counts only when its
+    index page is the decisive requirement's project. Known limit: one call that timed out on one index and found
+    no such project on another reads as an outage; pip's output cannot tell the two apart."""
     m = _PIP_REQUIREMENT.search(lines[at])
     if not (_PIP_NOT_FOUND.search(lines[at]) and m):
         return False
     own = at - 1 if at and not _PIP_FIND.search(lines[at]) and _PIP_FIND.search(lines[at - 1]) else at   # its pair
-    start = next((i + 1 for i in range(own - 1, -1, -1) if _PIP_NOT_FOUND.search(lines[i])), 0)
+    start = own
+    while start and _PIP_RETRY.search(lines[start - 1]):
+        start -= 1
     project = _pip_project(m.group(1))
     if not any(_PIP_EXHAUSTED.search(x) and (r := _PIP_RETRY_PROJECT.search(x)) and _pip_project(r.group(1)) == project
-               for x in lines[start:at]):
+               for x in lines[start:own]):
         return False
-    find = next((x for x in reversed(lines[:at + 1]) if _PIP_FIND.search(x)), "")
-    return not _PIP_VERSIONS.search(find)
+    return not _PIP_VERSIONS.search(lines[own])
