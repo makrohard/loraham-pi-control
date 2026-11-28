@@ -13,7 +13,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
 | Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic==2.7.11`, `pycryptodomex==3.23.0` for the RF-log decoder) |
 | Resources | backend `spi`: `loraham.radio.{radio:868}` + `{radio:433}` exclusive · `spi.bus.0.unlocked` exclusive; backend `daemon`: `loraham.daemon-socket.{radio:868}` + `{radio:433}` consumer, the bridge's `tcp.port.<bridge>` exclusive (24380 on r1, + 133 per further radio) · both: `tcp.port.<api>` + `.<web>` exclusive (4403 / 9443 on r1) |
-| System | backend `spi`: `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)), `spi` + `gpio` group membership, the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) |
+| System | both backends: the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) · backend `spi`: `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)), `spi` + `gpio` group membership |
 | Install channel | **binary** by default (then the web client, `binary`, in the same run); `--source pinned\|dev\|stable` builds natively. Policy: [provenance](../provenance.md#the-binary-channel) |
 
 ## Contents
@@ -54,15 +54,26 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
   sends and receives through that radio's LoRaHAM daemon; the bridge's TX power ceiling is the POWER of the stack's
   **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), whose radio rows the bridge sets.
   LHPC sets the region and that ceiling, meshtasticd its modem preset; the bridge applies both to the radio.
-  It needs a meshtasticd build with transparent radio — today the dev lane
-  (`lhpc install meshtastic --source dev --yes`); on another build the start is refused, naming that.
+  It needs a meshtasticd build with transparent radio — today the dev lane; on another build the start is refused,
+  naming that:
+
+  ```
+  lhpc install meshtastic --source dev --yes
+  ```
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
   before; on a USB radio the save and the start are refused.
 
 A USB radio runs `daemon`, its only backend. An unsaved SPI radio's backend is decided at its first start on a build
 with transparent radio while it is stopped (a restart of the running instance keeps `spi`): it is then saved `daemon`.
 Until then it runs `spi` (what earlier versions ran) and nothing is saved, so choosing `spi` then keeps nothing. After
-that a choice is kept, `spi` included (`lhpc config meshtastic@<rid> backend daemon|spi`, then restart).
+that a choice is kept, `spi` included. A running instance's backend is not changed: stop it, save, start it (here to
+`spi`; `daemon` the other way):
+
+```
+lhpc stack stop meshtastic@<rid>
+lhpc config meshtastic@<rid> backend spi
+lhpc stack start meshtastic@<rid>
+```
 
 ## Native build
 

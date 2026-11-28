@@ -1,7 +1,7 @@
 """Meshtastic's per-radio `backend` (plan MT v6 §3.1-3.3): `daemon` (the default, any radio: meshtasticd's transparent
 module through its bridge and the LoRaHAM daemon) or `spi` (the direct RF95 driver, SPI radios only). An unsaved
 instance reads a STATIC default from saved config only (spi on an SPI-model radio, else daemon), never the binary;
-its first start decides it from the build (tests/cli/test_stack_start_instance.py). Box H: r1 loraham 433, r2 loraham
+its first start decides it from the build (tests/cli/test_stack_start_instance.py). The list: r1 loraham 433, r2 loraham
 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB)."""
 from __future__ import annotations
 
@@ -55,8 +55,8 @@ def _backends(svc):
 
 @contextlib.contextmanager
 def _box(tmp_path, *holders):
-    """Box H with `holders` running as real sleep processes under their spec's argv, each with its launch record:
-    (stack, component, rid, band)."""
+    """The radio list BOX_H with `holders` running as real sleep processes under their spec's argv, each with its
+    launch record: (stack, component, rid, band)."""
     radios_fixture.write(tmp_path, BOX_H)
     procs = [subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True)
              for _ in holders]
