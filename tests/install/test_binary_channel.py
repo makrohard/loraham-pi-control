@@ -77,6 +77,29 @@ def test_other_target_disables_binary(tmp_path, monkeypatch):
     assert not ok and "aarch64-bookworm" in why
 
 
+@pytest.mark.parametrize("arch, os_release, target", [
+    ("aarch64\n", 'ID=debian\nVERSION_CODENAME=trixie\n', "aarch64-trixie"),
+    ("x86_64\n", 'ID=debian\nVERSION_CODENAME=trixie\n', "amd64-trixie"),
+    ("x86_64\n", 'ID=ubuntu\nVERSION_CODENAME="resolute"\n', "amd64-resolute"),
+    ("armv7l\n", 'ID=debian\nVERSION_CODENAME=trixie\n', ""),           # no binary is built for 32-bit Arm
+    ("x86_64\n", 'ID=debian\n', ""),                                       # no codename: no target
+    (None, 'ID=debian\nVERSION_CODENAME=trixie\n', ""),                   # no CPU to read
+])
+def test_binary_target_is_the_cpu_and_the_codename(tmp_path, arch, os_release, target):
+    files = {"/etc/os-release": os_release, **({"/proc/sys/kernel/arch": arch} if arch else {})}
+    svc = ControllerService(system=FakeSystem(files=files).system, paths=Paths(runtime_root=tmp_path))
+    assert svc.binary_target() == target
+
+
+@pytest.mark.parametrize("target", ["amd64-trixie", "amd64-resolute"])
+def test_a_pc_offers_the_binary_only_for_the_stacks_built_for_it(tmp_path, monkeypatch, target):
+    svc = _svc(tmp_path, target=target, monkeypatch=monkeypatch)
+    for sid in ("daemon", "meshcom"):
+        assert svc.binary_available(sid) == (True, "") and svc.default_channel(sid) == "binary"
+    assert svc.binary_available("meshtastic") == (False, f"no binary is published for {target}")
+    assert svc.default_channel("meshtastic") == "pinned"            # its source, as before on a PC
+
+
 def test_channel_choices_keep_source_choices_pure():
     # adopt_source/the git planners must never be handed "binary".
     assert ControllerService.SOURCE_CHOICES == ("pinned", "dev", "stable")
