@@ -25,8 +25,8 @@ Fixed
 
 Upgrading from 0.14.4
 
-- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): `lhpc install <stack> --source pinned
-  --yes` for each such stack.
+- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): for each such stack
+  `lhpc install <stack> --source pinned --yes`, then `lhpc build <stack> --yes`.
 
 ## 0.14.4
 
