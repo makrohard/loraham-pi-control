@@ -372,9 +372,9 @@ def test_spi_set_in_the_cli_before_the_first_start_is_kept_and_runs(box, tmp_pat
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
     own = tmp_path / "config" / "stacks" / "meshtastic@r2.toml"
     assert cli.main(["config", "meshtastic@r2", "region", "EU_868"]) == 0
-    assert "region" not in (tomllib.loads(own.read_text()) if own.exists() else {})
     assert cli.main(["config", "meshtastic@r2", "backend", "spi"]) == 0
-    assert _saved_backend(tmp_path, "r2") == "spi"
+    saved = tomllib.loads(own.read_text())
+    assert (saved.get("backend"), "region" in saved) == ("spi", False), saved
     rc, out, launches = run("start", "meshtastic@r2")
     assert (rc, [c for c, _b, r in launches if r == "r2"], _saved_backend(tmp_path, "r2")) == (
         0, ["meshtastic"], "spi"), out

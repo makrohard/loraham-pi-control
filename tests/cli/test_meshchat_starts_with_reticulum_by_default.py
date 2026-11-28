@@ -112,8 +112,10 @@ def test_a_meshchat_off_its_pinned_selection_names_the_stack_update_not_its_own_
         return snap
     monkeypatch.setattr(ControllerService, "build_snapshot", snapshot)
     rc, out, launches = run("start", "reticulum@r2")
+    assert "  [verified] rns: started" in out and _launched(launches, "rns") == ["r2"], out
     assert "  [blocked] meshchat: its sources changed since the last build — rebuild first (lhpc update reticulum)" \
         in out and _launched(launches, "meshchat") == [], out
+    assert rc != 0 and "Run FAILED for 'reticulum': " in out, out
 
 
 def test_a_stack_restart_selects_meshchat_by_default(box, tmp_path, monkeypatch):
