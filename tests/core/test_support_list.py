@@ -1,5 +1,5 @@
 """The platform support list in the controller: a start of a stack backend this machine cannot run carries a
-`[warning]` naming it, and the doctor lists the rows that apply. Never a refusal."""
+`[warning]` naming it (and so does its install), and the doctor lists the rows that apply. Never a refusal."""
 import pytest
 
 import radios_fixture
@@ -45,19 +45,38 @@ def test_the_doctor_lists_the_rows_that_apply(tmp_path, arch, lines):
     assert [ln for ln in details if " backend: unsupported on " in ln] == lines
 
 
-def test_the_start_plan_carries_the_support_warning(tmp_path, monkeypatch):
+def _echo_instance(svc_, sid, inst):
+    """A support-list stub that names the instance it was asked about, so a start that lost the instance shows."""
+    return [f"{sid}@{getattr(inst, 'rid', None)}: unsupported on x86_64 (x)"]
+
+
+@pytest.mark.parametrize("band, rid", [("433", "r1"), ("868", "r2")])
+def test_the_start_plan_carries_the_support_warning(tmp_path, monkeypatch, band, rid):
     svc = _svc(tmp_path, "x86_64\n")
-    monkeypatch.setattr(instances, "support_warnings", lambda svc_, sid, inst: [f"{sid}: unsupported on x86_64 (x)"])
-    res = svc.run_action("start", "kiss", band="433", apply=False)
+    monkeypatch.setattr(instances, "support_warnings", _echo_instance)
+    res = svc.run_action("start", "kiss", band=band, apply=False)
     assert res.ok is True, res.summary
-    assert res.details[-1] == "  [warning] kiss: unsupported on x86_64 (x)"
+    assert res.details[-1] == f"  [warning] kiss@{rid}: unsupported on x86_64 (x)"
 
 
-def test_the_start_result_carries_the_support_warning_also_when_it_fails(tmp_path, monkeypatch):
+@pytest.mark.parametrize("band, rid", [("433", "r1"), ("868", "r2")])
+def test_the_start_result_carries_the_support_warning_also_when_it_fails(tmp_path, monkeypatch, band, rid):
     """A start that fails (here: no daemon installed) still names what this machine cannot run: it may be why."""
     svc = _svc(tmp_path, "x86_64\n")
-    monkeypatch.setattr(instances, "support_warnings", lambda svc_, sid, inst: [f"{sid}: unsupported on x86_64 (x)"])
-    res = svc.run_action("start", "kiss", band="433", apply=True)
+    monkeypatch.setattr(instances, "support_warnings", _echo_instance)
+    res = svc.run_action("start", "kiss", band=band, apply=True)
     assert res.ok is False
     assert "  [BLOCKED] daemon: not installed — run: lhpc install daemon" in res.details
-    assert res.details[-1] == "  [warning] kiss: unsupported on x86_64 (x)"
+    assert res.details[-1] == f"  [warning] kiss@{rid}: unsupported on x86_64 (x)"
+
+
+@pytest.mark.parametrize("arch, stack, expected", [
+    ("x86_64\n", "meshtastic", ["  [warning] meshtastic: unsupported on x86_64 (needs SPI)"]),
+    ("x86_64\n", "reticulum", []),                 # its backend is chosen per instance, at start
+    ("x86_64\n", "kiss", []),
+    ("aarch64\n", "meshtastic", []),
+])
+def test_the_install_plan_carries_the_support_warning(tmp_path, arch, stack, expected):
+    res = _svc(tmp_path, arch).install(stack, apply=False)
+    assert res.ok is True, res.summary
+    assert [ln for ln in res.details if " unsupported on " in ln] == expected

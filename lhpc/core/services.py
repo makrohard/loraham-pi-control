@@ -1458,6 +1458,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                             next_commands=[*cmds, *res.next_commands], data=res.data)
 
     @invalidates_snapshot
+    @instances.warns_unsupported
     def install(self, stack_id: str | None = None, apply: bool = False,
                 source: str = "pinned", auto_install_ctx=None, on_admit=None) -> ActionResult:
         if (_r := self._controller_refusal(stack_id)) is not None:
