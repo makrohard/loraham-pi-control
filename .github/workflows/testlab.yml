@@ -303,8 +303,8 @@ jobs:
         # The daemon leg builds meshtasticd from develop with the product's own `pio run`; PlatformIO reuses the
         # compiled objects it finds here (PLATFORMIO_BUILD_CACHE_DIR). actions/cache restores only a cache saved on
         # THIS ref or the default branch, saves only when the job passes, and GitHub evicts one unused for 7 days:
-        # a ref's first run, or the first after a week without one, builds cold. A new develop commit or a new
-        # image toolchain is a new key, so a stale object never links.
+        # a ref's first run, or the first after a week without one, builds cold. A new develop commit or a changed
+        # Dockerfile is a new key; PlatformIO's cache keys each object by its sources, flags and compiler.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: piocache
@@ -321,7 +321,7 @@ jobs:
           # Clones resolve to the mirrors. A file in HOME, because the product runner forwards
           # HOME to git and drops GIT_CONFIG_GLOBAL (mirror-sources.py).
           cp /srcmirror/gitconfig ~/.gitconfig
-          export PLATFORMIO_BUILD_CACHE_DIR=/piocache   # the daemon leg's develop build (step above)
+          export PLATFORMIO_BUILD_CACHE_DIR=/piocache   # for the develop build of the daemon leg (step above)
           python3 -m venv /tmp/venv && . /tmp/venv/bin/activate
           . /tmp/repo/.github/scripts/retry.sh
           backoff pip install -q -e .
