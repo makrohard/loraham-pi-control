@@ -120,10 +120,10 @@ def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) ->
                        retry]))
 
 
-def _print_install_dep_gate(svc, stack, check: bool = False) -> bool:
-    """Install-time system-dependency gate for the CLI `install`. Prints a WARN line for each
-    missing OPTIONAL dep (advisory — install still proceeds) and, when a MANDATORY dep is missing,
-    an ERR line plus the copyable install command(s). Returns True when a mandatory dep is missing.
+def _print_install_dep_gate(svc, stack, check: bool = False, action: str = "install") -> bool:
+    """Install-time system-dependency gate for the CLI `install` and a source `update` (`action`; it builds too).
+    Prints a WARN line for each missing OPTIONAL dep (advisory — install still proceeds) and, when a MANDATORY dep is
+    missing, an ERR line plus the copyable install command(s). Returns True when a mandatory dep is missing.
     `check=False` (apply path) phrases it as a hard refusal; `check=True` (read-only preview) phrases
     it as a report — the caller renders the plan regardless and only reflects the block in the exit
     code. `stack` None → aggregate over all managed stacks."""
@@ -142,7 +142,7 @@ def _print_install_dep_gate(svc, stack, check: bool = False) -> bool:
     if check:
         print(f"ERR   Install is blocked for '{stack or 'all'}': missing mandatory system dependencies")
     else:
-        print(f"ERR   Refusing to install '{stack or 'all'}': missing mandatory system dependencies.")
+        print(f"ERR   Refusing to {action} '{stack or 'all'}': missing mandatory system dependencies.")
     cmds = []
     for sid, d in block:
         print(f"  {sid}: {d['what']}")
@@ -1758,6 +1758,9 @@ def _run(argv: list[str] | None = None) -> int:
         # An unspecified selector follows the installed lane (`stack_lane`: binary while binary-installed, else the
         # selector the sources were installed from).
         _usrc = args.source or svc.stack_lane(args.target or "")
+        # A source update builds, so it takes install's BUILD dep gate first (not the binary lane: a download).
+        if args.target and _usrc != svc.BINARY_CHANNEL and _print_install_dep_gate(svc, args.target, action="update"):
+            return 1
         return _apply_flow(lambda a: svc.update(args.target, apply=a, source=_usrc),
                            yes=args.yes)
     if args.command == "uninstall":

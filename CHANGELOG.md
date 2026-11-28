@@ -11,13 +11,15 @@ Changed
   sends after a CAD timeout, with a 1 s CAD wait (other stacks keep theirs).
 - A second Meshtastic radio on one box is its own node: from r2 on, each radio gets its own node number (r2's changes
   once, it was r1's).
+- `lhpc update <stack>` from source refuses, as `install` does, while a mandatory system dependency is missing,
+  naming its install command (it used to build and then fail).
 
 Upgrading from 0.14.4
 
+- Meshtastic now needs libjsoncpp-dev (its `develop` builds against jsoncpp): run `sudo apt install -y libjsoncpp-dev`
+  (or `sudo bash bootstrap-deps.sh`) first, before Meshtastic's next start, install or update.
 - A Meshtastic installed from the dev lane stays on its `master` commit until `lhpc update meshtastic --source dev
   --yes` moves it to `develop`; its warning about commits only this checkout has means `master`'s, which stay upstream.
-- Meshtastic now needs libjsoncpp-dev (its `develop` builds against jsoncpp): run `sudo apt install -y libjsoncpp-dev`
-  (or `sudo bash bootstrap-deps.sh`) before Meshtastic's next start or install.
 
 Fixed
 

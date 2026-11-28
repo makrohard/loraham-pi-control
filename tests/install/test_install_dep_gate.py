@@ -89,6 +89,26 @@ def test_cli_install_refuses_on_mandatory_and_never_installs(tmp_path, monkeypat
     assert "Refusing to install 'chat'" in out and "libncurses-dev" in out
 
 
+@pytest.mark.parametrize("source, gated", [("dev", True), ("binary", False)])
+def test_cli_update_from_source_refuses_on_mandatory_and_never_updates(tmp_path, monkeypatch, capsys, source, gated):
+    # A source update builds, so it takes install's gate first; the binary lane downloads and is not gated.
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
+    cli.main(["bootstrap", "--yes"]); capsys.readouterr()
+    _patch_gate(monkeypatch, {"meshtastic": {"block": [{"what": "jsoncpp headers", "mandatory": True,
+                                                        "install": "sudo apt install -y libjsoncpp-dev"}],
+                                             "warn": []}})
+    ran = []
+    monkeypatch.setattr(ControllerService, "update",
+                        lambda self, *a, **k: ran.append(k.get("source")) or ActionResult(True, "x"))
+    rc = cli.main(["update", "meshtastic", "--source", source, "--yes"])
+    out = capsys.readouterr().out
+    if gated:
+        assert rc == 1 and ran == [], out                                     # refused BEFORE the update ran
+        assert "Refusing to update 'meshtastic'" in out and "  sudo apt install -y libjsoncpp-dev" in out.splitlines()
+    else:
+        assert rc == 0 and ran == ["binary"] and "Refusing" not in out, out
+
+
 def test_cli_install_warns_on_optional_but_proceeds(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
     cli.main(["bootstrap", "--yes"]); capsys.readouterr()
