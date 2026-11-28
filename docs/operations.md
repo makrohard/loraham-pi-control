@@ -373,7 +373,8 @@ A Pi has no battery-backed clock (only the Pi 5 has an RTC), so an offline box b
 time it wrote, and every log line, certificate and receipt is wrong until something corrects it.
 What the PKI does with an unverified clock: [the clock gate](webserver.md#the-clock-gate).
 
-`bootstrap-deps.sh` installs, by default (`--no-time-source` skips it):
+`bootstrap-deps.sh` installs, by default on a Pi and on a PC without a hardware clock (`/dev/rtc0`;
+`--no-time-source` skips it):
 
 - **chrony** to discipline the clock. It **replaces systemd-timesyncd** (on Trixie both are
   `time-daemon` packages), which is why the opt-out exists.

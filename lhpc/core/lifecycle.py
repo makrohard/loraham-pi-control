@@ -284,7 +284,7 @@ class Lifecycle:
                                   .replace("{multiarch}", _MULTIARCH))
 
     def missing_requirements(self, comp: Component) -> list:
-        """Component dependencies not satisfied: a `cmd` neither on PATH nor in the sbin dirs and no `check_file` present, a python `module` that does not import, unix `groups` not effective for this process, or an `absent_file` that exists."""
+        """Component dependencies not satisfied: a `cmd` neither on PATH nor in the sbin dirs and no `check_file` present, a python `module` that does not import, unix `groups` (those the system has) not effective for this process, or an `absent_file` that exists."""
         missing = []
         for req in comp.requires:
             if req.groups:
@@ -292,8 +292,10 @@ class Lifecycle:
                 # (rootless device access). Gate on EFFECTIVE groups — what that child actually
                 # inherits — so a grant that is configured but not yet effective (restart pending)
                 # stays blocked (fail-closed), never spawning a child that dies on a raw permission
-                # error. Read through the injectable seam so tests drive it with FakeSystem.
-                if not set(req.groups) <= self.system.fs.effective_groups():
+                # error. Read through the injectable seam so tests drive it with FakeSystem. A group the
+                # system does not have (a PC has no spi/gpio) is no requirement; an existing one still is.
+                need = {g for g in req.groups if self.system.fs.group_exists(g)}
+                if not need <= self.system.fs.effective_groups():
                     missing.append(req)
                 continue
             if req.absent_file:

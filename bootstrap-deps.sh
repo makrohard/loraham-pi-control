@@ -112,6 +112,10 @@ case "$UNAME_M:$_OS_ID" in
 	   echo "[bootstrap-deps] WARNING: unsupported platform ($UNAME_M, ${_OS_ID:-no /etc/os-release}): LHPC supports a Raspberry Pi, or debian 13 or ubuntu 26.04 on x86_64. Continuing; some steps may fail." >&2 ;;
 esac
 
+# The Pi-only packages ride the merged transaction on a Pi only.
+PI_PKGS="liblgpio-dev"
+[ "$PLATFORM" = pi ] || PI_PKGS=""
+
 # polkitd (authorization daemon for the console's power buttons AND its Network panel —
 # systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run
 # simulation. It is omitted only when BOTH features are opted out — a rule without its
@@ -196,6 +200,12 @@ if [ -z "$NO_TIME_SOURCE" ]; then
 		fi
 	fi
 fi
+# A PC keeps time in its battery-backed clock: off a Pi the time source runs only without one.
+RTC_DEV="${RTC_DEV:-/dev/rtc0}"
+if [ -z "$NO_TIME_SOURCE" ] && [ "$PLATFORM" != pi ] && [ -e "$RTC_DEV" ]; then
+	NO_TIME_SOURCE=1
+	echo "[bootstrap-deps] time source SKIPPED: this machine has a hardware clock ($RTC_DEV)."
+fi
 [ -n "$NO_TIME_SOURCE" ] && TIME_PKGS=""
 
 # --- --dry-run: simulate the DEFAULT apt transaction, change NOTHING -----------------------
@@ -211,7 +221,7 @@ if [ -n "$DRY_RUN" ]; then
 		echo "ERROR: dry-run: apt-get is not available — cannot simulate the transaction." >&2
 		exit 5
 	fi
-	DRY_PKGS="build-essential ca-certificates cmake curl git iw libasound2-dev libbluetooth-dev libcodec2-dev libgcrypt20-dev libglib2.0-dev libgpiod-dev libi2c-dev libjsoncpp-dev liblgpio-dev libncurses-dev libpixman-1-dev libslirp-dev libslirp0 libssl-dev libulfius-dev libusb-1.0-0-dev libuv1-dev libyaml-cpp-dev meson nftables nginx ninja-build pkg-config python3 python3-libgpiod python3-pip python3-spidev python3-venv socat zlib1g-dev zstd $POLKIT_PKG $TIME_PKGS"
+	DRY_PKGS="build-essential ca-certificates cmake curl git iw libasound2-dev libbluetooth-dev libcodec2-dev libgcrypt20-dev libglib2.0-dev libgpiod-dev libi2c-dev libjsoncpp-dev libncurses-dev libpixman-1-dev libslirp-dev libslirp0 libssl-dev libulfius-dev libusb-1.0-0-dev libuv1-dev libyaml-cpp-dev meson nftables nginx ninja-build pkg-config python3 python3-libgpiod python3-pip python3-spidev python3-venv socat zlib1g-dev zstd $PI_PKGS $POLKIT_PKG $TIME_PKGS"
 	# Simulate the DEFAULT transaction: same flags, same package set. The time-source
 	# pre-flight runs ABOVE this block, so $TIME_PKGS is already empty on a box configured
 	# for direct NMEA and the simulation reflects that (verified on box E, 2026-09-14).
@@ -265,6 +275,11 @@ case "$SPI_MODE" in
 	"") echo "ERROR: --spi-mode is required (soft-cs | hardware-cs | skip)." >&2; usage; exit 2 ;;
 	*) echo "ERROR: unknown --spi-mode: $SPI_MODE (soft-cs | hardware-cs | skip)." >&2; exit 2 ;;
 esac
+# The SPI modes are a Pi's boot config: off a Pi config.txt stays untouched.
+if [ "$PLATFORM" != pi ] && [ "$SPI_MODE" != skip ]; then
+	echo "[bootstrap-deps] SPI: --spi-mode $SPI_MODE is for a Raspberry Pi; this machine uses skip."
+	SPI_MODE=skip
+fi
 if [ -n "$SWAP_SIZE_MB" ]; then
 	# Whole-string tests, no pipe: under pipefail an early-exiting `grep -q` reader can kill its
 	# writer (SIGPIPE, 141) and invert the test; a per-line grep also passed a multi-line value.
@@ -517,7 +532,6 @@ apt-get install -y --no-install-recommends \
     libgpiod-dev \
     libi2c-dev \
     libjsoncpp-dev \
-    liblgpio-dev \
     libncurses-dev \
     libpixman-1-dev \
     libslirp-dev \
@@ -540,7 +554,7 @@ apt-get install -y --no-install-recommends \
     socat \
     zlib1g-dev \
     zstd \
-    $POLKIT_PKG $TIME_PKGS
+    $PI_PKGS $POLKIT_PKG $TIME_PKGS
 
 # --- system nginx: keep the package, disable the ROOT service ----------------------------
 nginx_rc=0; unit_present nginx.service || nginx_rc=$?
@@ -1261,11 +1275,23 @@ else
 fi
 
 # --- hardware group membership (granted to the resolved operator, never root) ------------
-if usermod -aG spi,gpio "$OP"; then
-	echo "[bootstrap-deps] granted spi,gpio to $OP — log out/in (or reboot) to take effect."
-else
-	echo "ERROR: could not grant spi,gpio to $OP — do those groups exist on this system? Rootless SPI/GPIO access will NOT work until this is resolved." >&2
-	_GROUPS_FAILED=1
+# Off a Pi only the groups this system has: a PC has no SPI/GPIO header and no spi/gpio groups.
+HW_GROUPS="spi,gpio"
+if [ "$PLATFORM" != pi ]; then
+	_have=""
+	for g in ${HW_GROUPS//,/ }; do
+		if getent group "$g" >/dev/null; then _have="${_have:+$_have,}$g"; fi
+	done
+	[ "$_have" = "$HW_GROUPS" ] || echo "[bootstrap-deps] groups: $HW_GROUPS not all on this machine; granting only: ${_have:-none}."
+	HW_GROUPS="$_have"
+fi
+if [ -n "$HW_GROUPS" ]; then
+	if usermod -aG "$HW_GROUPS" "$OP"; then
+		echo "[bootstrap-deps] granted $HW_GROUPS to $OP — log out/in (or reboot) to take effect."
+	else
+		echo "ERROR: could not grant $HW_GROUPS to $OP — do those groups exist on this system? Rootless SPI/GPIO access will NOT work until this is resolved." >&2
+		_GROUPS_FAILED=1
+	fi
 fi
 
 # --- USB radios: udev rule and plugdev grant (opt-out: --no-usb-setup) --------------------
