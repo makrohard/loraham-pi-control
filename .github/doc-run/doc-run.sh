@@ -60,8 +60,7 @@ say "extracted ${#BLOCKS[@]} blocks; raw URL x$raw_n -> FROM; reset after the cl
 WORK=$EV; . "$REPO/.github/lane-b/guest.sh"         # g, wait_reboot, wait_up (guest.sh reads G_SSH at call time)
 read -r -a G_SSH <<< "${DOC_RUN_SSH-}"
 [ "${#G_SSH[@]}" -gt 0 ] || { verdict "STOP: DOC_RUN_SSH is not set"; exit 2; }   # unset, empty or blank
-# A dead connection (the guest going down under a poll) ends that call after ~30 s, so every wait's bound can fire.
-G_SSH=("${G_SSH[0]}" -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "${G_SSH[@]:1}")
+G_SSH=("${G_SSH[0]}" "${SSH_ALIVE[@]}" "${G_SSH[@]:1}")   # a dead connection ends the call (guest.sh SSH_ALIVE)
 . "$REPO/.github/scripts/retry.sh"                   # backoff: the lanes' transfer backoff
 MS=$REPO/.github/scripts/mirror-sources.py
 

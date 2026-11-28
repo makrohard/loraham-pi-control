@@ -211,7 +211,7 @@ def test_every_guest_call_ends_a_dead_connection_so_a_wait_bound_can_fire(tmp_pa
     assert p.returncode == 0, p.stdout + p.stderr
     opts = (g / "opts.log").read_text().splitlines()
     assert len(opts) == len(calls(g)) > 0
-    assert set(opts) == {"-o ServerAliveInterval=10 -o ServerAliveCountMax=3"}
+    assert set(opts) == {"-o ServerAliveInterval=10 -o ServerAliveCountMax=18"}
 
 
 @pytest.mark.parametrize("value", ["", " ", "\t"])
