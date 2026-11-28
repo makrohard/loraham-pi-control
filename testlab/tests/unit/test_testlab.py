@@ -471,7 +471,7 @@ def test_fake_daemon_conf_lines_satisfy_daemon_control(fake_daemon, tmp_path):
     closed on bare/duplicate tokens); SET grammar answers OK/ERR per the v112 daemon."""
     sockdir, _root = fake_daemon()
     for cmd, prefix in ((b"GET STATUS", "STATUS"), (b"GET STATS", "STATS"),
-                        (b"GET CHANNEL", "CHANNEL")):
+                        (b"GET CHANNEL", "CHANNEL"), (b"GET RADIO", "RADIO")):
         line = _conf(sockdir, "433", cmd)
         assert line.endswith("\n") and line.count("\n") == 1
         head, *tokens = line.strip().split(" ")
@@ -490,6 +490,35 @@ def test_fake_daemon_conf_lines_satisfy_daemon_control(fake_daemon, tmp_path):
     assert "MODE=LORA" in _conf(sockdir, "433", b"GET CHANNEL")
     assert _conf(sockdir, "433", b"SET CADRSSI=-90") == "OK\n"
     assert _conf(sockdir, "433", b"SET CADWAIT=10") == "ERR INVALID\n"
+
+
+# The daemon's GET RADIO for the 868 band before any SET: its boot values (daemon_band.cpp rf_defaults_868), which are
+# also the Meshtastic bridge v0.1.2's LongFast EU_868 plan at 10 dBm.
+RADIO_868_BOOT = ("RADIO RADIO=READY MODE=LORA FREQ=869.525 SF=11 BW=250.0 CR=5 PREAMBLE=16 SYNC=0x2B CRC=1 LDRO=AUTO "
+                  "POWER=10\n")
+
+
+def test_fake_daemon_get_radio_is_the_daemons_reply(fake_daemon, tmp_path):
+    """GET RADIO is the daemon's line (conf-protocol.md): its eleven fields in order (lhpc's own parser's), the band's
+    boot values, then what a SET left in the daemon's formats; a MODE token lands on the boot values again; FSK
+    reports the LoRa keys as "-". GET STATUS's FREQ/SF/POWER are what a client set, "-" until one does."""
+    from lhpc.core.daemon_control import _RADIO_FIELDS, parse_conf_reply
+    sockdir, _root = fake_daemon(band="868")
+    assert _conf(sockdir, "868", b"GET RADIO") == RADIO_868_BOOT
+    assert tuple(parse_conf_reply(RADIO_868_BOOT.encode(), "RADIO")) == _RADIO_FIELDS
+    assert _conf(sockdir, "868", b"GET STATUS").endswith(" FREQ=- SF=- POWER=-\n")
+    assert _conf(sockdir, "868", b"SET MODE=LORA FREQ=869.525 SF=11 BW=250 CR=5 SYNC=0x2B PREAMBLE=16 CRC=1 LDRO=AUTO "
+                                 b"POWER=10") == "OK\n"                       # the bridge's SET
+    assert _conf(sockdir, "868", b"GET RADIO") == RADIO_868_BOOT
+    assert _conf(sockdir, "868", b"GET STATUS").endswith(" FREQ=869.525 SF=11 POWER=10\n")
+    assert _conf(sockdir, "868", b"SET SF=12 BW=125 SYNC=18 LDRO=1 POWER=7") == "OK\n"
+    assert _conf(sockdir, "868", b"GET RADIO") == (
+        "RADIO RADIO=READY MODE=LORA FREQ=869.525 SF=12 BW=125.0 CR=5 PREAMBLE=16 SYNC=0x12 CRC=1 LDRO=1 POWER=7\n")
+    assert _conf(sockdir, "868", b"SET MODE=LORA") == "OK\n"
+    assert _conf(sockdir, "868", b"GET RADIO") == RADIO_868_BOOT
+    assert _conf(sockdir, "868", b"SET MODE=FSK") == "OK\n"
+    assert _conf(sockdir, "868", b"GET RADIO") == (
+        "RADIO RADIO=READY MODE=FSK FREQ=869.525 SF=- BW=- CR=- PREAMBLE=- SYNC=- CRC=- LDRO=- POWER=10\n")
 
 
 def test_fake_daemon_serves_its_radios_sockets_with_an_id(fake_daemon, tmp_path):
@@ -736,6 +765,8 @@ def test_fake_daemon_radio_failed_refuses_tx(fake_daemon, tmp_path):
     import struct as _st
     sockdir, _root = fake_daemon(radio="FAILED")
     assert "RADIO=FAILED" in _conf(sockdir, "433", b"GET STATUS")
+    assert _conf(sockdir, "433", b"GET RADIO") == (                          # answered in every health state
+        "RADIO RADIO=FAILED MODE=LORA FREQ=433.9 SF=12 BW=125.0 CR=5 PREAMBLE=8 SYNC=0x12 CRC=1 LDRO=1 POWER=10\n")
     assert _conf(sockdir, "433", b"SET FREQ=433.775") == "ERR RADIO_NOT_READY\n"
     f = _s.socket(_s.AF_UNIX)
     f.settimeout(FAKE_HANG_S)

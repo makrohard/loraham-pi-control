@@ -120,8 +120,10 @@ class Fake:
                 "TXQSTALE=0 TXQRESULTDROP=0 TXQDONE={d} TXQLAST={last} TXQSEQ={q} "
                 "CADWAIT={CADWAIT} CADIDLE={CADIDLE} CADPOLL={CADPOLL} "
                 "CADTXAFTERTIMEOUT={CADTXAFTERTIMEOUT} CADMONITOR={CADMONITOR} "
-                "CADRSSI={CADRSSI} RXREADY=1\n").format(
-            r=self.radio_state(), d=self.done, last=self.last, q=self.seq, **s).replace(
+                "CADRSSI={CADRSSI} RXREADY=1 FREQ={f} SF={sf} POWER={p}\n").format(
+            r=self.radio_state(), d=self.done, last=self.last, q=self.seq, **s,
+            **{n: self.applied(k, self.rf[k]) if k in self.rf else "-"          # what a client set; "-" until one does
+               for n, k in (("f", "FREQ"), ("sf", "SF"), ("p", "POWER"))}).replace(
             "STATUS ", f"STATUS ID={self.rid} BOUND=- " if self.rid else "STATUS ", 1)
 
     def stats_line(self):
@@ -135,11 +137,41 @@ class Fake:
                 "PACKETRSSI=-95.00 LIVERSSI=-95.00 MODE={} TXMODE={}\n").format(
             self.radio_state(), self.set_["MODE"], self.set_["TXMODE"])
 
+    # GET RADIO (daemon 1.5.0+, conf-protocol.md): the eleven fields in this order, each the last SET of the key since
+    # boot or the last MODE token, else the band's boot value in LoRa mode (daemon_band.cpp rf_defaults_*); FSK reports
+    # only FREQ and POWER by default and "-" for the LoRa keys. The line the Meshtastic bridge reads back after its SET.
+    RADIO_KEYS = ("FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWER")
+    BOOT = {"433": ("433.9", "12", "125.0", "5", "8", "0x12", "1", "1", "10"),
+            "868": ("869.525", "11", "250.0", "5", "16", "0x2B", "1", "AUTO", "10"),
+            "915": ("906.875", "11", "250.0", "5", "16", "0x2B", "1", "AUTO", "10")}
+
+    @staticmethod
+    def applied(key, val):
+        """A SET value in the daemon's GET RADIO format (config_radio.cpp): FREQ/BW one to six decimals, SYNC 0x%02X,
+        LDRO AUTO or an integer, the rest integers; "?" for a value that does not parse."""
+        try:
+            if key in ("FREQ", "BW"):
+                text = f"{float(val):.6f}".rstrip("0")
+                return text + "0" if text.endswith(".") else text
+            if key == "SYNC":
+                return "0x%02X" % int(val[2:], 16) if val[:2] in ("0x", "0X") else "0x%02X" % int(val)
+            return "AUTO" if key == "LDRO" and val.upper() == "AUTO" else str(int(val))
+        except ValueError:
+            return "?"
+
     def radio_line(self):
-        # GET RADIO: the radio's health and the RF values in effect (what a SET left; MODE always), the line the
-        # Meshtastic bridge reads back after its SET before it lets meshtasticd transmit.
-        vals = {**self.rf, "MODE": self.set_["MODE"]}
-        return "RADIO RADIO={} {}\n".format(self.radio_state(), " ".join(f"{k}={v}" for k, v in vals.items()))
+        lora = self.set_["MODE"] != "FSK"
+        boot = dict(zip(self.RADIO_KEYS, self.BOOT.get(self.band, ("-",) * len(self.RADIO_KEYS))))
+        vals = {}
+        for k in self.RADIO_KEYS:
+            if not lora and k in ("SF", "BW", "CR", "CRC", "LDRO"):
+                vals[k] = "-"
+            elif k in self.rf:
+                vals[k] = self.applied(k, self.rf[k])
+            else:
+                vals[k] = boot[k] if lora or k in ("FREQ", "POWER") else "-"
+        return "RADIO RADIO={} MODE={} {}\n".format(self.radio_state(), "LORA" if lora else "FSK",
+                                                    " ".join(f"{k}={v}" for k, v in vals.items()))
 
     RESERVED = {"TXRESULT": ("0", "1"), "TXQUEUE": ("0", "1"),
                 "TXMODE": ("MANAGED", "DIRECT"), "CADMONITOR": ("0", "1"),
@@ -197,6 +229,8 @@ class Fake:
             staged[key] = val
         if staged.get("MODE") not in (None, "LORA", "FSK"):
             return "ERR INVALID\n"
+        if "MODE" in staged:                       # a MODE token lands on the band's boot values first
+            self.rf = {}
         self.rf.update(staged)
         if "MODE" in staged:
             self.set_["MODE"] = staged["MODE"]
