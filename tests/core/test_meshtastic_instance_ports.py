@@ -50,10 +50,10 @@ def test_the_ports_are_derived_a_save_is_refused_and_a_stored_value_never_read(t
     assert (doc["General"]["APIPort"], doc["Webserver"]["Port"]) == (4536, 9576)
 
 
-
 # ---- each radio's own node number (plan MT v6 §3.7, M2d): General.MACAddress from {instance_mac} ------------------
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef\n"
+R2_MAC = "02:3D:35:E6:AC:9F"                 # 02: + sha256(MACHINE_ID stripped + "r2")[:5]: pinned, a change renumbers r2
 
 
 def _mac_svc(tmp_path, machine_id=MACHINE_ID, rows=None):
@@ -66,10 +66,10 @@ def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_non
     # red-before (2584ac4a): no MACAddress on any radio, so r2 shared r1's node number
     from lhpc.core import commands
     svc = _mac_svc(tmp_path)
-    assert "MACAddress" not in _rendered(svc, tmp_path, "r1")[1]["General"]           # r1: the host's own, as before
+    r1 = _rendered(svc, tmp_path, "r1")[1]["General"]
+    assert r1["APIPort"] == 4403 and "MACAddress" not in r1                           # r1: the host's own, as before
     mac = _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"]
-    assert mac == commands.instance_mac(MACHINE_ID.strip(), "r2") == _rendered(svc, tmp_path, "r2")[1]["General"][
-        "MACAddress"]                                                                   # stable across renders
+    assert mac == R2_MAC == _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"]   # stable across renders
     assert re.fullmatch(r"02(:[0-9A-F]{2}){5}", mac)                                  # locally administered unicast
     macs = {commands.instance_mac(MACHINE_ID.strip(), f"r{n}") for n in range(2, 65)}
     assert len(macs) == 63 and commands.instance_mac("another-box", "r2") != mac       # per radio, per box
@@ -77,15 +77,15 @@ def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_non
 
 
 def test_without_a_machine_id_the_key_is_left_out(tmp_path):
-    assert "MACAddress" not in _rendered(_mac_svc(tmp_path, machine_id=None), tmp_path, "r2")[1]["General"]
+    general = _rendered(_mac_svc(tmp_path, machine_id=None), tmp_path, "r2")[1]["General"]
+    assert general["APIPort"] == 4536 and "MACAddress" not in general
 
 
 @pytest.mark.parametrize("backend", ["daemon", "spi"])
 def test_the_mac_is_written_on_both_backends(tmp_path, backend):
     svc = _mac_svc(tmp_path)
     radios_fixture.reticulum_backend(tmp_path, ["r2"], backend, sid="meshtastic")
-    from lhpc.core import commands
-    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == commands.instance_mac(MACHINE_ID.strip(), "r2")
+    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == R2_MAC
 
 
 def test_the_mac_is_derived_a_save_is_refused_and_a_stored_value_never_read(tmp_path):
@@ -95,4 +95,4 @@ def test_the_mac_is_derived_a_save_is_refused_and_a_stored_value_never_read(tmp_
     assert not r.ok and "mac_address: derived: LHPC computes it" in " ".join(r.details), (r.summary, r.details)
     cfgmod.save_stack_config(svc._paths, "meshtastic", {"file_mac_address": "02:00:00:00:00:01"}, inst=r2)
     svc._invalidate_config()
-    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] != "02:00:00:00:00:01"
+    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == R2_MAC
