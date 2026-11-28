@@ -172,13 +172,15 @@ pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17,
   # pwrok <tag> <key> cold: a stopped daemon's restart (FE, the replay), which has no STATUS: the POWER it starts with (DCFG_PY:
   # the product's post_power, its high-power grant off) must equal its FW0 STATUS POWER (P0) and lie within the cap; pstart
   # checks the STATUS again once it runs.
-  local st=${2%@*} r=${2#*@} o m c w; WHY= MP=
+  local st=${2%@*} r=${2#*@} d=$2 o m c w; WHY= MP=
   case $st in meshtastic|daemon) ;; *) WHY="no power check for a $st stack"; return 1;; esac
   X "$1-radios.txt" "$PY -c '$RADIOS_PY'"; [ "$XRC" = 0 ] || { WHY="the radio rows were not read (rc $XRC)"; return 1; }
   X "$1-caps.txt" "$PY -c '$CAPS_PY'"; [ "$XRC" = 0 ] || { WHY="the model caps were not read (rc $XRC)"; return 1; }
   if [ "$st" = meshtastic ]; then X "$1-maxpower.txt" "$LH config $2 list"
-    # on the daemon backend meshtasticd is a daemon client (max_power is spi-only): its radio's daemon STATUS, as a daemon's
-    [ "$XRC" = 0 ] && body "$1-maxpower.txt" | grep -qE '^ *backend *= *daemon( |$)' && { st=daemon; X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; }
+    # on the daemon backend meshtasticd is a daemon client (max_power is spi-only): its radio's daemon power, read as daemon@<rid>'s
+    # in both modes (d: the unit whose power is read; cold compares with daemon@<rid>'s P0)
+    [ "$XRC" = 0 ] && body "$1-maxpower.txt" | grep -qE '^ *backend *= *daemon( |$)' && { st=daemon; d=daemon@$r; }; fi
+  if [ "$st" = meshtastic ]; then :
   elif [ "${3:-}" = cold ]; then X "$1-dcfg.txt" "$PY -c '$DCFG_PY' $r"
   else X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; fi
   [ "$XRC" = 0 ] || { WHY="the power was not read (rc $XRC)"; return 1; }; [ "$MODE" = dry ] && return 0
@@ -187,7 +189,7 @@ pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17,
     pdom "$MP" mt-power || { WHY="max_power $MP is outside 1..17 (0 = the firmware maximum, no cap)"; return 1; }
   elif [ "${3:-}" = cold ]; then w="start POWER"; MP=$(body "$1-dcfg.txt" | sed -n 's/^POWER //p')
     [[ "$MP" =~ ^[0-9]{1,2}$ ]] && [ "$(body "$1-dcfg.txt" | sed -n 's/^HP //p')" = False ] || { WHY="no start POWER, or a high-power grant ($1-dcfg.txt)"; MP=; return 1; }
-    [ "$MP" = "${P0[$2]:-}" ] || { WHY="start POWER $MP differs from its FW0 STATUS POWER '${P0[$2]:-}'"; return 1; }
+    [ "$MP" = "${P0[$d]:-}" ] || { WHY="start POWER $MP differs from its FW0 STATUS POWER '${P0[$d]:-}'"; return 1; }
   else w=POWER; MP=$(jstatus "$(body "$1-status.txt" | head -n 1)") || { WHY=$MP; MP=; return 1; }; fi
   o=$(jgrant "$(body "$1-radios.txt")" "$r") || { WHY=$o; return 1; }
   m=$(body "$1-radios.txt" | awk -v r="$r" '$1 == "ROW" && $2 == r {print $3}'); c=$(body "$1-caps.txt" | awk -v m="$m" '$1 == "CAP" && $2 == m {print $3}')

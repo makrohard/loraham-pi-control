@@ -77,7 +77,7 @@ CANNED = """X() {{ local f=$1; shift; XRC=0; case $f in
   *-maxpower.txt) printf '  max_power = {mp}\\n';; *-ftx0.txt) printf 'SIZE {size0}\\n3\\n';; *-start.txt) printf 'start\\n'; XRC={start};;
   *-txpower.txt) printf 'SIZE {size1}\\nCOUNT {count}\\n... Final Tx power: {power} dBm\\n'; XRC={read};;
   *-radios.txt) printf '{radios}';; *-caps.txt) printf '{caps}';; *-runset.txt) printf '{runset}';;
-  *-status.txt) printf '{status}'; XRC={statusrc};; *-bootset.txt) printf '{bootset}';;
+  *-status.txt) printf '{status}'; XRC={statusrc};; *-bootset.txt) printf '{bootset}';; *-dcfg.txt) printf '{dcfg}';;
   F6-r4.txt) printf 'refused: re-apply with firewall-apply.sh\\n'; XRC={r4rc};;
   *) printf 'ok\\n';; esac > "$EVD/$f"; [ "$XRC" != 255 ] || stop "$f: ssh transport rc 255"; }}
 sshx() {{ local n r; n=$(( $(cat "$EVD/../stops" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$EVD/../stops"   # a file: capture runs it in a pipe
@@ -92,10 +92,11 @@ CAPS = "CAP loraham 17\\nCAP pinedio-usb-1262 14\\nCAP meshstick-1262 22\\n"
 
 def canned(tmp_path, count="4", power="10", start="0", read="0", stop1="0", stop2="0", body="mtstart F6-r2", mp="10",
            size0="500", size1="600", radios=RADIOS, caps=CAPS, runset="meshtastic@r2\\n", r4rc="1",
-           status="POWER=10 HIGHPOWER=0\\n", statusrc="0", bootset=""):
+           status="POWER=10 HIGHPOWER=0\\n", statusrc="0", bootset="", dcfg="POWER 10\\nHP False\\n"):
     return proof(tmp_path, CANNED.format(count=count, power=power, start=start, read=read, stop1=stop1, stop2=stop2,
                                          body=body, mp=mp, size0=size0, size1=size1, radios=radios, caps=caps,
-                                         runset=runset, r4rc=r4rc, status=status, statusrc=statusrc, bootset=bootset))
+                                         runset=runset, r4rc=r4rc, status=status, statusrc=statusrc, bootset=bootset,
+                                         dcfg=dcfg))
 
 
 @pytest.mark.parametrize("mp,why", [("17", None), ("18", "max_power 18 above 17: no start"), ("20", "above 17"),
@@ -332,6 +333,19 @@ def test_a_meshtastic_on_the_daemon_backend_is_power_checked_as_a_daemon_client(
                     mp=mp + f"\\n    backend = {backend}", status=status)
     assert [ln for ln in p.stdout.splitlines() if ln.split(" ")[0] == "OK" or ln.split("=")[0] == "WHY"] == [want], p.stdout + p.stderr
     assert (evd / "T-status.txt").exists() == (backend == "daemon")
+
+
+@pytest.mark.parametrize("dcfg, want", [
+    ("POWER 10\\nHP False\\n", "OK MP=10"),
+    ("POWER 12\\nHP False\\n", "WHY=start POWER 12 differs from its FW0 STATUS POWER '10'"),
+    ("POWER 10\\nHP True\\n", "WHY=no start POWER, or a high-power grant (T-dcfg.txt)")])
+def test_a_meshtastic_on_the_daemon_backend_restarts_with_its_daemons_start_power(tmp_path, dcfg, want):
+    # red-before (3a332726): the cold check (FE, the replay) fetched the STATUS but parsed the unfetched T-dcfg.txt:
+    # "WHY=no start POWER, or a high-power grant", a false STOP after the flash
+    p, evd = canned(tmp_path, body='P0[daemon@r2]=10; pwrok T meshtastic@r2 cold && echo "OK MP=$MP" || echo "WHY=$WHY"',
+                    mp="(none)\\n    backend = daemon", dcfg=dcfg)
+    assert [ln for ln in p.stdout.splitlines() if ln.split(" ")[0] == "OK" or ln.split("=")[0] == "WHY"] == [want], p.stdout + p.stderr
+    assert (evd / "T-dcfg.txt").exists() and not (evd / "T-status.txt").exists()
 
 
 def test_r4_is_never_started_above_its_models_cap(tmp_path):

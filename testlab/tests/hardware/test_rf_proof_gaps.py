@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 from test_rf_proof import run_dry, table_rows
-from test_rf_proof_guards import HW, source_only, stop_lines
+from test_rf_proof_guards import HW, TXH, source_only, stop_lines
 
 
 def dry(tmp_path, lane="full", **env):
@@ -569,7 +569,7 @@ UNPLUG = ('MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/orde
           'esac > "$OUT/$f"; }; '
           'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\n" "$PMODE";; '
           '14-usb0.txt) printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
-          '14-usb1.txt) printf "%s\\n" "1-1 0424:2514 dev=$HUB ser=" "1-3 1a86:55d4 dev=$NEWDEV ser=MSTICK01";; '
+          '14-usb1.txt) printf "%s\\n" "1-1 0424:2514 dev=$HUB ser=" "1-3 ${VIDPID:-1a86:55d4} dev=$NEWDEV ser=${SER:-MSTICK01}";; '
           '14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; 14-gone.txt) XRC=$GONE;; 14-back.txt) XRC=$BACK;; '
           'esac > "$OUT/$f"; }; must() { X "$@"; }; '
           'boxkern() { printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt"; }; '
@@ -597,8 +597,12 @@ def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_pat
     (DIS | {"KERN": DIS["KERN"] + "\n2026-11-28T10:00:08+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"},
      "USB list: < 1-3 1a86:55d4 ser=MSTICK01|> 1-3 1a86:55d4 ser=MSTICK01; USB events: 3"),
     (DIS | {"HUB": "3"}, "USB list: < 1-1 0424:2514 ser=|< 1-3 1a86:55d4 ser=MSTICK01|> 1-1 0424:2514 ser=|> 1-3 1a86:55d4 ser=MSTICK01; USB events: 2"),
-    (AUTH | {"NEWDEV": "6"}, "USB list or events after the authorized toggle")], ids=["extra-event", "other-device", "auth-changed"])
+    (DIS | {"SER": "OTHER01"}, "USB list: < 1-3 1a86:55d4 ser=MSTICK01|> 1-3 1a86:55d4 ser=OTHER01; USB events: 2"),
+    (DIS | {"VIDPID": "10c4:ea60"}, "USB list: < 1-3 1a86:55d4 ser=MSTICK01|> 1-3 10c4:ea60 ser=MSTICK01; USB events: 2"),
+    (AUTH | {"NEWDEV": "6"}, "USB list or events after the authorized toggle")],
+    ids=["extra-event", "other-device", "other-serial", "other-vidpid", "auth-changed"])
 def test_an_unplug_that_changed_more_than_its_device_stops_and_keeps_the_guard_on_r0(tmp_path, env, why):
+    # other-serial / other-vidpid (K1 read F3): the stick's port came back as another device; only dev= may differ
     r, _ = source_only(tmp_path, UNPLUG, **env)
     assert r.returncode == 2 and "DONE" not in r.stdout, r.stdout + r.stderr
     assert stop_lines(r) == [f"STOP: row 14: the bench changed in a way the kit did not make ({why}): the USB guard stays on R0"]
@@ -656,3 +660,20 @@ def test_the_usb_guard_after_row_14_reads_the_moved_baseline(tmp_path, move):
         assert "journalctl -k --since @1100 " in (evd / "kern-cmd.txt").read_text()
     else:
         assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's USB device list changed since R0"]
+
+
+# tx() on box H after row 14's unplug moved its USB baseline (the list now reads as 14-usb1.txt, the stick's new device number)
+TXMOVED = TXH.replace('printf "usb-a\\n" > "$EVD/R0-H-usb.txt"; ',
+                      'printf "usb-a\\n" > "$EVD/R0-H-usb.txt"; printf "usb-b\\n" > "$EVD/14-usb1.txt"; $MOVE ')
+
+
+@pytest.mark.parametrize("move", ["keep USBL_H 14-usb1.txt;", ""], ids=["moved", "r0"])
+def test_a_send_after_row_14_compares_box_hs_usb_list_with_the_moved_baseline(tmp_path, move):
+    # K1 read F2: tx()'s box list check back to R0-H-usb.txt STOPs row 14's send after the replug
+    assert TXMOVED != TXH
+    r, evd = source_only(tmp_path, TXMOVED.replace("$MOVE", move), USB="usb-b")
+    if move:
+        assert r.returncode == 0 and (evd / "ran").exists(), r.stdout + r.stderr
+    else:
+        assert r.returncode == 2 and stop_lines(r) == ["STOP: tx K: box H's USB device list changed since R0"]
+        assert not (evd / "ran").exists()
