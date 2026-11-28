@@ -7,6 +7,7 @@ caught it, because a workflow's shell is never parsed until the runner runs it.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import textwrap
@@ -126,10 +127,14 @@ def test_the_helper_does_not_wrap_a_verdict():
     not. A substring match cannot tell those apart.
     """
     assert WORKFLOWS                                                  # something is checked
-    for wf in WORKFLOWS:
-        for lineno, line in enumerate(wf.read_text().splitlines(), 1):
-            why = _retried_problem(line)
-            assert not why, f"{wf.name}:{lineno} {why}: {line.strip()}"
+    assert _workflow_problems(WORKFLOWS) == []
+
+
+def _workflow_problems(paths: list) -> list:
+    """`<file>:<line> <what is wrong>: <line>` for each line of the workflow files that retries a verdict or an install."""
+    return [f"{wf.name}:{lineno} {why}: {line.strip()}"
+            for wf in paths for lineno, line in enumerate(wf.read_text().splitlines(), 1)
+            if (why := _retried_problem(line))]
 
 
 # sudo's short options that take an operand (sudo(8)): the operand is popped with them, never read as the program. A
@@ -173,7 +178,9 @@ def _retried_problem(line: str) -> str:
             return "retries an unsupported sudo form"
         if not argv:
             return "retries nothing"
-    program, rest = argv[0], " ".join(argv[1:])
+    # the program by the basename the shell runs (quotes and escapes removed); known limit: a program that is only a
+    # variable (`"$PY"`) is not judged
+    program, rest = os.path.basename(re.sub(r"[\"'\\]", "", argv[0])), " ".join(argv[1:])
     if program in {"apt-get", "apt"} and re.search(r"\binstall\b", rest) and "--download-only" not in rest:
         return "retries an install"
     if (program in {"pip-audit", "pytest", "bandit", "ruff"}
@@ -197,9 +204,25 @@ def _retried_problem(line: str) -> str:
     ('retry 3 sudo -p "Password: " apt-get install -y x', "retries an unsupported sudo form"),   # quoted operands
     ("retry 3 sudo -p 'Password: ' apt-get install --download-only -y x", "retries an unsupported sudo form"),
     ('retry 3 sudo -n MSG="a b" apt-get install -y x', "retries an unsupported sudo form"),
+    ('retry 3 sudo -n "apt-get" install -y x', "retries an install"),        # a quoted, escaped or path program
+    ('retry 3 sudo -n "apt-get" install --download-only -y x', ""),
+    ('retry 3 "apt-get" install -y x', "retries an install"),
+    ("retry 3 \\apt-get install -y x", "retries an install"),
+    ('retry 3 "/usr/bin/apt-get" install -y x', "retries an install"),
+    ('retry 3 "$VENV/bin/pytest" tests/', "retries a verdict"),
+    ('retry 3 "$RUNNER_TEMP/lockvenv/bin/python" -m pip install -q --require-hashes --no-deps -r requirements.lock',
+     ""),                                                                   # ci.yml's own retried acquisition
 ])
 def test_the_retry_guard_reads_the_program_sudo_runs(line, why):
     assert _retried_problem(line) == why
+
+
+def test_the_workflow_scan_names_each_unsafe_retry_by_file_line_and_reason(tmp_path):
+    unsafe = ["retry 3 sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y x",
+              'retry 3 sudo -n "apt-get" install -y x']
+    wf = tmp_path / "unsafe.yml"
+    wf.write_text("jobs:\n  x:\n    steps:\n      - run: |\n" + "".join(f"          {x}\n" for x in unsafe))
+    assert _workflow_problems([wf]) == [f"unsafe.yml:{n} retries an install: {x}" for n, x in enumerate(unsafe, 5)]
 
 
 # --- backoff: the transfer backoff in the same helper file ----------------------------------------
