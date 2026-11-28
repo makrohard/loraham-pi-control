@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Added
+
+- `bootstrap-deps.sh` knows its platform: a Raspberry Pi, or Debian 13 / Ubuntu 26.04 on x86_64. On any other it
+  prints a warning and continues.
+
 Changed
 
 - Meshtastic's dev lane builds upstream `develop` (tip of tree) instead of `master`.
