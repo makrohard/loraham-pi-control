@@ -173,8 +173,10 @@ def test_a_full_form_round_trip_of_an_unsaved_spi_radio_stores_no_backend(web, t
     form = _form(c, "meshtastic", "r2")
     assert form.get("c_backend") == "spi", form                    # the view shows the static default
     import htmlq
-    page = htmlq.parse(c.get("/stacks?cfg=meshtastic&radio=r2").get_data(as_text=True))
-    assert page.find("select", name="c_backend") and page.find(               # this response's form, then the absence
+    resp = c.get("/stacks?cfg=meshtastic&radio=r2")
+    page = htmlq.parse(resp.get_data(as_text=True))
+    mt = page.within(next(f for f in page.find("form") if f["action"] == "/stacks/meshtastic/config"))
+    assert resp.status_code == 200 and mt.find("select", name="c_backend") and mt.find(   # its form, then the absence
         "input", name="c_autostart_meshtastic-bridge") == []                    # no tick: the backend admits the bridge
     r = c.post("/stacks/meshtastic/config", data={**form, "_csrf": token, "c_node_name": "Field", "c_node_short": "F1"})
     assert r.status_code == 302
