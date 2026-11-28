@@ -1,10 +1,11 @@
 """The generic per-instance backend keys of a component, on a fixture stack (no shipped stack; Meshtastic's use is
 tests/core/test_meshtastic_backend.py, Reticulum's tests/core/test_reticulum_backend.py): a component named by the
 instance's `backend_depends` is admitted though optional (plan MT v6 §3.2), `spi_radio_default` is the unsaved
-default on an SPI-model radio, and `backend_marker` scopes the first-start save (§3.3). Box H: r1 loraham 433,
+default on an SPI-model radio, and `backend_marker` scopes the first-start save (§3.3). The list: r1 loraham 433,
 r2 loraham 868 (SPI), r3 CH341-RFM98 433 and r4 PineDio 868 (USB)."""
 from __future__ import annotations
 
+import pytest
 import radios_fixture
 
 from lhpc.core import instances
@@ -57,14 +58,12 @@ def _ids(svc, rid):
 
 def test_a_component_named_by_the_instances_backend_depends_is_admitted_though_optional(tmp_path):
     svc = _svc(tmp_path)
-    # red-before (250557b1): ["x-main"]: an optional component is admitted only when the operator opted in
     assert _ids(svc, "r4") == ["x-helper", "x-main"]
     radios_fixture.reticulum_backend(tmp_path, ["r2"], "spi", sid="x")
     assert _ids(svc, "r2") == ["x-main"]                       # another backend does not admit it
 
 
 def test_an_spi_radio_default_is_what_an_unsaved_instance_on_an_spi_radio_reads(tmp_path):
-    # red-before: the parent refuses the new param key at load (no behaviour to compare; meshtastic's rows are)
     svc = _svc(tmp_path, param='spi_radio_default = "spi"')
     comp = svc.stack("x").component("x-main")
     assert {r: instances.backend_of(svc, "x", comp, r) for r in ("r2", "r4")} == {"r2": "spi", "r4": "daemon"}
@@ -92,6 +91,20 @@ def test_the_first_start_save_is_made_only_for_a_component_that_declares_a_backe
     assert _first_start(svc, "r2") is None and _saved(tmp_path, "r2") == "daemon"
     svc = _svc(tmp_path / "plain", "", 'spi_radio_default = "spi"')
     assert _first_start(svc, "r2") is None and _saved(tmp_path / "plain", "r2") is None
+
+
+@pytest.mark.parametrize("extra, want", [(MARKER, ["x-helper", "x-main"]), ("", ["x-main"])],
+                         ids=["backend-marker", "no-marker"])
+def test_the_start_plan_of_an_unsaved_spi_radio_takes_the_first_start_backend_only_with_a_backend_marker(
+        tmp_path, extra, want):
+    # §3.3 through the public start: the plan reads what its apply saves first (daemon admits x-helper), and nothing
+    # is written; without `backend_marker` it runs the static default (spi)
+    svc = _svc(tmp_path, extra, 'spi_radio_default = "spi"')
+    (tmp_path / "build" / "x").mkdir(parents=True)
+    (tmp_path / "build" / "x" / "bin").write_bytes(b"... NEEDLE ...")
+    plan = svc.start("x", inst=instances.copy_of(svc, "x", "r2")[0])
+    assert (plan.ok, plan.details) == (True, [f"  [start] {c} (band 868)" for c in want]), plan.summary
+    assert _saved(tmp_path, "r2") is None
 
 
 def test_a_missing_marker_refuses_the_start_on_that_backend_with_its_note(tmp_path):
