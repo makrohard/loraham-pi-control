@@ -13,7 +13,8 @@ family_dir, changelog, warn_patterns; a budgeted file that is not Python is held
 <base> so a range cannot relax its own rules: a range that changes it is a `profile` HARD line; changing nothing
 else it is a WARN, unless it relaxes or deletes a profile <base> has (a layer added, a test glob or warn pattern
 dropped or changed, any other key changed): HARD. Without it the constants below apply. Attribution, markers and
-the HARD patterns are the same for every repository. A malformed profile exits 2.
+the HARD patterns are the same for every repository; attribution also reads the branch name from CI's environment
+(else the current branch). A malformed profile exits 2.
 
 The gate is two runs, the program at <base> first (docs/maintenance.md has the command); the exit code is
 the worse of the two, so a range cannot weaken the checker that judges it. A direct run does the same itself
@@ -49,7 +50,8 @@ CHANGELOG = "CHANGELOG.md"
 TEST_FILES = ("test_*.py",)            # globs on the file name, or on the path when they hold a "/"
 TEST_DEF = re.compile(r"(async )?def test_")
 # Assembled from fragments so that no committed file spells the names it looks for.
-ATTRIBUTION = ("Clau" + "de", "Chat" + "GPT", "Anthro" + "pic", "Generated " + "with")
+AI_NAMES = ("Clau" + "de", "Chat" + "GPT", "Anthro" + "pic")    # HARD in a commit message or the branch name
+ATTRIBUTION = AI_NAMES + ("Generated " + "with",)               # the footer phrase too: WARN, like the words
 ALLOWED_AUTHORS = ("makrohard", "lhpc-release-bot")      # the maintainer's login and his release bot (L50)
 ALLOWED_COMMITS = {"46f24a10ae6a61df2d4af215520120d4540bdfde"}  # maintainer's GitHub web merge
 TRAILER = re.compile("^" + "Co-" + "Authored-By:", re.IGNORECASE | re.MULTILINE)
@@ -101,6 +103,14 @@ DEFAULTS = {"layers": LAYERS, "test_files": TEST_FILES, "test_def": TEST_DEF.pat
 def git(*args: str) -> str:
     """git's output as text: UTF-8, an invalid byte read as U+FFFD, every line end kept as git wrote it."""
     return subprocess.run(["git", *args], check=True, capture_output=True).stdout.decode("utf-8", "replace")
+
+
+def branch() -> str:
+    """The branch under check: a pull request's source branch or the pushed or dispatched ref in CI (Actions sets
+    both), else the current branch ("" when detached). Read from the environment, so <base>'s program, run on the
+    same argv, needs no new argument."""
+    return (os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME")
+            or git("branch", "--show-current").strip())
 
 
 # Every diff the rows read is git's real one, whatever the repository's or the user's git config says
@@ -701,12 +711,17 @@ def check(base: str, head: str, facts: list[str], correction: bool = False) -> l
     # Every added line counts, wherever its text was before; only a file renamed with identical content (-M100%: no
     # hunk, whatever diff.renames says) adds none. The row names where each word is, for the review of the WARN.
     texts = [(f"commit {sha[:8]}", msg) for sha, _, msg in commits]
+    # An AI tool's name in a commit message or in the branch's name is HARD; the footer phrase, the words and any
+    # name on an added line stay WARN (a product text may name a tool).
+    br = branch()
+    named = [where for where, t in [*texts, (f"branch {br}", br)] if any(n.lower() in t.lower() for n in AI_NAMES)]
     texts += [(f"{path}:{n}", t) for path, n, t in added_lines(patch("diff", "-M100%", rng))]
     hits = [(where, c) for where, t in texts
             if (c := sum(name.lower() in t.lower() for name in ATTRIBUTION) + len(WORDS.findall(WORD_EXEMPT.sub("", t))))]
     words = sum(c for _, c in hits)
-    v = "HARD" if trailers or any(a not in ALLOWED_AUTHORS for a in authors) else "WARN" if words else "OK"
-    rows.append(("attribution", f"authors {','.join(authors) or '-'}; trailers {trailers}; words {words}"
+    v = "HARD" if trailers or named or any(a not in ALLOWED_AUTHORS for a in authors) else "WARN" if words else "OK"
+    rows.append(("attribution", f"authors {','.join(authors) or '-'}; trailers {trailers}; branch {br or '-'}"
+                 + (f"; AI name at {', '.join(named)}" if named else "") + f"; words {words}"
                  + (f" at {', '.join(where for where, _ in hits)}" if hits else ""), v))
 
     # modules

@@ -3,6 +3,10 @@ range with that line HARD, each WARN condition passes it with that line WARN, a 
 
 The checker is a new invariant, so these are negative and positive fixture tests; no parent tree
 existed for a red-before. Assertions read the exit code and each line's verdict token, never prose.
+
+The attribution row reads the branch from CI's environment: `_run` and `_attribution` drop those variables unless a
+test sets them, so the runner's own branch never decides a test. The file's other checker calls inherit the
+environment, which holds while no CI branch carries an AI tool's name.
 """
 import os
 import subprocess
@@ -67,9 +71,14 @@ def _commit(repo, files, msg=RED, author="makrohard"):
     _git(repo, "commit", "-q", "-m", msg, author=author)
 
 
-def _run(repo, *extra):
+def _env(**ci):
+    """os.environ without CI's branch variables, plus the ones a test sets."""
+    return {**{k: v for k, v in os.environ.items() if k not in ("GITHUB_HEAD_REF", "GITHUB_REF_NAME")}, **ci}
+
+
+def _run(repo, *extra, ci=None):
     p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD", *extra], cwd=repo,
-                       capture_output=True, text=True, check=False)
+                       capture_output=True, text=True, check=False, env=_env(**(ci or {})))
     rows = {line.split()[0]: line.split()[-1] for line in p.stdout.splitlines()[1:] if line.strip()}
     rows["VERDICT"] = p.stdout.split("VERDICT", 1)[1].split()[0] if "VERDICT" in p.stdout else None
     return p.returncode, rows
@@ -143,6 +152,50 @@ def test_an_ambient_git_identity_does_not_mask_a_foreign_author(repo, monkeypatc
     _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"}, author="someone")
     rc, rows = _run(repo, "--fact", "More.")
     assert (rc, rows["attribution"]) == (1, "HARD")
+
+
+AI_BRANCH = "clau" + "de/x"     # assembled, so that this file does not spell the names the checker looks for
+
+
+def test_an_ai_named_pull_request_branch_fails_the_range(repo):
+    """A pull request's source branch decides, not the merge ref Actions also sets. Red before: attribution OK."""
+    _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"})
+    rc, rows = _run(repo, "--fact", "More.", ci={"GITHUB_HEAD_REF": AI_BRANCH, "GITHUB_REF_NAME": "7/merge"})
+    assert (rc, rows["attribution"]) == (1, "HARD")
+
+
+def test_a_pushed_ai_named_branch_fails_without_a_pull_request(repo):
+    """Red before: attribution OK."""
+    _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"})
+    rc, rows = _run(repo, "--fact", "More.", ci={"GITHUB_REF_NAME": AI_BRANCH})
+    assert (rc, rows["attribution"]) == (1, "HARD")
+
+
+@pytest.mark.parametrize("name, expected", [("main", (0, "OK")), (AI_BRANCH, (1, "HARD"))])
+def test_the_current_branch_counts_outside_ci(repo, name, expected):
+    """Without CI's variables the checked-out branch decides. Red before: the AI-named branch OK."""
+    if name != "main":
+        _git(repo, "switch", "-q", "-c", name)
+    _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"})
+    rc, rows = _run(repo, "--fact", "More.")
+    assert (rc, rows["attribution"]) == expected
+
+
+def test_an_ai_name_in_a_commit_message_fails_the_range(repo):
+    """Red before: attribution WARN, rc 0."""
+    _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"}, msg=RED + "Chat" + "GPT wrote it\n")
+    rc, rows = _run(repo, "--fact", "More.")
+    assert (rc, rows["attribution"], rows["VERDICT"]) == (1, "HARD", "FAIL")
+    assert {k: v for k, v in rows.items() if k not in ("attribution", "VERDICT")} == dict.fromkeys(
+        _others("attribution"), "OK")
+
+
+def test_the_footer_phrase_in_a_commit_message_stays_a_warning(repo):
+    """The footer phrase hides inside ordinary wording, as in this message: only a tool's name is HARD."""
+    _commit(repo, {"docs/a.md": "Alpha fact.\nMore.\n"},
+            msg=RED + "bootstrap-deps.sh regener" + "ated with lhpc deps --script\n")
+    rc, rows = _run(repo, "--fact", "More.")
+    assert (rc, rows["attribution"]) == (0, "WARN")
 
 
 @pytest.mark.parametrize("per_commit, verdict", [((1, 1, 1), "OK"), ((1, 1), "OK"), ((3,), "HARD")])
@@ -566,7 +619,7 @@ def test_flasks_request_object_in_code_is_not_an_attribution_word(repo):
 
 def _attribution(repo):
     p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD"], cwd=repo, capture_output=True, text=True,
-                       check=False)
+                       check=False, env=_env())
     line = next(x for x in p.stdout.splitlines() if x.startswith("attribution"))
     return p.returncode, line.split()[-1], line.split("; words ", 1)[1].rsplit(None, 1)[0]
 

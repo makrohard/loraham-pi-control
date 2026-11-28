@@ -43,7 +43,7 @@ Read the rules for what you change first:
 ## Branches
 
 - **Open your PR against `dev`**, from a topic branch rebased on `dev`; it lands as **one
-  commit**.
+  commit**. A branch named after an AI tool fails [the check](docs/maintenance.md#policy).
 - The branch model: [branches and releases](docs/maintenance.md#branches-and-releases); release
   checklists and incidents: [MAINTAINING](MAINTAINING.md).
 
@@ -57,7 +57,8 @@ Read the rules for what you change first:
   (`firewall: bootstrap renders the operator scripts`, `known-working: a binary stack is told it
   has no source composition`). The body, when there is one, says why and what was measured; it
   never narrates the process.
-- **No generated trailers**, no co-author lines, no ticket numbers in the subject.
+- **No generated trailers**, no co-author lines, no ticket numbers in the subject; an AI tool's name in a
+  message fails [the check](docs/maintenance.md#policy).
 - **Never bench identities**: no Wi-Fi credentials, other people's callsigns or private
   addresses in a message or a diff.
 

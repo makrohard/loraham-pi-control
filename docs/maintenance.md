@@ -116,7 +116,9 @@ repositories.
   CHANGELOG that commit saw: a bullet below its own top section, or a `## ` heading added below its parent's
   top heading, or a removed `## ` heading, is a misplaced entry; a newer section opened above it later moves
   nothing. Attribution words count in the commit messages and on every line the range adds, moved or not
-  (a file renamed unchanged adds none); the row names the file and line of each.
+  (a file renamed unchanged adds none); the row names the file and line of each. An AI tool's name in a
+  commit message, or in the branch's name (in CI a pull request's source branch, else the pushed or
+  dispatched ref; locally the current branch), is HARD.
   It checks form, not truth: a PASS says nothing about whether a
   stated red-before ran, a CHANGELOG line is precise or a claim in a report holds. Another own
   repository runs the same tool; its `.houserules.toml` at `<base>` names its layers, test files and
