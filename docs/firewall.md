@@ -1,10 +1,10 @@
-# Firewalling the Pi
+# Firewalling the host
 
 `lhpc` gates its **own** console (bind + source CIDR + client certificate), but some stacks open
 ports on **all interfaces** with no authentication. Either let `lhpc` render an nftables ruleset
 in its own `table inet lhpc` and apply it with **one sudo command** (the managed firewall), or
-lift the raw `nft` rules into your own firewall. Raspberry Pi OS trixie ships nftables; nothing
-else is needed.
+lift the raw `nft` rules into your own firewall. `bootstrap-deps.sh` installs nftables (Raspberry Pi OS ships it; a
+Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
 
 ## Contents
 

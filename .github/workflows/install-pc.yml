@@ -1,0 +1,112 @@
+# The PC install page (docs/install-pc.md) run block by block on a fresh amd64 cloud image of each supported
+# system, by .github/doc-run/doc-run.sh (the page's "How this page is tested"). Not a required check; a 30-60 min
+# install per system, so never on dev pushes.
+name: install-pc
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  doc-run:
+    name: doc-run (${{ matrix.os }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: debian13
+            url: https://cloud.debian.org/images/cloud/trixie/20261123-2671/debian-13-generic-amd64-20261123-2671.qcow2
+            algo: sha512
+            sum: 562a4614952657a6ab8a89cda56eaf1bc85c8dfea51155184267bb6b6361eff215baf6afa2f8c2c8c2bad328ac6c30eead80664286ef4c8538368aeb7f87104f
+          - os: ubuntu2604
+            url: https://cloud-images.ubuntu.com/releases/26.04/release-20261108/ubuntu-26.04-server-cloudimg-amd64.img
+            algo: sha256
+            sum: 7b90593f5532b49b7e3fe3d2743f0d1f0d822e5b07cebcd8e00c0df8069ecab9
+    env:
+      FROM: ${{ github.sha }}
+      EV: ${{ github.workspace }}/doc-run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The runner
+        run: |
+          set -euo pipefail
+          echo "WORK=$RUNNER_TEMP/pc" >> "$GITHUB_ENV"
+          mkdir -p "$EV" "$RUNNER_TEMP/pc"
+          printf 'none\n' > "$RUNNER_TEMP/pc/qemu.pid.state"
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo -n tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+            sudo -n udevadm control --reload-rules && sudo -n udevadm trigger --name-match=kvm
+          fi
+          free=$(df -P --block-size=1G "$RUNNER_TEMP/pc" | awk 'NR == 2 {print $4}')
+          { uname -a; nproc; free -m; echo "dev_kvm=$([ -e /dev/kvm ] && echo present || echo absent)"; echo "disk_free_gb=$free"; } | tee "$EV/runner.txt"
+          [ "$free" -ge 24 ] || { echo "STOP: $free GB free for a 24 GB guest"; exit 1; }
+
+      - name: QEMU from the runner OS
+        run: |
+          set -euo pipefail
+          . .github/scripts/retry.sh
+          retry 3 sudo -n apt-get update -q
+          retry 3 sudo -n apt-get install -y -q qemu-system-x86 qemu-utils genisoimage
+          qemu-system-x86_64 --version | tee "$EV/qemu-version.txt"
+
+      - name: The pinned image, verified before any use
+        env:
+          IMG_URL: ${{ matrix.url }}
+          IMG_ALGO: ${{ matrix.algo }}
+          IMG_SUM: ${{ matrix.sum }}
+        run: |
+          set -euo pipefail
+          . .github/scripts/retry.sh
+          retry 3 curl -fsSL -o "$WORK/image" "$IMG_URL"
+          python3 .github/scripts/lane_b.py verify "$WORK/image" "$IMG_ALGO" "$IMG_SUM"
+          ssh-keygen -q -t ed25519 -N '' -f "$WORK/key"
+          printf 'image=%s\n%s=%s\n' "$IMG_URL" "$IMG_ALGO" "$IMG_SUM" > "$EV/image.txt"
+
+      - name: Boot the guest
+        run: |
+          set -euo pipefail
+          . .github/lane-b/guest.sh
+          . .github/doc-run/guest-pc.sh
+          prepare_pc "$WORK/image"
+          boot_pc
+          s=$(wait_ssh 1200) && echo "t_ssh=$s" | tee -a "$EV/runner.txt"
+          u=$(wait_up 1200) && echo "t_up=$u" | tee -a "$EV/runner.txt"
+
+      - name: The page, block by block, at ${{ env.FROM }}
+        run: |
+          set -euo pipefail
+          export DOC_RUN_SSH="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -i $WORK/key -p 2222 lhpc@127.0.0.1"
+          bash .github/doc-run/doc-run.sh docs/install-pc.md "$FROM" "$EV"
+
+      - name: Stop the guest, redaction check
+        id: evidence
+        if: always()
+        run: |
+          set -uo pipefail
+          . .github/lane-b/guest.sh
+          r=0; stop_writer "$WORK/qemu.pid" || r=$?
+          case $r in
+            0) ;;
+            3) cp "$WORK/qemu-launch.log" "$EV/" || exit 1 ;;
+            *) echo "evidence: the guest still runs or cannot be checked"; exit 1 ;;
+          esac
+          rm -rf "$EV/mirrors"
+          if grep -rlE 'PRIVATE KEY-----|SSHPASS=' "$EV"; then rc=0; else rc=$?; fi
+          case $rc in
+            0) echo "redaction: a key or a password form in the evidence"; exit 1 ;;
+            1) ;;
+            *) echo "redaction: the check itself failed (grep rc $rc)"; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always() && steps.evidence.outcome == 'success'
+        with:
+          name: doc-run-${{ matrix.os }}
+          path: doc-run
