@@ -1948,3 +1948,123 @@ def test_update_without_a_published_binary_names_the_source_channel(
     assert brx.receipt_state(svc._paths, "daemon")[0] == "valid"        # nothing changed
     assert (tmp_path / rec.proof_paths[0]).read_bytes() == b"ELF"
     assert bi.read_journal(svc._paths)[1] == "absent"
+
+
+# --- binary_extras: the sources a binary install adopts for the backends (meshtastic's bridge) ---------------------
+
+
+def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at="", fail=""):
+    """meshtastic installed from the published binary and intact (the Zero, Z-A2: `lhpc install meshtastic` = the
+    "already installed" result); the bridge's checkout absent, or present, proven ours, at `present_at`. The
+    adoption is the one seam stubbed (a real clone needs a remote): it records `(id, selector, force, locked,
+    expected)` and, unless `fail`, lays the checkout + its record down at the expected commit. The web client's
+    follow-up (its own tests) passes the result through."""
+    from lhpc.core import source_registry, web_client
+    from lhpc.core.install import DirtyReport
+    svc = _svc(tmp_path, monkeypatch)
+    binary_receipt(svc, "meshtastic", sha="a" * 64)
+    stub_pipeline(svc)
+    monkeypatch.setattr(web_client, "after_daemon", lambda s, res: res)
+    comp = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic-bridge")
+    seen = []
+
+    def _record(commit):
+        svc._paths.resolve_source(comp.source.path).mkdir(parents=True, exist_ok=True)
+        source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+            source_rel=comp.source.path, remote=comp.source.remote, selector="pinned", resolved_commit=commit,
+            adopted_at=2.0, txn_id="txn-" + commit[:4], components=(comp.id,)))
+
+    def _adopt(self, inst, c, source, resolved, force, locked, accept_head=""):
+        reached = (resolved or ("",))[0] or c.source.pin_commit       # the real adoption's "pinned" target
+        seen.append((c.id, source, force, locked, reached))
+        if fail:
+            return type("_Failed", (), {"status": "failed", "detail": fail, "provenance": ""})()
+        _record(reached)
+        return type("_Done", (), {"status": "done", "detail": "cloned", "provenance": ""})()
+    monkeypatch.setattr(ControllerService, "_adopt_dev_fallback", _adopt)
+    if present_at:
+        _record(present_at)
+
+        class _Rec:
+            resolved_commit = present_at
+        monkeypatch.setattr(source_registry, "verify_identity", lambda *a, **k: (_Rec(), ""))
+        monkeypatch.setattr(type(svc._installer()), "dirty_report", lambda self, d, path: DirtyReport())
+    return svc, comp, seen
+
+
+def test_a_binary_install_adopts_the_bridge_at_its_pin(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
+    """Z-A2: on a binary meshtastic the bridge's blocker said "run: lhpc install meshtastic" and that install said
+    "Nothing to do" — a loop. The install now adopts the bridge (backend_depends daemon, not covered by the artifact)
+    at its manifest pin; the dry run says so first; the blocker then names the bridge's own build."""
+    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    pin = comp.source.pin_commit
+    plan = svc.install("meshtastic", source="binary", apply=False)
+    assert plan.ok and f"  adopt meshtastic-bridge (pinned {pin[:9]})" in plan.details, plan.details
+    assert seen == []                                                       # a plan adopts nothing
+    res = svc.install("meshtastic", source="binary", apply=True)
+    assert res.ok and "already" in res.summary, (res.summary, res.details)  # the artifact: as before
+    assert seen == [("meshtastic-bridge", "pinned", False, False, pin)]
+    assert res.data["changes"] >= 1
+    assert svc.build_remedy("meshtastic", "meshtastic-bridge") == "lhpc build meshtastic-bridge"
+
+
+@pytest.mark.parametrize("at", ["an older pin", "the pin"])
+def test_a_binary_update_moves_the_bridge_to_a_new_pin(tmp_path, monkeypatch, binary_receipt, stub_pipeline, at):
+    """A later LHPC moves the bridge's pin: `lhpc update meshtastic` on the binary channel (= binary_install) moves
+    the adopted checkout to it, by the same forced adoption a source update uses; at the pin it is kept."""
+    pin = next(c for c in _svc(tmp_path, monkeypatch).stack("meshtastic").components
+               if c.id == "meshtastic-bridge").source.pin_commit
+    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                      present_at="1" * 40 if at == "an older pin" else pin)
+    res = svc.update("meshtastic", apply=True, source="binary")
+    assert res.ok, (res.summary, res.details)
+    assert seen == ([("meshtastic-bridge", "pinned", True, False, pin)] if at == "an older pin" else []), res.details
+
+
+def test_a_failed_bridge_adoption_names_the_install_again(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
+    """The clone fails: the result is not ok, the artifact stays installed, and the way out is the same install —
+    never a source install of meshtasticd (hours on a Zero). The auto-install row shows only that command."""
+    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, fail="clone failed")
+    res = svc.install("meshtastic", source="binary", apply=True)
+    assert not res.ok and res.data["binary_extras_failed"] is True
+    assert res.next_commands == ["lhpc install meshtastic --yes"]
+    assert "  meshtastic-bridge: clone failed" in res.details
+    assert svc.on_binary_channel("meshtastic")                               # the binary stays installed
+
+
+def test_under_the_auto_install_locks_the_bridge_is_adopted_in_place(tmp_path, monkeypatch, binary_receipt,
+                                                                     stub_pipeline):
+    """Auto-install calls binary_install(locked=True) with its boundary held; its plan locks every sourced path of
+    the stack (StackWork.of), the bridge's included. The adoption runs under those locks (locked=True), not
+    blocked on them."""
+    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    srcs = sorted({c.source.path for c in svc.stack("meshtastic").components if c.source})
+    with (svc._admission_guard("auto-install"), svc._config_stable(exclusive=True),
+          svc._source_operation_guard(srcs, op="auto-install")):
+        res = svc.binary_install("meshtastic", apply=True, locked=True)
+    assert res.ok, (res.summary, res.details)
+    assert [(s[0], s[3]) for s in seen] == [("meshtastic-bridge", True)]
+
+
+def test_a_binary_install_without_extras_is_unchanged(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
+    """The daemon's binary stack names no backend extra: the same "already installed" result as before, and no
+    adoption."""
+    svc = _svc(tmp_path, monkeypatch)
+    binary_receipt(svc, sha="a" * 64)
+    stub_pipeline(svc)
+    seen = []
+    monkeypatch.setattr(ControllerService, "_adopt_dev_fallback", lambda self, *a, **k: seen.append(a))
+    res = svc.install("daemon", source="binary", apply=True)
+    assert res.ok and "already" in res.summary and res.data["changes"] == 0, (res.summary, res.details)
+    assert seen == []
+
+
+def test_binary_extras_leave_out_what_the_artifact_covers(tmp_path, monkeypatch):
+    """A backend_depends entry the artifact covers is the artifact's, never adopted: the covered filter decides."""
+    import dataclasses
+    svc = _svc(tmp_path, monkeypatch)
+    assert [c.id for c in svc.binary_extras("meshtastic")] == ["meshtastic-bridge"]
+    spec = svc.binary_spec("meshtastic")
+    monkeypatch.setattr(ControllerService, "binary_spec", lambda self, sid: dataclasses.replace(
+        spec, covers=(*spec.covers, "meshtastic-bridge")) if sid == "meshtastic" else None)
+    assert svc.binary_extras("meshtastic") == ()

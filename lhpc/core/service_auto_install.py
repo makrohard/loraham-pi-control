@@ -1276,12 +1276,32 @@ class AutoInstallOpsMixin:
                             first = ("update LHPC first (lhpc self-update --apply), or " if br.data.get(
                                 "binary_refusal") == "none_compatible" else "" if own == src
                                 else f"run `{own}`, or ")
-                            r["detail"] = f"{br.summary} — {first}install from source with: {src}"
+                            # A failed extra (the binary IS installed) has its own retry; a source build is no remedy.
+                            r["detail"] = (f"{br.summary} — run `{own}`" if br.data.get("binary_extras_failed")
+                                           else f"{br.summary} — {first}install from source with: {src}")
                             failed_stacks.add(st.id)
                             emit(f"  [blocked] {st.id}: {r['detail']}")
                             bw()
                             continue
                         emit(f"  [ok] {st.id}: {br.summary}")
+                        # The sources a binary install adopted (binary_extras) are built here, as a source row's are.
+                        for x in self.binary_extras(st.id):
+                            emit(f"==== {st.id}: build {x.id} ====")
+                            r["status"] = "building"
+                            bw()
+                            b = self.build(x.id, apply=True, auto_install_ctx=ctx, on_component_log=register_log,
+                                           should_cancel=_auto_install_abort.requested)
+                            for line in b.details:
+                                emit(line)
+                            if not b.ok:
+                                r["status"] = "blocked"
+                                r["detail"] = f"{b.summary} — run `lhpc build {x.id} --yes`"
+                                failed_stacks.add(st.id)
+                                emit(f"  [blocked] {st.id}: {r['detail']}")
+                                break
+                        if r["status"] == "blocked":
+                            bw()
+                            continue
                         r["tests"] = {"ran": False, "ok": None,
                                       "detail": "skipped (binary install — no source tree)"}
                         # The SAME start-prerequisite gate the source path runs: a provisioned

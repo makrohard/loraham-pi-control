@@ -2409,3 +2409,55 @@ def test_auto_install_build_uses_build_limits(tmp_path, monkeypatch):
     cli = [s for s in seen if s[0].startswith("build-meshcore-cli")]
     assert cli, (r.summary, r.details)
     assert all(timeout == 86400.0 and stall == 600.0 for _n, timeout, stall in cli), cli
+
+
+@pytest.mark.parametrize("build_ok", [True, False])
+def test_a_binary_row_builds_the_sources_its_install_adopted(tmp_path, monkeypatch, build_ok):
+    """A binary meshtastic row adopts the bridge (binary_extras) inside binary_install; the row then builds it, as a
+    source row builds its stack, so an image reads nothing "not built" (docs/test-matrix.md). A failed build blocks
+    the row with the bridge's own build command, never a source install of meshtasticd."""
+    _happy_ops(monkeypatch)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    monkeypatch.setattr(ControllerService, "binary_install",
+                        lambda self, sid, apply=False, locked=False:
+                        ActionResult(True, f"installed {sid} from its published artifact"))
+    built = []
+
+    def _build(self, t, apply=False, auto_install_ctx=None, **k):
+        built.append((t, auto_install_ctx is not None))
+        return ActionResult(build_ok or t != "meshtastic-bridge", "built" if build_ok else "bridge build failed")
+    monkeypatch.setattr(ControllerService, "build", _build)
+    svc = _svc(tmp_path)
+    scope = svc._auto_install_scope()
+    sel = {st.id: {"install": st.id == "meshtastic", "version": "binary" if st.id == "meshtastic" else "pinned",
+                   "tests": False, "tx": False}
+           for st, _ in scope}
+    r = svc.auto_install(apply=True, tests=False, selection=sel, emit=lambda s: None)
+    row = {x["id"]: x for x in svc.auto_install_status()["stacks"]}["meshtastic"]
+    assert built == [("meshtastic-bridge", True)]                     # under the run's boundary
+    assert (row["status"] == "blocked") is not build_ok, row
+    if not build_ok:
+        assert row["detail"] == "bridge build failed — run `lhpc build meshtastic-bridge --yes`"
+        assert not r.ok
+
+
+def test_a_binary_row_whose_extra_failed_names_only_the_install_again(tmp_path, monkeypatch):
+    """The binary IS installed but its bridge clone failed: the row names that install again (its own retry), not
+    "install from source" (an hours-long meshtasticd build on a Zero is no remedy for a failed clone)."""
+    _happy_ops(monkeypatch)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    monkeypatch.setattr(ControllerService, "binary_install",
+                        lambda self, sid, apply=False, locked=False:
+                        ActionResult(False, f"'{sid}' installed — but its source part(s) for the backends did not install",
+                                     next_commands=["lhpc install meshtastic --yes"],
+                                     data={"binary_extras_failed": True}))
+    svc = _svc(tmp_path)
+    scope = svc._auto_install_scope()
+    sel = {st.id: {"install": st.id == "meshtastic", "version": "binary" if st.id == "meshtastic" else "pinned",
+                   "tests": False, "tx": False}
+           for st, _ in scope}
+    assert not svc.auto_install(apply=True, tests=False, selection=sel, emit=lambda s: None).ok
+    row = {x["id"]: x for x in svc.auto_install_status()["stacks"]}["meshtastic"]
+    assert row["status"] == "blocked"
+    assert row["detail"] == ("'meshtastic' installed — but its source part(s) for the backends did not install"
+                             " — run `lhpc install meshtastic --yes`")

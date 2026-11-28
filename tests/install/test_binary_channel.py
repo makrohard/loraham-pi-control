@@ -774,6 +774,20 @@ def test_build_refused_on_binary_stack(tmp_path, monkeypatch, binary_receipt):
     assert any("--source pinned" in c for c in res.next_commands)
 
 
+def test_build_of_a_binary_install_extra_is_not_refused(tmp_path, monkeypatch, binary_receipt):
+    """On a binary meshtastic the bridge (binary_extras: a backend's source the artifact does not cover) builds;
+    the stack build stays refused. Kill pair: meshcom-gps-relay is uncovered too but shares the covered
+    meshcom-qemu tree the artifact overlays, so its build stays refused (the refusal's own reason)."""
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    binary_receipt(svc, "meshtastic")
+    assert "prebuilt binary" not in svc.build("meshtastic-bridge", apply=False).summary
+    stack = svc.build("meshtastic", apply=False)
+    assert not stack.ok and "prebuilt binary" in stack.summary
+    binary_receipt(svc, "meshcom")
+    relay = svc.build("meshcom-gps-relay", apply=False)
+    assert not relay.ok and "prebuilt binary" in relay.summary and relay.data.get("binary_channel") is True
+
+
 def test_host_test_refused_on_binary_stack(tmp_path, monkeypatch, binary_receipt):
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     binary_receipt(svc)

@@ -16,7 +16,7 @@ import os
 import platform
 
 from . import binary_receipt as brx
-from . import source_registry
+from . import instances, source_registry
 from .web_client import COMPONENT as WEB_CLIENT
 
 # The only target the builder publishes for today; the index entry is checked against this at
@@ -186,6 +186,16 @@ class BinaryChannelMixin:
             return False
         return self.on_binary_channel(sid)
 
+    def binary_extras(self, stack_id: str) -> tuple:
+        """The components of `stack_id` a binary install adopts from source at their manifest pin: named by a
+        component's `backend_depends` (any backend: install reads no radio config), sourced, and not covered by the
+        stack's artifact (meshtastic's bridge). The one definition: install, update, build and their remedies use it."""
+        st, spec = self.stack(stack_id), self.binary_spec(stack_id)
+        if st is None or spec is None:
+            return ()
+        named = {d for c in st.components for d in instances.backend_extra(c, {b for b, _ in c.backend_depends})}
+        return tuple(c for c in st.components if c.id in named and c.source and c.id not in spec.covers)
+
     # The remedy an artifact-managed runtime dependency needs — ONE string, so the dependency
     # report and the start refusal cannot drift apart (they did: the report said "not needed" for
     # exactly what the start gate refused to start without).
@@ -236,6 +246,8 @@ class BinaryChannelMixin:
         """
         if comp_id and self.binary_covers(comp_id):
             return self.binary_artifact_repair(comp_id)
+        if comp_id and self.on_binary_channel(stack_id) and comp_id in {c.id for c in self.binary_extras(stack_id)}:
+            return f"lhpc build {comp_id}"            # the stack build stays refused on the binary channel
         stack = self.stack(stack_id)
         verb = source_registry.stale_build_verb(self._paths, stack, comp_id, source_state)
         # A part nothing else of its stack needs (`skippable`) builds alone: a stack build rebuilds every part.
