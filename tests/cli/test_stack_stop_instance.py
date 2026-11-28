@@ -194,9 +194,11 @@ def test_g1_b1_re_a_running_instance_on_a_disabled_radio_stops_but_never_starts(
 
 def test_g1_b1_re_records_coming_and_going_never_widen_an_instances_stop(box, stops, monkeypatch):
     # G1-B1-RE, K4b: every read of the records answers another recorded instance (as records come and go); kiss@r1's
-    # stop scopes both its components to r1 all the same (no exclusion list to drift between them).
+    # stop scopes both its components to r1 all the same (no exclusion list to drift between them). The rids cycle
+    # through r4..r99 (a valid radio id, never r1/r3): a stop reads the records once per view of each keyed stack.
+    import itertools
     from lhpc.core import instances
-    n = iter(range(4, 99))
+    n = itertools.cycle(range(4, 100))
     monkeypatch.setattr(instances, "recorded", lambda svc, sid: {f"r{next(n)}"})       # recorded() is a set of rids
     run = box((R1, R3))
     run("stop", "kiss@r1")
