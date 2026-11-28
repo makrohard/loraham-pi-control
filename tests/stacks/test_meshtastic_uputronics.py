@@ -452,3 +452,25 @@ def test_the_spi_backend_renders_the_0_14_4_yaml_byte_for_byte(tmp_path, monkeyp
     assert all(w.status == "written" for w in svc.write_config_files("meshtastic", inst.band, inst=inst))
     got = (tmp_path / "config" / "files" / rid / "meshtasticd.yaml").read_text().replace(str(tmp_path), "<runtime>")
     assert got == json.loads(SPI_389920CD.read_text())[name]
+
+
+def test_with_a_machine_id_r2s_spi_yaml_differs_from_0_14_4_by_its_mac_line_only(tmp_path, monkeypatch):
+    # plan MT v6 §3.7 (M2d): r2 gets its own node number; r1's file stays 0.14.4's
+    import json
+
+    import radios_fixture
+    from lhpc.core import commands, instances, spi_mode
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "soft")
+    radios_fixture.write(tmp_path)
+    svc = ControllerService(system=FakeSystem(files={"/etc/machine-id": "abc\n"}).system,
+                            paths=Paths(runtime_root=Path(tmp_path)))
+    golden = json.loads(SPI_389920CD.read_text())
+    for rid, name in (("r1", "r1-433-soft"), ("r2", "r2-868-soft")):
+        inst = instances.copy_of(svc, "meshtastic", rid)[0]
+        assert all(w.status == "written" for w in svc.write_config_files("meshtastic", inst.band, inst=inst))
+        got = (tmp_path / "config" / "files" / rid / "meshtasticd.yaml").read_text().replace(str(tmp_path), "<runtime>")
+        # r2: the base's commented example becomes the active key, and the added APIPort follows the section's last
+        # active key, now that one (update_yaml), so it moves below it
+        want = golden[name] if rid == "r1" else golden[name].replace("  APIPort: 4536\n", "", 1).replace(
+            "#  MACAddress: AA:BB:CC:DD:EE:FF\n", f"  MACAddress: {commands.instance_mac('abc', 'r2')}\n  APIPort: 4536\n")
+        assert got == want, rid

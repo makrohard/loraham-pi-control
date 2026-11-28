@@ -83,6 +83,14 @@ def _stored_backend(svc, sid: str, comp, stored: dict):
     return prm, svc._resolve_stored(stored, "r", comp.id, BACKEND, count)[0]
 
 
+MACHINE_ID = "/etc/machine-id"    # the box's identity, read through the injected System ({instance_mac})
+
+
+def instance_mac(svc, rid: str) -> str:
+    """`{instance_mac}` of radio `rid`: commands.instance_mac of the box's machine-id ("" on r1 or without one)."""
+    return commands.instance_mac(svc._system.fs.read_text(MACHINE_ID, 64).strip(), rid)
+
+
 def backend_value(svc, sid: str, comp, p, inst):
     """File param `p`'s value from the backend instance `inst` of keyed `comp` runs (None: `p` follows no backend):
     `from_backend` = that backend's value (a `{rid}` socket names THIS radio; without one it is blank), `only_backend`
