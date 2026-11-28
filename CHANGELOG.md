@@ -11,8 +11,8 @@ Changed
   sends after a CAD timeout, with a 1 s CAD wait (other stacks keep theirs).
 - A second Meshtastic radio on one box is its own node: from r2 on, each radio gets its own node number (r2's changes
   once, it was r1's).
-- A settings save no longer fails with an error while a stack's settings file does not read; it is refused, naming
-  the file.
+- A settings save that checks ports is refused, naming the file, while a stack's settings file does not read (it no
+  longer fails with an error).
 
 Upgrading from 0.14.4
 
