@@ -242,7 +242,8 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
          systemctl_broken=False, systemctl_disabled="", wifi_iw_fail=False,
          wifi_iw_absent=False, fake_hwclock_absent=False, nm_devs=None, defroute_dev=None,
          chrony_conf=None, gpsd_default=None, lhpc_gps_source=None, runtime_root_env=True,
-         operator_home=None, systemd_running=True, udev_running=True, usb_seams=True, extra_env=None, no_systemctl=False):
+         operator_home=None, systemd_running=True, udev_running=True, usb_seams=True, extra_env=None, no_systemctl=False,
+         platform_machine="aarch64", platform_os_release='ID=debian\nVERSION_ID="13"\n'):
     fb, apt, um = _fakebin(tmp_path, no_sudo=no_sudo)
     if operator_home is not None:
         # The operator's home from `getent passwd` — a tmp dir, never a real user's home.
@@ -275,7 +276,11 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
                 if e.name != "systemctl" and not os.path.lexists(shadow / e.name):
                     (shadow / e.name).symlink_to(e)
         path = f"{fb}:{shadow}"
+    # The platform: a Pi unless a test names another (the host's own `uname -m` and /etc/os-release never count).
+    os_release = tmp_path / "os-release"
+    os_release.write_text(platform_os_release)
     env = {**os.environ, "PATH": path, "CONFIG_TXT": str(config),
+           "UNAME_M": platform_machine, "OS_RELEASE": str(os_release),
            "MEMINFO": str(meminfo), "SWAPS": str(swaps),
            "LHPC_SWAPFILE": str(swapfile or (tmp_path / "swap.lhpc")),
            "FSTAB": str(fstab or (tmp_path / "fstab")),
@@ -512,6 +517,39 @@ def test_missing_spi_mode_is_rejected(tmp_path):
     r, _cfg, apt, um = _run(tmp_path, [])
     assert r.returncode == 2 and "spi-mode is required" in r.stderr
     assert apt == "" and um == ""                              # validated before any mutation
+
+
+# --- platform (a Pi, or Debian 13 / Ubuntu 26.04 on x86; unsupported = a warning, the run goes on) --------
+
+_DEBIAN13 = 'ID=debian\nVERSION_ID="13"\n'
+_UBUNTU2604 = 'ID=ubuntu\nVERSION_ID="26.04"\n'
+
+
+def _merged_install(apt):
+    return [ln for ln in apt.splitlines() if "install -y --no-install-recommends" in ln]
+
+
+@pytest.mark.parametrize("machine, os_release", [("aarch64", _DEBIAN13), ("x86_64", _DEBIAN13),
+                                                 ("x86_64", _UBUNTU2604)])
+def test_a_supported_platform_runs_without_the_warning(tmp_path, machine, os_release):
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"], platform_machine=machine,
+                             platform_os_release=os_release)
+    assert r.returncode == 0, r.stderr
+    assert len(_merged_install(apt)) == 1
+    assert "unsupported platform" not in r.stderr
+
+
+@pytest.mark.parametrize("machine, os_release, seen", [
+    ("x86_64", "ID=ubuntu\nVERSION_ID=24.04\n", "x86_64, ubuntu:24.04"),
+    ("x86_64", "ID=fedora\nVERSION_ID=41\n", "x86_64, fedora:41"),
+    ("riscv64", _DEBIAN13, "riscv64, debian:13"),
+])
+def test_an_unsupported_platform_warns_and_the_run_goes_on(tmp_path, machine, os_release, seen):
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"], platform_machine=machine,
+                             platform_os_release=os_release)
+    assert r.returncode == 0, r.stderr
+    assert f"[bootstrap-deps] WARNING: unsupported platform ({seen}):" in r.stderr
+    assert len(_merged_install(apt)) == 1
 
 
 # --- small-RAM swapfile provisioning --------------------------------------------------------------

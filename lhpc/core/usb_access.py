@@ -19,6 +19,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from lhpc.core.platforms import PI_MACHINES, SUPPORTED_X86, X86_MACHINES, os_release_id
 from lhpc.core.radio_models import TRANSPORTS
 
 RULES_PATH = "/etc/udev/rules.d/90-lhpc-usb-radio.rules"
@@ -27,10 +28,6 @@ CH341_MODULE = "spi_ch341"
 CH341_DRIVER = "spi-ch341"
 USB_TRANSPORT = "usb-ch341"
 LIBUSB_SONAME = "libusb-1.0.so.0"
-# The x86 install set (A:440); the Pi's set is decided elsewhere.
-SUPPORTED_X86 = (("debian", "13"), ("ubuntu", "24.04"))
-X86_MACHINES = ("x86_64", "amd64")
-PI_MACHINES = ("aarch64", "arm64", "armv7l", "armv6l")
 # No module blacklist and no `modprobe -r` (W226): the daemon's CH341 library detaches the kernel driver of a stick
 # it opens (at libpinedio b0694ec8: of every 1a86:5512 it visits while it searches for its serial), so no host-wide
 # blacklist is needed and CH341 bridges of other ids keep their driver.
@@ -420,23 +417,12 @@ def line_groups(transports) -> LineGroups:
 
 
 def x86_distro(os_release) -> Probe:
-    """An x86 install's distribution (the text of /etc/os-release) is in SUPPORTED_X86: PRESENT, ABSENT,
-    or UNKNOWN when ID or VERSION_ID is missing or given twice."""
-    if type(os_release) is not str:
+    """An x86 install's distribution (the text of /etc/os-release) is in SUPPORTED_X86 (the platform table):
+    PRESENT, ABSENT, or UNKNOWN when ID or VERSION_ID is missing or given twice."""
+    distro = os_release_id(os_release)
+    if distro is None:
         return Probe.UNKNOWN
-    seen = {}
-    for line in os_release.splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key in ("ID", "VERSION_ID"):
-            if key in seen:
-                return Probe.UNKNOWN
-            value = value.strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-                value = value[1:-1]
-            seen[key] = value
-    if len(seen) != 2:
-        return Probe.UNKNOWN
-    return Probe.PRESENT if (seen["ID"], seen["VERSION_ID"]) in SUPPORTED_X86 else Probe.ABSENT
+    return Probe.PRESENT if distro in SUPPORTED_X86 else Probe.ABSENT
 
 
 def spi_gpio_grant(machine) -> Probe:

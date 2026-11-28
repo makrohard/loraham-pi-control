@@ -100,6 +100,18 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+# --- platform (pi / pc-debian13 / pc-ubuntu2604; unsupported = warning, continue) ---------------
+UNAME_M="${UNAME_M:-$(uname -m)}"
+OS_RELEASE="${OS_RELEASE:-/etc/os-release}"
+_OS_ID="$( . "$OS_RELEASE" 2>/dev/null && printf '%s:%s' "${ID:-}" "${VERSION_ID:-}" || true)"
+case "$UNAME_M:$_OS_ID" in
+	aarch64:*|arm64:*|armv7l:*|armv6l:*) PLATFORM="pi" ;;
+	x86_64:debian:13|amd64:debian:13) PLATFORM="pc-debian13" ;;
+	x86_64:ubuntu:26.04|amd64:ubuntu:26.04) PLATFORM="pc-ubuntu2604" ;;
+	*) PLATFORM=""
+	   echo "[bootstrap-deps] WARNING: unsupported platform ($UNAME_M, ${_OS_ID:-no /etc/os-release}): LHPC supports a Raspberry Pi, or debian 13 or ubuntu 26.04 on x86_64. Continuing; some steps may fail." >&2 ;;
+esac
+
 # polkitd (authorization daemon for the console's power buttons AND its Network panel —
 # systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run
 # simulation. It is omitted only when BOTH features are opted out — a rule without its

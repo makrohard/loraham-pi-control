@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Added
+
+- `bootstrap-deps.sh` knows its platform: a Raspberry Pi, or Debian 13 / Ubuntu 26.04 on x86_64. On any other it
+  prints a warning and continues.
+
 ## 0.14.4
 
 - MeshCom-Firmware: 2dcac7d85 -> 5bca4703b (v4.40a.11.22-42-g5bca4703), used by meshcom-firmware
