@@ -53,6 +53,21 @@ def for_backend(comp, backends):
         depends_on=tuple(dict.fromkeys(comp.depends_on + tuple(extra))), backend_depends=())
 
 
+def on_radio(svc, comp, rid: str):
+    """`comp` as it runs on radio `rid`: a claim with `claims_if` is kept only when it names the radio's transport
+    ("spi", or "usb" for a USB model); without a radio, or for one not on the list or of an unknown model, every claim
+    is kept."""
+    if not rid or not any(r.claims_if for r in comp.resources):
+        return comp
+    models = radio_models.load()
+    row = next((r for r in radios.load(svc._paths, models).radios if r.id == rid), None)
+    have = getattr(models.get(row.model), "transport", "") if row is not None else ""
+    if not have:
+        return comp
+    return dataclasses.replace(comp, resources=tuple(
+        r for r in comp.resources if not r.claims_if or r.claims_if == have.split("-")[0]))
+
+
 def backend_extra(comp, backends) -> list:
     """The component ids `comp`'s `backend_depends` adds for the backends `backends` (a set), in manifest order."""
     return [d for b, deps in comp.backend_depends if b in backends for d in deps]

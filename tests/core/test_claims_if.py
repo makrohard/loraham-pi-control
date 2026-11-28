@@ -1,7 +1,7 @@
-"""T-R4's L3 part (A §2.3, PROOF §1): a claim may say `claims_if = "spi" | "usb"`; it is made only
-when the radio's transport is the one named. Until L5 every radio is an SPI HAT (today's
-hardware setups), so a `claims_if = "usb"` claim is dropped and a `claims_if = "spi"` claim kept.
-The daemon's `spi.bus.0` claim is the one that carries it (A §2.3 "SPI gate")."""
+"""A claim may say `claims_if = "spi" | "usb"`; it is made only when the radio's transport is the one named. At load
+a `claims_if = "usb"` claim is dropped (no component makes one) and a `claims_if = "spi"` claim kept; per radio a
+start keeps it on an SPI radio only (instances.on_radio: tests/core/test_usb_daemon_start.py and
+tests/cli/test_stack_start_instance.py). The daemon's `spi.bus.0` claim is the one that carries it."""
 import pytest
 
 from lhpc.core.config import HW_SETUPS
@@ -33,6 +33,6 @@ def test_the_daemons_spi_bus_claim_is_spi_only_and_kept():
 
 
 def test_every_setup_until_l5_is_spi():
-    # The rule the L3 drop rests on: every hardware setup names SPI presets only (no USB stick).
+    # The board setups (config.HW_SETUPS) name SPI boards only; USB radios are rows of the hardware list.
     presets = {p for _label, bands in HW_SETUPS.values() for p in bands.values()}
     assert presets == {"loraham", "uputronics-ce0", "uputronics-ce1", "waveshare-sx1262"}

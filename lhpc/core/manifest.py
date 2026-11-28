@@ -1027,9 +1027,8 @@ def _card_ident(p: dict, cid: str) -> int:
     return v
 
 
-# A claim's `claims_if` transports. Until L5 every radio is an SPI HAT (config.HW_SETUPS names SPI
-# presets only), so a claim for another transport is never made: it is dropped at load. From L5 the
-# check runs per radio at resolve time (A §2.3).
+# A claim's `claims_if` transports. A "usb" claim is dropped at load (no component makes one); per radio, a
+# start drops a claim whose transport is not the radio's (instances.on_radio).
 TRANSPORTS = ("spi", "usb")
 TRANSPORT_UNTIL_L5 = "spi"
 

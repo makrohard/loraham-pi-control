@@ -1929,12 +1929,12 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         def visit(cid: str):
             if cid in seen or cid not in idx:
                 return
-            stk, comp = idx[cid]
+            stk, comp = idx[cid][0], instances.on_radio(self, idx[cid][1], rid)   # claims_if: this radio's transport
             if instances.keyed(comp):     # its instance's backend: claims, requirements, dependencies (B1 note C1)
                 backends = {instances.backend_of(self, stk.id, comp, rid)}
                 allowed_optional.update(instances.backend_extra(comp, backends))   # its backend admits them (optional too)
                 comp = instances.for_backend(comp, backends)
-                idx[cid] = (stk, comp)
+            idx[cid] = (stk, comp)
             if comp.optional and cid not in allowed_optional:
                 return                    # soft dependency the operator hasn't opted into
             seen.add(cid)

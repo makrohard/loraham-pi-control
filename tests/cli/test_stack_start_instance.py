@@ -40,6 +40,23 @@ def test_kiss_at_r1_that_runs_beside_kiss_at_r3_is_already_healthy(box):
     assert rc == 0 and "already healthy" in out and launches == [], (out, launches)
 
 
+@pytest.mark.parametrize("target, port, band, warned", [
+    ("kiss@r3", 8267, "868", False), ("kiss@r1", 8001, "433", True)])
+def test_a_client_start_names_its_running_daemon_waiting_for_a_reboot_on_an_spi_radio_only(box, monkeypatch, target,
+                                                                                          port, band, warned):
+    # r3 is a USB stick: its daemon is no SPI bus user, so a chip-select change does not touch its next start
+    from lhpc.core import spi_mode
+    monkeypatch.setattr(spi_mode, "read_config_txt", lambda paths=None: "dtparam=spi=on\ndtoverlay=spi0-0cs\n")
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "kernel")
+    rc, out, launches = box((R1, R2_868, R3), ports=(port,))("start", target)
+    lines = out.splitlines()
+    assert (rc, [c for c, _b, r in launches]) == (0, ["loraham-kiss-tnc"]), out
+    assert "OK    Run applied for 'kiss'." in lines and f"  [ok] daemon already serving {band}" in lines, out   # anchor
+    assert [ln for ln in lines if "[warning]" in ln] == [
+        "  [warning] loraham-daemon: running, but its next start is refused: reboot required: config.txt asks for "
+        "soft SPI chip selects, but the running kernel booted with kernel"] * warned, out
+
+
 def test_a_band_caller_takes_the_bands_first_radio(box):
     # K4b (no slots): a band caller (until K6) means the band's first enabled radio, r1; r2 is kiss@r2, an instance
     # like any other, so there is no choice to name.

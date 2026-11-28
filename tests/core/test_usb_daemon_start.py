@@ -1,6 +1,7 @@
 """LEG-D41 (found by the live leg): a USB radio's daemon start passes --hw <the model variant's preset>; the
 daemon's hw parameter admits it, so the start reaches the launch (it was refused "invalid configuration: hw:
 'meshstick-1262' not in (…)" before any launch)."""
+import pytest
 import radios_fixture
 import repo_paths
 
@@ -60,3 +61,32 @@ def test_a_shared_band_starts_each_radios_daemon_with_its_own_preset(tmp_path, m
     assert [(a[a.index("--id") + 1], a[a.index("--hw") + 1]) for a in spawned] == [
         ("r2", "loraham"), ("r3", "meshstick-1262")], res.details
     assert not any("two enabled radios" in line for line in res.details), res.details
+
+
+REBOOT = ("reboot required: config.txt asks for soft SPI chip selects, but the running kernel booted with kernel")
+
+
+@pytest.mark.parametrize("band, launched, line", [
+    ("868", ["r3"], None), ("433", [], f"  [fail] start daemon r1 --radio 433: {REBOOT}")], ids=["usb-r3", "spi-r1"])
+def test_only_an_spi_radios_daemon_waits_for_the_reboot_a_chip_select_change_needs(tmp_path, monkeypatch, band,
+                                                                                   launched, line):
+    # the daemon's spi.bus.0 claim is `claims_if = "spi"`: a USB stick's daemon does not use the SPI bus
+    from lhpc.core import spi_mode
+    radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),
+                                    radios.Radio("r3", "stick", "meshstick-1262", "868", usb_port="1-1.3")))
+    real_scan = usb_access.scan
+    monkeypatch.setattr(usb_access, "scan", lambda *a, **k: real_scan(STICKS))
+    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    monkeypatch.setattr(ControllerService, "hardware_configured", lambda self: True)
+    monkeypatch.setattr(ControllerService, "radio_bands", lambda self: ["433", "868"])
+    for name in ("is_built", "_source_present"):
+        monkeypatch.setattr(ControllerService, name, lambda self, c: True)
+    monkeypatch.setattr(ControllerService, "install_blocker", lambda self, c: "")
+    monkeypatch.setattr(spi_mode, "read_config_txt", lambda paths=None: "dtparam=spi=on\ndtoverlay=spi0-0cs\n")
+    monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "kernel")
+    spawned = []
+    monkeypatch.setattr(Lifecycle, "_real_spawn", lambda self, argv, *a, **k: spawned.append(argv))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    res = svc.start("daemon", apply=True, band=band)
+    assert [a[a.index("--id") + 1] for a in spawned] == launched, res.details
+    assert [d for d in res.details if REBOOT in d] == ([line] if line else []), res.details

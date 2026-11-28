@@ -18,6 +18,7 @@ READERS = {
     "core/instances.py::keyed": "the variant itself",
     "core/instances.py::for_backend": "the variant itself",
     "core/instances.py::backend_extra": "the variant itself (for_backend and the run order's admission)",
+    "core/instances.py::on_radio": "the radio's variant (claims_if): the component it is given, C1 order + launch",
     "core/lifecycle.py::Lifecycle.missing_requirements": "the component it is given",
     "core/manifest.py::_validate_graph": "load: the manifest as declared",
     "core/manifest.py::_validate_graph._visit": "load: the manifest as declared",
