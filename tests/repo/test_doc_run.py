@@ -638,7 +638,8 @@ def test_an_apt_stage_failure_that_is_no_transfer_is_a_failure(tmp_path, step, r
 
 
 @pytest.mark.parametrize("kw, blocks, verdict, transfer", [
-    ({"answer": ("dry", "0", "")}, ("sudo apt-get update",), "stage=stage-apt (the dry-run names no package)", DOWNLOAD),
+    ({"answer": ("dry", "0", "")}, ("sudo apt-get update",), "stage=stage-apt (the dry-run names no package)",
+     DOWNLOAD.split(" -y ")[0]),                                            # any download call, whatever its set
     ({"fail_on": "cat > doc-run/stage/bootstrap-deps.sh"}, ("sudo apt-get update",),
      "stage=stage-apt (the script was not written)", UPDATE),
     ({"fail_on": "cat > doc-run/stage/requirements.lock"}, (PIP_BLOCK,), "stage=stage-pip (the lock was not written)",
@@ -652,7 +653,8 @@ def test_a_stage_that_cannot_prepare_its_transfer_is_a_failure_and_the_block_doe
     assert p.returncode == 1, p.stdout + p.stderr
     assert p.stdout.splitlines()[0] == f"DOC-RUN-FAILED {verdict}"
     cs = _cmds(g)
-    assert transfer not in cs and not any(_run_of("003") in c for c in cs)
+    assert not any(_run_of("003") in c for c in cs)
+    assert not any(c.startswith(transfer) for c in cs)      # rule-10: an absence, any call that starts like the transfer
 
 
 def test_the_pip_stage_runs_right_before_the_pip_block_which_alone_reads_only_the_wheels(tmp_path):
