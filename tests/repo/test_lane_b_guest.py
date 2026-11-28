@@ -41,20 +41,22 @@ def test_the_reboot_counts_only_with_a_new_boot_id(tmp_path, answers, bound, aft
 
 
 def test_every_guest_call_and_copy_ends_on_a_silent_guest(tmp_path):
-    """g and gcp as the jobs call them, with ssh and scp stubbed to record their argv: the keepalive options sit right
-    after the program, before every other option and the destination, so a guest silent ~180 s ends the call."""
+    """g and gcp as the jobs call them, with ssh and scp stubbed to record their argv one argument per line: the
+    keepalive options sit right after the program, before every other option and the destination, so a guest silent
+    ~180 s ends the call."""
     script = f"""set -euo pipefail
 WORK={tmp_path}; EV={tmp_path}; . {LANE / "guest.sh"}
-ssh() {{ printf '%s\\n' "ssh $*" >> {tmp_path}/argv; }}; scp() {{ printf '%s\\n' "scp $*" >> {tmp_path}/argv; }}
+ssh() {{ printf '%s\\n' "== ssh" "$@" >> {tmp_path}/argv; }}; scp() {{ printf '%s\\n' "== scp" "$@" >> {tmp_path}/argv; }}
 g true; gcp a.sh b.sh
 """
     p = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
     assert p.returncode == 0, p.stdout + p.stderr
-    alive = "-o ServerAliveInterval=10 -o ServerAliveCountMax=18"
-    common = "-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    alive = ["-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=18"]
+    common = ["-q", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
     assert (tmp_path / "argv").read_text().splitlines() == [
-        f"ssh -q {alive} {common} -o ConnectTimeout=5 -i {tmp_path}/key -p 2222 lhpc@127.0.0.1 true",
-        f"scp -q {alive} {common} -i {tmp_path}/key -P 2222 a.sh lhpc@127.0.0.1:b.sh"]
+        "== ssh", *alive, *common, "-o", "ConnectTimeout=5", "-i", f"{tmp_path}/key", "-p", "2222", "lhpc@127.0.0.1",
+        "true",
+        "== scp", *alive, *common, "-i", f"{tmp_path}/key", "-P", "2222", "a.sh", "lhpc@127.0.0.1:b.sh"]
 
 
 def _wait_up(tmp_path, state, rc, shifting_clock=False):
