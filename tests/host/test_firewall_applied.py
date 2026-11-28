@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 import pytest
@@ -885,6 +886,102 @@ def test_the_console_removal_narrowing_holds_with_preopened_rows(tmp_path, monke
     assert svc._narrowing_is_console_removal_only()
     assert svc.firewall_gate_activation(svc._prospective_nginx_ports())[0]
 
+
+
+# --- a stack settings file that does not read: no page is pre-opened, nothing else waits on it -------------------
+# (the save refusals: tests/web/test_stackweb_default_ports.py; the settings save: test_listener_ports_per_instance.py)
+
+UNREADABLE = pytest.mark.parametrize("body, error", [
+    (b"node_name = \n", r"Invalid value \(at line 1, column 13\)"),
+    (b"\xff\n", "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte")], ids=["malformed", "not-utf-8"])
+
+
+def _unreadable(root, body):
+    """meshtastic@r2's settings file written as `body`; the start of the line that names it."""
+    bad = root / "config/stacks/meshtastic@r2.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(body)
+    return rf"the stack listeners are unknown: {re.escape(str(bad))}: "
+
+
+def _script_ingress(lab):
+    """The proxy-ingress ports of the candidate the rendered apply script carries."""
+    text = (lab.root / "config/files/firewall/firewall-apply.sh").read_text()
+    cand = json.loads(re.search(r"<<'LHPC_EOF_CANDIDATE'\n(.*?)\nLHPC_EOF_CANDIDATE\n", text, re.S).group(1))
+    return [e["port"] for e in cand["proxy_ingress"]]
+
+
+@UNREADABLE
+def test_no_page_is_preopened_while_a_stack_file_does_not_read_and_the_script_still_renders(tmp_path, monkeypatch,
+                                                                                            body, error):
+    lab = _box(tmp_path, monkeypatch)
+    assert len(_ingress(lab.svc().firewall_candidate())) > 1                 # anchor: the pages are pre-opened
+    _unreadable(lab.root, body)
+    svc = lab.svc()
+    assert _ingress(svc.firewall_candidate()) == [(8443, (NET,))]            # the console's row only
+    assert svc.firewall_render().ok and _script_ingress(lab) == [8443]
+
+
+@UNREADABLE
+def test_an_exposed_page_keeps_its_row_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
+    lab = _box(tmp_path, monkeypatch)
+    svc = lab.svc()
+    _nginx_stubs(monkeypatch, svc)
+    port = svc._page_ports()["graywolf@r1"]
+    assert _expose(svc, "graywolf@r1", cidrs=("10.0.0.0/8",)).ok
+    _unreadable(lab.root, body)
+    assert sorted(_ingress(lab.svc().firewall_candidate())) == [(8443, (NET,)), (port, ("10.0.0.0/8",))]
+
+
+@UNREADABLE
+def test_the_firewall_view_names_a_stack_file_that_does_not_read(tmp_path, monkeypatch, capsys, body, error):
+    from lhpc.adapters.cli.main import main
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    why = _unreadable(tmp_path, body) + error + " — no page port is pre-opened until that file reads"
+    lines = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)).firewall_settings_view()[
+        "port_conflicts"]
+    assert len(lines) == 1 and re.fullmatch(why, lines[0]), lines
+    capsys.readouterr()
+    assert main(["firewall"]) == 0
+    assert [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("WARN")] == [f"WARN  {lines[0]}"]
+
+
+@UNREADABLE
+def test_webserver_apply_passes_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
+    lab = _box(tmp_path, monkeypatch)
+    _unreadable(lab.root, body)
+    svc = lab.svc()
+    applied = _nginx_stubs(monkeypatch, svc)
+    r = svc.webserver_apply()
+    assert r.ok and applied == [1], r.summary
+
+
+@UNREADABLE
+def test_other_stacks_start_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
+    lab = _box(tmp_path, monkeypatch)
+    _kiss(lab.svc(), {"kiss_host": "0.0.0.0"})                             # a network listener of another stack
+    assert lab.apply() == fh.EXIT_OK
+    _unreadable(lab.root, body)
+    svc = lab.svc()
+    assert (_gate(svc, "kiss", "r1"), _gate(svc, "meshtastic", "r1")) == ((True, "", []), (True, "", []))
+
+
+@UNREADABLE
+def test_the_boot_gate_keeps_the_console_remote_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
+    lab = _box(tmp_path, monkeypatch)
+    _unreadable(lab.root, body)
+    summary, bind = _boot(monkeypatch, lab.svc())
+    assert "remote listener allowed" in summary and bind is None, summary
+
+
+@UNREADABLE
+def test_the_firewall_reads_changes_pending_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
+    # the saved candidate lacks the pre-opened page rows the applied one has (an apply now would close them)
+    lab = _box(tmp_path, monkeypatch)
+    assert lab.svc().firewall_status()["config_ok"]                          # anchor: as applied
+    _unreadable(lab.root, body)
+    assert not lab.svc().firewall_status()["config_ok"]
 
 # --- caps and bounds (§4): a full 64-radio list fits, a snapshot the reader could not read is never written --------
 

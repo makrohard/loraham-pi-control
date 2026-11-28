@@ -1174,6 +1174,15 @@ class WebserverOpsMixin:
         """listeners.owner_map, once per request (a config write clears it, `_request_memo`)."""
         return self._request_memo(("owner-map",), lambda: _listener_inv.owner_map(self))
 
+    def _owners_unknown(self) -> str:
+        """"" when every port owner is known, else why not: a config file the map reads does not read (named)."""
+        from .config import ConfigError
+        try:
+            self._owner_map()
+        except ConfigError as exc:
+            return f"the stack listeners are unknown: {exc}"
+        return ""
+
     def _default_stack_web_port(self, page_id: str, extra_taken=()) -> tuple:
         """(port, why): an UNSAVED page's default proxy port (B1b): PAGE_PORT_BASE + k + 133 x (n - 1), k = its kind's
         PAGE_KINDS index, n = its radio's number (no radio: 1), by `commands.rid_port` (a radio above r64 is refused by
@@ -1187,6 +1196,8 @@ class WebserverOpsMixin:
             derived = commands.rid_port(PAGE_PORT_BASE + PAGE_KINDS.index(kind), rid)
         except commands.CommandError as exc:
             return None, f"{page_id}: {exc}"
+        if why := self._owners_unknown():
+            return None, f"{page_id}: {why}"
         port = _listener_inv.free_port(self._owner_map(), derived, extra_taken)
         return (port, "") if port else (None, f"{page_id}: no free port at or above {derived}")
 
@@ -1273,6 +1284,9 @@ class WebserverOpsMixin:
             scheme=current.scheme if scheme is None else scheme,
             access_mode=current.access_mode if access_mode is None else access_mode,
             allowed_cidrs=current.allowed_cidrs if cidrs is None else tuple(cidrs))
+        if why := self._owners_unknown():
+            return ActionResult(False, f"cannot configure '{page_id}' web UI — unmet requirement(s):",
+                                details=[f"  - {why}"])
         plan = _ws.plan_stack_exposure(probe, ws.port, used, self._owner_map())
         missing = self._exposure_missing(plan, confirm=confirm, confirm_public=confirm_public,
                                          cidr_flag="--cidr <net>  (e.g. --cidr 192.168.0.0/24)")
@@ -1406,6 +1420,9 @@ class WebserverOpsMixin:
                 # otherwise collide later).
                 saved_other = {c.port for o, c in cfgs.items()
                                if o not in candidates and c.enabled}
+                if why := self._owners_unknown():
+                    return ActionResult(False, "cannot configure the stack web UIs — unmet requirement(s):",
+                                        details=[f"  - {why}"])
                 missing_all: list = []
                 for sid, probe in candidates.items():
                     others = saved_other | {c.port for o, c in candidates.items()
