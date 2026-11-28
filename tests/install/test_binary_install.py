@@ -1193,6 +1193,48 @@ def test_update_source_binary_refuses_where_unavailable(tmp_path, monkeypatch):
     assert not res.ok and "no prebuilt binary is published" in res.summary
 
 
+def test_update_of_a_covered_component_names_its_stack(tmp_path, monkeypatch, binary_receipt):
+    """A bare `lhpc update <component>` on a binary-installed stack: the CLI's lane is `binary` (stack_lane), and the
+    component ships inside its stack's artifact, so the refusal names the stack's binary update."""
+    svc = _svc(tmp_path, monkeypatch)
+    binary_receipt(svc, "daemon")
+    res = svc.update("loraham-daemon", apply=False, source=svc.stack_lane("loraham-daemon"))
+    assert not res.ok and "it ships in the 'daemon' binary" in res.summary
+    assert res.next_commands == ["lhpc update daemon --source binary --yes"]
+
+
+@pytest.mark.parametrize("comp, stack", [("loraham-daemon", "daemon"), ("meshcom-firmware", "meshcom")])
+def test_update_source_binary_of_a_covered_component_names_its_stack(tmp_path, monkeypatch, comp, stack):
+    svc = _svc(tmp_path, monkeypatch)
+    res = svc.update(comp, apply=False, source="binary")
+    assert not res.ok and f"it ships in the '{stack}' binary" in res.summary
+    assert res.next_commands == [f"lhpc update {stack} --source binary --yes"]
+
+
+def test_a_covered_component_where_its_stacks_binary_is_unavailable_keeps_the_source_update(tmp_path, monkeypatch):
+    # never a pointer to a command that is refused in turn: the stack's own reason, and the target's source update
+    svc = _svc(tmp_path, monkeypatch)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "")
+    res = svc.update("loraham-daemon", apply=False, source="binary")
+    assert not res.ok and "it ships in the 'daemon' binary" in res.summary
+    assert "this platform is not a supported binary target" in res.summary
+    assert res.next_commands == ["lhpc update loraham-daemon --source pinned --yes"]
+
+
+@pytest.mark.parametrize("target, target_os, reason", [
+    ("meshtastic-cli", "aarch64-trixie", "no prebuilt binary is published"),     # not in meshtastic's covers
+    ("meshtastic", "", "this platform is not a supported binary target"),        # a stack whose id is a component's
+])
+def test_a_stack_or_an_uncovered_component_keeps_its_own_refusal(tmp_path, monkeypatch, target, target_os, reason):
+    """Control (green before the fix too): a stack id, or a component the stack's binary does not cover, keeps its
+    own refusal (kills the own-id and coverage mutants)."""
+    svc = _svc(tmp_path, monkeypatch)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: target_os)
+    res = svc.update(target, apply=False, source="binary")
+    assert not res.ok and reason in res.summary and "ships in" not in res.summary
+    assert res.next_commands == [f"lhpc update {target} --source pinned --yes"]
+
+
 def test_update_source_binary_refuses_the_all_target(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     res = svc.update("", apply=False, source="binary")

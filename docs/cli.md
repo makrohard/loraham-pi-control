@@ -366,6 +366,14 @@ is a host test too; it runs against the pinned upstream in the built environment
 - The update installs a published binary only when it is newer than the installed one; when none
   covers this lhpc's components, it refuses and names the ways forward (self-update, then a source
   build); cancelling keeps the working binary.
+- A component that ships inside its stack's binary is updated with the stack: `lhpc update <component>` refuses
+  and names the stack's binary update where that binary is available here:
+
+  ```
+  lhpc update <stack> --source binary --yes
+  ```
+
+  else the stack's reason and the component's source update.
 - Switching channels is an `install`, and the CLI says so.
 - Without `--source` the update keeps the installed lane, per source, and never goes back (one
   exception, in [selections](provenance.md#selections)); a named

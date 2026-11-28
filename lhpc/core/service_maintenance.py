@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from . import (
+    build_plan,
     commands,
     instances,
     power,
@@ -1528,9 +1529,8 @@ class MaintenanceOpsMixin:
                     False, "The binary channel installs ONE stack at a time — name the stack.",
                     next_commands=["lhpc install daemon --yes"])
             if err := self.channel_error(target, source):
-                return ActionResult(False, f"Cannot update '{target}' from binary: {err}",
-                                    next_commands=[f"lhpc update {target} --source pinned "
-                                                   "--yes"])
+                why, nxt = build_plan.binary_update_refusal(self, target, err)
+                return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=[nxt])
             return self.binary_install(target, apply=apply)
         # A binary-installed stack updates binary→binary: whether the PUBLISHED artifact has
         # caught up with the manifest pins is decided by the install's pin check against the

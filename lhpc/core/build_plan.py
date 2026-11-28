@@ -1,7 +1,9 @@
 """The one build plan: which components a build covers, in which order, which sources it locks and
 what its receipt records. Plain functions over explicit inputs, shared by the CLI build
 (`ControllerService.build`), the console's detached build (`spawn_web_job`) and the detached
-launcher (`build_launcher_runtime`), so changing any of these rules changes one place."""
+launcher (`build_launcher_runtime`), so changing any of these rules changes one place. Beside them, which stack's
+binary ships a component, and the refusal a binary update of such a component names (it asks the service for the
+stack's channel check)."""
 
 from __future__ import annotations
 
@@ -101,6 +103,25 @@ def artifact_capable(stack, comp_id: str) -> bool:
     both: the service's `binary_capable` and the installer's artefact carve-out."""
     spec = getattr(stack, "binary", None)
     return spec is not None and comp_id in spec.covers
+
+
+def covering_stack(stacks, comp_id: str) -> str:
+    """The stack whose binary artifact ships component `comp_id`; "" for a stack id, an uncovered component or an
+    unknown name (a stack's own id never counts: meshtastic is both)."""
+    return next((st.id for st in stacks if st.id != comp_id and st.component(comp_id) is not None
+                 and artifact_capable(st, comp_id)), "")
+
+
+def binary_update_refusal(svc, target: str, err: str) -> tuple[str, str]:
+    """(reason, next command) of a refused binary update of `target` (`err`: its channel_error). A covered component
+    updates with its stack: the refusal names that stack — its binary update where the stack's binary is available
+    here, else the stack's own reason and the target's source update."""
+    owner = covering_stack(svc.stacks(), target)
+    owner_err = svc.channel_error(owner, svc.BINARY_CHANNEL) if owner else ""
+    if owner and not owner_err:
+        return f"it ships in the '{owner}' binary — update the stack", f"lhpc update {owner} --source binary --yes"
+    return (f"it ships in the '{owner}' binary; {owner_err}" if owner else err,
+            f"lhpc update {target} --source pinned --yes")
 
 
 def consumed_sources(comp, by_id: dict, source_dir, binary: bool = False) -> list[tuple[str, str]]:
