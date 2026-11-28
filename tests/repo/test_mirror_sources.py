@@ -72,8 +72,8 @@ def test_a_remote_added_to_the_manifest_is_mirrored_by_default(tmp_path):
 
 def test_a_new_component_on_an_excluded_components_remote_is_mirrored(tmp_path):
     """The twin: exclusion is by component, so a lane component reusing the remote of an
-    excluded one (here the meshtastic firmware) does not escape the mirror."""
-    reused = "https://github.com/meshtastic/firmware.git"
+    excluded one (here the MeshCom firmware) does not escape the mirror."""
+    reused = "https://github.com/icssw-org/MeshCom-Firmware.git"
     assert reused not in _run("list", MANIFEST).stdout.split()
     manifest = tmp_path / "m.toml"
     manifest.write_text(MANIFEST.read_text() + '\n[[stack]]\nid = "new"\n[[stack.component]]\n'
@@ -173,3 +173,79 @@ def test_a_manifest_without_those_steps_is_an_error(tmp_path):
     gw, cli = _run("graywolf-version", manifest), _run("cli-requirements", manifest)
     assert gw.returncode == 1 and f"no graywolf-fetch.sh step in {manifest}" in gw.stderr
     assert cli.returncode == 1 and f"no `pip install meshtastic==…` step in {manifest}" in cli.stderr
+
+
+# The product resolves a dev lane by `git ls-remote <remote> refs/heads/<dev_branch>` through its own runner
+# (stable_lane.remote_tip, from _frozen_ref): what the lane's mirror answers there is what it clones.
+RUNNER_TIP = ("import sys; from lhpc.core import stable_lane; from lhpc.core.probes.backends import "
+              "RealCommandRunner; print(stable_lane.remote_tip(RealCommandRunner().run, sys.argv[1], "
+              "sys.argv[2], 30))")
+
+
+def _dev_mirror(tmp_path, remote):
+    """A mirror of `remote` whose `develop` has two commits, its config in HOME, and a manifest naming it."""
+    upstream = tmp_path / "upstream"
+    subprocess.run([*GIT, "init", "-q", "-b", "develop", str(upstream)], check=True)
+    shas = []
+    for n in ("1", "2"):
+        (upstream / "f").write_text(n)
+        subprocess.run([*GIT, "-C", str(upstream), "add", "f"], check=True)
+        subprocess.run([*GIT, "-C", str(upstream), "commit", "-q", "-m", n], check=True)
+        shas.append(subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"], capture_output=True,
+                                   text=True, check=True).stdout.strip())
+    mirror = tmp_path / "srcmirror"
+    mirror.mkdir()
+    subprocess.run(["git", "clone", "-q", "--mirror", str(upstream), str(mirror / _run("name", remote).stdout.strip())],
+                   check=True)
+    (mirror / "remotes.txt").write_text(remote + "\n")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(_run("config", mirror / "remotes.txt", mirror).stdout)
+    manifest = tmp_path / "m.toml"
+    manifest.write_text(f'[[stack]]\nid = "s"\n[[stack.component]]\nid = "fw"\n[stack.component.source]\n'
+                        f'remote = "{remote}"\ndev_branch = "develop"\n')
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(repo_paths.REPO), "HOME": str(home)}
+    return mirror, manifest, shas, env
+
+
+def test_pin_dev_makes_the_products_dev_lane_resolve_the_recorded_commit(tmp_path):
+    """The daemon leg's dev lane must build one recorded develop commit, not upstream's moving tip: after `pin-dev`
+    the product's own resolution (through its runner and the lane's config) returns that commit. `.invalid` never
+    resolves, so only the mirror can answer."""
+    remote = "https://example.invalid/owner/fw.git"
+    mirror, manifest, (first, tip), env = _dev_mirror(tmp_path, remote)
+    def resolve():
+        return subprocess.run([sys.executable, "-c", RUNNER_TIP, remote, "develop"], env=env, capture_output=True,
+                              text=True, check=False).stdout.strip()
+    assert resolve() == tip                                      # control: the mirror's own tip, unpinned
+    r = _run("pin-dev", mirror, manifest, "fw", first)
+    assert r.returncode == 0 and r.stdout == f"pinned  {remote} refs/heads/develop = {first}\n", r.stderr
+    assert resolve() == first
+
+
+@pytest.mark.parametrize("component, sha, head", [
+    ("fw", "f" * 40, f"NOT PINNED  https://example.invalid/owner/fw.git refs/heads/develop: {'f' * 40}"),  # not held
+    ("fw", "abc", "NOT PINNED  fw: needs a remote, a dev_branch and a 40-hex sha (got 'abc')\n"),
+    ("nope", "e" * 40, f"NOT PINNED  nope: needs a remote, a dev_branch and a 40-hex sha (got '{'e' * 40}')\n"),
+])
+def test_pin_dev_refuses_and_leaves_the_branch(tmp_path, component, sha, head):
+    remote = "https://example.invalid/owner/fw.git"
+    mirror, manifest, (_first, tip), _env = _dev_mirror(tmp_path, remote)
+    r = _run("pin-dev", mirror, manifest, component, sha)
+    assert r.returncode == 1 and r.stdout == "", r.stderr
+    assert r.stderr.split(" — ")[0] == head, r.stderr            # git's own reason follows " — " for a missing commit
+    now = subprocess.run(["git", "-C", str(mirror / _run("name", remote).stdout.strip()), "rev-parse",
+                          "refs/heads/develop"], capture_output=True, text=True, check=True).stdout.strip()
+    assert now == tip
+
+
+def test_the_recorded_develop_commit_is_one_sha_for_the_manifests_dev_lane():
+    """testlab/meshtastic-develop.sha is the one place the daemon leg's develop commit lives: a full sha,
+    for a component whose source has a `dev_branch` (what `pin-dev` moves)."""
+    import tomllib
+    sha = (repo_paths.REPO / "testlab" / "meshtastic-develop.sha").read_text()
+    assert len(sha) == 41 and sha.endswith("\n") and all(c in "0123456789abcdef" for c in sha[:40])
+    src = next(c["source"] for st in tomllib.loads(MANIFEST.read_text())["stack"] for c in st.get("component", ())
+               if c.get("id") == "meshtastic")
+    assert src["dev_branch"] == "develop"
+
