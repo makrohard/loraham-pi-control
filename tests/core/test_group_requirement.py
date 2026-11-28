@@ -19,7 +19,7 @@ def _svc(tmp_path, groups=None, *, effective=None, configured=None):
     eff = frozenset(effective if effective is not None else (groups or ()))
     cfg = frozenset(configured if configured is not None else (groups or ()))
     fake = FakeSystem(effective_group_names=eff, configured_group_names=cfg,
-                      paths={"/usr/include/yaml-cpp/yaml.h", "/dev/spidev0.0",
+                      paths={"/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h", "/dev/spidev0.0",
                              str(tmp_path / "build/tools/meshtastic-cli/.venv/bin/meshtastic")})
     # meshtasticd is BUILT from a managed checkout now, so adopt the source and its build header:
     # otherwise "not installed" / a missing build dep would vary alongside the group requirement.

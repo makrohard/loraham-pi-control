@@ -1405,13 +1405,20 @@ main = "meshtastic"
     note = "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive."
     [[stack.component.require]]
     # BUILD-TIME libraries for upstream's `native` environment, and the RUNTIME libraries the
-    # produced binary links. This is the COMPLETE set — deliberately no SDL2, X11, Wayland, Mesa,
-    # LLVM, PulseAudio, libinput or xkbcommon: those belong to the `native-tft` on-device UI we do
-    # not build, and the OBS package's own `libsdl2-2.0-0` Depends is overdeclared (its binary
-    # never links SDL) yet is what dragged the desktop cascade onto a headless image.
+    # produced binary links. With the jsoncpp entry below, this is the COMPLETE set — deliberately
+    # no SDL2, X11, Wayland, Mesa, LLVM, PulseAudio, libinput or xkbcommon: those belong to the
+    # `native-tft` on-device UI we do not build, and the OBS package's own `libsdl2-2.0-0` Depends
+    # is overdeclared (its binary never links SDL) yet is what dragged the desktop cascade onto a
+    # headless image.
     check_file = "/usr/include/yaml-cpp/yaml.h"
     install = "sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config"
     note = "Build+runtime libraries for the server-only meshtasticd (yaml-cpp, libuv, gpiod, i2c, usb, ulfius/orcania for the web server, OpenSSL, BlueZ)."
+    [[stack.component.require]]
+    # Its JSON packet serializer (src/serialization, on `develop`) builds against jsoncpp: its own check, so a box
+    # that has the set above is still told.
+    check_file = "/usr/include/jsoncpp/json/json.h"
+    install = "sudo apt install -y libjsoncpp-dev"
+    note = "jsoncpp headers + library for meshtasticd's JSON packet serializer."
     [[stack.component.require]]
     # The MANAGED Meshtastic CLI venv (provisioned by build_steps above; the OBS package ships only
     # the daemon). NO `cmd` key ON PURPOSE: missing_requirements ORs cmd/check_file, so adding

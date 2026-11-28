@@ -1485,7 +1485,7 @@ def _start_meshtastic_with(tmp_path, monkeypatch, states, *, source="auto", feed
     from lhpc.core.model import RunState
     fake = FakeSystem(effective_group_names=frozenset({"spi", "gpio"}),
                       configured_group_names=frozenset({"spi", "gpio"}),
-                      paths={"/usr/include/yaml-cpp/yaml.h", "/dev/spidev0.0",
+                      paths={"/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h", "/dev/spidev0.0",
                              str(tmp_path / "build/tools/meshtastic-cli/.venv/bin/meshtastic")})
     (tmp_path / "src" / "meshtastic-firmware").mkdir(parents=True)
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))

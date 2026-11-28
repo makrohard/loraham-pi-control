@@ -19,13 +19,13 @@ _MT_CLI = "build/tools/meshtastic-cli/.venv/bin/meshtastic"
 # meshtasticd is BUILT from a pinned checkout now (not an apt binary), so the stack is "installed"
 # only once its source is adopted, and its build headers are an ordinary system dep.
 _MT_SRC = "src/meshtastic-firmware"
-_MT_HDR = "/usr/include/yaml-cpp/yaml.h"
+_MT_HDR, _MT_JSON = "/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h"
 
 
 def _mt_ready(tmp_path):
     """Adopt the meshtastic source so the stack counts as installed; return its extra dep paths."""
     (tmp_path / _MT_SRC).mkdir(parents=True, exist_ok=True)
-    return {_MT_HDR, "/dev/spidev0.0", str(tmp_path / _MT_CLI)}
+    return {_MT_HDR, _MT_JSON, "/dev/spidev0.0", str(tmp_path / _MT_CLI)}
 
 
 class _Guard:

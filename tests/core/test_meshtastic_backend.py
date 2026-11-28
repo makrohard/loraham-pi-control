@@ -106,7 +106,8 @@ def _radio_side(comp):
     return [(r.key, r.mode.value) for r in comp.resources if r.kind.value in ("radio-band", "spi-bus", "daemon-socket")]
 
 
-_COMMON_REQUIRES = ["curl", "/usr/include/yaml-cpp/yaml.h", "{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"]
+_COMMON_REQUIRES = ["curl", "/usr/include/yaml-cpp/yaml.h", "/usr/include/jsoncpp/json/json.h",
+                    "{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"]
 _UNIT = "/etc/systemd/system/multi-user.target.wants/meshtasticd.service"
 
 
