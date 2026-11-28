@@ -2082,6 +2082,10 @@ def test_an_unpinned_backend_source_is_not_adopted(tmp_path, monkeypatch, binary
     monkeypatch.setattr(ControllerService, "stack", lambda self, sid: bare if sid == "meshtastic" else real(self, sid))
     plan = svc.install("meshtastic", source="binary", apply=False)
     assert plan.ok and not any("meshtastic-bridge" in ln for ln in plan.details), plan.details
+    # the same response's present siblings (E5): the binary's own result, unchanged but for the bridge's line + change
+    assert (plan.summary, plan.details, plan.data, plan.next_commands) == (
+        pinned.summary, [ln for ln in pinned.details if "meshtastic-bridge" not in ln],
+        {**pinned.data, "changes": pinned.data["changes"] - 1}, pinned.next_commands), plan
     assert seen == []
 
 
