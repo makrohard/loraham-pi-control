@@ -95,8 +95,13 @@ queue, read with meshcore-cli. That read takes the messages out of the queue, so
 markers only: `SEEN <nonce> <time>` (the app gives no RSSI), and for row 3 `LISTENER-ENDED <rc>` when its listener ended early.
 Rows 14 and 15 run Meshtastic through the daemon. Each reads the radio's saved `backend` (row 14 `daemon`; row 15
 `daemon` on box H, `spi` on the Zero), else STOP; the kit sets neither. Their prerequisite (an operator step before the
-run, kept): `lhpc config meshtastic@<rid> backend spi` once on the Zero's board 433; box H's radios read `daemon`. On the
-daemon the power read is the radio's daemon STATUS (POWER within the cap, HIGHPOWER=0: `max_power` is spi-only), and
+run, kept), once on the Zero's board 433 (box H's radios read `daemon`):
+
+```
+lhpc config meshtastic@<rid> backend spi
+```
+
+On the daemon the power read is the radio's daemon STATUS (POWER within the cap, HIGHPOWER=0: `max_power` is spi-only), and
 each box send is followed by the bridge's `QueueStatus res=0` line in its start log
 (`logs/start-meshtastic-bridge-<band>-<rid>.log`): only other `res` values are the FAIL "refused", none is a FAIL too.
 Row 15 first reads the bridge on box H: below 0.1.2 or without EU_433 it is a STOP.
@@ -104,8 +109,10 @@ Row 14's unplug finds the Meshstick by its serial and turns it off and on throug
 resolved once before; the kernel logs `USB disconnect` and a new device number), or, on a hub without `disable`, through
 the device's `authorized` (the driver unbinds and binds, no re-enumeration; the REPORT names which). The undo (on) is
 journalled before the off; each write and its undo run as root through `sudo -S` with the box password on stdin (no
-sudoers line on the box), checked first: no uid 0 or no target is a STOP.
-The daemon's STATUS must lose the radio within 30 s and have it ready again within 60 s, else the leg FAILs; then both
+sudoers line on the box), checked first: no uid 0 or no target is a STOP. Before that, box H's USB list and kernel log
+must be unchanged since its USB guard baseline, else STOP.
+The daemon's STATUS must read `RADIO=UNPLUGGED` within 30 s and `RADIO=READY` again within 60 s, else the leg FAILs; any
+other answer (a failed read, no single STATUS line with one `RADIO=`, another state) is a STOP. Then both
 directions run again. After a clean leg (the USB list differs in the stick's device number only, the kernel's USB events
 are exactly its two, none for `authorized`) box H's USB guard compares against the list after the leg and reads its
 kernel log from then on; any other change is a STOP. At RS a radio on the daemon counts its Meshtastic log as a mirror

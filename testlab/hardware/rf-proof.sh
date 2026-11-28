@@ -820,10 +820,14 @@ usbguard() {   # usbguard <tag>: PC by-id + kernel log, each present box's USB l
   [ "$MODE" = dry ] && { echo "  [dry] USB guard $1: PC by-id + kernel log; boxes $BOXES: sysfs USB list + kernel log (sudo -S, stdin)"; return 0; }
   usbsnap "G-$1-usb"; cmp -s "$OUT/R0-usb-byid.txt" "$OUT/G-$1-usb-byid.txt" || stop "USB guard $1: a PC serial device re-enumerated or vanished"
   ! grep -qiE "$USBEV" "$OUT/G-$1-usb-kern.txt" || stop "USB guard $1: a USB event in the PC's kernel log since R0"
-  local b ev; for b in $BOXES; do must $b "G-$1-$b-usb.txt" "$USBLIST"; cmp -s "$OUT/$(usbl "$b")" "$OUT/G-$1-$b-usb.txt" || stop "USB guard $1: box $b's USB device list changed since R0"
-    boxkern $b "G-$1-$b-kern.txt"; ev=$(sed 1d "$OUT/G-$1-$b-kern.txt" | grep -ciE "$USBEV") || true
-    [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $b's kernel log since R0"; done
+  local b; for b in $BOXES; do usbbox "$1" "$b"; done
   ok "USB guard $1: no re-enumeration on the PC and the boxes $BOXES"; }
+usbbox() {   # usbbox <tag> <box>: the box's USB list (G-<tag>-<box>-usb.txt) is its guard list (usbl) and its kernel log since its
+  # guard clock (usbt) has no USB event, else STOP
+  local ev; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
+  cmp -s "$OUT/$(usbl "$2")" "$OUT/G-$1-$2-usb.txt" || stop "USB guard $1: box $2's USB device list changed since R0"
+  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -ciE "$USBEV") || true
+  [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $2's kernel log since R0"; }
 # the pure power judges; each prints the value, or the reason with rc 1
 jstatus() {   # jstatus "<daemon STATUS line>": exactly one POWER in the power domain (pdom) and exactly one HIGHPOWER, = 0
   local -a ws; local w p= h= np=0 nh=0; read -ra ws <<< "$1"
@@ -1297,30 +1301,46 @@ row_14() {   # Meshtastic on box H's Meshstick through the daemon (the product d
 USBPORT='n=0; for d in /sys/bus/usb/devices/[0-9]*-*; do case $d in *:*) continue;; esac; [ "$(cat $d/serial 2>/dev/null)" = "{ser}" ] || continue; n=$((n + 1)); D=$d; done
 [ "$n" = 1 ] || { echo "DEVICES $n"; exit 3; }; echo "DEV ${D##*/} $(cat $D/idVendor):$(cat $D/idProduct) $(cat $D/devnum)"; p=$(readlink -f $D/port 2>/dev/null) || p=
 if [ -n "$p" ] && [ -e "$p/disable" ]; then echo "MODE disable $p/disable"; else echo "MODE authorized $D/authorized"; fi'
+radiowait() {   # radiowait <s> <state> <timeout word> <rid>: the box command that reads the daemon's STATUS of <rid> each second while
+  # it is `RADIO=<state>`; the first other answer is printed as `RC=<the reader's rc> <its output>` (exit 0), none in <s> = the word (exit 3)
+  printf '%s' "for i in \$(seq 1 $1); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $4 2>&1); rc=\$?; case \"\$rc \$s\" in '0 STATUS RADIO=$2 '*) sleep 1;; *) echo \"RC=\$rc \$s\"; exit 0;; esac; done; echo $3; exit 3"; }
+jradio() {   # jradio <XRC> "<radiowait's answer>": exactly one line `RC=0 STATUS ...` with exactly one RADIO= word -> its value, else the reason, rc 1
+  local -a ws; local w v= n=0 o; o=$(printf '%s' "$2" | head -c 160 | tr '\n' '|')
+  [ "$1" = 0 ] || { printf 'the box command failed (rc %s)' "$1"; return 1; }
+  [[ "$2" == "RC=0 "* ]] || { printf 'the STATUS reader failed: %s' "$o"; return 1; }
+  [ "$(printf '%s\n' "$2" | grep -c .)" = 1 ] && [[ "$2" == "RC=0 STATUS "* ]] || { printf 'no STATUS line: %s' "$o"; return 1; }
+  read -ra ws <<< "$2"; for w in "${ws[@]}"; do case "$w" in RADIO=*) v=${w#RADIO=}; n=$((n + 1));; esac; done
+  [ "$n" = 1 ] && [ -n "$v" ] || { printf '%s RADIO= words' "$n"; return 1; }; printf '%s' "$v"; }
 mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STATUS loses the radio (<= 30 s) and has it again (<= 60 s);
   # the kernel log since the leg's mark: disable = this device's `USB disconnect` + `new ... device number <m>` (m != before),
   # authorized = its `authorized to connect` and no USB event. Then the box's USB guard baseline (usbl/usbt) moves to after the
   # leg, only when exactly this device changed (the list in its dev= only / not at all; the kernel's USB events exactly its two /
-  # none), else STOP: the bench changed in a way the kit did not make
-  local id=$1 b=$2 r=$3 ser dev vp d0 mode tg on off t0 t1 ev st=-; ser=$(awk -v r="$r" '$1 == "ROW" && $2 == r {print $6}' "$OUT/R0-$b-radios.txt" 2>/dev/null)
+  # none), else STOP: the bench changed in a way the kit did not make. Before the off the box's USB list and kernel log since its
+  # guard baseline are unchanged (usbbox, else STOP), so the move takes no earlier change along
+  local id=$1 b=$2 r=$3 ser dev vp d0 mode tg on off t0 t1 u0 ev v st=-; ser=$(awk -v r="$r" '$1 == "ROW" && $2 == r {print $6}' "$OUT/R0-$b-radios.txt" 2>/dev/null)
   ser=${ser#serial=}; [ -n "$ser" ] || [ "$MODE" = dry ] || stop "row $id: $b:$r has no USB serial in R0's radio list: no unplug"
   must "$b" "$id-port.txt" "${USBPORT//\{ser\}/$ser}"
   read -r _ dev vp d0 <<< "$(body "$id-port.txt" | grep '^DEV ' | tail -n 1)"; read -r _ mode tg <<< "$(body "$id-port.txt" | grep '^MODE ' | tail -n 1)"
   case "$mode" in disable) on=0; off=1;; authorized) on=1; off=0;; *) stop "row $id: the USB port of $b:$r is unreadable ($id-port.txt)";; esac
   data "row $id: $b:$r = USB $dev ($vp, device $d0), unplug through $mode ($tg)"
-  must "$b" "$id-usb0.txt" "$USBLIST"; must "$b" "$id-t0.txt" "date +%s"; t0=$(body "$id-t0.txt" | tail -n 1)
+  must "$b" "$id-t0.txt" "date +%s"; t0=$(body "$id-t0.txt" | tail -n 1)
   [ "$MODE" = dry ] || [[ "$t0" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b ($id-t0.txt): no unplug"
+  usbbox "$id-pre" "$b"; u0=G-$id-pre-$b-usb.txt   # the bench since the guard baseline, read after t0: the leg's list before
   XIN "$b" "$id-root.txt" "$(boxpw "$b")" "sudo -S -p '' sh -c 'id -u; [ -e $tg ] && echo TARGET'"
   [ "$MODE" = dry ] || { [ "$XRC" = 0 ] && [ "$(head -n 1 "$OUT/$id-root.txt")" = 0 ] && grep -qx TARGET "$OUT/$id-root.txt"; } \
     || stop "row $id: no root on $b for the port write (sudo -S) or no $tg: no unplug"
   undo_push "$b" "@usbw $b $tg $on"
   usbw "$b" "$id-off.txt" "$tg" "$off"; [ "$XRC" = 0 ] || stop "row $id: the $mode write ($off) failed on $b (rc $XRC)"
   [ "$MODE" = dry ] || sleep 5
-  X "$b" "$id-gone.txt" "for i in \$(seq 1 30); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) sleep 1;; *) echo \"GONE \$s\"; exit 0;; esac; done; echo STILL-READY; exit 3"
-  [ "$XRC" = 0 ] || st="the daemon's STATUS still has the radio 30 s after the $mode write"
+  X "$b" "$id-gone.txt" "$(radiowait 30 READY STILL-READY "$r")"
+  if [ "$XRC" = 3 ]; then st="the daemon's STATUS still has the radio 30 s after the $mode write"
+  elif [ "$MODE" != dry ]; then v=$(jradio "$XRC" "$(body "$id-gone.txt")") && [ "$v" = UNPLUGGED ] \
+    || stop "row $id: the daemon's STATUS of $b:$r after the $mode write is not RADIO=UNPLUGGED (${v}; $id-gone.txt): the undo writes the port back"; fi
   usbw "$b" "$id-on.txt" "$tg" "$on"; [ "$XRC" = 0 ] || stop "row $id: the $mode write ($on) failed on $b (rc $XRC): the undo writes it again"
-  X "$b" "$id-back.txt" "for i in \$(seq 1 60); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r 2>&1); case \"\$s\" in *RADIO=READY*) echo \"BACK \$s\"; exit 0;; esac; sleep 1; done; echo NOT-BACK; exit 3"
-  [ "$XRC" = 0 ] || [ "$st" != - ] || st="the daemon's STATUS has no ready radio 60 s after the replug"
+  X "$b" "$id-back.txt" "$(radiowait 60 UNPLUGGED NOT-BACK "$r")"
+  if [ "$XRC" = 3 ]; then [ "$st" != - ] || st="the daemon's STATUS has no ready radio 60 s after the replug"
+  elif [ "$MODE" != dry ]; then v=$(jradio "$XRC" "$(body "$id-back.txt")") && [ "$v" = READY ] \
+    || stop "row $id: the daemon's STATUS of $b:$r after the replug is not RADIO=READY (${v}; $id-back.txt)"; fi
   boxkern "$b" "$id-kern.txt" "$t0"; must "$b" "$id-usb1.txt" "$USBLIST"; must "$b" "$id-t1.txt" "date +%s"; t1=$(body "$id-t1.txt" | tail -n 1)
   [ "$MODE" = dry ] || {
     [[ "$t1" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b after the replug ($id-t1.txt): the USB guard stays on R0"
@@ -1330,7 +1350,7 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
       local m2; m2=$(printf '%s\n' "$ev" | sed -n "s/.*usb $dev: new [a-z]*-speed USB device number \([0-9]*\) .*/\1/p" | tail -n 1)
       [ -n "$m2" ] && [ "$m2" != "$d0" ] || fail "no new device number for usb $dev after the replug (before $d0, after '${m2}')"
     else [ -z "$ev" ] && sed 1d "$OUT/$id-kern.txt" | grep -qF "usb $dev: authorized to connect" || fail "the kernel log after the authorized toggle is not one unbind/bind of usb $dev"; fi
-    local dl; dl=$(diff "$OUT/$id-usb0.txt" "$OUT/$id-usb1.txt" | grep '^[<>]' | sed 's/ dev=[0-9]*//') || true
+    local dl; dl=$(diff "$OUT/$u0" "$OUT/$id-usb1.txt" | grep '^[<>]' | sed 's/ dev=[0-9]*//') || true
     if [ "$mode" = disable ]; then [ "$(printf '%s\n' "$dl" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$dl" | cut -c3- | sort -u | grep -c "^$dev ")" = 1 ] \
         && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! printf '%s\n' "$ev" | grep -vqF "usb $dev: " \
         || stop "row $id: the bench changed in a way the kit did not make (USB list: $(printf '%s' "$dl" | paste -sd '|'); USB events: $(printf '%s\n' "$ev" | grep -c .)): the USB guard stays on R0"

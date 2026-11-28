@@ -458,16 +458,22 @@ def test_the_end_scan_fails_on_an_address_read_in_the_run(tmp_path):
 MT_LEGS_14 = ["peer -> box", "box -> peer", "unplug + replug", "peer -> box after the replug", "box -> peer after the replug"]
 
 
+def mtbe_cmds(out):
+    """The dry backend-read command lines, the runtime's lhpc path as {LH}."""
+    return [re.sub(r"\S+/lhpc config ", "{LH} config ", ln) for ln in out.splitlines() if re.match(r"  \[dry\] \w+ > \S*-mtbe", ln)]
+
+
 def test_the_mt_lane_runs_rows_14_and_15_with_their_backend_reads(tmp_path):
     # red-before (6f94872c): "STOP: LANE=fast|full|rns", rc 2 (no lane mt, no rows 14 + 15)
     d = dry(tmp_path, "mt")
     assert d.rc == 0, d.err[-2000:]
     assert [(r[0], r[5], r[8]) for r in d.rows("REPORT")] == [("14", leg, "DRY-PASS") for leg in MT_LEGS_14] + [
         ("15", "box -> peer", "DRY-PASS"), ("15", "peer -> box", "DRY-PASS")]
-    assert re.search(r"^  \[dry\] H > 14-mtbe\.txt: \S+/lhpc config meshtastic@r5 backend \| ", block(d.out, 14), re.MULTILINE)
-    b15 = block(d.out, 15)
-    assert re.search(r"^  \[dry\] H > 15-mtbe-a\.txt: \S+/lhpc config meshtastic@r1 backend \| ", b15, re.MULTILINE)
-    assert re.search(r"^  \[dry\] Z > 15-mtbe-b\.txt: \S+/lhpc config meshtastic@r1 backend \| ", b15, re.MULTILINE)
+    # the whole backend-read commands (B5); only the runtime's lhpc path varies
+    be = " backend | sed -n 's/^ *value *= *//p'"
+    assert mtbe_cmds(block(d.out, 14)) == [f"  [dry] H > 14-mtbe.txt: {{LH}} config meshtastic@r5{be}"]
+    assert mtbe_cmds(block(d.out, 15)) == [f"  [dry] H > 15-mtbe-a.txt: {{LH}} config meshtastic@r1{be}",
+                                           f"  [dry] Z > 15-mtbe-b.txt: {{LH}} config meshtastic@r1{be}"]
     full = dry(tmp_path, "full")
     assert full.rc == 0 and not {r[0] for r in full.rows("REPORT")} & {"14", "15"}   # its own lane: the full lane's budget
 
@@ -562,22 +568,36 @@ def test_the_unplug_journals_the_port_on_before_it_turns_it_off_on_the_resolved_
 
 
 # row 14's unplug leg on a stand-in box H: the port read (PMODE), the root check (ROOT: sudo -S's uid), the USB list before and after (the hub's dev HUB, the
-# stick's NEWDEV), the daemon's STATUS gone/back (GONE, BACK: their exit status), the kernel log since the leg's mark (KERN)
-UNPLUG = ('MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/order.txt"; }; '
+# stick's NEWDEV), the daemon's STATUS gone/back through the real box commands (STATUS: the reader's answers in turn, `<rc>|<output>`,
+# the last one repeats), the kernel log since the leg's mark (KERN); R0's list = the list before (the hub at PREHUB), no USB event
+# since the guard clock (PREKERN)
+RTSTUB = ('mkdir -p "$EVD/rt/venv/lhpc/bin" "$EVD/rt/bin"; printf "#!/bin/sh\\nexit 0\\n" > "$EVD/rt/bin/sleep"; '
+          "cat > \"$EVD/rt/venv/lhpc/bin/python\" <<'PY'\n"
+          '#!/bin/sh\n'
+          'n=$(($(cat "$EVD/n" 2>/dev/null || echo 0) + 1)); echo $n > "$EVD/n"\n'
+          'l=$(printf "%s\\n" "$STATUS" | sed -n "${n}p"); [ -n "$l" ] || l=$(printf "%s\\n" "$STATUS" | tail -n 1)\n'
+          'printf "%b\\n" "${l#*|}"; exit "${l%%|*}"\n'
+          'PY\n'
+          'chmod +x "$EVD/rt/venv/lhpc/bin/python" "$EVD/rt/bin/sleep"; ')
+UNPLUG = (RTSTUB + 'MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/order.txt"; }; '
+          'printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01" > "$OUT/R0-H-usb.txt"; '
           'printf "ROW r5 meshstick-1262 868 True serial=MSTICK01 port= hp=False\\n" > "$OUT/R0-H-radios.txt"; '
           'XIN() { local f=$2; XRC=0; case $f in 14-root.txt) printf "%s\\n" "$ROOT"; [ -n "${NOTGT:-}" ] || echo TARGET; XRC=${ROOTRC:-0};; '
           '14-off.txt|14-on.txt) echo 0; echo "WRITE $f" >> "$EVD/order.txt"; [ $f = 14-off.txt ] && XRC=${OFFRC:-0} || XRC=${ONRC:-0};; '
           'esac > "$OUT/$f"; }; '
           'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\n" "$PMODE";; '
-          '14-usb0.txt) printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
+          '14-usb0.txt|G-14-pre-H-usb.txt) printf "%s\\n" "1-1 0424:2514 dev=${PREHUB:-2} ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
           '14-usb1.txt) printf "%s\\n" "1-1 0424:2514 dev=$HUB ser=" "1-3 ${VIDPID:-1a86:55d4} dev=$NEWDEV ser=${SER:-MSTICK01}";; '
-          '14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; 14-gone.txt) XRC=$GONE;; 14-back.txt) XRC=$BACK;; '
+          '14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; '
+          '14-gone.txt|14-back.txt) EVD=$EVD PATH="$EVD/rt/bin:$PATH" bash -c "${3//\\{RT\\}/$EVD/rt}"; XRC=$?;; '
           'esac > "$OUT/$f"; }; must() { X "$@"; }; '
-          'boxkern() { printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt"; }; '
+          'boxkern() { case $2 in G-*) printf "0\\n%s\\n" "${PREKERN:-}" > "$OUT/$2";; '
+          '*) printf "0\\n%s\\n" "$KERN" > "$OUT/$2"; echo "KERN $3" >> "$EVD/order.txt";; esac; }; '
           'mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"')
+UP, UNP = "0|STATUS RADIO=READY TX=0 POWER=7", "0|STATUS RADIO=UNPLUGGED TX=0 POWER=7"
 GONEK = "2026-11-28T10:00:01+0000 box kernel: usb 1-3: USB disconnect, device number 5"
 NEWK = "2026-11-28T10:00:07+0000 box kernel: usb 1-3: new full-speed USB device number 6 using xhci_hcd"
-DIS = {"PMODE": "disable /sys/x/1-0:1.0/usb1-port3/disable", "ROOT": "0", "HUB": "2", "NEWDEV": "6", "GONE": "0", "BACK": "0",
+DIS = {"PMODE": "disable /sys/x/1-0:1.0/usb1-port3/disable", "ROOT": "0", "HUB": "2", "NEWDEV": "6", "STATUS": f"{UP}\n{UNP}\n{UP}",
        "KERN": GONEK + "\n" + NEWK}
 AUTH = DIS | {"PMODE": "authorized /sys/bus/usb/devices/1-3/authorized", "NEWDEV": "5",
               "KERN": "2026-11-28T10:00:07+0000 box kernel: usb 1-3: authorized to connect"}
@@ -592,6 +612,19 @@ def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_pat
     on = "0" if env is DIS else "1"
     assert (evd / "order.txt").read_text().splitlines() == [
         f"UNDO @usbw H {env['PMODE'].split()[1]} {on}", "WRITE 14-off.txt", "WRITE 14-on.txt", "KERN 1000"]
+
+
+@pytest.mark.parametrize("env, why", [
+    (DIS | {"PREHUB": "3", "HUB": "3"}, "box H's USB device list changed since R0"),
+    (DIS | {"PREKERN": "2026-11-28T09:59:58+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"},
+     "1 USB event line(s) in box H's kernel log since R0")], ids=["list-changed-before", "event-before"])
+def test_an_unrelated_usb_change_before_the_unplug_stops_before_any_write(tmp_path, env, why):
+    # red-before (f3b08b38): PASS, the moved baseline took the earlier change along (the hub's dev=3 / its reset)
+    r, evd = source_only(tmp_path, UNPLUG, **env)
+    assert r.returncode == 2 and "DONE" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == [f"STOP: USB guard 14-pre: {why}"]
+    assert not (evd / "order.txt").exists()      # no undo journalled, no port write
+    assert not (evd / "state.env").read_text()                                # USBL/USBT stay on R0
 
 
 @pytest.mark.parametrize("env, why", [
@@ -613,14 +646,48 @@ def test_an_unplug_that_changed_more_than_its_device_stops_and_keeps_the_guard_o
     (DIS | {"KERN": NEWK}, "no 'usb 1-3: USB disconnect' in the kernel log after the disable"),
     (DIS | {"KERN": GONEK + "\n" + NEWK.replace("number 6", "number 5"), "NEWDEV": "5"},
      "no new device number for usb 1-3 after the replug (before 5, after '5')"),
-    (DIS | {"GONE": "3"}, "the daemon's STATUS still has the radio 30 s after the disable write"),
-    (DIS | {"BACK": "3"}, "the daemon's STATUS has no ready radio 60 s after the replug"),
+    (DIS | {"STATUS": UP}, "the daemon's STATUS still has the radio 30 s after the disable write"),
+    (DIS | {"STATUS": f"{UP}\n{UNP}"}, "the daemon's STATUS has no ready radio 60 s after the replug"),
     (AUTH | {"KERN": GONEK}, "the kernel log after the authorized toggle is not one unbind/bind of usb 1-3")],
     ids=["no-disconnect", "same-devnum", "not-gone", "not-back", "auth-event"])
 def test_an_unplug_the_kernel_or_the_daemon_does_not_show_is_a_fail_with_the_port_on_again(tmp_path, env, fail):
     r, evd = source_only(tmp_path, UNPLUG, **env)
     assert r.returncode == 1 and "DONE" not in r.stdout and f"FAIL: {fail}" in r.stderr, r.stdout + r.stderr
     assert "WRITE 14-on.txt" in (evd / "order.txt").read_text()      # the port is on again before any check
+
+
+TB = "1|Traceback (most recent call last):\\nAssertionError: no conf socket of r5"
+
+
+@pytest.mark.parametrize("status, why", [
+    (f"{UP}\n{TB}\n{UP}", "the STATUS reader failed: RC=1 Traceback (most recent call last):|AssertionError: no conf socket of r5"),
+    (f"{UP}\n1|STATUS RADIO=UNPLUGGED TX=0\n{UP}", "the STATUS reader failed: RC=1 STATUS RADIO=UNPLUGGED TX=0"),
+    (f"{UP}\n0|ERR busy\n{UP}", "no STATUS line: RC=0 ERR busy"),
+    (f"{UP}\n0|xSTATUS RADIO=READY TX=0\n{UP}", "no STATUS line: RC=0 xSTATUS RADIO=READY TX=0"),
+    (f"{UP}\n0|STATUS RADIO=UNPLUGGED RADIO=READY TX=0\n{UP}", "2 RADIO= words"),
+    (f"{UP}\n0|STATUS RADIO=FAILED TX=0\n{UP}", "FAILED")],
+    ids=["exception", "reader-rc", "no-status", "garbled-ready", "two-radio", "failed"])
+def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_journalled(tmp_path, status, why):
+    # red-before (f3b08b38): every answer without RADIO=READY counted as gone (rc and form unread), the next READY as
+    # back: PASS (two-radio: read as READY, a FAIL); never a STOP
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | {"STATUS": status}))
+    assert r.returncode == 2 and "DONE" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == ["STOP: row 14: the daemon's STATUS of H:r5 after the disable write is not RADIO=UNPLUGGED "
+                             f"({why}; 14-gone.txt): the undo writes the port back"]
+    order = (evd / "order.txt").read_text().splitlines()
+    assert order == ["UNDO @usbw H /sys/x/1-0:1.0/usb1-port3/disable 0", "WRITE 14-off.txt"]   # the undo (on) is journalled
+    assert "USBL_H" not in (evd / "state.env").read_text()
+
+
+@pytest.mark.parametrize("status, why", [
+    (f"{UP}\n{UNP}\n{TB}", "the STATUS reader failed: RC=1 Traceback (most recent call last):|AssertionError: no conf socket of r5"),
+    (f"{UP}\n{UNP}\n0|STATUS RADIO=FAILED TX=0", "FAILED")], ids=["exception", "failed"])
+def test_a_status_after_the_replug_that_is_not_ready_stops(tmp_path, status, why):
+    # red-before (f3b08b38): the BACK loop polled past both until NOT-BACK (a FAIL), the reader's failure unnamed
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | {"STATUS": status}))
+    assert r.returncode == 2 and "DONE" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == [f"STOP: row 14: the daemon's STATUS of H:r5 after the replug is not RADIO=READY ({why}; 14-back.txt)"]
+    assert "WRITE 14-on.txt" in (evd / "order.txt").read_text() and "USBL_H" not in (evd / "state.env").read_text()
 
 
 def test_an_unplug_without_root_for_the_port_write_stops_before_any_write(tmp_path):
@@ -681,7 +748,7 @@ def test_the_usb_guard_after_row_14_reads_the_moved_baseline(tmp_path, move):
     r, evd = source_only(tmp_path, GUARD.replace("$MOVE", move))
     if move:
         assert r.returncode == 0 and "GUARD-PASSED" in r.stdout, r.stdout + r.stderr
-        assert "journalctl -k --since @1100 " in (evd / "kern-cmd.txt").read_text()
+        assert (evd / "kern-cmd.txt").read_text() == "sudo -S -p '' sh -c 'id -u; journalctl -k --since @1100 --no-pager -o short-iso'\n"
     else:
         assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's USB device list changed since R0"]
 
