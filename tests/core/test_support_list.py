@@ -13,6 +13,7 @@ from lhpc.core.services import ControllerService
 def _svc(tmp_path, arch):
     radios_fixture.write(tmp_path)
     radios_fixture.reticulum_backend(tmp_path, ["r2"])          # r2 runs the direct-SPI node, r1 the default daemon
+    radios_fixture.reticulum_backend(tmp_path, ["r2"], "daemon", sid="meshtastic")   # r1 unsaved on its SPI model: spi
     files = {"/proc/sys/kernel/arch": arch} if arch else {}
     svc = ControllerService(system=FakeSystem(files=files).system, paths=Paths(runtime_root=tmp_path))
     _cfg.save_hardware_setup(svc._paths, "loraham")
@@ -21,7 +22,9 @@ def _svc(tmp_path, arch):
 
 
 @pytest.mark.parametrize("arch, sid, rid, expected", [
-    ("x86_64\n", "meshtastic", "", ["meshtastic: unsupported on x86_64 (needs SPI)"]),
+    ("x86_64\n", "meshtastic", "", []),                        # no instance: the default daemon backend (not proven yet)
+    ("x86_64\n", "meshtastic", "r1", ["meshtastic: unsupported on x86_64 (needs SPI)"]),   # its SPI model reads spi
+    ("x86_64\n", "meshtastic", "r2", []),                      # saved daemon: allowed on a PC, not proven yet
     ("x86_64\n", "reticulum", "r2", ["reticulum: unsupported on x86_64 (needs SPI)"]),
     ("x86_64\n", "reticulum", "r1", []),                       # the daemon backend runs on a PC
     ("x86_64\n", "kiss", "r1", []),
@@ -90,34 +93,45 @@ def test_the_start_result_carries_the_support_warning_when_it_succeeds(tmp_path,
     assert res.details[-1] == f"  [warning] kiss@{rid}: unsupported on x86_64 (x)"
 
 
-@pytest.mark.parametrize("arch, stack, expected", [
-    ("x86_64\n", "meshtastic", ["  [warning] meshtastic: unsupported on x86_64 (needs SPI)"]),
-    ("x86_64\n", "reticulum", []),                 # its backend is chosen per instance, at start
-    ("x86_64\n", "kiss", []),
-    ("aarch64\n", "meshtastic", []),
-])
-def test_the_install_plan_carries_the_support_warning(tmp_path, arch, stack, expected):
+def _meshtastic_only(svc_, sid, inst):
+    """A support-list stub with one row, so the install's carrying of a warning stays provable: with the real list no
+    stack warns at install on a PC (each backend is chosen per instance; Meshtastic's default is the daemon)."""
+    return [f"{sid}: unsupported on x86_64 (x)"] if sid == "meshtastic" else []
+
+
+@pytest.mark.parametrize("arch", ["x86_64\n", "aarch64\n"])
+@pytest.mark.parametrize("stack", ["meshtastic", "reticulum", "kiss"])
+def test_no_install_warns_with_the_real_list(tmp_path, arch, stack):
     res = _svc(tmp_path, arch).install(stack, apply=False)
+    assert res.ok is True, res.summary
+    assert [ln for ln in res.details if " unsupported on " in ln] == []
+
+
+@pytest.mark.parametrize("stack, expected", [
+    ("meshtastic", ["  [warning] meshtastic: unsupported on x86_64 (x)"]),
+    ("kiss", []),
+])
+def test_the_install_plan_carries_the_support_warning(tmp_path, monkeypatch, stack, expected):
+    monkeypatch.setattr(instances, "support_warnings", _meshtastic_only)
+    res = _svc(tmp_path, "x86_64\n").install(stack, apply=False)
     assert res.ok is True, res.summary
     assert [ln for ln in res.details if " unsupported on " in ln] == expected
     assert not expected or res.details[-len(expected):] == expected       # after the plan's own lines
 
 
-@pytest.mark.parametrize("arch, expected", [
-    ("x86_64\n", ["  [warning] meshtastic: unsupported on x86_64 (needs SPI)"]),
-    ("aarch64\n", []),
-])
-def test_the_applied_install_carries_the_support_warning(tmp_path, arch, expected):
-    """Applied, too: the fake system clones nothing, so the install fails on its source on every machine, and only the
-    PC's result names what it cannot run."""
-    res = _svc(tmp_path, arch).install("meshtastic", apply=True)
-    assert (res.ok, res.summary) == (False, "Install (adopt/verify sources): completed with 1 failure(s).")
-    assert [ln for ln in res.details if " unsupported on " in ln] == expected
-    assert not expected or res.details[-len(expected):] == expected       # after the install's own lines
+def test_the_applied_install_carries_the_support_warning(tmp_path, monkeypatch):
+    """Applied, too: the fake system clones nothing, so the install fails on its sources (Meshtastic + its bridge),
+    and its result still ends with the warning."""
+    monkeypatch.setattr(instances, "support_warnings", _meshtastic_only)
+    res = _svc(tmp_path, "x86_64\n").install("meshtastic", apply=True)
+    assert res.ok is False and res.summary.startswith("Install (adopt/verify sources): completed with "), res.summary
+    assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (x)"
+    assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
 
 
-def test_an_install_of_every_stack_names_each_one_a_pc_cannot_run(tmp_path):
+def test_an_install_of_every_stack_names_each_one_the_list_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(instances, "support_warnings", _meshtastic_only)
     res = _svc(tmp_path, "x86_64\n").install(None, apply=False)
     assert res.ok is True, res.summary
-    assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (needs SPI)"
+    assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (x)"
     assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
