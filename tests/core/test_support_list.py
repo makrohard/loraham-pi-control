@@ -135,3 +135,28 @@ def test_an_install_of_every_stack_names_each_one_the_list_names(tmp_path, monke
     assert res.ok is True, res.summary
     assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (x)"
     assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
+
+
+_SPI_REMEDY = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+
+
+@pytest.mark.parametrize("arch, install, why", [
+    ("x86_64\n", "", "meshtastic: unsupported on x86_64 (needs SPI) — "),   # a PC cannot make the device
+    ("aarch64\n", _SPI_REMEDY, ""),                                          # a Pi keeps its remedy
+])
+def test_a_device_a_pc_cannot_have_gets_the_support_reason_not_the_pi_remedy(tmp_path, arch, install, why):
+    """The install dep gate (the one classifier of the CLI, web and auto-install gates) on a stack this machine cannot
+    run: its missing device needs no Pi-only command but the support list's reason; the auto-install plan prints no
+    /boot/firmware command on a PC."""
+    svc = _svc(tmp_path, arch)
+    dev = [d for d in svc.install_dep_gate("meshtastic")["block"] if d["install"] == install
+           and d["what"].startswith(why + "SPI device")]
+    assert len(dev) == 1, svc.install_dep_gate("meshtastic")["block"]
+    plan = svc.auto_install(source="pinned", tests=False, apply=False).details
+    blocked = [ln for ln in plan if ln.startswith("  [blocked] meshtastic: missing mandatory deps — run: ")]
+    assert len(blocked) == 1, plan
+    assert (_SPI_REMEDY in blocked[0], "/boot/firmware" in "".join(plan)) == ((False, False) if why else (True, True))
+    # the backend a requirement names counts too: r2 runs Reticulum's spi backend
+    ret = [(d["what"].partition(" — ")[0], d["install"]) for d in svc.install_dep_gate("reticulum")["block"]
+           if " unsupported on " in d["what"]]
+    assert ret == ([("reticulum: unsupported on x86_64 (needs SPI)", "")] if why else []), ret

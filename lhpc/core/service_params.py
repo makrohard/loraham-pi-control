@@ -9,7 +9,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config_save, daemon_control, listeners, runtime_fs, spi_mode, validators
+from . import config_save, daemon_control, listeners, platforms, runtime_fs, spi_mode, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
@@ -554,6 +554,10 @@ class ParamsConfigMixin:
         sweep, so neither depends on manifest declaration order."""
         life = self._lifecycle()
         s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # B1 note M7: the backends in use
+        # A stack backend this machine cannot run (the platform support list): its devices have no remedy here (the
+        # manifest's is the Pi's config.txt), so they carry the list's reason instead of a command.
+        arch = platforms.kernel_arch(self._system.fs)
+        default_backend = _instances.radio_backend(self, s, "") if s else ""
         out, by_key, decls = [], {}, {}
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
@@ -582,8 +586,12 @@ class ParamsConfigMixin:
                 what = req.note or req.cmd or req.check_file or req.absent_file
                 if req.groups and not sat:
                     what = f"{what} — {GROUP_RESTART_HINT if pending else GROUP_MISSING_HINT}"
+                why = platforms.unsupported(arch, target, req.backend or default_backend)
+                no_device_here = bool(why) and (req.check_file or "").startswith("/dev/")
+                if no_device_here:
+                    what = f"{target}: {why} — {what}"
                 entry = {"what": what,
-                         "install": "" if pending else req.install,
+                         "install": "" if pending or no_device_here else req.install,
                          "satisfied": sat,
                          # run-time capabilities (group membership AND a must-not-run service) gate start,
                          # not install -> excluded from the install gate, still surfaced here.
