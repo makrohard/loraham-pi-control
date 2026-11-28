@@ -1321,6 +1321,23 @@ def test_graywolf_upstream_forced_to_sink_in_overlay(tmp_path, monkeypatch):
     assert "{param:igate_server}" not in text and "{param:igate_port}" not in text
 
 
+def test_the_overlays_meshtastic_on_backend_spi_runs_the_simulated_radio(tmp_path, monkeypatch):
+    """SAFETY: the lab's meshtasticd never drives SPI or GPIO. Its base is the sim yaml (`Module: sim`) and the
+    backend's module param renders `sim` for backend spi (`RF95` on a box), so the param no longer overwrites the
+    simulated radio; backend daemon stays `transparent` (the fake-daemon leg). Against the REAL packaged manifest,
+    so a manifest line drift breaks this test."""
+    from lhpc_testlab import manifest_overlay
+
+    from lhpc.core.manifest import load_manifest
+    paths = make_lab_root(tmp_path, monkeypatch)
+    overlay = manifest_overlay.generate(
+        paths, {"loraham-daemon-fake": "abc123", "radiolib-fake": "def456"})
+    comp = next(s for s in load_manifest(overlay) if s.id == "meshtastic").component("meshtastic")
+    assert comp.config_file.base == manifest_overlay.SIM_YAML_RUNTIME
+    module = [p for p in comp.config_file.params if p.key == "Module"]
+    assert [dict(p.from_backend) for p in module] == [{"daemon": "transparent", "spi": "sim"}]
+
+
 def test_provider_fails_closed_when_active_but_broken(tmp_path, monkeypatch):
     """SAFETY: an ACTIVE lab whose backend construction fails must PROPAGATE (fail closed),
     never return None -> RealSystem under a 'SIMULATED HARDWARE' banner."""

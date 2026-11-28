@@ -32,8 +32,13 @@ GRAYWOLF_SINK_FROM = '"{param:igate}", "{param:igate_server}", "{param:igate_por
 GRAYWOLF_SINK_TO = ('"{param:igate}", "--igate-server", "127.0.0.1", '
                     '"--igate-port", "14580",')
 
+# A radio on backend spi keeps the sim base's `Module: sim`: the module param otherwise writes `RF95` over it, and
+# meshtasticd then requests the SPI radio's GPIO lines, which the lab has none of (it aborts at start). Backend daemon
+# stays `transparent`: the lab's fake-daemon leg.
+MODULE_FROM = 'from_backend = { daemon = "transparent", spi = "RF95" }'
+MODULE_TO = 'from_backend = { daemon = "transparent", spi = "sim" }'
 LINE_SWAPS = {'base = "{asset}/bases/meshtasticd.yaml"': f'base = "{SIM_YAML_RUNTIME}"',
-              GRAYWOLF_SINK_FROM: GRAYWOLF_SINK_TO}
+              GRAYWOLF_SINK_FROM: GRAYWOLF_SINK_TO, MODULE_FROM: MODULE_TO}
 
 
 def overlay_path(paths) -> Path:
