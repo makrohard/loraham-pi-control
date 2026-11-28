@@ -1292,6 +1292,14 @@ def _meshcore_steps():
      "Failed to resolve pypi.invalid: /simple/pynacl/\n"
      "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: 1.5.0)\n",
      "unmarked"),
+    # TWO ATTEMPTS in one step: the first found no index (no version listed), the second reached an index that
+    # listed its versions: the version asked for does not exist; the nearest "Could not find" line decides
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: 1.5.0)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
