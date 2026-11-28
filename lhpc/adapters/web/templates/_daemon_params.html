@@ -10,6 +10,11 @@
       it was started with. <em>Save</em> checks and stores them: a radio joined to the running Reticulum node reloads
       them at once, the node's own radio takes them at the node's restart (marked restart required); <em>Reset</em>
       restores defaults.</p>
+    {% elif daemon_params.app_applied %}
+    <p class="muted">Its bridge sets this radio from the stack's own settings when it starts: the
+      <span class="greyed">greyed</span> rows show what it sets. LHPC sends <code>TXMODE</code> and the LBT rows to the
+      daemon <strong>once</strong>, right after it starts; <code>POWER</code> is the bridge's TX power ceiling. Both take
+      effect at the stack's next start. <em>Save</em> stores; <em>Reset</em> restores defaults.</p>
     {% else %}
     <p class="muted">Applied to the daemon <strong>once</strong>, right after it starts and before this
       stack's own components. <span class="greyed">Greyed</span> values are set too, but the stack
@@ -65,7 +70,7 @@
       {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
       <div class="actrow">
           <button type="submit" class="act" name="_slot" value="{{ _dps }}">Save</button>
-          {% if not daemon_params.save_only %}
+          {% if not daemon_params.save_only and not daemon_params.app_applied %}
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
                   {% if not daemon_params.can_apply %}disabled title="Available only while the stack is running"{% endif %}
                   formaction="{{ url_for('daemon_params_apply', stack_id=stack_id) }}">Apply live</button>

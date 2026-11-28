@@ -317,8 +317,9 @@ class DaemonParamsMixin:
         tuning are non-gating. `gate` names a refusal that is about THIS stack's configuration,
         not the daemon (the high-power permission): the daemon is fine and untouched, the stack
         is not started — so the caller must not report the daemon as failed."""
+        from . import daemon_params
         lines, tx_ok = [], True
-        applies = self._daemon_param_applies(stack_id, rid)
+        applies = daemon_params.start_sets(stack_id, self._daemon_param_applies(stack_id, rid))
         # Preflight a POWER of 20 or more (SX127x 20, the Meshstick's 21-22) BEFORE the batch: a permission mismatch
         # is known from the daemon's own STATUS without touching the radio, and refusing here avoids a half-retuned
         # daemon. This one failure is START-GATING — the whole point of the high-power switch is explicit
@@ -391,9 +392,8 @@ class DaemonParamsMixin:
         if why:
             return ActionResult(False, f"Cannot apply {target}'s daemon parameters: {why}")
         name = target if is_daemon else f"{sid}@{rid}"
-        if sid in daemon_params.SAVE_ONLY:
-            return ActionResult(False, f"{name}'s daemon parameters apply at Save: a radio joined to the Reticulum "
-                                       "node reloads them at once, the node's own radio at the node's restart")
+        if why := daemon_params.apply_live_refusal(sid):
+            return ActionResult(False, f"{name}'s daemon parameters {why}")
         if not (is_daemon or radio_start.radio_clients(self, rid, sid)[1]):
             return ActionResult(False, f"Apply live is only available while {name} is running")
         keys = [f"lifecycle.{sid}", "claim." + radio_start.claim_key(self._paths, rid)]   # vs start/stop on its radio
