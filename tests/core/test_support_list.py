@@ -170,7 +170,7 @@ def test_a_device_a_pc_cannot_have_warns_with_the_support_reason_not_the_pi_reme
 def test_the_pc_device_warning_reads_once_in_the_cli_and_on_the_confirm_page(tmp_path, capsys):
     """The command-less entry through its consumers: the CLI's install gate prints it as one warning line naming the
     stack once; the install confirm page shows the reason in the warning note without an empty command box."""
-    import re
+    from htmlq import parse
 
     from lhpc.adapters.cli import main as cli
     from lhpc.adapters.web.app import create_app
@@ -182,8 +182,8 @@ def test_the_pc_device_warning_reads_once_in_the_cli_and_on_the_confirm_page(tmp
     app = create_app(service_factory=lambda: svc)
     app.config["SESSION_COOKIE_SECURE"] = False
     c = app.test_client()
-    csrf = c.get("/stacks").get_data(as_text=True).split('name="_csrf" value="')[1].split('"')[0]
-    cf = c.post("/action", data={"_csrf": csrf, "op": "install", "target": "meshtastic"}).get_data(as_text=True)
-    blocks, _, warns = cf.partition('class="depnote depnote-warn"')     # the mandatory note comes first
-    assert f"{_PC} — SPI device" in warns and _PC not in blocks
-    assert re.findall(r'id="(?:opt)?dep-\d+"></pre>', cf) == []                   # no empty command box
+    csrf = parse(c.get("/stacks").get_data(as_text=True)).field_default("_csrf")
+    doc = parse(c.post("/action", data={"_csrf": csrf, "op": "install", "target": "meshtastic"}).get_data(as_text=True))
+    assert f"{_PC} — SPI device" in doc.within(doc.find("div", class_="depnote-warn")[0]).text
+    assert [b for b in doc.find("div", class_="depnote-bad") if _PC in b.text] == []
+    assert [p for p in doc.find("pre", class_="next") if not p.text.strip()] == []     # no empty command box
