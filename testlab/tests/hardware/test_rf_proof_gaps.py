@@ -565,7 +565,8 @@ def test_the_unplug_journals_the_port_on_before_it_turns_it_off_on_the_resolved_
 # stick's NEWDEV), the daemon's STATUS gone/back (GONE, BACK: their exit status), the kernel log since the leg's mark (KERN)
 UNPLUG = ('MODE=live; sleep() { :; }; undo_push() { echo "UNDO $2" >> "$EVD/order.txt"; }; '
           'printf "ROW r5 meshstick-1262 868 True serial=MSTICK01 port= hp=False\\n" > "$OUT/R0-H-radios.txt"; '
-          'XIN() { local f=$2; XRC=0; case $f in 14-root.txt) printf "%s\\nTARGET\\n" "$ROOT";; 14-off.txt|14-on.txt) echo 0; echo "WRITE $f" >> "$EVD/order.txt";; '
+          'XIN() { local f=$2; XRC=0; case $f in 14-root.txt) printf "%s\\n" "$ROOT"; [ -n "${NOTGT:-}" ] || echo TARGET; XRC=${ROOTRC:-0};; '
+          '14-off.txt|14-on.txt) echo 0; echo "WRITE $f" >> "$EVD/order.txt"; [ $f = 14-off.txt ] && XRC=${OFFRC:-0} || XRC=${ONRC:-0};; '
           'esac > "$OUT/$f"; }; '
           'X() { local f=$2; XRC=0; case $f in 14-port.txt) printf "DEV 1-3 1a86:55d4 5\\nMODE %s\\n" "$PMODE";; '
           '14-usb0.txt) printf "%s\\n" "1-1 0424:2514 dev=2 ser=" "1-3 1a86:55d4 dev=5 ser=MSTICK01";; '
@@ -628,6 +629,29 @@ def test_an_unplug_without_root_for_the_port_write_stops_before_any_write(tmp_pa
     assert r.returncode == 2 and stop_lines(r) == [
         "STOP: row 14: no root on H for the port write (sudo -S) or no /sys/x/1-0:1.0/usb1-port3/disable: no unplug"]
     assert not (evd / "order.txt").exists()
+
+
+@pytest.mark.parametrize("env", [{"NOTGT": "1", "ROOTRC": "1"}, {"NOTGT": "1"}], ids=["no-target", "rc0-no-target-line"])
+def test_an_unplug_whose_port_target_is_missing_stops_before_any_write(tmp_path, env):
+    # no-target: the root check's real answer when the sysfs path is gone (uid 0, rc 1, no TARGET line); rc0-no-target-line:
+    # the TARGET line is checked on its own, not only through the transport's rc (K1 read N6, mutant d3)
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | env))
+    assert r.returncode == 2 and stop_lines(r) == [
+        "STOP: row 14: no root on H for the port write (sudo -S) or no /sys/x/1-0:1.0/usb1-port3/disable: no unplug"]
+    assert not (evd / "order.txt").exists()
+
+
+@pytest.mark.parametrize("env, stop, done, never", [
+    ({"OFFRC": "1"}, "STOP: row 14: the disable write (1) failed on H (rc 1)", "WRITE 14-off.txt", "14-gone.txt"),
+    ({"ONRC": "1"}, "STOP: row 14: the disable write (0) failed on H (rc 1): the undo writes it again", "WRITE 14-on.txt",
+     "14-back.txt")], ids=["off-fails", "on-fails"])
+def test_a_failed_port_write_stops_the_unplug_with_the_port_undo_journalled(tmp_path, env, stop, done, never):
+    # K1 read N7 (mutants d5, d6): without these STOPs the leg went on to judge a port write that failed (a FAIL, not this STOP)
+    r, evd = source_only(tmp_path, UNPLUG, **(DIS | env))
+    assert r.returncode == 2 and stop_lines(r) == [stop], r.stdout + r.stderr
+    order = (evd / "order.txt").read_text().splitlines()
+    assert order[0] == "UNDO @usbw H /sys/x/1-0:1.0/usb1-port3/disable 0" and order[-1] == done, order
+    assert not (evd / never).exists()
 
 
 # undo_to on a journal with one @usbw entry; XIN answers UID as the first line of sudo -S's output
