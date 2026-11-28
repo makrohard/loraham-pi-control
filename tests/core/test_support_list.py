@@ -162,8 +162,10 @@ def test_a_pc_s_system_deps_name_the_spi_backend_instead_of_a_pi_command(tmp_pat
     mt = _missing(svc, "meshtastic")
     assert mt and all(d["install"] == "" and d["unsupported"] == f"meshtastic: {WHY}" and d["what"].endswith(f" — {WHY}")
                       for d in mt)                                  # an unkeyed stack: every requirement (stated risk)
-    sat = [d for d in svc.system_deps("meshtastic") if d["satisfied"]]
-    assert sat and all(d["unsupported"] == "" and d["install"] and WHY not in d["what"] for d in sat)   # only a miss
+    sat = [(d["what"], d["install"], d["unsupported"]) for d in svc.system_deps("meshtastic") if d["satisfied"]]
+    pi = [(d["what"], d["install"], d["unsupported"]) for d in _svc(tmp_path / "pi", "aarch64\n").system_deps("meshtastic")
+          if d["satisfied"]]
+    assert sat and sat == pi                         # only a miss is marked: a satisfied row is the Pi's, whole
     spi = next(d for d in mt if d["what"].startswith(_req(svc, "meshtastic", _spidev).note))
     assert spi["what"] == f"{_req(svc, 'meshtastic', _spidev).note} — {WHY}"
     rt = {d["what"].partition(" — ")[0]: d for d in _missing(svc, "reticulum")}
