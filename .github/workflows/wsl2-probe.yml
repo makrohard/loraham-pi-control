@@ -41,14 +41,14 @@ jobs:
           if [ -z "$why" ]; then
             wsl.exe --install -d Debian --no-launch >> "$EV/wsl-install.txt" 2>&1 || why="install rc $?"
           fi
-          if [ -z "$why" ] && ! wsl.exe -d Debian -u root -- true >> "$EV/wsl-install.txt" 2>&1; then
+          if [ -z "$why" ] && ! wsl.exe -d Debian -u root -e true >> "$EV/wsl-install.txt" 2>&1; then
             debian.exe install --root >> "$EV/wsl-install.txt" 2>&1 || why="distro registration failed"
           fi
           wsl.exe --status >> "$EV/wsl-install.txt" 2>&1 || true
           wsl.exe -l -v >> "$EV/wsl-install.txt" 2>&1 || true
           kernel=
           if [ -z "$why" ]; then
-            kernel=$(wsl.exe -d Debian -u root -- uname -r | tr -d '\r') || why="no answer from the distro"
+            kernel=$(wsl.exe -d Debian -u root -e uname -r | tr -d '\r') || why="no answer from the distro"
           fi
           if [ -z "$why" ] && [[ $kernel != *WSL2* ]]; then why="kernel ${kernel:-none} is not WSL2"; fi
           if [ -n "$why" ]; then
@@ -57,7 +57,7 @@ jobs:
             echo "avail=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ver=$(wsl.exe -d Debian -u root -- sh -c '. /etc/os-release && echo "$VERSION_ID"' | tr -d '\r') || ver=
+          ver=$(wsl.exe -d Debian -u root -e sh -c '. /etc/os-release && echo "$VERSION_ID"' | tr -d '\r') || ver=
           { echo "kernel=$kernel"; echo "version_id=${ver:-none}"; } | tee -a "$EV/runner.txt"
           { echo "avail=true"; echo "kernel=$kernel"; echo "ver=${ver:-none}"; } >> "$GITHUB_OUTPUT"
 
@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           export MSYS_NO_PATHCONV=1
-          r() { wsl.exe -d Debian -u root -- bash -c "$1"; }
+          r() { wsl.exe -d Debian -u root -e bash -c "$1"; }
           r 'command -v sudo > /dev/null || { apt-get update -q && apt-get install -y -q sudo; }' > "$EV/distro-setup.txt" 2>&1
           r 'id lhpc > /dev/null 2>&1 || useradd -m -s /bin/bash lhpc'
           r 'echo "lhpc ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/lhpc && chmod 440 /etc/sudoers.d/lhpc'

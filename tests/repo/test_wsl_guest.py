@@ -25,7 +25,7 @@ def _g(tmp_path, words, *, stdin="", rc=0, distro=None):
     (tmp_path / "rc").write_text(f"{rc}\n")
     script = f"""set -euo pipefail
 WORK={tmp_path}; EV={tmp_path}; . {GUEST}
-read -r -a G_SSH <<< "{WRAPPER}"
+read -r -a G_SSH <<< "{WRAPPER}"   # G_SSH as doc-run.sh:75-77 builds it
 G_SSH=("${{G_SSH[0]}}" "${{SSH_ALIVE[@]}}" "${{G_SSH[@]:1}}")
 g "$@"
 """
@@ -42,8 +42,14 @@ g "$@"
 def test_the_ssh_options_are_dropped_and_the_words_run_joined_as_ssh_runs_them(tmp_path):
     p, argv, _ = _g(tmp_path, ["cat", "/proc/sys/kernel/random/boot_id"])
     assert p.returncode == 0, p.stderr
-    assert argv == ["-d", "Debian", "-u", "lhpc", "--cd", "~", "--", "bash", "-c",
+    assert argv == ["-d", "Debian", "-u", "lhpc", "--cd", "~", "-e", "bash", "-c",
                     "cat /proc/sys/kernel/random/boot_id"]
+
+
+def test_a_guest_side_dollar_reaches_the_guest_verbatim(tmp_path):
+    _, argv, _ = _g(tmp_path, ['printf %s "$HOME"'])                           # doc-run.sh's staging-home call
+    assert argv[-3:] == ["bash", "-c", 'printf %s "$HOME"']
+    assert argv[-4] == "-e"                                                    # no default shell parses it first
 
 
 def test_one_quoted_command_stays_one_command(tmp_path):
