@@ -76,6 +76,26 @@ def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_non
     assert commands.instance_mac(MACHINE_ID.strip(), "") == commands.instance_mac("", "r2") == ""
 
 
+def test_r1_keeps_an_active_mac_line_of_its_base_and_r2_gets_its_own(tmp_path):
+    # a base that sets General.MACAddress (the lab's simulated radio does): r1's blank value keeps that line; removing
+    # it left meshtasticd without a MAC ("Blank MAC Address not allowed!": it does not start)
+    from lhpc.core import manifest
+    base = tmp_path / "state" / "meshtasticd-mac.yaml"
+    base.parent.mkdir(parents=True)
+    shipped = (manifest.default_manifest_path().parent / "bases" / "meshtasticd.yaml").read_text()
+    base.write_text(shipped.replace("#  MACAddress: AA:BB:CC:DD:EE:FF\n", "  MACAddress: 02:4C:48:50:00:01\n", 1))
+    m = tmp_path / "manifest.toml"
+    text = manifest.default_manifest_path().read_text()
+    line = 'base = "{asset}/bases/meshtasticd.yaml"'
+    assert text.count(line) == 1
+    m.write_text(text.replace(line, 'base = "{runtime}/state/meshtasticd-mac.yaml"'))
+    radios_fixture.write(tmp_path, radios_fixture.RADIOS)
+    svc = ControllerService(manifest_path=m, system=FakeSystem(files={"/etc/machine-id": MACHINE_ID}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    assert _rendered(svc, tmp_path, "r1")[1]["General"].get("MACAddress") == "02:4C:48:50:00:01"
+    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == R2_MAC
+
+
 def test_without_a_machine_id_the_key_is_left_out(tmp_path):
     general = _rendered(_mac_svc(tmp_path, machine_id=None), tmp_path, "r2")[1]["General"]
     assert general["APIPort"] == 4536 and "MACAddress" not in general

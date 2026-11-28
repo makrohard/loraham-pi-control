@@ -1544,15 +1544,14 @@ main = "meshtastic"
       hidden = true
       default = "{port:4403}"
       # Each further radio's node gets its own node number: meshtasticd derives it from General.MACAddress
-      # (PortduinoGlue); r1 keeps the host's own (the key left out), rN a stable locally administered MAC
-      # (commands.instance_mac: from the box's machine-id and the radio).
+      # (PortduinoGlue); r1 keeps the base's line as it is (the shipped base has none active: the host's own MAC),
+      # rN a stable locally administered MAC (commands.instance_mac: from the box's machine-id and the radio).
       [[stack.component.config_file.param]]
       name = "mac_address"
       key = "MACAddress"
       section = "General"
       kind = "str"
       hidden = true
-      omit_if_empty = true
       default = "{instance_mac}"
       # TX power CAP (dBm), read by meshtasticd at every radio init BEFORE the first frame: the chip
       # clamps whatever the node's own `lora.tx_power` asks for to this value. Without it a fresh
