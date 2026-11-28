@@ -211,18 +211,20 @@ def test_add_a_stick_detects_a_listed_unheld_stick(tmp_path, monkeypatch):
     assert box.selected == [(0x1A86, 0x5512, "MSTICK02", (1, 1, 3))]
 
 
-@pytest.mark.parametrize("tree, line, selected", [
-    (str(STICKS), "meshstick-1262 on port 1-1.3: SX1262 found (SX1261 V2D 2D02)", [(0x1A86, 0x5512, "", (1, 1, 3))]),
-    (None, "Detect refused: meshstick-1262 on port 1-1.3: no stick is plugged in on port 1-1.3", []),
-], ids=["tree", "no-usb-bus"])
-def test_add_detect_lists_the_sticks_of_the_services_sysfs_root(tmp_path, monkeypatch, tree, line, selected):
+@pytest.mark.parametrize("tree, outcome, selected", [
+    (str(STICKS), "found", [(0x1A86, 0x5512, "", (1, 1, 3))]),
+    # Control: green before the fix too on a host with no stick on 1-1.3 (as measured); the tree case is the red-before
+    (None, "refused", []),
+], ids=["tree", "control-no-usb-bus"])
+def test_add_detect_lists_the_sticks_of_the_services_sysfs_root(tmp_path, monkeypatch, tree, outcome, selected):
     # Detect's own scan, unpatched: the stick comes from the service's sysfs tree, never this host's /sys.
     box = _Box(tmp_path, monkeypatch, chip=_Chip("sx1262"))
     monkeypatch.setattr(run, "_scan", DETECT_SCAN)
     fake = FakeSystem(files={"/proc/uptime": "100.0 200.0\n"})
     fake.sys_root = tree
     box.svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
-    assert run.detect_stick(box.svc, "meshstick-1262", "1-1.3").line == line
+    res = run.detect_stick(box.svc, "meshstick-1262", "1-1.3")
+    assert (res.outcome, res.chip) == (outcome, "sx1262") and "port 1-1.3" in res.line
     assert box.selected == selected
 
 

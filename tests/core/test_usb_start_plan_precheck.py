@@ -66,13 +66,25 @@ def test_a_refused_usb_radio_is_never_launched(tmp_path, monkeypatch):
     assert "  [BLOCKED] daemon on 868: r2: no stick on port 1-1.9: plug the stick into port 1-1.9" in res.details
 
 
-def test_the_access_inputs_are_the_librarys_types():
-    # The library judges groups only as a frozenset (anything else is UNKNOWN): the inputs the real reader gives it
-    # are real answers, never UNKNOWN from a wrong type. It reads this host on purpose: types only.
+def test_the_access_inputs_are_the_librarys_types(monkeypatch):
+    # The library judges groups only as a frozenset (anything else is UNKNOWN): the real reader, fed fixed answers at
+    # its OS boundaries (ids, the account, the group table), gives frozensets of names and an int euid.
+    import grp
+    import pwd
+    import types
     from lhpc.core.usb_access import Membership
+    names = {1000: "dev", 46: "plugdev"}
+    monkeypatch.setattr(backends.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(backends.os, "getegid", lambda: 1000)
+    monkeypatch.setattr(backends.os, "getgroups", lambda: [1000, 46])
+    monkeypatch.setattr(backends, "_gid_name", lambda gid: names[gid])
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: types.SimpleNamespace(pw_name="dev", pw_gid=1000))
+    monkeypatch.setattr(grp, "getgrall", lambda: [types.SimpleNamespace(gr_name="plugdev", gr_mem=["dev"]),
+                                                  types.SimpleNamespace(gr_name="gpio", gr_mem=["other"])])
     effective, configured, euid = backends.host_usb_groups()
-    assert type(effective) is frozenset and type(configured) is frozenset and type(euid) is int
-    assert usb_access.plugdev(effective, configured) is not Membership.UNKNOWN
+    assert (effective, configured, euid) == (frozenset({"dev", "plugdev"}), frozenset({"dev", "plugdev"}), 1000)
+    assert type(effective) is frozenset and type(configured) is frozenset
+    assert usb_access.plugdev(effective, configured) is Membership.MEMBER
 
 
 def test_a_group_that_cannot_be_named_is_unknown_never_no_access(monkeypatch):
@@ -155,7 +167,7 @@ def test_the_doctors_module_and_driver_lines_read_the_services_sysfs_root(tmp_pa
     (module loaded, 1-1.3 held by spi-ch341) and the same tree without both give their own lines, whatever this host
     has loaded or bound."""
     from lhpc.core.usb_flow import DOCTOR_TEXTS
-    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    monkeypatch.setattr(usb_access, "node_access", lambda device, effective_groups, euid, **kw: Probe.PRESENT)
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"), SERIALLESS))
     bare = tmp_path / "bare"
     shutil.copytree(STICKS, bare, symlinks=True)

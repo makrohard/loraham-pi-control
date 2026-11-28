@@ -367,9 +367,9 @@ def test_the_banner_reads_the_services_sysfs_root_not_the_hosts(web, tmp_path):
     bare = web(paths=Paths(runtime_root=bare_root))
     assert [x for x in _lines(tree) if "1-1.3" in x] == _lines(tree) and len(_lines(tree)) == 1, _lines(tree)
     r = bare.get("/")
-    page = r.get_data(as_text=True)
-    assert r.status_code == 200 and "</html>" in page                       # the page rendered ...
-    assert 'id="hardware-changes"' not in page and not _store(bare_root).exists()   # ... with no banner, nothing kept
+    page = parse(r.get_data(as_text=True))
+    assert r.status_code == 200 and page.find("div", class_="radio-col", **{"data-radio-rid": "r1"})   # r1's card ...
+    assert not page.present("hardware-changes") and not _store(bare_root).exists()   # ... no banner, nothing kept
 
 
 def _sysfs(root):

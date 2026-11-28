@@ -192,14 +192,14 @@ def test_an_invalid_list_says_so_inline_as_on_the_hardware_page(web, tmp_path, m
 def test_the_add_page_offers_the_sticks_of_the_services_sysfs_root(web, tmp_path, monkeypatch):
     # The page lists the sticks the service's System sees (its sysfs root), never this host's: the Meshstick tree
     # offers 1-1.3; the default fake (no USB bus) offers no stick on the same page.
+    # (the rule and the groups come from the same fake System too: nothing here reads this host)
     radios_fixture.write(tmp_path, ROWS[:1])
-    monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: usb_access.RuleState.MISSING)   # stub: not the host's /etc
-    monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: usb_access.Membership.ABSENT)      # stub: not the host's groups
-    tree = web(system=_sysfs(STICKS)).get("/hardware/add").get_data(as_text=True)
+    tree = parse(web(system=_sysfs(STICKS)).get("/hardware/add").get_data(as_text=True))
     r = web().get("/hardware/add")
-    bare = r.get_data(as_text=True)
-    assert 'data-add-port="1-1.3"' in tree
-    assert r.status_code == 200 and 'id="hw-addhat"' in bare and 'data-add-port=' not in bare   # the page, no stick
+    bare = parse(r.get_data(as_text=True))
+    assert [f["data-add-port"] for f in tree.find("form", class_="hw-addrow") if f.has_attr("data-add-port")] == ["1-1.3"]
+    assert r.status_code == 200 and bare.present("hw-addhat")                    # the page, with its HAT row ...
+    assert not [f for f in bare.find("form", class_="hw-addrow") if f.has_attr("data-add-port")]   # ... and no stick
 
 
 def _sysfs(root):

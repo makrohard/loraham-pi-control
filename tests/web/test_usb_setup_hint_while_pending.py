@@ -25,7 +25,7 @@ def _box(web, tmp_path, monkeypatch, rows, member):
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.ABSENT)        # this account cannot open it
     monkeypatch.setattr(usb_access, "rule_state", lambda *a, **k: RuleState.CURRENT)    # stub: not the host's /etc
     monkeypatch.setattr(usb_access, "plugdev", lambda *a, **k: member)                  # stub: not the host's groups
-    monkeypatch.setattr(run, "detect_stick", lambda svc, model, port: run.Detected("found", "found", "", ""))
+    monkeypatch.setattr(run, "detect_stick", lambda svc, model_id, port: run.Detected("found", "found", "", ""))
     return web()
 
 
@@ -73,7 +73,7 @@ def _system_box(web, tmp_path, monkeypatch, rows, fake):
         seen.append((effective_groups, euid))
         return Probe.ABSENT
     monkeypatch.setattr(usb_access, "node_access", node_access)
-    monkeypatch.setattr(run, "detect_stick", lambda svc, model, port: run.Detected("found", "found", "", ""))
+    monkeypatch.setattr(run, "detect_stick", lambda svc, model_id, port: run.Detected("found", "found", "", ""))
     return web(system=fake.system), seen
 
 

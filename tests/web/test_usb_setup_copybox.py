@@ -4,6 +4,7 @@ rendered GET /hardware. The host's rule state and group membership are stubbed a
 real /etc or the real groups of the user running it."""
 import radios_fixture
 import repo_paths
+from htmlq import parse
 
 from lhpc.core import radios, usb_access
 from lhpc.core.probes.backends import FakeSystem
@@ -45,23 +46,23 @@ def _system_page(web, tmp_path, monkeypatch, fake):
     the same current-rule etc root for every case, so two responses differ only in the fake's groups."""
     radios_fixture.write(tmp_path, ROWS)
     monkeypatch.setattr(usb_access, "scan", lambda sys_root: REAL_SCAN(STICKS))
-    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    monkeypatch.setattr(usb_access, "node_access", lambda device, effective_groups, euid, **kw: Probe.PRESENT)
     fake.etc_root = radios_fixture.udev_rule_root(tmp_path)
     res = web(system=fake.system).get("/hardware")
-    return res.status_code, res.get_data(as_text=True)
+    return res.status_code, parse(res.get_data(as_text=True))
 
 
 def test_the_systems_rule_and_plugdev_show_no_copybox(web, tmp_path, monkeypatch):
     plugdev = frozenset({"plugdev"})
     status, page = _system_page(web, tmp_path, monkeypatch,
                                 FakeSystem(effective_group_names=plugdev, configured_group_names=plugdev))
-    assert status == 200 and 'data-rid="r2"' in page
-    assert 'id="usb-copybox"' not in page
+    assert status == 200 and page.find("tr", class_="hwrow", **{"data-rid": "r2"})
+    assert not page.present("usb-copybox")
 
 
 def test_the_systems_rule_without_plugdev_shows_the_copybox(web, tmp_path, monkeypatch):
     """Control of the pair (green before the fix on a host without the rule or without plugdev; the pair is red on
     any host)."""
     status, page = _system_page(web, tmp_path, monkeypatch, FakeSystem())         # the fake's groups: spi, gpio
-    assert status == 200 and 'data-rid="r2"' in page
-    assert 'id="usb-copybox"' in page
+    assert status == 200 and page.find("tr", class_="hwrow", **{"data-rid": "r2"})
+    assert page.find("pre", class_="copybox", id="usb-copybox")

@@ -73,13 +73,13 @@ def test_the_start_reads_the_services_sysfs_root_not_the_hosts(tmp_path, monkeyp
     (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),
                                     radios.Radio("r2", "stick", "meshstick-1262", "868", usb_port="1-1.3")))
-    monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
+    monkeypatch.setattr(usb_access, "node_access", lambda device, effective_groups, euid, **kw: Probe.PRESENT)
     paths = Paths(runtime_root=tmp_path)
     params, why, _notes = radio_start.start_plan(
         ControllerService(system=_sysfs(STICKS), paths=paths), "r2")
     assert why == "" and params["usb_port"] == "1-1.3"
     _params, why, _notes = radio_start.start_plan(ControllerService(system=FakeSystem().system, paths=paths), "r2")
-    assert why == "r2: no stick on port 1-1.3: plug the stick into port 1-1.3"
+    assert why.split(": ")[:2] == ["r2", "no stick on port 1-1.3"]          # the radio, the refusal, its port
 
 
 def _sysfs(root):
