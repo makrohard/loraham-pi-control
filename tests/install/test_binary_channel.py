@@ -825,13 +825,14 @@ def test_web_job_refuses_build_on_binary_stack(tmp_path, monkeypatch, binary_rec
 
 def test_web_job_build_of_a_binary_install_extra_passes_the_binary_gate(tmp_path, monkeypatch, binary_receipt):
     """The console's build job takes `lhpc build`'s one gate (binary_extras.build_block_reason): on a binary
-    meshtastic the bridge passes it, the stack and the uncovered-but-overlaid meshcom-gps-relay stay refused. The
-    build round is stubbed to stop right after the gate, so nothing spawns."""
+    meshtastic the bridge and the web client pass it, the stack and the uncovered-but-overlaid meshcom-gps-relay
+    stay refused. The build round is stubbed to stop right after the gate, so nothing spawns."""
     from lhpc.core import web_build
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     _binary_meshtastic_with_adopted_bridge(svc, binary_receipt)
     monkeypatch.setattr(web_build, "round_for", lambda *a, **kw: ([], "", "past the binary gate"))
     assert svc.spawn_web_job("build", "meshtastic-bridge")[1:] == ("blocked", "past the binary gate")
+    assert svc.spawn_web_job("build", "meshtastic-web")[1:] == ("blocked", "past the binary gate")   # as `lhpc build`
     _job, state, reason = svc.spawn_web_job("build", "meshtastic")
     assert state == "blocked" and "prebuilt binary" in reason
     binary_receipt(svc, "meshcom")
