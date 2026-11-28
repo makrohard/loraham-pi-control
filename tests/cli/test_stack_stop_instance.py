@@ -4,6 +4,8 @@ A stop is record-driven (Lifecycle.stop): an instance's stop takes only the reco
 leftover process by the instance's own token and verifies cessation on the instance's own endpoints. K4b: every
 instance's stop is scoped so, with or without other instances on the list (no slots, no exclusion list). The service level records what each
 component's Lifecycle.stop is asked; the Lifecycle level runs the real filter on given records."""
+import itertools
+
 import pytest
 from radios_fixture import R1, R2_868, R3, kiss_on as _kiss_on
 
@@ -196,7 +198,6 @@ def test_g1_b1_re_records_coming_and_going_never_widen_an_instances_stop(box, st
     # G1-B1-RE, K4b: every read of the records answers another recorded instance (as records come and go); kiss@r1's
     # stop scopes both its components to r1 all the same (no exclusion list to drift between them). The rids cycle
     # through r4..r99 (a valid radio id, never r1/r3): a stop reads the records once per view of each keyed stack.
-    import itertools
     from lhpc.core import instances
     n = itertools.cycle(range(4, 100))
     monkeypatch.setattr(instances, "recorded", lambda svc, sid: {f"r{next(n)}"})       # recorded() is a set of rids
