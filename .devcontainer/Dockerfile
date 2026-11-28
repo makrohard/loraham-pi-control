@@ -30,7 +30,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
         libcodec2-dev libgtk-3-dev libasound2-dev \
         xvfb libgtk-3-0 \
         meson ninja-build python3-dev python3-tk zlib1g-dev \
-        libbluetooth-dev libgcrypt20-dev libglib2.0-dev libgpiod-dev libi2c-dev \
+        libbluetooth-dev libgcrypt20-dev libglib2.0-dev libgpiod-dev libi2c-dev libjsoncpp-dev \
         libncurses-dev libpixman-1-dev libslirp-dev libssl-dev \
         libulfius-dev libusb-1.0-0-dev libuv1-dev libx11-dev libyaml-cpp-dev \
         libgl1-mesa-dri libglu1-mesa libegl1 libgl1 \
