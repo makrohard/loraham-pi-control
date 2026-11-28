@@ -39,11 +39,10 @@ def test_the_daemons_spi_bus_claim_is_spi_only_and_kept():
     assert len(spi) == 1 and spi[0].claims_if == "spi"
 
 
-
-@pytest.mark.parametrize("rid, kept", [("r1", True), ("r3", False), ("r9", True), ("", True)])
+@pytest.mark.parametrize("rid, kept", [("r1", True), ("r3", False), ("r9", True)])
 def test_a_radio_of_no_known_transport_keeps_the_daemons_spi_bus_claim(tmp_path, rid, kept):
-    # r1 is an SPI HAT, r3 a USB stick; r9 is not on the list and "" is no radio: neither names a transport, so the
-    # claim stays (a kept claim only adds the chip-select gate, a dropped one would skip it on an SPI radio).
+    # r1 is an SPI HAT, r3 a USB stick; r9 is not on the list, so it names no transport and the claim stays (a kept
+    # claim only adds the chip-select gate, a dropped one would skip it on an SPI radio).
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R3))
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     daemon = svc.stack("daemon").component("loraham-daemon")
@@ -51,16 +50,21 @@ def test_a_radio_of_no_known_transport_keeps_the_daemons_spi_bus_claim(tmp_path,
     assert any(r.key == "spi.bus.0" for r in instances.on_radio(svc, daemon, rid).resources) is kept
 
 
-
 _DIY433 = radios_fixture.radios.Radio("r1", "diy", "ch341-rfm98pw-433", "433", usb_serial="DIY43301")
 
 
-@pytest.mark.parametrize("rows, kept", [((radios_fixture.R1, radios_fixture.R3), True), ((_DIY433,), False)],
-                         ids=["an-spi-radio-listed", "usb-only"])
+@pytest.mark.parametrize("rows, kept", [
+    pytest.param((radios_fixture.R1, radios_fixture.R3), True, id="an-spi-radio-listed"),
+    pytest.param((_DIY433,), False, id="usb-only"),
+    pytest.param((), True, id="empty-list"),
+    pytest.param(None, True, id="no-list", marks=pytest.mark.no_default_hardware),     # the file absent, no baseline
+])
 def test_a_start_without_a_radio_claims_the_spi_bus_only_while_an_spi_radio_is_listed(tmp_path, rows, kept):
     # `lhpc stack start reticulum` runs without a radio: the daemon in its run order is the one whose kept-running
-    # warning ("its next start is refused") and launch gate read this claim; a USB-only box has no SPI bus user.
-    radios_fixture.write(tmp_path, rows)
+    # warning ("its next start is refused") and launch gate read this claim; a USB-only box has no SPI bus user; a
+    # box with an empty or no hardware list (an SPI board set up before it) keeps the claim.
+    if rows is not None:
+        radios_fixture.write(tmp_path, rows)
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     daemon = [c for _s, c in svc._run_order("reticulum") if c.id == "loraham-daemon"]
     assert len(daemon) == 1                                                       # anchor: the daemon is in the order
