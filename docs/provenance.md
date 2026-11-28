@@ -74,7 +74,10 @@ sees tracked changes and untracked files, never Git-ignored ones.
 ## The binary channel
 
 Three long-compiling stacks (daemon, meshtastic, meshcom) can be installed as a **prebuilt
-artifact** instead of a source build:
+artifact** instead of a source build. Artifacts are built for a Raspberry Pi on Trixie (target `aarch64-trixie`)
+and, for daemon and meshcom, for a PC: `amd64-trixie` (Debian 13) and `amd64-resolute` (Ubuntu 26.04). The
+target is the CPU plus the `VERSION_CODENAME` of `/etc/os-release`; on any other target, and for meshtastic on a PC, the
+stack installs from source.
 
 - trust anchor: **HTTPS + sha256 + size**, checked **before** anything is unpacked;
 - the index (`index-v3.json`) keeps, per stack, the newest artifact of every published

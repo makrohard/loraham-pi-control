@@ -13,15 +13,15 @@ or re-derive manifest facts.
 from __future__ import annotations
 
 import os
-import platform
 
 from . import binary_receipt as brx
-from . import source_registry
+from . import platforms, source_registry
 from .web_client import COMPONENT as WEB_CLIENT
 
-# The only target the builder publishes for today; the index entry is checked against this at
-# install time as well (a mismatch is a typed refusal, never a "try it and see").
-_SUPPORTED_TARGETS = ("aarch64-trixie",)
+# The targets the builder publishes for, with the stacks it builds there (None: every stack that declares a binary); the
+# index entry is checked against the target at install time too. A PC (Meshtastic is not built for x86) gets these two.
+_TARGET_STACKS = {"aarch64-trixie": None, "amd64-trixie": ("daemon", "meshcom"), "amd64-resolute": ("daemon", "meshcom")}
+_ARCH = {"aarch64": "aarch64", "arm64": "aarch64", **dict.fromkeys(platforms.X86_MACHINES, "amd64")}
 
 
 class BinaryChannelMixin:
@@ -34,20 +34,15 @@ class BinaryChannelMixin:
         return getattr(st, "binary", None) if st is not None else None
 
     def binary_target(self) -> str:
-        """This box's artifact target id, e.g. 'aarch64-trixie' ('' when unsupported)."""
-        machine = (platform.machine() or "").lower()
-        if machine not in ("aarch64", "arm64"):
+        """This box's artifact target id, '<arch>-<codename>' e.g. 'aarch64-trixie', 'amd64-resolute' ('' when unsupported).
+        CPU and os-release are read through the system's fs seam (platforms.kernel_arch)."""
+        arch = _ARCH.get(platforms.kernel_arch(self._system.fs))
+        if not arch:
             return ""
-        osrel = ""
-        try:
-            with open("/etc/os-release", encoding="utf-8", errors="replace") as fh:
-                for line in fh:
-                    if line.startswith("VERSION_CODENAME="):
-                        osrel = line.split("=", 1)[1].strip().strip('"')
-                        break
-        except OSError:
-            return ""
-        return f"aarch64-{osrel}" if osrel else ""
+        osrel = next((line.split("=", 1)[1].strip().strip('"') for line in
+                      self._system.fs.read_text("/etc/os-release", 8192).splitlines()
+                      if line.startswith("VERSION_CODENAME=")), "")
+        return f"{arch}-{osrel}" if osrel else ""
 
     def binary_available(self, stack_id: str) -> tuple[bool, str]:
         """(available, reason). Declaration + platform only — no network, no index fetch, so
@@ -58,7 +53,7 @@ class BinaryChannelMixin:
         target = self.binary_target()
         if not target:
             return False, "this platform is not a supported binary target"
-        if target not in _SUPPORTED_TARGETS:
+        if (stacks := _TARGET_STACKS.get(target, ())) is not None and stack_id not in stacks:
             return False, f"no binary is published for {target}"
         return True, ""
 
