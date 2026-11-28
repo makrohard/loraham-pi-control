@@ -12,6 +12,10 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+import pytest
+import yaml
 
 import repo_paths
 
@@ -112,3 +116,98 @@ def test_the_web_client_tarball_reaches_a_step_through_the_command_runner(tmp_pa
     out = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True,
                          timeout=60, check=False).stdout
     assert out.strip() == f"[{tmp_path / 'build.tar'}]"
+
+
+# The x86 leg (docs/testlab.md "The x86 leg"): one step list for both testlab jobs, the stacks of each runner's
+# target, and never in a release run. Asserted on the PARSED workflow (aliases resolved), by key.
+_MIRROR_STEP = "Acquire the binaries the lanes install (mirror, transfer backoff)"
+_VERIFY_STEP = "Prove the binary mirror is complete (no network)"
+
+
+def _jobs() -> dict:
+    return yaml.safe_load(WORKFLOW)["jobs"]
+
+
+def _named(job: dict, name: str) -> dict:
+    steps = [s for s in job["steps"] if s.get("name") == name]
+    assert len(steps) == 1, f"{len(steps)} steps named {name!r}"
+    return steps[0]
+
+
+def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_runs():
+    jobs = _jobs()
+    assert set(jobs) == {"testlab", "testlab-x86", "release-verify", "slow-build"}
+    arm, x86 = jobs["testlab"], jobs["testlab-x86"]
+    assert (arm["runs-on"], arm["timeout-minutes"]) == ("ubuntu-24.04-arm", 120)
+    assert not {"if", "continue-on-error", "strategy"} & set(arm), sorted(arm)
+    assert arm["env"]["BIN_STACKS"] == "meshcom meshtastic"
+    assert x86["steps"] == arm["steps"] and len(arm["steps"]) >= 10
+    assert x86["runs-on"] == "ubuntu-24.04" and x86["timeout-minutes"] <= arm["timeout-minutes"]
+    assert x86["continue-on-error"] is True
+    assert x86["env"]["BIN_STACKS"] == "meshcom"
+    release = re.fullmatch(r"\$\{\{ (.+) \}\}", jobs["release-verify"]["if"])
+    assert release, jobs["release-verify"]["if"]
+    assert x86["if"] == "${{ !(" + release.group(1) + ") }}"
+    assert [n for n, j in jobs.items() if "continue-on-error" in j] == ["testlab-x86"]
+    assert [n for n, j in jobs.items() if "strategy" in j] == []
+    assert jobs["slow-build"]["needs"] == "testlab"
+
+
+def test_both_binary_mirror_steps_take_the_jobs_stacks():
+    arm = _jobs()["testlab"]
+    for name in (_MIRROR_STEP, _VERIFY_STEP):
+        run = "\n".join(line.split("#", 1)[0] for line in _named(arm, name)["run"].splitlines())
+        assert "$BIN_STACKS" in run, name
+        assert "meshcom" not in run and "meshtastic" not in run, name
+
+
+def test_each_testlab_job_uploads_its_logs_under_its_own_name():
+    jobs = _jobs()
+    names = set()
+    for job in ("testlab", "testlab-x86"):
+        assert job in jobs, sorted(jobs)
+        uploads = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
+        assert len(uploads) == 1, job
+        assert uploads[0]["with"]["name"] == "testlab-logs-${{ github.job }}", job
+        names.add(uploads[0]["with"]["name"].replace("${{ github.job }}", job))
+    assert names == {"testlab-logs-testlab", "testlab-logs-testlab-x86"}
+
+
+def _mirror_step(tmp_path, machine: str, stacks: str) -> tuple[subprocess.CompletedProcess, Path]:
+    """The mirror step's own shell, as the runner runs it, with fakes for uname, gh and python3 that log argv."""
+    fakes = tmp_path / "bin"
+    fakes.mkdir()
+    log = tmp_path / "argv.log"
+    for tool, body in (("uname", f'echo {machine}'), ("gh", ':'), ("python3", ':')):
+        (fakes / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n{body}\n')
+        (fakes / tool).chmod(0o755)
+    env = {"PATH": f"{fakes}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path / "rt"),
+           "GITHUB_ENV": str(tmp_path / "github_env"), "BIN_STACKS": stacks, "HOME": str(tmp_path)}
+    (tmp_path / "rt").mkdir()
+    run = _named(_jobs()["testlab"], _MIRROR_STEP)["run"]
+    proc = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", run], cwd=REPO, env=env,
+                          capture_output=True, text=True, timeout=60, check=False)
+    return proc, log
+
+
+@pytest.mark.parametrize(("machine", "target"), [("aarch64", "aarch64-trixie"), ("x86_64", "amd64-trixie")])
+def test_the_mirror_step_takes_the_target_of_the_runners_machine(tmp_path, machine, target):
+    proc, _log = _mirror_step(tmp_path, machine, "meshcom")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"BIN_TARGET={target}" in (tmp_path / "github_env").read_text().splitlines()
+
+
+def test_the_mirror_step_stops_on_a_machine_with_no_binaries_target(tmp_path):
+    proc, log = _mirror_step(tmp_path, "riscv64", "meshcom")
+    assert proc.returncode == 1
+    assert "::error::STOP: no lhpc-binaries target for machine riscv64" in proc.stdout
+    assert "gh " not in log.read_text()
+
+
+def test_the_mirror_step_lists_only_the_jobs_stacks(tmp_path):
+    proc, log = _mirror_step(tmp_path, "x86_64", "meshcom")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    lists = [line.split() for line in log.read_text().splitlines()
+             if line.startswith("python3 .github/scripts/mirror-binaries.py list ")]
+    assert lists == [["python3", ".github/scripts/mirror-binaries.py", "list",
+                      f"{tmp_path}/rt/binmirror/index-v3.json", "amd64-trixie", "meshcom"]]

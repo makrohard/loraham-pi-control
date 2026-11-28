@@ -10,6 +10,7 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 - [Launch](#launch)
 - [Scenarios and the Test Lab panel](#scenarios-and-the-test-lab-panel)
 - [Running the verification lanes](#running-the-verification-lanes)
+- [The x86 leg](#the-x86-leg)
 - [Codespaces costs](#codespaces-costs)
 
 ## Quick start (one click)
@@ -17,16 +18,16 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control)**.
    Codespaces are **x86-only**. Enable the **prebuild** (Settings → Codespaces, needs repo
    admin) so the image is baked with every stack built; without one the first boot
-   source-builds meshcom and meshtastic, a few minutes each.
+   source-builds meshtastic, a few minutes (meshcom installs from our x86 binary).
 2. Wait while it sets itself up (install → `init` → `reset`).
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
 
 The other stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) then
-install and build in the background (binary channel on aarch64 wherever a stack ships one, else
-source; log: `~/lhpc-populate.log`). To run one: **Apps** → the stack → **Start** (**Install →
-Build → Start** if its background install has not finished). Fault scenarios and traffic injection:
-the **Test Lab** panel (top banner link).
+install and build in the background (the binary channel wherever our binaries cover the host:
+aarch64 meshcom + meshtastic, x86_64 meshcom; else source; log: `~/lhpc-populate.log`). To run
+one: **Apps** → the stack → **Start** (**Install → Build → Start** if its background install has
+not finished). Fault scenarios and traffic injection: the **Test Lab** panel (top banner link).
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control)
 
@@ -36,7 +37,7 @@ the **Test Lab** panel (top banner link).
 |---|---|
 | The web console (waitress), every page/form/confirm flow | The radios: a fake `loraham_daemon` speaks the v112 wire protocol (raw + framed + CONF sockets) with scenario-driven `RADIO=` state |
 | The CLI (`lhpc …`, the installed executable) | NetworkManager (`nmcli`: profiles, scan, join, wrong-password, AP fallback) |
-| The headless stacks (`populate`: kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) install/build/start/stop through the production lifecycle; on x86 meshcom (emulated-ESP32 qemu) and meshtastic (sim radio) source-build from the pinned sources, on aarch64 they install from the binary channel | logind power handshake (`busctl` CanReboot/CanPowerOff) |
+| The headless stacks (`populate`: kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) install/build/start/stop through the production lifecycle; meshcom (emulated-ESP32 qemu) installs from the binary channel on aarch64 and x86_64, meshtastic (sim radio) on aarch64 and source-builds from the pinned sources on x86 | logind power handshake (`busctl` CanReboot/CanPowerOff) |
 | nginx (the stackweb proxies run a real unprivileged nginx driven by the lab supervisor) | `systemctl` (stateful unit model in `state/testlab/units.json`) |
 | PKI / certificates (pure Python) | The boot identity: a simulated reboot stops owned stacks, advances the boot id and uptime epoch; the host never reboots |
 | gpsd: a real listener on 127.0.0.1:2947 streaming checksum-valid NMEA | The firewall receipt paths (relocated under the lab root via `LHPC_FW_PATH_PREFIX`; the real freshness logic runs on them) |
@@ -70,7 +71,8 @@ export LHPC_FW_PATH_PREFIX="$LHPC_RUNTIME_ROOT/state/testlab/host"
 lhpc-testlab init        # the ONLY verb that works before the lab root exists;
                          # refuses any non-empty root that is not already a lab root
 lhpc-testlab reset       # bootstrap + hardware + callsign + fakes + fake daemon;
-                         # on aarch64 also binary-channel meshcom + meshtastic
+                         # plus the host's binary-channel stacks
+                         # (aarch64: meshcom + meshtastic; x86_64: meshcom)
 lhpc-testlab web         # console (real lhpc + the lab panel) on http://127.0.0.1:8770
 ```
 
@@ -135,8 +137,9 @@ them. It is a file in `HOME` because the product's command runner passes `HOME` 
 `GIT_CONFIG_GLOBAL`. A step with no network proves every listed remote resolves locally, and the
 lane proves, through that runner, that each one resolves to its mirror before its tests start;
 the list is every manifest remote but the few that script names, each with its reason. The
-lhpc-binaries artifacts the testlab lane's reset installs (meshcom and meshtastic) are mirrored the
-same way (`.github/scripts/mirror-binaries.py`: every candidate for the image's target, through the
+lhpc-binaries artifacts the testlab lane's reset installs (the job's `BIN_STACKS`: meshcom and
+meshtastic on the aarch64 job, meshcom on [the x86 leg](#the-x86-leg)) are mirrored the same way
+(`.github/scripts/mirror-binaries.py`: every candidate for the image's target, through the
 API asset URL with the job's token), proved complete with no network, and read by the product
 through `LHPC_BINARY_MIRROR=/binmirror`. That variable is the lab's only: in mirror mode the mirrored
 index is the root of trust (its sha256 and sizes still decide every file), the mirror fails closed
@@ -236,6 +239,26 @@ about half an hour.
     E/Z summary, which is also the job summary. The upload is a transfer after the verdict: it
     is tried twice, two minutes apart, and never fails the job; a run whose upload failed twice
     says so in a warning and in its summary, and has no evidence artifact (re-run the job for one).
+
+## The x86 leg
+
+The CI job `testlab-x86` runs the `testlab` job's own steps (one step list in
+`.github/workflows/testlab.yml`) on an x86_64 runner (`ubuntu-24.04`). The binary mirror and the
+reset take the stacks lhpc-binaries publishes for the runner's target (`BIN_STACKS`): meshcom from
+its amd64 binary; meshtastic has no x86 binary, so it is not installed and its binary legs skip.
+
+- It is not a required check, and a red x86 job does not turn the run red (`continue-on-error`).
+  Its own conclusion is read per run:
+
+  ```sh
+  gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="testlab-x86")|.conclusion'
+  ```
+
+- It never runs in a release run (a push to `main` or a dispatch with `release_verify=true`): its
+  `if:` is the exact negation of `release-verify`'s, so it cannot hold `slow-build` or keep a
+  release automation from re-running the arm jobs of that run. It runs on `dev` pushes, pull
+  requests and plain dispatches.
+- Its lab logs upload as `testlab-logs-testlab-x86`; the arm job's stay `testlab-logs-testlab`.
 
 ## Codespaces costs
 

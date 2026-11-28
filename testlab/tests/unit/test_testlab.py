@@ -1353,9 +1353,9 @@ def test_meshtastic_dashboard_link_forwards_to_bridge(monkeypatch):
 
 # --- the reset's binary stacks: a failed download is the reset's failure, never hidden --------
 
-def _binary_svc(*, available, outcomes):
-    """A service whose binary channel is (un)available and whose installs answer `outcomes` in
-    order (the last repeats). Returns (svc, calls)."""
+def _binary_svc(*, available, outcomes, why=""):
+    """A service whose binary channel is (un)available (with the reason `why`) and whose installs
+    answer `outcomes` in order (the last repeats). Returns (svc, calls)."""
     from types import SimpleNamespace
     calls = []
 
@@ -1363,7 +1363,7 @@ def _binary_svc(*, available, outcomes):
         BINARY_CHANNEL = "binary"
 
         def binary_available(self, sid):
-            return (available, "")
+            return (available, why)
 
         def install(self, sid, apply=False, source="pinned"):
             calls.append(sid)
@@ -1392,11 +1392,12 @@ def test_a_binary_install_that_fails_otherwise_fails_the_reset_at_once(monkeypat
     assert calls == ["meshcom"]
 
 
-def test_without_a_binary_channel_the_reset_skips_the_binary_stacks():
-    svc, calls = _binary_svc(available=False, outcomes=[(True, "")])
+def test_without_a_binary_channel_the_reset_skips_the_binary_stacks_with_the_channels_reason():
+    why = "no binary is published for amd64-trixie"
+    svc, calls = _binary_svc(available=False, outcomes=[(True, "")], why=why)
     details = []
     assert ops._install_binary_stacks(svc, details) == "" and calls == []
-    assert sum("binary channel unavailable" in d for d in details) == 2
+    assert details == [f"  {sid}: binary channel unavailable ({why}) — skipped" for sid in ("meshcom", "meshtastic")]
 
 
 def test_a_failed_binary_install_shows_its_own_details_in_the_reset_output(tmp_path, monkeypatch, capsys):
