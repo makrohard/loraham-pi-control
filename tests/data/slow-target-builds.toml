@@ -610,6 +610,41 @@ lhpc = "v0.12.9 (eb9673a)"
 date = 2026-10-16
 evidence = "row A 2026-10-16 08:23Z: meshtastic-web-assets.sh (byte-identical in C3) v2.7.2 into /tmp, rc 0; wall 1.6 s, longest quiet 1.1 s from per-line timestamps"
 
+# meshtastic-bridge: the binary install adopts it at its pin (clone + checkout), then `lhpc build meshtastic-bridge`
+[[measured]]
+component = "meshtastic-bridge"
+op = "clone"
+seconds = 2.4
+key = "pin:adf0031816e90e9f147053b2cd9a52e22c728d71"
+source = "zero2w"
+host = "lhpc-e293"
+lhpc = "v0.14.4-60-g52d687f5 (52d687f5)"
+date = 2026-11-28
+evidence = "row A 2026-11-28 19:53Z (BOX-ZERO-BRIDGE-52d687f5-20261128): `lhpc install meshtastic --yes` rc 0 adopted the bridge; logs/adopt-meshtastic-bridge.log `[git] clone 2.4 s`"
+
+[[measured]]
+component = "meshtastic-bridge"
+op = "checkout"
+seconds = 0.1
+key = "pin:adf0031816e90e9f147053b2cd9a52e22c728d71"
+source = "zero2w"
+host = "lhpc-e293"
+lhpc = "v0.14.4-60-g52d687f5 (52d687f5)"
+date = 2026-11-28
+evidence = "row A 2026-11-28 19:54Z (BOX-ZERO-BRIDGE-52d687f5-20261128): logs/adopt-meshtastic-bridge.log `[git] checkout adf0031816e9 0.1 s`"
+
+[[measured]]
+component = "meshtastic-bridge"
+op = "build"
+seconds = 49.5
+quiet_s = 8.2
+key = "pin:adf0031816e90e9f147053b2cd9a52e22c728d71"
+source = "zero2w"
+host = "lhpc-e293"
+lhpc = "v0.14.4-60-g52d687f5 (52d687f5)"
+date = 2026-11-28
+evidence = "row A 2026-11-28 19:54Z (BOX-ZERO-BRIDGE-52d687f5-20261128): `time lhpc build meshtastic-bridge --yes` rc 0, wall 49.5 s; build-meshtastic-bridge-1.log `[progress] longest quiet 8.2 s`"
+
 [[calibration]]
 workload = "sha256:17b2f7159232d268a932c0c043f63d0e72bfe365d9873560661012f2c123ba4f"
 source = "zero2w"
