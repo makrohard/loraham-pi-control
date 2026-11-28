@@ -18,6 +18,7 @@
     "test_release_meshtastic",
     "test_release_meshcom",
     "test_release_identity_matches_candidate_manifest",
-    "test_release_gui_predicate_names_only_gui_components"
+    "test_release_gui_predicate_names_only_gui_components",
+    "test_release_meshtastic_daemon"
   ]
 }
