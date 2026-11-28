@@ -131,6 +131,9 @@ class LabFs:
     def configured_groups(self):
         return frozenset(self._real.configured_groups()) | self._GROUPS
 
+    def group_exists(self, name: str) -> bool:
+        return name in self._GROUPS or self._real.group_exists(name)
+
     def statvfs(self, path: str):
         return self._real.statvfs(path)
 
