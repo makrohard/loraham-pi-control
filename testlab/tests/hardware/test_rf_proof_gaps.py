@@ -688,8 +688,9 @@ def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_j
     ([b"RADIO=UNPLUGGED\n", b"STATUS RADIO=UNPLUGGED TX=0\n"], "STATUS RADIO=UNPLUGGED TX=0", 0),
     ([b"TX=1\nRADIO=READY\nSTATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
     ([b"STATUS RADIO=READY TX=0\n"], "STATUS RADIO=READY TX=0", 0),
-    ([b"TX=1\nRADIO=READY\n"], "AssertionError: EOF before the STATUS line", 1)],
-    ids=["push-then-status", "pushes-and-status-in-one", "status-only", "eof-without-status"])
+    ([b"TX=1\nRADIO=READY\n"], "AssertionError: EOF before the STATUS line", 1),
+    ([b"RSSI=-90\n" * 500], "AssertionError: no STATUS line", 1)],
+    ids=["push-then-status", "pushes-and-status-in-one", "status-only", "eof-without-status", "4096-without-status"])
 def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeypatch, chunks, out, rc):
     # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
     # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line. The real STATUS_PY, its
@@ -722,6 +723,7 @@ def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeyp
     assert got == [b"GET STATUS\n"]
     assert p.returncode == rc, p.stdout + p.stderr
     assert (p.stdout.strip() if rc == 0 else p.stderr.strip().splitlines()[-1]) == out
+
 
 @pytest.mark.parametrize("status, why", [
     (f"{UP}\n{UNP}\n{TB}", "the STATUS reader failed: RC=1 Traceback (most recent call last):|AssertionError: no conf socket of r5"),
