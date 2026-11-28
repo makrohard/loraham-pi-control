@@ -70,10 +70,11 @@ while read -r remote; do
   src=$remote; [ "$remote" = "$LHPC_REMOTE" ] && [ -n "${DOC_RUN_SOURCE-}" ] && src=$DOC_RUN_SOURCE
   rc=0; backoff sh -c 'rm -rf "$1" && git clone --quiet --mirror "$2" "$1"' _ "$EV/mirrors/$name" "$src" \
     > "$EV/mirror-$name.log" 2>&1 || rc=$?
-  # a local FROM may be on no ref of that clone (a detached worktree): fetched by its id
+  # a local FROM may be on no ref of that clone (a detached worktree): fetched by its id onto a branch, the refs a
+  # plain `git clone` of the mirror takes
   if [ "$rc" -eq 0 ] && [ "$src" != "$remote" ]; then
     { git -C "$EV/mirrors/$name" fetch --quiet "$src" "$FROM" && git -C "$EV/mirrors/$name" update-ref \
-      refs/doc-run/from "$FROM"; } >> "$EV/mirror-$name.log" 2>&1 || rc=$?
+      refs/heads/doc-run-from "$FROM"; } >> "$EV/mirror-$name.log" 2>&1 || rc=$?
   fi
   [ "$rc" -eq 0 ] && continue
   if ext=$(python3 "$HERE/classify.py" "doc-run-mirror-$name" "$EV/mirror-$name.log"); then

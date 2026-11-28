@@ -5,6 +5,7 @@ exercised; git on the driver and in the guest is a fake, so nothing reaches the 
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,8 @@ cd "$G/home" && exec env -i HOME="$G/home" PATH=/usr/bin:/bin bash -c "$cmd"
 # git on the driver: a mirror clone makes its directory, or fails as $FAKE_DRIVER/gitmode says.
 FAKE_DRIVER_GIT = r"""#!/usr/bin/env bash
 echo "$*" >> "$FAKE_DRIVER/git.log"
+# a local source (DOC_RUN_SOURCE) and a command in a local repo are the real git's: no network there
+if [ "$1" = -C ] || [ -d "${@: -2:1}" ]; then exec "$REAL_GIT" "$@"; fi
 case "$(cat "$FAKE_DRIVER/gitmode" 2>/dev/null)" in
   dns) echo "fatal: unable to access 'https://github.com/x/y.git/': Could not resolve host: github.com" >&2; exit 128;;
   notfound) echo "fatal: repository 'https://github.com/x/y.git/' not found" >&2; exit 128;;
@@ -72,7 +75,7 @@ def page(*blocks: str, prose: str = "") -> str:
 
 
 def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
-         env_extra=None):
+         env_extra=None, from_sha=FROM):
     """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir)."""
     g, drv, ev = tmp_path / "guest", tmp_path / "driver", tmp_path / "ev"
     tools = g / "tools"
@@ -95,9 +98,10 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
     doc = tmp_path / "page.md"
     doc.write_text(text)
     env = {"PATH": f"{drv / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "FAKE_GUEST": str(g),
-           "FAKE_DRIVER": str(drv), "REAL_PYTHON": sys.executable, "DOC_RUN_SSH": f"{g / 'ssh'} guest",
+           "FAKE_DRIVER": str(drv), "REAL_PYTHON": sys.executable, "REAL_GIT": shutil.which("git"),
+           "DOC_RUN_SSH": f"{g / 'ssh'} guest",
            "BACKOFF_WAITS": "0 0", "BACKOFF_TOTAL": "0", **(env_extra or {})}
-    args = ["bash", str(DOC_RUN), *(["--extract-only"] if extract_only else []), str(doc), FROM, str(ev)]
+    args = ["bash", str(DOC_RUN), *(["--extract-only"] if extract_only else []), str(doc), from_sha, str(ev)]
     p = subprocess.run(args, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
                        check=False)
     return p, g, ev
@@ -216,6 +220,32 @@ def test_the_page_clone_reads_the_mirror_through_the_lanes_insteadof_lines(tmp_p
     assert (g / "home" / ".gitconfig").read_text() == want
     assert f"file://{g / 'home'}/doc-run/mirrors/{first_name()}" in want
     assert (g / "home" / "doc-run" / "mirrors" / first_name() / "HEAD").exists()
+
+
+def test_a_local_source_serves_a_from_that_is_on_no_ref(tmp_path):
+    """DOC_RUN_SOURCE (development): FROM, a commit no ref of the local repo holds (a detached worktree's), reaches a
+    plain clone of the mirror, and the raw URL reads FROM's tree copied into the guest."""
+    src = tmp_path / "src"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(src)]
+    subprocess.run(["git", "init", "-q", str(src)], check=True)
+    (src / "bootstrap-deps.sh").write_text("echo one\n")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], check=True)
+    (src / "bootstrap-deps.sh").write_text("echo two\n")
+    subprocess.run([*git, "commit", "-qam", "two"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run([*git, "reset", "-q", "--hard", "HEAD~1"], check=True)
+    subprocess.run([*git, "reflog", "expire", "--expire=now", "--all"], check=True)
+    p, g, ev = _run(tmp_path, page(FETCH, CLONE), env_extra={"DOC_RUN_SOURCE": str(src)}, from_sha=sha)
+    assert p.returncode == 0, p.stdout + p.stderr
+    clone = tmp_path / "plain-clone"
+    # file:// as the guest's insteadOf line has it: a plain path would copy every object, referenced or not
+    subprocess.run(["git", "clone", "-q", f"file://{ev / 'mirrors' / first_name()}", str(clone)], check=True)
+    assert subprocess.run(["git", "-C", str(clone), "cat-file", "-e", sha], check=False).returncode == 0
+    home = g / "home"
+    assert (home / "doc-run" / "src" / "bootstrap-deps.sh").read_text() == "echo two\n"
+    assert (g / "tools.log").read_text().splitlines()[0] == (
+        f"curl -fsSL file://{home}/doc-run/src/bootstrap-deps.sh -o bootstrap-deps.sh")
 
 
 # --- transfers: the verdict of a red block ----------------------------------------------------------------------
