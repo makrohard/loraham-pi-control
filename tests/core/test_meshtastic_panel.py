@@ -9,6 +9,7 @@ from __future__ import annotations
 import radios_fixture
 
 from lhpc.core import commands, instances, radio_start
+from lhpc.core.config import Config
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -87,8 +88,8 @@ def test_the_bridge_is_launched_with_the_panels_power_as_its_ceiling(tmp_path):
     comp = svc.stack("meshtastic").component("meshtastic-bridge")
     inst = instances.copy_of(svc, "meshtastic", "r4")[0]
     daemon = radio_start.daemon_values(svc, "meshtastic", inst)
-    argv = commands.expand_argv(comp.run_argv, comp, svc.stack_config(comp.id, "868", inst), None, "/rt", "/src", "868",
-                                inst=inst, daemon=daemon)
+    argv = commands.expand_argv(comp.run_argv, comp, svc.stack_config(comp.id, "868", inst), Config().operator,
+                                "/rt", "/src", "868", inst=inst, daemon=daemon)
     assert daemon == {"power": "12"} and argv[argv.index("--max-power") + 1] == "12", argv
 
 

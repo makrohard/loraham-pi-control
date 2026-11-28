@@ -1046,7 +1046,7 @@ class FirewallOpsMixin:
         UNMAPPED tcp listener (no firewall metadata) is included and flagged `_unmapped` so it
         can never match a modeled scope (fail-closed). Empty when the target owns no
         externally-binding listener."""
-        order = self._run_order(target)
+        order = self._run_order(target, inst)             # the copy's own backend decides what runs
         if not order:
             return []
         comp_ids = {c.id for _s, c in order}

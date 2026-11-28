@@ -18,6 +18,8 @@ Upgrading from 0.14.4
 
 - Meshtastic now needs libjsoncpp-dev (its `develop` builds against jsoncpp): run `sudo apt install -y libjsoncpp-dev`
   (or `sudo bash bootstrap-deps.sh`) first, before Meshtastic's next start, install or update.
+- With the managed firewall installed, apply it once before Meshtastic's next start (a new row per radio for its
+  bridge): until then the start is refused and prints the commands.
 - A Meshtastic installed from the dev lane stays on its `master` commit until `lhpc update meshtastic --source dev
   --yes` moves it to `develop`; its warning about commits only this checkout has means `master`'s, which stay upstream.
 

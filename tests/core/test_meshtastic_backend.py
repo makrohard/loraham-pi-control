@@ -122,8 +122,14 @@ def _order(svc, rid):
     return [c.id for _s, c in order], next(c for _s, c in order if c.id == SID), order
 
 
+def _fw_listeners(svc, rid):
+    """The listener ids the firewall gate of `meshtastic@<rid>`'s start checks against the applied firewall."""
+    return {s["id"] for s in svc._fw_prospective_stack_scopes(SID, "", instances.copy_of(svc, SID, rid)[0])}
+
+
 def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_claim(tmp_path):
-    ids, mt, order = _order(_svc(tmp_path), "r4")
+    svc = _svc(tmp_path)
+    ids, mt, order = _order(svc, "r4")
     assert [i for i in ids if i in ("loraham-daemon", "meshtastic-bridge", SID)] == [
         "loraham-daemon", "meshtastic-bridge", SID]
     assert _radio_side(mt) == [("loraham.daemon-socket.{radio:868}", "consumer"),
@@ -135,11 +141,15 @@ def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_clai
     assert argv == [".venv/bin/loraham-meshtastic-bridge",        # its own venv: a launch runs in its source
                     "--listen", "127.0.0.1:24779", "--conf-socket", "/tmp/loraconf-r4.sock",   # r4: 24380 + 3 x 133
                     "--data-socket", "/tmp/loraf-r4.sock", "--max-power", "14"]
+    assert _fw_listeners(svc, "r4") == {"meshtastic-r4.tcp-4403", "meshtastic-r4.tcp-9443",   # the start's firewall gate
+                                        "meshtastic-bridge-r4.tcp-24380"}
 
 
 def test_the_spi_backend_runs_as_before(tmp_path):
-    ids, mt, _order_ = _order(_svc(tmp_path), "r2")
+    svc = _svc(tmp_path)
+    ids, mt, _order_ = _order(svc, "r2")
     assert "loraham-daemon" not in ids and "meshtastic-bridge" not in ids
+    assert _fw_listeners(svc, "r2") == {"meshtastic-r2.tcp-4403", "meshtastic-r2.tcp-9443"}   # no bridge to cover
     assert _radio_side(mt) == [("loraham.radio.{radio:868}", "exclusive"), ("loraham.radio.{radio:433}", "exclusive"),
                                ("spi.bus.0.unlocked", "exclusive")]
     assert _requires(mt) == [*_COMMON_REQUIRES, "/dev/spidev0.0", "spi,gpio", _UNIT]

@@ -71,7 +71,7 @@ that a choice is kept, `spi` included. A running instance's backend is not chang
 `spi`; `daemon` the other way):
 
 ```
-lhpc stack stop meshtastic@<rid>
+lhpc stack stop meshtastic@<rid> --yes
 lhpc config meshtastic@<rid> backend spi
 lhpc stack start meshtastic@<rid>
 ```

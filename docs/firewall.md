@@ -25,6 +25,7 @@ else is needed.
 |---|---|---|---|---|
 | 4403 | meshtasticd API | all interfaces | **none** | **deny-default** (checkbox to allow, with warning) |
 | 9443 | meshtasticd web UI | all interfaces | **none** | **deny-default** (reach it via its proxy page, `meshtastic@<rid>`) |
+| 24380 | Meshtastic bridge (backend `daemon`) | loopback hardcoded | **none** | **deny-default** |
 | 8001 | KISS/TCP TNC | loopback default | source allow-list | direct-access row |
 | 5000 | MeshCore companion | loopback default | source allow-list | direct-access row |
 | 8000 | openHop repeater dashboard (MeshCore repeater modes) | loopback hardcoded | password (JWT) | already safe (reach it via its `meshcore-meshcore-node` proxy page) |
