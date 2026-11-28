@@ -12,7 +12,6 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 import yaml
@@ -159,6 +158,8 @@ def test_both_binary_mirror_steps_take_the_jobs_stacks():
         run = "\n".join(line.split("#", 1)[0] for line in _named(arm, name)["run"].splitlines())
         assert "$BIN_STACKS" in run, name
         assert "meshcom" not in run and "meshtastic" not in run, name
+    verify = [line.strip() for line in _named(arm, _VERIFY_STEP)["run"].splitlines()]
+    assert 'python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS' in verify
 
 
 def test_each_testlab_job_uploads_its_logs_under_its_own_name():
@@ -173,41 +174,48 @@ def test_each_testlab_job_uploads_its_logs_under_its_own_name():
     assert names == {"testlab-logs-testlab", "testlab-logs-testlab-x86"}
 
 
-def _mirror_step(tmp_path, machine: str, stacks: str) -> tuple[subprocess.CompletedProcess, Path]:
-    """The mirror step's own shell, as the runner runs it, with fakes for uname, gh and python3 that log argv."""
+def _mirror_step(tmp_path, machine: str, stacks: str) -> tuple[subprocess.CompletedProcess, list[list[str]]]:
+    """The mirror step's own shell, as a Linux runner runs a `run:` with no `shell:` (`bash -e`), with fakes for
+    uname, gh and python3. Returns the process and each fake call's argv, one word per field (tab-separated in the
+    log), so a quoted "$BIN_STACKS" (one word) and its expansion (one word per stack) differ."""
     fakes = tmp_path / "bin"
     fakes.mkdir()
     log = tmp_path / "argv.log"
     for tool, body in (("uname", f'echo {machine}'), ("gh", ':'), ("python3", ':')):
-        (fakes / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n{body}\n')
+        (fakes / tool).write_text(f'#!/bin/sh\n{{ printf %s {tool}; for a in "$@"; do printf "\\t%s" "$a"; done; '
+                                  f'echo; }} >> "{log}"\n{body}\n')
         (fakes / tool).chmod(0o755)
     env = {"PATH": f"{fakes}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path / "rt"),
            "GITHUB_ENV": str(tmp_path / "github_env"), "BIN_STACKS": stacks, "HOME": str(tmp_path)}
     (tmp_path / "rt").mkdir()
     run = _named(_jobs()["testlab"], _MIRROR_STEP)["run"]
-    proc = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", run], cwd=REPO, env=env,
+    proc = subprocess.run(["bash", "-e", "-c", run], cwd=REPO, env=env,
                           capture_output=True, text=True, timeout=60, check=False)
-    return proc, log
+    calls = [line.split("\t") for line in log.read_text().splitlines()] if log.exists() else []
+    return proc, calls
 
 
 @pytest.mark.parametrize(("machine", "target"), [("aarch64", "aarch64-trixie"), ("x86_64", "amd64-trixie")])
 def test_the_mirror_step_takes_the_target_of_the_runners_machine(tmp_path, machine, target):
-    proc, _log = _mirror_step(tmp_path, machine, "meshcom")
+    proc, _calls = _mirror_step(tmp_path, machine, "meshcom")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert f"BIN_TARGET={target}" in (tmp_path / "github_env").read_text().splitlines()
 
 
 def test_the_mirror_step_stops_on_a_machine_with_no_binaries_target(tmp_path):
-    proc, log = _mirror_step(tmp_path, "riscv64", "meshcom")
+    proc, calls = _mirror_step(tmp_path, "riscv64", "meshcom")
     assert proc.returncode == 1
     assert "::error::STOP: no lhpc-binaries target for machine riscv64" in proc.stdout
-    assert "gh " not in log.read_text()
+    assert [c[0] for c in calls] == ["uname", "uname"]        # the case and its STOP line; no gh, no python3
 
 
-def test_the_mirror_step_lists_only_the_jobs_stacks(tmp_path):
-    proc, log = _mirror_step(tmp_path, "x86_64", "meshcom")
+@pytest.mark.parametrize(("machine", "stacks", "listed"), [
+    ("aarch64", "meshcom meshtastic", ["aarch64-trixie", "meshcom", "meshtastic"]),   # the arm job: one word each
+    ("x86_64", "meshcom", ["amd64-trixie", "meshcom"]),
+])
+def test_the_mirror_step_lists_only_the_jobs_stacks(tmp_path, machine, stacks, listed):
+    proc, calls = _mirror_step(tmp_path, machine, stacks)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    lists = [line.split() for line in log.read_text().splitlines()
-             if line.startswith("python3 .github/scripts/mirror-binaries.py list ")]
+    lists = [c for c in calls if c[:3] == ["python3", ".github/scripts/mirror-binaries.py", "list"]]
     assert lists == [["python3", ".github/scripts/mirror-binaries.py", "list",
-                      f"{tmp_path}/rt/binmirror/index-v3.json", "amd64-trixie", "meshcom"]]
+                      f"{tmp_path}/rt/binmirror/index-v3.json", *listed]]

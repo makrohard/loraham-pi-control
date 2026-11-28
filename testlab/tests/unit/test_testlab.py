@@ -1425,6 +1425,18 @@ def test_without_a_binary_channel_the_reset_skips_the_binary_stacks_with_the_cha
     assert details == [f"  {sid}: binary channel unavailable ({why}) — skipped" for sid in ("meshcom", "meshtastic")]
 
 
+def test_a_binary_channel_check_that_raises_skips_the_stack_with_its_error():
+    svc, calls = _binary_svc(available=True, outcomes=[(True, "")])
+
+    def raising(sid):
+        raise OSError(f"no index for {sid}")
+    svc.binary_available = raising
+    details = []
+    assert ops._install_binary_stacks(svc, details) == "" and calls == []
+    assert details == [f"  {sid}: binary channel unavailable (its check failed: no index for {sid}) — skipped"
+                       for sid in ("meshcom", "meshtastic")]
+
+
 def test_a_failed_binary_install_shows_its_own_details_in_the_reset_output(tmp_path, monkeypatch, capsys):
     """F3: the reset's output carries the failed binary install's own details, as the daemon install's failure does
     (only its summary reached the reset before, so a failed reset showed nothing of why). Through `lhpc-testlab
