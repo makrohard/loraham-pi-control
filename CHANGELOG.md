@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Changed
+
+- Meshtastic's dev lane builds upstream `develop` (tip of tree) instead of `master`.
+
 Fixed
 
 - `lhpc update <component>` for a component of a stack with a published binary names the stack to update (and
