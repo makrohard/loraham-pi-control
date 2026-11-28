@@ -43,7 +43,7 @@ from pathlib import Path
 # component's remote still gets it mirrored.
 NOT_MIRRORED = {
     "radiolib": "the lab substitutes a local fake for RadioLib",
-    "meshtastic": "meshtastic comes from the binary channel on the lab's aarch64 runner",
+    "meshtastic": "meshtastic comes from the binary channel on the aarch64 leg; the x86 leg does not install it",
     "meshcom-firmware": "meshcom comes from the binary channel",
     "meshcom-bridge": "meshcom comes from the binary channel",
 }

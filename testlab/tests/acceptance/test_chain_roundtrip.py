@@ -204,11 +204,12 @@ def test_meshcom_starts_on_the_prebuilt_image(chain):
     # SKIP (image publishes race the lane on the same push) instead of a red lane.
     import os
     import platform
-    if platform.machine() not in ("aarch64", "arm64"):
-        pytest.skip("meshcom uses our aarch64 binary (lhpc-binaries) — needs an ARM lab")
+    if platform.machine() not in ("aarch64", "arm64", "x86_64"):
+        pytest.skip("meshcom uses our binary (lhpc-binaries: aarch64, x86_64) — not on "
+                    f"{platform.machine()}")
     if os.environ.get("LHPC_CHAIN_HEAVY") != "1":
-        pytest.skip("meshcom ESP32 boot is opt-in (LHPC_CHAIN_HEAVY=1) — validate on real "
-                    "aarch64 hardware; reset already installed the binary")
+        pytest.skip("meshcom ESP32 boot is opt-in (LHPC_CHAIN_HEAVY=1) — validate on a "
+                    "native lab; reset already installed the binary")
     # reset already installed meshcom via --source binary; just release 433 and start.
     run_lhpc(chain.env, "stack", "stop", named(chain.env, "kiss"), "--yes", timeout=300)
     r = run_lhpc(chain.env, "stack", "start", named(chain.env, "meshcom"), "--yes", timeout=600)

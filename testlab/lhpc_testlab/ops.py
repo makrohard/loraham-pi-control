@@ -655,10 +655,10 @@ def _prepare_aprs_sink(svc, details: list) -> None:
 
 
 # Headless stacks that `populate` installs+builds so every non-desktop-GUI stack is
-# startable out of the box. meshcom & meshtastic are included: on aarch64 reset already
-# binary-installed them (populate then skips), but Codespaces are x86-only — there is no
-# x86 binary, so populate SOURCE-builds them (meshcom's qemu-xtensa compiles in ~minutes on
-# x86). voice & sideband run headless under Xvfb. Interactive/desktop pieces (nomadnet,
+# startable out of the box. meshcom & meshtastic are included: where our binaries cover the
+# host, reset already binary-installed them (populate then skips; it prefers the binary
+# itself too). meshtastic has no x86 binary, so on a Codespace (x86) populate SOURCE-builds
+# it. voice & sideband run headless under Xvfb. Interactive/desktop pieces (nomadnet,
 # lxmd TUIs) are intentionally excluded.
 _POPULATE_STACKS = ("kiss", "graywolf", "meshcore", "reticulum",
                     "voice", "sideband", "meshcom", "meshtastic")
@@ -752,20 +752,20 @@ def populate(svc) -> ActionResult:
 
 
 def _install_binary_stacks(svc, details: list) -> str:
-    """On aarch64 (matching the Pi), pull meshcom and meshtastic from OUR binaries
-    (lhpc-binaries) via the production binary channel — the real qemu-system-xtensa and
-    meshtasticd, no compile. On a non-aarch64 host the channel is unavailable and the stack is
-    simply left uninstalled (its acceptance leg then skips). The lane reads them from the binary
-    mirror (LHPC_BINARY_MIRROR, filled before the lanes; no live fetch in a lane), and the product
-    retries a transfer failure itself, so an install that fails is returned as the reset's failure
-    at once instead of surfacing later as an unrelated start failure."""
+    """Pull meshcom and meshtastic from OUR binaries (lhpc-binaries) via the production binary
+    channel where it covers this host's target — the real qemu-system-xtensa and meshtasticd, no
+    compile (aarch64: both; x86_64: meshcom). Where the channel is unavailable the stack is simply
+    left uninstalled with the channel's own reason (its acceptance leg then skips). The lane reads
+    them from the binary mirror (LHPC_BINARY_MIRROR, filled before the lanes; no live fetch in a
+    lane), and the product retries a transfer failure itself, so an install that fails is returned
+    as the reset's failure at once instead of surfacing later as an unrelated start failure."""
     for sid in ("meshcom", "meshtastic"):
         try:
-            avail, _why = svc.binary_available(sid)
-        except Exception:
-            avail = False
+            avail, why = svc.binary_available(sid)
+        except Exception as exc:
+            avail, why = False, f"its check failed: {exc}"
         if not avail:
-            details.append(f"  {sid}: binary channel unavailable (not aarch64) — skipped")
+            details.append(f"  {sid}: binary channel unavailable ({why}) — skipped")
             continue
         try:
             r = svc.install(sid, apply=True, source=svc.BINARY_CHANNEL)

@@ -8,6 +8,10 @@
 # and on dispatch with `release_verify=true` — an automated pin release dispatches it on its
 # candidate branch. It is deliberately NOT on `dev` or on a pull request: it installs and builds
 # everything, and a commit nobody is about to release does not need that proof.
+#
+# `testlab-x86` runs the same steps as `testlab` (one step list, the YAML alias `*lab-steps`) on an x86_64
+# runner, with the stacks lhpc-binaries publishes for that target. It is not a required check and never runs in a
+# release run (the exact negation of release-verify's `if:`), so it cannot hold, skip or block a release job.
 name: testlab
 
 on:
@@ -33,7 +37,11 @@ jobs:
   testlab:
     runs-on: ubuntu-24.04-arm   # aarch64: matches the Pi + our lhpc-binaries artifacts
     timeout-minutes: 120
-    steps:
+    env:
+      BIN_STACKS: meshcom meshtastic   # the stacks lhpc-binaries publishes for this runner's target
+    # Anchors and aliases only on `steps:`: the release bot's line parser of this file refuses `&`/`*` in a job's
+    # `name` or `needs`.
+    steps: &lab-steps
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,8 +66,8 @@ jobs:
         # Build (never pull) so the image deps always match the checkout — a stale
         # published `latest` (e.g. racing the image-publish workflow) would miss deps a
         # new commit added and fail spuriously. The image is built with no build arguments;
-        # the heavy acceptance lane below boots the binary meshcom and meshtastic legs on
-        # this native aarch64 runner.
+        # the heavy acceptance lane below boots the binary stacks of this runner's target
+        # natively (aarch64 or x86_64, no emulation).
         run: |
           . .github/scripts/retry.sh
           IMG=lhpc-testlab:ci
@@ -73,11 +81,12 @@ jobs:
             -v "$PWD/.github/scripts":/scripts:ro "$IMG" python3 /scripts/mirror-sources.py verify /srcmirror
 
       - name: Acquire the binaries the lanes install (mirror, transfer backoff)
-        # Class A as above, for the lhpc-binaries artifacts the reset installs (meshcom and meshtastic,
+        # Class A as above, for the lhpc-binaries artifacts the reset installs ($BIN_STACKS of the job,
         # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py): every candidate entry for the image's
-        # target, through the API asset URL with the job's token (`gh release download`; the browser
-        # download URLs answered 504 on 2026-11-08). The lanes read them through LHPC_BINARY_MIRROR and
-        # never fetch live; the product fails closed on a file the mirror lacks.
+        # target (the runner's machine and the image's Debian release), through the API asset URL with the
+        # job's token (`gh release download`; the browser download URLs answered 504 on 2026-11-08). The lanes
+        # read them through LHPC_BINARY_MIRROR and never fetch live; the product fails closed on a file the
+        # mirror lacks.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -86,13 +95,18 @@ jobs:
           # The Debian release of the image is the one its base image names (FROM ...-<codename>): no container.
           codename=$(sed -n 's/^FROM [^ ]*-\([a-z]*\)$/\1/p' .devcontainer/Dockerfile)
           [ -n "$codename" ] || { echo "::error::STOP: .devcontainer/Dockerfile's FROM names no Debian release"; exit 1; }
-          target="aarch64-$codename"
+          case "$(uname -m)" in
+            aarch64) arch=aarch64 ;;
+            x86_64) arch=amd64 ;;
+            *) echo "::error::STOP: no lhpc-binaries target for machine $(uname -m)"; exit 1 ;;
+          esac
+          target="$arch-$codename"
           mirror="$RUNNER_TEMP/binmirror"
           echo "BIN_TARGET=$target" >> "$GITHUB_ENV"
           echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
           mkdir -p "$mirror"
           backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
-          python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" meshcom meshtastic \
+          python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
             > "$RUNNER_TEMP/binmirror.txt"
           while read -r f; do
             backoff gh release download binaries -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
@@ -103,7 +117,7 @@ jobs:
           . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
           crun --network none -v "$BIN_MIRROR":/binmirror:ro \
             -v "$PWD/.github/scripts":/scripts:ro "$IMG" \
-            python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" meshcom meshtastic
+            python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS
 
       - name: Acquire the lane's Python packages, Chromium and web client (transfer backoff)
         # Class A as above, for the lane's own transfers: the wheels of its own pip installs (the
@@ -183,9 +197,9 @@ jobs:
                 [ -S /tmp/.X11-unix/X99 ] || { echo Xvfb did not open its socket; exit 1; }
                 python -m pytest testlab/tests/unit -q
                 python -m pytest testlab/tests/hardware -q
-                # LHPC_CHAIN_HEAVY=1: this runner is NATIVE aarch64 (not nested emulation),
-                # so the binary meshcom (qemu-system-xtensa) and meshtastic START legs can
-                # actually boot and be verified here — proving every stack starts.
+                # LHPC_CHAIN_HEAVY=1: this runner is NATIVE (aarch64 or x86_64, not nested
+                # emulation), so the START legs of the binary stacks (the meshcom
+                # qemu-system-xtensa, meshtastic on aarch64) can actually boot and be verified here.
                 DISPLAY=:99 LHPC_ACCEPTANCE=1 LHPC_CHAIN_HEAVY=1 \
                   python -m pytest testlab/tests/acceptance -q -rs
                 # CI=true: the container does not inherit CI from the runner, and under CI a missing
@@ -216,7 +230,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: testlab-logs-testlab
+          name: testlab-logs-${{ github.job }}
           path: labevidence/**
           if-no-files-found: warn
           retention-days: 14
@@ -237,6 +251,17 @@ jobs:
           echo "::error::a step left containers, removed now: $(echo $ids)"
           timeout -k 5 "${LHPC_SWEEP_S:-60}" docker rm -f $ids >/dev/null || echo "::error::the sweep's docker rm -f failed (rc $?)"
           exit 1
+
+  testlab-x86:
+    # Not a required check, and never in a release run (the exact negation of release-verify's `if:`), so it
+    # cannot hold, skip or re-run-block a release job: docs/testlab.md "The x86 leg".
+    if: ${{ !((github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.release_verify) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true   # a red x86 leg does not turn the run red; its own job conclusion is read
+    env:
+      BIN_STACKS: meshcom   # meshtastic has no x86 binary (not supported on x86)
+    steps: *lab-steps
 
   release-verify:
     # Every stack an automated pin release may move: installed on its DEFAULT channel (the

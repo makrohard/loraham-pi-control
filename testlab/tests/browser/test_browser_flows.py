@@ -186,8 +186,8 @@ def test_the_binary_channel_takes_the_test_boxes_away_and_gives_them_back(page):
     This runs only where a row actually offers that channel AND declares a test tree: only there
     is the transition OBSERVABLE (a binary row with no test tree has its boxes disabled already,
     so asserting they are disabled would prove nothing about the channel). `binary_available()`
-    is declaration plus platform, so an aarch64 lab publishes artifacts and an x86-64 one does
-    not: the witness comes from CI, and no option is ever faked into the DOM here — a page the
+    is declaration plus platform, so a lab offers it only for the stacks our binaries cover on its
+    machine: the witness comes from CI, and no option is ever faked into the DOM here — a page the
     product does not render proves nothing. The TESTS box is the one that actually moves; the TX
     box is checked for the same rule, but no stack currently both publishes an artifact and is
     TX-capable, so that half is a state check rather than a witnessed transition.
