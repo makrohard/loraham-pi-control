@@ -2072,7 +2072,9 @@ def test_an_unpinned_backend_source_is_not_adopted(tmp_path, monkeypatch, binary
     """An extra without a manifest pin has no commit to adopt at: the install leaves it out, rather than re-adopting
     it with force on every install (its wanted commit would be empty)."""
     import dataclasses
-    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    pinned = svc.install("meshtastic", source="binary", apply=False)     # the anchor: pinned, the plan adopts it
+    assert f"  adopt meshtastic-bridge (pinned {comp.source.pin_commit[:9]})" in pinned.details, pinned.details
     st, real = svc.stack("meshtastic"), ControllerService.stack
     bare = dataclasses.replace(st, components=type(st.components)(
         dataclasses.replace(c, source=dataclasses.replace(c.source, pin_commit="")) if c.id == "meshtastic-bridge"

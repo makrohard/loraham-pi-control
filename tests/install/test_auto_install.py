@@ -2417,7 +2417,7 @@ def _binary_meshtastic_run(tmp_path, monkeypatch, build):
     _happy_ops(monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(ControllerService, "binary_install",
-                        lambda self, sid, apply=False, locked=False:
+                        lambda self, sid, apply=False, locked=False, **kw:
                         ActionResult(True, f"installed {sid} from its published artifact"))
     built = []
 
@@ -2473,7 +2473,7 @@ def test_a_binary_row_whose_extra_failed_names_only_the_install_again(tmp_path, 
     _happy_ops(monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(ControllerService, "binary_install",
-                        lambda self, sid, apply=False, locked=False:
+                        lambda self, sid, apply=False, locked=False, **kw:
                         ActionResult(False, f"'{sid}' installed — but its source part(s) for the backends did not install",
                                      next_commands=["lhpc install meshtastic --yes"],
                                      data={"binary_extras_failed": True}))

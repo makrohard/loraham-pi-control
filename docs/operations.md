@@ -54,9 +54,8 @@ per-install choice; `lhpc status --versions` shows the current one. Policy:
 
 On the binary channel:
 
-- **No source tree**: host tests refuse; `build` refuses too, except for a backend's source part the binary does not
-  cover (meshtastic's bridge), which the install fetches and `lhpc build <component> --yes` builds; the bounded TX
-  test works.
+- **No source tree for what the binary covers**: host tests and `build` refuse; a backend's source part the binary
+  does not cover is the exception ([Meshtastic's bridge](stacks/meshtastic.md#backends)); the bounded TX test works.
 - **meshcom runs open auth** ([stacks/meshcom.md](stacks/meshcom.md)).
 - **Every binary mutation needs the stack stopped** — install, update, retire, uninstall and
   clean recheck this under the operation locks.
@@ -88,7 +87,7 @@ What to run in each situation and what you will see. The channels themselves:
 
 | situation | run | what you see |
 |---|---|---|
-| first install | `lhpc install <stack> --yes`, then on the source channel `lhpc build <stack> --yes` (on the binary channel, a backend's source part: `lhpc build <component> --yes`); or `lhpc auto-install --yes` for every stack (install and build) | the plan, then the install on the stack's default channel: the published binary where there is one for this platform, else `pinned` |
+| first install | `lhpc install <stack> --yes`, then on the source channel `lhpc build <stack> --yes` (on the binary channel only a backend's source part builds: [Meshtastic](stacks/meshtastic.md#backends)); or `lhpc auto-install --yes` for every stack (install and build) | the plan, then the install on the stack's default channel: the published binary where there is one for this platform, else `pinned` |
 | keep current on the installed lane | `lhpc self-update --apply`, then `lhpc update <stack> --yes` | each source stays on the lane it was installed from (`dev`, `stable`; on `pinned` the release's manifest pin) — and the stack is built again when the new sources need it (in the console, as a build job with its live log). A binary-installed stack updates to the published binary; one already installed and intact is not downloaded again; a backend's source part it fetched moves to the release pin, whatever lane it came from before (a move records its selector as `pinned`; one already at the pin is kept as it is) |
 | follow development | `lhpc update <stack> --source dev --yes` | the branch tip; when adopting it fails, the update retries once at the manifest pin and says *FELL BACK* |
 | follow stable | `lhpc update <stack> --source stable --yes` | the latest GitHub release, unless a plain version tag on the component's branch comes after it; without releases that branch's newest version tag, else its tip; refused while the releases cannot be checked ([provenance](provenance.md#selections)) |

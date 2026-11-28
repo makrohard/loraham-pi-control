@@ -76,9 +76,22 @@ lhpc config meshtastic@<rid> backend spi
 lhpc stack start meshtastic@<rid>
 ```
 
-On a binary install, `lhpc install meshtastic` also fetches the bridge for the daemon backend at its release pin
-(`lhpc update meshtastic` moves it to a new pin); build it with `lhpc build meshtastic-bridge --yes` (auto-install
-builds it itself). The daemon backend still needs a meshtasticd with transparent radio (the dev lane in this release).
+On a binary install the install also fetches the bridge for the daemon backend at its release pin; build it then
+(auto-install builds it itself):
+
+```
+lhpc install meshtastic --yes
+lhpc build meshtastic-bridge --yes
+```
+
+A later release's update moves the bridge to that release's pin; build it again:
+
+```
+lhpc update meshtastic --yes
+lhpc build meshtastic-bridge --yes
+```
+
+The daemon backend still needs a meshtasticd with transparent radio (the dev lane in this release).
 
 ## Native build
 

@@ -14,6 +14,7 @@ FIELDS = {"depends_on", "resources", "requires", "backend_depends"}
 
 READERS = {
     "adapters/web/app.py::create_app._stack_groups": "C2 snapshot",
+    "core/binary_extras.py::components": "install: ALL backends (stated): a binary install reads no radio config",
     "core/deps.py::stack_report": "M7 in_use (its caller passes stacks_in_use)",
     "core/instances.py::keyed": "the variant itself",
     "core/instances.py::for_backend": "the variant itself",
