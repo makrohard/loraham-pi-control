@@ -439,6 +439,36 @@ def test_install_without_source_uses_the_pinned_default(monkeypatch, tmp_path, c
     assert seen and seen[-1] == "dev"          # an explicit selector still wins
 
 
+def test_the_upgrade_step_adds_the_meshtastic_bridge_and_keeps_the_installed_checkout(monkeypatch, tmp_path, capsys):
+    """CHANGELOG "Upgrading from 0.14.4": a Meshtastic installed before has no bridge. The step's command names its
+    source channel, so a box where Meshtastic is published (binary by default) does not take the binary channel; its
+    plan (the read-only preview of the step's apply) adopts the bridge alone and leaves the installed checkout, with
+    no note to switch its lane."""
+    import subprocess
+
+    from lhpc.adapters.cli import main as cli_main
+    from lhpc.core import source_registry
+    from lhpc.core.paths import Paths
+    from lhpc.core.services import ControllerService
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
+    cli_main.main(["bootstrap", "--yes"])
+    capsys.readouterr()
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")   # Meshtastic published
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t: {"block": [], "warn": []})
+    checkout = tmp_path / "rt" / "src" / "meshtastic-firmware"                 # the installed Meshtastic, dev lane
+    checkout.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    assert source_registry.write_record(Paths(runtime_root=tmp_path / "rt"), source_registry.RegistryRecord(
+        "src/meshtastic-firmware", "", "dev", "", 1.0, "", ("meshtastic",)))
+    assert cli_main.main(["install", "meshtastic", "--source", "dev", "--check"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "OK    Install (adopt/verify sources): 1 change(s) planned (dry run).",
+        "  [exists] meshtastic: source present (unknown) — unknown",
+        "  [planned] meshtastic-bridge: adopt loraham-meshtastic-bridge -> src/loraham-meshtastic-bridge",
+        "", "Next:", "  lhpc install meshtastic --source dev --yes"], lines
+
+
 # --------------------------------------------------------------------------------------------------
 # `lhpc config` — per-stack settings + operator identity (the reported gap)
 # --------------------------------------------------------------------------------------------------
