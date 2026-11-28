@@ -4,6 +4,8 @@ or orphan sub-processes. Uses harmless local subprocesses (python3/sleep) — no
 
 import os
 import select
+import subprocess
+import sys
 import time
 
 import pytest
@@ -552,3 +554,18 @@ def test_a_command_gets_the_runners_environment_plus_its_own_variables():
     r = RealCommandRunner().run(["env"], timeout=10, env={"GIT_OPTIONAL_LOCKS": "0"})
     got = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
     assert got == {**_FIXED_ENV, "GIT_OPTIONAL_LOCKS": "0"}
+
+
+@pytest.mark.parametrize("cache", ["/srv/pio-build-cache", None])
+def test_platformios_build_cache_reaches_a_step_only_when_set(cache):
+    """PlatformIO's own build cache: set in LHPC's environment, every runner child (a build step through the
+    detached launcher too) gets it; unset, the child has none — the same build as before."""
+    probe = ("from lhpc.core.probes.backends import RealCommandRunner; "
+             "print(RealCommandRunner().run(['sh', '-c', 'echo \"[${PLATFORMIO_BUILD_CACHE_DIR-unset}]\"'],"
+             " 30).stdout, end='')")
+    env = {k: v for k, v in os.environ.items() if k != "PLATFORMIO_BUILD_CACHE_DIR"}
+    if cache:
+        env["PLATFORMIO_BUILD_CACHE_DIR"] = cache
+    out = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True,
+                         timeout=60, check=False).stdout
+    assert out.strip() == f"[{cache or 'unset'}]"

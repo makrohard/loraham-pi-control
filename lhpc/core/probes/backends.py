@@ -199,9 +199,11 @@ _FIXED_ENV = {
 # the default 200000 preflight falsely aborts). Unset on a real Pi -> the 200000 guard is unchanged there.
 # LHPC_MESHTASTIC_WEB_TARBALL IS meshtastic-web-assets.sh's own documented offline input (a local
 # build.tar, verified against the same sha256 pin); the test lab sets it to its pre-fetched copy.
+# PLATFORMIO_BUILD_CACHE_DIR IS PlatformIO's own build cache (compiled objects reused across rebuilds): set, every
+# PlatformIO build shares it; unset, no cache — the same build as before. The test lab keys one by the develop sha.
 for _k in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS",
            "PLATFORMIO_CORE_DIR", "IDF_TOOLS_PATH", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "TMPDIR",
-           "LHPC_QEMU_MIN_FREE_INODES", "LHPC_MESHTASTIC_WEB_TARBALL"):
+           "LHPC_QEMU_MIN_FREE_INODES", "LHPC_MESHTASTIC_WEB_TARBALL", "PLATFORMIO_BUILD_CACHE_DIR"):
     if os.environ.get(_k):
         _FIXED_ENV[_k] = os.environ[_k]
 
