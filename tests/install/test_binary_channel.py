@@ -778,9 +778,17 @@ def test_build_of_a_binary_install_extra_is_not_refused(tmp_path, monkeypatch, b
     """On a binary meshtastic the bridge (binary_extras: a backend's source the artifact does not cover) builds;
     the stack build stays refused. Kill pair: meshcom-gps-relay is uncovered too but shares the covered
     meshcom-qemu tree the artifact overlays, so its build stays refused (the refusal's own reason)."""
+    from lhpc.core import source_registry
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     binary_receipt(svc, "meshtastic")
-    assert "prebuilt binary" not in svc.build("meshtastic-bridge", apply=False).summary
+    bridge = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic-bridge")
+    svc._paths.resolve_source(bridge.source.path).mkdir(parents=True)       # adopted by the binary install
+    source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+        source_rel=bridge.source.path, remote=bridge.source.remote, selector="pinned",
+        resolved_commit=bridge.source.pin_commit, adopted_at=2.0, txn_id="txn-1", components=(bridge.id,)))
+    plan = svc.build("meshtastic-bridge", apply=False)
+    assert plan.ok and plan.summary == "Build plan for 'meshtastic-bridge': 1 component(s).", plan.summary
+    assert not plan.data.get("binary_channel")
     stack = svc.build("meshtastic", apply=False)
     assert not stack.ok and "prebuilt binary" in stack.summary
     binary_receipt(svc, "meshcom")

@@ -23,9 +23,9 @@ import tempfile
 import time
 import traceback
 
+from . import binary_extras, instances, reslock, runtime_fs, web_client
 from . import binary_install as bi
 from . import binary_receipt as brx
-from . import instances, reslock, runtime_fs, web_client
 from .best_effort import best_effort
 from .paths import PathContainmentError
 from .service_base import (
@@ -92,54 +92,8 @@ class BinaryOpsMixin:
         res = self._binary_install(stack_id, apply, recovered=recovered, **kw)
         if recovered:
             res.details = [f"  recovered first: {n}" for n in recovered] + list(res.details)
-        res = self._binary_extras_step(stack_id, res, apply, kw.get("locked", False))
+        res = binary_extras.adopt(self, stack_id, res, apply, kw.get("locked", False))
         return web_client.after_daemon(self, res) if apply and stack_id == web_client.DAEMON else res
-
-    def _binary_extras_step(self, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> ActionResult:
-        """After an ok binary install (fresh, already installed, or an update): each of `binary_extras` absent is
-        adopted at its manifest pin, one at another commit is moved to the pin, one at the pin is kept — the source
-        channel's own plan, reconcile and adoption. `locked`: under the caller's held source locks (auto-install,
-        whose plan locks every sourced path of the stack); else the adoption takes its own. A failure leaves the
-        artifact installed and names the same install again, never a source install of the stack."""
-        extras = self.binary_extras(stack_id) if res.ok else ()
-        if not extras:
-            return res
-        import contextlib
-        import dataclasses
-
-        from . import source_registry
-        st = self.stack(stack_id)
-        groups, conflicts = self._plan_source_groups([(st, c) for c in extras], "pinned", freeze=True)
-        lines, failed = [], [f"  {c}" for c in conflicts or ()]
-        todo = []
-        for path, comp, selector, resolved in () if conflicts else groups:
-            action, why = self._reconcile_group(path, comp)
-            want = (resolved or ("",))[0] or comp.source.pin_commit       # "pinned": the manifest pin
-            if action == "blocked":
-                failed.append(f"  {comp.id}: {why}")
-            elif action == "install" or source_registry.record_state(self._paths, path)[1].resolved_commit != want:
-                todo.append((comp, selector, resolved, action == "update"))
-                lines.append(f"  {'update' if action == 'update' else 'adopt'} {comp.id} (pinned {want[:9]})")
-        if apply and todo and not failed:
-            with contextlib.ExitStack() as adm:
-                try:
-                    self._admit(adm, "install", stack_id)
-                except (AdmissionRefused, reslock.ResourceBusy) as exc:
-                    failed.append(f"  task admission: {exc}")
-                inst = self._installer()
-                for comp, selector, resolved, force in () if failed else todo:
-                    lines.append(f"  [log] {comp.id} -> tail -f {self._paths.under('logs', f'adopt-{comp.id}.log')}")
-                    a = self._adopt_dev_fallback(inst, comp, selector, resolved, force=force, locked=locked)
-                    if a.status == "failed":
-                        failed.append(f"  {comp.id}: {a.detail}")
-                        break
-        data = {**res.data, "changes": int(res.data.get("changes", 0)) + len(todo)}
-        if failed:
-            again = f"lhpc install {stack_id} --yes"
-            return ActionResult(False, f"{res.summary} — but its source part(s) for the backends did not install",
-                                details=[*res.details, *lines, *failed, f"  the binary stays installed; retry: {again}"],
-                                next_commands=[again], data={**data, "binary_extras_failed": True})
-        return dataclasses.replace(res, details=[*res.details, *lines], data=data)
 
     @invalidates_snapshot
     def _binary_install(self, stack_id: str, apply: bool = False, *,

@@ -2411,11 +2411,9 @@ def test_auto_install_build_uses_build_limits(tmp_path, monkeypatch):
     assert all(timeout == 86400.0 and stall == 600.0 for _n, timeout, stall in cli), cli
 
 
-@pytest.mark.parametrize("build_ok", [True, False])
-def test_a_binary_row_builds_the_sources_its_install_adopted(tmp_path, monkeypatch, build_ok):
-    """A binary meshtastic row adopts the bridge (binary_extras) inside binary_install; the row then builds it, as a
-    source row builds its stack, so an image reads nothing "not built" (docs/test-matrix.md). A failed build blocks
-    the row with the bridge's own build command, never a source install of meshtasticd."""
+def _binary_meshtastic_run(tmp_path, monkeypatch, build):
+    """An auto-install run with meshtastic alone selected, on the binary channel; `build(target)` is the build's
+    result. Returns (the run's status, its result, meshtastic's row, the builds as (target, under the run's boundary))."""
     _happy_ops(monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(ControllerService, "binary_install",
@@ -2425,20 +2423,48 @@ def test_a_binary_row_builds_the_sources_its_install_adopted(tmp_path, monkeypat
 
     def _build(self, t, apply=False, auto_install_ctx=None, **k):
         built.append((t, auto_install_ctx is not None))
-        return ActionResult(build_ok or t != "meshtastic-bridge", "built" if build_ok else "bridge build failed")
+        return build(t)
     monkeypatch.setattr(ControllerService, "build", _build)
     svc = _svc(tmp_path)
-    scope = svc._auto_install_scope()
     sel = {st.id: {"install": st.id == "meshtastic", "version": "binary" if st.id == "meshtastic" else "pinned",
                    "tests": False, "tx": False}
-           for st, _ in scope}
+           for st, _ in svc._auto_install_scope()}
     r = svc.auto_install(apply=True, tests=False, selection=sel, emit=lambda s: None)
-    row = {x["id"]: x for x in svc.auto_install_status()["stacks"]}["meshtastic"]
+    st = svc.auto_install_status()
+    return st, r, {x["id"]: x for x in st["stacks"]}["meshtastic"], built
+
+
+@pytest.mark.parametrize("build_ok", [True, False])
+def test_a_binary_row_builds_the_sources_its_install_adopted(tmp_path, monkeypatch, build_ok):
+    """A binary meshtastic row adopts the bridge (binary_extras) inside binary_install; the row then builds it, as a
+    source row builds its stack, so an image reads nothing "not built" (docs/test-matrix.md). A failed build blocks
+    the row with the bridge's own build command, never a source install of meshtasticd."""
+    _st, r, row, built = _binary_meshtastic_run(tmp_path, monkeypatch, lambda t: ActionResult(
+        build_ok or t != "meshtastic-bridge", "built" if build_ok else "bridge build failed"))
     assert built == [("meshtastic-bridge", True)]                     # under the run's boundary
-    assert (row["status"] == "blocked") is not build_ok, row
-    if not build_ok:
+    if build_ok:
+        assert row["status"] == "success" and r.ok, (row, r.summary)
+    else:
+        assert row["status"] == "blocked", row
         assert row["detail"] == "bridge build failed — run `lhpc build meshtastic-bridge --yes`"
         assert not r.ok
+
+
+@pytest.mark.parametrize("stop", ["cancelled", "unsafe"])
+def test_a_binary_row_whose_extra_build_stopped_ends_the_run_as_a_source_row_does(tmp_path, monkeypatch, stop):
+    """The bridge's build in a binary row stops on request, or with its process cessation unproven: the run ends
+    ABORTED, or UNSAFE with the blocking marker — the same as a source row's build (test_build_cancel_writes_aborted,
+    test_build_unverified_writes_blocking_unsafe), never "completed with failures" with the locks released."""
+    ident = {"pid": 5, "starttime": 9, "pgid": 5, "sid": 5}
+    st, r, _row, built = _binary_meshtastic_run(tmp_path, monkeypatch, lambda t: ActionResult(False, stop, data={
+        "cancelled": stop == "cancelled", "unsafe": stop == "unsafe", "unsafe_scope": "session-unverified",
+        "session_ident": ident}))
+    assert built == [("meshtastic-bridge", True)]
+    if stop == "cancelled":
+        assert not r.ok and "ABORTED" in r.summary and st["state"] == "aborted", (r.summary, st["state"])
+    else:
+        assert not r.ok and "UNSAFE" in r.summary and st["state"] == "unsafe", (r.summary, st["state"])
+        assert st["unsafe_scope"] == "session-unverified" and st["session_ident"] == ident
 
 
 def test_a_binary_row_whose_extra_failed_names_only_the_install_again(tmp_path, monkeypatch):

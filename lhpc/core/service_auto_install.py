@@ -11,7 +11,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from . import instances, jobs, runtime_fs, stable_lane, validators
+from . import binary_extras, instances, jobs, runtime_fs, stable_lane, validators
 from . import lifecycle as lifecycle_mod
 from .abortflag import AbortFlag
 from .lifecycle import GUI_MISSING_HINT
@@ -1142,6 +1142,22 @@ class AutoInstallOpsMixin:
                                "acknowledge (recover) before the next run")
             bw()                                     # durable BEFORE the boundary releases the locks
             raise _Unsafe()
+
+        def run_build(r, target, head):
+            # ONE build site for a source row and a binary row's extras: a build that stopped UNSAFE or on
+            # request ends the run here, the same for both.
+            emit(f"==== {head} ====")
+            r["status"] = "building"
+            bw()
+            b = self.build(target, apply=True, auto_install_ctx=ctx, on_component_log=register_log,
+                           should_cancel=_auto_install_abort.requested)
+            for line in b.details:
+                emit(line)
+            if (b.data or {}).get("unsafe"):
+                mark_unsafe(r, b.data, "build")         # persists + raises _Unsafe
+            if (b.data or {}).get("cancelled"):
+                raise _Cancelled()
+            return b
         try:
             with self._auto_install_boundary(run_id, stacks_ids, all_paths) as ctx:
                 # AUTHORITATIVE post-lock stopped recheck: zero mutation on refusal
@@ -1285,14 +1301,8 @@ class AutoInstallOpsMixin:
                             continue
                         emit(f"  [ok] {st.id}: {br.summary}")
                         # The sources a binary install adopted (binary_extras) are built here, as a source row's are.
-                        for x in self.binary_extras(st.id):
-                            emit(f"==== {st.id}: build {x.id} ====")
-                            r["status"] = "building"
-                            bw()
-                            b = self.build(x.id, apply=True, auto_install_ctx=ctx, on_component_log=register_log,
-                                           should_cancel=_auto_install_abort.requested)
-                            for line in b.details:
-                                emit(line)
+                        for x in binary_extras.components(self, st.id):
+                            b = run_build(r, x.id, f"{st.id}: build {x.id}")
                             if not b.ok:
                                 r["status"] = "blocked"
                                 r["detail"] = f"{b.summary} — run `lhpc build {x.id} --yes`"
@@ -1395,19 +1405,7 @@ class AutoInstallOpsMixin:
                             bw()
                             continue
                     if buildable:
-                        emit(f"==== {st.id}: build ====")
-                        r["status"] = "building"
-                        bw()
-                        b = self.build(st.id, apply=True, auto_install_ctx=ctx,
-                                       on_component_log=register_log,
-                                       should_cancel=_auto_install_abort.requested)
-                        for line in b.details:
-                            emit(line)
-                        bdata = b.data or {}
-                        if bdata.get("unsafe"):
-                            mark_unsafe(r, bdata, "build")          # persists + raises _Unsafe
-                        if bdata.get("cancelled"):
-                            raise _Cancelled()
+                        b = run_build(r, st.id, f"{st.id}: build")
                         if not b.ok:
                             r["status"], r["detail"] = "fail", b.summary
                             failed_stacks.add(st.id)

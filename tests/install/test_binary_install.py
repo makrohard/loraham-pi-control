@@ -1950,7 +1950,7 @@ def test_update_without_a_published_binary_names_the_source_channel(
     assert bi.read_journal(svc._paths)[1] == "absent"
 
 
-# --- binary_extras: the sources a binary install adopts for the backends (meshtastic's bridge) ---------------------
+# --- binary_extras.components: the sources a binary install adopts for the backends (meshtastic's bridge) ---------------------
 
 
 def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at="", fail=""):
@@ -2047,24 +2047,50 @@ def test_under_the_auto_install_locks_the_bridge_is_adopted_in_place(tmp_path, m
 
 
 def test_a_binary_install_without_extras_is_unchanged(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
-    """The daemon's binary stack names no backend extra: the same "already installed" result as before, and no
-    adoption."""
+    """The daemon's binary stack names no backend extra: the install's result is exactly the binary install's own
+    (summary, details, data, next commands — nothing added), and no adoption."""
+    import copy
     svc = _svc(tmp_path, monkeypatch)
     binary_receipt(svc, sha="a" * 64)
     stub_pipeline(svc)
-    seen = []
+    seen, inner = [], []
     monkeypatch.setattr(ControllerService, "_adopt_dev_fallback", lambda self, *a, **k: seen.append(a))
+    real = ControllerService._binary_install
+
+    def _spy(self, *a, **k):
+        res = real(self, *a, **k)
+        inner.append(copy.deepcopy((res.ok, res.summary, res.details, res.data, res.next_commands)))
+        return res
+    monkeypatch.setattr(ControllerService, "_binary_install", _spy)
     res = svc.install("daemon", source="binary", apply=True)
     assert res.ok and "already" in res.summary and res.data["changes"] == 0, (res.summary, res.details)
+    assert inner == [(res.ok, res.summary, res.details, res.data, res.next_commands)]
+    assert seen == []
+
+
+def test_an_unpinned_backend_source_is_not_adopted(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
+    """An extra without a manifest pin has no commit to adopt at: the install leaves it out, rather than re-adopting
+    it with force on every install (its wanted commit would be empty)."""
+    import dataclasses
+    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    st, real = svc.stack("meshtastic"), ControllerService.stack
+    bare = dataclasses.replace(st, components=type(st.components)(
+        dataclasses.replace(c, source=dataclasses.replace(c.source, pin_commit="")) if c.id == "meshtastic-bridge"
+        else c for c in st.components))
+    monkeypatch.setattr(ControllerService, "stack", lambda self, sid: bare if sid == "meshtastic" else real(self, sid))
+    plan = svc.install("meshtastic", source="binary", apply=False)
+    assert plan.ok and not any("meshtastic-bridge" in ln for ln in plan.details), plan.details
     assert seen == []
 
 
 def test_binary_extras_leave_out_what_the_artifact_covers(tmp_path, monkeypatch):
     """A backend_depends entry the artifact covers is the artifact's, never adopted: the covered filter decides."""
     import dataclasses
+
+    from lhpc.core import binary_extras
     svc = _svc(tmp_path, monkeypatch)
-    assert [c.id for c in svc.binary_extras("meshtastic")] == ["meshtastic-bridge"]
+    assert [c.id for c in binary_extras.components(svc, "meshtastic")] == ["meshtastic-bridge"]
     spec = svc.binary_spec("meshtastic")
     monkeypatch.setattr(ControllerService, "binary_spec", lambda self, sid: dataclasses.replace(
         spec, covers=(*spec.covers, "meshtastic-bridge")) if sid == "meshtastic" else None)
-    assert svc.binary_extras("meshtastic") == ()
+    assert binary_extras.components(svc, "meshtastic") == ()
