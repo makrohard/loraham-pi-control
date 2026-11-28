@@ -27,13 +27,14 @@ _TRANSPORT = re.compile(
     r"|curl: \((?:5|6|7|28|35|52|56)\)")
 _CURL = re.compile(r"curl: \(\d+\)")
 # pip's outage shape: its retries ran out on a connection error, and only then it reports that
-# no version satisfies the requirement (pip 25 and 26 end on the second of these two lines). A
-# version that does not exist has no exhausted retry.
+# no version satisfies the requirement (pip 25 and 26 end on the second of these two lines) and
+# lists no version it saw. A version that does not exist has no exhausted retry, or a version list:
+# an index that answered (another one may still have timed out).
 _PIP_EXHAUSTED = re.compile(r"Retry\(total=0\b.*(?:NewConnectionError|ConnectTimeoutError"
-                            r"|ReadTimeoutError|NameResolutionError|Failed to resolve"
-                            r"|name resolution)")
-_PIP_NOT_FOUND = re.compile(r"Could not find a version that satisfies the requirement"
-                            r"|No matching distribution found for")
+                            r"|ReadTimeoutError|NameResolutionError|name resolution)")
+_PIP_FIND = re.compile(r"Could not find a version that satisfies the requirement")
+_PIP_NOT_FOUND = re.compile(_PIP_FIND.pattern + r"|No matching distribution found for")
+_PIP_VERSIONS = re.compile(r"\(from versions: (?!none\))")
 
 
 def external_unavailable(what: str, text: str) -> str:
@@ -50,8 +51,15 @@ def external_unavailable(what: str, text: str) -> str:
         cause = next((x.strip() for x in reversed(lines[:at]) if _CURL.search(x)), "")
         if _TRANSPORT.search(cause):
             line = f"{line} ({cause})"
-    if not (_TRANSPORT.search(line)
-            or (_PIP_NOT_FOUND.search(line)
-                and any(_PIP_EXHAUSTED.search(x) for x in lines[:at]))):
+    if not (_TRANSPORT.search(line) or _pip_outage(lines, at)):
         return ""
     return f"EXTERNAL-UNAVAILABLE what={what}\n{' '.join(line.split())[:300]}\n"
+
+
+def _pip_outage(lines: list, at: int) -> bool:
+    """The decisive line `lines[at]` is pip's "no version" after its retries ran out, and the nearest
+    "Could not find a version" line (that one or above it) lists no version."""
+    if not (_PIP_NOT_FOUND.search(lines[at]) and any(_PIP_EXHAUSTED.search(x) for x in lines[:at])):
+        return False
+    find = next((x for x in reversed(lines[:at + 1]) if _PIP_FIND.search(x)), "")
+    return not _PIP_VERSIONS.search(find)
