@@ -134,7 +134,9 @@ remote to the lab user's `~/.gitconfig`, so the product's own, unchanged `git cl
 them. It is a file in `HOME` because the product's command runner passes `HOME` to git and drops
 `GIT_CONFIG_GLOBAL`. A step with no network proves every listed remote resolves locally, and the
 lane proves, through that runner, that each one resolves to its mirror before its tests start;
-the list is every manifest remote but the few that script names, each with its reason. The
+the list is every manifest remote but the few that script names, each with its reason. Release-verify
+then points the firmware mirror's `develop` at `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`),
+so its dev lane clones that one recorded commit; a commit the mirror lacks stops the job there. The
 lhpc-binaries artifacts the testlab lane's reset installs (meshcom and meshtastic) are mirrored the
 same way (`.github/scripts/mirror-binaries.py`: every candidate for the image's target, through the
 API asset URL with the job's token), proved complete with no network, and read by the product

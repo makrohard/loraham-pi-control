@@ -12,10 +12,15 @@
     mirror-sources.py cli-requirements <manifest>   the Meshtastic CLI venv's pip requirements
     mirror-sources.py web-tarball <manifest>   "<url> <sha256>" of the Meshtastic web client's
                                                build.tar the manifest pins
+    mirror-sources.py pin-dev <dir> <manifest> <component> <sha>
+                                               point <component>'s `dev_branch` in its mirror at
+                                               <sha>; exit 1 if the mirror lacks that commit
 
 `graywolf-version` and `cli-requirements` serve the slow-build job's acquisition of the timed
 operations' transfers; `cli-requirements` and `web-tarball` the testlab job's acquisition of the
-lane's transfers.
+lane's transfers. `pin-dev` fixes what a lane's dev lane clones: the product resolves a dev
+branch by `git ls-remote <remote> refs/heads/<dev_branch>`, which the mirror then answers with
+<sha> (release-verify's daemon leg: testlab/meshtastic-develop.sha).
 
 The workflow fetches each mirror before the lane (with the transfer backoff) and the lane copies
 <dir>/gitconfig to the lab user's ~/.gitconfig, so the product's own `git clone <remote>` resolves
@@ -43,7 +48,6 @@ from pathlib import Path
 # component's remote still gets it mirrored.
 NOT_MIRRORED = {
     "radiolib": "the lab substitutes a local fake for RadioLib",
-    "meshtastic": "meshtastic comes from the binary channel on the lab's aarch64 runner",
     "meshcom-firmware": "meshcom comes from the binary channel",
     "meshcom-bridge": "meshcom comes from the binary channel",
 }
@@ -155,6 +159,24 @@ def web_tarball(manifest: Path) -> str:
     raise SystemExit(f"no meshtastic-web-assets.sh step in {manifest}")
 
 
+def pin_dev(directory: Path, manifest: Path, component: str, sha: str) -> int:
+    """Point `component`'s dev branch in its mirror at `sha`. git refuses a commit the mirror does not hold."""
+    src = next((c.get("source") or {} for st in tomllib.loads(manifest.read_text())["stack"]
+                for c in st.get("component", ()) if c.get("id") == component), {})
+    if not (src.get("remote") and src.get("dev_branch") and re.fullmatch(r"[0-9a-f]{40}", sha)):
+        print(f"NOT PINNED  {component}: needs a remote, a dev_branch and a 40-hex sha (got {sha!r})",
+              file=sys.stderr)
+        return 1
+    ref = f"refs/heads/{src['dev_branch']}"
+    r = subprocess.run(["git", "-C", str(directory / mirror_name(src["remote"])), "update-ref", ref, sha],
+                       capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        print(f"NOT PINNED  {src['remote']} {ref}: {sha} — {r.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(f"pinned  {src['remote']} {ref} = {sha}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     cmd, *args = argv or ["help"]
     if cmd == "list" and len(args) == 1:
@@ -173,6 +195,8 @@ def main(argv: list[str]) -> int:
         print(cli_requirements(Path(args[0])))
     elif cmd == "web-tarball" and len(args) == 1:
         print(web_tarball(Path(args[0])))
+    elif cmd == "pin-dev" and len(args) == 4:
+        return pin_dev(Path(args[0]), Path(args[1]), args[2], args[3])
     else:
         print(__doc__, file=sys.stderr)
         return 2
