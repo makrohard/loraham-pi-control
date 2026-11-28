@@ -107,6 +107,15 @@ def _radio_side(comp):
     return [(r.key, r.mode.value) for r in comp.resources if r.kind.value in ("radio-band", "spi-bus", "daemon-socket")]
 
 
+_COMMON_REQUIRES = ["curl", "/usr/include/yaml-cpp/yaml.h", "{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"]
+_UNIT = "/etc/systemd/system/multi-user.target.wants/meshtasticd.service"
+
+
+def _requires(comp):
+    """`comp`'s requirements, each by what it checks (a command, a file, groups or a file that must be absent)."""
+    return [q.cmd or q.check_file or ",".join(q.groups) or q.absent_file for q in comp.requires]
+
+
 def _order(svc, rid):
     order = svc._run_order(SID, instances.copy_of(svc, SID, rid)[0])
     return [c.id for _s, c in order], next(c for _s, c in order if c.id == SID), order
@@ -119,7 +128,7 @@ def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_clai
         "loraham-daemon", "meshtastic-bridge", SID]
     assert _radio_side(mt) == [("loraham.daemon-socket.{radio:868}", "consumer"),
                                ("loraham.daemon-socket.{radio:433}", "consumer")]
-    assert not [q for q in mt.requires if q.check_file == "/dev/spidev0.0" or q.groups]
+    assert _requires(mt) == [*_COMMON_REQUIRES, _UNIT]                             # no spidev, no spi/gpio groups
     bridge = next(c for _s, c in order if c.id == "meshtastic-bridge")
     argv = commands.expand_argv(bridge.run_argv, bridge, {}, None, "/rt", "/rt/src/b", "868",
                                 inst=instances.copy_of(_svc(tmp_path), SID, "r4")[0], daemon={"power": "14"})
@@ -132,7 +141,7 @@ def test_the_spi_backend_runs_as_before(tmp_path):
     assert "loraham-daemon" not in ids and "meshtastic-bridge" not in ids
     assert _radio_side(mt) == [("loraham.radio.{radio:868}", "exclusive"), ("loraham.radio.{radio:433}", "exclusive"),
                                ("spi.bus.0.unlocked", "exclusive")]
-    assert {q.check_file or ",".join(q.groups) for q in mt.requires} >= {"/dev/spidev0.0", "spi,gpio"}
+    assert _requires(mt) == [*_COMMON_REQUIRES, "/dev/spidev0.0", "spi,gpio", _UNIT]
 
 
 # ---- the rendered meshtasticd.yaml (T2; spi byte-identical: tests/stacks/test_meshtastic_uputronics.py) --------------
@@ -196,4 +205,13 @@ def test_the_marker_is_a_byte_search_cached_by_the_files_mtime_and_size(tmp_path
     st = exe.stat()
     exe.write_bytes(CAPABLE.replace(b"TransparentDevice", b"XransparentDevice"))     # the same size ...
     os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))                     # ... a newer mtime
+    assert not instances.marker_ok(exe, "TransparentDevice")
+
+
+def test_the_marker_is_found_across_a_read_chunk(tmp_path):
+    # the binary is read in 1 MiB chunks, not mapped (a mapping faults with SIGBUS when a build rewrites it in place)
+    exe = tmp_path / "bin"
+    exe.write_bytes(b"\0" * ((1 << 20) - 5) + b"TransparentDevice")                     # the needle straddles chunk 1/2
+    assert instances.marker_ok(exe, "TransparentDevice")
+    exe.write_bytes(b"\0" * ((1 << 20) - 5) + b"Transparent" + b"\0" + b"Device")
     assert not instances.marker_ok(exe, "TransparentDevice")

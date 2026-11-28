@@ -117,6 +117,7 @@ def test_every_app_ends_with_its_logs_its_programs_then_its_rf_log(tmp_path, web
         entries = [(p, href) for p, href in tree.items() if p[:2] == (st.name, "Logs") and len(p) > 2
                    and p[-1] not in _GROUPS]
         below = {p[-1]: href for p, href in entries}
+        assert all(st.component(cid) is not None for cid in programs), (sid, programs)   # each listed program exists
         want = {st.component(cid).name: f"/logs/{cid}" for cid in programs}
         assert {k: _q(v)[0] for k, v in below.items() if k != "RF log"} == want, sid
         if rf is not None:                             # programs, then the RF log (of the flat list / Per radio)

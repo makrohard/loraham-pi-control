@@ -727,7 +727,8 @@ class StopOpsMixin:
         # controller/GUI/mode/band refusals the public `start()`/`stop()` would repeat, and
         # going through them again would drop the request memo and the snapshot between the
         # two legs — a second full assessment inside the web Restart click.
-        res = self._start_impl(target, apply=False, band=band, inst=inst)
+        with instances.first_start(self, self._owner_stack_id(target), inst, False) as _r:   # as its start's apply (MT §3.3)
+            res = _r or self._start_impl(target, apply=False, band=band, inst=inst)
         if not res.ok:
             return ActionResult(False, res.summary.replace("start", "restart", 1),
                                 details=res.details, data=res.data,

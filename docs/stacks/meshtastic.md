@@ -57,8 +57,9 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
   before; on a USB radio the save and the start are refused.
 
-An unsaved radio's backend is decided at its first start: an SPI radio is saved `daemon` when the build has transparent
-radio, else it runs `spi` (what earlier versions ran). Set it after that to change it
+A USB radio runs `daemon`, its only backend. An unsaved SPI radio's backend is decided at its first start on a build
+with transparent radio: it is then saved `daemon`. Until then it runs `spi` (what earlier versions ran) and nothing is
+saved, so choosing `spi` then keeps nothing. After that a choice is kept, `spi` included
 (`lhpc config meshtastic@<rid> backend daemon|spi`, then restart).
 
 ## Native build
