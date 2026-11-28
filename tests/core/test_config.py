@@ -59,7 +59,7 @@ def test_non_utf8_pre_image_is_a_typed_refusal(tmp_path):
 @pytest.mark.parametrize("body", [b"# \xff\n", b"node_name = \n"], ids=["non-utf8", "malformed"])
 def test_a_backend_save_over_a_file_that_does_not_read_is_a_typed_refusal(tmp_path, body):
     # MT A1e: a stored backend has no default, read before the transaction for a posted backend only (no hardware
-    # list: the stack's own file, no instance ports to check first); red-before (46ddb405): ConfigError out of the save
+    # list: the stack's own file, no instance ports to check first)
     from stores_fixture import own_file
     svc = ControllerService(paths=_paths(tmp_path))
     p = own_file(svc, "meshtastic")
