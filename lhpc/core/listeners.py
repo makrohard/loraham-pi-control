@@ -111,6 +111,16 @@ def free_port(owners: dict, start: int, also=()) -> int | None:
 
 
 def param_conflicts(svc, changes, inst=None) -> list[str]:
+    """_param_conflicts, fail-closed: when a config file the inventory reads does not read (ConfigError), no port is
+    known, so the save is refused with that error's line (it names the file)."""
+    from .config import ConfigError
+    try:
+        return _param_conflicts(svc, changes, inst)
+    except ConfigError as exc:
+        return [str(exc)]
+
+
+def _param_conflicts(svc, changes, inst=None) -> list[str]:
     """The refusals for a stack config save of instance `inst` (the one the save writes; None without a hardware
     list): each changed port param whose base, or whose port on its instance's radio, is outside 1024..65535 (W409s:
     a saved base sets its own instance's port only), or whose port is already another owner's (`stack_listeners`, `nginx_listeners`: exact ports, DEC-W409p).
