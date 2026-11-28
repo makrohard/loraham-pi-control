@@ -121,9 +121,9 @@ for b in "${BLOCKS[@]}"; do
   if [ "$fetch" = 1 ]; then g 'rm -f .curlrc' || fail "stage=curlrc block=$n (not removed)"; fi
   say "block $n rc $rc $(( $(date +%s) - t0 ))s"
   [ "$rc" -eq 0 ] && continue
-  step=$(python3 "$HERE/classify.py" steplog "$EV/block-$n.log")
+  step=$(python3 "$HERE/classify.py" steplog "$EV/block-$n.log") || step=     # no step log: the block's own verdict
   args=("$EV/block-$n.log")
-  if [ -n "$step" ] && g "cat '$step'" > "$EV/step-$n.log" 2>/dev/null; then args+=("$EV/step-$n.log"); fi
+  if [ -n "$step" ] && g "cat $(printf %q "$step")" > "$EV/step-$n.log" 2>/dev/null; then args+=("$EV/step-$n.log"); fi
   if ext=$(python3 "$HERE/classify.py" "doc-run-block-$n" "${args[@]}"); then verdict "$ext"; exit 75; fi
   fail "block=$n rc=$rc" "$rc"
 done
