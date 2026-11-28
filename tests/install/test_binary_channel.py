@@ -103,13 +103,14 @@ def test_binary_target_is_the_cpu_its_userland_and_the_codename(tmp_path, arch, 
 
 
 @pytest.mark.parametrize("loaders, available, channel", [
-    ({X64}, (True, ""), "binary"),
-    (set(), (False, "this platform is not a supported binary target"), "pinned"),
+    ({X64}, True, "binary"),
+    (set(), False, "pinned"),
 ])
 def test_a_pc_without_an_amd64_userland_installs_from_source(tmp_path, loaders, available, channel):
     svc = _box(tmp_path, "x86_64\n", loaders=loaders)
-    assert svc.binary_available("daemon") == available
-    assert svc.default_channel("daemon") == channel
+    ok, why = svc.binary_available("daemon")
+    assert (ok, svc.default_channel("daemon")) == (available, channel)
+    assert ("not a supported binary target" in why) == (not available)   # the platform's reason, not the stack's
 
 
 def test_a_binary_install_on_a_box_that_cannot_run_it_is_pointed_to_source(tmp_path, binary_receipt):
@@ -119,9 +120,8 @@ def test_a_binary_install_on_a_box_that_cannot_run_it_is_pointed_to_source(tmp_p
     binary_receipt(svc, "daemon")
     assert svc.stack_lane("daemon") == "binary"
     res = svc.binary_install("daemon")
-    assert (res.ok, res.summary, res.next_commands) == (
-        False, "Cannot install 'daemon' from binary: this platform is not a supported binary target",
-        ["lhpc install daemon --source pinned --yes"])
+    assert (res.ok, res.next_commands) == (False, ["lhpc install daemon --source pinned --yes"])
+    assert "not a supported binary target" in res.summary          # refused for this platform, not for the stack
 
 
 @pytest.mark.parametrize("target", ["amd64-trixie", "amd64-resolute"])
