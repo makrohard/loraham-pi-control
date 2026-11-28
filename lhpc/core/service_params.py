@@ -81,7 +81,8 @@ def _derived(p) -> bool:
     """DEC-W384q: a hidden row computed from the instance (its sockets, ports, paths): LHPC sets it; a save refuses it
     and a stored value is never read. Secret hidden rows (keys, passwords) are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
-                and (getattr(p, "default_template", "") or "{rid}" in str(p.default) or getattr(p, "panel_power", False)))             # restart_marker_payload: read the committed marker itself
+                and (getattr(p, "default_template", "") or "{rid}" in str(p.default) or "{instance_mac}" in str(p.default)
+                     or getattr(p, "panel_power", False)))             # restart_marker_payload: read the committed marker itself
 
 # MeshCore's position is controller-owned: a LIVE source feeds it through the meshcore-gps
 # bridge, and `fixed` writes static coordinates. Either way the values come from the one
@@ -1909,6 +1910,8 @@ class ParamsConfigMixin:
             if "{gps_" in out:
                 for token, value in gps_values.items():
                     out = out.replace(token, value)
+            if "{instance_mac}" in out:                 # M2d: this radio's own MAC (its node number), r1: none
+                out = out.replace("{instance_mac}", _instances.instance_mac(self, getattr(inst, "rid", "") or ""))
             return out
 
         stored = self.file_config_values(target, band, inst)

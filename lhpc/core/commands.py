@@ -19,6 +19,8 @@ entry is either a literal token or a single whole placeholder. Placeholders:
     {instance_index}  -> N - 1 on rN ("0" for r1 and the TEMPLATE): a helper's own instance number (meshcom's run.sh
                          --instance, K7); {instance_index_dir} -> "<N - 1>/" ("" for 0): that helper's run directory
                           (/dev/shm, where a per-radio directory could be pre-created by another user)
+    {instance_mac}    -> rN's own node MAC (n >= 2) in a generated config file, "" on r1 and the TEMPLATE
+                         (instance_mac: the key is then left out)
     {runtime}/{source}  -> may appear INSIDE a literal token to build a path
                           (controller-derived, never user input)
 
@@ -29,6 +31,7 @@ change the executable/cwd/env, or become shell syntax. Tokens are executed with
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import math
 import os
@@ -94,6 +97,15 @@ class Instance:
 def instance_index(rid: str) -> int:
     """rN's helper instance number, N - 1 (r1 and no radio: 0, a helper's single-instance layout; K7)."""
     return int(rid[1:]) - 1 if rid else 0
+
+
+def instance_mac(machine_id: str, rid: str) -> str:
+    """rN's own MAC (n >= 2) for `{instance_mac}`: locally administered unicast, `02:` + the first five bytes of
+    sha256(machine-id + rN), stable per box and radio. "" on r1, the TEMPLATE and without a machine-id: the key is left
+    out, so that node keeps the one the host gives it (Meshtastic's node number follows the MAC)."""
+    if instance_index(rid) < 1 or not machine_id:
+        return ""
+    return "02:" + ":".join(f"{b:02X}" for b in hashlib.sha256((machine_id + rid).encode()).digest()[:5])
 
 
 TEMPLATE = Instance()             # the manifest's template values (the bases, no `<rid>/`): never a running instance
