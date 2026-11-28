@@ -56,6 +56,7 @@ if [ "$1" = clone ]; then mkdir -p "${@: -1}" && echo mirror > "${@: -1}/HEAD"; 
 # python3 on the driver: the real one, except that `mirror-sources.py config` fails when $FAKE_DRIVER/configfail exists.
 FAKE_DRIVER_PY = r"""#!/usr/bin/env bash
 if [ -e "$FAKE_DRIVER/configfail" ] && [ "${2-}" = config ]; then exit 1; fi
+if [ -e "$FAKE_DRIVER/classifyfail" ] && [[ $1 == */classify.py ]]; then exit 1; fi
 exec "$REAL_PYTHON" "$@"
 """
 # The tools a person's login PATH has in the guest (the scratch .profile prepends their dir, so a host /etc/profile
@@ -327,6 +328,49 @@ def test_a_red_block_is_external_only_when_its_decisive_line_is_a_failed_transfe
         assert p.returncode == 0 and p.stdout.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=doc-run-block-001", p
     else:
         assert p.returncode == 1 and p.stdout == "", p
+
+
+# apt's own line forms of each network or server why (an E: of the package fetch; a W: of the index fetch before a
+# resolution E:, rule (b)); each is a transfer, a 404 of the same form is not.
+APT_WHYS = ["Temporary failure resolving 'deb.debian.org'",
+            "Could not connect to deb.debian.org:80 (151.101.2.132), connection timed out",
+            "Connection timed out [IP: 151.101.2.132 80]",
+            "Connection failed [IP: 151.101.2.132 80]",
+            "503  Service Unavailable [IP: 151.101.2.132 80]"]
+
+
+@pytest.mark.parametrize("why", APT_WHYS)
+@pytest.mark.parametrize("form", ["E: Failed to fetch http://deb.debian.org/debian/pool/main/z/zstd/zstd_1.5.7_amd64.deb"
+                                  "  {why}\nE: Unable to fetch some archives, maybe run apt-get update or try with "
+                                  "--fix-missing?\n",
+                                  "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  {why}\n"
+                                  "E: Unable to locate package zstd\n"])
+def test_every_apt_network_why_is_a_transfer(tmp_path, form, why):
+    f = tmp_path / "block.log"
+    f.write_text(form.format(why=why))
+    p = subprocess.run([sys.executable, str(CLASSIFY), "doc-run-block-003", str(f)], capture_output=True, text=True,
+                       check=False)
+    assert p.returncode == 0 and p.stdout.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=doc-run-block-003", p
+
+
+def test_a_classifier_that_cannot_run_still_ends_the_run_with_a_verdict(tmp_path):
+    """A crash of classify.py (here: python3 fails for it) leaves the block's own DOC-RUN-FAILED line first."""
+    drv = tmp_path / "driver"
+    drv.mkdir()
+    (drv / "classifyfail").write_text("")
+    p, _, _ = _run(tmp_path, page(FETCH, CLONE, "echo error: boom; exit 4"))
+    assert p.returncode == 4 and p.stdout.splitlines()[0] == "DOC-RUN-FAILED block=003 rc=4", p.stdout + p.stderr
+
+
+def test_a_step_log_path_with_a_quote_is_read_whole(tmp_path):
+    step = tmp_path / "guest" / "home" / "it's" / "build-x.log"
+    block = (f"mkdir -p \"{step.parent}\"\n"
+             f"echo \"fatal: unable to access 'https://h.invalid/': Could not resolve host: h.invalid\" > \"{step}\"\n"
+             f"echo \"  [failed] build x (rc 1, log {step})\"\nexit 1")
+    p, _, ev = _run(tmp_path, page(FETCH, CLONE, block))
+    assert p.returncode == 75, p.stdout + p.stderr
+    assert (ev / "step-003.log").read_text() == (
+        "fatal: unable to access 'https://h.invalid/': Could not resolve host: h.invalid\n")
 
 
 def test_the_typed_line_is_dropped_by_lhpcs_own_pattern_object(tmp_path):
