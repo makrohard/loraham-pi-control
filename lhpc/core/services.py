@@ -1153,7 +1153,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         for dev in (_SPI_DEV, _GPIO_DEV):
             chk = hardware.check_char_device(sys, dev)
             details.append(f"  {dev}: {chk.detail}")
-        details.extend(f"  {x}" for x in [*spi_mode.doctor_lines(self._paths, instances.stacks_in_use(self), self._lifecycle().source_dir), *radio_start.doctor_usb(self)])   # B5 Table D: the USB lines
+        details.extend(f"  {x}" for x in [*spi_mode.doctor_lines(self._paths, instances.stacks_in_use(self), self._lifecycle().source_dir), *radio_start.doctor_usb(self), *instances.support_doctor_lines(self)])   # B5 Table D: the USB lines; the support list
 
         # Configured source paths present?
         present = missing = covered = 0

@@ -61,3 +61,28 @@ def test_the_bootstrap_lines_without_an_os_release_say_so(tmp_path):
                        capture_output=True, text=True, timeout=30)
     assert (r.returncode, r.stdout) == (0, "platform=\n")
     assert "WARNING: unsupported platform (x86_64, no /etc/os-release)" in r.stderr
+
+
+@pytest.mark.parametrize("machine, stack, backend, expected", [
+    ("x86_64", "meshtastic", "spi", "unsupported on x86_64 (needs SPI)"),
+    ("amd64", "reticulum", "spi", "unsupported on amd64 (needs SPI)"),
+    ("x86_64", "reticulum", "daemon", ""),             # another backend of the same stack is never on the list
+    ("x86_64", "meshtastic", "daemon", ""),
+    ("x86_64", "kiss", "daemon", ""),
+    ("aarch64", "meshtastic", "spi", ""),              # a Pi runs everything
+    ("", "meshtastic", "spi", ""),                     # an unknown machine is not held to the list
+])
+def test_the_support_list_names_what_a_pc_cannot_run(machine, stack, backend, expected):
+    assert platforms.unsupported(machine, stack, backend) == expected
+
+
+def test_the_doctor_lines_are_the_list_rows_that_apply():
+    assert platforms.doctor_lines("x86_64") == ["meshtastic spi backend: unsupported on x86_64 (needs SPI)",
+                                                "reticulum spi backend: unsupported on x86_64 (needs SPI)"]
+    assert platforms.doctor_lines("aarch64") == []
+
+
+@pytest.mark.parametrize("files, expected", [({"/proc/sys/kernel/arch": "x86_64\n"}, "x86_64"), ({}, "")])
+def test_kernel_arch_reads_the_cpu_through_the_fs_seam(files, expected):
+    from lhpc.core.probes.backends import FakeSystem
+    assert platforms.kernel_arch(FakeSystem(files=files).system.fs) == expected

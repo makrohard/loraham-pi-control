@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 
-from . import commands, known_bands, radio_models, radios, resources
+from . import commands, known_bands, platforms, radio_models, radios, resources
 
 _RID_RE = re.compile(r"r[1-9][0-9]?")
 
@@ -63,6 +63,29 @@ def backend_of(svc, sid: str, comp, rid: str) -> str:
         return _saved_backend(svc, sid, comp, svc._stack_config_cached(sid, "", commands.Instance(rid)))
     except (ConfigError, OSError):
         return _saved_backend(svc, sid, comp, {})
+
+
+def radio_backend(svc, stack, rid: str) -> str:
+    """How `<stack>@<rid>` reaches its radio: its keyed component's backend (reticulum: daemon | spi), else the
+    stack's radio_access."""
+    comp = next((c for c in stack.components if keyed(c)), None)
+    return (backend_of(svc, stack.id, comp, rid) if comp is not None else "") or stack.radio_access
+
+
+def support_warnings(svc, sid: str, inst) -> list:
+    """The start's `[warning]` lines from the platform support list: "<sid>: unsupported on x86_64 (needs SPI)" when
+    this machine cannot run the instance's backend. Never a refusal; [] everywhere else."""
+    stack = svc.stack(sid)
+    if stack is None:
+        return []
+    why = platforms.unsupported(platforms.kernel_arch(svc._system.fs), sid,
+                                radio_backend(svc, stack, getattr(inst, "rid", "") or ""))
+    return [f"{sid}: {why}"] if why else []
+
+
+def support_doctor_lines(svc) -> list:
+    """The doctor's support-list lines for this machine (platforms.doctor_lines)."""
+    return platforms.doctor_lines(platforms.kernel_arch(svc._system.fs))
 
 
 def _saved_backend(svc, sid: str, comp, stored: dict) -> str:

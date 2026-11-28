@@ -8,6 +8,8 @@ Added
   prints a warning and continues.
 - On a PC, `bootstrap-deps.sh` leaves out the Pi-only parts (`config.txt`, `liblgpio-dev`, the spi/gpio grant, the
   time source when the PC has a hardware clock); a stack start no longer requires a group the system does not have.
+- On a PC, `lhpc doctor` and a start of Meshtastic or of Reticulum's `spi` backend say *unsupported on x86_64 (needs
+  SPI)*; the start is not refused.
 
 ## 0.14.4
 
