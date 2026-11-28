@@ -133,6 +133,20 @@ def test_the_result_line_names_a_stage_that_ended_before_its_own_line(tmp_path, 
     assert (ev / "result.txt").read_text() == want + "\n" == summary.read_text()
 
 
+def test_a_stage_that_wrote_its_own_result_line_keeps_it(tmp_path):
+    # G2 391 fold read F2: the page step writes "no python3 on the driver" and exits 1 (outcome failure); the result
+    # step keeps that line and adds nothing to the summary (without the guard it was "stage page ended failure ...")
+    ev, summary = tmp_path / "ev", tmp_path / "summary"
+    ev.mkdir(); own = "WSL2-PROBE RESULT: no python3 on the driver\n"
+    (ev / "result.txt").write_text(own); summary.write_text("")
+    env = {"PATH": "/usr/bin:/bin", "EV": str(ev), "GITHUB_STEP_SUMMARY": str(summary),
+           "STAGES": "wsl:25:success systemd:15:success page:55:failure", "KERNEL": "k-WSL2", "VER": "13", "STATE": "running"}
+    r = subprocess.run(["bash", "-c", _step("name", "The result line")["run"]], env=env, capture_output=True, text=True,
+                       timeout=30, check=False)
+    assert r.returncode == 0, r.stderr
+    assert (ev / "result.txt").read_text() == own and summary.read_text() == ""
+
+
 def test_a_driver_without_python3_ends_in_its_own_result_line():
     assert ('python3 --version | tee -a "$EV/runner.txt" || {\n'
             '  echo "WSL2-PROBE RESULT: no python3 on the driver" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"; exit 1; }'

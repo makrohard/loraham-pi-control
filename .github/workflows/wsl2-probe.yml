@@ -101,7 +101,7 @@ jobs:
           fi
           python3 --version | tee -a "$EV/runner.txt" || {
             echo "WSL2-PROBE RESULT: no python3 on the driver" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
-          # the Windows host id stays out of the uploaded evidence: doc-run reads it from the runner's temp dir
+          # the Windows host id stays out of the uploaded evidence: doc-run reads it from the temp dir of the runner
           hid=$(cygpath -u "$RUNNER_TEMP")/host-id
           powershell.exe -NoProfile -Command '(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Cryptography).MachineGuid' \
             | tr -d '\r' > "$hid"
