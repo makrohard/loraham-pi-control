@@ -26,10 +26,12 @@ TARGET = "~/loraham-pi-control/src/loraham-pi-control"
 FETCH = f"curl -fsSL {RAW}bootstrap-deps.sh -o bootstrap-deps.sh"
 CLONE = f"git clone {LHPC} {TARGET}"
 
-# The guest: every call logged with the command and whether ~/.curlrc exists at that moment; the machine-id, boot id,
-# reboot and systemd state answered by the fake; anything else run in the scratch HOME through bash, stdin passed on.
+# The guest: every call logged with the command and whether ~/.curlrc exists at that moment (its ssh options in
+# opts.log); the machine-id, boot id, reboot and systemd state answered by the fake; anything else run in the
+# scratch HOME through bash, stdin passed on.
 FAKE_SSH = r"""#!/usr/bin/env bash
-G=$FAKE_GUEST; shift; cmd="$*"
+G=$FAKE_GUEST; o=(); while [ $# -gt 0 ] && [ "$1" != guest ]; do o+=("$1"); shift; done; shift; cmd="$*"
+printf '%s\n' "${o[*]}" >> "$G/opts.log"
 printf '%s\tcurlrc=%s\n' "$cmd" "$([ -e "$G/home/.curlrc" ] && echo yes || echo no)" >> "$G/calls.log"
 f=$(cat "$G/fail_on" 2>/dev/null) || f=
 if [ -n "$f" ] && [[ $cmd == *"$f"* ]]; then exit 1; fi
@@ -202,6 +204,14 @@ def test_a_reboot_block_is_a_reboot_the_run_waits_for(tmp_path):
     assert cs.index("sudo systemctl reboot") < cs.index("bash -l -eo pipefail doc-run/004.sh")
     assert (g / "boot_id").read_text() == "boot-2\n" and (g / "home" / "m4").exists()
     assert "boot-2" in (ev / "block-003.log").read_text()
+
+
+def test_every_guest_call_ends_a_dead_connection_so_a_wait_bound_can_fire(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE, "sudo reboot", "echo after > m4"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    opts = (g / "opts.log").read_text().splitlines()
+    assert len(opts) == len(calls(g)) > 0
+    assert set(opts) == {"-o ServerAliveInterval=10 -o ServerAliveCountMax=3"}
 
 
 def test_the_curl_config_exists_only_while_the_fetch_block_runs(tmp_path):
