@@ -244,6 +244,8 @@ jobs:
     # to be exactly the candidate manifest's commits. The daemon and RadioLib are the lab's
     # fixtures, so they are NOT proved here — their artifact is proved by the binary builder's
     # own smoke and clean-runtime test, and their pins move by hand.
+    # After that proof the daemon leg runs Meshtastic on backend daemon from the develop
+    # commit in testlab/meshtastic-develop.sha, the bridge at the candidate's pin.
     # `main` pushes and explicit dispatch only. It used to run on every push, including `dev`,
     # which spent half an hour proving a commit nobody was about to release and made the lane's
     # own description untrue.

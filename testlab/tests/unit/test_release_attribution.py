@@ -1600,3 +1600,56 @@ def test_the_meshcom_case_refuses_a_login_or_a_broken_asset(meshcom_node, change
     text = str(exc.value)
     assert why.format(port=port) in text
     assert "STACK-REGRESSION" not in text                       # the component still runs: no stack blamed
+
+
+# --- the daemon leg: nothing it runs is marked ------------------------------------------------------------------
+
+def _meshtastic_typed_at_its_own_step() -> str:
+    """`lhpc build`'s typed failure at meshtastic's OWN step (`pio run`, attributable in the real recipe)."""
+    from lhpc.core.manifest import default_manifest_path, load_manifest
+    comp = next(c for s in load_manifest(default_manifest_path()) if s.id == "meshtastic" for c in s.components
+                if c.id == "meshtastic")
+    own = next(i for i, s in enumerate(comp.build_steps) if s.get("attributable"))
+    return f"  [failed] build meshtastic (rc 1, log /x/logs/build-meshtastic-{own}.log)\n"
+
+
+def _unmarked_message(*args) -> str:
+    import warnings
+
+    import lhpc_testlab.release as rel
+    with pytest.raises(AssertionError) as exc, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rel.unmarked_lhpc({"LHPC_RUNTIME_ROOT": "/nonexistent"}, *args)
+    return str(exc.value)
+
+
+def test_the_daemon_legs_develop_build_is_not_marked_where_install_build_marks_it(monkeypatch):
+    """The kill pair: the SAME typed failure at meshtastic's own `pio run` is marked through install_build (the
+    candidate's pin, the control) and not through the daemon leg's step (a recorded develop commit)."""
+    typed = _meshtastic_typed_at_its_own_step()
+    _lhpc(monkeypatch, install=[_Done(0)], build=[_Done(1, typed)])
+    assert STACK_REGRESSION_IN_TEXT.findall(_install_build_message("meshtastic")) == [("meshtastic", "build")]
+    _lhpc(monkeypatch, build=[_Done(1, typed)])
+    msg = _unmarked_message("build:meshtastic-dev", "build", "meshtastic", "--yes")
+    assert "STACK-REGRESSION" not in msg
+    assert msg.split(" — ")[0] == "`lhpc build meshtastic --yes` failed (rc 1)", msg
+
+
+@pytest.mark.parametrize("args", [
+    ("update", "meshtastic-bridge", "--source", "pinned", "--yes"),
+    ("config", "meshtastic@r1", "backend", "daemon"),
+    ("stack", "start", "meshtastic@r1", "--yes"),
+    ("meshtastic", "--info"),
+])
+def test_every_other_daemon_leg_step_fails_unmarked(monkeypatch, args):
+    _lhpc(monkeypatch, **{args[0]: [_Done(1, "ERR   it did not work\n")]})
+    msg = _unmarked_message(f"leg:{args[0]}", *args)
+    assert "STACK-REGRESSION" not in msg and "EXTERNAL-UNAVAILABLE" not in msg
+    assert msg.split(" — ")[0] == f"`lhpc {' '.join(args)}` failed (rc 1)", msg
+
+
+def test_a_daemon_leg_install_that_failed_on_a_transfer_is_external_and_never_marked(monkeypatch):
+    calls = _lhpc(monkeypatch, install=[_Done(1, CLONE_DNS)])
+    msg = _unmarked_message("install:meshtastic-dev", "install", "meshtastic", "--source", "dev", "--yes")
+    assert msg.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=install:meshtastic-dev"
+    assert "STACK-REGRESSION" not in msg and calls["install"] == 3      # 1 + 2 retries

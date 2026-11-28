@@ -44,6 +44,7 @@ REPEATER_DASHBOARD = 8000
 MESHCOM_UI = 18083
 MESHTASTIC_API = 4403
 MESHTASTIC_WEB = 9443                        # meshtasticd's own web server: HTTPS, self-signed
+MESHTASTIC_BRIDGE = 24380                    # the daemon bridge meshtasticd's transparent radio connects to
 
 STACK_REGRESSION_PHASES = ("install", "build", "start", "readiness")
 _STACK_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -154,6 +155,8 @@ def stack_regression(stack: str, phase: str) -> str:
       the four phases.
     - `test_release_identity_matches_candidate_manifest`: ONE assertion over every stack; its
       message names as many stacks as drifted, so it can never mean "freeze this one".
+    - `test_release_meshtastic_daemon` (every step through `unmarked_lhpc`, every wait plain): its
+      subject is a recorded develop commit and the lab's fake daemon, not a pin the candidate ships.
     - `test_release_lane_reports_exactly_the_required_cases`,
       `test_release_every_binary_stack_has_a_binary_compatible_with_the_candidate`,
       `test_release_every_binary_stack_has_a_binary_the_candidate_installs` and
@@ -500,6 +503,25 @@ def install_build(env, svc, stack: str, *, build: bool = True,
         assert r.returncode == 0, (
             f"{mark or ext}building {stack} failed (rc {r.returncode}) — {why}: "
             f"{r.stdout[-2000:]}\n{r.stderr[-800:]}")
+
+
+# --- the daemon leg: meshtastic on backend daemon, built from one recorded develop commit -------------------------
+#
+# NOTHING the leg runs is marked. Its subject is upstream's develop at testlab/meshtastic-develop.sha and the lab's
+# fake daemon, not a commit the candidate ships, and a marker freezes the candidate's pins — so even a failure LHPC
+# typed at meshtastic's own `pio run` (attributable, which install_build marks) stays an ordinary failure here.
+
+DEVELOP_SHA = Path(__file__).resolve().parents[1] / "meshtastic-develop.sha"      # testlab/meshtastic-develop.sha
+
+
+def unmarked_lhpc(env: dict, what: str, *args: str, timeout: float = 300.0):
+    """One `lhpc` command of the daemon leg. A failed TRANSFER is repeated with the backoff and leads
+    EXTERNAL-UNAVAILABLE; any other failure is an ordinary, unmarked one. Returns the result."""
+    r, ext = transfer(what, lambda: run_lhpc(env, *args, timeout=timeout), decisive_text=_step_text)
+    assert r.returncode == 0, (
+        f"{ext}`lhpc {' '.join(args)}` failed (rc {r.returncode}) — UNMARKED: the daemon leg judges a recorded "
+        f"develop commit and the lab's fake daemon, not the candidate's pins: {r.stdout[-2000:]}\n{r.stderr[-800:]}")
+    return r
 
 
 # --- a transfer that failed: the EXTERNAL-UNAVAILABLE line and the transfer backoff ------------

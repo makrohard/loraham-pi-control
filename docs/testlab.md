@@ -168,8 +168,12 @@ about half an hour.
   on its default channel (published binary, else the pin),
   builds, starts and verifies it by its own state (port, client tool, node info); interactive
   components must draw, stay up and exit on a real terminal, GUI ones run where LHPC's GUI
-  predicate allows. It ends by re-proving every managed checkout with the production identity
-  verifier against the candidate manifest's pin, and every artifact against its receipt. Before
+  predicate allows. It then re-proves every managed checkout with the production identity
+  verifier against the candidate manifest's pin, and every artifact against its receipt. Last,
+  the daemon leg runs Meshtastic on backend `daemon`: the dev-lane commands move meshtasticd to
+  the develop commit in `testlab/meshtastic-develop.sha` (PlatformIO's build cache kept per that
+  commit), the bridge stays at the candidate's pin and talks to the fake daemon; nothing it runs
+  is marked as a stack regression. Before
   any install it checks that every binary stack of the packaged manifest (the daemon too, a lab
   fixture in the later cases) has a published entry compatible with the candidate (built for the
   candidate's pins and inputs).

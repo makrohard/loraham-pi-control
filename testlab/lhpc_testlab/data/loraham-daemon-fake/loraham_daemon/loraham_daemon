@@ -6,7 +6,7 @@ daemon (`loraham_daemon --radio <band> --hw ... --tx-mode ...`, cwd={source},
 LORAHAM_SOCKET_DIR + LORAHAM_RUNTIME_DIR in env). It binds the three per-band
 SOCK_STREAM sockets and speaks the daemon's protocol:
 
-  loraconf{b}.sock  line-framed GET STATUS/STATS/CHANNEL (exact one-line formats) and
+  loraconf{b}.sock  line-framed GET STATUS/STATS/CHANNEL/RADIO (exact one-line formats) and
                     SET (reserved runtime keys + generic RF keys) -> OK / ERR *
   lora{b}f.sock     3-byte-header frames: inbound 0x02 TX (captured; TX_RESULT 0x04
                     unicast when SET TXRESULT=1), outbound 0x01 RX broadcasts
@@ -135,6 +135,12 @@ class Fake:
                 "PACKETRSSI=-95.00 LIVERSSI=-95.00 MODE={} TXMODE={}\n").format(
             self.radio_state(), self.set_["MODE"], self.set_["TXMODE"])
 
+    def radio_line(self):
+        # GET RADIO: the radio's health and the RF values in effect (what a SET left; MODE always), the line the
+        # Meshtastic bridge reads back after its SET before it lets meshtasticd transmit.
+        vals = {**self.rf, "MODE": self.set_["MODE"]}
+        return "RADIO RADIO={} {}\n".format(self.radio_state(), " ".join(f"{k}={v}" for k, v in vals.items()))
+
     RESERVED = {"TXRESULT": ("0", "1"), "TXQUEUE": ("0", "1"),
                 "TXMODE": ("MANAGED", "DIRECT"), "CADMONITOR": ("0", "1"),
                 "CADTXAFTERTIMEOUT": ("0", "1"), "GETRSSI": ("0", "1")}
@@ -152,6 +158,8 @@ class Fake:
             return self.stats_line()
         if up == "GET CHANNEL":
             return self.channel_line()
+        if up == "GET RADIO":
+            return self.radio_line()
         if not up.startswith("SET "):
             return "ERR UNKNOWN\n"
         tokens = up[4:].split()

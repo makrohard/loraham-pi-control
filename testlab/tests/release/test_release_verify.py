@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
 from lhpc_testlab.release import (
+    DEVELOP_SHA,
     GRAYWOLF_UI,
     KISS_TCP,
     MESHCHAT_TITLE,
@@ -23,6 +25,7 @@ from lhpc_testlab.release import (
     MESHCORE_WEBUI,
     MESHCORE_WEBUI_TITLE,
     MESHTASTIC_API,
+    MESHTASTIC_BRIDGE,
     MESHTASTIC_WEB,
     REPEATER_DASHBOARD,
     REPEATER_DASHBOARD_TITLE,
@@ -57,6 +60,7 @@ from lhpc_testlab.release import (
     start_component,
     start_log_tails,
     stop,
+    unmarked_lhpc,
     wait_for,
     wait_tcp,
 )
@@ -740,3 +744,75 @@ def _artifact_records_the_manifest_inputs(svc, stack_id: str) -> None:
         f"the installed {stack_id} artifact does not record the manifest's build inputs "
         f"({dict(comp.build_inputs)}) — it was built for a different web-client/CLI pin and "
         f"must be republished before this release")
+
+
+# ----------------------------------------------------------------------------------- the daemon leg
+
+
+def _section_value(text: str, section: str, key: str) -> str:
+    """`key`'s value in the top-level YAML block `section:` of a meshtasticd config ("" when absent)."""
+    m = re.search(rf"^{section}:\n((?:[ \t#].*\n|\n)*)", text, re.MULTILINE)
+    v = re.search(rf"^[ \t]+{key}:[ \t]*\"?([^\"\n#]*?)\"?[ \t]*(?:#.*)?$", m.group(1) if m else "", re.MULTILINE)
+    return v.group(1) if v else ""
+
+
+def _daemon_radio(path: str) -> str:
+    """The fake daemon's `GET RADIO` line on its conf socket `path` ("" when it does not answer)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(path)
+            s.sendall(b"GET RADIO\n")
+            return s.makefile().readline().strip()
+    except OSError:
+        return ""
+
+
+def test_release_meshtastic_daemon(env, svc):
+    """Meshtastic on backend daemon, AFTER the identity proof (which judged the default-channel install untouched).
+    From the candidate's binary install the CHANGELOG's dev-lane commands move meshtasticd to the recorded develop
+    commit (testlab/meshtastic-develop.sha, pinned in the firmware mirror) and the bridge stays at the CANDIDATE's
+    pin. Its start writes `Module: transparent`; the bridge serves meshtasticd and sets the lab's fake daemon's radio
+    (the fake reads its settings back); meshtasticd serves its API and answers its own CLI; the backend is restored.
+    NOTHING here is marked (release.unmarked_lhpc): the subject is a develop commit and a fixture, not a pin the
+    candidate ships. It proves the commands from a fresh candidate install, not from 0.14.4's state."""
+    from lhpc.core import source_registry
+    from lhpc.core.paths import Paths
+    from lhpc.core.services import ControllerService
+    inherits("test_release_meshtastic")
+    develop, pins = DEVELOP_SHA.read_text().strip(), _candidate_pins()
+    unmarked_lhpc(env, "install:meshtastic-dev", "install", "meshtastic", "--source", "dev", "--yes", timeout=2400)
+    unmarked_lhpc(env, "update:meshtastic-bridge", "update", "meshtastic-bridge", "--source", "pinned", "--yes",
+                  timeout=900)
+    unmarked_lhpc(env, "build:meshtastic-dev", "build", "meshtastic", "--yes", timeout=2400)
+
+    def at(cid):
+        state, rec, why = source_registry.record_state(svc._paths, pins[cid][0])
+        return rec.resolved_commit if state == "valid" else f"<{state}: {why}>"
+    assert at("meshtastic") == develop, f"meshtasticd's checkout is {at('meshtastic')}, not develop {develop}"
+    assert at("meshtastic-bridge") == pins["meshtastic-bridge"][1], (
+        f"the bridge is at {at('meshtastic-bridge')}, not the candidate's pin {pins['meshtastic-bridge'][1]}")
+
+    target = named(env, "meshtastic")
+    rid = target.partition("@")[2]
+    comp = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic")
+    def backend():                                  # the saved config, read fresh (the CLI writes it)
+        return instances.backend_of(ControllerService(paths=Paths(runtime_root=svc._paths.runtime_root)),
+                                    "meshtastic", comp, rid)
+    before = backend()
+    unmarked_lhpc(env, "config:backend", "config", target, "backend", "daemon")
+    unmarked_lhpc(env, "start:meshtastic-daemon", "stack", "start", target, "--yes", timeout=900)
+    conf = (Path(env["LHPC_RUNTIME_ROOT"]) / "config" / "files" / rid / "meshtasticd.yaml").read_text()
+    assert _section_value(conf, "Lora", "Module") == "transparent", "meshtasticd's config has no `Module: transparent`"
+    assert wait_tcp(port_of(env, "meshtastic", MESHTASTIC_BRIDGE), 180), "the daemon bridge never opened its listener"
+    assert wait_tcp(port_of(env, "meshtastic", MESHTASTIC_API), 180), "meshtasticd never opened its API port 4403"
+    sock = svc._resolved_param_value("meshtastic", "run", "meshtastic-bridge", "conf_socket",
+                                     inst=instances.resolve(svc, target)[1])
+    assert wait_for(lambda: " FREQ=" in _daemon_radio(sock), 180), (
+        f"the fake daemon never held the bridge's radio settings (GET RADIO: {_daemon_radio(sock)!r})")
+    unmarked_lhpc(env, "meshtastic:info", "meshtastic", "--info", timeout=300)
+    stop(env, "meshtastic")
+    unmarked_lhpc(env, "config:backend-restore", "config", target, "backend", before)
+    assert backend() == before, f"the backend was not restored to {before!r}"
+
