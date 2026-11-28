@@ -1,0 +1,133 @@
+# The WSL2 probe: on a GitHub Windows runner, WSL2 Debian with systemd as the guest of
+# .github/doc-run/doc-run.sh, through .github/doc-run/wsl-guest.sh, for the first five blocks of docs/install-pc.md
+# (up to and with the reboot). Dispatch only, not a required check. Every outcome ends in one line
+# "WSL2-PROBE RESULT: ..." in the job summary and in wsl2-probe/result.txt; no WSL2 on the runner is the result
+# "not measurable without Windows", not a failure.
+name: wsl2-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: WSL2 probe (install-pc blocks 001-005)
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      WSL_UTF8: "1"
+    steps:
+      - name: LF line endings for the checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: WSL2 here?
+        id: wsl
+        run: |
+          set -uo pipefail
+          export MSYS_NO_PATHCONV=1
+          EV=$(cygpath -u "$GITHUB_WORKSPACE")/wsl2-probe
+          mkdir -p "$EV"
+          echo "EV=$EV" >> "$GITHUB_ENV"
+          { echo "uname=$(uname -a)"; cmd.exe /c ver; } > "$EV/runner.txt" 2>&1
+          why=
+          wsl.exe --set-default-version 2 > "$EV/wsl-install.txt" 2>&1 || why="set-default-version rc $?"
+          if [ -z "$why" ]; then
+            wsl.exe --install -d Debian --no-launch >> "$EV/wsl-install.txt" 2>&1 || why="install rc $?"
+          fi
+          if [ -z "$why" ] && ! wsl.exe -d Debian -u root -- true >> "$EV/wsl-install.txt" 2>&1; then
+            debian.exe install --root >> "$EV/wsl-install.txt" 2>&1 || why="distro registration failed"
+          fi
+          wsl.exe --status >> "$EV/wsl-install.txt" 2>&1 || true
+          wsl.exe -l -v >> "$EV/wsl-install.txt" 2>&1 || true
+          kernel=
+          if [ -z "$why" ]; then
+            kernel=$(wsl.exe -d Debian -u root -- uname -r | tr -d '\r') || why="no answer from the distro"
+          fi
+          if [ -z "$why" ] && [[ $kernel != *WSL2* ]]; then why="kernel ${kernel:-none} is not WSL2"; fi
+          if [ -n "$why" ]; then
+            line="WSL2-PROBE RESULT: not measurable without Windows ($why; see wsl-install.txt)"
+            echo "$line" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "avail=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ver=$(wsl.exe -d Debian -u root -- sh -c '. /etc/os-release && echo "$VERSION_ID"' | tr -d '\r') || ver=
+          { echo "kernel=$kernel"; echo "version_id=${ver:-none}"; } | tee -a "$EV/runner.txt"
+          { echo "avail=true"; echo "kernel=$kernel"; echo "ver=${ver:-none}"; } >> "$GITHUB_OUTPUT"
+
+      - name: systemd and the user lhpc in the distro
+        id: sysd
+        if: steps.wsl.outputs.avail == 'true'
+        run: |
+          set -euo pipefail
+          export MSYS_NO_PATHCONV=1
+          r() { wsl.exe -d Debian -u root -- bash -c "$1"; }
+          r 'command -v sudo > /dev/null || { apt-get update -q && apt-get install -y -q sudo; }' > "$EV/distro-setup.txt" 2>&1
+          r 'id lhpc > /dev/null 2>&1 || useradd -m -s /bin/bash lhpc'
+          r 'echo "lhpc ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/lhpc && chmod 440 /etc/sudoers.d/lhpc'
+          r 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
+          wsl.exe --terminate Debian
+          state=$(r 'timeout 300 systemctl is-system-running --wait' | tr -d '\r') || true
+          echo "systemd=${state:-none}" | tee -a "$EV/runner.txt"
+          echo "state=${state:-none}" >> "$GITHUB_OUTPUT"
+          case $state in
+            running|degraded) ;;
+            *) echo "WSL2-PROBE RESULT: WSL2 without systemd (is-system-running: ${state:-none})" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"
+               echo "stop=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: The page, blocks 001-005, at ${{ github.sha }}
+        if: steps.wsl.outputs.avail == 'true' && steps.sysd.outputs.stop != 'true'
+        run: |
+          set -uo pipefail
+          if ! python3 --version > /dev/null 2>&1; then
+            shim=$(cygpath -u "$RUNNER_TEMP")/shim
+            mkdir -p "$shim"
+            printf '%s\n' '#!/usr/bin/env bash' 'exec python "$@"' > "$shim/python3"
+            chmod 755 "$shim/python3"
+            export PATH="$shim:$PATH"
+          fi
+          python3 --version | tee -a "$EV/runner.txt"
+          powershell.exe -NoProfile -Command '(Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Cryptography).MachineGuid' \
+            | tr -d '\r' > "$EV/host-id"
+          [ -s "$EV/host-id" ] || { echo "no host id"; exit 1; }
+          cut=$EV/install-pc-001-005.md
+          awk '/^```bash$/ { n++ } n == 6 { exit } { print }' docs/install-pc.md > "$cut"
+          n=$(grep -c '^```bash$' "$cut")
+          [ "$n" = 5 ] || { echo "the cut page holds $n bash blocks, not 5"; exit 1; }
+          export DOC_RUN_SSH="$PWD/.github/doc-run/wsl-guest.sh" DOC_RUN_HOST_ID="$EV/host-id"
+          rc=0; bash .github/doc-run/doc-run.sh "$cut" "$GITHUB_SHA" "$EV/doc-run" > "$EV/verdict.txt" || rc=$?
+          echo "rc=$rc" >> "$EV/verdict.txt"
+
+      - name: The result line
+        if: always()
+        env:
+          KERNEL: ${{ steps.wsl.outputs.kernel }}
+          VER: ${{ steps.wsl.outputs.ver }}
+          STATE: ${{ steps.sysd.outputs.state }}
+        run: |
+          set -uo pipefail
+          EV=${EV:-$(cygpath -u "$GITHUB_WORKSPACE")/wsl2-probe}
+          mkdir -p "$EV"
+          if [ ! -s "$EV/result.txt" ]; then
+            verdict=$(head -n 1 "$EV/verdict.txt" 2>/dev/null) || verdict=
+            rc=$(grep '^rc=' "$EV/verdict.txt" 2>/dev/null) || rc=
+            blocks=$(grep -E '^block [0-9]+ ' "$EV/doc-run/progress.log" 2>/dev/null | tr '\n' ';') || blocks=
+            line="WSL2-PROBE RESULT: WSL2 kernel ${KERNEL:-none}, Debian VERSION_ID ${VER:-none}, systemd ${STATE:-none};"
+            line="$line doc-run 001-005: ${verdict:-no verdict} ${rc:-}; ${blocks:-no block ran}"
+            echo "$line" | tee "$EV/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cat "$EV/result.txt"
+          rm -rf "$EV/doc-run/mirrors"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: wsl2-probe
+          path: wsl2-probe
