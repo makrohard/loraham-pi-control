@@ -24,6 +24,8 @@ Upgrading from 0.14.4
   --yes` moves it to `develop`; its warning about commits only this checkout has means `master`'s, which stay upstream.
 - A Meshtastic on the dev lane has no bridge yet (backend `daemon` needs it): before its next start run `lhpc install
   meshtastic --source dev --yes && lhpc build meshtastic-bridge` (it keeps the installed checkout).
+- On a build with transparent radio an SPI radio's next Meshtastic start moves it to backend `daemon`; to keep `spi`,
+  run `lhpc config meshtastic@<rid> backend spi` first.
 
 Fixed
 

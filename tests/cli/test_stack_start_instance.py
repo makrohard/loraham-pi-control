@@ -364,18 +364,34 @@ def test_spi_chosen_after_the_first_start_is_kept_and_runs(box, tmp_path, monkey
         0, ["meshtastic"], "spi"), out
 
 
-def test_spi_on_an_older_build_is_no_choice_and_a_transparent_build_decides_at_the_next_start(
-        box, tmp_path, monkeypatch):
-    # control (A1e T5h; the docs' "decided at its first start on a build with transparent radio"): before that,
-    # `backend spi` on an unsaved SPI radio is the shown value, nothing is kept
+def test_spi_set_in_the_cli_before_the_first_start_is_kept_and_runs(box, tmp_path, monkeypatch):
+    # A1g (an upgraded box's SPI radios are unsaved; "to keep SPI ... set it in the CLI"): the CLI's `backend spi` is
+    # kept, so the first start on a transparent build runs meshtasticd alone; another key set at its default stays
+    # unsaved (overrides-only)
+    import tomllib
+    run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    own = tmp_path / "config" / "stacks" / "meshtastic@r2.toml"
+    assert cli.main(["config", "meshtastic@r2", "region", "EU_868"]) == 0
+    assert "region" not in (tomllib.loads(own.read_text()) if own.exists() else {})
+    assert cli.main(["config", "meshtastic@r2", "backend", "spi"]) == 0
+    assert _saved_backend(tmp_path, "r2") == "spi"
+    rc, out, launches = run("start", "meshtastic@r2")
+    assert (rc, [c for c, _b, r in launches if r == "r2"], _saved_backend(tmp_path, "r2")) == (
+        0, ["meshtastic"], "spi"), out
+
+
+def test_spi_set_in_the_cli_on_an_older_build_is_kept_when_a_transparent_build_comes(box, tmp_path, monkeypatch):
+    # A1g: the CLI's `backend spi` on an unsaved SPI radio is a choice on any build, so a later transparent build's
+    # next start keeps running spi
     run = _meshtastic_box(box, tmp_path, monkeypatch, OLDER)
     rc, out, _launches = run("start", "meshtastic@r2")
     assert (rc, _saved_backend(tmp_path, "r2")) == (0, None), out
     assert cli.main(["config", "meshtastic@r2", "backend", "spi"]) == 0
-    assert _saved_backend(tmp_path, "r2") is None
+    assert _saved_backend(tmp_path, "r2") == "spi"
     (tmp_path / "build" / "tools" / "meshtasticd" / "meshtasticd").write_bytes(CAPABLE)
-    rc, out, _launches = run("start", "meshtastic@r2")
-    assert (rc, _saved_backend(tmp_path, "r2")) == (0, "daemon"), out
+    del _launches[:]
+    rc, out, launches = run("start", "meshtastic@r2")
+    assert (rc, _mt(launches, "r2"), _saved_backend(tmp_path, "r2")) == (0, ["meshtastic"], "spi"), out
 
 
 def test_the_restart_plan_of_an_unsaved_spi_radio_shows_what_its_apply_runs_and_writes_nothing(

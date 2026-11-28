@@ -436,7 +436,7 @@ def _cmd_config(svc, args) -> int:
     # Plain config editing, the CLI counterpart of the Settings page: clearing an identity is
     # allowed and WARNed about below; `lhpc stack start/restart` is what refuses to launch without
     # one, exactly as the web Start/Restart panel does.
-    res = svc.save_config_bundle(stack, values={key: args.value}, inst=inst)
+    res = svc.save_config_bundle(stack, values={key: args.value}, inst=inst, chosen=True)   # the operator's named value
     rc = _render(res)
     if res.ok and row is not None and row["is_identity"]:
         ok, _fields, msg = svc.enforce_identity(stack, inst=inst)

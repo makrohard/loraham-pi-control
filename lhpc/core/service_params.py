@@ -735,7 +735,7 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def save_config_bundle(self, target: str, *, values: dict | None = None,
-                           band: str = "", remotes: dict | None = None, inst=None,
+                           band: str = "", remotes: dict | None = None, inst=None, chosen: bool = False,
                            _allow_managed_params: frozenset = frozenset()) -> ActionResult:
         """Validate the WHOLE Config-page submission, then persist it as ONE
         all-or-recoverable transaction (local.toml + the per-stack config file).
@@ -824,9 +824,9 @@ class ParamsConfigMixin:
         # its base) whenever the global equalled the value being localized.
         _counts = self._owner_param_counts(owner)
 
-        def _default(ch):        # MT A1e: a STORED `spi_radio_default` param (the backend) has none: a choice is kept
-            if getattr(ch.param, "spi_radio_default", "") and _instances.is_stored(
-                    self, sid, cfg_band, inst, ch, _counts[ch.kind == "f"].get(ch.param.name, 0)):
+        def _default(ch):        # MT A1e/A1g: a STORED or `chosen` (the CLI's set) spi_radio_default param has none
+            if getattr(ch.param, "spi_radio_default", "") and (chosen or _instances.is_stored(
+                    self, sid, cfg_band, inst, ch, _counts[ch.kind == "f"].get(ch.param.name, 0))):
                 return None
             return ("" if getattr(ch.param, "validator", "") in self._IDENTITY_ENFORCE
                     else self._param_default_canon(ch.param, cfg_band, band, inst))
