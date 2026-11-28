@@ -2,10 +2,15 @@
 # preparation, boot and waits, and the stop of every writer into the evidence. Its second consumer is the PC doc-run
 # (.github/doc-run/doc-run.sh and install-pc.yml): g, the waits and stop_writer, with G_SSH set after the source.
 # Needs WORK (pios.img, deb.raw, key, key.pub there) and EV (the evidence dir). Every wait is a bounded poll.
-G_SSH=(ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5
-       -i "$WORK/key" -p 2222 lhpc@127.0.0.1)
+# A guest silent for ~180 s ends the call (rc 255) instead of hanging it, so a wait polls on and its bound can fire (a
+# bound checked between calls: a wait may overrun it by one such call). 180 s is over 2x the longest silence of an
+# aarch64 TCG guest seen in lane-b's samples (74 s, a gap between the sampler's calls). One home: doc-run.sh takes it.
+SSH_ALIVE=(-o ServerAliveInterval=10 -o ServerAliveCountMax=18)
+G_SSH=(ssh -q "${SSH_ALIVE[@]}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+       -o ConnectTimeout=5 -i "$WORK/key" -p 2222 lhpc@127.0.0.1)
 g() { "${G_SSH[@]}" "$@"; }
-gcp() { scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$WORK/key" -P 2222 "$1" "lhpc@127.0.0.1:$2"; }
+gcp() { scp -q "${SSH_ALIVE[@]}" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+          -i "$WORK/key" -P 2222 "$1" "lhpc@127.0.0.1:$2"; }
 
 # Every writer into the evidence (a pidfile <f>) has a state record <f>.state: "none" from the job's first step,
 # "launching" written just before its launch. Written whole: a temp file, then a rename.
