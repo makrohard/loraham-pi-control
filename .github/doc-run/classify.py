@@ -34,7 +34,7 @@ tl = _load("transfer_line", REPO / "testlab" / "lhpc_testlab" / "transfer_line.p
 br = _load("build_regression", REPO / "lhpc" / "core" / "build_regression.py")
 
 _LHPC_STATUS = re.compile(r"^(?:OK|ERR) {2,}\S")             # lhpc/adapters/cli/main.py `_render`
-_APT_SUMMARY = re.compile(r"^E: (?:Some files failed to download|Unable to fetch some archives)"
+_APT_SUMMARY = re.compile(r"^E: (?:Some (?:index )?files failed to download|Unable to fetch some archives)"
                           r"|^ERROR: dry-run: apt could not resolve")           # bootstrap-deps.sh's own summary
 _APT_FETCH = re.compile(r"^([EW]): Failed to fetch \S+\s{2,}(.*)$")
 _APT_NO_PACKAGE = re.compile(r"^E: (?:Unable to locate package \S+|Package '\S+' has no installation"
@@ -42,7 +42,7 @@ _APT_NO_PACKAGE = re.compile(r"^E: (?:Unable to locate package \S+|Package '\S+'
 _APT_DECISIVE = re.compile(r"^E: ")
 # apt's why after the URL, when it is the network or the server: a name that does not resolve, no
 # connection, or an HTTP 5xx. A 404 (a package or a suite that is gone) is not a transfer.
-_APT_NETWORK = re.compile(r"Could not resolve|Temporary failure resolving|Could not connect to"
+_APT_NETWORK = re.compile(r"Could not resolve|Temporary failure resolving|Could not connect to|Unable to connect to"
                           r"|Connection timed out|Connection failed|^5\d\d\b")
 _LOCAL = re.compile(r"(?<![\w.:\[-])(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?=$|[^\w.:-]|:\d)")
 
