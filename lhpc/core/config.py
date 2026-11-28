@@ -1199,7 +1199,7 @@ def update_toml(text: str, params, values, subst) -> str:
     want, drop = {}, set()
     for p in params:
         raw = subst(str(values.get(p.name, p.default)))
-        blank = p.kind != "flag" and raw.strip() == ""
+        blank = _blank(p, raw)
         if blank and omits(p):
             drop.add((p.section, p.key))
             continue
@@ -1258,6 +1258,11 @@ def _yaml_value(kind: str, value: str) -> str:
     return v   # YAML bare scalar (ints/strings unquoted, as meshtasticd uses)
 
 
+def _blank(p, raw: str) -> bool:
+    """`raw` leaves file param `p` unset: an empty value, except a flag's (false) unless `p` omits its key (omits)."""
+    return raw.strip() == "" and (p.kind != "flag" or omits(p))
+
+
 def omits(p) -> bool:
     """A blank value of file param `p` OMITS its key (and removes the base's active line): `omit_if_empty`, or
     `only_backend` (blank on any other backend of the instance)."""
@@ -1281,7 +1286,7 @@ def update_yaml(text: str, params, values, subst) -> str:
     remove = set()
     for p in params:
         raw = subst(str(values.get(p.name, p.default)))
-        if p.kind != "flag" and raw.strip() == "":
+        if _blank(p, raw):
             if omits(p):
                 remove.add((p.section, p.key))     # optional-absent + unset -> OMIT the key
             continue

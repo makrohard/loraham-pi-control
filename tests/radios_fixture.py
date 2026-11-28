@@ -18,7 +18,8 @@ def write(root, rows=RADIOS):
 def reticulum_backend(root, rids, value="spi", sid="reticulum"):
     """Save `sid`'s `backend` (Reticulum: plan reti v21 §1, B1; Meshtastic: plan MT v6 §3.1) on each radio of `rids`
     under the runtime root `root`: a test of the direct-SPI node (its claims, requirements, no daemon) saves `spi`;
-    the default is `daemon` (Meshtastic on an SPI-model radio: `spi` until its first start)."""
+    the default is `daemon` (Meshtastic: an unsaved SPI-model instance reads `spi`; its first start on a build with
+    transparent radio saves `daemon`)."""
     (root / "config" / "stacks").mkdir(parents=True, exist_ok=True)
     for rid in rids:
         (root / "config" / "stacks" / f"{sid}@{rid}.toml").write_text(f'backend = "{value}"\n')

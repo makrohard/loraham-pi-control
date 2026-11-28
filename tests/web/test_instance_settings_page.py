@@ -141,7 +141,8 @@ def test_an_instances_page_shows_its_own_run_command(box):
     assert "/tmp/lora-r1.sock" not in page
 
 
-# ---- Meshtastic's backend: a save stores it only when it differs from the static default (plan MT v6 §3.3, T5e) ----
+# ---- Meshtastic's backend (plan MT v6 §3.3, T5e): unsaved, a save stores it only when it differs from the static
+# default; once stored, every posted backend is kept (A1e) ----
 
 SPI_ROWS = radios_fixture.RADIOS                         # r1 LoRaHAM 433, r2 LoRaHAM 868: SPI models, unsaved = spi
 
@@ -159,7 +160,7 @@ def _form(c, sid, rid):
 
 @pytest.mark.parametrize("binary", [None, b"... TransparentDevice ..."], ids=["no-build", "transparent-build"])
 def test_a_full_form_round_trip_of_an_unsaved_spi_radio_stores_no_backend(web, tmp_path, csrf, binary):
-    # red-before (250557b1) for the first start: nothing saved, backend unread; the round trip itself stores none
+    # the round trip stores no backend; the first start then decides it
     from lhpc.core import instances
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
@@ -173,7 +174,8 @@ def test_a_full_form_round_trip_of_an_unsaved_spi_radio_stores_no_backend(web, t
     assert form.get("c_backend") == "spi", form                    # the view shows the static default
     import htmlq
     page = htmlq.parse(c.get("/stacks?cfg=meshtastic&radio=r2").get_data(as_text=True))
-    assert page.find("input", name="c_autostart_meshtastic-bridge") == []   # no tick: the backend admits the bridge
+    assert page.find("select", name="c_backend") and page.find(               # this response's form, then the absence
+        "input", name="c_autostart_meshtastic-bridge") == []                    # no tick: the backend admits the bridge
     r = c.post("/stacks/meshtastic/config", data={**form, "_csrf": token, "c_node_name": "Field", "c_node_short": "F1"})
     assert r.status_code == 302
     own = _stored(tmp_path, "meshtastic@r2.toml")
@@ -199,8 +201,8 @@ def test_a_posted_backend_other_than_the_static_default_is_stored_and_kept(web, 
 
 
 def test_spi_posted_over_a_saved_daemon_is_stored_and_a_round_trip_keeps_it(web, tmp_path, csrf):
-    # A1e T5g (an operator's backend choice persists): a stored backend has no default in the save canon; red-before
-    # (2584ac4a): `spi` equal to the static default removed the saved daemon, the instance was unsaved again
+    # A1e T5g (an operator's backend choice persists): a stored backend has no default in the save canon, so `spi`
+    # equal to the static default is stored over a saved daemon
     radios_fixture.write(tmp_path, SPI_ROWS)
     c = web()
     token = csrf(c, "/stacks?cfg=meshtastic")
