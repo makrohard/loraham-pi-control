@@ -1198,6 +1198,23 @@ def test_a_failure_that_is_not_a_transfer_is_never_repeated(monkeypatch):
     assert not _EXTERNAL.search(msg) and calls["install"] == 1
 
 
+def test_the_transfer_classifier_is_one_stdlib_module():
+    """The lanes judge a failed transfer with transfer_line.py's rule, and that module imports
+    only the standard library, so a script outside the lab can load the same object by path."""
+    import ast
+    import sys
+
+    import lhpc_testlab.release as rel
+    import lhpc_testlab.transfer_line as tl
+    assert rel.external_unavailable is tl.external_unavailable
+    tree = ast.parse(Path(tl.__file__).read_text(encoding="utf-8"))
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)
+             for a in n.names}
+    names |= {n.module.split(".")[0] for n in ast.walk(tree)
+              if isinstance(n, ast.ImportFrom) and n.module}
+    assert names and names <= set(sys.stdlib_module_names) | {"__future__"}, names
+
+
 def _meshcore_steps():
     from lhpc.core.manifest import default_manifest_path, load_manifest
     st = next(s for s in load_manifest(default_manifest_path()) if s.id == "meshcore")
