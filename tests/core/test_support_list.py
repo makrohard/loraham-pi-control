@@ -124,7 +124,7 @@ def test_the_applied_install_carries_the_support_warning(tmp_path, monkeypatch):
     and its result still ends with the warning."""
     monkeypatch.setattr(instances, "support_warnings", _meshtastic_only)
     res = _svc(tmp_path, "x86_64\n").install("meshtastic", apply=True)
-    assert res.ok is False and res.summary.startswith("Install (adopt/verify sources): completed with "), res.summary
+    assert res.ok is False and res.summary == "Install (adopt/verify sources): completed with 2 failure(s).", res.summary
     assert res.details[-1] == "  [warning] meshtastic: unsupported on x86_64 (x)"
     assert [ln for ln in res.details if " unsupported on " in ln] == [res.details[-1]]
 

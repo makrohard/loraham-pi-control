@@ -92,8 +92,8 @@ def backend_of(svc, sid: str, comp, rid: str) -> str:
 
 
 def radio_backend(svc, stack, rid: str) -> str:
-    """How `<stack>@<rid>` reaches its radio: its keyed component's backend (reticulum: daemon | spi), else the
-    stack's radio_access."""
+    """How `<stack>@<rid>` reaches its radio: its keyed component's backend (meshtastic, reticulum: daemon | spi),
+    else the stack's radio_access."""
     comp = next((c for c in stack.components if keyed(c)), None)
     return (backend_of(svc, stack.id, comp, rid) if comp is not None else "") or stack.radio_access
 

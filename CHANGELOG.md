@@ -47,6 +47,8 @@ Upgrading from 0.14.4
   meshtastic --source dev --yes && lhpc build meshtastic-bridge` (it keeps the installed checkout).
 - On a build with transparent radio an SPI radio's next Meshtastic start moves it to backend `daemon`; to keep `spi`,
   run `lhpc config meshtastic@<rid> backend spi` first.
+- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): for each such stack
+  `lhpc install <stack> --source pinned --yes`, then `lhpc build <stack> --yes`.
 
 Fixed
 
@@ -56,11 +58,6 @@ Fixed
   instead of at itself.
 - A 32-bit OS on a 64-bit CPU (such as 32-bit Raspberry Pi OS on a Pi 4/5) no longer gets a prebuilt binary it
   cannot run; a new install builds from source.
-
-Upgrading from 0.14.4
-
-- A 32-bit OS on a 64-bit CPU that installed a prebuilt binary (it cannot run): for each such stack
-  `lhpc install <stack> --source pinned --yes`, then `lhpc build <stack> --yes`.
 
 ## 0.14.4
 
