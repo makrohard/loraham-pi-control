@@ -286,6 +286,7 @@ def _cf(**param):
     # plan MT v6 §3.1/§3.3 (T11): only_backend, backend_marker + marker_path + marker_note, spi_radio_default
     ({"param": [_BE], "config_file": _cf(only_backend="b")}, "not one of"),
     ({"param": [_BE], "config_file": _cf(only_backend="a", from_backend={"a": "x"}, hidden=True)}, "both only_backend"),
+    ({"param": [_BE], "config_file": _cf(only_backend="a", kind="flag")}, "only_backend and is a flag"),
     ({"config_file": _cf(only_backend="a")}, "no `backend` enum param"),
     ({"param": [_BE], **_MARK, "backend_marker": {"b": "N"}}, "not one of"),
     ({"param": [_BE], "backend_marker": {"a": "N"}}, "come together"),

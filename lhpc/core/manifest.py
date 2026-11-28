@@ -132,6 +132,8 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
             raise ManifestError(f"param {prm.name!r} has from_backend and must be a hidden str")
         if prm.only_backend and prm.from_backend:
             raise ManifestError(f"param {prm.name!r} has both only_backend and from_backend")
+        if prm.only_backend and prm.kind == "flag":
+            raise ManifestError(f"param {prm.name!r} has only_backend and is a flag (an unchecked flag writes false)")
         if prm.from_panel and (prm.from_panel not in daemon_params.SECTION_KEYS or (prm.hidden and not prm.omit_if_empty)):
             raise ManifestError(f"param {prm.name!r}: from_panel {prm.from_panel!r} must name a panel row of "
                                 f"{', '.join(daemon_params.SECTION_KEYS)}; a hidden one is omit_if_empty")

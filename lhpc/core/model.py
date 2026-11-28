@@ -367,7 +367,7 @@ class FileParam:
     # reti B2: a daemon-panel PARAM (FREQ…): on the daemon backend the value is that panel row's (radio_start.
     # panel_section), never stored here; on spi a shown one is the Config page's own, a hidden one is left out.
     from_panel: str = ""
-    only_backend: str = ""       # written only on that backend of the instance; on another one it is omitted
+    only_backend: str = ""       # written only on that backend of the instance, else omitted; never on a flag
 
 
 @dataclass(frozen=True)
