@@ -35,6 +35,8 @@ _PIP_EXHAUSTED = re.compile(r"Retry\(total=0\b.*(?:NewConnectionError|ConnectTim
 _PIP_FIND = re.compile(r"Could not find a version that satisfies the requirement")
 _PIP_NOT_FOUND = re.compile(_PIP_FIND.pattern + r"|No matching distribution found for")
 _PIP_VERSIONS = re.compile(r"\(from versions: (?!none\))")
+_PIP_REQUIREMENT = re.compile(r"(?:the requirement|distribution found for) ([A-Za-z0-9][A-Za-z0-9._-]*)")
+_PIP_RETRY_PROJECT = re.compile(r"/([^/\s]+)/'?\s*$")         # the index page a retry was for: .../simple/<project>/
 
 
 def external_unavailable(what: str, text: str) -> str:
@@ -56,10 +58,25 @@ def external_unavailable(what: str, text: str) -> str:
     return f"EXTERNAL-UNAVAILABLE what={what}\n{' '.join(line.split())[:300]}\n"
 
 
+def _pip_project(text: str) -> str:
+    """A project name as an index names it (PEP 503: case-folded, runs of -_. as one -)."""
+    return re.sub(r"[-_.]+", "-", text).lower()
+
+
 def _pip_outage(lines: list, at: int) -> bool:
-    """The decisive line `lines[at]` is pip's "no version" after its retries ran out, and the nearest
-    "Could not find a version" line (that one or above it) lists no version."""
-    if not (_PIP_NOT_FOUND.search(lines[at]) and any(_PIP_EXHAUSTED.search(x) for x in lines[:at])):
+    """The decisive line `lines[at]` is pip's "no version" after the retries of THAT attempt ran out for THAT
+    project, and the nearest "Could not find a version" line (that one or above it) lists no version. The attempt
+    starts after the "no version" lines of an earlier pip call above it; a retry counts only when its index page is
+    the decisive requirement's project. Known limit: one attempt that timed out on one index and found no such
+    project on another reads as an outage; pip's output cannot tell the two apart."""
+    m = _PIP_REQUIREMENT.search(lines[at])
+    if not (_PIP_NOT_FOUND.search(lines[at]) and m):
+        return False
+    own = at - 1 if at and not _PIP_FIND.search(lines[at]) and _PIP_FIND.search(lines[at - 1]) else at   # its pair
+    start = next((i + 1 for i in range(own - 1, -1, -1) if _PIP_NOT_FOUND.search(lines[i])), 0)
+    project = _pip_project(m.group(1))
+    if not any(_PIP_EXHAUSTED.search(x) and (r := _PIP_RETRY_PROJECT.search(x)) and _pip_project(r.group(1)) == project
+               for x in lines[start:at]):
         return False
     find = next((x for x in reversed(lines[:at + 1]) if _PIP_FIND.search(x)), "")
     return not _PIP_VERSIONS.search(find)

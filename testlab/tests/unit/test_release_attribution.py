@@ -1300,6 +1300,32 @@ def _meshcore_steps():
      "ERROR: No matching distribution found for pynacl==99\n"
      "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: 1.5.0)\n"
      "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # the retries that ran out belong to an EARLIER pip call: the decisive call reached its index (no retry of its
+    # own) and the project is not there
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # the reverse: the decisive call is the one whose retries ran out
+    ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n"
+     "WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "external"),
+    # an earlier call ran out of retries for ANOTHER project and then went on (another index answered)
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/blinker/\n"
+     "Successfully installed blinker-1.9.0\n"
+     "ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for pynacl==99\n", "unmarked"),
+    # the index page names the project as PEP 503 does: PyNaCl is pynacl
+    ("WARNING: Retrying (Retry(total=0, connect=None)) after connection broken by NameResolutionError: "
+     "Failed to resolve pypi.invalid: /simple/pynacl/\n"
+     "ERROR: Could not find a version that satisfies the requirement PyNaCl==99 (from versions: none)\n"
+     "ERROR: No matching distribution found for PyNaCl==99\n", "external"),
     # a version that does not exist: no exhausted retry, so not a transfer
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99\n", "unmarked"),
     ("ERROR: Could not find a version that satisfies the requirement pynacl==99 (from versions: "
