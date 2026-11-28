@@ -59,7 +59,7 @@ _DIY433 = radios_fixture.radios.Radio("r1", "diy", "ch341-rfm98pw-433", "433", u
     pytest.param((), True, id="empty-list"),
     pytest.param(None, True, id="no-list", marks=pytest.mark.no_default_hardware),     # the file absent, no baseline
 ])
-def test_a_start_without_a_radio_claims_the_spi_bus_only_while_an_spi_radio_is_listed(tmp_path, rows, kept):
+def test_a_start_without_a_radio_keeps_the_spi_bus_claim_unless_every_listed_radio_is_usb(tmp_path, rows, kept):
     # `lhpc stack start reticulum` runs without a radio: the daemon in its run order is the one whose kept-running
     # warning ("its next start is refused") and launch gate read this claim; a USB-only box has no SPI bus user; a
     # box with an empty or no hardware list (an SPI board set up before it) keeps the claim.
