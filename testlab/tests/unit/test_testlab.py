@@ -1630,7 +1630,7 @@ def _drifted_packaged(tmp_path) -> Path:
 
 def test_a_drifted_swap_aborts_the_reset_and_leaves_no_overlay(tmp_path, monkeypatch):
     """SAFETY: a reset whose overlay fails its check aborts at the overlay step, names the miss, and removes the
-    previous overlay: no lab process loads a manifest until a reset passes."""
+    previous overlay: no lab process loads a manifest until a reset writes one."""
     paths = make_lab_root(tmp_path, monkeypatch, overlay=True)          # the previous, passing overlay
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     drift = _drifted_packaged(tmp_path)

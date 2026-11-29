@@ -522,7 +522,7 @@ def _clear_runtime_state(svc) -> None:
                 # the hardware list: the hardware setup below keeps an existing one, so a test that removed a radio
                 # (test_hardware_remove) would leave the next tests a one-radio lab; dropped, the setup writes the baseline
                 ("config", "radios.toml"),
-                # the legacy unchecked overlay name (409B3): never loaded, removed once a reset's stop sweep passed
+                # the legacy unchecked overlay name: never loaded, removed once a reset's stop sweep passed
                 ("state", "testlab", "manifest.toml")):
         try:
             p.under(*rel).unlink()

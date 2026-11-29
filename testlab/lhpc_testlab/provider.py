@@ -34,7 +34,7 @@ def build(paths) -> SystemProvider | None:
     from .spawn import make_wrap_spawn
     from .system import build_lab_system
     # ALWAYS the overlay path, present or not: an active lab never falls back to the packaged manifest (its
-    # meshtastic module is the real radio, its graywolf iGate the live APRS-IS network) — until a reset passes,
+    # meshtastic module is the real radio, its graywolf iGate the live APRS-IS network) — until a reset writes it,
     # every manifest load fails closed on the absent file.
     return SystemProvider(system=build_lab_system(paths),
                           manifest_path=overlay_path(paths),
