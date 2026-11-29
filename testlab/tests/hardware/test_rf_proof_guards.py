@@ -1,11 +1,14 @@
 """The hardware test line's safety guards (testlab/hardware/rf-proof.sh), through its entries: the dry run, the start of a
 live run, and the source-only mode (RFPROOF_SOURCE_ONLY=1: the functions, no stdin, lab file, box or peer). No box, no peer,
 no radio: a box or PC command runs as a fake on PATH or as a plain shell command in a temporary evidence directory."""
+import contextlib
 import os
+import select
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -20,6 +23,10 @@ def _env(tmp_path, **extra):
     return env
 
 
+def _exit_on_signal(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
 def source_only(tmp_path, script, **extra):
     """`script` after sourcing rf-proof.sh in source-only mode, in live mode, with $EVD a fresh evidence directory."""
     evd = tmp_path / "evd"
@@ -28,15 +35,26 @@ def source_only(tmp_path, script, **extra):
     # guard never sees the temporary path (it carries the test's name, and a name like "power" would be refused)
     prelude = (f'RFPROOF_SOURCE_ONLY=1 . "{HW}/rf-proof.sh"; EVD="{evd}"; OUT=$EVD; MODE=live; : > "$EVD/state.env"; '
                'export RAN="$EVD/ran"\n')
-    # its own process group, killed whole at the timeout: a child blocked past it (a grep on a FIFO) never outlives the test
-    p = subprocess.Popen(["bash", "-c", prelude + script], env=_env(tmp_path, **extra), stdin=subprocess.DEVNULL, cwd=evd,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    # The run is its own process group, killed whole and reaped on every way out of the wait, so no child of it (a grep
+    # blocked on a FIFO) outlives the test: the timeout, Ctrl-C (KeyboardInterrupt), a TERM or HUP to pytest (made a
+    # SystemExit during the wait), any other exception. Only a KILL of pytest itself runs no cleanup. The group may be
+    # gone already when the exception lands after the wait's own reap.
+    old = {}
+    if threading.current_thread() is threading.main_thread():
+        old = {sig: signal.signal(sig, _exit_on_signal) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        out, err = p.communicate(timeout=120)
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
-        p.communicate()
-        raise
+        p = subprocess.Popen(["bash", "-c", prelude + script], env=_env(tmp_path, **extra), stdin=subprocess.DEVNULL,
+                             cwd=evd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            out, err = p.communicate(timeout=120)
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            raise
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
     return subprocess.CompletedProcess(p.args, p.returncode, out, err), evd
 
 
@@ -47,6 +65,67 @@ def dry(tmp_path, hw=HW, **extra):
 
 def stop_lines(r):
     return [line for line in r.stderr.splitlines() if line.startswith("STOP: ")]
+
+
+# ---- source_only itself: every way out of its wait leaves no process of the run behind ---------------------------------
+
+# a run whose child blocks for good (cat on a FIFO with no writer, as a grep -f on the own-lines FIFO did); it says it is up
+# through $READY, a FIFO the test reads
+BLOCKED = 'mkfifo "$EVD/f"; cat "$EVD/f" & echo $! > "$EVD/child"; echo up > "$READY"; wait'
+
+
+def _child_is_gone(evd):
+    pid = int((evd / "child").read_text())
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return True
+    try:
+        return bool(select.select([fd], [], [], 5)[0])   # readable = exited; a leaked child never is
+    finally:
+        os.close(fd)
+        if (evd / "f").exists():   # a leaked child gets EOF and exits, so even a red run leaves nothing behind
+            with contextlib.suppress(OSError):
+                os.close(os.open(evd / "f", os.O_WRONLY | os.O_NONBLOCK))
+
+
+@pytest.mark.parametrize("way, raised", [
+    ("timeout", subprocess.TimeoutExpired), ("ctrl-c", KeyboardInterrupt), ("term", SystemExit), ("hup", SystemExit),
+    ("error", RuntimeError)])
+@pytest.mark.wallclock("the timeout way waits out a 0.2 s wait on a child that never ends")
+def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monkeypatch, way, raised):
+    # red-before (01a8ede9): only the timeout killed the group; with every exception handled but no TERM/HUP handler: a
+    # TERM or HUP killed pytest, the child stayed
+    ready = tmp_path / "ready"
+    os.mkfifo(ready)
+    up = threading.Event()
+    real = subprocess.Popen.communicate
+
+    def communicate(self, input=None, timeout=None):
+        if timeout is not None:   # source_only's wait (its reap after a kill has none): from the moment the run is up
+            up.wait(10)
+            if way == "error":
+                raise RuntimeError("an error in the wait")
+            timeout = 0.2 if way == "timeout" else timeout
+        return real(self, input, timeout)
+
+    def fire():
+        with open(ready) as f:
+            f.read()   # the run is up, its child blocked
+        up.set()
+        if way in ("ctrl-c", "term", "hup"):
+            os.kill(os.getpid(), {"ctrl-c": signal.SIGINT, "term": signal.SIGTERM, "hup": signal.SIGHUP}[way])
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+    old_int = signal.signal(signal.SIGINT, signal.default_int_handler)   # Ctrl-C as in a terminal, whatever the runner set
+    try:
+        threading.Thread(target=fire, daemon=True).start()
+        with pytest.raises(raised):
+            source_only(tmp_path, BLOCKED, READY=str(ready))
+    finally:
+        signal.signal(signal.SIGINT, old_int)
+    assert _child_is_gone(tmp_path / "evd")
+    assert signal.getsignal(signal.SIGTERM) is not _exit_on_signal
 
 
 # ---- an undo that fails stops the run; an undo is marked done only after it ran ------------------------------------------
