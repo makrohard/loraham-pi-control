@@ -468,6 +468,10 @@ def _mt(ts, d="TX"):
     return f'{{"timestamp":{ts},"from":0,"to":1,"size":2,"bytes":"AABB"{rx}}}\n'
 
 
+# meshtasticd's own trace text in its TraceFile (rf-meshtastic.log), one line per message, the shapes a box writes
+TXT = "".join(m + "\n" for m in ("FromRadio=STATE_SEND_PACKETS", "No FromRadio packet available", "Got client heartbeat",
+                                  "FromRadio=STATE_SEND_QUEUE_STATUS, numbytes=12", "File: /prefs/config.proto (93) bytes",
+                                  "updateTelemetry LOCAL device", "nodeinfo: 3/3", "Filesystem files:"))
 DMN, MCOM, MT, RNS = "logs/r1/rf-daemon.log", "logs/r1/rf-meshcom.log", "logs/r1/rf-meshtastic.log", "logs/r1/rf-reticulum.log"
 RLOG, PREV = "logs/start-loraham-daemon-433-r1.log", "logs/start-loraham-daemon-433-r1.prev.log"
 BANNER = "loraham_daemon 1.4.1 r1 433: started\n" * 3
@@ -486,6 +490,16 @@ BASE = {DMN: _l(PRE), MCOM: _l(PRE), RNS: _l(PRE), RLOG: BANNER + ERR}   # one E
     ({DMN: _l(PRE) + _l(RUN) * 10, RLOG: BANNER + ERR}, "", "r1 10|"),                     # the ERROR from before the run: not this run's
     ({MT: _mt(PRE) + _mt(RUN, "RX") + _mt(RUN) * 11}, "", "FAIL r1 11|"),                    # meshtastic's JSON trace (row 3)
     ({MT: _mt(PRE) + _mt(RUN) * 3}, "", "r1 3|"),
+    # meshtasticd writes every trace message to the file (red-before 3580d100: each text line counted as a TX, a line that
+    # is neither text nor a packet counted as one TX): text is no frame; a packet line without a time counts; else unreadable
+    ({MT: _mt(PRE) + TXT + _mt(RUN) * 3}, "", "r1 3|"),                                     # text between the frames
+    ({MT: _mt(PRE) + _mt(RUN) + TXT}, "", "r1 1|"),                                         # text at the file's end
+    ({MT: _mt(PRE) + "nodeinfo: {12}\n" + _mt(RUN)}, "", "r1 1|"),                          # text with { inside
+    ({MT: _mt(PRE) + '{"timestamp":\n' + _mt(RUN)}, "", "FAIL r1 UNREADABLE|"),            # a cut packet line
+    ({MT: _mt(PRE) + '{"note":"x"}\n'}, "", "FAIL r1 UNREADABLE|"),                         # an object that is no packet
+    ({MT: _mt(PRE) + "File: /prefs/x.proto (5) bytes" + _mt(RUN) + _mt(RUN)}, "", "FAIL r1 UNREADABLE|"),  # a packet after text
+    ({MT: '{"timestamp":\n' + _mt(PRE) + _mt(RUN)}, "", "r1 1|"),                          # a bad line before the run: not this run's
+    ({MT: _mt(PRE) + _mt(0) + _mt(RUN)}, "", "r1 2|"),                                      # a packet without a time (clock not set)
     ({DMN: _l(PRE) + _l(RUN) * 2, RNS: _l(PRE) + _l(RUN) * 4 + _l(RUN, "RX")}, "r1=spi", "r1 6|"),     # the radio's own Reticulum log, spi (row 5)
     # the daemon backend (rows 12, 13): Reticulum's frames are the daemon's again, a mirror
     # red-before (82dc98ad): r1 8 (the Reticulum log added on top of the daemon's frames)

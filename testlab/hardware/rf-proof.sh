@@ -284,7 +284,8 @@ def selfnums(path):   # meshtastic: a packet to the node itself is handled local
                         out.add(j["to"])
     return out
 def count(rid, kind, path, out=True):
-    seen = False; recs = tx = loose = 0; old = None; own = selfnums(path)
+    seen = False; recs = tx = loose = bad = 0; old = None; own = selfnums(path)
+    mt = os.path.basename(path) == "rf-meshtastic.log"   # meshtasticd TraceFile: every LOG_TRACE of meshtasticd, packets too
     for p in (path + ".1", path):
         if not os.path.exists(p):
             continue
@@ -293,17 +294,23 @@ def count(rid, kind, path, out=True):
             for ln in f:
                 if not ln.strip():
                     continue
+                # the writer: one line per trace message, a packet = one JSON object; so a line without { first or {" is text
+                if mt and not ln.lstrip().startswith("{") and "{\"" not in ln:
+                    continue
                 r = rflog.parse_line(ln); e = epoch(r.get("ts") or "")
                 if e is None or r.get("dir") not in ("TX", "RX"):
-                    loose += 1
+                    if mt and "timestamp" not in (jline(ln) or {}):
+                        bad += 1   # neither trace text nor a packet: the count is unreadable
+                    else:
+                        loose += 1   # a packet without a time, a line that does not parse: counted
                     continue
                 recs += 1; old = e if old is None else min(old, e)
                 if e < t0:
-                    loose = 0
+                    loose = bad = 0
                 elif r["dir"] == "TX" and not (own and (jline(ln) or {}).get("to") in own):
                     tx += 1
     if seen and out:
-        print("F", rid, kind, os.path.basename(path), recs, "-" if old is None else old, tx + loose)
+        print("F", rid, kind, os.path.basename(path), recs, "-" if old is None else old, "UNREADABLE" if bad else tx + loose)
     return tx + loose
 for a in sys.argv[2:]:
     rid, band, hb = a.split(":"); d = "logs/" + rid

@@ -127,7 +127,14 @@ kernel log from a clock read before the leg's last kernel log read and skips eac
 other change is a STOP. The guard trusts the run's own evidence directory: its baselines (the USB lists and the leg's
 own lines) are the files the kit wrote there, and a file changed there by hand during the run is outside what it
 checks. At RS a radio on the daemon counts its Meshtastic log as a mirror of the daemon's frames, the kit's own sends
-included.
+included. Its Meshtastic log also holds meshtasticd's own trace text: a line not starting with `{` and holding no `{"` is
+that text, not a frame; a packet line without a time counts like a line that does not parse; any other line (a `{` line
+that is no packet, or text holding `{"`) makes the radio's count UNREADABLE. A stale one is cleared before the run
+([rflog](../../docs/cli.md#rflog)):
+
+```
+lhpc rflog meshtastic@<rid> --clear
+```
 
 ## The pre-step M
 
