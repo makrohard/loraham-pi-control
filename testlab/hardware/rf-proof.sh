@@ -528,10 +528,11 @@ HPY
 # digits; Meshtastic (mt_pget, mt-power) 1..17, its 0 being the firmware's maximum. A value outside it is never set, journalled
 # or restored: a pre-state outside it STOPs the row before any change (the restore could not set it back within 0..17).
 pdom() { [[ "$1" =~ ^[0-9]{1,2}$ ]] && [ "$((10#$1))" -le "$PCAP" ] || return 1; case "${2:-}" in mt_pget|mt-power) [ "$((10#$1))" -ge 1 ];; esac; }
-# THE power boundary. pnorm: a text normalised (every quote, backslash and blank removed, lowercase), so no quoting, tab or
-# escape can split a key. A normalised text with a power token (power, txp, settx) runs only through the one setter (pset)
-# or the one reader (pread); anything else carrying one is a STOP at the X/XIN/peer boundary (guard).
-pnorm() { printf '%s' "$1" | tr -d "\"'\\\\[:space:]" | tr '[:upper:]' '[:lower:]'; }
+# THE power boundary. pnorm: a text normalised (the run's own scratch path removed: its random name is never a key; every
+# quote, backslash and blank removed, lowercase), so no quoting, tab or escape can split a key. A normalised text with a power
+# token (power, txp, settx) runs only through the one setter (pset) or the one reader (pread); anything else carrying one is a
+# STOP at the X/XIN/peer boundary (guard).
+pnorm() { local s=$1; [ -z "${SCRATCH:-}" ] || s=${s//"$SCRATCH"/}; printf '%s' "$s" | tr -d "\"'\\\\[:space:]" | tr '[:upper:]' '[:lower:]'; }
 ptoken() { local t; t=$(pnorm "$1"); [[ $t == *power* || $t == *txp* || $t == *settx* ]]; }
 # pover <text> [read]: rc 0 when a text carries a high-power flag or a value after a power token above the cap (as an integer,
 # any zeros); with `read` (the one reader's context) also any set form of a power (a read never sets one); the attribute

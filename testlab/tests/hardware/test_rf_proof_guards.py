@@ -980,6 +980,42 @@ def test_a_power_token_in_the_stdin_payload_is_a_stop(tmp_path):
     assert not (evd / "ran").exists()
 
 
+# the run's own scratch directory is a random name (mktemp, letters + digits); rows 5 and 13 send with paths in it
+SCRATCH_SEND = TX_SETUP + 'sshrun() { touch "$EVD/ran"; }; tx K 1 control -- X PC f.txt "touch \\"\\$RAN\\"; : $SCRATCH/13-tx2.go$FORM"'
+
+
+@pytest.mark.parametrize("name", ["rf-proof.TxP9aB", "rf-proof.powerQ", "rf-proof.SeTtX1"])
+def test_the_runs_own_scratch_name_never_counts_as_a_power_token(tmp_path, name):
+    # red-before (037a6846): a scratch name holding a token STOPped every send that names a path in it
+    (tmp_path / name).mkdir()
+    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / name), FORM="")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (evd / "ran").exists()
+
+
+def test_a_power_token_next_to_the_scratch_path_is_still_a_stop(tmp_path):
+    (tmp_path / "rf-proof.ab12cd").mkdir()
+    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / "rf-proof.ab12cd"), FORM=" --txp 20")
+    assert r.returncode == 2
+    assert stop_lines(r) == ["STOP: tx K: a send carries a power token (power is set only by the one setter): no TX"]
+    assert not (evd / "ran").exists()
+
+
+def test_a_dry_run_whose_scratch_name_holds_a_power_token_runs_to_its_self_checks(tmp_path):
+    # red-before (037a6846): row 13's send named a path in a scratch "rf-proof.TxP..." and STOPped the run (rc 2)
+    fb = tmp_path / "fakebin"
+    fb.mkdir()
+    (fb / "mktemp").write_text(f"""#!/bin/sh
+for a; do shift; case $a in */rf-proof.XXXXXX) a=${{a%XXXXXX}}TxPXXX;; esac; set -- "$@" "$a"; done
+d=$({shutil.which('mktemp')} "$@") || exit 1; echo "$d" >> "{fb}/made"; echo "$d"
+""")
+    (fb / "mktemp").chmod(0o755)
+    r = dry(tmp_path, LANE="rns", PATH=f"{fb}:{os.environ['PATH']}")
+    assert any("/rf-proof.TxP" in ln for ln in (fb / "made").read_text().splitlines())
+    assert r.returncode == 0, r.stderr[-1500:]
+    assert "dry self-check OK no-high-power" in r.stdout
+
+
 def test_the_box_password_on_stdin_is_not_a_command(tmp_path):
     r, evd = source_only(tmp_path, 'PW_H=power99; sshrun() { touch "$EVD/ran"; }; XIN H f.txt "$PW_H" "sudo -S true"')
     assert r.returncode == 0, r.stderr
