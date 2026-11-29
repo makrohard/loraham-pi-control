@@ -828,9 +828,10 @@ usbguard() {   # usbguard <tag>: PC by-id + kernel log, each present box's USB l
   ok "USB guard $1: no re-enumeration on the PC and the boxes $BOXES"; }
 usbbox() {   # usbbox <tag> <box>: the box's USB list (G-<tag>-<box>-usb.txt) is its guard list (usbl) and its kernel log since its
   # guard clock (usbt) has no USB event but the last unplug's own (usbo, whole lines: its clock second can hold them), else STOP
-  local ev; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
+  local ev o; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
+  o=$(usbo "$2"); [ -r "$o" ] || stop "USB guard $1: box $2's own USB event lines ${o##*/} are not readable"
   cmp -s "$OUT/$(usbl "$2")" "$OUT/G-$1-$2-usb.txt" || stop "USB guard $1: box $2's USB device list changed since R0"
-  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -iE "$USBEV" | grep -vxF -f "$(usbo "$2")" | grep -c .) || true
+  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -iE "$USBEV" | grep -vxF -f "$o" | grep -c .) || true
   [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $2's kernel log since R0"; }
 # the pure power judges; each prints the value, or the reason with rc 1
 jstatus() {   # jstatus "<daemon STATUS line>": exactly one POWER in the power domain (pdom) and exactly one HIGHPOWER, = 0
@@ -1360,7 +1361,8 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
         && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! printf '%s\n' "$ev" | grep -vqF "usb $dev: " \
         || stop "row $id: the bench changed in a way the kit did not make (USB list: $(printf '%s' "$dl" | paste -sd '|'); USB events: $(printf '%s\n' "$ev" | grep -c .)): the USB guard stays on R0"
     else [ -z "$dl" ] && [ -z "$ev" ] || stop "row $id: the bench changed in a way the kit did not make (USB list or events after the authorized toggle): the USB guard stays on R0"; fi; }
-  { printf '%s\n' "${ev-}" | grep . || true; } > "$OUT/$id-own.txt"   # the leg's own USB event lines: the next guard reads second t1 again
+  { printf '%s\n' "${ev-}" | grep . || true; } > "$OUT/$id-own.txt" \
+    || stop "row $id: $id-own.txt: write failed: the USB guard stays on R0"   # the leg's own USB event lines: the next guard reads second t1 again
   keep "USBL_$b" "$id-usb1.txt"; keep "USBT_$b" "$t1"; keep "USBO_$b" "$id-own.txt"
   REPORT "$id" "$(rowname "$id")" "$b ($r)" "868, EU_868 LongFast" "Station G2" "$(dirtext unplug)" "$mode: gone from the daemon's STATUS and back" — PASS; }
 row_15() {   # Meshtastic 433 box <-> box: box H's H433 through the daemon, the Zero's Z433 on spi (the daemon side needs the bridge

@@ -627,7 +627,9 @@ TL = (UNPLUG.replace('''14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; ''', '''14
                '''*) local t l; { echo 0; while read -r t l; do [ "$t" -lt "${3:-$(usbt "$1")}" ] || printf "%s\\n" "$l"; done < "$EVD/jrn"; } > "$OUT/$2"; '''
                '''[ "$2" != 14-kern.txt ] || [ -z "${LATE:-}" ] || { echo "$LATE" >> "$EVD/jrn"; : > "$EVD/late"; };; esac; }; '''
                '''printf "%s\\n" "1098 $GONEK" "${OWNS:-1098} $NEWK" > "$EVD/jrn"; ''')
-      .replace('mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"', 'mt_unplug 14 H r5; echo LEG-PASS; usbbox post-14 H; echo GUARD-CLEAN'))
+      .replace('mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"',
+               '[ -z "${OWNDIR:-}" ] || mkdir "$OUT/14-own.txt"; mt_unplug 14 H r5; echo LEG-PASS; '
+               '[ -z "${LOSE:-}" ] || rm -f "$OUT/14-own.txt"; usbbox post-14 H; echo GUARD-CLEAN'))
 OTHERK = "2026-11-28T10:00:09+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"
 GONE2K = "2026-11-28T10:00:09+0000 box kernel: usb 1-3: USB disconnect, device number 6"
 
@@ -637,7 +639,7 @@ GONE2K = "2026-11-28T10:00:09+0000 box kernel: usb 1-3: USB disconnect, device n
     ({"OWNS": "1099", "LATE": f"1099 {OTHERK}"}, False)],
     ids=["event-after-the-kernel-read", "own-lines-in-second-t1", "stick-again-in-second-t1", "other-in-second-t1"])
 def test_box_hs_guard_after_the_unplug_sees_every_usb_event_but_the_legs_own_two(tmp_path, env, clean):
-    # G2-406 #1 red-before (a7609700): t1 was read after the leg's kernel log: the event after that read fell before
+    # red-before (a7609700): t1 was read after the leg's kernel log: the event after that read fell before
     # the next guard's window (clean, no STOP); the leg's own new-device line in second t1 STOPped the next guard
     r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK} | env))
     assert "LEG-PASS" in r.stdout, r.stdout + r.stderr
@@ -645,6 +647,22 @@ def test_box_hs_guard_after_the_unplug_sees_every_usb_event_but_the_legs_own_two
         assert r.returncode == 0 and "GUARD-CLEAN" in r.stdout, r.stdout + r.stderr
     else:
         assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: 1 USB event line(s) in box H's kernel log since R0"]
+
+
+def test_box_hs_guard_without_the_legs_own_lines_file_stops(tmp_path):
+    # red-before (55565987): grep -f on the lost file printed nothing, the count read 0: clean despite the other line
+    r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK, "OWNS": "1099", "LATE": f"1099 {OTHERK}", "LOSE": "1"}))
+    assert "LEG-PASS" in r.stdout and "GUARD-CLEAN" not in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's own USB event lines 14-own.txt are not readable"]
+
+
+def test_an_unplug_that_cannot_write_its_own_lines_stops_with_the_guard_on_r0(tmp_path):
+    # red-before (55565987): the failed write went unchecked, the leg PASSed and kept USBO on a file that is not there
+    r, evd = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK, "OWNDIR": "1"}))
+    assert r.returncode == 2 and "LEG-PASS" not in r.stdout, r.stdout + r.stderr
+    assert stop_lines(r) == ["STOP: row 14: 14-own.txt: write failed: the USB guard stays on R0"]
+    st = (evd / "state.env").read_text()
+    assert "USBL_H" not in st and "USBT_H" not in st and "USBO_H" not in st
 
 
 @pytest.mark.parametrize("env, why", [
@@ -766,7 +784,7 @@ def outcome(p, rc):
          "two-status-lines", "two-status-lines-around-pushes"])
 def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeypatch, chunks, out, rc):
     # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
-    # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line; (a7609700, G2-406 #2)
+    # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line; (a7609700)
     # two STATUS lines in one answer: the first printed, rc 0
     p, got = run_reader(tmp_path, monkeypatch, "STATUS_PY", [chunks])
     assert got == [b"GET STATUS\n"]
