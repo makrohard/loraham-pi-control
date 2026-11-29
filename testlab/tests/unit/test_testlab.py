@@ -1038,6 +1038,7 @@ def test_power_and_populate_without_an_overlay_refuse_before_any_work(tmp_path, 
     svc = ControllerService(paths=paths)
     killed, installed = [], []
     monkeypatch.setattr(ops, "_kill_owned_groups", lambda s: killed.append(s) or (0, []))   # a reboot's first work
+    monkeypatch.setattr(ops, "_respawn_gpsd", lambda *a, **k: None)        # spawns a fake process: none in a unit test
     monkeypatch.setattr(svc, "install", lambda *a, **k: installed.append(a) or ActionResult(True, "installed"))
     for kind in ("reboot", "poweroff"):
         assert ops.power(svc, kind) == 1

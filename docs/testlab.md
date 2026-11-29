@@ -76,7 +76,7 @@ lhpc-testlab reset       # bootstrap + hardware + callsign + fakes + fake daemon
 lhpc-testlab web         # console (real lhpc + the lab panel) on http://127.0.0.1:8770
 ```
 
-Until a reset passes, the lab has no manifest overlay and lhpc loads no manifest: stack commands and the
+A fresh lab has no manifest overlay, and lhpc loads no manifest until a reset writes one: stack commands and the
 console's stack pages fail; run `lhpc-testlab reset`.
 
 Activation is a two-key latch: `LHPC_TESTLAB=1` in the environment AND the

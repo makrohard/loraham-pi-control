@@ -15,7 +15,7 @@ from . import active
 @dataclass(frozen=True)
 class SystemProvider:
     system: object                 # probes System with the lab runner/fs, or None
-    manifest_path: Path | None     # the overlay path; absent = no manifest loads until a reset passes
+    manifest_path: Path            # the overlay path; absent = no manifest loads until a reset writes it
     wrap_spawn: object             # wrap_spawn(real_spawn) -> guarded spawn, or None
 
 

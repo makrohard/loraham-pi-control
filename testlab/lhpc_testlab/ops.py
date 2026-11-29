@@ -200,7 +200,7 @@ def _no_overlay(svc) -> bool:
 
 
 def _use_manifest(svc, path) -> None:
-    """Point svc at a manifest and drop every cache derived from the previous one."""
+    """Point svc at a manifest and drop its stack and GPS caches (the [controller] table is the same in both)."""
     svc._manifest_path = path
     svc._stacks = None
     svc._gps_stacks_cache = svc._gps_consumers_cache = None
