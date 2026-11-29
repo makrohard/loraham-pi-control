@@ -130,7 +130,7 @@ checks. At RS a radio on the daemon counts its Meshtastic log as a mirror of the
 included. Every radio's Meshtastic log, on either backend, also holds meshtasticd's own trace text: a line not starting
 with `{` and holding no `{"` is that text, not a frame; a packet line without a time counts as a frame unless a record
 from before the run follows it; any other line (a `{` line that is no packet, or text holding `{"`) makes the radio's
-count UNREADABLE. A stale one is cleared before the run
+count UNREADABLE unless a record from before the run follows it. A stale one is cleared before the run
 ([rflog](../../docs/cli.md#rflog)):
 
 ```
