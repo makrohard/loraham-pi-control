@@ -111,7 +111,7 @@ repositories.
   requires the matching `CHANGELOG.md` heading) + tag.
 - **The house-rules check.** `python tools/check_houserules.py <base>..<head> [--fact <literal>]`
   prints the item's HOUSE RULES KEPT block (CHANGELOG, docs, tests, patterns, markers, attribution,
-  module budgets); a HARD line fails it. An item that only corrects a released CHANGELOG section
+  internal ids, module budgets); a HARD line fails it. An item that only corrects a released CHANGELOG section
   passes `--correction`. A commit holds at most two CHANGELOG bullets, except one that changes only
   `CHANGELOG.md`, inside its top section: the release's section (R10), which is not held to two
   entries; nor is one that copies a released section whole (as at tag `v<version>`, CHANGELOG alone) to
@@ -123,7 +123,11 @@ repositories.
   nothing. Attribution words count in the commit messages and on every line the range adds, moved or not
   (a file renamed unchanged adds none); the row names the file and line of each. An AI tool's name in a
   commit message, or in the branch's name (in CI a pull request's source branch, else the pushed or
-  dispatched ref; locally the current branch), is HARD.
+  dispatched ref; locally the current branch), is HARD. A run-internal id on one line of a commit message is
+  HARD too: a review row (`G1`/`G2`, an optional `-` or `row`, a number of two or more digits), a plan's sha
+  (`plan [note|delta] [vN] [XN] <sha>` or `PLAN-<name> <sha>`; X a capital letter, N digits, the sha 7 to 40 hex
+  digits) or a mutant id (`mutant XN`); `plan`, `note`, `delta` and `mutant` in any case. The row names the commit,
+  the kind and the match; an id broken over two lines passes.
   It checks form, not truth: a PASS says nothing about whether a
   stated red-before ran, a CHANGELOG line is precise or a claim in a report holds. Another own
   repository runs the same tool; its `.houserules.toml` at `<base>` names its layers, test files and

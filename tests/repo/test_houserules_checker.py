@@ -79,7 +79,7 @@ def _run(repo, *extra, ci=None):
     return p.returncode, rows
 
 
-LINES = ("changelog", "docs", "tests", "patterns", "markers", "wallclock", "attribution", "modules")
+LINES = ("changelog", "docs", "tests", "patterns", "markers", "wallclock", "attribution", "ids", "modules")
 
 
 def _others(line):
@@ -120,6 +120,19 @@ HARD = {
                                         RED, "modules"),
     "raised-without-reason": ({"tests/repo/test_module_budgets.py": BUDGET.format(x="(4, 1)")},
                               RED, "modules"),
+    # Run-internal ids in a commit message; made-up values, never a real run's.
+    "ids-review-row": ({"notes.txt": "neutral\n"}, RED + "G2 999 GREEN\n", "ids"),
+    "ids-plan-sha": ({"notes.txt": "neutral\n"}, RED + "Plan v9 0123abcd\n", "ids"),
+    "ids-plan-file": ({"notes.txt": "neutral\n"}, RED + "PLAN-DEMO-v1 0123abcd\n", "ids"),
+    "ids-mutant": ({"notes.txt": "neutral\n"}, RED + "mutant M99 killed\n", "ids"),
+    # each optional part and bound of a shape, one case per part
+    "ids-review-row-word": ({"notes.txt": "neutral\n"}, RED + "G2 row 999\n", "ids"),
+    "ids-review-row-dash": ({"notes.txt": "neutral\n"}, RED + "G1-999\n", "ids"),
+    "ids-plan-delta": ({"notes.txt": "neutral\n"}, RED + "plan delta 0123abcd\n", "ids"),
+    "ids-plan-note-version": ({"notes.txt": "neutral\n"}, RED + "plan note v2 0123abcd\n", "ids"),
+    "ids-plan-part": ({"notes.txt": "neutral\n"}, RED + "plan D9 0123abcd\n", "ids"),
+    "ids-plan-seven-hex": ({"notes.txt": "neutral\n"}, RED + "plan 0123abc\n", "ids"),
+    "ids-mutant-letter": ({"notes.txt": "neutral\n"}, RED + "mutant K9\n", "ids"),
 }
 
 
@@ -128,7 +141,7 @@ def test_each_hard_condition_fails_the_range(repo, case):
     files, msg, line = HARD[case]
     _commit(repo, files, msg)
     rc, rows = _run(repo)
-    assert (rc, rows[line], rows["VERDICT"]) == (1, "HARD", "FAIL")
+    assert (rc, rows.get(line), rows["VERDICT"]) == (1, "HARD", "FAIL")
     assert {k: v for k, v in rows.items() if k not in (line, "VERDICT")} == dict.fromkeys(_others(line), "OK")
 
 
@@ -191,6 +204,40 @@ def test_the_footer_phrase_in_a_commit_message_stays_a_warning(repo):
             msg=RED + "bootstrap-deps.sh regener" + "ated with lhpc deps --script\n")
     rc, rows = _run(repo, "--fact", "More.")
     assert (rc, rows["attribution"]) == (0, "WARN")
+
+
+# Shapes near an internal id that are none: repo rule ids before a line break or a one-digit count, shas without
+# "plan", words that end in "plan", and every separator of an id broken by a newline.
+NOT_IDS = ("rules checked A1 B2 G2\n12 files touched", "rules checked G1\n1. step", "lanes G2 3 runs",
+           "red-before 0123abcd\nF1 marker kept", "rules checked F1 G1 G2 | R11 checked", "row 15's bridge read",
+           "rules checked B2 B5", "red-before (0123abcd)", "mutants 3/3 killed at 0123abcd",
+           "daemon v1.6.1 (0123abcd)", "the plan\n0123abcd is", "a mutant\nM3", "G2\n99", "PLAN-DEMO\n0123abcd",
+           "planned 0123abcd", "explanation v2 0123abcd", "G1 row\n54", "plan v9\n0123abcd", "plan D5\n0123abcd",
+           "plan\nnote v2 0123abcd", "plan note\nv2 0123abcd", "plan 012abc", "LG2 99")
+
+
+def test_shapes_near_an_internal_id_pass(repo):
+    """Red before: no ids row."""
+    _commit(repo, {"notes.txt": "neutral\n"}, msg=RED + "\n".join(NOT_IDS) + "\n")
+    rc, rows = _run(repo)
+    assert (rc, rows.get("ids")) == (0, "OK")
+
+
+def test_the_ids_row_names_the_commit_the_kind_and_the_match(repo):
+    _commit(repo, {"notes.txt": "neutral\n"}, msg=RED + "see mutant M99 there\n")
+    sha = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=repo, capture_output=True, text=True,
+                         check=True).stdout.strip()
+    p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD"], cwd=repo, capture_output=True, text=True,
+                       check=False)
+    ids = [x for x in p.stdout.splitlines() if x.startswith("ids ")]
+    assert ids and f'at {sha} mutant id "mutant M99"' in ids[0], p.stdout
+
+
+def test_an_internal_id_on_an_added_file_line_passes(repo):
+    """Only commit messages are read for ids. Red before: no ids row."""
+    _commit(repo, {"notes.txt": "G2 999, plan v9 0123abcd, mutant M99\n"})
+    rc, rows = _run(repo)
+    assert (rc, rows.get("ids")) == (0, "OK")
 
 
 @pytest.mark.parametrize("per_commit, verdict", [((1, 1, 1), "OK"), ((1, 1), "OK"), ((3,), "HARD")])

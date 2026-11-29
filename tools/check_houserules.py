@@ -3,7 +3,7 @@
 
     check_houserules.py <base>..<head> [--fact LITERAL]...
 
-One line per rule (changelog, docs, tests, patterns, markers, wallclock, attribution, modules), each ending in
+One line per rule (changelog, docs, tests, patterns, markers, wallclock, attribution, ids, modules), each ending in
 OK, WARN or HARD, then `VERDICT PASS|FAIL`. Exit 1 when a line is HARD, 2 on a usage or git error.
 The exact conditions: tests/README.md rule 13 and the plan of this tool. WARN lines are judged by
 the reviewer; HARD lines block.
@@ -55,6 +55,14 @@ ATTRIBUTION = AI_NAMES + ("Generated " + "with",)               # the footer phr
 ALLOWED_AUTHORS = ("makrohard", "lhpc-release-bot")      # the maintainer's login and his release bot (L50)
 ALLOWED_COMMITS = {"46f24a10ae6a61df2d4af215520120d4540bdfde"}  # maintainer's GitHub web merge
 TRAILER = re.compile("^" + "Co-" + "Authored-By:", re.IGNORECASE | re.MULTILINE)
+# Run-internal ids in a commit message (review rows, plan shas, mutant ids) are HARD; a separator never spans a line,
+# so a list of repo rule ids ("G2") ending a line before a count is no review row.
+INTERNAL_IDS = {
+    "review row": re.compile(r"\bG[12][ \t-]*(row[ \t]*)?\d{2,}\b"),
+    "plan sha": re.compile(r"\b(?i:plan)([ \t]+(?i:note|delta))?[ \t]+(v\d+[ \t]+)?([A-Z]\d+[ \t]+)?[0-9a-f]{7,40}\b"
+                           r"|\bPLAN-[A-Za-z0-9][A-Za-z0-9-]*[ \t]+[0-9a-f]{7,40}\b"),
+    "mutant id": re.compile(r"\b(?i:mutant)[ \t]+[A-Z]\d+\b"),
+}
 WORDS = re.compile(r"\b(" + "ag" + "ent" + "|" + "ses" + "sion" + r")\b", re.IGNORECASE)
 # Product tokens that contain those words and are not attribution: an HTTP header, pytest's fixture
 # scope, the suite's marker, the POSIX process term and Flask's request object used as code (an
@@ -723,6 +731,12 @@ def check(base: str, head: str, facts: list[str], correction: bool = False) -> l
     rows.append(("attribution", f"authors {','.join(authors) or '-'}; trailers {trailers}; branch {br or '-'}"
                  + (f"; AI name at {', '.join(named)}" if named else "") + f"; words {words}"
                  + (f" at {', '.join(where for where, _ in hits)}" if hits else ""), v))
+
+    # ids: commit messages only (a file may name an id; the reviewer reads it there)
+    ids = [f'{sha[:8]} {kind} "{m.group(0)}"' for sha, _, msg in commits
+           for kind, rx in INTERNAL_IDS.items() for m in rx.finditer(msg)]
+    rows.append(("ids", f"{len(ids)} in commit messages" + (f" at {'; '.join(ids)}" if ids else ""),
+                 "HARD" if ids else "OK"))
 
     # modules
     table, base_table = (budgets(show(head, BUDGET_FILE)), budgets(show(base, BUDGET_FILE))) if BUDGET_FILE else (None, None)

@@ -302,7 +302,7 @@ in full, the line links to it. The mark after a rule says what enforces it:
 
 ### H. Mechanical checks
 
-What a machine enforces today. The checker's other rows (changelog, docs, attribution) are not test rules.
+What a machine enforces today. The checker's other rows (changelog, docs, attribution, ids, profile) are not test rules.
 
 | check | fails on | severity |
 |---|---|---|
