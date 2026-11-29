@@ -116,8 +116,10 @@ other answer (a failed read, no single STATUS line with one `RADIO=`, another st
 directions run again. After a clean leg (the USB list differs in the stick's device number only, the kernel's USB events
 are exactly its two, none for `authorized`) box H's USB guard compares against the list after the leg and reads its
 kernel log from a clock read before the leg's last kernel log read and skips each of the leg's own two lines once; any
-other change is a STOP. At RS a radio on the daemon counts its Meshtastic log as a mirror
-of the daemon's frames, the kit's own sends included.
+other change is a STOP. The guard trusts the run's own evidence directory: its baselines (the USB lists and the leg's
+own lines) are the files the kit wrote there, and a file changed there by hand during the run is outside what it
+checks. At RS a radio on the daemon counts its Meshtastic log as a mirror of the daemon's frames, the kit's own sends
+included.
 
 ## The pre-step M
 
