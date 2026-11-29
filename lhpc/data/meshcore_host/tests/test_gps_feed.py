@@ -66,8 +66,8 @@ async def daemon(tmp_path):
 
 
 @pytest.fixture
-async def bridge(tmp_path):
-    b = FakeGpsBridge(tmp_path / "gps.sock")
+async def bridge(short_tmp_path):
+    b = FakeGpsBridge(short_tmp_path / "gps.sock")
     await b.start()
     yield b
     await b.close()
@@ -165,10 +165,10 @@ async def test_malformed_feed_lines_ignored(tmp_path, daemon, bridge):
         await app.stop()
 
 
-async def test_missing_feed_socket_keeps_node_up_and_position_clear(tmp_path, daemon):
+async def test_missing_feed_socket_keeps_node_up_and_position_clear(tmp_path, short_tmp_path, daemon):
     app = await make_app(
         tmp_path, daemon, gps_mode="feed",
-        gps_socket=str(tmp_path / "absent.sock"), gps_stale_s=0.3,
+        gps_socket=str(short_tmp_path / "absent.sock"), gps_stale_s=0.3,
     )
     try:
         assert await wait_for(lambda: app.radio.connected)

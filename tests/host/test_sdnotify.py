@@ -70,8 +70,8 @@ def test_abstract_socket_name_translates_at_to_nul(monkeypatch):
     assert seen["addr"] == "\0lhpc-test"
 
 
-def test_socket_errors_are_swallowed(monkeypatch, tmp_path):
-    monkeypatch.setenv("NOTIFY_SOCKET", str(tmp_path / "nobody-listening"))
+def test_socket_errors_are_swallowed(monkeypatch, short_tmp_path):
+    monkeypatch.setenv("NOTIFY_SOCKET", str(short_tmp_path / "nobody-listening"))
     assert sdnotify.notify("STATUS=x") is False          # ECONNREFUSED/ENOENT -> False, not a raise
 
 

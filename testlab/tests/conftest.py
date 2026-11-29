@@ -3,10 +3,15 @@ the devcontainer sets) for the whole session."""
 
 import re
 
+import lab_af_unix_path_guard
 import pytest
 
 
 def pytest_configure(config):
+    # rule C9: the AF_UNIX path guard, REGISTERED as a plugin (first up, last down); canaries in
+    # testlab/tests/unit/test_af_unix_path_guard.py
+    if not config.pluginmanager.is_registered(lab_af_unix_path_guard):
+        config.pluginmanager.register(lab_af_unix_path_guard, "lab_af_unix_path_guard")
     config.addinivalue_line("markers", "slow: slow test (builds/containers)")
     config.addinivalue_line("markers", "lab_serial: the test resets a lab or runs a fake daemon: one such test at a time "
                                        "on the host (testlab/tests/conftest.py _lab_serial)")
@@ -58,3 +63,19 @@ def lab_banner():
     """The lab banner as an element, not a sentence: the one element the lab overlay injects
     into every page, identified by the class its own stylesheet addresses."""
     return re.compile(r'class="[^"]*\blab-banner\b')
+
+
+@pytest.fixture
+def short_tmp_path():
+    """A temporary directory with a SHORT path, removed after the test, for a test that binds or names an
+    AF_UNIX socket under it (the fake daemon's sockets, the release attribution sockets): a socket path is
+    capped at 107 bytes, and `tmp_path` grows with `--basetemp`, xdist and the test's name, so under a long
+    basetemp the same test failed for the path, not the behaviour (rule C9)."""
+    import pathlib
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="lhpc-", dir="/tmp")
+    try:
+        yield pathlib.Path(d)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)

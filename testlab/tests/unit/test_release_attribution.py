@@ -644,7 +644,7 @@ def test_a_stack_lhpc_still_reports_holding_is_a_leftover(monkeypatch, state):
     assert _leftovers(monkeypatch, status) == [f"kiss is still {state} after its stop"]
 
 
-def test_a_refused_port_and_a_missing_socket_are_free(monkeypatch, tmp_path):
+def test_a_refused_port_and_a_missing_socket_are_free(monkeypatch, short_tmp_path):
     import socket
 
     s = socket.socket()
@@ -652,22 +652,22 @@ def test_a_refused_port_and_a_missing_socket_are_free(monkeypatch, tmp_path):
     port = s.getsockname()[1]
     s.close()
     assert _leftovers(monkeypatch, _CLEAN, [("kiss", "k", "tcp", f"127.0.0.1:{port}"),
-                                            ("daemon", "d", "unix", str(tmp_path / "gone.sock"))]) == []
+                                            ("daemon", "d", "unix", str(short_tmp_path / "gone.sock"))]) == []
 
 
-def test_a_listening_port_and_a_listening_socket_are_leftovers(monkeypatch, tmp_path):
+def test_a_listening_port_and_a_listening_socket_are_leftovers(monkeypatch, short_tmp_path):
     import socket
 
     with socket.socket() as t, socket.socket(socket.AF_UNIX) as u:
         t.bind(("127.0.0.1", 0))
         t.listen()
-        u.bind(str(tmp_path / "live.sock"))
+        u.bind(str(short_tmp_path / "live.sock"))
         u.listen()
         addr = f"127.0.0.1:{t.getsockname()[1]}"
         left = _leftovers(monkeypatch, _CLEAN, [("kiss", "k", "tcp", addr),
-                                                ("daemon", "d", "unix", str(tmp_path / "live.sock"))])
+                                                ("daemon", "d", "unix", str(short_tmp_path / "live.sock"))])
     assert left == [f"kiss/k tcp {addr} still accepts connections",
-                    f"daemon/d unix {tmp_path / 'live.sock'} still accepts connections"]
+                    f"daemon/d unix {short_tmp_path / 'live.sock'} still accepts connections"]
 
 
 def test_an_answer_that_cannot_rule_out_a_holder_is_a_leftover(monkeypatch):

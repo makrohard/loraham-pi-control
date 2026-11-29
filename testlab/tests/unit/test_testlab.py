@@ -362,8 +362,7 @@ def test_web_testlab_actions_csrf_and_scenario_switch(tmp_path, monkeypatch):
 # --- fake daemon protocol conformance ----------------------------------------------------
 
 
-def _spawn_fake_daemon(tmp_path, procs, band="433", radio="READY", air=(), rid="", extra=(), wait_s=5, flags=None):
-    sockdir = tmp_path / "socks"
+def _spawn_fake_daemon(tmp_path, sockdir, procs, band="433", radio="READY", air=(), rid="", extra=(), wait_s=5, flags=None):
     sockdir.mkdir(exist_ok=True)
     root = tmp_path / "droot"
     (root / "state" / "testlab" / "rx-queue" / band).mkdir(parents=True, exist_ok=True)
@@ -414,14 +413,14 @@ def _stop(proc):
 
 
 @pytest.fixture
-def fake_daemon(tmp_path):
+def fake_daemon(tmp_path, short_tmp_path):
     """`fake_daemon(**kw)` spawns the fake daemon (_spawn_fake_daemon) and owns it: the finalizer stops and reaps
     every one the test started, also when the test or the spawn's own socket wait failed, and fails the teardown
-    naming any that survived."""
+    naming any that survived. Its sockets sit under `short_tmp_path` (rule C9), its state under `tmp_path`."""
     procs = []
 
     def spawn(**kw):
-        return _spawn_fake_daemon(tmp_path, procs, **kw)
+        return _spawn_fake_daemon(tmp_path, short_tmp_path / "socks", procs, **kw)
     spawn.procs = procs
     yield spawn
     for proc in procs:

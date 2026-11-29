@@ -230,8 +230,10 @@ in full, the line links to it. The mark after a rule says what enforces it:
   flaky.
 - **C7** A red run stays red until a cause and a fix answer it; it is not re-run to green.
 - **C8** An unhandled exception in a test's thread fails the test (`pyproject.toml`). **test**
-- **C9** An AF_UNIX socket path comes from `short_tmp_path` or a short basetemp; the suite also passes with a
-  long basetemp.
+- **C9** A test-owned AF_UNIX socket at an absolute filesystem path comes from `short_tmp_path` or the suite's
+  short socket dir (a fake's own), never from under `tmp_path`; a relative name after a chdir and an abstract
+  name are short whatever the basetemp and outside this rule; the suite also passes with a long basetemp.
+  **test**
 - **C10** A flake is fixed at its mechanism, never with a longer timeout.
 - **C11** A changed wait bound never reaches a product timer that gets to a state its assert accepts by time
   alone; change only the bound the mechanism needs.
@@ -313,6 +315,7 @@ What a machine enforces today. The checker's other rows (changelog, docs, attrib
 | checker `modules` row | the service family over a budget, or grown without a budget raise that carries its reason ([rule 13](#the-rules)) | CI HARD |
 | `repo/test_suite_hygiene.py` | in a `tests/` module other than `conftest.py`: an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer` (D5) | test |
 | `tests/conftest.py`, `pyproject.toml` | a fake called in a way the real signature refuses (D4); an unknown marker (F1); an unhandled exception in a test's thread (C8) | test |
+| `tests/af_unix_path_guard.py` (+ its copies in `testlab/tests/`, `lhpc/data/meshcore_host/tests/`) | a literal absolute AF_UNIX path under the basetemp in a bind/connect/connect_ex of the test process, also when the code under test catches the refusal (C9) | test |
 | ruff | `ruff check lhpc testlab`; `ruff check tests --select F,E9` | CI |
 
 CI runs the checker from the floor commit in `.github/workflows/ci.yml` (`HR_FLOOR`) over the pushed range. The floor moves, in a

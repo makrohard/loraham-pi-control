@@ -3,6 +3,7 @@ import os
 import sys
 from pathlib import Path
 
+import mc_af_unix_path_guard
 import pytest
 
 # The one sanctioned sys.path edit (tests/README.md, rule 7): this suite runs under a stack's
@@ -39,3 +40,22 @@ def pytest_pycollect_makemodule(module_path, parent):
                        "interpreter (see tests/README.md)")
         return node
     return None
+
+
+def pytest_configure(config):
+    # rule C9: the AF_UNIX path guard, REGISTERED as a plugin (first up, last down); canaries in test_socket_paths.py
+    if not config.pluginmanager.is_registered(mc_af_unix_path_guard):
+        config.pluginmanager.register(mc_af_unix_path_guard, "mc_af_unix_path_guard")
+
+
+@pytest.fixture
+def short_tmp_path():
+    """A temporary directory with a SHORT path, removed after the test, for a socket the test makes itself (the
+    GPS bridge, an absent feed socket): `tmp_path` grows with `--basetemp`, xdist and the test's name past the
+    107-byte AF_UNIX cap (rule C9)."""
+    import shutil
+    d = mc_af_unix_path_guard.short_socket_dir()
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, ignore_errors=True)

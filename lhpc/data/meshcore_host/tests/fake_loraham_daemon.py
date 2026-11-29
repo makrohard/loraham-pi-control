@@ -5,7 +5,11 @@ with a configurable TX_RESULT delay and raw-frame injection for malformed-stream
 """
 
 import asyncio
+import shutil
+import weakref
 from pathlib import Path
+
+from mc_af_unix_path_guard import short_socket_dir
 
 # Single source of wire-protocol truth: the adapter's constants. Re-exported here so
 # tests importing them from the fake keep working without a second copy that could
@@ -50,8 +54,13 @@ class FakeLoRaHAMDaemon:
         radio="READY",
     ):
         self.root = Path(root)
-        self.data_socket = self.root / "lora868f.sock"
-        self.config_socket = self.root / "loraconf868.sock"
+        # The sockets get a short dir of their own whatever root is given (rule C9: under a long basetemp a
+        # socket path under tmp_path passes the 107-byte AF_UNIX cap). It outlives close(), so close() + start()
+        # is a daemon restart on the same paths; it is removed when the fake is collected (or at exit).
+        self.socket_dir = short_socket_dir()
+        weakref.finalize(self, shutil.rmtree, str(self.socket_dir), True)
+        self.data_socket = self.socket_dir / "lora868f.sock"
+        self.config_socket = self.socket_dir / "loraconf868.sock"
 
         self.tx = tx
         self.cad = cad
