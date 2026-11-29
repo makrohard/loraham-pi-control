@@ -794,9 +794,11 @@ def test_release_meshtastic_daemon(env, svc):
     inherits("test_release_meshtastic")
     develop, pins = DEVELOP_SHA.read_text().strip(), _candidate_pins()
     unmarked_lhpc(env, "install:meshtastic-dev", "install", "meshtastic", "--source", "dev", "--yes", timeout=2400)
+    # The build comes before the bridge update: a source update builds the stack (lhpc/adapters/cli/main.py, update),
+    # so after this full build the update only rebuilds what its source refresh changed (pio run is incremental).
+    unmarked_lhpc(env, "build:meshtastic-dev", "build", "meshtastic", "--yes", timeout=2400)
     unmarked_lhpc(env, "update:meshtastic-bridge", "update", "meshtastic-bridge", "--source", "pinned", "--yes",
                   timeout=900)
-    unmarked_lhpc(env, "build:meshtastic-dev", "build", "meshtastic", "--yes", timeout=2400)
 
     def at(cid):
         state, rec, why = source_registry.record_state(svc._paths, pins[cid][0])
