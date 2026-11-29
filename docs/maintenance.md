@@ -524,11 +524,11 @@ Retention, per job: the writer copy-truncates at 5 MB into `<job>.1` (the inode 
 Clear — truncate in place, delete `.1` — is safe under a running writer), keeping at most ~10 MB
 per file. The viewer reads `.1` + the live file as one. RF logs are outside
 the job-log pruning; a roll or Clear holds a per-job lock in `state/locks/`. **Meshtastic** is the
-exception: its log is meshtasticd's own `TraceFile` (packets plus the node's other trace lines,
-[Meshtastic](stacks/meshtastic.md#settings)), which the node only appends to, so lhpc rolls
-it when over the cap (keeping the last ~5 MB in `.1`) at stack start, when a page read finds it
-over, and at each console pass; a failed roll is retried at the next check. Between checks it grows
-by what the node writes.
+exception: its log is meshtasticd's own `TraceFile` (per-packet JSON; a `develop` build also writes
+the node's other trace lines, [Meshtastic](stacks/meshtastic.md#settings)), which the node only
+appends to, so lhpc rolls it when over the cap (keeping the last ~5 MB in `.1`) at stack start,
+when a page read finds it over, and at each console pass; a failed roll is retried at the next
+check. Between checks it grows by what the node writes.
 
 **The log page** (`/logs/<writer>?job=<file>[&radio=<rid>]`) serves every RF log. Each dashboard radio card
 links it under the daemon control: the radio's daemon log, then *RF log:* the radio's daemon file and
