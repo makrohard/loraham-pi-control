@@ -831,6 +831,6 @@ def test_release_meshtastic_daemon(env, svc):
     assert _daemon_conf(sock, "GET RADIO") == BRIDGE_RADIO, _daemon_conf(sock, "GET RADIO")
     unmarked_lhpc(env, "meshtastic:info", "meshtastic", "--info", timeout=300)
     stop(env, "meshtastic")
-    unmarked_lhpc(env, "config:backend-restore", "config", target, "backend", before)
+    # E4 mutant: the backend restore is removed
     assert backend() == before, f"the backend was not restored to {before!r}"
 
