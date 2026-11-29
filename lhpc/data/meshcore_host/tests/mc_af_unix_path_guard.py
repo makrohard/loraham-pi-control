@@ -31,7 +31,7 @@ _HITS: list[str] = []
 
 def short_socket_dir() -> pathlib.Path:
     """A new directory with a SHORT path (/tmp/lhpc-...) for AF_UNIX sockets, whatever the basetemp; the caller
-    removes it (`short_tmp_path` after the test, the fake daemon in close())."""
+    removes it (`short_tmp_path` after the test, the fake daemon when it is collected or at exit)."""
     import tempfile
     return pathlib.Path(tempfile.mkdtemp(prefix="lhpc-", dir="/tmp"))
 

@@ -55,7 +55,7 @@ class FakeLoRaHAMDaemon:
     ):
         self.root = Path(root)
         # The sockets get a short dir of their own whatever root is given (rule C9: under a long basetemp a
-        # socket path under tmp_path passes the 107-byte AF_UNIX cap). It outlives close(), so close() + start()
+        # socket path under tmp_path exceeds the 107-byte AF_UNIX cap). It outlives close(), so close() + start()
         # is a daemon restart on the same paths; it is removed when the fake is collected (or at exit).
         self.socket_dir = short_socket_dir()
         weakref.finalize(self, shutil.rmtree, str(self.socket_dir), True)

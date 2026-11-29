@@ -1,7 +1,8 @@
 """Canaries of the AF_UNIX path guard (rule C9, testlab/tests/lab_af_unix_path_guard.py): each fails when this tree's guard
 is not registered, stops refusing or recording an address under the basetemp (bind, connect, connect_ex; str,
-bytes, PathLike), refuses a short, relative or abstract one, or lets a refusal pass that the code under test
-swallows - in the test itself or in a later fixture's teardown (a child pytest run, which sees the teardown)."""
+bytes, PathLike), refuses a short, relative or abstract one or one whose `..` leaves the basetemp, or lets a
+refusal pass that the code under test swallows - in the test itself or in a later fixture's teardown (a child
+pytest run, which sees the teardown)."""
 from __future__ import annotations
 
 import os
@@ -34,15 +35,24 @@ def test_a_bytes_or_pathlike_address_under_tmp_path_is_refused_and_recorded(tmp_
     _refused(af_unix_hits, form(str(tmp_path / "x.sock")))
 
 
-def test_a_short_a_relative_and_an_abstract_address_pass(short_tmp_path, tmp_path, monkeypatch, af_unix_hits):
+def test_a_short_a_relative_an_abstract_and_an_escaping_address_pass(short_tmp_path, tmp_path, monkeypatch,
+                                                                     af_unix_hits):
     with socket.socket(socket.AF_UNIX) as s:
         s.bind(str(short_tmp_path / "ok.sock"))
+    assert (short_tmp_path / "ok.sock").is_socket()
     monkeypatch.chdir(tmp_path)                       # the file lands under tmp_path, the address stays short
     with socket.socket(socket.AF_UNIX) as s:
         s.bind("relative.sock")
+    assert (tmp_path / "relative.sock").is_socket()
+    abstract = f"\0lhpc-c9-canary-{os.getpid()}"
     with socket.socket(socket.AF_UNIX) as s:
-        s.bind(f"\0lhpc-c9-canary-{os.getpid()}")
+        s.bind(abstract)
+        assert s.getsockname() == os.fsencode(abstract)
+    escaping = str(tmp_path / ".." / ".." / "c9-absent.sock")   # starts with the basetemp, normalizes out of it
+    with socket.socket(socket.AF_UNIX) as s, pytest.raises(OSError):
+        s.connect(escaping)                           # the guard passes it on: absent (or too long), never refused
     assert af_unix_hits == []
+    _refused(af_unix_hits, str(tmp_path / "x.sock"))  # the guard is live in this very test
 
 
 def test_this_tree_registers_its_guard_as_a_plugin(request):
