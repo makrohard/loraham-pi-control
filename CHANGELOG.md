@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.5
 
 Added
 
@@ -32,10 +32,8 @@ Changed
 - A daemon on a USB radio no longer waits for a reboot after a change of the SPI chip-select mode.
 - Builds use PlatformIO's own build cache when `PLATFORMIO_BUILD_CACHE_DIR` is set for LHPC (unset: no cache, as
   before).
-- A stack settings file that does not read no longer breaks the Apps page, firewall view, webserver apply, other
-  stacks' starts or the remote console at boot; no page port is then suggested, pre-opened or saved, naming it.
-- A stack settings file that does not read no longer breaks the dashboard; that instance's own settings page still
-  answers 409, "Repair or remove it".
+- A stack settings file that does not read no longer breaks the dashboard, Apps page, firewall view, webserver apply,
+  other stacks' starts or the remote console at boot; its own settings page answers 409, "Repair or remove it".
 - On a binary Meshtastic install the console no longer refuses the web client's Build, and every console Build of
   the web client keeps its chosen line (stable/dev) and records it, as `lhpc build meshtastic-web` does.
 
