@@ -1410,19 +1410,32 @@ def test_populate_withholds_marker_on_durable_failure(tmp_path, monkeypatch):
     assert "reticulum" not in json.loads(ops.populate_progress_path(paths).read_text())["ready"]
 
 
+_SINK_RUN = ["--igate-server", "127.0.0.1", "--igate-port", "14580"]     # literal: the lab's local APRS-IS sink
+
+
+def _provision_argv(text: str) -> list:
+    """The graywolf provision argv of a written overlay."""
+    import tomllib
+    graywolf = [c for s in tomllib.loads(text)["stack"] if s["id"] == "graywolf" for c in s["component"]
+                if c["id"] == "graywolf"]
+    assert len(graywolf) == 1
+    steps = [step for step in graywolf[0]["post_steps"] if step.get("label") == "provision"]
+    assert len(steps) == 1
+    return steps[0]["argv"]
+
+
 def test_graywolf_upstream_forced_to_sink_in_overlay(tmp_path, monkeypatch):
-    """SAFETY: the manifest overlay renders graywolf-provision.py with a LITERAL
-    --igate-server 127.0.0.1 (the operator-controlled {param:igate_server}/{param:igate_port}
-    tokens are removed), so graywolf can NEVER be pointed at the live APRS-IS network — no
-    matter the saved config, through the real argv-render/launcher path. Tested against the
-    REAL packaged manifest, so a manifest line drift breaks this test (and reset fails closed)."""
+    """SAFETY: the manifest overlay drops the operator-controlled {param:igate_server}/{param:igate_port} tokens
+    from graywolf-provision.py's argv and makes the LITERAL `--igate-server 127.0.0.1 --igate-port 14580` its LAST
+    run, so graywolf can NEVER be pointed at the live APRS-IS network: the script takes the last occurrence of each
+    flag (pinned in tests/stacks/test_graywolf_provision.py). Tested against the REAL packaged manifest, so a
+    manifest line drift breaks this test (and reset fails closed)."""
     from lhpc_testlab import manifest_overlay
     paths = make_lab_root(tmp_path, monkeypatch)
     overlay = manifest_overlay.generate(
         paths, {"loraham-daemon-fake": "abc123", "radiolib-fake": "def456"})
     text = overlay.read_text()
-    assert manifest_overlay.GRAYWOLF_SINK_TO in text
-    assert '"--igate-server", "127.0.0.1", "--igate-port", "14580",' in text
+    assert _provision_argv(text)[-4:] == _SINK_RUN
     assert "{param:igate_server}" not in text and "{param:igate_port}" not in text
 
 
@@ -1485,6 +1498,17 @@ def _faulted_manifest(fault: str) -> str:
                                                                                         "{param:igate_tcp}")
     base_drift = S[i_base].replace("meshtasticd.yaml", "meshtasticd-x.yaml")
     module_reformatted = '      from_backend = {daemon="transparent", spi="RF95"}\n'
+    i_gw_close = next(k for k in range(i_gw, len(S)) if S[k].strip().startswith("]"))       # the argv's close
+    i_igate_filter = before(at('name = "igate_filter"'), "[[stack.component.param]]")
+    i_after_module = next(k for k in range(i_mod, len(S)) if S[k].strip() == "[[stack.component.config_file.param]]")
+    assert S[i_gw_close].strip() == "] }," and i_gw < i_igate_filter
+
+    def after_run(token, param=()):        # a token after the source run (+ its param table, inserted first)
+        lines = ins(S, i_igate_filter, ["    [[stack.component.param]]\n", *(f"    {k}\n" for k in param)])
+        return ins(lines if param else S, i_gw + 1, [f"        {token}\n"])
+
+    def module_writer(*keys):               # one more config_file param right after the module param
+        return ins(S, i_after_module, ["      [[stack.component.config_file.param]]\n", *(f"      {k}\n" for k in keys)])
     build = {
         "control": lambda: S,
         "meshtastic-component-id-unindented": lambda: sub(S, i_mt, S[i_mt].lstrip()),
@@ -1528,6 +1552,28 @@ def _faulted_manifest(fault: str) -> str:
             ["  [[stack.component.config_file.param]]\n", '  name = "module"\n', S[i_mod].lstrip()]),
         "daemon-source-path-as-a-literal-string": lambda: sub(
             S, i_dpath, S[i_dpath].replace('"src/loraham-daemon"', "'src/loraham-daemon'")),
+        "an-embedded-igate-server-token-after-the-run": lambda: after_run('"--igate-server={param:igate_server}",'),
+        "a-literal-igate-server-pair-after-the-run": lambda: after_run('"--igate-server", "x.example",'),
+        "an-abbreviated-igate-server-after-the-run": lambda: after_run('"--igate-s", "x.example",'),
+        "an-embedded-igate-port-after-the-run": lambda: after_run('"--igate-port=1",'),
+        "a-new-param-emitting-igate-server-after-the-run": lambda: after_run(
+            '"{param:igate_backup}",', ['name = "igate_backup"', 'kind = "str"', 'arg = "--igate-server"', 'label = "x"']),
+        "a-new-positional-param-after-the-run": lambda: after_run(
+            '"{param:igate_pos}",', ['name = "igate_pos"', 'kind = "str"', 'validator = "host"', 'label = "x"']),
+        "graywolf-argv-closed-on-its-last-token-line": lambda: [
+            *S[:i_gw_close - 1], S[i_gw_close - 1].rstrip("\n") + " ] },\n", *S[i_gw_close + 1:]],
+        "a-module-key-in-another-section": lambda: module_writer(
+            'name = "module_web"', 'key = "Module"', 'section = "Webserver"', 'kind = "str"', 'default = "x"'),
+        "a-second-module-writer-under-another-name": lambda: module_writer(
+            'name = "module_two"', 'key = "Module"', 'section = "Lora"', 'kind = "str"', 'default = "RF95"'),
+        "an-omit-if-empty-module-writer": lambda: module_writer(
+            'name = "module_omit"', 'key = "Module"', 'section = "Lora"', 'kind = "str"', 'omit_if_empty = true',
+            'default = ""'),
+        "a-module-writer-keyed-by-its-name": lambda: module_writer(
+            'name = "Module"', 'section = "Lora"', 'kind = "str"', 'default = "RF95"'),
+        "an-only-backend-spi-module-writer": lambda: module_writer(
+            'name = "module_spi"', 'key = "Module"', 'section = "Lora"', 'kind = "str"', 'only_backend = "spi"',
+            'default = "RF95"'),
     }
     return "".join(build[fault]())
 
@@ -1564,6 +1610,20 @@ _OVERLAY_FAULTS = [      # (fault, None = the overlay is written, else the pinne
     ("base-drift-plus-a-base-in-another-component", ["meshtastic base: source not as declared"]),
     ("module-drift-plus-a-module-param-in-another-component", ["meshtastic module: source not as declared"]),
     ("daemon-source-path-as-a-literal-string", ["overlay: render or check failed (IndexError"]),
+    # earlier igate setters stand: the sink run is the argv's last run and the consumer takes the last occurrence
+    ("an-embedded-igate-server-token-after-the-run", None),
+    ("a-literal-igate-server-pair-after-the-run", None),
+    ("an-abbreviated-igate-server-after-the-run", None),
+    ("an-embedded-igate-port-after-the-run", None),
+    ("a-new-param-emitting-igate-server-after-the-run", None),
+    ("a-new-positional-param-after-the-run", None),
+    ("graywolf-argv-closed-on-its-last-token-line", ["differs at stack[graywolf].component[graywolf].post_steps"]),
+    ("a-module-key-in-another-section", None),
+    ("a-second-module-writer-under-another-name",
+     ["meshtastic module: 2 writers of (Lora, Module) (module, module_two)"]),
+    ("an-omit-if-empty-module-writer", ["meshtastic module: 2 writers of (Lora, Module) (module, module_omit)"]),
+    ("a-module-writer-keyed-by-its-name", ["meshtastic module: 2 writers of (Lora, Module) (module, Module)"]),
+    ("an-only-backend-spi-module-writer", ["meshtastic module: 2 writers of (Lora, Module) (module, module_spi)"]),
 ]
 
 
@@ -1586,11 +1646,13 @@ def test_the_overlay_check_judges_the_parsed_tree(tmp_path, monkeypatch, fault, 
         assert manifest_overlay.generate(paths, _FAKE_COMMITS) == manifest_overlay.overlay_path(paths)
         assert len(writes) == 1
         tomllib.loads(writes[0])
+        assert _provision_argv(writes[0])[-4:] == _SINK_RUN      # whatever stands before it, the sink run is last
         if fault == "control":
             out = writes[0].splitlines()
             for source, target in manifest_overlay.LINE_SWAPS.items():
                 assert [line.strip() for line in out].count(target) == 1
                 assert all(line.strip() != source for line in out)
+            assert [line.strip() for line in out].count(manifest_overlay.GRAYWOLF_SINK_TAIL) == 1
         return
     with pytest.raises(manifest_overlay.OverlayCheckFailed) as failed:
         manifest_overlay.generate(paths, _FAKE_COMMITS)

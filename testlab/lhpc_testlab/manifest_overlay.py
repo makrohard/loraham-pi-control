@@ -5,8 +5,10 @@ start path with zero network and a deterministic pin (the link strategy comes fr
 written overlay is tree-identical to the packaged manifest except the declared edits, checked before the write.
 
 Invariant (`check`): the rendered overlay parses, equals the packaged tree with EXACTLY the declared edits (each
-landed at the place found by identity), and holds no source value anywhere (no operator igate token is left);
-anything else aborts the write and removes the old overlay.
+landed at the place found by identity; the graywolf sink is the provision argv's last run, so any earlier igate
+setter is overridden by it), the meshtastic module param is the sole writer of its (section, key), and no source
+value is left as a tree value (no operator igate token as an argv item); anything else aborts the write and removes
+the old overlay.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import tomllib
 from pathlib import Path
 
 from lhpc.core import runtime_fs
-from lhpc.core.manifest import default_manifest_path
+from lhpc.core.manifest import _parse_file_config, default_manifest_path
 
 # (source path in the stanza) -> (adopt local_dir the fake repo is materialized under)
 RETARGETS = {"src/loraham-daemon": "loraham-daemon-fake",
@@ -29,12 +31,17 @@ RETARGETS = {"src/loraham-daemon": "loraham-daemon-fake",
 SIM_YAML_RUNTIME = "{runtime}/state/testlab/meshtasticd-sim.yaml"
 
 # SAFETY: point graywolf's iGate upstream at the lab's local APRS-IS sink at RENDER time. The operator's two tokens
-# `{param:igate_server}`/`{param:igate_port}` (they read the OPERATOR's config) are replaced by the sink's literal
-# values `--igate-server 127.0.0.1 --igate-port 14580`; the overlay check confirms the swap landed and no operator
-# igate token is left. graywolf is Go (bypasses the DNS interposer). `{param:igate}` (enable/disable) is kept.
+# `{param:igate_server}`/`{param:igate_port}` (they read the OPERATOR's config) are dropped, and the sink's literal
+# `--igate-server 127.0.0.1 --igate-port 14580` is the provision argv's LAST run: graywolf-provision.py parses both
+# flags as plain argparse store options, where the last occurrence wins, so no earlier token can point graywolf
+# elsewhere. That rests on the consumer's two options: an alias, append, nargs, dest or parser change there needs a
+# review of this rule (tests/stacks/test_graywolf_provision.py pins the last-wins behaviour). The overlay check
+# confirms the edit and that no operator igate token is left as an argv item. graywolf is Go (bypasses the DNS
+# interposer). `{param:igate}` (enable/disable) is kept.
 GRAYWOLF_SINK_FROM = '"{param:igate}", "{param:igate_server}", "{param:igate_port}",'
-GRAYWOLF_SINK_TO = ('"{param:igate}", "--igate-server", "127.0.0.1", '
-                    '"--igate-port", "14580",')
+GRAYWOLF_SINK_TO = '"{param:igate}",'
+# inserted with the source line's indent before the first later line that starts with `]` (the argv's close)
+GRAYWOLF_SINK_TAIL = '"--igate-server", "127.0.0.1", "--igate-port", "14580",'
 
 # A radio on backend spi keeps the sim base's `Module: sim`: the module param otherwise writes `RF95` over it, and
 # meshtasticd then requests the SPI radio's GPIO lines, which the lab has none of (it aborts at start). Backend daemon
@@ -83,6 +90,7 @@ def _render(packaged: str, commits: dict[str, str]) -> str:
     out: list[str] = []
     i = 0
     stack_id = ""
+    tail = None                             # the graywolf sink line, pending until the argv's closing `]`
     while i < len(lines):
         line = lines[i]
         stripped = line.strip()
@@ -119,10 +127,15 @@ def _render(packaged: str, commits: dict[str, str]) -> str:
                     break
                 j += 1
         if target is None:
+            if tail is not None and stripped.startswith("]"):
+                out.append(tail)
+                tail = None
             swapped = LINE_SWAPS.get(stripped)
             if swapped is not None:
                 indent = line[:len(line) - len(line.lstrip())]
                 out.append(f"{indent}{swapped}\n")
+                if stripped == GRAYWOLF_SINK_FROM:
+                    tail = f"{indent}{GRAYWOLF_SINK_TAIL}\n"
             else:
                 out.append(line)
             i += 1
@@ -156,7 +169,7 @@ def _argv_run(line: str) -> list:
     return tomllib.loads(f"x = [{line}]")["x"]
 
 
-_GW_FROM, _GW_TO = _argv_run(GRAYWOLF_SINK_FROM), _argv_run(GRAYWOLF_SINK_TO)
+_GW_FROM, _GW_TO, _GW_TAIL = (_argv_run(x) for x in (GRAYWOLF_SINK_FROM, GRAYWOLF_SINK_TO, GRAYWOLF_SINK_TAIL))
 _BASE_FROM, _BASE_TO = _value(BASE_FROM), _value(LINE_SWAPS[BASE_FROM])
 _MODULE_FROM, _MODULE_TO = _value(MODULE_FROM), _value(MODULE_TO)
 # values that must be nowhere in the overlay: the hardware sources and the operator's igate tokens
@@ -203,6 +216,7 @@ def _graywolf_sink(tree, commits):
     if len(at) != 1:
         return False
     argv[at[0]:at[0] + n] = _GW_TO
+    argv += _GW_TAIL                        # the sink is the argv's last run (argparse: the last occurrence wins)
     return True
 
 
@@ -215,7 +229,16 @@ def _meshtastic_base(tree, commits):
 
 
 def _meshtastic_module(tree, commits):
-    param = _one(_component(tree, "meshtastic", "meshtastic")["config_file"]["param"], "name", "module", "param")
+    config = _component(tree, "meshtastic", "meshtastic")["config_file"]
+    param = _one(config["param"], "name", "module", "param")
+    # the product writes a file param by its (section, key), the last writer winning. The check's conservative
+    # rule: any other writer of the module param's (section, key), set, omit or only_backend, aborts (one rule, no
+    # reasoning by order or kind); keyed by the product's own parser (key defaults to name, section to "").
+    parsed = _parse_file_config(config).params
+    mod = next(p for p in parsed if p.name == "module")
+    writers = [p.name for p in parsed if (p.section, p.key) == (mod.section, mod.key)]
+    if len(writers) != 1:
+        raise _Miss(f"{len(writers)} writers of ({mod.section}, {mod.key}) ({', '.join(writers)})")
     if param["from_backend"] != _MODULE_FROM:
         return False
     param["from_backend"] = _MODULE_TO

@@ -183,3 +183,43 @@ def test_gps_is_pointed_at_the_controller_resolved_source():
     # graywolf's own "GPS disabled" payload, so the source is actively cleared.
     assert sent == {"source": "none", "serial_port": "", "baud_rate": 9600,
                     "gpsd_host": "localhost", "gpsd_port": 2947}
+
+
+def test_the_last_igate_upstream_on_the_command_line_wins(monkeypatch):
+    """The lab overlay points graywolf at its local APRS-IS sink by making `--igate-server 127.0.0.1 --igate-port
+    14580` the provision argv's LAST run (testlab/lhpc_testlab/manifest_overlay.py). That holds only while this script
+    takes the last occurrence of each flag: an earlier setter in any form (a pair, an abbreviation, the `=` form)
+    must lose to the last run."""
+    mod = _load()
+    got = {}
+
+    def wait_ready(api, deadline):
+        pass
+
+    def authenticate(api, state_dir):
+        pass
+
+    def ensure_channel(api, name):
+        return 7
+
+    def ensure_kiss_interface(api, host, port, channel_id, allow_tx):
+        return 3
+
+    def apply_station(api, callsign):
+        pass
+
+    def apply_gps(api, args):
+        return "none"
+
+    def apply_igate(api, args, channel_id):
+        got.update(server=args.igate_server, port=args.igate_port)
+
+    for fake in (wait_ready, authenticate, ensure_channel, ensure_kiss_interface, apply_station, apply_gps,
+                 apply_igate):
+        monkeypatch.setattr(mod, fake.__name__, fake)
+    earlier = ["--igate-server", "upstream.example", "--igate-s", "abbrev.example", "--igate-server=eq.example",
+               "--igate-port", "1", "--igate-port=2"]
+    monkeypatch.setattr(mod.sys, "argv", ["graywolf-provision.py", "--state-dir", "unused", *earlier,
+                                          "--igate-server", "127.0.0.1", "--igate-port", "14580"])
+    assert mod.main() == 0
+    assert got == {"server": "127.0.0.1", "port": 14580}
