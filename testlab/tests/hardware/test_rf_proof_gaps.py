@@ -4,6 +4,7 @@ for), rows 8 and 9 drive both ends at the minimum with an undo from the recorded
 copies each stack row's instance settings, keeps them, and names every job that is not a PASS."""
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -619,7 +620,9 @@ def test_a_clean_unplug_moves_box_hs_usb_guard_baseline_to_after_the_leg(tmp_pat
 
 # the same leg, then box H's next guard (post-14), on one box timeline: the journal holds the stick's two lines (second
 # 1098, the new-device line at OWNS), the box clock reads 1099; LATE ("<second> <line>") is logged right after the leg's
-# kernel log read, and the clock reads 1100 from then on (the second boundary passed)
+# kernel log read, and the clock reads 1100 from then on (the second boundary passed). Between the leg and the guard:
+# LOSE removes the own-lines file, OWNSWAP puts a directory or a FIFO in its place, KDIR makes the guard's kernel log
+# file a directory
 TL = (UNPLUG.replace('''14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; ''', '''14-t0.txt) echo 1000;; 14-t1.txt) [ -e "$EVD/late" ] && echo 1100 || echo 1099;; ''')
       .replace("14-usb1.txt) printf", "14-usb1.txt|G-post-14-H-usb.txt) printf")
       .replace("boxkern() { case $2 in G-*)", "boxkern() { case $2 in G-14-pre-*)")
@@ -629,18 +632,22 @@ TL = (UNPLUG.replace('''14-t0.txt) echo 1000;; 14-t1.txt) echo 1100;; ''', '''14
                '''printf "%s\\n" "1098 $GONEK" "${OWNS:-1098} $NEWK" > "$EVD/jrn"; ''')
       .replace('mt_unplug 14 H r5; echo DONE; grep "^USB[LT]_H=" "$OUT/state.env"',
                '[ -z "${OWNDIR:-}" ] || mkdir "$OUT/14-own.txt"; mt_unplug 14 H r5; echo LEG-PASS; '
-               '[ -z "${LOSE:-}" ] || rm -f "$OUT/14-own.txt"; usbbox post-14 H; echo GUARD-CLEAN'))
+               '[ -z "${LOSE:-}" ] || rm -f "$OUT/14-own.txt"; case ${OWNSWAP:-} in dir) rm -f "$OUT/14-own.txt"; '
+               'mkdir "$OUT/14-own.txt";; fifo) rm -f "$OUT/14-own.txt"; mkfifo "$OUT/14-own.txt";; esac; '
+               '[ -z "${KDIR:-}" ] || mkdir "$OUT/G-post-14-H-kern.txt"; usbbox post-14 H; echo GUARD-CLEAN'))
 OTHERK = "2026-11-28T10:00:09+0000 box kernel: usb 1-1: reset high-speed USB device number 2 using xhci_hcd"
 GONE2K = "2026-11-28T10:00:09+0000 box kernel: usb 1-3: USB disconnect, device number 6"
 
 
 @pytest.mark.parametrize("env, clean", [
     ({"LATE": f"1099 {OTHERK}"}, False), ({"OWNS": "1099"}, True), ({"OWNS": "1099", "LATE": f"1099 {GONE2K}"}, False),
-    ({"OWNS": "1099", "LATE": f"1099 {OTHERK}"}, False)],
-    ids=["event-after-the-kernel-read", "own-lines-in-second-t1", "stick-again-in-second-t1", "other-in-second-t1"])
+    ({"OWNS": "1099", "LATE": f"1099 {OTHERK}"}, False), ({"OWNS": "1099", "LATE": f"1099 {NEWK}"}, False)],
+    ids=["event-after-the-kernel-read", "own-lines-in-second-t1", "stick-again-in-second-t1", "other-in-second-t1",
+         "own-line-again-in-second-t1"])
 def test_box_hs_guard_after_the_unplug_sees_every_usb_event_but_the_legs_own_two(tmp_path, env, clean):
     # red-before (a7609700): t1 was read after the leg's kernel log: the event after that read fell before
-    # the next guard's window (clean, no STOP); the leg's own new-device line in second t1 STOPped the next guard
+    # the next guard's window (clean, no STOP); the leg's own new-device line in second t1 STOPped the next guard.
+    # own-line-again (red-before 127d40e2): a line equal to an own one was dropped with it (clean); each own line goes once
     r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK} | env))
     assert "LEG-PASS" in r.stdout, r.stdout + r.stderr
     if clean:
@@ -653,7 +660,61 @@ def test_box_hs_guard_without_the_legs_own_lines_file_stops(tmp_path):
     # red-before (55565987): grep -f on the lost file printed nothing, the count read 0: clean despite the other line
     r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK, "OWNS": "1099", "LATE": f"1099 {OTHERK}", "LOSE": "1"}))
     assert "LEG-PASS" in r.stdout and "GUARD-CLEAN" not in r.stdout, r.stdout + r.stderr
-    assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's own USB event lines 14-own.txt are not readable"]
+    assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's own USB event lines 14-own.txt are not a file"]
+
+
+@pytest.mark.parametrize("swap", ["dir", "fifo"])
+def test_box_hs_guard_with_something_else_in_the_own_lines_files_place_stops(tmp_path, swap):
+    # red-before (127d40e2): a directory passed the readable check, grep -f failed, the count read 0: clean despite the
+    # other line; a FIFO blocked grep -f
+    r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK, "OWNS": "1099", "LATE": f"1099 {OTHERK}", "OWNSWAP": swap}))
+    assert "LEG-PASS" in r.stdout and "GUARD-CLEAN" not in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's own USB event lines 14-own.txt are not a file"]
+
+
+def test_box_hs_guard_whose_kernel_log_is_not_readable_stops(tmp_path):
+    # red-before (127d40e2): sed failed on the kernel log file, the count read 0: clean despite the other line
+    r, _ = source_only(tmp_path, TL, **(DIS | {"GONEK": GONEK, "NEWK": NEWK, "OWNS": "1099", "LATE": f"1099 {OTHERK}", "KDIR": "1"}))
+    assert "LEG-PASS" in r.stdout and "GUARD-CLEAN" not in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 2 and stop_lines(r) == ["STOP: USB guard post-14: box H's kernel log G-post-14-H-kern.txt is not readable"]
+
+
+# formdiff on stand-in form records in $SCRATCH: NEEDED / FORMED the record lines ("-" = absent: no forms, as with ROWS_ONLY;
+# "DIR" = a directory: not readable)
+FD = ('for x in needed:"$NEEDED" formed:"$FORMED"; do f=$SCRATCH/${x%%:*}; v=${x#*:}; case $v in -) ;; DIR) mkdir "$f";; '
+      '*) printf "%b" "$v" > "$f";; esac; done; formdiff; echo "RC=$?"')
+
+
+@pytest.mark.parametrize("needed, formed, out", [
+    ("1 a\n1 b\n2 rt_send\n", "1 a\n0 z\n3 c\n", ["b ", "3 c,", "RC=0"]),
+    ("1 a\n", "1 a\n", ["", "", "RC=0"]),
+    ("1 a\n2 b\n", "-", ["a b ", "", "RC=0"]),
+    ("-", "1 a\n0 z\n", ["", "1 a,", "RC=0"]), ("", "1 a\n", ["", "1 a,", "RC=0"]), ("-", "-", ["", "", "RC=0"]),
+    ("DIR", "1 a\n", ["RC=1"]), ("1 a\n", "DIR", ["RC=1"])],
+    ids=["missing-and-extra", "all-printed", "nothing-printed", "needed-absent", "needed-empty", "no-records", "needed-a-dir",
+         "formed-a-dir"])
+def test_the_dry_form_check_compares_the_records_and_fails_on_a_bad_one(tmp_path, needed, formed, out):
+    # red-before (127d40e2, the two checks inline): a record grep could not read gave an empty difference, a check OK
+    sd = tmp_path / "scr"
+    sd.mkdir()
+    r, _ = source_only(tmp_path, FD, SCRATCH=str(sd), NEEDED=needed, FORMED=formed)
+    assert r.stdout.splitlines() == out, r.stdout + r.stderr
+
+
+def test_a_dry_run_whose_needed_record_is_not_readable_stops_on_the_record(tmp_path):
+    # red-before (127d40e2): all-forms-printed OK on the empty difference, then every-form-needed named every printed form
+    hw = tmp_path / "r" / "testlab" / "hardware"
+    shutil.copytree(HW, hw, ignore=shutil.ignore_patterns("*.local.env", "__pycache__"))
+    (tmp_path / "r" / "lhpc").symlink_to(HW.parents[1] / "lhpc")
+    s = (hw / "rf-proof.sh").read_text()
+    planted = s.replace("selfcheck() {", 'selfcheck() { rm -f "$SCRATCH/needed"; mkdir "$SCRATCH/needed";')   # recorded, then lost
+    assert planted.count('mkdir "$SCRATCH/needed"') == 1
+    (hw / "rf-proof.sh").write_text(planted)
+    (tmp_path / "d").mkdir()
+    d = run_dry(tmp_path / "d", "rns", hw / "rf-proof.sh", {})
+    assert d.rc == 2, d.err[-1500:]
+    stops = [x for x in d.err.splitlines() if x.startswith("STOP: ")]
+    assert stops == ["STOP: dry self-check all-forms-printed: the form records (needed, formed) are not readable"]
 
 
 def test_an_unplug_that_cannot_write_its_own_lines_stops_with_the_guard_on_r0(tmp_path):

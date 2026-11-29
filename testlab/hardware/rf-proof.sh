@@ -827,12 +827,16 @@ usbguard() {   # usbguard <tag>: PC by-id + kernel log, each present box's USB l
   local b; for b in $BOXES; do usbbox "$1" "$b"; done
   ok "USB guard $1: no re-enumeration on the PC and the boxes $BOXES"; }
 usbbox() {   # usbbox <tag> <box>: the box's USB list (G-<tag>-<box>-usb.txt) is its guard list (usbl) and its kernel log since its
-  # guard clock (usbt) has no USB event but the last unplug's own (usbo, whole lines: its clock second can hold them), else STOP
-  local ev o; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
-  o=$(usbo "$2"); [ -r "$o" ] || stop "USB guard $1: box $2's own USB event lines ${o##*/} are not readable"
+  # guard clock (usbt) has no USB event but the last unplug's own (usbo, whole lines: its clock second can hold them), else STOP.
+  # The count is n (all USB event lines) minus own (the distinct own lines found, each once): a failed read of the own
+  # lines can only lower own, i.e. raise the count (never a clean guard by error)
+  local all n own o; must "$2" "G-$1-$2-usb.txt" "$USBLIST"; boxkern "$2" "G-$1-$2-kern.txt"; [ "$MODE" = dry ] && return 0
+  o=$(usbo "$2"); [ "$o" = /dev/null ] || [ -f "$o" ] || stop "USB guard $1: box $2's own USB event lines ${o##*/} are not a file"
   cmp -s "$OUT/$(usbl "$2")" "$OUT/G-$1-$2-usb.txt" || stop "USB guard $1: box $2's USB device list changed since R0"
-  ev=$(sed 1d "$OUT/G-$1-$2-kern.txt" | grep -iE "$USBEV" | grep -vxF -f "$o" | grep -c .) || true
-  [ "$ev" = 0 ] || stop "USB guard $1: $ev USB event line(s) in box $2's kernel log since R0"; }
+  all=$(sed 1d "$OUT/G-$1-$2-kern.txt" | { grep -iE "$USBEV" || [ $? = 1 ]; }) || stop "USB guard $1: box $2's kernel log G-$1-$2-kern.txt is not readable"
+  n=$(printf '%s\n' "$all" | grep -c .) || true; own=$(printf '%s\n' "$all" | grep -xF -f "$o" | sort -u | grep -c .) || true
+  [[ "$n" =~ ^[0-9]+$ && "$own" =~ ^[0-9]+$ ]] || stop "USB guard $1: box $2's USB event count failed (n '$n', own '$own')"
+  [ $((n - own)) = 0 ] || stop "USB guard $1: $((n - own)) USB event line(s) in box $2's kernel log since R0"; }
 # the pure power judges; each prints the value, or the reason with rc 1
 jstatus() {   # jstatus "<daemon STATUS line>": exactly one POWER in the power domain (pdom) and exactly one HIGHPOWER, = 0
   local -a ws; local w p= h= np=0 nh=0; read -ra ws <<< "$1"
@@ -1818,6 +1822,14 @@ row_RE() { [ "$MODE" = dry ] && { echo "  [dry] RE: secret and peer-data scans (
 
 
 # ---- 12. the dry self-check (each line `dry self-check OK <name>`; a failure is a STOP) -------------------------------------
+formdiff() {   # formdiff: the dry run's form records ($SCRATCH/needed, $SCRATCH/formed: "<row> <form>" lines; absent = none:
+  # ROWS_ONLY or an absent box can leave a run without forms) -> line 1 the needed forms never printed (rt_send aside), line 2 the printed "<row> <form>," its row
+  # does not need; rc 1 when a record is not readable (the sets come from checked steps, then comm)
+  local n=$SCRATCH/needed f=$SCRATCH/formed s=$SCRATCH/fd; [ -e "$n" ] || n=/dev/null; [ -e "$f" ] || f=/dev/null
+  cut -d' ' -f2 "$n" | LC_ALL=C sort -u > "$s-nf" && cut -d' ' -f2 "$f" | LC_ALL=C sort -u > "$s-ff" \
+    && LC_ALL=C sort -u "$n" > "$s-nl" && { grep -v '^0 ' "$f" || [ $? = 1 ]; } | LC_ALL=C sort -u > "$s-fl" || return 1
+  LC_ALL=C comm -23 "$s-nf" "$s-ff" | { grep -vx rt_send || [ $? = 1 ]; } | tr '\n' ' ' && echo \
+    && LC_ALL=C comm -13 "$s-nl" "$s-fl" | tr '\n' ',' && echo; }
 selfcheck() {
   local SCN=0; scok() { echo "dry self-check OK $1"; SCN=$((SCN + 1)); }; sc() { stop "dry self-check $1: $2"; }
   local n c t L G g p w st
@@ -1838,11 +1850,10 @@ selfcheck() {
     want && NR == want && $1 !~ /^CMD/ {print "TX on line " NR - 1 " is not followed by its command"; bad = 1; exit}
     END {if (want && !bad) print "TX on line " want - 1 " is not followed by its command"}' "$DRYLOG")
   [ -z "$t" ] || sc every-send-gated "$t"; scok every-send-gated
-  t=$(cut -d' ' -f2 "$SCRATCH/needed" 2>/dev/null | sort -u | grep -vxF -f <(cut -d' ' -f2 "$SCRATCH/formed" 2>/dev/null | sort -u) | grep -vx rt_send | tr '\n' ' ') || true
-  [ -z "$t" ] || sc all-forms-printed "needed but never printed: $t"; scok all-forms-printed
+  local fd; fd=$(formdiff) || sc all-forms-printed "the form records (needed, formed) are not readable"
+  t=$(sed -n 1p <<< "$fd"); [ -z "$t" ] || sc all-forms-printed "needed but never printed: $t"; scok all-forms-printed
   # a form a row prints is one it needs (RFORMS): else a live run would send it unconfirmed (FORMS_OK)
-  t=$(sort -u "$SCRATCH/formed" 2>/dev/null | grep -v '^0 ' | grep -vxF -f <(sort -u "$SCRATCH/needed" 2>/dev/null) | tr '\n' ',') || true
-  [ -z "$t" ] || sc every-form-needed "printed but not needed by its row: ${t%,}"; scok every-form-needed
+  t=$(sed -n 2p <<< "$fd"); [ -z "$t" ] || sc every-form-needed "printed but not needed by its row: ${t%,}"; scok every-form-needed
   ( MODE=live; body() { printf '%s\n' "  [manual] loraham-chat is interactive — the daemon is ensured, then run it yourself in a terminal:" "    $CC"; }
     CC="cd /home/u/loraham-pi-control/config/files/r1/ && /home/u/loraham-pi-control/src/LoRaHAM_Daemon/loraham_chat --data-socket /tmp/lora-r1.sock --conf-socket /tmp/loraconf-r1.sock; stty sane 2>/dev/null"
     chatcmd x r1 > /dev/null || exit 1; ! chatcmd x r2 > /dev/null || exit 1

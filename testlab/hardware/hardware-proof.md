@@ -115,8 +115,8 @@ The daemon's STATUS must read `RADIO=UNPLUGGED` within 30 s and `RADIO=READY` ag
 other answer (a failed read, no single STATUS line with one `RADIO=`, another state) is a STOP. Then both
 directions run again. After a clean leg (the USB list differs in the stick's device number only, the kernel's USB events
 are exactly its two, none for `authorized`) box H's USB guard compares against the list after the leg and reads its
-kernel log from a clock read before the leg's last kernel log read and skips only the leg's own two lines; any other
-change is a STOP. At RS a radio on the daemon counts its Meshtastic log as a mirror
+kernel log from a clock read before the leg's last kernel log read and skips each of the leg's own two lines once; any
+other change is a STOP. At RS a radio on the daemon counts its Meshtastic log as a mirror
 of the daemon's frames, the kit's own sends included.
 
 ## The pre-step M
