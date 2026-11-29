@@ -330,8 +330,9 @@ def stop_lab_fakes(root) -> list:
     return ops.stop_fakes(Paths(runtime_root=Path(root)))
 
 
-def make_lab_root(tmp_path, monkeypatch) -> Paths:
-    """A latched lab root: env key set, marker present, state skeleton created."""
+def make_lab_root(tmp_path, monkeypatch, *, overlay: bool = False) -> Paths:
+    """A latched lab root: env key set, marker present, state skeleton created. overlay=True also renders the
+    manifest overlay (fixed fake commits), as a passed reset leaves it: an active lab loads no manifest without it."""
     monkeypatch.setenv("LHPC_TESTLAB", "1")
     monkeypatch.setenv("LHPC_SYSTEM_PROVIDER", "lhpc_testlab.provider:build")
     paths = Paths(runtime_root=tmp_path)
@@ -339,6 +340,9 @@ def make_lab_root(tmp_path, monkeypatch) -> Paths:
     (tmp_path / "state" / "testlab").mkdir(parents=True, exist_ok=True)
     (tmp_path / "logs").mkdir(exist_ok=True)
     (tmp_path / "state" / "testlab" / "enabled").write_text("lab\n")
+    if overlay:
+        from .manifest_overlay import RETARGETS, generate
+        generate(paths, dict.fromkeys(RETARGETS.values(), "0" * 40))
     return paths
 
 

@@ -12,6 +12,7 @@ import sys
 import time
 
 from lhpc.core import known_bands, reslock, runtime_fs
+from lhpc.core.manifest import default_manifest_path
 from lhpc.core.outcomes import Outcome
 from lhpc.core.service_base import ActionResult, AdmissionRefused
 
@@ -19,6 +20,7 @@ from . import (
     active,
     data_path,
     env_enabled,
+    manifest_overlay,
     marker_path,
     scenarios,
     state_dir,
@@ -107,7 +109,10 @@ def check(svc) -> ActionResult:
         problems.append("fake gpsd is not running (run `lhpc-testlab reset`)")
     if not data["aprs_sink"]:          # graywolf's forced iGate needs it
         problems.append("fake APRS-IS sink is not running (run `lhpc-testlab reset`)")
-    for s in svc.stacks():
+    no_overlay = _no_overlay(svc)
+    if no_overlay:
+        problems.append(_NO_OVERLAY)
+    for s in () if no_overlay else svc.stacks():
         installed = svc.is_installed(s.id)
         if not installed:
             details.append(f"  {s.id}: not installed")
@@ -186,10 +191,38 @@ def _foreign_live_sockets() -> list:
     return out
 
 
+_NO_OVERLAY = "no manifest overlay (run `lhpc-testlab reset`)"
+
+
+def _no_overlay(svc) -> bool:
+    """No manifest overlay yet: the lab's provider points at its (absent) path, so a manifest load fails closed."""
+    return not manifest_overlay.overlay_path(svc._paths).exists()
+
+
+def _use_manifest(svc, path) -> None:
+    """Point svc at a manifest and drop every cache derived from the previous one."""
+    svc._manifest_path = path
+    svc._stacks = None
+    svc._gps_stacks_cache = svc._gps_consumers_cache = None
+
+
 def reset(svc) -> ActionResult:
     if not is_active(svc):
         return _refusal(svc)
+    try:
+        return _reset(svc)
+    finally:
+        # on EVERY return or exception the svc is back on the fail-closed overlay path: a caller that keeps it after a
+        # failed reset reaches no manifest (after a passed one this re-selects the same overlay = one reload)
+        _use_manifest(svc, manifest_overlay.overlay_path(svc._paths))
+
+
+def _reset(svc) -> ActionResult:
     from lhpc.core.config import save_install_config, save_operator_config
+    if _no_overlay(svc):
+        # the first reset: its stop sweep and pre-overlay steps need a stack list, and they start no
+        # manifest-controlled stack; the packaged manifest is selected only for this run (reset's finally ends it)
+        _use_manifest(svc, default_manifest_path())
     details: list[str] = []
     # Stop anything still running so the baseline is genuinely clean — a lab reset should not
     # leave a stack from the previous run alive (or holding a band). _operator=False: a reset is
@@ -279,7 +312,6 @@ def reset(svc) -> ActionResult:
     except Exception as exc:
         return ActionResult(False, f"Reset failed materializing fake sources ({exc}).",
                             details=details)
-    from . import manifest_overlay
     overlay = manifest_overlay.generate(svc._paths, commits)
     # SAFETY (fail closed): the graywolf iGate sink is enforced by the overlay swap. If it did
     # NOT land (manifest line drift), abort — never run a lab whose graywolf could reach the
@@ -292,9 +324,7 @@ def reset(svc) -> ActionResult:
         svc._paths,
         adopt_search_root=str(svc._paths.under("state", "testlab", "adopt")))
     svc._invalidate_config()
-    svc._manifest_path = overlay
-    svc._stacks = None
-    svc._gps_stacks_cache = svc._gps_consumers_cache = None
+    _use_manifest(svc, overlay)
     inst = svc.install("daemon", apply=True, source="pinned")
     details.append(f"  install daemon (fake): {'ok' if inst.ok else inst.summary}")
     if not inst.ok:
@@ -345,6 +375,9 @@ def power(svc, kind: str) -> int:
     `state/boot-restore.json`). poweroff stops running stacks without the tombstone, advances the
     boot id and leaves them down."""
     if not is_active(svc):
+        return 1
+    if _no_overlay(svc):
+        print(f"lhpc-testlab _power: {_NO_OVERLAY}", file=sys.stderr)
         return 1
     if kind == "reboot":
         killed, errors = _kill_owned_groups(svc)
@@ -701,6 +734,8 @@ def populate(svc) -> ActionResult:
     re-populates."""
     if not is_active(svc):
         return _refusal(svc)
+    if _no_overlay(svc):
+        return ActionResult(False, "No manifest overlay (run `lhpc-testlab reset`).")
     st = _populate_state(svc)
     ready = set(st.get("ready", []))
     details: list[str] = []

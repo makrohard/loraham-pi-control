@@ -92,7 +92,7 @@ def test_a_lab_reset_refuses_while_a_foreign_daemon_serves_its_radio_sockets(tmp
         closed.bind(str(sockdir / "loraconf-r3.sock"))
         closed.listen(1)
         os.chmod(sockdir / "loraconf-r3.sock", 0)                     # a connect is refused by permission: unprobed
-        paths = make_lab_root(tmp_path, monkeypatch)
+        paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
         svc = ControllerService(paths=paths)
         r = ops.reset(svc)
         assert not r.ok and str(sockdir / "loraconf-r1.sock") in r.summary, r.summary
@@ -136,7 +136,7 @@ def test_a_lab_reset_names_what_its_stop_left_to_an_operator(tmp_path, monkeypat
     from lhpc.core.service_base import ActionResult
     from lhpc.core.services import ControllerService
     try:
-        paths = make_lab_root(tmp_path, monkeypatch)
+        paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
         svc = ControllerService(paths=paths)
         sid = svc.stacks()[0].id
         monkeypatch.setattr(svc, "stack_running", lambda s: s == sid)

@@ -16,12 +16,21 @@ from pathlib import Path
 
 import lhpc_testlab as testlab
 import pytest
-from lhpc_testlab import nm, ops, provider, rules, scenarios, supervisor
+from lhpc_testlab import (
+    manifest_overlay,
+    nm,
+    ops,
+    provider,
+    rules,
+    scenarios,
+    supervisor,
+)
 from lhpc_testlab.system import LabFs, LabRunner, build_lab_system
 from lhpc_testlab.testing import make_lab_root
 
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, FileSystem, RealSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
 pytestmark = pytest.mark.lab_serial         # resets and fake daemons (testlab/tests/conftest.py)
@@ -54,10 +63,15 @@ def test_service_lab_path_and_explicit_injection_wins(tmp_path, monkeypatch):
     assert type(svc2._system.runner) is FakeSystem and svc2._ext is None
 
 
-def test_manifest_overlay_used_only_when_present(tmp_path, monkeypatch):
+def test_an_active_lab_follows_the_overlay_path_present_or_not(tmp_path, monkeypatch):
+    """An active lab never falls back to the packaged manifest (its meshtastic module is the real radio, its graywolf
+    iGate the live APRS-IS network): without an overlay the manifest load fails closed on the absent path."""
     paths = make_lab_root(tmp_path, monkeypatch)
-    assert ControllerService(paths=paths)._manifest_path is None
-    overlay = tmp_path / "state" / "testlab" / "manifest.toml"
+    overlay = manifest_overlay.overlay_path(paths)
+    svc = ControllerService(paths=paths)
+    assert svc._manifest_path == overlay
+    with pytest.raises(FileNotFoundError):
+        svc.stacks()
     overlay.write_text("# lab overlay\n")
     assert ControllerService(paths=paths)._manifest_path == overlay
 
@@ -947,7 +961,7 @@ def _fake_running(pid_file, *argv_tail):
 def test_check_fails_when_installed_stack_not_ready(tmp_path, monkeypatch):
     """A reported missing requirement must not coexist with 'passed'. An
     uninstalled stack is 'not installed' (fine); a dead fake fails the check."""
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     (tmp_path / "state" / "testlab" / "gpsd.pid").write_text("2147480000")  # dead
     sink = _fake_running(tmp_path / "state" / "testlab" / "aprs-sink.pid", "aprs_sink.py")
@@ -984,7 +998,7 @@ def test_check_does_not_take_a_reused_pid_for_the_fake_gpsd(tmp_path, monkeypatc
 def test_check_fails_when_the_aprs_is_sink_is_down(tmp_path, monkeypatch, unrelated_pid):
     """Graywolf's forced iGate needs the fake APRS-IS sink; a check that ignored it passed with
     the sink dead (start.sh does not respawn the fakes after a Codespace restart)."""
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     svc = ControllerService(paths=paths)
     gpsd = _fake_running(tmp_path / "state" / "testlab" / "gpsd.pid", "-m", "lhpc_testlab", "_gpsd")
@@ -1006,6 +1020,70 @@ def test_check_fails_when_the_aprs_is_sink_is_down(tmp_path, monkeypatch, unrela
     finally:
         gpsd.kill()
         gpsd.wait()
+
+
+# --- an active lab without a manifest overlay fails closed ----------------------------------
+
+_NO_OVERLAY = "no manifest overlay (run `lhpc-testlab reset`)"
+
+
+def test_check_without_an_overlay_is_a_problem_not_a_traceback(tmp_path, monkeypatch):
+    paths = make_lab_root(tmp_path, monkeypatch)
+    r = ops.check(ControllerService(paths=paths))
+    assert not r.ok and f"  PROBLEM: {_NO_OVERLAY}" in r.details, r.details
+
+
+def test_power_and_populate_without_an_overlay_refuse_before_any_work(tmp_path, monkeypatch, capsys):
+    paths = make_lab_root(tmp_path, monkeypatch)
+    svc = ControllerService(paths=paths)
+    killed, installed = [], []
+    monkeypatch.setattr(ops, "_kill_owned_groups", lambda s: killed.append(s) or (0, []))   # a reboot's first work
+    monkeypatch.setattr(svc, "install", lambda *a, **k: installed.append(a) or ActionResult(True, "installed"))
+    for kind in ("reboot", "poweroff"):
+        assert ops.power(svc, kind) == 1
+        assert f"lhpc-testlab _power: {_NO_OVERLAY}" in capsys.readouterr().err
+    assert killed == []
+    r = ops.populate(svc)
+    assert not r.ok and r.summary == "No manifest overlay (run `lhpc-testlab reset`)." and installed == []
+
+
+def _reset_harness(monkeypatch, svc) -> list:
+    """Drive the public ops.reset up to its overlay step with no daemon, port or network; returns the install
+    recorder (every install fails: a reset that passed its overlay step must stop there, before adopt/clone)."""
+    for name in ("_respawn_gpsd", "_prepare_aprs_sink"):         # spawn a fake process: no daemons in a unit test
+        monkeypatch.setattr(ops, name, lambda *a, **k: None)
+    monkeypatch.setattr(ops, "_prepare_pyshims", lambda *a, **k: None)      # builds the shim tree (slow, unused)
+    monkeypatch.setattr(ops, "_foreign_live_sockets", list)           # probes the HOST's daemon sockets
+    monkeypatch.setattr(ops, "_materialize_sources",                        # builds git repos: fixed fake commits
+                        lambda s: dict.fromkeys(manifest_overlay.RETARGETS.values(), "0" * 40))
+    installs: list = []
+    monkeypatch.setattr(svc, "install", lambda *a, **k: installs.append(a) or ActionResult(False, "install stubbed"))
+    return installs
+
+
+def test_the_first_reset_stops_a_stack_started_before_any_overlay(tmp_path, monkeypatch):
+    """A stack started between init and the first reset is stopped by the reset's sweep (on the packaged manifest,
+    for that run only); after the reset, failed here before its overlay, the same svc is back on the fail-closed
+    overlay path."""
+    from lhpc.core.manifest import default_manifest_path
+    paths = make_lab_root(tmp_path, monkeypatch)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    svc = ControllerService(paths=paths)
+    _reset_harness(monkeypatch, svc)
+    stops = []
+    monkeypatch.setattr(svc, "stack_running", lambda sid: sid == "graywolf")
+    monkeypatch.setattr(svc, "stop", lambda sid, **k: stops.append((sid, svc._manifest_path))
+                        or ActionResult(True, "stopped"))
+
+    def no_sources(s):
+        raise RuntimeError("no sources")
+    monkeypatch.setattr(ops, "_materialize_sources", no_sources)
+    r = ops.reset(svc)
+    assert not r.ok and "materializing fake sources" in r.summary, r.summary
+    assert stops == [("graywolf", default_manifest_path())]
+    assert svc._manifest_path == manifest_overlay.overlay_path(paths)
+    with pytest.raises(FileNotFoundError):
+        svc.stacks()
 
 
 def test_reset_clears_accumulated_state(tmp_path, monkeypatch):
@@ -1046,7 +1124,7 @@ def test_power_reboot_does_not_tombstone(tmp_path, monkeypatch):
     tombstone (which would make boot-restore skip them), and advances the boot id. No
     stop-intent is written. (The restore-running-stacks path is verified end-to-end in
     the acceptance chain.)"""
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     supervisor.ensure_boot_identity(paths)
     boot1 = supervisor.boot_file(paths).read_text().strip()
@@ -1074,7 +1152,7 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(tmp_path, mon
     import signal
     import time
 
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     monkeypatch.setenv("LHPC_BOOT_ID_FILE", str(supervisor.boot_file(paths)))   # as lab_env sets it
     boot1 = supervisor.ensure_boot_identity(paths)
@@ -1194,7 +1272,7 @@ def test_a_simulated_reboot_refuses_while_the_old_group_is_not_proven_gone(tmp_p
     the inventory cannot read: the old group's end is unproven, so the reboot is refused, the boot
     id stays and each error is reported — never a new boot with the old processes still running."""
     import signal
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     monkeypatch.setenv("LHPC_BOOT_ID_FILE", str(supervisor.boot_file(paths)))
     boot1 = supervisor.ensure_boot_identity(paths)
@@ -1233,7 +1311,7 @@ def test_a_dead_leader_with_a_live_descendant_keeps_the_boot_id(tmp_path, monkey
     descendant still runs: the record no longer proves the leader, so nothing is signalled — and
     the group must still be proven gone by its recorded PGID before the boot id may advance."""
     import signal
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     monkeypatch.setenv("LHPC_BOOT_ID_FILE", str(supervisor.boot_file(paths)))
     boot1 = supervisor.ensure_boot_identity(paths)
@@ -1294,7 +1372,7 @@ def test_populate_installs_headless_stacks(tmp_path, monkeypatch):
     binary-backed stack is installed from binary and NOT built (lhpc refuses that); a
     failed install yields no build and no readiness; the completion marker is withheld
     while a stack is still missing."""
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setattr(ops, "is_active", lambda svc: True)
     svc, seen = _populate_stub(paths, installed=("kiss",), binary=("graywolf",),
                                fail_install=("reticulum",))
@@ -1319,7 +1397,7 @@ def test_populate_withholds_marker_on_durable_failure(tmp_path, monkeypatch):
     """A durably-failing stack NEVER writes the completion marker — so start.sh keeps
     re-running populate on later boots and the stack self-heals once its cause is fixed.
     Ready stacks are not re-installed across passes."""
-    paths = make_lab_root(tmp_path, monkeypatch)
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setattr(ops, "is_active", lambda svc: True)
     svc, seen = _populate_stub(paths, fail_install=("reticulum",))
     for _ in range(4):                                # several passes (mimics several boots)
