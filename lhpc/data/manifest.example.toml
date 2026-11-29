@@ -1759,7 +1759,7 @@ main = "meshtastic"
   bin = ".venv/bin/loraham-meshtastic-bridge"
   build_marker = ".venv/.lhpc-build-complete"
   readiness = "endpoint"
-  run_argv = [".venv/bin/loraham-meshtastic-bridge", "--listen", "127.0.0.1:{port:24380}", "{param:conf_socket}", "{param:data_socket}", "--max-power", "{daemon:power}"]
+  run_argv = [".venv/bin/loraham-meshtastic-bridge", "--listen", "127.0.0.1:{port:24380}", "/run/lhpc-e2-wrong/loraconf.sock", "{param:data_socket}", "--max-power", "{daemon:power}"]   # E2 mutant
   run_cwd = "{source}"
     [stack.component.source]
     path = "src/loraham-meshtastic-bridge"
