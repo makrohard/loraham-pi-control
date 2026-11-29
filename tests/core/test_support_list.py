@@ -179,7 +179,7 @@ def test_a_stack_without_a_daemon_backend_names_no_switch(tmp_path, monkeypatch)
         replace(c, run_params=tuple(replace(p, choices=("spi",)) if p.name == instances.BACKEND else p
                                     for p in c.run_params)) for c in st.components))
     stack = svc.stack
-    monkeypatch.setattr(svc, "stack", lambda sid: spi_only if sid == "meshtastic" else stack(sid))
+    monkeypatch.setattr(svc, "stack", lambda stack_id: spi_only if stack_id == "meshtastic" else stack(stack_id))
     warn = [d["what"].partition(" — ")[0] for d in svc.install_dep_gate("meshtastic")["warn"] if _PC in d["what"]]
     assert warn == [_PC], warn
 

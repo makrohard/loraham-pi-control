@@ -266,11 +266,14 @@ def test_labfs_has_every_filesystem_probe_and_the_simulated_groups_exist(tmp_pat
 def test_lab_service_start_gate_finds_no_missing_group_for_meshtastic(tmp_path, monkeypatch):
     # The path the testlab run failed on: a lab service's start gate asks the lab filesystem whether the
     # component's groups exist (lifecycle present_groups -> LabFs.group_exists). The sibling differs only in the
-    # effective groups: with the lab's spi/gpio not effective, the gate names them.
-    svc = ControllerService(paths=make_lab_root(tmp_path, monkeypatch, overlay=True))
+    # effective groups: with the lab's spi/gpio not effective, the gate names them. The lab's filesystem wraps an
+    # injected FakeSystem without spi/gpio, so the lab alone supplies them, whatever groups the host has.
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
+    svc = ControllerService(paths=paths)
     comp = next(c for st in svc.stacks() if st.id == "meshtastic" for c in st.components if c.id == "meshtastic")
     lc = svc._lifecycle()
     assert isinstance(lc.system.fs, LabFs)
+    monkeypatch.setattr(lc.system, "fs", LabFs(FakeSystem(absent_group_names=frozenset({"spi", "gpio"})), paths))
     assert [r.groups for r in lc.missing_requirements(comp) if r.groups] == []
     monkeypatch.setattr(lc.system.fs, "effective_groups", frozenset)        # the lab's groups not effective
     assert [r.groups for r in lc.missing_requirements(comp) if r.groups] == [("spi", "gpio")]
