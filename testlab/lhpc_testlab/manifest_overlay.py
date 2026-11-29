@@ -47,7 +47,7 @@ GRAYWOLF_SINK_TAIL = '"--igate-server", "127.0.0.1", "--igate-port", "14580",'
 # meshtasticd then requests the SPI radio's GPIO lines, which the lab has none of (it aborts at start). Backend daemon
 # stays `transparent`: the lab's fake-daemon leg.
 MODULE_FROM = 'from_backend = { daemon = "transparent", spi = "RF95" }'
-MODULE_TO = 'from_backend = { daemon = "transparent", spi = "sim" }'
+MODULE_TO = 'from_backend = { spi = "sim" }'   # E3 mutant: transparent override dropped
 BASE_FROM = 'base = "{asset}/bases/meshtasticd.yaml"'
 LINE_SWAPS = {BASE_FROM: f'base = "{SIM_YAML_RUNTIME}"',
               GRAYWOLF_SINK_FROM: GRAYWOLF_SINK_TO, MODULE_FROM: MODULE_TO}
