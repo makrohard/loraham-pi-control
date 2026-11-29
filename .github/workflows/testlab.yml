@@ -636,8 +636,8 @@ jobs:
             -v "$PWD/srcmirror":/srcmirror:ro -v "$PWD/xfer":/xfer:ro \
             "$IMG" bash -lc '
               set -eo pipefail
-              # The checkout only: srcmirror/ and xfer/ (hundreds of MB) are mounted above, and copying
-              # them as well holds this container at its memory limit before the lane starts.
+              # The checkout only: srcmirror/ and xfer/ (hundreds of MB) are mounted above; copied as
+              # well, their page cache is charged to the memory of this container before the lane starts.
               mkdir /tmp/repo
               tar -C /repo --exclude=./srcmirror --exclude=./xfer --exclude=./slowevidence -cf - . | tar -C /tmp/repo -xf -
               chown -R lhpclab /tmp/repo && chmod a+w /out

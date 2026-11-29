@@ -347,9 +347,11 @@ def _container_script() -> str:
     return textwrap.dedent(m.group(1))
 
 
-def _run_container_script(tmp_path: Path, su_rc: int) -> tuple[subprocess.CompletedProcess, Path]:
+def _run_container_script(tmp_path: Path, su_rc: int, peak: bool = True,
+                          unreadable: str | None = None) -> tuple[subprocess.CompletedProcess, Path]:
     """Run that script with its container paths moved under tmp_path; `su` and `chown` are stubs
-    (no lab user here), the cgroup files are a fake with one OOM kill counted."""
+    (no lab user here), the cgroup files are a fake with one OOM kill counted (memory.peak only
+    with `peak`). `unreadable` names a checkout directory the copy cannot read."""
     src, tmp, out, cg, bin_ = (tmp_path / d for d in ("repo", "tmp", "out", "cgroup", "bin"))
     for d in (tmp, out, cg, bin_):
         d.mkdir()
@@ -358,7 +360,8 @@ def _run_container_script(tmp_path: Path, su_rc: int) -> tuple[subprocess.Comple
         (src / f).parent.mkdir(parents=True, exist_ok=True)
         (src / f).write_text("x\n")
     (cg / "memory.events").write_text("oom 1\noom_kill 1\n")
-    (cg / "memory.peak").write_text("436207616\n")
+    if peak:
+        (cg / "memory.peak").write_text("436207616\n")
     (bin_ / "su").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {tmp_path}/su.log\nexit {su_rc}\n")
     (bin_ / "chown").write_text("#!/bin/sh\nexit 0\n")
     for f in ("su", "chown"):
@@ -367,15 +370,22 @@ def _run_container_script(tmp_path: Path, su_rc: int) -> tuple[subprocess.Comple
     script = re.sub(r"/tmp/|/repo\b|/out\b|/sys/fs/cgroup/", lambda m: paths[m.group(0)],
                     _container_script())
     env = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path)}
-    r = subprocess.run(["bash", "--noprofile", "--norc", "-c", script], env=env,
-                       capture_output=True, text=True, timeout=60)
+    if unreadable:
+        (src / unreadable).chmod(0)
+    try:
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-c", script], env=env,
+                           capture_output=True, text=True, timeout=60)
+    finally:                        # every copy of the entry keeps its mode: pytest must clean them
+        for d in tmp_path.rglob("*") if unreadable else ():
+            if d.is_dir():
+                d.chmod(0o755)
     return r, tmp / "repo"
 
 
 def test_the_lane_gets_the_checkout_without_the_mounted_transfers(tmp_path):
-    """srcmirror/ and xfer/ (hundreds of MB) are mounted at /srcmirror and /xfer; copied into the
-    416m container as well, they held its memory at the limit before the lane started. The lane
-    gets the checkout only."""
+    """srcmirror/ and xfer/ (hundreds of MB) are mounted at /srcmirror and /xfer; copied as well,
+    their page cache is charged to the 416m container before the lane starts. The lane gets the
+    checkout only."""
     r, copy = _run_container_script(tmp_path, su_rc=0)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (copy / "lhpc" / "__init__.py").is_file() and (copy / ".git" / "HEAD").is_file()
@@ -392,3 +402,19 @@ def test_a_failed_lane_prints_the_memory_counters_and_keeps_its_status(tmp_path)
     r, _ = _run_container_script(tmp_path, su_rc=137)
     assert r.returncode == 137, r.stdout + r.stderr
     assert "oom_kill 1\n" in r.stdout and "436207616\n" in r.stdout, r.stdout
+
+
+def test_a_missing_counter_file_keeps_the_lane_status(tmp_path):
+    """A kernel without memory.peak still prints memory.events, and the step keeps the lane's 137."""
+    r, _ = _run_container_script(tmp_path, su_rc=137, peak=False)
+    assert r.returncode == 137, r.stdout + r.stderr
+    assert "oom_kill 1\n" in r.stdout, r.stdout
+
+
+@pytest.mark.needs_nonroot
+def test_a_partial_copy_stops_the_step_before_the_lane(tmp_path):
+    """tar exits 2 on an unreadable entry while the extracting tar still exits 0: under pipefail
+    the step stops there, and the lane never starts on a partial checkout."""
+    r, _ = _run_container_script(tmp_path, su_rc=0, unreadable="lhpc")
+    assert r.returncode != 0, r.stdout + r.stderr
+    assert not (tmp_path / "su.log").exists()
