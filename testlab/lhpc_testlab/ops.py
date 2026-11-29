@@ -312,14 +312,15 @@ def _reset(svc) -> ActionResult:
     except Exception as exc:
         return ActionResult(False, f"Reset failed materializing fake sources ({exc}).",
                             details=details)
-    overlay = manifest_overlay.generate(svc._paths, commits)
-    # SAFETY (fail closed): the graywolf iGate sink is enforced by the overlay swap. If it did
-    # NOT land (manifest line drift), abort — never run a lab whose graywolf could reach the
-    # live APRS-IS network.
-    if manifest_overlay.GRAYWOLF_SINK_TO not in overlay.read_text():
-        return ActionResult(False, "Reset aborted — graywolf iGate local-sink enforcement is "
-                            "missing from the manifest overlay (line drift?).", details=details)
-    details.append("  graywolf igate ENFORCED -> local sink (overlay render)")
+    # SAFETY (fail closed): the overlay is checked on its parsed tree before it is written; a miss (manifest drift)
+    # aborts with no overlay left, so no lab process loads a manifest whose swaps did not land.
+    try:
+        overlay = manifest_overlay.generate(svc._paths, commits)
+    except manifest_overlay.OverlayCheckFailed as exc:
+        return ActionResult(False, "Reset aborted — the manifest overlay failed its check (manifest drift?); no "
+                            "overlay was left.", details=[*details, *(f"  overlay check: {row}" for row in exc.rows)])
+    details.append("  overlay CHECKED (parsed tree): declared swaps landed (graywolf iGate -> sink values, meshtastic "
+                   "base + module -> sim), fake sources, no daemon binary")
     save_install_config(
         svc._paths,
         adopt_search_root=str(svc._paths.under("state", "testlab", "adopt")))
@@ -520,7 +521,9 @@ def _clear_runtime_state(svc) -> None:
                 ("state", "network-retry.json"), ("state", "network-preferred.json"),
                 # the hardware list: the hardware setup below keeps an existing one, so a test that removed a radio
                 # (test_hardware_remove) would leave the next tests a one-radio lab; dropped, the setup writes the baseline
-                ("config", "radios.toml")):
+                ("config", "radios.toml"),
+                # the legacy unchecked overlay name (409B3): never loaded, removed once a reset's stop sweep passed
+                ("state", "testlab", "manifest.toml")):
         try:
             p.under(*rel).unlink()
         except OSError:

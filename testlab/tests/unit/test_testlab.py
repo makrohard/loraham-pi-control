@@ -770,7 +770,7 @@ def test_explicit_injection_never_gets_the_overlay(tmp_path, monkeypatch):
     """system= OR manifest_path= injected -> NO lab defaults at all (a
     half-lab service — overlay manifest with a non-lab system — must be impossible)."""
     paths = make_lab_root(tmp_path, monkeypatch)
-    overlay = tmp_path / "state" / "testlab" / "manifest.toml"
+    overlay = manifest_overlay.overlay_path(paths)
     overlay.write_text("# lab overlay\n")
     svc = ControllerService(system=FakeSystem().system, paths=paths)
     assert svc._ext is None and svc._manifest_path is None
@@ -1441,6 +1441,230 @@ def test_the_overlays_meshtastic_on_backend_spi_runs_the_simulated_radio(tmp_pat
     assert comp.config_file.base == manifest_overlay.SIM_YAML_RUNTIME
     module = [p for p in comp.config_file.params if p.key == "Module"]
     assert [dict(p.from_backend) for p in module] == [{"daemon": "transparent", "spi": "sim"}]
+
+
+
+# --- the overlay is checked on its parsed tree before it is written ---------------------------
+
+_FAKE_COMMITS = dict.fromkeys(manifest_overlay.RETARGETS.values(), "0" * 40)
+
+
+def _faulted_manifest(fault: str) -> str:
+    """The packaged manifest's text with ONE described fault. Every text anchor must hit exactly once (a missed
+    anchor errors the case, never returns the control text); positions are found from anchors, never line numbers."""
+    from lhpc.core.manifest import default_manifest_path
+    S = default_manifest_path().read_text().splitlines(keepends=True)
+
+    def at(needle, whole=False):
+        hits = [i for i, line in enumerate(S) if (line == needle if whole else needle in line)]
+        assert len(hits) == 1, (needle, len(hits))
+        return hits[0]
+
+    def before(i, header):                  # the nearest line above i that is `header`
+        return max(k for k in range(i) if S[k].strip() == header)
+
+    def sub(lines, i, new):
+        return [*lines[:i], new, *lines[i + 1:]]
+
+    def ins(lines, i, new):
+        return [*lines[:i], *new, *lines[i:]]
+    base_from, mo = manifest_overlay.BASE_FROM, manifest_overlay
+    i_mod, i_gw, i_base = at(mo.MODULE_FROM), at(mo.GRAYWOLF_SINK_FROM), at(base_from)
+    i_td = at('from_backend = { daemon = "127.0.0.1:{port:24380}"')
+    i_meshcore_base = at('base = "{asset}/bases/meshcore.toml"')
+    i_announce = at('"{asset}/scripts/meshchat-announce.py"')
+    i_mt = at('  id = "meshtastic"\n', whole=True)                      # the meshtastic component
+    i_gps = at('id = "meshtastic-gps"')
+    i_daemon = at('id = "daemon"\n', whole=True)
+    i_dpath = at('path = "src/loraham-daemon"')
+    i_dbin = next(k for k in range(i_daemon, len(S)) if S[k].strip() == "[stack.binary]")
+    i_dbin_end = next(k for k in range(i_dbin + 1, len(S)) if not S[k].strip() or S[k].strip().startswith("["))
+    module_drift = S[i_mod].replace('"RF95"', '"RF96"')
+    gw_drift = S[i_gw].replace('", "{param:igate_port}"', '",  "{param:igate_port}"')        # whitespace only
+    gw_renamed = S[i_gw].replace("{param:igate_server}", "{param:igate_host}").replace("{param:igate_port}",
+                                                                                        "{param:igate_tcp}")
+    base_drift = S[i_base].replace("meshtasticd.yaml", "meshtasticd-x.yaml")
+    module_reformatted = '      from_backend = {daemon="transparent", spi="RF95"}\n'
+    build = {
+        "control": lambda: S,
+        "meshtastic-component-id-unindented": lambda: sub(S, i_mt, S[i_mt].lstrip()),
+        "a-step-before-graywolf-provision": lambda: ins(
+            S, next(k for k in range(i_gw, 0, -1) if "post_steps = [" in S[k]) + 1,
+            ['    { kind = "mkdir", path = "{runtime}/x", mode = "700" },\n']),
+        "another-component-id-renamed-daemon": lambda: sub(S, at('id = "rns-lora-interface"'), 'id = "daemon"\n'),
+        "module-drift-plus-the-sim-value-in-a-comment": lambda: ins(sub(S, i_mod, module_drift), i_mod + 1,
+                                                                   ["      # " + mo.MODULE_TO + "\n"]),
+        "module-source-line-copied-into-transparent-device": lambda: sub(S, i_td, S[i_mod]),
+        "graywolf-run-drift-plus-the-source-run-in-another-argv": lambda: ins(sub(S, i_gw, gw_drift),
+                                                                             i_announce + 1, [S[i_gw]]),
+        "base-drift-plus-the-base-source-in-meshcore": lambda: sub(sub(S, i_base, base_drift), i_meshcore_base,
+                                                                   S[i_base]),
+        "module-drift-plus-a-copy-in-transparent-device": lambda: sub(sub(S, i_mod, module_drift), i_td, S[i_mod]),
+        "graywolf-run-drift-plus-a-new-stack-with-a-graywolf-component": lambda: ins(
+            sub(S, i_gw, gw_drift), before(at('id = "meshtastic"\n', whole=True), "[[stack]]"),
+            ["[[stack]]\n", '  id = "graywolf-two"\n', "  [[stack.component]]\n", '  id = "graywolf"\n',
+             '  post_steps = [ { kind = "exec", label = "provision", argv = [\n', S[i_gw], "    ] } ]\n", "\n"]),
+        "module-reformatted-in-its-owner": lambda: sub(S, i_mod, module_reformatted),
+        "module-source-value-reformatted-into-transparent-device": lambda: sub(S, i_td, module_reformatted),
+        "duplicate-meshtastic-component-id": lambda: sub(S, i_gps, S[i_gps].replace("meshtastic-gps", "meshtastic")),
+        "duplicate-meshtastic-stack-id": lambda: sub(S, at('id = "meshcom"\n', whole=True), 'id = "meshtastic"\n'),
+        "daemon-stack-id-indented": lambda: sub(S, i_daemon, "  " + S[i_daemon]),
+        "daemon-source-header-with-a-trailing-comment": lambda: sub(
+            S, before(i_dpath, "[stack.component.source]"),
+            S[before(i_dpath, "[stack.component.source]")].rstrip("\n") + "  # note\n"),
+        "blank-line-inside-the-daemon-binary-table": lambda: ins(S, i_dbin + 2, ["\n"]),
+        "blank-line-plus-a-leaked-duplicate-key": lambda: ins(S, i_dbin + 2, ["\n", 'main = "x"\n']),
+        "graywolf-run-renamed-plus-the-source-run-in-another-argv": lambda: ins(sub(S, i_gw, gw_renamed),
+                                                                               i_announce + 1, [S[i_gw]]),
+        "meshtastic-base-line-removed": lambda: S[:i_base] + S[i_base + 1:],
+        "daemon-binary-table-removed": lambda: S[:i_dbin] + S[i_dbin_end:],
+        "daemon-source-path-renamed": lambda: sub(S, i_dpath, S[i_dpath].replace("src/loraham-daemon",
+                                                                                 "src/loraham-daemon-x")),
+        "base-drift-plus-a-base-in-another-component": lambda: ins(
+            sub(S, i_base, base_drift), before(i_mt, "[[stack.component]]"),
+            ["  [stack.component.config_file]\n", S[i_base].lstrip()]),
+        "module-drift-plus-a-module-param-in-another-component": lambda: ins(
+            sub(S, i_mod, module_drift), before(i_mt, "[[stack.component]]"),
+            ["  [[stack.component.config_file.param]]\n", '  name = "module"\n', S[i_mod].lstrip()]),
+        "daemon-source-path-as-a-literal-string": lambda: sub(
+            S, i_dpath, S[i_dpath].replace('"src/loraham-daemon"', "'src/loraham-daemon'")),
+    }
+    return "".join(build[fault]())
+
+
+_MT = "stack[meshtastic].component[meshtastic].config_file"
+_GW_ARGV = "stack[graywolf].component[graywolf].post_steps[provision].argv"
+_OVERLAY_FAULTS = [      # (fault, None = the overlay is written, else the pinned leading rows)
+    ("control", None),
+    ("meshtastic-component-id-unindented", None),
+    ("a-step-before-graywolf-provision", None),
+    ("another-component-id-renamed-daemon", None),
+    ("module-drift-plus-the-sim-value-in-a-comment", ["meshtastic module: source not as declared"]),
+    ("module-source-line-copied-into-transparent-device",
+     [f"differs at {_MT}.param[transparent_device].from_backend"]),
+    ("graywolf-run-drift-plus-the-source-run-in-another-argv", [f"differs at {_GW_ARGV}"]),
+    ("base-drift-plus-the-base-source-in-meshcore", ["meshtastic base: source not as declared"]),
+    ("module-drift-plus-a-copy-in-transparent-device", ["meshtastic module: source not as declared"]),
+    ("graywolf-run-drift-plus-a-new-stack-with-a-graywolf-component", [f"differs at {_GW_ARGV}"]),
+    ("module-reformatted-in-its-owner", [f"differs at {_MT}.param[module].from_backend",
+                                         f"source value left at {_MT}.param[module].from_backend"]),
+    ("module-source-value-reformatted-into-transparent-device",
+     [f"source value left at {_MT}.param[transparent_device].from_backend"]),
+    ("duplicate-meshtastic-component-id", ["meshtastic base: component id='meshtastic': 2 matches"]),
+    ("duplicate-meshtastic-stack-id", ["meshtastic base: stack id='meshtastic': 2 matches"]),
+    ("daemon-stack-id-indented", ["differs at stack[daemon].binary"]),
+    ("daemon-source-header-with-a-trailing-comment", ["differs at stack[daemon].component[loraham-daemon].source"]),
+    ("blank-line-inside-the-daemon-binary-table", ["differs at stack[daemon]"]),
+    ("blank-line-plus-a-leaked-duplicate-key", ["overlay: not valid TOML"]),
+    ("graywolf-run-renamed-plus-the-source-run-in-another-argv", ["graywolf sink: source not as declared"]),
+    ("meshtastic-base-line-removed", [f"meshtastic base: {_MT}.base missing"]),
+    ("daemon-binary-table-removed", ["daemon binary: not in the packaged stack"]),
+    ("daemon-source-path-renamed",
+     ["retarget loraham-daemon-fake: component source path='src/loraham-daemon': 0 matches"]),
+    ("base-drift-plus-a-base-in-another-component", ["meshtastic base: source not as declared"]),
+    ("module-drift-plus-a-module-param-in-another-component", ["meshtastic module: source not as declared"]),
+    ("daemon-source-path-as-a-literal-string", ["overlay: render or check failed (IndexError"]),
+]
+
+
+@pytest.mark.parametrize(("fault", "rows"), _OVERLAY_FAULTS, ids=[f for f, _ in _OVERLAY_FAULTS])
+def test_the_overlay_check_judges_the_parsed_tree(tmp_path, monkeypatch, fault, rows):
+    """SAFETY: generate writes the overlay only when its parsed tree is the packaged tree with exactly the declared
+    edits, each at the place found by identity, and no source value is left anywhere; any other render raises
+    OverlayCheckFailed with the rows that name each miss, and nothing is written."""
+    import tomllib
+
+    from lhpc.core import runtime_fs
+    paths = make_lab_root(tmp_path, monkeypatch)
+    packaged = tmp_path / "packaged-manifest.toml"
+    packaged.write_text(_faulted_manifest(fault))
+    monkeypatch.setattr(manifest_overlay, "default_manifest_path", lambda: packaged)
+    writes, real_write = [], runtime_fs.atomic_write
+    monkeypatch.setattr(runtime_fs, "atomic_write", lambda p, path, text, mode: writes.append(text)
+                        or real_write(p, path, text, mode))
+    if rows is None:
+        assert manifest_overlay.generate(paths, _FAKE_COMMITS) == manifest_overlay.overlay_path(paths)
+        assert len(writes) == 1
+        tomllib.loads(writes[0])
+        if fault == "control":
+            out = writes[0].splitlines()
+            for source, target in manifest_overlay.LINE_SWAPS.items():
+                assert [line.strip() for line in out].count(target) == 1
+                assert all(line.strip() != source for line in out)
+        return
+    with pytest.raises(manifest_overlay.OverlayCheckFailed) as failed:
+        manifest_overlay.generate(paths, _FAKE_COMMITS)
+    got = failed.value.rows
+    assert writes == [] and got[0].startswith(rows[0]), got  # rule-10: a row's tail is a library message or a sub-path; the verdict is the raise + no write
+    assert all(any(row.startswith(want) for row in got) for want in rows), got  # rule-10: a row's tail is a library message or a sub-path; the verdict is the raise + no write
+
+
+def test_the_overlay_check_sees_a_reordered_keyed_list():
+    """The line render cannot reorder; the check compares the identity order of a keyed list (TOML arrays are
+    ordered): graywolf's igate_server and igate_port param tables swapped in a rendered overlay is a row."""
+    from lhpc.core.manifest import default_manifest_path
+    packaged = default_manifest_path().read_text()
+    L = manifest_overlay._render(packaged, _FAKE_COMMITS).splitlines(keepends=True)
+
+    def block(name):
+        i = [k for k, line in enumerate(L) if line.strip() == f'name = "{name}"']
+        assert len(i) == 1, name
+        head = max(k for k in range(i[0]) if L[k].strip() == "[[stack.component.param]]")
+        return head, next(k for k in range(i[0], len(L)) if L[k].strip() == "[[stack.component.param]]")
+    (h1, e1), (h2, e2) = block("igate_server"), block("igate_port")
+    assert e1 == h2
+    swapped = "".join(L[:h1] + L[h2:e2] + L[h1:e1] + L[e2:])
+    assert manifest_overlay.check(packaged, swapped, _FAKE_COMMITS) == [
+        "differs at stack[graywolf].component[graywolf].param (order)"]
+
+
+def _drifted_packaged(tmp_path) -> Path:
+    """A copy of the packaged manifest with its meshtastic module line drifted (`spi = "RF96"`): loadable, swap-less."""
+    from lhpc.core.manifest import default_manifest_path
+    drift = tmp_path / "drifted-manifest.toml"
+    text = default_manifest_path().read_text()
+    assert text.count(manifest_overlay.MODULE_FROM) == 1
+    drift.write_text(text.replace(manifest_overlay.MODULE_FROM, manifest_overlay.MODULE_FROM.replace("RF95", "RF96")))
+    return drift
+
+
+def test_a_drifted_swap_aborts_the_reset_and_leaves_no_overlay(tmp_path, monkeypatch):
+    """SAFETY: a reset whose overlay fails its check aborts at the overlay step, names the miss, and removes the
+    previous overlay: no lab process loads a manifest until a reset passes."""
+    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)          # the previous, passing overlay
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    drift = _drifted_packaged(tmp_path)
+    monkeypatch.setattr(manifest_overlay, "default_manifest_path", lambda: drift)
+    svc = ControllerService(paths=paths)
+    installs = _reset_harness(monkeypatch, svc)
+    r = ops.reset(svc)
+    assert not r.ok and "  overlay check: meshtastic module: source not as declared" in r.details, r.details
+    assert installs == [] and not manifest_overlay.overlay_path(paths).exists()
+    with pytest.raises(FileNotFoundError):
+        ControllerService(paths=paths).stacks()
+
+
+def test_an_unchecked_overlay_of_an_older_root_is_never_loaded(tmp_path, monkeypatch):
+    """An overlay an older lab wrote by the unchecked generator (`state/testlab/manifest.toml`) is never loaded,
+    and the first reset whose stop sweep passed removes it."""
+    paths = make_lab_root(tmp_path, monkeypatch)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    legacy = tmp_path / "state" / "testlab" / "manifest.toml"
+    legacy.write_text(_drifted_packaged(tmp_path).read_text())
+    svc = ControllerService(paths=paths)
+    assert svc._manifest_path == manifest_overlay.overlay_path(paths)
+    with pytest.raises(FileNotFoundError):
+        svc.stacks()
+    _reset_harness(monkeypatch, svc)
+
+    def no_sources(s):
+        raise RuntimeError("no sources")
+    monkeypatch.setattr(ops, "_materialize_sources", no_sources)
+    r = ops.reset(svc)
+    assert not r.ok and "materializing fake sources" in r.summary, r.summary
+    assert not legacy.exists() and not manifest_overlay.overlay_path(paths).exists()
+    with pytest.raises(FileNotFoundError):
+        ControllerService(paths=paths).stacks()
 
 
 def test_provider_fails_closed_when_active_but_broken(tmp_path, monkeypatch):

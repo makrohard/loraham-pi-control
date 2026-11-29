@@ -493,11 +493,11 @@ def _harden_box(root: Path, checkout: Path) -> None:
         d.chmod(0o700)
 
 
-# Release-1's own lab overlay (REL14-D60): the lab reset above runs THIS commit's code, so its overlay
-# (state/testlab/manifest.toml, which release-1's lab provider hands the service as its manifest) is
-# this commit's manifest; release-1's parser then judges a syntax it never shipped (0.13.7 has no
-# `{instance_dir}`). A box of that release has its own manifest: re-render the overlay with
-# release-1's interpreter and lab, from the same fake-source commits the reset materialized.
+# Release-1's own lab overlay (REL14-D60): the lab reset above runs THIS commit's code, which writes
+# state/testlab/manifest-checked.toml; release-1's lab provider reads state/testlab/manifest.toml, which
+# _RELEASE1_OVERLAY renders. A box of that release has its own manifest (release-1's parser never shipped
+# this commit's syntax: 0.13.7 has no `{instance_dir}`): render it with release-1's interpreter and lab,
+# from the same fake-source commits the reset materialized.
 _RELEASE1_OVERLAY = """\
 import subprocess, sys
 from pathlib import Path
