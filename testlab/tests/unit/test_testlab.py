@@ -267,7 +267,7 @@ def test_lab_service_start_gate_finds_no_missing_group_for_meshtastic(tmp_path, 
     # The path the testlab run failed on: a lab service's start gate asks the lab filesystem whether the
     # component's groups exist (lifecycle present_groups -> LabFs.group_exists). The sibling differs only in the
     # effective groups: with the lab's spi/gpio not effective, the gate names them.
-    svc = ControllerService(paths=make_lab_root(tmp_path, monkeypatch))
+    svc = ControllerService(paths=make_lab_root(tmp_path, monkeypatch, overlay=True))
     comp = next(c for st in svc.stacks() if st.id == "meshtastic" for c in st.components if c.id == "meshtastic")
     lc = svc._lifecycle()
     assert isinstance(lc.system.fs, LabFs)
