@@ -230,3 +230,12 @@ def test_the_floor_is_a_checker_that_knows_the_changelog_placement_rules():
     checker = subprocess.run(["git", "show", f"{floor}:tools/check_houserules.py"], cwd=repo_paths.REPO,
                              capture_output=True, text=True, check=True).stdout
     assert "def misplaced(" in checker and "def placed_section_commit(" in checker
+
+
+def test_the_floor_is_a_checker_that_knows_the_internal_ids_row():
+    """A floor before the ids row would judge every range from it without that row, and the commits above the old
+    floor that name internal ids would fail each dispatched train's range. Red before: the floor 3d98297e."""
+    floor = re.search(r"^ +HR_FLOOR: ([0-9a-f]{40})$", WORKFLOW.read_text(), re.MULTILINE)[1]
+    checker = subprocess.run(["git", "show", f"{floor}:tools/check_houserules.py"], cwd=repo_paths.REPO,
+                             capture_output=True, text=True, check=True).stdout
+    assert "INTERNAL_IDS" in checker
