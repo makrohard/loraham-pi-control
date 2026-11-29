@@ -3,6 +3,7 @@ live run, and the source-only mode (RFPROOF_SOURCE_ONLY=1: the functions, no std
 no radio: a box or PC command runs as a fake on PATH or as a plain shell command in a temporary evidence directory."""
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -27,9 +28,16 @@ def source_only(tmp_path, script, **extra):
     # guard never sees the temporary path (it carries the test's name, and a name like "power" would be refused)
     prelude = (f'RFPROOF_SOURCE_ONLY=1 . "{HW}/rf-proof.sh"; EVD="{evd}"; OUT=$EVD; MODE=live; : > "$EVD/state.env"; '
                'export RAN="$EVD/ran"\n')
-    r = subprocess.run(["bash", "-c", prelude + script], env=_env(tmp_path, **extra), stdin=subprocess.DEVNULL, cwd=evd,
-                       capture_output=True, text=True, timeout=120, check=False)
-    return r, evd
+    # its own process group, killed whole at the timeout: a child blocked past it (a grep on a FIFO) never outlives the test
+    p = subprocess.Popen(["bash", "-c", prelude + script], env=_env(tmp_path, **extra), stdin=subprocess.DEVNULL, cwd=evd,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=120)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(p.args, p.returncode, out, err), evd
 
 
 def dry(tmp_path, hw=HW, **extra):
