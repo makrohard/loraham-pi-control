@@ -317,9 +317,10 @@ def test_meshtastic_blocks_its_install_on_jsoncpp_on_a_box_with_its_other_build_
     ("dev", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
 ])
 def test_meshtastic_deps_report_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, missing):
-    # The stack page's Dependencies section (deps_report) judges each row on the recorded lane: the pinned firmware
-    # ships its own JSON code. Only curl and jsoncpp are absent (the yaml-cpp set, every other command and the managed
-    # CLI are present); no radio in the hardware list, so no backend=spi row.
+    # The dependency report (deps_report, the stack page's System dependencies section and `lhpc doctor`) judges each
+    # row on the recorded lane: the pinned firmware ships its own JSON code. Only curl and jsoncpp are absent (the
+    # yaml-cpp set, every other command and the managed CLI are present); no radio in the hardware list, so no
+    # backend=spi row.
     import shutil
     monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)
     cli = str(tmp_path / "build/tools/meshtastic-cli/.venv/bin/meshtastic")
