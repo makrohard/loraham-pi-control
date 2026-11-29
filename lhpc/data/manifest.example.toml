@@ -1334,8 +1334,9 @@ main = "meshtastic"
     choices = ["on", "off"]
     default = "on"
     label = "Use the global position source (Position (GPS) card on the Stacks page)"
-    # RF log = meshtasticd's OWN trace file (`Logging.TraceFile`): the per-packet JSON plus every other
-    # trace-level line (at start its file list), written by the node before its LogLevel gate. The switch is public and band-less like every other
+    # RF log = meshtasticd's OWN trace file (`Logging.TraceFile`): the per-packet JSON (a `develop`
+    # build also writes every other trace-level line, at start its file list), written by the
+    # node before its LogLevel gate. The switch is public and band-less like every other
     # stack's; the path is the hidden `trace_file` file param below, DERIVED from this switch
     # by lhpc/core/rflog.py at config generation (never a stored value).
     [[stack.component.param]]
