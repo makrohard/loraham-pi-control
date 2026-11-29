@@ -635,10 +635,16 @@ jobs:
             -v "$PWD":/repo:ro -v lhpc_slow_tmp:/tmp -v "$PWD/slowevidence":/out \
             -v "$PWD/srcmirror":/srcmirror:ro -v "$PWD/xfer":/xfer:ro \
             "$IMG" bash -lc '
-              set -e
-              cp -r /repo /tmp/repo && chown -R lhpclab /tmp/repo && chmod a+w /out
+              set -eo pipefail
+              # The checkout only: srcmirror/ and xfer/ (hundreds of MB) are mounted above, and copying
+              # them as well holds this container at its memory limit before the lane starts.
+              mkdir /tmp/repo
+              tar -C /repo --exclude=./srcmirror --exclude=./xfer --exclude=./slowevidence -cf - . | tar -C /tmp/repo -xf -
+              chown -R lhpclab /tmp/repo && chmod a+w /out
               install -m 0755 /repo/lane.sh /tmp/lane.sh
-              su lhpclab -c "SLOW_CPUS=$SLOW_CPUS SLOW_MEM=$SLOW_MEM SLOW_WRITE_IOPS=$SLOW_WRITE_IOPS SLOW_READ_IOPS=$SLOW_READ_IOPS SLOW_IO_ROOT_DISK=$SLOW_IO_ROOT_DISK LHPC_SLOW_BUILD_RUN_URL=$LHPC_SLOW_BUILD_RUN_URL /tmp/lane.sh"
+              # A failed lane prints the memory counters (oom_kill among them) into the log.
+              su lhpclab -c "SLOW_CPUS=$SLOW_CPUS SLOW_MEM=$SLOW_MEM SLOW_WRITE_IOPS=$SLOW_WRITE_IOPS SLOW_READ_IOPS=$SLOW_READ_IOPS SLOW_IO_ROOT_DISK=$SLOW_IO_ROOT_DISK LHPC_SLOW_BUILD_RUN_URL=$LHPC_SLOW_BUILD_RUN_URL /tmp/lane.sh" \
+                || { rc=$?; cat /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak || true; exit "$rc"; }
             '
           test -s slowevidence/junit-slow-build.xml \
             || { echo "::error::the lane produced no JUnit — it did not run"; exit 1; }

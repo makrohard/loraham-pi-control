@@ -334,3 +334,61 @@ def test_a_probe_container_that_fails_to_start_is_still_removed(tmp_path):
     assert "SLOW_IO_FLAGS" not in env and "SLOW_IO_ROOT_DISK" not in env
     log = (tmp_path / "docker.log").read_text().splitlines()
     assert re.fullmatch(f"rm -f {PROBE}", log[-1]), log
+
+
+# ---- the lane's container: what it copies, and what a failed lane prints ----------------------
+
+def _container_script() -> str:
+    """The `bash -lc` script the Slow-target build step runs inside the throttled container."""
+    text = WORKFLOW.read_text()
+    step = text[text.index("- name: Slow-target build\n"):]
+    m = re.search(r'"\$IMG" bash -lc \'\n(.*?)\n *\'\n', step, re.S)
+    assert m, "the slow-target build step's container script is gone from testlab.yml"
+    return textwrap.dedent(m.group(1))
+
+
+def _run_container_script(tmp_path: Path, su_rc: int) -> tuple[subprocess.CompletedProcess, Path]:
+    """Run that script with its container paths moved under tmp_path; `su` and `chown` are stubs
+    (no lab user here), the cgroup files are a fake with one OOM kill counted."""
+    src, tmp, out, cg, bin_ = (tmp_path / d for d in ("repo", "tmp", "out", "cgroup", "bin"))
+    for d in (tmp, out, cg, bin_):
+        d.mkdir()
+    for f in ("lhpc/__init__.py", ".git/HEAD", "lane.sh", "srcmirror/x.git/objects/pack/p.pack",
+              "xfer/wheels/w.whl", "slowevidence/transfers.toml"):
+        (src / f).parent.mkdir(parents=True, exist_ok=True)
+        (src / f).write_text("x\n")
+    (cg / "memory.events").write_text("oom 1\noom_kill 1\n")
+    (cg / "memory.peak").write_text("436207616\n")
+    (bin_ / "su").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {tmp_path}/su.log\nexit {su_rc}\n")
+    (bin_ / "chown").write_text("#!/bin/sh\nexit 0\n")
+    for f in ("su", "chown"):
+        (bin_ / f).chmod(0o755)
+    paths = {"/tmp/": f"{tmp}/", "/repo": str(src), "/out": str(out), "/sys/fs/cgroup/": f"{cg}/"}
+    script = re.sub(r"/tmp/|/repo\b|/out\b|/sys/fs/cgroup/", lambda m: paths[m.group(0)],
+                    _container_script())
+    env = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tmp_path)}
+    r = subprocess.run(["bash", "--noprofile", "--norc", "-c", script], env=env,
+                       capture_output=True, text=True, timeout=60)
+    return r, tmp / "repo"
+
+
+def test_the_lane_gets_the_checkout_without_the_mounted_transfers(tmp_path):
+    """srcmirror/ and xfer/ (hundreds of MB) are mounted at /srcmirror and /xfer; copied into the
+    416m container as well, they held its memory at the limit before the lane started. The lane
+    gets the checkout only."""
+    r, copy = _run_container_script(tmp_path, su_rc=0)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (copy / "lhpc" / "__init__.py").is_file() and (copy / ".git" / "HEAD").is_file()
+    for d in ("srcmirror", "xfer", "slowevidence"):
+        assert not (copy / d).exists(), d
+    user, flag, cmd = (tmp_path / "su.log").read_text().splitlines()
+    assert (user, flag, cmd.split()[-1]) == ("lhpclab", "-c", str(tmp_path / "tmp" / "lane.sh"))
+    assert "oom_kill" not in r.stdout + r.stderr
+
+
+def test_a_failed_lane_prints_the_memory_counters_and_keeps_its_status(tmp_path):
+    """A lane killed by a signal leaves no trace in its own output; the container's memory.events
+    (oom_kill among them) does, and the lane's status stays the step's."""
+    r, _ = _run_container_script(tmp_path, su_rc=137)
+    assert r.returncode == 137, r.stdout + r.stderr
+    assert "oom_kill 1\n" in r.stdout and "436207616\n" in r.stdout, r.stdout
