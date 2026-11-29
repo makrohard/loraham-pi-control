@@ -97,7 +97,6 @@ def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monk
     # red-before (01a8ede9): only the timeout killed the group; with every exception handled but no TERM/HUP handler: a
     # TERM or HUP killed pytest, the child stayed. The last way: the run ended and was reaped, so its group is gone when the
     # error lands; the error is the one raised (not a ProcessLookupError from the kill)
-    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
     ready = tmp_path / "ready"
     os.mkfifo(ready)
     up = threading.Event()
@@ -123,18 +122,25 @@ def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monk
         if way == "error after the run ended":
             os.close(os.open(tmp_path / "evd" / "f", os.O_WRONLY))   # the child reads EOF, the run ends
 
+    def callers(signum, _frame):   # the caller's own TERM and HUP handlers, set here: source_only puts exactly these back
+        raise SystemExit(128 + signum)
+
     monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
-    old_int = signal.signal(signal.SIGINT, signal.default_int_handler)   # Ctrl-C as in a terminal, whatever the runner set
+    # Ctrl-C as in a terminal, whatever the runner set; TERM and HUP the caller's own, whatever an earlier test left
+    old = {sig: signal.signal(sig, h) for sig, h in ((signal.SIGINT, signal.default_int_handler),
+                                                     (signal.SIGTERM, callers), (signal.SIGHUP, callers))}
     try:
         threading.Thread(target=fire, daemon=True).start()
         with pytest.raises(raised) as caught:   # kept: its traceback holds source_only's Popen, so no __del__ reaps the run
             source_only(tmp_path, 'echo $$ > "$EVD/run"; ' + BLOCKED, READY=str(ready))
+        after = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
     finally:
-        signal.signal(signal.SIGINT, old_int)
+        for sig, h in old.items():
+            signal.signal(sig, h)
     assert _child_is_gone(tmp_path / "evd")
     with pytest.raises(ChildProcessError):   # the run itself is reaped: no zombie of it is left to this process
         os.waitpid(int((tmp_path / "evd" / "run").read_text()), os.WNOHANG)
-    assert {sig: signal.getsignal(sig) for sig in handlers} == handlers   # both handlers are the ones before the call
+    assert after == {signal.SIGTERM: callers, signal.SIGHUP: callers}   # both handlers are the caller's again
     assert caught.type is raised
 
 
