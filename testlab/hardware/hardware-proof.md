@@ -94,12 +94,16 @@ queue, read with meshcore-cli. That read takes the messages out of the queue, so
 (the web UI, an interactive meshcore-cli) makes row 4 NOT RUN. A direction passes only with both checks. Their evidence holds
 markers only: `SEEN <nonce> <time>` (the app gives no RSSI), and for row 3 `LISTENER-ENDED <rc>` when its listener ended early.
 Rows 14 and 15 run Meshtastic through the daemon. Each reads the radio's saved `backend` (row 14 `daemon`; row 15
-`daemon` on box H, `spi` on the Zero), else STOP; the kit sets neither. Their prerequisite (an operator step before the
-run, kept), once on the Zero's board 433 (box H's radios read `daemon`):
+`daemon` on box H, `spi` on the Zero), else STOP; the kit sets neither. A USB radio reads `daemon` and a board reads
+`spi` until a value is saved, so the Meshstick needs nothing. Row 15's prerequisite (an operator step before the run,
+kept), once on box H's board 433, with a meshtasticd that has the transparent radio:
 
 ```
-lhpc config meshtastic@<rid> backend spi
+lhpc config meshtastic@<rid> backend daemon
 ```
+
+The Zero's board 433 reads `spi` as it is; a start there that saved `daemon` is undone with
+`lhpc config meshtastic@<rid> backend spi`.
 
 On the daemon the power read is the radio's daemon STATUS (POWER within the cap, HIGHPOWER=0: `max_power` is spi-only), and
 each box send is followed by the bridge's `QueueStatus res=0` line in its start log
