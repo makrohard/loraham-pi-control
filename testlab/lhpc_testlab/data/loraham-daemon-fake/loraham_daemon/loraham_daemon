@@ -215,6 +215,7 @@ class Fake:
                 except ValueError:
                     return "ERR INVALID\n" if val else "ERR MALFORMED\n"
         # generic RF SET KEY=VALUE ...
+        return "ERR UNKNOWN\n"   # E1 mutant: the fake refuses SET
         if self.radio_state() != "READY":
             return "ERR RADIO_NOT_READY\n"
         staged = {}
