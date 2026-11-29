@@ -91,11 +91,13 @@ def _child_is_gone(evd):
 
 @pytest.mark.parametrize("way, raised", [
     ("timeout", subprocess.TimeoutExpired), ("ctrl-c", KeyboardInterrupt), ("term", SystemExit), ("hup", SystemExit),
-    ("error", RuntimeError)])
+    ("error", RuntimeError), ("error after the run ended", RuntimeError)])
 @pytest.mark.wallclock("the timeout way waits out a 0.2 s wait on a child that never ends")
 def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monkeypatch, way, raised):
     # red-before (01a8ede9): only the timeout killed the group; with every exception handled but no TERM/HUP handler: a
-    # TERM or HUP killed pytest, the child stayed
+    # TERM or HUP killed pytest, the child stayed. The last way: the run ended and was reaped, so its group is gone when the
+    # error lands; the error is the one raised (not a ProcessLookupError from the kill)
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGHUP)}
     ready = tmp_path / "ready"
     os.mkfifo(ready)
     up = threading.Event()
@@ -106,6 +108,9 @@ def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monk
             up.wait(10)
             if way == "error":
                 raise RuntimeError("an error in the wait")
+            if way == "error after the run ended":
+                real(self, input, timeout)
+                raise RuntimeError("an error after the wait")
             timeout = 0.2 if way == "timeout" else timeout
         return real(self, input, timeout)
 
@@ -115,17 +120,22 @@ def test_every_way_out_of_a_source_only_run_kills_its_whole_group(tmp_path, monk
         up.set()
         if way in ("ctrl-c", "term", "hup"):
             os.kill(os.getpid(), {"ctrl-c": signal.SIGINT, "term": signal.SIGTERM, "hup": signal.SIGHUP}[way])
+        if way == "error after the run ended":
+            os.close(os.open(tmp_path / "evd" / "f", os.O_WRONLY))   # the child reads EOF, the run ends
 
     monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
     old_int = signal.signal(signal.SIGINT, signal.default_int_handler)   # Ctrl-C as in a terminal, whatever the runner set
     try:
         threading.Thread(target=fire, daemon=True).start()
-        with pytest.raises(raised):
-            source_only(tmp_path, BLOCKED, READY=str(ready))
+        with pytest.raises(raised) as caught:   # kept: its traceback holds source_only's Popen, so no __del__ reaps the run
+            source_only(tmp_path, 'echo $$ > "$EVD/run"; ' + BLOCKED, READY=str(ready))
     finally:
         signal.signal(signal.SIGINT, old_int)
     assert _child_is_gone(tmp_path / "evd")
-    assert signal.getsignal(signal.SIGTERM) is not _exit_on_signal
+    with pytest.raises(ChildProcessError):   # the run itself is reaped: no zombie of it is left to this process
+        os.waitpid(int((tmp_path / "evd" / "run").read_text()), os.WNOHANG)
+    assert {sig: signal.getsignal(sig) for sig in handlers} == handlers   # both handlers are the ones before the call
+    assert caught.type is raised
 
 
 # ---- an undo that fails stops the run; an undo is marked done only after it ran ------------------------------------------
