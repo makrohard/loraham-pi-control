@@ -201,7 +201,7 @@ sudo apt install -y --no-install-recommends libcodec2-dev libasound2-dev        
 sudo apt install -y --no-install-recommends socat                                       # kiss
 sudo apt install -y --no-install-recommends python3-libgpiod python3-spidev            # reticulum (direct-SPI radio, no compiler needed)
 sudo apt install -y --no-install-recommends libssl-dev libslirp0 meson ninja-build libglib2.0-dev libpixman-1-dev libslirp-dev zlib1g-dev libgcrypt20-dev   # meshcom (bridge + QEMU built headless from source)
-sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (built from source)
+sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (built from source; libjsoncpp-dev: stable and dev lanes)
 sudo apt install -y --no-install-recommends libgtk-3-dev libx11-dev python3-dev        # only with --with-gui (Voice GTK app, Sideband)
 
 sudo systemctl disable --now nginx.service               # keep the package, disable the ROOT service
@@ -453,6 +453,7 @@ A default install starts the WebGUI at boot, and the stacks running before a reb
 | SSH dropped **during install**, run stopped | the run got SIGHUP; detached build steps may continue | re-run `lhpc auto-install` (it resumes); use tmux (step 2) or a USB-LAN adapter. Running stacks survive a drop |
 | a source install reports "GitHub clone failed" | the clone or the checkout of the pinned commit gave up | reason at the end of `logs/adopt-<component>.log` (`[fail] <step>: …`); re-run the install |
 | `auto-install` refuses to start after an interrupted run | leftover run markers | recover it: [auto-install](docs/cli.md#auto-install) |
+| a binary-installed stack fails to start; `lhpc logs <stack>` shows `error while loading shared libraries` | a runtime library the binary links was removed after install | `lhpc install <stack> --source binary --yes` (it names the missing packages of the binary it would install) |
 
 ## Documentation
 

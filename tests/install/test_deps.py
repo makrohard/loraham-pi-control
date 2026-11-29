@@ -299,15 +299,40 @@ def test_meshtastic_and_spi_copyboxes_are_executable(tmp_path):
 
 
 def test_meshtastic_blocks_its_install_on_jsoncpp_on_a_box_with_its_other_build_libraries(tmp_path):
-    # the firmware's JSON packet serializer includes json/json.h: a box with the yaml-cpp set is still told
+    # the firmware's JSON packet serializer includes json/json.h: a box with the yaml-cpp set is still told (on the
+    # lanes whose firmware has it, `sources`; the pinned lane is test_install_dep_gate.py's lane table)
     svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h"}).system,
                             paths=Paths(runtime_root=tmp_path))
-    blocked = [d["install"] for d in svc.install_dep_gate("meshtastic")["block"] if "jsoncpp" in d["install"]]
-    assert blocked == ["sudo apt install -y libjsoncpp-dev"], svc.install_dep_gate("meshtastic")
+    gate = svc.install_dep_gate("meshtastic", source="dev")
+    assert [d["install"] for d in gate["block"] if "jsoncpp" in d["install"]] == ["sudo apt install -y libjsoncpp-dev"], gate
     svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h",
                                                      "/usr/include/jsoncpp/json/json.h"}).system,
                             paths=Paths(runtime_root=tmp_path))
-    assert [d for d in svc.install_dep_gate("meshtastic")["block"] if "jsoncpp" in d["install"]] == []
+    assert [d for d in svc.install_dep_gate("meshtastic", source="dev")["block"] if "jsoncpp" in d["install"]] == []
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("lane, missing", [
+    ("pinned", ["sudo apt install -y ca-certificates curl"]),
+    ("dev", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
+])
+def test_meshtastic_deps_report_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, missing):
+    # `lhpc deps meshtastic` judges each row on the recorded lane: the pinned firmware ships its own JSON code. Only
+    # curl and jsoncpp are absent (the yaml-cpp set, every other command and the managed CLI are present); no radio
+    # in the hardware list, so no backend=spi row.
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)
+    cli = str(tmp_path / "build/tools/meshtastic-cli/.venv/bin/meshtastic")
+    svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h", cli}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    comps = [c for c in svc.stack("meshtastic").components if c.source]
+    assert comps
+    for c in comps:
+        assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+            c.source.path, "", lane, "", ADOPTED_AT, "", (c.id,)))
+        assert source_registry.recorded_selector(svc._paths, c.source.path) == lane
+    svc.invalidate_snapshot()
+    assert [d.install_cmd for d in svc.deps_report("meshtastic")["system"] if not d.satisfied] == missing
 
 
 def test_no_dependency_surface_ever_advises_apt_install_systemd(tmp_path):
@@ -591,6 +616,27 @@ def test_dotted_module_names_are_rejected_at_parse():
             with pytest.raises(ManifestError):
                 _require_module(bad, "c")
     assert _require_module("tkinter", "c") == "tkinter"
+
+
+@pytest.mark.parametrize("value, sources", [('["nightly"]', None), ("[]", ()), ('["stable", "dev"]', ("stable", "dev"))])
+def test_require_sources_are_install_sources(tmp_path, value, sources):
+    # `sources` names the install sources a require holds on (empty = every source): an unknown name is refused at
+    # load, through the public loader, on the packaged manifest's jsoncpp require.
+    from lhpc.core.manifest import load_manifest
+    anchor = '    check_file = "/usr/include/jsoncpp/json/json.h"\n'
+    text = (repo_paths.REPO / "lhpc/data/manifest.example.toml").read_text()
+    text = re.sub(r"(?m)^    sources = .*\n(?=    install = \"sudo apt install -y libjsoncpp-dev\")", "", text)
+    assert text.count(anchor) == 1 and "sources" not in text.split(anchor)[1].split("[[stack.component.require]]")[0]
+    path = tmp_path / "manifest.toml"
+    path.write_text(text.replace(anchor, anchor + f"    sources = {value}\n"))
+    if sources is None:
+        why = "meshtastic: require sources must be among pinned, stable, dev, binary, got 'nightly'"
+        with pytest.raises(ManifestError, match=re.escape(why)):
+            load_manifest(path)
+        return
+    req = next(r for s in load_manifest(path) for c in s.components for r in c.requires
+               if r.check_file == "/usr/include/jsoncpp/json/json.h")
+    assert req.sources == sources
 
 
 def test_gui_deps_are_warn_not_block_in_the_install_gate(tmp_path):

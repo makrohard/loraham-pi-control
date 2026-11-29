@@ -209,7 +209,7 @@ sudo apt install -y --no-install-recommends libcodec2-dev libasound2-dev        
 sudo apt install -y --no-install-recommends socat                                       # kiss
 sudo apt install -y --no-install-recommends python3-libgpiod python3-spidev            # reticulum (direct-SPI radio, no compiler needed)
 sudo apt install -y --no-install-recommends libssl-dev libslirp0 meson ninja-build libglib2.0-dev libpixman-1-dev libslirp-dev zlib1g-dev libgcrypt20-dev   # meshcom (Bridge + QEMU, headless aus dem Quellcode gebaut)
-sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (aus dem Quellcode gebaut)
+sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (aus dem Quellcode gebaut; libjsoncpp-dev: Lanes stable und dev)
 sudo apt install -y --no-install-recommends libgtk-3-dev libx11-dev python3-dev        # nur mit --with-gui (Voice-GTK-App, Sideband)
 
 sudo systemctl disable --now nginx.service               # Paket behalten, den ROOT-Dienst abschalten
@@ -461,6 +461,7 @@ liefen, kommen zurück ([boot restore](docs/operations.md#not-a-supervisor)); Sc
 | SSH **während der Installation** abgerissen, Lauf gestoppt | der Lauf bekam SIGHUP; abgekoppelte Build-Schritte laufen ggf. weiter | `lhpc auto-install` erneut ausführen (setzt wieder auf); tmux (Schritt 2) oder ein USB-LAN-Adapter. Laufende Stacks überstehen einen Abbruch |
 | Quell-Installation meldet „GitHub clone failed" | der Clone oder der Checkout des gepinnten Commits hat aufgegeben | Grund am Ende von `logs/adopt-<Komponente>.log` (`[fail] <Schritt>: …`); Installation erneut starten |
 | `auto-install` verweigert den Start nach einem abgebrochenen Lauf | übrig gebliebene Lauf-Marker | wiederherstellen: [auto-install](docs/cli.md#auto-install) |
+| ein als Binary installierter Stack startet nicht; `lhpc logs <stack>` zeigt `error while loading shared libraries` | eine Laufzeit-Bibliothek, gegen die das Binary gelinkt ist, wurde nach der Installation entfernt | `lhpc install <stack> --source binary --yes` (nennt die fehlenden Pakete des Binarys, das es installieren würde) |
 
 ## Dokumentation
 

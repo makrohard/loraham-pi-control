@@ -753,7 +753,7 @@ class AutoInstallOpsMixin:
         for st, _comps in self._auto_install_scope():
             if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
                 continue
-            gate = self.install_dep_gate(st.id)
+            gate = self.install_dep_gate(st.id, source=source or self.default_channel(st.id))
             if gate["block"]:
                 block.append({"stack": st.id, "name": st.name, "deps": gate["block"]})
             if gate["warn"]:
@@ -966,7 +966,7 @@ class AutoInstallOpsMixin:
             for st, _comps in scope:
                 if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
                     continue        # a download needs no toolchain (channel before dep gate)
-                gate = self.install_dep_gate(st.id)
+                gate = self.install_dep_gate(st.id, source=source or self.default_channel(st.id))
                 if gate["block"]:
                     blocked_any = True
                     cmds = "; ".join(sorted({d.get("install", "") for d in gate["block"]
@@ -1336,7 +1336,7 @@ class AutoInstallOpsMixin:
                     # dependencies (compiler, cmake, dev headers), and a binary install must
                     # never be blocked by a toolchain it does not use — that is the whole point
                     # of the channel. A binary row checks only the artifact's runtime_deps.
-                    gate = self.install_dep_gate(st.id)
+                    gate = self.install_dep_gate(st.id, source=selection[st.id].get("version", ""))
                     for d in gate["warn"]:
                         _kind = "GUI-only (opt-in: --with-gui)" if d.get("gui") else "optional"
                         emit(f"  [warn] {st.id}: {_kind} dep not installed: {d['what']}"

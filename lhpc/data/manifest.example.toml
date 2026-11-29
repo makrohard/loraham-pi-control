@@ -258,14 +258,17 @@ main = "loraham-daemon"
 
     [[stack.component.require]]
     check_file = "/usr/bin/cmake"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y cmake"
     note = "cmake (needed to build RadioLib)"
     [[stack.component.require]]
     check_file = "/usr/include/lgpio.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y liblgpio-dev"
     note = "lgpio development headers (RadioLib Raspberry Pi HAL)"
     [[stack.component.require]]
     check_file = "/usr/bin/g++"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y build-essential"
     note = "C++ toolchain (g++ + make, via build-essential) — RadioLib's cmake build and the daemon's build.sh (g++, std=c++20) both need it; absent on a minimal Trixie lite image"
 
@@ -291,6 +294,7 @@ main = "loraham-daemon"
 
     [[stack.component.require]]
     check_file = "/usr/include/libusb-1.0/libusb.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libusb-1.0-0-dev"
     note = "libusb development headers (the Meshstick library)"
 
@@ -1411,12 +1415,16 @@ main = "meshtastic"
     # is overdeclared (its binary never links SDL) yet is what dragged the desktop cascade onto a
     # headless image.
     check_file = "/usr/include/yaml-cpp/yaml.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config"
     note = "Build+runtime libraries for the server-only meshtasticd (yaml-cpp, libuv, gpiod, i2c, usb, ulfius/orcania for the web server, OpenSSL, BlueZ)."
     [[stack.component.require]]
     # Its JSON packet serializer (src/serialization, on `develop`) builds against jsoncpp: its own check, so a box
     # that has the set above is still told.
     check_file = "/usr/include/jsoncpp/json/json.h"
+    # `develop` builds against jsoncpp; `stable` installs upstream's newest release, so it is listed too; a pin
+    # bump onto such a firmware adds "pinned".
+    sources = ["stable", "dev"]
     install = "sudo apt install -y libjsoncpp-dev"
     note = "jsoncpp headers + library for meshtasticd's JSON packet serializer."
     [[stack.component.require]]
@@ -1916,6 +1924,7 @@ main = "meshcom-qemu"
 
     [[stack.component.require]]
     check_file = "/usr/include/openssl/ssl.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libssl-dev"
     note = "OpenSSL development headers (meshcom build)"
 
@@ -2302,6 +2311,7 @@ main = "meshcom-qemu"
 
     [[stack.component.require]]
     check_file = "/usr/lib/{multiarch}/libslirp.so.0"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libslirp0"
     note = "libslirp0 — QEMU user-mode networking; the Espressif qemu-system-xtensa (run.sh) aborts with 'libslirp.so.0 missing' without it. arm64/aarch64 path (this project's target)."
 
@@ -2317,42 +2327,52 @@ main = "meshcom-qemu"
     # same commands + pkg-config capabilities itself and fails closed if any is missing.
     [[stack.component.require]]
     cmd = "git"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y git"
     note = "git — build-qemu.sh shallow-clones the pinned Espressif QEMU commit (NO submodules — the heavy roms/* firmware submodules are irrelevant to the xtensa emulator) to build from source."
     [[stack.component.require]]
     cmd = "gcc"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y build-essential"
     note = "build-essential (gcc/g++/make/libc6-dev) — the C toolchain that compiles qemu-system-xtensa from source."
     [[stack.component.require]]
     cmd = "ninja"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y ninja-build"
     note = "ninja-build — QEMU's build backend (meson generates ninja rules)."
     [[stack.component.require]]
     cmd = "meson"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y meson"
     note = "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough)."
     [[stack.component.require]]
     cmd = "pkg-config"
+    sources = ["pinned", "stable", "dev"]   # a build tool: a binary install has no build
     install = "sudo apt install -y pkg-config"
     note = "pkg-config — used by QEMU's configure (and build-qemu.sh's prerequisite probe) to locate the headless library dependencies."
     [[stack.component.require]]
     check_file = "/usr/include/glib-2.0/glib.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libglib2.0-dev"
     note = "libglib2.0-dev — GLib, a mandatory QEMU dependency (headless)."
     [[stack.component.require]]
     check_file = "/usr/include/pixman-1/pixman.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libpixman-1-dev"
     note = "libpixman-1-dev — pixman, required by the QEMU softmmu target."
     [[stack.component.require]]
     check_file = "/usr/include/slirp/libslirp.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libslirp-dev"
     note = "libslirp-dev — build-time libslirp for QEMU user-mode networking (--enable-slirp); the runtime libslirp0 is declared separately above."
     [[stack.component.require]]
     check_file = "/usr/include/zlib.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y zlib1g-dev"
     note = "zlib1g-dev — zlib, a mandatory QEMU build dependency."
     [[stack.component.require]]
     check_file = "/usr/include/gcrypt.h"
+    sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libgcrypt20-dev"
     note = "libgcrypt20-dev — REQUIRED for the ESP32 machine: the fork gates its RSA/AES accelerator devices (hw/misc/esp32_rsa.c) on `if gcrypt.found()`; without it the esp32 machine aborts at init on 'missing object type misc.esp32.rsa'. build-qemu.sh configures --enable-gcrypt so a missing libgcrypt fails the build loudly."
     [[stack.component.require]]

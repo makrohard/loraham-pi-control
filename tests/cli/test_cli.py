@@ -133,7 +133,7 @@ def test_bootstrap_and_install_check(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
     # This test exercises bootstrap ordering, not the dep gate — neutralise the gate so the outcome
     # doesn't depend on which apt packages this host happens to have.
-    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t: {"block": [], "warn": []})
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t, source="": {"block": [], "warn": []})
     assert main(["bootstrap", "--yes"]) == 0
     assert (tmp_path / "rt" / "src").is_dir()      # start/ retired (no wrappers)
     capsys.readouterr()
@@ -147,7 +147,7 @@ def test_bootstrap_and_install_check(tmp_path, monkeypatch, capsys):
 def test_install_requires_bootstrap_first(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "absent"))
     # Neutralise the dep gate (host-independent): this asserts bootstrap ordering, not the gate.
-    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t: {"block": [], "warn": []})
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t, source="": {"block": [], "warn": []})
     assert main(["install", "--check"]) == 1
     assert "bootstrap" in capsys.readouterr().out.lower()
 
@@ -160,7 +160,7 @@ def test_install_gate_reports_on_check_but_refuses_on_apply(tmp_path, monkeypatc
     #  (ii) bootstrapped + --check   -> BOTH the blocked report AND the plan render, rc != 0;
     #  (iii) bootstrapped, apply     -> hard refusal, rc 1, and svc.install is never invoked.
     monkeypatch.setattr(ControllerService, "install_dep_gate",
-                        lambda self, t: {"block": [{"what": "socat",
+                        lambda self, t, source="": {"block": [{"what": "socat",
                                                     "install": "sudo apt install -y socat"}],
                                          "warn": []})
 
@@ -452,7 +452,7 @@ def _upgraded_meshtastic(monkeypatch, tmp_path, capsys, lane):
     cli_main.main(["bootstrap", "--yes"])
     capsys.readouterr()
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")   # Meshtastic published
-    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t: {"block": [], "warn": []})
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, t, source="": {"block": [], "warn": []})
     checkout = tmp_path / "rt" / "src" / "meshtastic-firmware"
     checkout.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(checkout)], check=True)
@@ -1214,13 +1214,15 @@ def test_daemon_unreachable_hint_names_a_real_target(capsys):
     assert "lhpc stack start daemon@r1" in out and "loraham-daemon-433" not in out
 
 
-def test_install_source_fallback_is_gated_and_confirmed(monkeypatch, capsys):
+@pytest.mark.no_default_hardware
+def test_install_source_fallback_is_gated_and_confirmed(tmp_path, monkeypatch, capsys):
     """The 'Build from source instead?' fallback after a failed binary install goes through the
     same gates as any source install: the system-dependency gate and the plan confirmation —
     and it is offered for a NAMED stack only (the all-stacks form has no binary channel)."""
     from lhpc.adapters.cli import main as m
     from lhpc.core.service_base import ActionResult
     from lhpc.core.services import ControllerService
+    real_gate = m._print_install_dep_gate
     calls = []
     monkeypatch.setattr(ControllerService, "default_channel", lambda self, sid: "binary")
     monkeypatch.setattr(ControllerService, "install",
@@ -1232,19 +1234,42 @@ def test_install_source_fallback_is_gated_and_confirmed(monkeypatch, capsys):
     asked = []
     monkeypatch.setattr(m, "_confirm", lambda prompt: (asked.append(prompt), True)[1])
     # (i) dependency gate blocks the fallback: nothing applied from source
-    monkeypatch.setattr(m, "_print_install_dep_gate", lambda svc, sid, check=False: True)
+    monkeypatch.setattr(m, "_print_install_dep_gate", lambda svc, sid, check=False, source="": True)
     assert m.main(["install", "daemon"]) == 1
     assert asked and "Build from source" in asked[0]
     assert all(src == "binary" for _, _, src in calls), calls
     # (ii) gate passes: the SOURCE plan is rendered and confirmed like any other apply
     calls.clear(); asked.clear()
-    monkeypatch.setattr(m, "_print_install_dep_gate", lambda svc, sid, check=False: False)
+    monkeypatch.setattr(m, "_print_install_dep_gate", lambda svc, sid, check=False, source="": False)
     m.main(["install", "daemon"])
     assert ("daemon", True, "pinned") in calls and len(asked) == 2        # fallback + plan confirm
     # (iii) all-stacks form with the binary channel forced: refused, never a fallback prompt
     calls.clear(); asked.clear()
     assert m.main(["install", "--source", "binary"]) != 0
     assert not asked
+    # (iv) the REAL gate judges the fallback on pinned, the lane it builds from: a dev-recorded meshtastic box
+    # without curl and the jsoncpp header (the yaml-cpp set present, no radio) is asked for curl only
+    import shutil
+    from lhpc.core import source_registry
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)
+    svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h"}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    for c in svc.stack("meshtastic").components:
+        if c.source:
+            assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+                c.source.path, "", "dev", "", 1.0, "", (c.id,)))
+            assert source_registry.recorded_selector(svc._paths, c.source.path) == "dev"
+    svc.invalidate_snapshot()
+    monkeypatch.setattr(m, "ControllerService", lambda *a, **k: svc)
+    monkeypatch.setattr(m, "_print_install_dep_gate", real_gate)
+    calls.clear(); asked.clear(); capsys.readouterr()
+    assert m.main(["install", "meshtastic"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    retry = lines[lines.index("Install them, then retry:") + 1:]
+    assert [ln.strip() for ln in retry if ln.startswith("  ")] == ["sudo apt install -y ca-certificates curl"], lines
+    assert asked and all(src == "binary" for _, _, src in calls), calls     # nothing built from source
 
 
 # ---- rflog: the registry, not the generic log command ------------------------------------------

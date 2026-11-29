@@ -131,7 +131,7 @@ def _auto_install_harness(monkeypatch, build_ok=True):
                         lambda self, comp, force=False, source="pinned", pinned_expected=None,
                         locked=False: PlanAction("adopt", "", f"adopt {comp.id}",
                                                  status="skipped", detail="stub"))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # This harness models a WORKING box (it is about HMAC, not prerequisites). Without this the
     # post-provision readiness gate — which asks the real missing_requirements — blocks every row
     # under a bare FakeSystem, where no packaged binary, device node or group exists.

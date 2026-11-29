@@ -9,11 +9,16 @@ import errno
 import pytest
 import json
 import os
-from lhpc.core import binary_receipt as brx, runtime_fs, source_registry
+from pathlib import Path
+
+from lhpc.core import binary_receipt as brx, instances, radios, runtime_fs, source_registry
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 from lhpc.core.model import SourceState
+
+_LANES = json.loads((Path(__file__).resolve().parent.parent / "data" / "require_lanes.json").read_text())
+_START_GATE, _DEPS_REPORT = _LANES["start_gate"], _LANES["deps_report"]
 
 
 def _stamp_inputs(path, text):
@@ -1459,8 +1464,24 @@ def test_binary_channel_drops_build_only_prerequisites(tmp_path, monkeypatch, bi
     svc.invalidate_snapshot()
     after = _unmet(svc, "daemon")
     assert not any("radiolib source checkout" in lbl for lbl in after), after
-    # the RUNTIME/system prerequisites are untouched — they still gate a start
-    assert len(after) == len(before) - 1
+    # the daemon's system rows are build tools and -dev probes (`sources` = the source lanes): the binary needs none
+    # of them, its install checked the artifact's own runtime packages
+    assert after == set(), after
+
+
+def test_binary_daemon_deps_report_is_the_artifact_view(tmp_path, monkeypatch, binary_receipt):
+    """The binary daemon (radiolib + libch341, never started; a valid receipt, no source checkout, every command and
+    header absent): `deps_report("daemon")` compared WHOLE, every DepItem whole, to the literal
+    (tests/data/require_lanes.json `deps_report`): no system row (each is a build tool or -dev probe of the source
+    lanes), the one radiolib checkout item satisfied by the artifact, no runtime row."""
+    import dataclasses
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None)
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    binary_receipt(svc)
+    svc.invalidate_snapshot()
+    report = {k: [dataclasses.asdict(d) for d in v] for k, v in svc.deps_report("daemon").items()}
+    assert report == _DEPS_REPORT["daemon"]["binary"]
 
 
 def test_binary_channel_separates_build_tools_from_artifact_delivered_runtime_deps(tmp_path, monkeypatch, binary_receipt):
@@ -1468,6 +1489,9 @@ def test_binary_channel_separates_build_tools_from_artifact_delivered_runtime_de
     way: a pure BUILD tool the artifact never ships is irrelevant on the binary channel,
     while a path the receipt OWNS is a real, missing runtime dependency — cheap receipt validation
     only restats proof paths, so nothing else would notice it is gone."""
+    import shutil
+    real_which = shutil.which                   # socat absent through the files' which seam, not the host's PATH
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "socat" else real_which(n, *a, **k))
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     _QEMU = "qemu-system-xtensa (headless"      # PROVISIONED *and* a receipt proof path
     _PIO = "PlatformIO CLI"                     # PROVISIONED build tool, never shipped
@@ -1494,7 +1518,10 @@ def test_binary_channel_separates_build_tools_from_artifact_delivered_runtime_de
     qreq = next(r for r in blocking if (r.note or "").startswith("binary-managed runtime"))
     assert qreq.install == qemu.install_cmd
     assert not any((r.note or "").startswith("PlatformIO") for r in blocking)    # rule-10: absence over a namespace; no value is compared by its prefix
-    assert any("libpixman-1-dev" in lbl for lbl in after)   # plain packages untouched
+    socat = next(r for r in comp_q.requires if r.cmd == "socat")    # a runtime command: holds on every lane
+    assert [d.install_cmd for d in report if d.install_cmd == socat.install and not d.satisfied] == [socat.install]
+    #                                                        ^ plain runtime requirements untouched (one per install key)
+    assert not any("pixman" in lbl for lbl in after), after  # a -dev probe holds on the source lanes only (`sources`)
 
 
 def test_source_channel_still_demands_its_build_inputs(tmp_path, monkeypatch):
@@ -1563,10 +1590,10 @@ def test_start_gate_uses_the_shared_classifier(tmp_path, monkeypatch, binary_rec
     owned = next(r for r in comp.requires
                  if r.provisioned and r.check_file.endswith("/qemu-system-xtensa"))
     build_only = next(r for r in comp.requires if r.provisioned and r.check_file.endswith("/pio"))
-    plain = next(r for r in comp.requires if not r.provisioned and "pixman" in r.check_file)
+    plain = next(r for r in comp.requires if not r.provisioned and r.cmd == "socat")   # holds on every lane
     assert any(f.endswith("/qemu-system-xtensa") for f in rec.files)   # the artifact SHIPS qemu
     # Stubbed as a collaborator: `missing_requirements` consults the host's own filesystem and
-    # PATH, and this box may or may not carry pixman headers or a `pio` — the gate's verdict on
+    # PATH, and this box may or may not carry socat or a `pio` — the gate's verdict on
     # exactly these three is the subject, not what this host has installed.
     monkeypatch.setattr(Lifecycle, "missing_requirements",
                         lambda self, c: [owned, build_only, plain])
@@ -1574,6 +1601,92 @@ def test_start_gate_uses_the_shared_classifier(tmp_path, monkeypatch, binary_rec
     assert [r.note for r in out] == [svc.ARTIFACT_MISSING_NOTE, plain.note]
     assert out[0].install == "lhpc install meshcom --source binary --yes"   # artifact remedy
     assert out[1].install == plain.install                                  # untouched
+
+
+# --- the start gate on every lane (`sources`) ------------------------------------------------------------
+
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("cid, lane", [(c, lane) for c, by in _START_GATE.items() for lane in by])
+def test_start_gate_holds_each_requirement_on_its_lanes(tmp_path, monkeypatch, binary_receipt, cid, lane):
+    """Every service component with a lane-keyed requirement x every lane it has: the start gate's blockers, whole and
+    in order, equal the literal (tests/data/require_lanes.json `start_gate`, per component, no dedup). The box: every
+    command absent (`shutil.which`), every header and library file absent, the provisioned in-root tools present, no
+    radio in the hardware list (backend "daemon": the backend=spi device and group rows stay out), no local gpsd. A
+    source lane = a source record with that selector on every sourced component of the stack; binary = a valid
+    receipt. A requirement dropped from, or added to, a lane changes a cell."""
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    stacks = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)).stacks()
+    provisioned = {r.check_file for s in stacks for c in s.components for r in c.requires if r.provisioned}
+    assert all(f.startswith("{runtime}/") for f in provisioned)     # in-root tools: present at their real path
+    svc = ControllerService(system=FakeSystem(paths={f.replace("{runtime}", str(tmp_path)) for f in provisioned}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    assert radios.load(svc._paths).radios == ()
+    sid = next(s.id for s in stacks for c in s.components if c.id == cid)
+    if lane == "binary":
+        binary_receipt(svc, sid)
+        assert svc.binary_covers(cid)
+    else:
+        by_path = {}
+        for c in svc.stack(sid).components:
+            if c.source:
+                by_path.setdefault(c.source.path, []).append(c.id)
+        for path, comps in by_path.items():
+            assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+                path, "", lane, "", 1.0, "", tuple(comps)))
+            assert source_registry.recorded_selector(svc._paths, path) == lane     # the record reads back
+    svc.invalidate_snapshot()
+    comp = next(c for c in instances.stack_as(svc, svc.stack(sid), instances.in_use).components if c.id == cid)
+    assert [r.check_file or r.cmd for r in svc.start_blocking_requirements(comp)] == _START_GATE[cid][lane]
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.wallclock("start path has no exit event: ownership race or the unchanged 6 s endpoint budget")
+def test_a_service_missing_a_runtime_library_names_it_in_its_start_log(tmp_path, monkeypatch):
+    """Intended: the binary install/update check (artifact runtime_deps) and, at start, the artifact's run script or
+    the dynamic loader's error in the start log, own a binary box's runtime libraries (the start gate skips its
+    source-lane rows). A service whose executable fails like the loader on a missing libslirp.so.0 (one ready
+    endpoint that never appears, the default endpoint budget), started through the public start with the default
+    spawn: the start is not ok and its start log holds the loader's line, on either timing branch (the ownership
+    record sees the dead child, or the endpoint budget runs out)."""
+    import subprocess
+    line = "svc: error while loading shared libraries: libslirp.so.0: cannot open shared object file"
+    stub = tmp_path / "svc"
+    stub.write_text(f"#!/bin/sh\necho '{line}' >&2\nexit 127\n")
+    os.chmod(stub, 0o755)
+    mf = tmp_path / "manifest.toml"
+    mf.write_text(f'''[[stack]]
+id = "syn"
+name = "Syn"
+summary = "s"
+main = "c"
+[[stack.component]]
+id = "c"
+name = "C"
+kind = "service"
+purpose = "p"
+readiness = "endpoint"
+run = "{stub}"
+  [[stack.component.endpoint]]
+  kind = "tcp"
+  address = "127.0.0.1:7000"
+  ready = true
+  role = "listener"
+''')
+    spawned, popen = [], subprocess.Popen          # the stub child is reaped here (the autouse reaper reaps shims)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: spawned.append(popen(*a, **k)) or spawned[-1])
+    svc = ControllerService(manifest_path=mf, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    try:
+        res = svc.start("syn", apply=True)
+    finally:
+        for p in spawned:
+            p.wait(timeout=30)
+    assert [p.args[0] for p in spawned] == [str(stub)] and not res.ok, res.summary
+    _path, lines = svc._lifecycle().logs(svc.stack("syn").components[0])
+    assert line in lines, lines
 
 
 # --- an artifact can be behind without any commit moving ---------------------------------------

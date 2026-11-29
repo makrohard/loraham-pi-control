@@ -656,7 +656,7 @@ def test_binary_install_apply_is_not_gated_on_build_dependencies(monkeypatch, we
     needs no toolchain — the exact case the binary channel exists for."""
     spawned = []
     monkeypatch.setattr(ControllerService, "install_dep_gate",
-                        lambda self, target: {"block": [{"install": "sudo apt install -y g++"}], "warn": []})
+                        lambda self, target, source="": {"block": [{"install": "sudo apt install -y g++"}], "warn": []})
     monkeypatch.setattr(ControllerService, "spawn_web_job",
                         lambda self, op, target, source="", **_k: (spawned.append((op, target, source)),
                                                              ("web-install-daemon.log", "admitted", ""))[1])
@@ -2814,7 +2814,7 @@ def test_a_blocked_or_pending_spawn_flashes_and_returns(tmp_path, monkeypatch, w
 
 def test_a_pending_build_flashes_admission_not_yet_confirmed(monkeypatch, web, csrf):
     # The Build page's own flash for a spawn whose admission is pending (the start page's twin is the test above).
-    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, target: {"block": [], "warn": []})
+    monkeypatch.setattr(ControllerService, "install_dep_gate", lambda self, target, source="": {"block": [], "warn": []})
     monkeypatch.setattr(ControllerService, "spawn_web_job",
                         lambda self, op, target, source="pinned": ("build-kiss.log", "pending", ""))
     c = web()

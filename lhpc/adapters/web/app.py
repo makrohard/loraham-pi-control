@@ -2324,7 +2324,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # suppresses the Apply form); OPTIONAL missing deps only warn (optional_deps, form stays).
         # BUILD dependencies gate the SOURCE channel only — a download needs no toolchain
         # (the same channel-before-deps rule the CLI and the auto-install driver follow).
-        _gate = (service.install_dep_gate(target)
+        _gate = (service.install_dep_gate(target, source=source if op == "install" else "")
                  if (op == "build" or (op == "install" and source != service.BINARY_CHANNEL))
                  else None)
         sid = service.stack_of(target)
@@ -2472,7 +2472,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # Gate install/build on MANDATORY system dependencies: never proceed while a required
             # dev package / header / device node of a non-optional component is missing. Optional
             # deps only warn (surfaced on the confirm page), so they never block here.
-            missing = (service.install_dep_gate(target)["block"]
+            missing = (service.install_dep_gate(target, source=source if op == "install" else "")["block"]
                        if (op == "build" or (op == "install" and source != service.BINARY_CHANNEL))
                        else [])                     # a binary download needs no build toolchain
             if missing:

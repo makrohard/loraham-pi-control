@@ -176,6 +176,14 @@ class Requirement:
     #                             the source is off/nmea/fixed — telling an operator whose gpsd runs on
     #                             another box to install a local package would be simply wrong.
     backend: str = ""           # "" = every backend; else only when the instance's `backend` param is this value
+    sources: tuple[str, ...] = ()   # the install sources (pinned | stable | dev | binary) it holds on; () = every
+    #                             source. A build tool or a -dev probe of a binary-covered component holds on
+    #                             the source lanes only: a binary install has no build and checks the artifact's
+    #                             own runtime packages for its target.
+
+    def holds_on(self, source: str) -> bool:
+        """True when this requirement applies to a component installed from `source` ("" = unknown: it holds)."""
+        return not self.sources or not source or source in self.sources
 
 
 @dataclass(frozen=True)

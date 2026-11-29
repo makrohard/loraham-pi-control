@@ -49,8 +49,8 @@ def box(tmp_path, monkeypatch, web, stub_pipeline):
     monkeypatch.setattr(bi, "run_probe", lambda paths, argv: "ok")
     monkeypatch.setattr(ControllerService, "_binary_provision", lambda self, *a: [])
     monkeypatch.setattr(ControllerService, "install_dep_gate",
-                        lambda self, target: {"block": [], "warn": []})
-    monkeypatch.setattr(cli_main, "_print_install_dep_gate", lambda svc, stack, check=False: False)
+                        lambda self, target, source="": {"block": [], "warn": []})
+    monkeypatch.setattr(cli_main, "_print_install_dep_gate", lambda svc, stack, check=False, source="": False)
     monkeypatch.setattr(cli_main, "ControllerService", lambda: svc)
     return web(service_factory=lambda: svc), svc
 

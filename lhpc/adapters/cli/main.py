@@ -139,17 +139,19 @@ def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) ->
                        retry]))
 
 
-def _print_install_dep_gate(svc, stack, check: bool = False, action: str = "install", ids=None) -> bool:
+def _print_install_dep_gate(svc, stack, check: bool = False, action: str = "install", ids=None,
+                            source: str = "") -> bool:
     """Install-time system-dependency gate for the CLI `install` and a source `update` (`action`; it builds too).
     Prints a WARN line for each missing OPTIONAL dep (advisory — install still proceeds) and, when a MANDATORY dep is
     missing, an ERR line plus the copyable install command(s). Returns True when a mandatory dep is missing.
     `check=False` (apply path) phrases it as a hard refusal; `check=True` (read-only preview) phrases
     it as a report — the caller renders the plan regardless and only reflects the block in the exit
-    code. `stack` None → aggregate over all managed stacks, or over `ids` when given (a bare update's)."""
+    code. `stack` None → aggregate over all managed stacks, or over `ids` when given (a bare update's). `source` = the
+    install source about to be used ("" = each component's recorded one: a bare update)."""
     ids = ids if ids is not None else ([stack] if stack else [s.id for s in svc.stacks()])
     block, warn = [], []
     for sid in ids:
-        gate = svc.install_dep_gate(sid)
+        gate = svc.install_dep_gate(sid, source=source)
         block += [(sid, d) for d in gate["block"]]
         warn += [(sid, d) for d in gate["warn"]]
     for sid, d in warn:
@@ -1243,7 +1245,7 @@ def _run(argv: list[str] | None = None) -> int:
                 # there to answer, and through the same gates as any source install: the
                 # system-dependency gate and the plan's own confirmation.
                 if args.stack and not args.yes and _confirm("\nBuild from source instead? [y/N] "):
-                    if _print_install_dep_gate(svc, args.stack, check=False):
+                    if _print_install_dep_gate(svc, args.stack, check=False, source="pinned"):
                         return 1
                     return _apply_flow(
                         lambda apply: svc.install(args.stack, apply=apply, source="pinned"),
@@ -1256,9 +1258,9 @@ def _run(argv: list[str] | None = None) -> int:
                 rc = _render(svc.install(args.stack, apply=False, source=_chan))
                 if _chan == svc.BINARY_CHANNEL:
                     return rc                      # no BUILD deps are needed for a download
-                blocked = _print_install_dep_gate(svc, args.stack, check=True)
+                blocked = _print_install_dep_gate(svc, args.stack, check=True, source=_chan)
                 return rc if rc != 0 else (1 if blocked else 0)
-            if _print_install_dep_gate(svc, args.stack, check=False):
+            if _print_install_dep_gate(svc, args.stack, check=False, source=_chan):
                 return 1
             return _apply_flow(lambda apply: svc.install(args.stack, apply=apply, source=_chan),
                                yes=args.yes)
@@ -1276,7 +1278,7 @@ def _run(argv: list[str] | None = None) -> int:
         _wchan = args.source or (svc.default_channel(args.stack) if args.stack else "pinned")
         # The BUILD dep gate applies to source installs only (see _do_install).
         res = None                                         # the dep gate carries no pin refusal
-        if _wchan != svc.BINARY_CHANNEL and _print_install_dep_gate(svc, args.stack, check=False):
+        if _wchan != svc.BINARY_CHANNEL and _print_install_dep_gate(svc, args.stack, check=False, source=_wchan):
             rc = 1                                         # a blocked dep-gate is a real (never-admitted) failure
         else:
             res = svc.install(args.stack, apply=True, source=_wchan,
@@ -1779,7 +1781,7 @@ def _run(argv: list[str] | None = None) -> int:
         # bare update: the installed ones); the binary lane downloads and is not gated.
         _gate = [args.target] if args.target else [s.id for s in svc.stacks() if svc.is_installed(s.id)]
         _gate = [s for s in _gate if (args.source or svc.stack_lane(s)) != svc.BINARY_CHANNEL]
-        if _gate and _print_install_dep_gate(svc, args.target, action="update", ids=_gate):
+        if _gate and _print_install_dep_gate(svc, args.target, action="update", ids=_gate, source=args.source):
             return 1
         return _apply_flow(lambda a: svc.update(args.target, apply=a, source=_usrc),
                            yes=args.yes)

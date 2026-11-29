@@ -247,6 +247,18 @@ def _require_module(value, cid: str) -> str:
     return s
 
 
+REQUIRE_SOURCES = ("pinned", "stable", "dev", "binary")   # the `--source` values a require's `sources` may name
+
+
+def _require_sources(value, cid: str) -> tuple[str, ...]:
+    """Validate a require's optional `sources` list (the install sources it holds on; empty = every source)."""
+    vals = tuple(str(v) for v in (value or ()))
+    bad = [v for v in vals if v not in REQUIRE_SOURCES]
+    if bad:
+        raise ManifestError(f"{cid}: require sources must be among {', '.join(REQUIRE_SOURCES)}, got {bad[0]!r}")
+    return vals
+
+
 def _check_token(cid: str, tok: str, names: set) -> None:
     """Validate one argv token's grammar: a whole placeholder must reference a known
     param/operator/controller name; a literal may embed only {runtime}/{source}/{band} and the
@@ -965,7 +977,8 @@ def _parse_component(raw: dict) -> Component:
                         module=_require_module(r.get("module", ""), raw.get("id", "?")),
                         gui=bool(r.get("gui", False)),
                         gps=bool(r.get("gps", False)),
-                        backend=str(r.get("backend", "") or ""))
+                        backend=str(r.get("backend", "") or ""),
+                        sources=_require_sources(r.get("sources", ()), raw.get("id", "?")))
             for r in raw.get("require", [])
         ),
         optional=raw.get("optional", False),

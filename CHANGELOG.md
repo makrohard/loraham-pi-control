@@ -39,8 +39,8 @@ Changed
 
 Upgrading from 0.14.4
 
-- Meshtastic now needs libjsoncpp-dev (its `develop` builds against jsoncpp): run `sudo apt install -y libjsoncpp-dev`
-  (or `sudo bash bootstrap-deps.sh`) first, before Meshtastic's next start, install or update.
+- A Meshtastic on the stable or dev lane, or moving to one, needs libjsoncpp-dev: run `sudo apt install -y
+  libjsoncpp-dev` (or `sudo bash bootstrap-deps.sh`) before its next start, install or update.
 - With the managed firewall installed, apply it once before Meshtastic's next start (a new row per radio for its
   bridge): until then a backend `daemon` start is refused and prints the commands.
 - A Meshtastic installed from the dev lane stays on its `master` commit until `lhpc update meshtastic --source dev
@@ -54,6 +54,8 @@ Upgrading from 0.14.4
 
 Fixed
 
+- A stack installed as a binary (daemon, Meshtastic, MeshCom) no longer asks for build tools, -dev packages or a
+  library its binary does not link; the binary install checks the artifact's own packages.
 - `lhpc update <component>` for a component of a stack with a published binary names the stack to update (and
   lhpc's own update for a part lhpc runs) instead of saying no binary is published.
 - A component without an update of its own, named where a stack is wanted, points at its stack's update and lhpc's own

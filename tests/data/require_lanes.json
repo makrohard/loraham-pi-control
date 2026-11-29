@@ -1,0 +1,1048 @@
+{
+ "install_gate": {
+  "daemon": {
+   "pinned": {
+    "block": [],
+    "warn": [
+     {
+      "what": "cmake (needed to build RadioLib)",
+      "install": "sudo apt install -y cmake",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "lgpio development headers (RadioLib Raspberry Pi HAL)",
+      "install": "sudo apt install -y liblgpio-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "C++ toolchain (g++ + make, via build-essential) — RadioLib's cmake build and the daemon's build.sh (g++, std=c++20) both need it; absent on a minimal Trixie lite image",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "libusb development headers (the Meshstick library)",
+      "install": "sudo apt install -y libusb-1.0-0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   },
+   "stable": {
+    "block": [],
+    "warn": [
+     {
+      "what": "cmake (needed to build RadioLib)",
+      "install": "sudo apt install -y cmake",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "lgpio development headers (RadioLib Raspberry Pi HAL)",
+      "install": "sudo apt install -y liblgpio-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "C++ toolchain (g++ + make, via build-essential) — RadioLib's cmake build and the daemon's build.sh (g++, std=c++20) both need it; absent on a minimal Trixie lite image",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "libusb development headers (the Meshstick library)",
+      "install": "sudo apt install -y libusb-1.0-0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   },
+   "dev": {
+    "block": [],
+    "warn": [
+     {
+      "what": "cmake (needed to build RadioLib)",
+      "install": "sudo apt install -y cmake",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "lgpio development headers (RadioLib Raspberry Pi HAL)",
+      "install": "sudo apt install -y liblgpio-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "C++ toolchain (g++ + make, via build-essential) — RadioLib's cmake build and the daemon's build.sh (g++, std=c++20) both need it; absent on a minimal Trixie lite image",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     },
+     {
+      "what": "libusb development headers (the Meshstick library)",
+      "install": "sudo apt install -y libusb-1.0-0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   }
+  },
+  "chat": {
+   "pinned": {
+    "block": [
+     {
+      "what": "ncurses development headers (needed to build the chat TUI)",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "stable": {
+    "block": [
+     {
+      "what": "ncurses development headers (needed to build the chat TUI)",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "dev": {
+    "block": [
+     {
+      "what": "ncurses development headers (needed to build the chat TUI)",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   }
+  },
+  "voice": {
+   "pinned": {
+    "block": [
+     {
+      "what": "Codec2 development headers (Voice only)",
+      "install": "sudo apt install -y libcodec2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ALSA development headers (Voice only)",
+      "install": "sudo apt install -y libasound2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ncurses development headers",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": [
+     {
+      "what": "GTK 3 development headers",
+      "install": "sudo apt install -y libgtk-3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   },
+   "stable": {
+    "block": [
+     {
+      "what": "Codec2 development headers (Voice only)",
+      "install": "sudo apt install -y libcodec2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ALSA development headers (Voice only)",
+      "install": "sudo apt install -y libasound2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ncurses development headers",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": [
+     {
+      "what": "GTK 3 development headers",
+      "install": "sudo apt install -y libgtk-3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   },
+   "dev": {
+    "block": [
+     {
+      "what": "Codec2 development headers (Voice only)",
+      "install": "sudo apt install -y libcodec2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ALSA development headers (Voice only)",
+      "install": "sudo apt install -y libasound2-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ncurses development headers",
+      "install": "sudo apt install -y libncurses-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": [
+     {
+      "what": "GTK 3 development headers",
+      "install": "sudo apt install -y libgtk-3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   }
+  },
+  "kiss": {
+   "pinned": {
+    "block": [],
+    "warn": [
+     {
+      "what": "socat",
+      "install": "sudo apt install socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   },
+   "stable": {
+    "block": [],
+    "warn": [
+     {
+      "what": "socat",
+      "install": "sudo apt install socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   },
+   "dev": {
+    "block": [],
+    "warn": [
+     {
+      "what": "socat",
+      "install": "sudo apt install socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": false
+     }
+    ]
+   }
+  },
+  "meshtastic": {
+   "pinned": {
+    "block": [
+     {
+      "what": "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive.",
+      "install": "sudo apt install -y ca-certificates curl",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "Build+runtime libraries for the server-only meshtasticd (yaml-cpp, libuv, gpiod, i2c, usb, ulfius/orcania for the web server, OpenSSL, BlueZ).",
+      "install": "sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "stable": {
+    "block": [
+     {
+      "what": "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive.",
+      "install": "sudo apt install -y ca-certificates curl",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "Build+runtime libraries for the server-only meshtasticd (yaml-cpp, libuv, gpiod, i2c, usb, ulfius/orcania for the web server, OpenSSL, BlueZ).",
+      "install": "sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "jsoncpp headers + library for meshtasticd's JSON packet serializer.",
+      "install": "sudo apt install -y libjsoncpp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "dev": {
+    "block": [
+     {
+      "what": "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive.",
+      "install": "sudo apt install -y ca-certificates curl",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "Build+runtime libraries for the server-only meshtasticd (yaml-cpp, libuv, gpiod, i2c, usb, ulfius/orcania for the web server, OpenSSL, BlueZ).",
+      "install": "sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libssl-dev libbluetooth-dev pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "jsoncpp headers + library for meshtasticd's JSON packet serializer.",
+      "install": "sudo apt install -y libjsoncpp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   }
+  },
+  "meshcom": {
+   "pinned": {
+    "block": [
+     {
+      "what": "OpenSSL development headers (meshcom build)",
+      "install": "sudo apt install -y libssl-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp0 — QEMU user-mode networking; the Espressif qemu-system-xtensa (run.sh) aborts with 'libslirp.so.0 missing' without it. arm64/aarch64 path (this project's target).",
+      "install": "sudo apt install -y libslirp0",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "socat — run.sh --xr-redirect runs one per connection the firmware opens to its bridge (QEMU's guestfwd cmd:).",
+      "install": "sudo apt install -y socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "git — build-qemu.sh shallow-clones the pinned Espressif QEMU commit (NO submodules — the heavy roms/* firmware submodules are irrelevant to the xtensa emulator) to build from source.",
+      "install": "sudo apt install -y git",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "build-essential (gcc/g++/make/libc6-dev) — the C toolchain that compiles qemu-system-xtensa from source.",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ninja-build — QEMU's build backend (meson generates ninja rules).",
+      "install": "sudo apt install -y ninja-build",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "install": "sudo apt install -y meson",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "pkg-config — used by QEMU's configure (and build-qemu.sh's prerequisite probe) to locate the headless library dependencies.",
+      "install": "sudo apt install -y pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libglib2.0-dev — GLib, a mandatory QEMU dependency (headless).",
+      "install": "sudo apt install -y libglib2.0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libpixman-1-dev — pixman, required by the QEMU softmmu target.",
+      "install": "sudo apt install -y libpixman-1-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp-dev — build-time libslirp for QEMU user-mode networking (--enable-slirp); the runtime libslirp0 is declared separately above.",
+      "install": "sudo apt install -y libslirp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "zlib1g-dev — zlib, a mandatory QEMU build dependency.",
+      "install": "sudo apt install -y zlib1g-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libgcrypt20-dev — REQUIRED for the ESP32 machine: the fork gates its RSA/AES accelerator devices (hw/misc/esp32_rsa.c) on `if gcrypt.found()`; without it the esp32 machine aborts at init on 'missing object type misc.esp32.rsa'. build-qemu.sh configures --enable-gcrypt so a missing libgcrypt fails the build loudly.",
+      "install": "sudo apt install -y libgcrypt20-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "stable": {
+    "block": [
+     {
+      "what": "OpenSSL development headers (meshcom build)",
+      "install": "sudo apt install -y libssl-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp0 — QEMU user-mode networking; the Espressif qemu-system-xtensa (run.sh) aborts with 'libslirp.so.0 missing' without it. arm64/aarch64 path (this project's target).",
+      "install": "sudo apt install -y libslirp0",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "socat — run.sh --xr-redirect runs one per connection the firmware opens to its bridge (QEMU's guestfwd cmd:).",
+      "install": "sudo apt install -y socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "git — build-qemu.sh shallow-clones the pinned Espressif QEMU commit (NO submodules — the heavy roms/* firmware submodules are irrelevant to the xtensa emulator) to build from source.",
+      "install": "sudo apt install -y git",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "build-essential (gcc/g++/make/libc6-dev) — the C toolchain that compiles qemu-system-xtensa from source.",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ninja-build — QEMU's build backend (meson generates ninja rules).",
+      "install": "sudo apt install -y ninja-build",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "install": "sudo apt install -y meson",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "pkg-config — used by QEMU's configure (and build-qemu.sh's prerequisite probe) to locate the headless library dependencies.",
+      "install": "sudo apt install -y pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libglib2.0-dev — GLib, a mandatory QEMU dependency (headless).",
+      "install": "sudo apt install -y libglib2.0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libpixman-1-dev — pixman, required by the QEMU softmmu target.",
+      "install": "sudo apt install -y libpixman-1-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp-dev — build-time libslirp for QEMU user-mode networking (--enable-slirp); the runtime libslirp0 is declared separately above.",
+      "install": "sudo apt install -y libslirp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "zlib1g-dev — zlib, a mandatory QEMU build dependency.",
+      "install": "sudo apt install -y zlib1g-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libgcrypt20-dev — REQUIRED for the ESP32 machine: the fork gates its RSA/AES accelerator devices (hw/misc/esp32_rsa.c) on `if gcrypt.found()`; without it the esp32 machine aborts at init on 'missing object type misc.esp32.rsa'. build-qemu.sh configures --enable-gcrypt so a missing libgcrypt fails the build loudly.",
+      "install": "sudo apt install -y libgcrypt20-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   },
+   "dev": {
+    "block": [
+     {
+      "what": "OpenSSL development headers (meshcom build)",
+      "install": "sudo apt install -y libssl-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp0 — QEMU user-mode networking; the Espressif qemu-system-xtensa (run.sh) aborts with 'libslirp.so.0 missing' without it. arm64/aarch64 path (this project's target).",
+      "install": "sudo apt install -y libslirp0",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "socat — run.sh --xr-redirect runs one per connection the firmware opens to its bridge (QEMU's guestfwd cmd:).",
+      "install": "sudo apt install -y socat",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "git — build-qemu.sh shallow-clones the pinned Espressif QEMU commit (NO submodules — the heavy roms/* firmware submodules are irrelevant to the xtensa emulator) to build from source.",
+      "install": "sudo apt install -y git",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "build-essential (gcc/g++/make/libc6-dev) — the C toolchain that compiles qemu-system-xtensa from source.",
+      "install": "sudo apt install -y build-essential",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "ninja-build — QEMU's build backend (meson generates ninja rules).",
+      "install": "sudo apt install -y ninja-build",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "install": "sudo apt install -y meson",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "pkg-config — used by QEMU's configure (and build-qemu.sh's prerequisite probe) to locate the headless library dependencies.",
+      "install": "sudo apt install -y pkg-config",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libglib2.0-dev — GLib, a mandatory QEMU dependency (headless).",
+      "install": "sudo apt install -y libglib2.0-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libpixman-1-dev — pixman, required by the QEMU softmmu target.",
+      "install": "sudo apt install -y libpixman-1-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libslirp-dev — build-time libslirp for QEMU user-mode networking (--enable-slirp); the runtime libslirp0 is declared separately above.",
+      "install": "sudo apt install -y libslirp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "zlib1g-dev — zlib, a mandatory QEMU build dependency.",
+      "install": "sudo apt install -y zlib1g-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     },
+     {
+      "what": "libgcrypt20-dev — REQUIRED for the ESP32 machine: the fork gates its RSA/AES accelerator devices (hw/misc/esp32_rsa.c) on `if gcrypt.found()`; without it the esp32 machine aborts at init on 'missing object type misc.esp32.rsa'. build-qemu.sh configures --enable-gcrypt so a missing libgcrypt fails the build loudly.",
+      "install": "sudo apt install -y libgcrypt20-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
+     }
+    ],
+    "warn": []
+   }
+  },
+  "reticulum": {
+   "pinned": {
+    "block": [],
+    "warn": [
+     {
+      "what": "Python headers. Sideband is the ONE component here that needs a compiler: sbapp pulls materialyoucolor, a C++ extension with no aarch64 wheel, which fails with 'Python.h: No such file or directory' without this. The node itself needs no compiler.",
+      "install": "sudo apt install -y python3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     },
+     {
+      "what": "X11 client headers — the marker that `--with-gui` was run (libgtk-3-dev already pulls them). Sideband needs a DISPLAY at run time; without this it is skipped on a headless box, like Voice.",
+      "install": "sudo apt install -y libx11-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   },
+   "stable": {
+    "block": [],
+    "warn": [
+     {
+      "what": "Python headers. Sideband is the ONE component here that needs a compiler: sbapp pulls materialyoucolor, a C++ extension with no aarch64 wheel, which fails with 'Python.h: No such file or directory' without this. The node itself needs no compiler.",
+      "install": "sudo apt install -y python3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     },
+     {
+      "what": "X11 client headers — the marker that `--with-gui` was run (libgtk-3-dev already pulls them). Sideband needs a DISPLAY at run time; without this it is skipped on a headless box, like Voice.",
+      "install": "sudo apt install -y libx11-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   },
+   "dev": {
+    "block": [],
+    "warn": [
+     {
+      "what": "Python headers. Sideband is the ONE component here that needs a compiler: sbapp pulls materialyoucolor, a C++ extension with no aarch64 wheel, which fails with 'Python.h: No such file or directory' without this. The node itself needs no compiler.",
+      "install": "sudo apt install -y python3-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     },
+     {
+      "what": "X11 client headers — the marker that `--with-gui` was run (libgtk-3-dev already pulls them). Sideband needs a DISPLAY at run time; without this it is skipped on a headless box, like Voice.",
+      "install": "sudo apt install -y libx11-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": true,
+      "mandatory": false
+     }
+    ]
+   }
+  }
+ },
+ "start_gate": {
+  "loraham-chat": {
+   "pinned": [
+    "/usr/include/ncurses.h"
+   ],
+   "stable": [
+    "/usr/include/ncurses.h"
+   ],
+   "dev": [
+    "/usr/include/ncurses.h"
+   ]
+  },
+  "loraham-voice": {
+   "pinned": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/gtk-3.0/gtk/gtk.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ],
+   "stable": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/gtk-3.0/gtk/gtk.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ],
+   "dev": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/gtk-3.0/gtk/gtk.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ]
+  },
+  "loraham-voice-cli": {
+   "pinned": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ],
+   "stable": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ],
+   "dev": [
+    "/usr/include/codec2/codec2.h",
+    "/usr/include/alsa/asoundlib.h",
+    "/usr/include/ncurses.h"
+   ]
+  },
+  "loraham-kiss-serial": {
+   "pinned": [
+    "socat"
+   ],
+   "stable": [
+    "socat"
+   ],
+   "dev": [
+    "socat"
+   ]
+  },
+  "meshtastic": {
+   "pinned": [
+    "curl",
+    "/usr/include/yaml-cpp/yaml.h"
+   ],
+   "stable": [
+    "curl",
+    "/usr/include/yaml-cpp/yaml.h",
+    "/usr/include/jsoncpp/json/json.h"
+   ],
+   "dev": [
+    "curl",
+    "/usr/include/yaml-cpp/yaml.h",
+    "/usr/include/jsoncpp/json/json.h"
+   ],
+   "binary": [
+    "curl"
+   ]
+  },
+  "meshcom-bridge": {
+   "pinned": [
+    "/usr/include/openssl/ssl.h"
+   ],
+   "stable": [
+    "/usr/include/openssl/ssl.h"
+   ],
+   "dev": [
+    "/usr/include/openssl/ssl.h"
+   ],
+   "binary": []
+  },
+  "meshcom-qemu": {
+   "pinned": [
+    "/usr/lib/{multiarch}/libslirp.so.0",
+    "socat",
+    "git",
+    "gcc",
+    "ninja",
+    "meson",
+    "pkg-config",
+    "/usr/include/glib-2.0/glib.h",
+    "/usr/include/pixman-1/pixman.h",
+    "/usr/include/slirp/libslirp.h",
+    "/usr/include/zlib.h",
+    "/usr/include/gcrypt.h"
+   ],
+   "stable": [
+    "/usr/lib/{multiarch}/libslirp.so.0",
+    "socat",
+    "git",
+    "gcc",
+    "ninja",
+    "meson",
+    "pkg-config",
+    "/usr/include/glib-2.0/glib.h",
+    "/usr/include/pixman-1/pixman.h",
+    "/usr/include/slirp/libslirp.h",
+    "/usr/include/zlib.h",
+    "/usr/include/gcrypt.h"
+   ],
+   "dev": [
+    "/usr/lib/{multiarch}/libslirp.so.0",
+    "socat",
+    "git",
+    "gcc",
+    "ninja",
+    "meson",
+    "pkg-config",
+    "/usr/include/glib-2.0/glib.h",
+    "/usr/include/pixman-1/pixman.h",
+    "/usr/include/slirp/libslirp.h",
+    "/usr/include/zlib.h",
+    "/usr/include/gcrypt.h"
+   ],
+   "binary": [
+    "socat"
+   ]
+  },
+  "sideband": {
+   "pinned": [
+    "python3-config",
+    "/usr/include/X11/Xlib.h"
+   ],
+   "stable": [
+    "python3-config",
+    "/usr/include/X11/Xlib.h"
+   ],
+   "dev": [
+    "python3-config",
+    "/usr/include/X11/Xlib.h"
+   ]
+  }
+ },
+ "deps_report": {
+  "daemon": {
+   "binary": {
+    "system": [],
+    "build": [
+     {
+      "kind": "build",
+      "component": "loraham-daemon",
+      "label": "radiolib source checkout (src/RadioLib)",
+      "satisfied": true,
+      "detail": "not needed — this component came from a binary artifact",
+      "install_cmd": "",
+      "note": "build is provided by the artifact",
+      "runtime": false,
+      "restart_pending": false,
+      "gui": false
+     }
+    ],
+    "runtime": []
+   }
+  }
+ }
+}

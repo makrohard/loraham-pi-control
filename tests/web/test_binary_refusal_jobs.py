@@ -36,7 +36,7 @@ def _child(tmp_path, monkeypatch, install_result, *, dep_gate_blocked=False, ext
         return install_result
     monkeypatch.setattr(ControllerService, "install", fake_install)
     monkeypatch.setattr(cli_main, "_print_install_dep_gate",
-                        lambda svc, stack, check=False: dep_gate_blocked)
+                        lambda svc, stack, check=False, source="": dep_gate_blocked)
     monkeypatch.setattr(cli_main, "ControllerService", lambda: svc)
     monkeypatch.setenv("LHPC_WEBJOB_GATE_TIMEOUT_S", "0.5")
     source = "pinned" if dep_gate_blocked else "binary"

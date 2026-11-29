@@ -57,7 +57,7 @@ class DepItem:
 
 
 def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
-                 build_free=None, classify=None, artifact_note="", artifact_repair=None) -> list:
+                 build_free=None, classify=None, artifact_note="", artifact_repair=None, source_of=None) -> list:
     """Every dependency of `stack_id`'s components, grouped by kind. `lifecycle`
     supplies the bounded `missing_requirements` probe; `comp_index` maps component
     id -> Component manifest-wide (for build/runtime edge resolution).
@@ -67,7 +67,12 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
     satisfied-by-other-means, they are IRRELEVANT: `build` is refused on that channel, so a
     missing compiler input is nothing the operator can or should act on. Without this the
     dashboard demanded a RadioLib checkout and PlatformIO on a box that had installed the
-    daemon and MeshCom as binaries."""
+    daemon and MeshCom as binaries.
+
+    `source_of(component) -> str` is the install source a component's requirements are judged on (the start gate's
+    `_requirement_source`); a requirement that does not hold on it (`Requirement.holds_on`) is left out. Absent:
+    "" (every requirement holds)."""
+    _source_of = source_of if callable(source_of) else (lambda _c: "")
     _free = build_free if callable(build_free) else (lambda _cid: False)
     # `classify(comp_id, req) -> "blocker"|"irrelevant"|"artifact-missing"` is the SAME predicate
     # the start gate uses (`ControllerService.binary_requirement_class`). Absent (tests, non-binary
@@ -99,8 +104,11 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
     gps_needed = _local_gpsd_configured(paths)
     for c in stack.components:
         missing = lifecycle.missing_requirements(c)
+        src = _source_of(c)
         for req in c.requires:
             if getattr(req, "gps", False) and not gps_needed:
+                continue
+            if not req.holds_on(src):                      # e.g. a build tool on the binary lane
                 continue
             key = req.install or req.cmd or req.check_file
             if not key or key in seen_sys:

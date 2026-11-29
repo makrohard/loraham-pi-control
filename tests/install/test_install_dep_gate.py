@@ -10,10 +10,17 @@ Fixtures of note:
   OPTIONAL dep → warn.
 """
 
+import html
+import itertools
+import json
+import os
+import re
 import shutil
+from pathlib import Path
 
 import pytest
 
+from lhpc.core import jobresult, jobs, procident, radios, source_registry
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService, ActionResult
@@ -70,7 +77,7 @@ def test_system_deps_carry_mandatory_flag(tmp_path):
 
 def _patch_gate(monkeypatch, mapping):
     monkeypatch.setattr(ControllerService, "install_dep_gate",
-                        lambda self, t: mapping.get(t, {"block": [], "warn": []}))
+                        lambda self, t, source="": mapping.get(t, {"block": [], "warn": []}))
 
 
 @pytest.mark.contract
@@ -307,3 +314,174 @@ def test_managed_qemu_satisfied_by_in_root_artifact(tmp_path):
     svc = ControllerService(system=FakeSystem(paths={qpath}).system, paths=Paths(runtime_root=tmp_path))
     comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcom-qemu")
     assert "qemu-system-xtensa" not in {r.cmd for r in svc._lifecycle().missing_requirements(comp)}
+
+
+# --- lane-keyed requirements (`sources`) ---------------------------------------------------------------
+
+_LANES = json.loads((Path(__file__).resolve().parent.parent / "data" / "require_lanes.json").read_text())
+
+
+def _lane_box(tmp_path, monkeypatch, stack, lane, paths=(), absent_cmds=None):
+    """A box whose every source of `stack` is recorded on `lane` (the lane each requirement is judged on). Default:
+    every census row missing — headers and library files absent (bare FakeSystem `exists`), every command absent
+    (`shutil.which`); no radio in the hardware list (its tests opt out of the baseline LoRaHAM pair, both SPI
+    radios, with `no_default_hardware`), so the backend default is "daemon" and no backend=spi row enters the gate;
+    no local gpsd."""
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if absent_cmds is None or n in absent_cmds
+                        else "/usr/bin/" + n)
+    svc = _svc(tmp_path, paths=paths)
+    assert radios.load(svc._paths).radios == ()           # no SPI radio: the backend default stays "daemon"
+    by_path = {}
+    for c in svc.stack(stack).components if lane else ():         # lane None: a fresh box, no record (reads "pinned")
+        if c.source:
+            by_path.setdefault(c.source.path, []).append(c.id)
+    for path, comps in by_path.items():
+        assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(
+            path, "", lane, "", 1.0, "", tuple(comps)))
+        assert source_registry.recorded_selector(svc._paths, path) == lane     # the record reads back (no fallback)
+    svc.invalidate_snapshot()
+    return svc
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("stack, lane", [(s, lane) for s, by in _LANES["install_gate"].items() for lane in by])
+def test_install_gate_holds_each_requirement_on_its_lanes(tmp_path, monkeypatch, stack, lane):
+    """Every manifest requirement x every source lane: the gate's whole block and warn lists, each entry whole, equal
+    the literal (tests/data/require_lanes.json `install_gate`, computed once from the manifest's `sources` by the
+    gate's own rules: first declaration per install key, gui = every declaration gui, mandatory = some non-gui
+    declaration in a non-optional component). A requirement dropped from, or added to, a lane changes a cell."""
+    gate = _lane_box(tmp_path, monkeypatch, stack, lane).install_dep_gate(stack)
+    assert gate == _LANES["install_gate"][stack][lane]
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("lane, blocked", [
+    ("pinned", ["sudo apt install -y ca-certificates curl"]),
+    ("stable", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
+    ("dev", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
+])
+def test_meshtastic_install_gate_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, blocked):
+    # The pinned firmware ships its own JSON code; develop (and stable, which follows upstream's newest release)
+    # builds against the system jsoncpp. The yaml-cpp set is present, so only curl and jsoncpp can be missing.
+    svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=("/usr/include/yaml-cpp/yaml.h",),
+                    absent_cmds={"curl"})
+    assert [d["install"] for d in svc.install_dep_gate("meshtastic")["block"]] == blocked
+
+
+# --- each lane site passes its own lane (S1-S10: the twin call on the same box differs only in the lane) ---------
+
+_CURL, _JSONCPP = "sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"
+_YAML = ("/usr/include/yaml-cpp/yaml.h",)
+
+
+def _mesh_cli(tmp_path, monkeypatch, lane):
+    """The CLI on a box with meshtastic recorded on `lane` (None = fresh), only curl and the jsoncpp header absent: the
+    REAL gate runs; install and update only record the source they were called with."""
+    svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=_YAML, absent_cmds={"curl"})
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+    ran = []
+    for name in ("install", "update"):
+        monkeypatch.setattr(ControllerService, name,
+                            lambda self, *a, **k: ran.append(k.get("source")) or ActionResult(True, "x"))
+    return svc, ran
+
+
+def _retry_cmds(out):
+    """The CLI gate's copyable commands under "Install them, then retry:", whole and in order."""
+    lines = out.splitlines()
+    tail = lines[lines.index("Install them, then retry:") + 1:]
+    return [ln.strip() for ln in itertools.takewhile(lambda ln: ln.startswith("  "), tail)]
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("check", [True, False], ids=["check", "apply"])
+def test_cli_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys, check):
+    # A dev-recorded box installing `--source pinned` is judged on pinned (no jsoncpp), not on its recorded lane.
+    _, ran = _mesh_cli(tmp_path, monkeypatch, "dev")
+    rc = cli.main(["install", "meshtastic", "--source", "pinned", *(["--check"] if check else [])])
+    out = capsys.readouterr().out
+    assert rc == 1 and _retry_cmds(out) == [_CURL], out
+    assert ran == (["pinned"] if check else []), ran          # --check renders the plan; apply never installs
+
+
+@pytest.mark.no_default_hardware
+def test_cli_web_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys):
+    # The web job's CLI path (--web-result): the same refusal, judged on the requested lane.
+    svc, ran = _mesh_cli(tmp_path, monkeypatch, "dev")
+    aid, web = "c" * 32, "install-meshtastic.log"
+    assert jobs.write_job_marker(svc._paths, web, os.getpid(), "meshtastic", "install",
+                                 ident=procident.proc_identity(os.getpid()), attempt_id=aid)
+    assert jobresult.reserve(svc._paths, web, aid, "install", "meshtastic", "meshtastic", [])
+    monkeypatch.setenv("LHPC_WEBJOB_GATE_TIMEOUT_S", "0.5")
+    rc = cli.main(["install", "meshtastic", "--yes", "--source", "pinned", "--web-result", web, "--attempt-id", aid])
+    out = capsys.readouterr().out
+    assert rc == 1 and ran == [] and _retry_cmds(out) == [_CURL], out
+
+
+@pytest.mark.no_default_hardware
+def test_cli_update_gates_on_the_source_it_updates_from(tmp_path, monkeypatch, capsys):
+    # A pinned-recorded box updating `--source dev` is judged on dev (jsoncpp too), not on its recorded lane.
+    _, ran = _mesh_cli(tmp_path, monkeypatch, "pinned")
+    rc = cli.main(["update", "meshtastic", "--source", "dev", "--yes"])
+    out = capsys.readouterr().out
+    assert rc == 1 and ran == [] and _retry_cmds(out) == [_CURL, _JSONCPP], out
+
+
+def _fresh_mesh(monkeypatch):
+    """A fresh box (no source record: the recorded lane reads "pinned"): only curl and the jsoncpp header absent."""
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)
+
+
+@pytest.mark.no_default_hardware
+def test_web_install_confirm_and_apply_gate_on_the_chosen_source(tmp_path, monkeypatch):
+    # The confirm page lists, and the apply POST refuses on, the rows of the source the operator chose (dev).
+    _fresh_mesh(monkeypatch)
+    spawned = []
+    monkeypatch.setattr(ControllerService, "spawn_web_job", lambda self, *a, **k: spawned.append(1))
+    c = _real_app(tmp_path, paths=_YAML)
+    form = {"_csrf": _csrf(c), "op": "install", "target": "meshtastic", "source": "dev"}
+    page = c.post("/action", data=form).get_data(as_text=True)
+    assert [html.unescape(t) for t in re.findall(r'<pre class="next" id="dep-\d+">(.*?)</pre>', page)] == \
+        [_CURL, _JSONCPP], page
+    page = c.post("/action", data={**form, "confirmed": "yes"}, follow_redirects=True).get_data(as_text=True)
+    refusal = re.findall(r"System dependencies missing — install them first: ([^<]*)<", page)
+    assert [html.unescape(t) for t in refusal] == [f"{_CURL}; {_JSONCPP}"] and spawned == [], page
+
+
+@pytest.mark.no_default_hardware
+def test_auto_install_preflight_and_plan_gate_on_the_run_source(tmp_path, monkeypatch):
+    # An auto-install run on dev: the page's preflight and the plan's [blocked] line judge meshtastic on dev.
+    _fresh_mesh(monkeypatch)
+    svc = _svc(tmp_path, paths=_YAML)
+    pf = svc.auto_install_dep_preflight(source="dev")
+    assert [[d["install"] for d in s["deps"]] for s in pf["block"] if s["stack"] == "meshtastic"] == \
+        [[_CURL, _JSONCPP]], pf
+    details = svc.auto_install(source="dev", apply=False).details
+    assert [d for d in details if d.startswith("  [blocked] meshtastic:")] == \
+        [f"  [blocked] meshtastic: missing mandatory deps — run: {_CURL}; {_JSONCPP}"], details
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.needs_session
+def test_auto_install_per_stack_gate_blocks_on_the_selected_version(tmp_path, monkeypatch):
+    # A run whose selection puts meshtastic on dev (its daemon dependency on pinned) blocks it on dev's rows before
+    # any source work (the run-wide source stays pinned; the per-stack version decides). Source work is stubbed, the
+    # REAL gate stays.
+    from lhpc.core.install import Installer, PlanAction
+    monkeypatch.setattr(ControllerService, "_frozen_ref",
+                        lambda self, comp, source: (("f" * 40, "frozen: stub"), ""))
+    monkeypatch.setattr(Installer, "adopt_source",
+                        lambda self, comp, force=False, source="pinned", pinned_expected=None,
+                        locked=False: PlanAction("adopt", "", f"adopt {comp.id}", status="done", detail="ok"))
+    monkeypatch.setattr(ControllerService, "build",
+                        lambda self, t, apply=False, auto_install_ctx=None, **k: ActionResult(True, "built"))
+    monkeypatch.setattr(ControllerService, "test",
+                        lambda self, t, tx=False, apply=False, auto_install_ctx=None, **k: ActionResult(True, "tested"))
+    _fresh_mesh(monkeypatch)
+    svc, lines = _svc(tmp_path, paths=_YAML), []
+    pick = {"daemon": "pinned", "meshtastic": "dev"}
+    sel = {st.id: {"install": st.id in pick, "version": pick.get(st.id, "pinned"), "tests": False, "tx": False}
+           for st, _ in svc._auto_install_scope()}
+    res = svc.auto_install(apply=True, tests=True, emit=lines.append, selection=sel)
+    assert [ln for ln in lines if ln.startswith("==== meshtastic:")] == \
+        [f"==== meshtastic: BLOCKED (missing mandatory system deps — run: {_CURL}; {_JSONCPP}) ===="], (res.summary, res.details, lines)

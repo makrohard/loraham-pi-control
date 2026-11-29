@@ -533,33 +533,35 @@ class ParamsConfigMixin:
         return any(c.id in skip and not (c.optional or c.gui_optional)
                    for c in stack.components)
 
-    def missing_system_deps(self, target: str) -> list[dict]:
+    def missing_system_deps(self, target: str, source: str = "") -> list[dict]:
         """Unsatisfied INSTALL-time system dependencies (e.g. -dev packages) for a stack's components,
         with the command to install each. Empty = all satisfied. Run-time capabilities (`runtime`, e.g.
         group membership) are EXCLUDED — they gate start, not install/build, so they never block the
         install gate; they still surface in `system_deps`."""
-        return [d for d in self.system_deps(target)
+        return [d for d in self.system_deps(target, source=source)
                 if not d["satisfied"] and not d["runtime"] and not d.get("provisioned")]
 
-    def install_dep_gate(self, target: str) -> dict:
+    def install_dep_gate(self, target: str, source: str = "") -> dict:
         """Split the unsatisfied INSTALL-time deps of a stack into a hard-block set and a warn-only set.
 
         `block` = missing deps of a MANDATORY (non-optional) component — install must not proceed until
         they are satisfied. `warn` = missing deps of an OPTIONAL component — advisory only, the operator
         may proceed. Run-time capabilities (groups) are excluded from both (they gate start, not install).
-        The SINGLE classifier reused by the CLI, web and auto-install gates. GET-safe (no subprocess)."""
-        missing = self.missing_system_deps(target)
+        The SINGLE classifier reused by the CLI, web and auto-install gates. GET-safe (no subprocess).
+        `source` = the install source about to be used (pinned | stable | dev); "" = each component's recorded one."""
+        missing = self.missing_system_deps(target, source=source)
         # Unknown optionality defaults to mandatory (fail-safe: block rather than silently skip).
         return {"block": [d for d in missing if d.get("mandatory", True)],
                 "warn": [d for d in missing if not d.get("mandatory", True)]}
 
-    def system_deps(self, target: str) -> list[dict]:
+    def system_deps(self, target: str, source: str = "") -> list[dict]:
         """ALL declared system requirements for a stack (dev packages, headers,
         device nodes) with their satisfied state + install command — for the app
         tab ('Installed' vs a copyable install command) and the install gate.
         `mandatory` = declared by a component that is BOTH non-optional and non-GUI. `gui` = EVERY
         declaration marks it GUI-only (core wins). Both are derived from all declarations after the
-        sweep, so neither depends on manifest declaration order."""
+        sweep, so neither depends on manifest declaration order. A requirement that does not hold on the install
+        source (`source`, else the component's own, `Requirement.holds_on`) is left out."""
         life = self._lifecycle()
         s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # B1 note M7: the backends in use
         # A stack backend this machine cannot run (the platform support list): its devices have no remedy here (the
@@ -572,6 +574,7 @@ class ParamsConfigMixin:
         out, by_key, decls, not_here = [], {}, {}, set()
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
+            src = source or self._requirement_source(c)
             for req in c.requires:
                 key = req.install or req.cmd or req.check_file or req.absent_file
                 if not key:
@@ -581,6 +584,8 @@ class ParamsConfigMixin:
                 # remote-gpsd operator has nothing to install here, and surfacing it made the
                 # install/start gate demand a package the box does not need.
                 if getattr(req, "gps", False) and not self._local_gpsd_needed():
+                    continue
+                if not req.holds_on(src):                  # e.g. a build tool on the binary lane
                     continue
                 is_gui = bool(getattr(req, "gui", False))
                 # ORDER-INDEPENDENT MERGE: collect the raw declaration facts here and derive

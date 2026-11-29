@@ -459,7 +459,8 @@ class MaintenanceOpsMixin:
                                    stack_id, comp_index, build_free=self.binary_covers,
                                    classify=self.binary_requirement_class,
                                    artifact_note=self.ARTIFACT_MISSING_NOTE,
-                                   artifact_repair=self.binary_artifact_repair)
+                                   artifact_repair=self.binary_artifact_repair,
+                                   source_of=self._requirement_source)
         return deps.grouped(report)
 
     def _declared_dep_scopes(self) -> tuple[list[str], list[str], list[str]]:

@@ -1025,7 +1025,7 @@ def test_save_only_rechecks_the_identity_inside_its_write(tmp_path, monkeypatch)
     monkeypatch.setattr(type(svc), "is_installed", lambda self, t: True)
     monkeypatch.setattr(type(svc), "unbuilt_components", lambda self, t: [])
     monkeypatch.setattr(type(svc), "start_readiness", lambda self, t, inst=None: ([], []))   # U8: the web start gate
-    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t, source="": [])
     client = create_app(lambda: svc).test_client()
     tok = re.search(r'name="_csrf" value="([^"]+)"',
                     client.get("/stacks").get_data(as_text=True)).group(1)
@@ -1059,7 +1059,7 @@ def test_settings_and_cli_may_clear_an_identity(tmp_path, monkeypatch):
     monkeypatch.setattr(type(svc), "is_installed", lambda self, t: True)
     monkeypatch.setattr(type(svc), "unbuilt_components", lambda self, t: [])
     monkeypatch.setattr(type(svc), "start_readiness", lambda self, t, inst=None: ([], []))   # U8: the web start gate
-    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t, source="": [])
     client = create_app(lambda: svc).test_client()
     tok = re.search(r'name="_csrf" value="([^"]+)"',
                     client.get("/stacks").get_data(as_text=True)).group(1)
@@ -1263,7 +1263,7 @@ def _web(svc, monkeypatch):
     monkeypatch.setattr(type(svc), "is_installed", lambda self, t: True)
     monkeypatch.setattr(type(svc), "unbuilt_components", lambda self, t: [])
     monkeypatch.setattr(type(svc), "start_readiness", lambda self, t, inst=None: ([], []))   # U8: the web start gate
-    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(type(svc), "missing_system_deps", lambda self, t, source="": [])
     client = create_app(lambda: svc).test_client()
     tok = re.search(r'name="_csrf" value="([^"]+)"',
                     client.get("/stacks").get_data(as_text=True)).group(1)

@@ -472,7 +472,7 @@ def test_skipped_adopt_is_not_a_failure(tmp_path, monkeypatch):
         locked=False:
         PlanAction("adopt", "", f"adopt {comp.id}", status="skipped",
                    detail="left as-is"))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -508,7 +508,7 @@ def _happy_ops(monkeypatch):
         lambda self, comp, force=False, source="pinned", pinned_expected=None,
         locked=False:
         PlanAction("adopt", "", f"adopt {comp.id}", status="done", detail="ok"))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -1007,7 +1007,7 @@ def _tx_run_env(tmp_path, monkeypatch, build_ok=True, test_ok=True):
         lambda self, comp, force=False, source="pinned", pinned_expected=None,
         locked=False:
         PlanAction("adopt", "", f"adopt {comp.id}", status="done", detail="ok"))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -1107,7 +1107,7 @@ def test_tx_allowed_when_only_independent_stack_fails(tmp_path, monkeypatch):
     # stack: it depends on daemon only for ordering, and TX is a daemon-scoped decision.
     svc, lifecycle = _tx_run_env(tmp_path, monkeypatch)
     monkeypatch.setattr(ControllerService, "missing_system_deps",
-                        lambda self, t: [{"install": "apt install x"}]
+                        lambda self, t, source="": [{"install": "apt install x"}]
                         if t == "meshcore" else [])
     r = svc.auto_install(apply=True, tests=True, tx=True, emit=lambda s: None)
     st = svc.auto_install_status()
@@ -1258,7 +1258,7 @@ def test_dev_selector_frozen_against_remote_advance(tmp_path, monkeypatch):
     # The plan resolves the dev branch ONCE; the fake remote then ADVANCES — every later
     # group adoption still receives the ORIGINAL frozen commit (no second lookup).
     _callsign(tmp_path)
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -1560,7 +1560,7 @@ def test_pinned_auto_install_freezes_artifact_commit(tmp_path, monkeypatch):
         locked=False:
         (seen.append((comp.source.path, comp.source.artifact, pinned_expected)),
          PlanAction("adopt", "", "x", status="done", detail="ok"))[1])
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -1604,7 +1604,7 @@ def test_artifact_remote_advance_after_plan_is_ignored(tmp_path, monkeypatch):
                             lambda self2, c2, s2: ((sha_b, "moved"), ""))
         return PlanAction("adopt", "", "x", status="done", detail="ok")
     monkeypatch.setattr(Installer, "adopt_source", adopt)
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -1997,7 +1997,7 @@ def test_auto_install_announces_adopt_log_before_adoption(tmp_path, monkeypatch)
         lambda self, comp, force=False, source="pinned", pinned_expected=None,
         locked=False:
         PlanAction("adopt", "", f"adopt {comp.id}", status="done", detail="adopted"))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.
@@ -2053,7 +2053,7 @@ def test_independent_stack_is_attempted_when_another_fails(tmp_path, monkeypatch
         PlanAction("adopt", "", f"adopt {comp.id}",
                    status=("failed" if comp.id == "alpha-c" else "done"),
                    detail=("clone refused" if comp.id == "alpha-c" else "adopted")))
-    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "missing_system_deps", lambda self, t, source="": [])
     # A "happy" run means the SYSTEM prerequisites are met too. Without this the post-provision
     # readiness gate (which asks the REAL missing_requirements) blocks every row under a bare
     # FakeSystem, where no packaged binary, device node or group exists.

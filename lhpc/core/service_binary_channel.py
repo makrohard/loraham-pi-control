@@ -181,6 +181,14 @@ class BinaryChannelMixin:
             return False
         return self.on_binary_channel(sid)
 
+    def _requirement_source(self, comp) -> str:
+        """The install source `Requirement.holds_on` judges `comp` on: "binary" while a binary covers it, else its
+        source's recorded selector ("pinned" without a valid record), else "" (no source: every requirement holds)."""
+        if self.binary_covers(comp.id):
+            return self.BINARY_CHANNEL
+        src = getattr(comp, "source", None)
+        return source_registry.recorded_selector(self._paths, src.path) if src is not None else ""
+
     # The remedy an artifact-managed runtime dependency needs — ONE string, so the dependency
     # report and the start refusal cannot drift apart (they did: the report said "not needed" for
     # exactly what the start gate refused to start without).
@@ -271,8 +279,9 @@ class BinaryChannelMixin:
         # configured position source is a gpsd on THIS box; with the source off, remote, or
         # reading a device directly there is nothing to install, and treating it as missing
         # made a whole stack refuse to start over a package it does not need.
+        src = self._requirement_source(comp)          # a build tool / -dev probe skips on the binary lane
         miss = [r for r in miss
-                if not (getattr(r, "gps", False) and not self._local_gpsd_needed())]
+                if not (getattr(r, "gps", False) and not self._local_gpsd_needed()) and r.holds_on(src)]
         if not miss or not self.binary_covers(comp.id):
             return miss
         out = []
