@@ -479,8 +479,9 @@ def test_the_upgrade_step_is_the_start_refusals_remedy_and_makes_the_bridge_star
     bridge = svc().stack("meshtastic").component("meshtastic-bridge")
     assert svc().install_blocker(bridge) == f"not installed — run: {STEP}"
     log = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
-    top = " ".join(re.search(r"^## Unreleased\n(.*?)^## ", log, re.S | re.M).group(1).split())
-    assert "Upgrading from 0.14.4" in top and f"`{STEP}`" in top, top
+    # the section that carries the step, whatever its heading (Unreleased, then the release's version)
+    sections = [" ".join(s.split()) for s in re.split(r"^## ", log, flags=re.M) if "\nUpgrading from 0.14.4\n" in s]
+    assert len(sections) == 1 and f"`{STEP}`" in sections[0], sections
     assert cli_main.main(["install", "meshtastic", "--source", "dev", "--check"]) == 0     # the step's first command
     lines = capsys.readouterr().out.splitlines()
     assert lines == [
