@@ -775,8 +775,9 @@ def _set_by_a_client(path: str) -> list:
     return [fields.get(k) for k in ("FREQ", "SF", "POWER")]
 
 
-# The Meshtastic bridge v0.1.2's plan for the lab's LongFast EU_868 at 10 dBm, as the daemon reports it in effect.
-BRIDGE_RADIO = ("RADIO RADIO=READY MODE=LORA FREQ=869.525 SF=11 BW=250.0 CR=5 PREAMBLE=16 SYNC=0x2B CRC=1 LDRO=AUTO "
+# The Meshtastic bridge v0.1.2's plan for the lab's LongFast EU_433 at 10 dBm (meshtastic@r1, the lab's 433 radio),
+# as the daemon reports it in effect.
+BRIDGE_RADIO = ("RADIO RADIO=READY MODE=LORA FREQ=433.875 SF=11 BW=250.0 CR=5 PREAMBLE=16 SYNC=0x2B CRC=1 LDRO=AUTO "
                 "POWER=10")
 
 
@@ -820,10 +821,12 @@ def test_release_meshtastic_daemon(env, svc):
     assert _section_value(conf, "Lora", "Module") == "transparent", "meshtasticd's config has no `Module: transparent`"
     assert wait_tcp(port_of(env, "meshtastic", MESHTASTIC_BRIDGE), 180), "the daemon bridge never opened its listener"
     assert wait_tcp(port_of(env, "meshtastic", MESHTASTIC_API), 180), "meshtasticd never opened its API port 4403"
-    sock = svc._resolved_param_value("meshtastic", "run", "meshtastic-bridge", "conf_socket",
-                                     inst=instances.resolve(svc, target)[1])
-    # the boot values equal the bridge's plan, so STATUS (what a client set) proves the SET, RADIO what is in effect
-    assert wait_for(lambda: _set_by_a_client(sock) == ["869.525", "11", "10"], 180), (
+    _sid, inst, band, _why = instances.resolve(svc, target)
+    assert band == "433", f"{target} is on {band!r} MHz, BRIDGE_RADIO is the bridge's EU_433 plan"
+    # the launcher fills the default's {rid} (Instance.subst on the run argv): the probe asks the bridge's socket
+    sock = inst.subst(svc._resolved_param_value("meshtastic", "run", "meshtastic-bridge", "conf_socket", inst=inst))
+    # STATUS (what a client set, "-" until one does) proves the SET, RADIO what is in effect
+    assert wait_for(lambda: _set_by_a_client(sock) == ["433.875", "11", "10"], 180), (
         f"the bridge never set the fake daemon's radio (GET STATUS FREQ/SF/POWER: {_set_by_a_client(sock)})")
     assert _daemon_conf(sock, "GET RADIO") == BRIDGE_RADIO, _daemon_conf(sock, "GET RADIO")
     unmarked_lhpc(env, "meshtastic:info", "meshtastic", "--info", timeout=300)
