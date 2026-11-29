@@ -514,6 +514,32 @@ def test_row_15_needs_the_bridge_with_eu_433_before_anything_starts(tmp_path, br
     assert not (evd / "ran.txt").exists()
 
 
+# a stand-in bridge laid out as 0.1.2 ships it (loraham_mt/radio.py): REGIONS keyed by the RegionCode numbers, Region the
+# protobuf enum wrapper whose Name(number) is the region's name
+BRIDGE_RADIO = 'class Region:\n    @staticmethod\n    def Name(n):\n        return {2: "EU_433", 3: "EU_868"}[n]\n\n\nREGIONS = %s\n'
+BRIDGE_PY = "src/loraham-meshtastic-bridge/.venv/bin/python"   # the bridge interpreter the form runs, under {RT}
+
+
+@pytest.mark.parametrize("version, regions, line", [("0.1.2", "{3: None, 2: None}", "BRV 0.1.2 True"),
+                                                    ("0.1.1", "{3: None}", "BRV 0.1.1 False")])
+def test_row_15s_bridge_read_names_the_regions_of_the_bridge_as_it_ships(tmp_path, version, regions, line):
+    # red-before (6447967a): the form's `k.name` on the int keys -> AttributeError, no BRV line (row 15: "bridge unreadable")
+    rt = tmp_path / "rt"
+    pkg = rt / "src/loraham-meshtastic-bridge/lib/loraham_mt"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(f'__version__ = "{version}"\n')
+    (pkg / "radio.py").write_text(BRIDGE_RADIO % regions)
+    py = rt / BRIDGE_PY
+    py.parent.mkdir(parents=True)
+    py.write_text(f'#!/bin/sh\nPYTHONPATH="{pkg.parent}" exec "{sys.executable}" "$@"\n')
+    py.chmod(0o755)
+    r, _ = source_only(tmp_path, "form mt_brv")
+    assert r.returncode == 0 and r.stdout, r.stderr
+    out = subprocess.run(["bash", "-c", r.stdout.replace("{RT}", str(rt))], stdin=subprocess.DEVNULL, cwd=tmp_path,
+                         capture_output=True, text=True, timeout=60, check=False)
+    assert (out.returncode, out.stdout) == (0, line + "\n"), out.stderr[-1500:]
+
+
 MTUP = ('MODE=live; started() { echo "START $3"; }; dpower() { echo "DPOWER $*"; }; spower() { echo "SPOWER $*"; }; '
         'pmust() { echo "PMUST $*"; echo 10 > "$OUT/$2"; XRC=0; }; must() { : > "$OUT/$2"; XRC=0; }; mt_ports() { printf "4935 9975 "; }; '
         'mt_up 14 H r5 "$BE" ""')

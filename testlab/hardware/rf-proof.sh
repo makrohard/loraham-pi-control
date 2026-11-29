@@ -175,7 +175,7 @@ declare -A F=(
   [mt_qsn]="cat {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | wc -l"
   [mt_qs]="tail -n +{from} {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | grep -oE 'QueueStatus res=-?[0-9]+ '"
   # the installed bridge's version and whether it offers EU_433 (M0b: 0.1.2): "BRV <version> <True|False>"
-  [mt_brv]="{RT}/src/loraham-meshtastic-bridge/.venv/bin/python -c 'import loraham_mt as m, loraham_mt.radio as r; print(\"BRV\", m.__version__, \"EU_433\" in [k.name for k in r.REGIONS])'"
+  [mt_brv]="{RT}/src/loraham-meshtastic-bridge/.venv/bin/python -c 'import loraham_mt as m, loraham_mt.radio as r; print(\"BRV\", m.__version__, \"EU_433\" in [r.Region.Name(k) for k in r.REGIONS])'"
   [rt_get]="{LH} config reticulum@{rid} {k} | sed -n 's/^ *value *= *//p'"
   [rt_pget]="{LH} config reticulum@{rid} txpower | sed -n 's/^ *value *= *//p'"
   [rt_dpget]="cd {RT} && ./venv/lhpc/bin/python -c '$RTPOW_PY' {rid}"
