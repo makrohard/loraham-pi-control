@@ -368,6 +368,34 @@ def test_meshtastic_install_gate_asks_jsoncpp_only_on_its_lanes(tmp_path, monkey
     assert [d["install"] for d in svc.install_dep_gate("meshtastic")["block"]] == blocked
 
 
+def test_install_gate_holds_a_lane_keyed_row_of_a_component_without_a_source(tmp_path):
+    # A component with no source has no lane to judge on (its source reads ""): its lane-keyed row holds (fail-safe,
+    # the gate blocks). The twin on an install source outside the row's lanes leaves it out (the row is lane-keyed).
+    mf = tmp_path / "manifest.toml"
+    mf.write_text('''[[stack]]
+id = "syn"
+name = "Syn"
+summary = "s"
+main = "c"
+[[stack.component]]
+id = "c"
+name = "C"
+kind = "service"
+purpose = "p"
+readiness = "process"
+run_argv = ["./c"]
+  [[stack.component.require]]
+  check_file = "/usr/include/syn.h"
+  sources = ["stable", "dev"]
+  install = "sudo apt install -y libsyn-dev"
+  note = "syn headers"
+''')
+    svc = ControllerService(manifest_path=mf, system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    assert svc.stack("syn").components[0].source is None
+    assert [d["install"] for d in svc.install_dep_gate("syn")["block"]] == ["sudo apt install -y libsyn-dev"]
+    assert svc.install_dep_gate("syn", source="pinned") == {"block": [], "warn": []}
+
+
 # --- each lane site passes its own lane (S1-S10: the twin call on the same box differs only in the lane) ---------
 
 _CURL, _JSONCPP = "sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"

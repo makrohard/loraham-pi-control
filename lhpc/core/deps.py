@@ -16,7 +16,7 @@ from __future__ import annotations
 import re as _re
 from dataclasses import dataclass
 
-from . import svc_retry_sh
+from . import source_registry, svc_retry_sh
 from .lifecycle import (
     GROUP_MISSING_HINT,
     GROUP_RESTART_CMD,
@@ -56,6 +56,15 @@ class DepItem:
     #                      --with-gui). Still SHOWN — it is warn-level, never a mandatory core miss.
 
 
+def requirement_source(svc, comp) -> str:
+    """The install source `Requirement.holds_on` judges `comp` on: "binary" while a binary covers it, else its
+    source's recorded selector ("pinned" without a valid record), else "" (no source: every requirement holds)."""
+    if svc.binary_covers(comp.id):
+        return svc.BINARY_CHANNEL
+    src = getattr(comp, "source", None)
+    return source_registry.recorded_selector(svc._paths, src.path) if src is not None else ""
+
+
 def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
                  build_free=None, classify=None, artifact_note="", artifact_repair=None, source_of=None) -> list:
     """Every dependency of `stack_id`'s components, grouped by kind. `lifecycle`
@@ -70,7 +79,7 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
     daemon and MeshCom as binaries.
 
     `source_of(component) -> str` is the install source a component's requirements are judged on (the start gate's
-    `_requirement_source`); a requirement that does not hold on it (`Requirement.holds_on`) is left out. Absent:
+    `requirement_source`); a requirement that does not hold on it (`Requirement.holds_on`) is left out. Absent:
     "" (every requirement holds)."""
     _source_of = source_of if callable(source_of) else (lambda _c: "")
     _free = build_free if callable(build_free) else (lambda _cid: False)

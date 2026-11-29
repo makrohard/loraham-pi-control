@@ -460,7 +460,7 @@ class MaintenanceOpsMixin:
                                    classify=self.binary_requirement_class,
                                    artifact_note=self.ARTIFACT_MISSING_NOTE,
                                    artifact_repair=self.binary_artifact_repair,
-                                   source_of=self._requirement_source)
+                                   source_of=lambda c: deps.requirement_source(self, c))
         return deps.grouped(report)
 
     def _declared_dep_scopes(self) -> tuple[list[str], list[str], list[str]]:

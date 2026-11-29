@@ -12,6 +12,7 @@ from pathlib import Path
 from . import (
     config_save,
     daemon_control,
+    deps,
     listeners,
     platforms,
     runtime_fs,
@@ -574,7 +575,7 @@ class ParamsConfigMixin:
         out, by_key, decls, not_here = [], {}, {}, set()
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
-            src = source or self._requirement_source(c)
+            src = source or deps.requirement_source(self, c)
             for req in c.requires:
                 key = req.install or req.cmd or req.check_file or req.absent_file
                 if not key:
