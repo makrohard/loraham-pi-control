@@ -991,21 +991,24 @@ def test_a_power_token_in_the_stdin_payload_is_a_stop(tmp_path):
 
 
 # the run's own scratch directory is a random name (mktemp, letters + digits); rows 5 and 13 send with paths in it
-SCRATCH_SEND = TX_SETUP + 'sshrun() { touch "$EVD/ran"; }; tx K 1 control -- X PC f.txt "touch \\"\\$RAN\\"; : $SCRATCH/13-tx2.go$FORM"'
+SCRATCH_SEND = TX_SETUP + 'sshrun() { touch "$EVD/ran"; }; tx K 1 control -- X PC f.txt "touch \\"\\$RAN\\"; : $PRE$SCRATCH/13-tx2.go$FORM"'
 
 
 @pytest.mark.parametrize("name", ["rf-proof.TxP9aB", "rf-proof.powerQ", "rf-proof.SeTtX1"])
 def test_the_runs_own_scratch_name_never_counts_as_a_power_token(tmp_path, name):
     # red-before (037a6846): a scratch name holding a token STOPped every send that names a path in it
     (tmp_path / name).mkdir()
-    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / name), FORM="")
+    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / name), PRE="", FORM="")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (evd / "ran").exists()
 
 
-def test_a_power_token_next_to_the_scratch_path_is_still_a_stop(tmp_path):
+# only the scratch path itself is removed: a token on either side of it, spaced, glued or quoted, is still seen
+@pytest.mark.parametrize("pre, form", [("", " --txp 20"), ("--txp 20 ", ""), ("--txp=20", ""), ("'power'", "")],
+                         ids=["after", "before spaced", "before glued", "quoted before"])
+def test_a_power_token_next_to_the_scratch_path_is_still_a_stop(tmp_path, pre, form):
     (tmp_path / "rf-proof.ab12cd").mkdir()
-    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / "rf-proof.ab12cd"), FORM=" --txp 20")
+    r, evd = source_only(tmp_path, SCRATCH_SEND, SCRATCH=str(tmp_path / "rf-proof.ab12cd"), PRE=pre, FORM=form)
     assert r.returncode == 2
     assert stop_lines(r) == ["STOP: tx K: a send carries a power token (power is set only by the one setter): no TX"]
     assert not (evd / "ran").exists()
