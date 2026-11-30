@@ -241,12 +241,15 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     it. Then the release that ships them, by data only: the staged bytes become the templates and
     their digests are appended to the released history, the `staged` variants and their pin lines go,
     and the previous bytes become a `released` variant that reads `compatible` (0.13.0 did this for
-    0.12.1's three units). Two rules bind every later release: the operator
-    `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
-    `lhpc self-update --repair-integration` (one-click already needs `ok` units), and two byte
-    families of the three changed units stay accepted, current or `compatible` (the guard enforces
-    it): the 0.12.0/0.12.1 units and the 0.13.0 units. No 0.12.x has the update gate and 0.12.1 or
-    later reads the 0.13.0 units `compatible`, so a box can carry either family into any later
+    0.12.1's three units). 0.14.7, by the maintainer's decision, accepted and shipped the five service
+    units without `ProtectKernelModules=` in one release: a downgrade to 0.14.6 or older restores at
+    boot only after that release's `lhpc self-update --repair-integration`. Two rules bind every later
+    release: the operator `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
+    `lhpc self-update --repair-integration` (one-click already needs `ok` units), and the byte
+    families an ungated 0.12.x updater can carry stay accepted, current or `compatible` (the guard
+    enforces it): the 0.12.0/0.12.1 and the 0.13.0..0.14.6 units of web, nginx and boot restore, and
+    the 0.5.0..0.14.6 units of the helper and the nginx restart. No 0.12.x has the update gate and
+    0.12.1 or later reads the 0.13.0 units `compatible`, so a box can carry any of them into any later
     release: back to 0.12.1 after 0.13.0, or repaired on 0.13.0, back to any 0.12.x and then
     straight on with that release's updater. Other accepted digests are append-only
     within a minor line; a minor may prune them, with a CHANGELOG note naming the releases whose units
@@ -254,12 +257,13 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     (also skipping over it) does not restore at boot until that older release's repair rewrites its
     own units.
   - **Variants:** `_COMPATIBLE_EDITS` maps a unit to marked variants, each a set of edits:
-    `released` (bytes a release shipped, so a box can carry them) or `staged` (the bytes the next
-    release will ship, never shipped yet; today the five service units without one hardening line,
-    [why](install-pc.md#1-supported-systems)); `verify` accepts any variant's render.
+    `released` (bytes a release shipped, so a box can carry them; today 0.12.0/0.12.1's and
+    0.13.0..0.14.6's, which hold `ProtectKernelModules=`, refused by Ubuntu 26.04 in a user unit) or
+    `staged` (the bytes the next release will ship, never shipped yet; none today); `verify` accepts
+    any variant's render.
     `unit-templates-compatible.sha256` pins one line per variant with its mark. Every variant renders
     to its pin and differs from the current unit; the released-history check applies to `released`
-    lines only; and both families above are checked against current-or-any-`released` variant, so the
+    lines only; and the families above are checked against current-or-any-`released` variant, so the
     guard fails on a change that would lose one, naming it.
   - **The proof a patch needs** is what its change calls for. A pin move: the binary builder's
     smoke and clean-runtime test plus the

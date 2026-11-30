@@ -11,3 +11,8 @@ c4d477cb51b813e18a025612cc469e340320afb9ba5c7536701c5abb565ee818  lhpc-firewall-
 00e6e592fe51dd2588771cc79cd5bbbd9b30c325b9809e09de805986bc2cb844  lhpc-web.service  0.13.0
 f4e25da2b90bd029d0fbb3618b1a7646d7a1b6fd781fa746a6d11c8f246734de  lhpc-nginx.service  0.13.0
 4c02be609b12fe82715b863b817004b2dadbc32dedbac4d5735bbb690124b539  lhpc-boot-restore.service  0.13.0
+842409a55966779359ad161bd7cb43e15bb102d37c284263e6c505e6d84b7584  lhpc-web.service  0.14.7
+39312c4286c31bced5668ac490921a75b756c9fc6e6482ed8aa9b714b6e9ba94  lhpc-selfupdate.service  0.14.7
+c0e2d3c4f703840b2eb73b49cfddc349a5a45eea8f38fbde857173a6b9d713de  lhpc-nginx.service  0.14.7
+51ccf639d870b6e746e427f35c66c4f6cffdacb0f952e3b5434f4bb80bcb0770  lhpc-nginx-restart.service  0.14.7
+37fb3d83129e1aabc9a6b8abd23beac7509372b4d9765edecc9c7d3ed8c289db  lhpc-boot-restore.service  0.14.7

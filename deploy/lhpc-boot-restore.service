@@ -50,7 +50,6 @@ Environment=PIP_CACHE_DIR=%h/loraham-pi-control/build/tool-cache/pip
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH
 RestrictNamespaces=true

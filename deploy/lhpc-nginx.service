@@ -36,7 +36,6 @@ ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=%h/loraham-pi-control /tmp
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true

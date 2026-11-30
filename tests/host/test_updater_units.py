@@ -454,10 +454,14 @@ def test_verify_and_integration_cover_the_restart_units(tmp_path):
     assert U.integration(ud, ROOT)["status"] == "overridden"
 
 
-# --- the other release's units (the staged migration: `compatible`) ---------------------------
+# --- the other releases' units (the unit migration: `compatible`) ------------------------------
+
+# The units 0.14.7 changed (it dropped ProtectKernelModules=); the two .path units did not change.
+_SERVICES = {U.WEB_UNIT, U.HELPER_UNIT, U.NGINX_UNIT, U.RESTART_UNIT, U.BOOT_RESTORE_UNIT}
+
 
 def _next_set(root, co, venv):
-    """The unit set as the other release installs it: its three changed units, the rest current."""
+    """The unit set as another release installs it: each unit's first released variant, the rest current."""
     return {k: U.render_compatible(k, root, co, venv) or U.render(k, root, co, venv) for k in U.ALL_UNITS}
 
 
@@ -469,40 +473,44 @@ def _next_set(root, co, venv):
 def test_the_other_releases_units_read_compatible_for_any_root(tmp_path, root):
     co, venv = f"{root}/src/loraham-pi-control", f"{root}/venv/lhpc"
     ud = _install(tmp_path, **_next_set(root, co, venv))
-    changed = {U.WEB_UNIT, U.NGINX_UNIT, U.BOOT_RESTORE_UNIT}
     assert {k: U.verify(ud, k, root, co, venv) for k in U.ALL_UNITS} == {
-        k: (U.COMPATIBLE if k in changed else U.OK) for k in U.ALL_UNITS}
+        k: (U.COMPATIBLE if k in _SERVICES else U.OK) for k in U.ALL_UNITS}
     assert U.integration(ud, root)["status"] == "compatible"
 
 
 _PKM = "ProtectKernelModules=true\n"
+_PCG = "ProtectControlGroups=true\n"
 
 
-def _without_pkm(root):
-    """The unit set as the next release installs it: each unit's public render without
-    `ProtectKernelModules=true` (Ubuntu 26.04 refuses it in a user unit)."""
-    return {k: U.render(k, *U.deployment_paths(root)).replace(_PKM, "") for k in U.ALL_UNITS}
+def _with_pkm(root):
+    """The unit set as 0.13.0..0.14.6 installed it: each unit's public render with
+    `ProtectKernelModules=true` back after `ProtectControlGroups=true` (0.14.7 dropped it:
+    Ubuntu 26.04 refuses it in a user unit)."""
+    return {k: U.render(k, *U.deployment_paths(root)).replace(_PCG, _PCG + _PKM) for k in U.ALL_UNITS}
 
 
 @pytest.mark.parametrize("root", [ROOT, "/srv/lhpc", "/tmp"])
-def test_the_next_releases_units_without_protectkernelmodules_read_compatible_for_any_root(tmp_path, root):
+def test_the_previous_releases_units_with_protectkernelmodules_read_compatible_for_any_root(tmp_path, root):
     paths = U.deployment_paths(root)
-    units = _without_pkm(root)
+    units = _with_pkm(root)
     changed = {k for k in U.ALL_UNITS if units[k] != U.render(k, *paths)}
-    assert changed == {U.WEB_UNIT, U.HELPER_UNIT, U.NGINX_UNIT, U.RESTART_UNIT, U.BOOT_RESTORE_UNIT}
-    assert all("\nNoNewPrivileges=true\n" in units[k] for k in changed)   # only that one line went
+    assert changed == _SERVICES
+    assert all(units[k].count(_PKM) == 1 for k in changed)            # the one line, once
     ud = _install(tmp_path, **units)
     assert {k: U.verify(ud, k, *paths) for k in U.ALL_UNITS} == {
         k: (U.COMPATIBLE if k in changed else U.OK) for k in U.ALL_UNITS}
     integ = U.integration(ud, root)
     assert integ["status"] == "compatible"
     assert "lhpc self-update --repair-integration" in U.update_refusal(integ)
+    # control: this version's units hold no such line and read ok
+    ud = _install(tmp_path / "now", **{k: U.render(k, *paths).replace(_PKM, "") for k in U.ALL_UNITS})
+    assert U.integration(ud, root)["status"] == "ok"
 
 
-def test_the_previous_and_the_next_releases_units_read_compatible_side_by_side(tmp_path):
+def test_the_0_12_and_the_0_14_6_units_read_compatible_side_by_side(tmp_path):
     units = {k: U.render(k, ROOT, CO, VENV) for k in U.ALL_UNITS}
     units[U.WEB_UNIT] = U.render_compatible(U.WEB_UNIT, ROOT, CO, VENV)
-    units[U.NGINX_UNIT] = _without_pkm(ROOT)[U.NGINX_UNIT]
+    units[U.NGINX_UNIT] = _with_pkm(ROOT)[U.NGINX_UNIT]
     ud = _install(tmp_path, **units)
     assert [U.verify(ud, k, ROOT, CO, VENV) for k in (U.WEB_UNIT, U.NGINX_UNIT)] == [U.COMPATIBLE] * 2
     assert U.integration(ud, ROOT)["status"] == "compatible"
@@ -527,8 +535,7 @@ def test_a_broken_next_render_never_raises_in_verify(tmp_path, monkeypatch):
 def test_write_set_rewrites_a_compatible_set_to_this_versions_units(tmp_path):
     ud = _install(tmp_path, **_next_set(ROOT, CO, VENV))
     actions = dict(U.write_set(ud, ROOT))
-    assert {k for k, a in actions.items() if a == "restored"} == {
-        U.WEB_UNIT, U.NGINX_UNIT, U.BOOT_RESTORE_UNIT}
+    assert {k for k, a in actions.items() if a == "restored"} == _SERVICES
     assert U.integration(ud, ROOT)["status"] == "ok"
 
 
@@ -550,7 +557,7 @@ def test_a_repair_interrupted_after_any_unit_leaves_a_set_that_restores_and_comp
     with pytest.raises(OSError, match="injected"):
         U.write_set(ud, ROOT)
     monkeypatch.setattr(U.os, "replace", real)
-    changed = [u for u in U.ALL_UNITS if u in (U.WEB_UNIT, U.NGINX_UNIT, U.BOOT_RESTORE_UNIT)]
+    changed = [u for u in U.ALL_UNITS if u in _SERVICES]
     assert [Path(d).name for d in calls] == changed[:k]          # the branch under test ran
     verdicts = {u: U.verify(ud, u, ROOT, CO, VENV) for u in changed}
     assert verdicts == {u: (U.OK if i < k - 1 else U.COMPATIBLE) for i, u in enumerate(changed)}
@@ -587,7 +594,7 @@ def test_verify_file_reads_one_file_as_verify_does(tmp_path):
 def test_the_module_cli_renders_the_compatible_unit_and_verifies_a_file(tmp_path, capsys):
     assert U._main(["x", "render-compatible", U.NGINX_UNIT, ROOT, CO, VENV]) == 0
     assert capsys.readouterr().out == U.render_compatible(U.NGINX_UNIT, ROOT, CO, VENV)
-    assert U._main(["x", "render-compatible", U.HELPER_UNIT, ROOT, CO, VENV]) == 1   # unchanged unit
+    assert U._main(["x", "render-compatible", U.PATH_UNIT, ROOT, CO, VENV]) == 1   # unchanged unit
     f = tmp_path / "u"
     f.write_text(U.render_compatible(U.NGINX_UNIT, ROOT, CO, VENV))
     capsys.readouterr()

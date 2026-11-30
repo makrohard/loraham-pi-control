@@ -128,7 +128,6 @@ Environment=PIP_CACHE_DIR={root}/build/tool-cache/pip
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH
 RestrictNamespaces=true
@@ -187,7 +186,6 @@ Environment=PIP_CACHE_DIR={root}/build/tool-cache/pip
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
@@ -251,7 +249,6 @@ ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths={root} /tmp
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
@@ -301,7 +298,6 @@ ReadWritePaths={root} /tmp
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=true
@@ -383,7 +379,6 @@ Environment=PIP_CACHE_DIR={root}/build/tool-cache/pip
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH
 RestrictNamespaces=true
@@ -403,8 +398,9 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
 # --------------------------------------------------------------------------- other releases' units
 # The units of the releases on the other side of a unit migration, as marked variants of exact edits
 # of the templates above (old, new). RELEASED: a variant a release shipped, so a box can carry it
-# (here 0.12.0/0.12.1's units). STAGED: a variant the next release will ship, never shipped yet (here
-# the units without ProtectKernelModules=, which Ubuntu 26.04 refuses in a user unit). An
+# (here 0.12.0/0.12.1's units and 0.13.0..0.14.6's, which hold ProtectKernelModules=; Ubuntu 26.04
+# refuses it in a user unit). STAGED: a variant the next release will ship, never shipped yet (none
+# today). An
 # installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
 # runs on it, so a box updated from or to that release restores before `lhpc self-update
 # --repair-integration` rewrites this version's. No replacement text contains a brace (the template
@@ -413,22 +409,24 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
 # tests/host/test_unit_templates_frozen.py fails on it.
 RELEASED = "released"
 STAGED = "staged"
-_NO_PKM = (("ProtectKernelModules=true\n", ""),)
+# 0.13.0..0.14.6's service units: today's plus the ProtectKernelModules= line 0.14.7 dropped.
+_WITH_PKM = (("ProtectControlGroups=true\n", "ProtectControlGroups=true\nProtectKernelModules=true\n"),)
 _COMPATIBLE_EDITS = {
     WEB_UNIT: ((RELEASED, (
         ("# runtime root + /tmp for lhpc itself.\n",
          "# runtime root + /tmp for lhpc itself; %h/.meshcore_nm because a stack GUI started under "
          "this\n# unit (meshcore-nodegui) keeps its sessions/settings/favourites there. %h expanded "
          "by systemd.\n"),
-        (" /tmp\n", " -%h/.meshcore_nm /tmp\n"))), (STAGED, _NO_PKM)),
-    HELPER_UNIT: ((STAGED, _NO_PKM),),
+        (" /tmp\n", " -%h/.meshcore_nm /tmp\n"), *_WITH_PKM)), (RELEASED, _WITH_PKM)),
+    HELPER_UNIT: ((RELEASED, _WITH_PKM),),
     NGINX_UNIT: ((RELEASED, (
         ("# firewall is absent or nothing remote is desired. Exits non-zero (nginx then does not\n"
          "# start) only when that loopback-only config cannot be established.\n",
-         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),)),
-                 (STAGED, _NO_PKM)),
-    RESTART_UNIT: ((STAGED, _NO_PKM),),
-    BOOT_RESTORE_UNIT: ((RELEASED, ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"),)), (STAGED, _NO_PKM)),
+         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),
+        *_WITH_PKM)), (RELEASED, _WITH_PKM)),
+    RESTART_UNIT: ((RELEASED, _WITH_PKM),),
+    BOOT_RESTORE_UNIT: ((RELEASED, ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"), *_WITH_PKM)),
+                        (RELEASED, _WITH_PKM)),
 }
 
 

@@ -1335,18 +1335,21 @@ def test_the_other_releases_web_unit_proves_the_console_with_a_note(tmp_path, mo
     assert "units-compatible:" in why and "lhpc self-update --repair-integration" in why
 
 
-def test_the_next_releases_web_unit_proves_the_console_with_a_note(tmp_path, monkeypatch):
-    # The next release's web unit drops ProtectKernelModules (Ubuntu 26.04 refuses it in a user
-    # unit). It is `compatible`: proven, the reason being the units-compatible note.
+def test_the_0_14_6_web_unit_proves_the_console_with_a_note(tmp_path, monkeypatch):
+    # 0.13.0..0.14.6's web unit holds ProtectKernelModules (0.14.7 dropped it: Ubuntu 26.04 refuses
+    # it in a user unit). It is `compatible`: proven, the reason being the units-compatible note;
+    # this version's web unit is proven with no note.
     from lhpc.core import updater_units as U
     home = tmp_path / "home"
     ud = home / ".config" / "systemd" / "user"
     (ud / "default.target.wants").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     text = U.render(U.WEB_UNIT, *U.deployment_paths(str(tmp_path)))
-    assert "\nProtectKernelModules=true\n" in text
     (ud / U.WEB_UNIT).write_text(text.replace("ProtectKernelModules=true\n", ""))
     (ud / "default.target.wants" / U.WEB_UNIT).symlink_to(ud / U.WEB_UNIT)
+    assert _svc(tmp_path)._web_integration_proven() == (True, "")
+    pcg = "ProtectControlGroups=true\n"
+    (ud / U.WEB_UNIT).write_text(text.replace(pcg, pcg + "ProtectKernelModules=true\n"))
     assert _svc(tmp_path)._web_integration_proven() == (True, U.COMPATIBLE_NOTE)
 
 

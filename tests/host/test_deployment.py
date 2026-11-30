@@ -39,10 +39,24 @@ def _active_directives(text: str) -> list[str]:
     return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
 
 
+def test_no_user_unit_holds_protectkernelmodules():
+    # Ubuntu 26.04 refuses ProtectKernelModules= in a user unit (218/CAPABILITIES: its AppArmor
+    # restricts unprivileged user namespaces), and in a user manager it guards nothing (no
+    # CAP_SYS_MODULE there). 0.14.7 dropped it from every unit; neither a render nor a deploy/ copy
+    # may bring it back.
+    from lhpc.core import updater_units as U
+    paths = U.deployment_paths("%h/loraham-pi-control")
+    for kind in U.ALL_UNITS:
+        for text in (U.render(kind, *paths), (_ROOT / "deploy" / kind).read_text()):
+            keys = {d.split("=", 1)[0] for d in _active_directives(text)}
+            assert "ProtectKernelModules" not in keys, kind
+            assert kind.endswith(".path") or "NoNewPrivileges" in keys, kind
+
+
 def test_unit_has_least_privilege_hardening():
     active = _active_directives(_UNIT.read_text())
     for directive in ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=read-only",
-                      "ProtectKernelModules=true", "RestrictNamespaces=true", "PrivateTmp=false"):
+                      "RestrictNamespaces=true", "PrivateTmp=false"):
         assert directive in active, directive
     assert "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH" in active
     # Writable areas: the runtime root and /tmp ONLY — never broad $HOME or /var.

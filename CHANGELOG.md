@@ -4,17 +4,14 @@
 
 - loraham-rns-interface: 6c92f2291 -> fa3c702cb (v0.4.2), used by rns-lora-interface
 
-Changed
-
-- Boot restore, status, doctor and uninstall accept the next release's user units, which drop `ProtectKernelModules=`,
-  as *compatible*; no installed unit changes in this release.
-
 Fixed
 
 - Reticulum: when the node's port is taken but refuses connections, a radio's card no longer brings up the box's
   radios in a second Reticulum.
 - Reticulum: an app started on the node (lxmd, NomadNet, Sideband) while the node's port is taken but refuses
   connections no longer brings up the box's radio itself.
+- Install on a PC: on Ubuntu 26.04 the web console starts (LHPC's user units no longer carry
+  `ProtectKernelModules=`).
 - Install on a PC: `bootstrap-deps.sh` installs `dbus-user-session` and `lhpc doctor` names it when it is missing;
   without it the web console did not start (226/NAMESPACE).
 - Install by hand (README step 5, docs/install-pc.md step 4): a last line now installs the WebGUI's units; without
@@ -24,6 +21,8 @@ Fixed
 
 Upgrading from 0.14.6
 
+- Every box, once after the update: `lhpc self-update --repair-integration`; until then status and doctor name it and
+  `lhpc self-update --apply` refuses. A box installed by hand runs the next step instead (it includes this one).
 - A box installed by hand (README step 5 or docs/install-pc.md step 4): run `lhpc self-update --repair-integration &&
   lhpc webserver init && lhpc webserver start-service` once (it installs the WebGUI's units).
 - A PC without dbus-user-session (`dpkg -s dbus-user-session` fails): first `sudo apt install -y dbus-user-session`,

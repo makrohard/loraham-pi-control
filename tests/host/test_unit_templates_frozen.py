@@ -20,12 +20,13 @@ renders.
 The staged migration's data is guarded here too: `unit-templates-released.sha256` is the
 append-only history of every digest a release shipped (it only grows, and every current digest is
 in it), and `unit-templates-compatible.sha256` pins every other release's unit variant
-(`updater_units._COMPATIBLE_EDITS`, one line per variant, marked `released` or `staged`) both ways:
-none equal to its current unit, every `released` one in the released history.
-Two byte families of the three changed units stay accepted, current or `compatible`, in every later
-release (docs/maintenance.md, *Changing a unit*): the 0.12.0/0.12.1 units and the 0.13.0 units. No
-0.12.x has the update gate, and 0.12.1–0.12.11 read 0.13.0's units `compatible`, so a box can carry
-either family into any later release: back to 0.12.1 after 0.13.0, or repaired on 0.13.0, back to any
+(`updater_units._COMPATIBLE_EDITS`, one line per variant, marked `released` or `staged`; no `staged`
+line today) both ways: none equal to its current unit, every `released` one in the released history.
+The byte families an ungated 0.12.x updater can carry stay accepted, current or `compatible`, in every
+later release (docs/maintenance.md, *Changing a unit*): the 0.12.0/0.12.1 and the 0.13.0..0.14.6
+units of web, nginx and boot restore, and the 0.5.0..0.14.6 units of the helper and the nginx restart.
+No 0.12.x has the update gate, and 0.12.1–0.12.11 read 0.13.0's units `compatible`, so a box can carry
+any of them into any later release: back to 0.12.1 after 0.13.0, or repaired on 0.13.0, back to any
 0.12.x and then straight on with that release's updater.
 """
 from __future__ import annotations
@@ -53,7 +54,11 @@ PERMANENT = {
         "0.13.0": "f4e25da2b90bd029d0fbb3618b1a7646d7a1b6fd781fa746a6d11c8f246734de"},
     "lhpc-boot-restore.service": {
         "0.12.0/0.12.1": "ecb2dde6c6f48476acc0d6f216fb30d3d9ef8087a530607b1e876448382c3652",
-        "0.13.0": "4c02be609b12fe82715b863b817004b2dadbc32dedbac4d5735bbb690124b539"}}
+        "0.13.0": "4c02be609b12fe82715b863b817004b2dadbc32dedbac4d5735bbb690124b539"},
+    "lhpc-selfupdate.service": {
+        "0.5.0-0.14.6": "c10ab4d516da4b38824c9af955ba2cd012d0de4d6d776fcd297bade33108813e"},
+    "lhpc-nginx-restart.service": {
+        "0.5.0-0.14.6": "047a1056eb4994ea7f23219a69792c955fdc9c62d377a13e419a0df392394fc6"}}
 # The released history as 0.12.0 left it: the history only grows, so every one of these stays.
 SEED = """67ee9e95fa5f14b3f1e0c7c2ab8a76671f3b5521963438f5980c08110eab267e  lhpc-web.service  0.5.0-0.12.0
 c10ab4d516da4b38824c9af955ba2cd012d0de4d6d776fcd297bade33108813e  lhpc-selfupdate.service  0.5.0-0.12.0
@@ -195,27 +200,25 @@ def test_a_compatible_unit_never_released_or_the_pre_contract_units_dropped_fail
 
 def test_a_staged_variant_needs_no_history_but_must_differ_and_render():
     current, history, pins = _pairs(FROZEN), _history(RELEASED.read_text()), _pins(COMPATIBLE)
-    staged = {pin for pin in pins if pin[2] == U.STAGED}
-    assert {name for name, _d, _m in staged} == {U.WEB_UNIT, U.HELPER_UNIT, U.NGINX_UNIT, U.RESTART_UNIT,
-                                                 U.BOOT_RESTORE_UNIT}
-    assert not [pin for pin in staged if (pin[1], pin[0]) in history]  # never shipped: no history line
-    assert _guard(current, history, pins, pins) == []
-    web = next(pin for pin in staged if pin[0] == U.WEB_UNIT)
-    same = pins - {web} | {(U.WEB_UNIT, current[U.WEB_UNIT], U.STAGED)}
+    assert {pin[2] for pin in pins} == {U.RELEASED}                    # none staged today
+    staged = pins | {(U.WEB_UNIT, "4" * 64, U.STAGED)}                 # never shipped: no history line
+    assert _guard(current, history, staged, staged) == []
+    same = pins | {(U.WEB_UNIT, current[U.WEB_UNIT], U.STAGED)}
     assert f"compatible unit equals its current unit: {U.WEB_UNIT}" in _guard(current, history, same, same)
-    drifted = pins - {web} | {(U.WEB_UNIT, "3" * 64, U.STAGED)}
-    assert f"compatible units differ from their pinned digests: {sorted(pins ^ drifted)}" in _guard(
-        current, history, pins, drifted)
+    drifted = pins | {(U.WEB_UNIT, "3" * 64, U.STAGED)}
+    assert f"compatible units differ from their pinned digests: {sorted(staged ^ drifted)}" in _guard(
+        current, history, staged, drifted)
 
 
-def test_the_next_unit_change_must_keep_the_0_13_0_units_accepted():
-    # Repaired on 0.13.0, back to any 0.12.x (no update gate; it reads 0.13.0's units `compatible`),
-    # then straight to a later release: that release must still accept 0.13.0's bytes.
-    current, history = _pairs(FROZEN), _history(RELEASED.read_text())
-    current[U.WEB_UNIT] = "0" * 64                              # the next change of the web unit
-    errors = _guard(current, history + [("0" * 64, U.WEB_UNIT)], _pins(COMPATIBLE),
-                    _pins(COMPATIBLE))
-    assert errors == [f"permanently accepted unit neither current nor compatible: {U.WEB_UNIT} (0.13.0)"]
+def test_every_unit_change_keeps_the_carried_families_accepted():
+    # 0.14.7 changed all five service units; a box can still carry 0.13.0..0.14.6's (for the helper
+    # and the nginx restart 0.5.0..0.14.6's) bytes in: dropping one such released variant fails.
+    current, history, pins = _pairs(FROZEN), _history(RELEASED.read_text()), _pins(COMPATIBLE)
+    lost = "permanently accepted unit neither current nor compatible"
+    for name, family in ((U.WEB_UNIT, "0.13.0"), (U.HELPER_UNIT, "0.5.0-0.14.6"),
+                         (U.RESTART_UNIT, "0.5.0-0.14.6")):
+        dropped = {pin for pin in pins if (pin[0], pin[1]) != (name, PERMANENT[name][family])}
+        assert _guard(current, history, dropped, dropped) == [f"{lost}: {name} ({family})"]
 
 
 def test_every_compatible_edit_matches_its_template_once_and_has_no_brace():

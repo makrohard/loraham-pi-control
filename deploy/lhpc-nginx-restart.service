@@ -36,7 +36,6 @@ ReadWritePaths=%h/loraham-pi-control /tmp
 InaccessiblePaths=%t/bus %t/systemd/private
 PrivateTmp=false
 ProtectControlGroups=true
-ProtectKernelModules=true
 ProtectKernelTunables=true
 RestrictAddressFamilies=AF_UNIX
 RestrictNamespaces=true
