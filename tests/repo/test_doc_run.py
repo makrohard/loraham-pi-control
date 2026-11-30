@@ -804,7 +804,6 @@ def test_the_pages_lhpc_block_is_the_readmes_manual_block():
     assert manual in _page_blocks()
 
 
-
 def test_install_pc_by_hand_installs_the_units():
     # The by-hand install ends like install.sh without --no-service: README's own after-`--no-service` line installs
     # the console's units in step 4, before step 5's reboot starts them.
@@ -815,6 +814,7 @@ def test_install_pc_by_hand_installs_the_units():
     at = next(i for i, b in enumerate(blocks) if "lhpc bootstrap --yes" in b)
     assert units in blocks[at].splitlines()
     assert blocks.index("sudo reboot\n") == at + 1
+
 
 @pytest.mark.parametrize("answer, ok", [("200", True), ("302", False), ("204", False), ("404", False)])
 def test_the_webgui_block_passes_only_on_200(tmp_path, answer, ok):

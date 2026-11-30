@@ -96,7 +96,8 @@ Open it in the browser on the PC. From another machine: [README step 8](../READM
 ## 8. The radio
 
 Plug the stick in and add it on the console's *Add Hardware* page ([Adding a stick](usb-radios.md#adding-a-stick));
-step 3 did the USB setup.
+step 3 did the USB setup. [Which stacks a stick runs](usb-radios.md#which-stacks-a-stick-runs) lists the stacks per
+stick.
 
 ## Firewall
 
