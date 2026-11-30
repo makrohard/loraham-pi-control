@@ -124,6 +124,35 @@ def test_every_controller_dep_has_a_copyable_install_command(tmp_path):
     assert flask["install"] == f"{sys.executable} -m pip install '{declared}'"
 
 
+
+_USER_BUS = "/usr/lib/systemd/user/dbus.socket"     # shipped by dbus-user-session (measured: Debian 13, 26.04, Pi)
+
+
+@pytest.mark.no_default_user_bus
+def test_the_user_bus_package_is_a_required_apt_dependency(tmp_path):
+    # The console's units need the user D-Bus (%t/bus); without dbus-user-session they die 226/NAMESPACE.
+    def entry(paths):
+        svc = ControllerService(system=FakeSystem(paths=paths).system, paths=Paths(runtime_root=tmp_path))
+        apt = next(g for g in svc.controller_system_deps() if g["title"] == "System packages (apt)")
+        return next(d for d in apt["deps"] if d["what"] == "dbus-user-session")
+    absent, present = entry(set()), entry({_USER_BUS})
+    assert absent["required"] is True
+    assert absent["install"] == "sudo apt install -y dbus-user-session"
+    assert absent["satisfied"] is False
+    assert present["satisfied"] is True
+
+
+@pytest.mark.no_default_user_bus
+def test_doctor_names_the_missing_user_bus_package_with_its_apt_line(tmp_path):
+    def doctor(paths):
+        return ControllerService(system=FakeSystem(paths=paths).system,
+                                 paths=Paths(runtime_root=tmp_path)).doctor()
+    missing, present = doctor(set()), doctor({_USER_BUS})
+    assert "  dbus-user-session: MISSING — sudo apt install -y dbus-user-session" in missing.details
+    assert not missing.ok
+    assert "  dbus-user-session: present" in present.details
+    assert present.ok
+
 def test_build_requires_manifest_validation():
     base = {
         "stack": [{

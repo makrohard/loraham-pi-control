@@ -100,8 +100,9 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
    interpreter, so their `conftest.py` inserts their package on `sys.path` — that insert only.
 8. **Autouse fixtures isolate the host, and say so.** They give the test a temporary runtime root,
    HOME, firewall state and an empty host process/socket table, refuse real binary-channel downloads and
-   real `pip install`, and reap spawned helpers. The two that supply a product baseline — radio hardware
-   and a graphical session — are opt-out by marker (`no_default_hardware`, `no_default_display`).
+   real `pip install`, and reap spawned helpers. The three that supply a product baseline — radio hardware,
+   a graphical session and the user D-Bus package — are opt-out by marker (`no_default_hardware`,
+   `no_default_display`, `no_default_user_bus`).
    Two sanctioned gaps, both in `host/test_deploy_scripts.py` and stated there: the `slow`
    full-install tests run `install.sh` as shipped, so pip reaches PyPI from a bash subprocess the
    in-process guard cannot see ([the planned fix](../docs/maintenance.md#gates-that-still-fetch-at-test-time));
@@ -149,8 +150,8 @@ All markers are declared in `pyproject.toml`; `--strict-markers` rejects a typo.
   `conftest.py`. The checker refuses an unmarked one; a line outside any test carries `# wallclock: <reason>`.
 - `slow` marks the real-venv builds, the timed loops and the timed waits (a test that spends less than half its
   wall time on CPU and runs at least 1.0 s on a serial run).
-- `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware` and
-  `no_default_display` state an environmental requirement or opt-out; `needs_git_checkout` skips in a
+- `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware`,
+  `no_default_display` and `no_default_user_bus` state an environmental requirement or opt-out; `needs_git_checkout` skips in a
   source export and fails under CI (`CI` is 1 or true).
 
 ## How to run
@@ -282,8 +283,8 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **F3** `slow` marks a test whose CPU share is below 0.5 and whose serial wall time is at least 1.0 s;
   `-m 'not slow'` excludes it.
   **CI WARN** for a new test that builds a venv, runs `pip install` or loops on `monotonic` without it
-- **F4** `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware` and
-  `no_default_display` state an environment need or an opt-out.
+- **F4** `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware`,
+  `no_default_display` and `no_default_user_bus` state an environment need or an opt-out.
 
 ### G. Lanes and how to run
 

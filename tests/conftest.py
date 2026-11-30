@@ -419,6 +419,17 @@ def _default_display(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _default_user_bus(request, monkeypatch):
+    """A deployed box has dbus-user-session (the console's units need its user D-Bus); a test host or FakeSystem
+    may not. So the test BASELINE has it; tests about the missing package opt out with
+    @pytest.mark.no_default_user_bus (then the real socket-unit probe runs on the injected fs)."""
+    if request.node.get_closest_marker("no_default_user_bus"):
+        return
+    from lhpc.core import service_selfupdate
+    monkeypatch.setattr(service_selfupdate, "user_bus_installed", lambda fs: True)
+
+
+@pytest.fixture(autouse=True)
 def _default_hardware(request, monkeypatch):
     """A fresh install has NO radio hardware configured (the daemon refuses to start), but nearly every
     test exercises a working box. So the test BASELINE defaults to the LoRaHAM dual-radio setup — i.e.

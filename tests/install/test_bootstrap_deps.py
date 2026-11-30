@@ -1528,6 +1528,14 @@ def test_readonly_failclosed_checks_run_before_any_mutation(tmp_path):
     assert "exit 3" not in spi_section
 
 
+
+def test_the_user_bus_package_rides_the_merged_apt_transaction(tmp_path):
+    """dbus-user-session gives the user D-Bus (%t/bus) the console's units need; a generic Debian image lacks it."""
+    r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"])
+    assert r.returncode == 0, r.stderr
+    merged = [ln for ln in apt.splitlines() if "install -y --no-install-recommends" in ln]
+    assert len(merged) == 1 and "dbus-user-session" in merged[0].split()
+
 # --- power controls (polkit rule for the console's Reboot/Shut down) ------------------------------
 
 

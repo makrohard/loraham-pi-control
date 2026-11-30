@@ -10,6 +10,8 @@ Fixed
   radios in a second Reticulum.
 - Reticulum: an app started on the node (lxmd, NomadNet, Sideband) while the node's port is taken but refuses
   connections no longer brings up the box's radio itself.
+- Install on a PC: `bootstrap-deps.sh` installs `dbus-user-session` and `lhpc doctor` names it when it is missing;
+  without it the web console did not start (226/NAMESPACE).
 
 ## 0.14.6
 
