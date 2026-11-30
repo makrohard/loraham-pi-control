@@ -124,7 +124,6 @@ def test_every_controller_dep_has_a_copyable_install_command(tmp_path):
     assert flask["install"] == f"{sys.executable} -m pip install '{declared}'"
 
 
-
 _USER_BUS = "/usr/lib/systemd/user/dbus.socket"     # shipped by dbus-user-session (measured: Debian 13, 26.04, Pi)
 
 
@@ -152,6 +151,7 @@ def test_doctor_names_the_missing_user_bus_package_with_its_apt_line(tmp_path):
     assert not missing.ok
     assert "  dbus-user-session: present" in present.details
     assert present.ok
+
 
 def test_build_requires_manifest_validation():
     base = {

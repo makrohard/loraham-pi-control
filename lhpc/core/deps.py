@@ -337,6 +337,16 @@ def network_rule_install_cmd(user: str) -> str:
     )
 
 
+# The user D-Bus socket unit dbus-user-session ships (measured on Debian 13, Ubuntu 26.04 and a Pi). Without that
+# package %t/bus never exists and the console's units (InaccessiblePaths=%t/bus) fail 226/NAMESPACE.
+USER_BUS_SOCKET_UNIT = "/usr/lib/systemd/user/dbus.socket"
+
+
+def user_bus_installed(fs) -> bool:
+    """dbus-user-session present: a file probe (GET-safe), the one seam the test baseline patches."""
+    return fs.exists(USER_BUS_SOCKET_UNIT)
+
+
 # --- time source (chrony disciplines the clock; gpsd feeds it GPS time over SHM) --------------
 # A Pi has no battery-backed clock (only the Pi 5 has an RTC), so an offline box boots with the
 # last time it happened to write, and every log line, certificate and receipt after that is

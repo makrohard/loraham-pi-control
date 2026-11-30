@@ -17,14 +17,6 @@ from .snapshot_memo import invalidates_snapshot
 
 _RETRY = "lhpc self-update --apply"
 _WRITABLE = " is group/other-writable"
-# The user D-Bus socket unit dbus-user-session ships (measured on Debian 13, Ubuntu 26.04 and a Pi). Without that
-# package %t/bus never exists and the console's units (InaccessiblePaths=%t/bus) fail 226/NAMESPACE.
-USER_BUS_SOCKET_UNIT = "/usr/lib/systemd/user/dbus.socket"
-
-
-def user_bus_installed(fs) -> bool:
-    """dbus-user-session present: a file probe (GET-safe), the one seam the test baseline patches."""
-    return fs.exists(USER_BUS_SOCKET_UNIT)
 
 
 class _FWAbort(Exception):
@@ -158,7 +150,7 @@ class SelfUpdateOpsMixin:
                  "install": "sudo apt install -y git",
                  "purpose": "self-update fast-forward, initial clone, source adoption"},
                 {"what": "dbus-user-session", "required": True,
-                 "satisfied": user_bus_installed(fs),
+                 "satisfied": _deps_mod.user_bus_installed(fs),
                  "install": "sudo apt install -y dbus-user-session",
                  "purpose": "the user D-Bus the console's units need (without it they fail 226/NAMESPACE); "
                             "takes effect after a reboot or a new login"},

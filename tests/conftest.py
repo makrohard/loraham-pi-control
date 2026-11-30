@@ -425,8 +425,8 @@ def _default_user_bus(request, monkeypatch):
     @pytest.mark.no_default_user_bus (then the real socket-unit probe runs on the injected fs)."""
     if request.node.get_closest_marker("no_default_user_bus"):
         return
-    from lhpc.core import service_selfupdate
-    monkeypatch.setattr(service_selfupdate, "user_bus_installed", lambda fs: True)
+    from lhpc.core import deps
+    monkeypatch.setattr(deps, "user_bus_installed", lambda fs: True)
 
 
 @pytest.fixture(autouse=True)
