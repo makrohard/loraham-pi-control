@@ -2,6 +2,8 @@
 and never constructs a Reticulum. RNS's own command-line clients (rnstatus, rnpath, ...) construct one: when the node's
 port is taken but refuses connections they start an instance of their own from the node's config and bring its radio
 up behind the node. So no file of the `lhpc` package invokes one of them, nor constructs `RNS.Reticulum(` itself.
+The lab's lanes keep the same rule: their one client of the node, testlab/lhpc_testlab/data/rns-path-request.py, is
+the only file there that constructs a Reticulum (one with no interface of its own).
 
 An invocation is an argv element naming the tool (`"rnstatus"` with its closing quote, also inside a `"bin" / "<tool>"`
 path join) or a `bin/<tool>` path; a name in prose or backticks is none. The canaries below prove each form is caught."""
@@ -9,6 +11,8 @@ import re
 from importlib import resources
 
 import pytest
+
+import repo_paths
 
 TOOLS = "rnstatus|rnpath|rnprobe|rncp|rnx|rnid|rnsd"
 _Q = "[\"']"
@@ -33,6 +37,30 @@ def test_no_package_file_invokes_an_rns_command_line_client_or_builds_a_reticulu
     files = list(_package_files(top))
     hits = [f"{f}:{n}" for f in files for n in _hits(f.read_text(encoding="utf-8", errors="replace"))]
     assert hits == [] and any(f.name == "rns-node-rpc.py" for f in files), hits   # anchor: the client was scanned
+
+
+# The lab's lanes and their package. Out of this scope, each for its reason: testlab/hardware and its tests (their own
+# guard, testlab/tests/hardware/test_kit_files.py), testlab/tests/unit and tests/ (fakes, stubs and canaries naming the
+# tools), .github/scripts/check-node-rpc.py (runs rnsd and the pinned clients on purpose, loopback, no radio).
+LAB = ("testlab/lhpc_testlab", "testlab/tests/release", "testlab/tests/acceptance", "testlab/tests/browser",
+       "testlab/tests/slowbuild")
+LAB_ALLOWED = {
+    # the one lab client of the node: a Reticulum with an empty [interfaces], attached or exit 2
+    ("testlab/lhpc_testlab/data/rns-path-request.py",
+     "reticulum = RNS.Reticulum(configdir=client_dir, loglevel=RNS.LOG_ERROR, require_shared_instance=True)"),
+    # an install check: the node's venv has RNS's tools (a file test, nothing runs)
+    ("testlab/tests/release/test_release_verify.py",
+     'rnstatus = svc._paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"'),
+}
+
+
+def test_no_lab_lane_file_invokes_an_rns_command_line_client_but_the_one_lab_client():
+    scanned = {top: list(_package_files(repo_paths.REPO / top)) for top in LAB}
+    assert all(scanned.values()), [top for top, files in scanned.items() if not files]   # every folder was scanned
+    hits = {(str(f.relative_to(repo_paths.REPO)), line.strip())
+            for files in scanned.values() for f in files
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines() if PATTERN.search(line)}
+    assert hits == LAB_ALLOWED                       # the client's own construction among them: it was scanned
 
 
 def test_the_scan_takes_every_python_shell_and_toml_file_at_any_depth(tmp_path):

@@ -17,6 +17,7 @@ import signal
 import socket
 import ssl
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -28,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from lhpc.core import build_regression as br
+from lhpc.core.assets import asset_path
 from lhpc_testlab import data_path
 from lhpc_testlab.testing import named, run_lhpc
 from lhpc_testlab.testing import running as running_instances
@@ -814,6 +816,36 @@ def lists_interface(out: str, name: str) -> bool:
     interface classes print themselves as `<class>[<name>]` (rns-lora-interface daemon.py / interface.py
     `__str__`), so the bracketed name is exact (`LoRa r1` never matches `[LoRa r10]`, nor another radio's interface)."""
     return f"[{name}]" in out
+
+
+PATH_REQUEST_SENT = "path request sent through the node"      # rns-path-request.py's line once it sent the request
+
+
+@contextlib.contextmanager
+def path_request_through_node(python, config_dir, client_dir, timeout: float = 60.0):
+    """One path request for a random destination, sent THROUGH the running Reticulum node by the lab's one client
+    (data/rns-path-request.py under the node's venv `python` with -I). The client has no interface of its own, so a
+    node that does not answer brings nothing up. Enters once the client is attached and has sent the request; the
+    client stays attached for the body (the caller waits there for the TX it causes) and is released on exit. Not
+    attached, or an exit status other than 0 after a completed body -> AssertionError (a body failure propagates as
+    itself). `timeout` bounds the whole run: the client is killed when it expires."""
+    argv = [str(python), "-I", str(data_path("rns-path-request.py")), str(config_dir),
+            str(asset_path("scripts/rns-node-rpc.py")), str(client_dir), os.urandom(16).hex()]
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    attached = completed = False
+    try:
+        attached = any(line.rstrip("\n") == PATH_REQUEST_SENT for line in proc.stdout)   # RNS's own log lines skipped
+        if attached:
+            yield
+            completed = True
+    finally:
+        _, err = proc.communicate()                                  # closes stdin: the client detaches and exits
+        timer.cancel()
+    if not attached or (completed and proc.returncode != 0):
+        raise AssertionError(f"{stack_regression('reticulum', 'readiness')}\nthe path request did not go through the "
+                             f"node (rc {proc.returncode}): {(err or '').strip()[-800:]}")
 
 
 def reticulum_peers_snapshot(env: dict, drain: float = 3.0) -> str:

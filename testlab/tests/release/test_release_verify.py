@@ -7,7 +7,6 @@ next claims it. Each case names its own evidence; none of them is a log grep.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import time
@@ -46,6 +45,7 @@ from lhpc_testlab.release import (
     meshchat_attached,
     meshcore_webui_healthy,
     openhop_set_up,
+    path_request_through_node,
     plugin_manager_markers,
     plugin_manager_pids,
     pty_readiness,
@@ -420,15 +420,26 @@ def test_release_reticulum(env, svc):
         f"{stack_regression('reticulum', 'readiness')}\n"
         f"the node's interface list does not name this instance's interface [{iface}]:\n{out[-1500:]}")
     # A busy channel, before lxmd / MeshChat / Sideband start (their announces would add TX lines). One path
-    # request for an unknown destination first goes out answered OK, so the busy tries follow a successful send
-    # on this connection (each result carries the next sequence, refused ones too). Then the lab's fake daemon
-    # refuses the next framed 868 TX twice and flags the OK as a send after a CAD timeout; the next path request
-    # must be logged as the interface logs it. Reticulum runs on 868 radios only. Logs are read from marks taken
-    # after the first request, not by their mtime.
-    rnpath = [str(rnstatus.with_name("rnpath")), "--config", str(root / "state" / "reticulum"), "-w", "8"]
-    subprocess.run([*rnpath, os.urandom(16).hex()], capture_output=True, text=True, timeout=60, check=False)
+    # request for an unknown destination, sent through the node, first goes out answered OK, so the busy tries
+    # follow a successful send on this connection (each result carries the next sequence, refused ones too). Then
+    # the lab's fake daemon refuses the next framed 868 TX twice and flags the OK as a send after a CAD timeout; the
+    # next path request must be logged as the interface logs it. Reticulum runs on 868 radios only. Logs are read
+    # from marks taken after the first request's TX, not by their mtime. The requests come from the lab's one client
+    # of the node, which has no interface of its own: RNS's rnpath would bring the radio up itself whenever the
+    # node's port does not answer.
+    node_config = root / "state" / "reticulum"
+    client = root / "state" / "testlab" / "rns-path-client"
+    python = rnstatus.with_name("python")
     rflog = root / "logs" / iface.split(" ", 1)[1] / "rf-reticulum.log"
     txlog = root / "state" / "testlab" / "tx.jsonl"
+    tx0 = file_mark(txlog)
+
+    def _first_request_sent():
+        return any(r.get("band") == "868" and r.get("result") == "OK"
+                   for r in map(json.loads, filter(str.strip, read_since(txlog, tx0).splitlines())))
+    with path_request_through_node(python, node_config, client):
+        assert wait_for(_first_request_sent, 30), readiness_failed(
+            env, "reticulum", "rns", "the node sent no 868 TX for the path request (tx.jsonl)")
     marks = {p: file_mark(p) for p in (rflog, txlog, *(root / "logs").glob("start-*.log"))}
     wrong = "the busy-channel check did not run"
 
@@ -440,8 +451,8 @@ def test_release_reticulum(env, svc):
         return not wrong
     set_lab_flags(env, txbusy_868=2, txcadtimeout_868=True)
     try:
-        subprocess.run([*rnpath, os.urandom(16).hex()], capture_output=True, text=True, timeout=60, check=False)
-        wait_for(_busy_try_logged, 30, every=1.0)
+        with path_request_through_node(python, node_config, client):
+            wait_for(_busy_try_logged, 30, every=1.0)
     finally:
         set_lab_flags(env, txbusy_868=0, txcadtimeout_868=False)      # re-read before lxmd starts
     assert not wrong, f"{stack_regression('reticulum', 'readiness')}\nbusy channel: {wrong}"
