@@ -17,6 +17,13 @@ Fixed
 - Add Hardware: on a box with no hardware list and no board set up (a PC), the first USB stick can be added and
   creates the list; after `lhpc hardware unset` the old-configuration banner no longer shows.
 
+Upgrading from 0.14.6
+
+- A PC installed by hand from docs/install-pc.md: run `lhpc self-update --repair-integration && lhpc webserver init &&
+  lhpc webserver start-service` once (it installs the WebGUI's units).
+- A PC without dbus-user-session (`dpkg -s dbus-user-session` fails): first `sudo apt install -y dbus-user-session`,
+  then the line above where it applies, then reboot.
+
 ## 0.14.6
 
 - meshcom-qemu-raspi: b4d3bc0c2 -> 32e9daa66 (pin/32e9daa), used by meshcom-gps-relay, meshcom-qemu
