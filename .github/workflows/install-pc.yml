@@ -21,10 +21,12 @@ jobs:
       matrix:
         include:
           - os: debian13
+            target: amd64-trixie
             url: https://cloud.debian.org/images/cloud/trixie/20261123-2671/debian-13-generic-amd64-20261123-2671.qcow2
             algo: sha512
             sum: 562a4614952657a6ab8a89cda56eaf1bc85c8dfea51155184267bb6b6361eff215baf6afa2f8c2c8c2bad328ac6c30eead80664286ef4c8538368aeb7f87104f
           - os: ubuntu2604
+            target: amd64-resolute
             url: https://cloud-images.ubuntu.com/releases/26.04/release-20261108/ubuntu-26.04-server-cloudimg-amd64.img
             algo: sha256
             sum: 7b90593f5532b49b7e3fe3d2743f0d1f0d822e5b07cebcd8e00c0df8069ecab9
@@ -33,6 +35,12 @@ jobs:
       EV: ${{ github.workspace }}/doc-run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Waits (bounded) for the train's binaries publish: the page's stack install takes the newest binary.
+      - name: The binary index lists ${{ matrix.target }} for its binary stacks
+        env:
+          TARGET: ${{ matrix.target }}
+        run: python3 .github/scripts/binaries_ready.py "$TARGET"
 
       - name: The runner
         run: |
