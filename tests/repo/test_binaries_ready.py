@@ -106,7 +106,11 @@ def test_the_page_step_runs_after_the_wait_in_a_venv_with_the_pinned_deps():
     names = [s.get("name", "") for s in steps]
     wait = names.index("The binary index lists ${{ matrix.target }} for its binary stacks")
     assert wait < next(i for i, n in enumerate(names) if n.startswith("The page, block by block"))
-    run = steps[wait]["run"].splitlines()
     # lhpc imports its pinned dependencies (cryptography): the runner's bare python3 has none of them
-    assert any("install" in line and "--require-hashes" in line and "-r requirements.lock" in line for line in run)
-    assert run[-1] == '"$RUNNER_TEMP/binaries-ready/bin/python" .github/scripts/binaries_ready.py "$TARGET"'
+    assert steps[wait]["run"].splitlines() == [
+        "set -euo pipefail",
+        ". .github/scripts/retry.sh",
+        'python3 -m venv "$RUNNER_TEMP/binaries-ready"',
+        'retry 3 "$RUNNER_TEMP/binaries-ready/bin/pip" install -q --require-hashes --no-deps -r requirements.lock',
+        '"$RUNNER_TEMP/binaries-ready/bin/python" .github/scripts/binaries_ready.py "$TARGET"',
+    ]
