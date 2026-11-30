@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.6
+
+- meshcom-qemu-raspi: b4d3bc0c2 -> 32e9daa66 (pin/32e9daa), used by meshcom-gps-relay, meshcom-qemu
+- MeshCom-Firmware: 5bca4703b -> 991119081 (v4.40a.11.22-44-g99111908), used by meshcom-firmware
+- openhop-repeater: 98444069e -> 521ff9c27 (1.1.4-247-g521ff9c), used by openhop-repeater-src
+- extra.meshtastic-web: 2.7.2 -> 2.8.1 (2.8.1)
+
 ## 0.14.5
 
 Added
