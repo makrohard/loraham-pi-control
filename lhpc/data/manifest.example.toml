@@ -1831,7 +1831,7 @@ main = "meshtastic"
   # fetches it, and meshtastic's binary install installs it in the same run.
   optional = true
   build_steps = [
-    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.7.2", "62657b85b4c24af4d44da2932b64143abdbf6e65a79fcb51fd0801d9540616e2"], announce = "[fetch] Meshtastic web client v2.7.2 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
+    { argv = ["bash", "{asset}/scripts/meshtastic-web-assets.sh", "{runtime}/build/tools/meshtastic-web/web", "2.8.1", "e889475c79e94d5bef2d3fc679ac3bbbc1d59158e15a48f1a33840361134aee6"], announce = "[fetch] Meshtastic web client v2.8.1 (LHPC pin, sha256-verified) into {runtime}/build/tools/meshtastic-web/web" },
   ]
   bin = "build/tools/meshtastic-web/web"
   build_marker = "build/tools/meshtastic-web/.lhpc-built"
@@ -2138,8 +2138,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "b4d3bc0c286fcbe689d2ab8921d0eb4c45b0ca4d"
-    pin_tag = "pin/b4d3bc0"
+    pin_commit = "32e9daa66ea5141a3adc4c7cb0c5fc09e9ba3e47"
+    pin_tag = "pin/32e9daa"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2430,8 +2430,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "b4d3bc0c286fcbe689d2ab8921d0eb4c45b0ca4d"
-    pin_tag = "pin/b4d3bc0"
+    pin_commit = "32e9daa66ea5141a3adc4c7cb0c5fc09e9ba3e47"
+    pin_tag = "pin/32e9daa"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2492,8 +2492,8 @@ main = "meshcom-qemu"
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "5bca4703b237581d80c73bf8206fd42006624766"
-    pin_tag = "v4.40a.11.22-42-g5bca4703"
+    pin_commit = "991119081b6bcdae55ff07918d4aadd8a1e065b7"
+    pin_tag = "v4.40a.11.22-44-g99111908"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
@@ -3234,8 +3234,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "98444069ee49d21aff1e2a4d67a53ae7c53fecaa"
-    pin_tag = "1.1.4-231-g9844406"
+    pin_commit = "521ff9c279919e2918a3477084857147f7391191"
+    pin_tag = "1.1.4-247-g521ff9c"
 
 [[stack]]
 id = "reticulum"
