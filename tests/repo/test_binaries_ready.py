@@ -106,6 +106,8 @@ def test_the_page_step_runs_after_the_wait_in_a_venv_with_the_pinned_deps():
     names = [s.get("name", "") for s in steps]
     wait = names.index("The binary index lists ${{ matrix.target }} for its binary stacks")
     assert wait < next(i for i, n in enumerate(names) if n.startswith("The page, block by block"))
+    # each matrix row waits for its own target (unset breaks set -u, a fixed one waits for the other OS's binaries)
+    assert steps[wait]["env"] == {"TARGET": "${{ matrix.target }}"}
     # lhpc imports its pinned dependencies (cryptography): the runner's bare python3 has none of them
     assert steps[wait]["run"].splitlines() == [
         "set -euo pipefail",
