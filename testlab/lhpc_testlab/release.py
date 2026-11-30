@@ -828,7 +828,8 @@ def path_request_through_node(python, config_dir, client_dir, timeout: float = 6
     node that does not answer brings nothing up. Enters once the client is attached and has sent the request; the
     client stays attached for the body (the caller waits there for the TX it causes) and is released on exit. Not
     attached, or an exit status other than 0 after a completed body -> AssertionError (a body failure propagates as
-    itself). `timeout` bounds the whole run: the client is killed when it expires."""
+    itself). `timeout` bounds the client: it is killed when it expires. The body keeps its own bound; a body still
+    running at the kill fails the block (its own failure, or the client's exit status)."""
     argv = [str(python), "-I", str(data_path("rns-path-request.py")), str(config_dir),
             str(asset_path("scripts/rns-node-rpc.py")), str(client_dir), os.urandom(16).hex()]
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

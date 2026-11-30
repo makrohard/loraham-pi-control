@@ -107,8 +107,10 @@ class Dialled:
 
 
 def _path_request(python: str, conf: Path, client: Path, dest: bytes, while_attached=None):
-    """The lab's path-request client on `conf` -> (sent, rc, stderr, expired). `while_attached` runs once it printed
-    SENT, before its stdin is closed. One deadline (CALL_S) over the whole run: on expiry the client is killed."""
+    """The lab's path-request client on `conf` -> (sent, rc, stderr, expired). `while_attached(end)` runs once it
+    printed SENT, before its stdin is closed. One deadline (CALL_S from launch) over the whole run: on expiry the client
+    is killed, and `while_attached` waits until the same `end`."""
+    end = time.monotonic() + CALL_S
     proc = subprocess.Popen([python, "-I", str(PATH_CLIENT), str(conf), str(CLIENT), str(client), dest.hex()],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     expired = []
@@ -117,16 +119,16 @@ def _path_request(python: str, conf: Path, client: Path, dest: bytes, while_atta
     try:
         sent = any(line.rstrip("\n") == SENT for line in proc.stdout)
         if sent and while_attached:
-            while_attached()
+            while_attached(end)
     finally:
         _, err = proc.communicate()                  # closes stdin, reaps (the timer kills a client that hangs)
         timer.cancel()
     return sent, proc.returncode, err, bool(expired)
 
 
-def _arrives(conn: socket.socket, data: bytes) -> bool:
-    """Whether `data` arrives on `conn` within CALL_S (read until it is in the stream, the peer closes, or the end)."""
-    seen, end = b"", time.monotonic() + CALL_S
+def _arrives(conn: socket.socket, data: bytes, end: float) -> bool:
+    """Whether `data` arrives on `conn` by `end` (read until it is in the stream, the peer closes, or the end)."""
+    seen = b""
     while data not in seen and (left := end - time.monotonic()) > 0:
         conn.settimeout(left)
         try:
@@ -226,7 +228,7 @@ def main(argv: list[str]) -> int:
             check(served, "the node serves a connection on Marker r1")
             dest, arrived = _dest(), []
             sent, rc, err, expired = _path_request(python, conf, client, dest,
-                                                   lambda: arrived.append(_arrives(peer, dest)))
+                                                   lambda end: arrived.append(_arrives(peer, dest, end)))
         check(not expired, f"the path-request client ended within {CALL_S:.0f} s (node up)")
         check(sent and rc == 0, f"node up: the path-request client attached and sent (rc {rc}, {err.strip()[-200:]!r})")
         check(arrived == [True], "node up: the path request left the node on Marker r1 while the client was attached")
