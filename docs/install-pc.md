@@ -20,7 +20,9 @@ sit at the PC: every step runs in a terminal there, as your own user with sudo r
 
 Debian 13 and Ubuntu 26.04 on amd64, a server or cloud install. On another distribution `bootstrap-deps.sh` warns
 and goes on. A PC has no SPI bus: Meshtastic's and Reticulum's `spi` backend do not run on it
-([doctor](cli.md#doctor) lists them). Meshtastic on the `daemon` backend is allowed on a PC, not proven yet.
+([doctor](cli.md#doctor) lists them). Meshtastic on the `daemon` backend is allowed on a PC: step 6 builds it from
+source (tested on Debian 13, see [How this page is tested](#how-this-page-is-tested)); its start with a radio on a PC
+is not tested yet.
 
 ## 2. Check what will be installed
 
