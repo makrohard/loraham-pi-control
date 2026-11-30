@@ -12,6 +12,8 @@ Fixed
   connections no longer brings up the box's radio itself.
 - Install on a PC: `bootstrap-deps.sh` installs `dbus-user-session` and `lhpc doctor` names it when it is missing;
   without it the web console did not start (226/NAMESPACE).
+- Install by hand (README step 5, docs/install-pc.md step 4): a last line now installs the WebGUI's units; without
+  it the WebGUI did not start.
 
 ## 0.14.6
 

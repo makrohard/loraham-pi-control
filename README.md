@@ -241,6 +241,7 @@ python3 -m venv --system-site-packages ~/loraham-pi-control/venv/lhpc
 ~/loraham-pi-control/venv/lhpc/bin/lhpc bootstrap --yes
 mkdir -p ~/.local/bin && ln -sfn ~/loraham-pi-control/venv/lhpc/bin/lhpc ~/.local/bin/lhpc
 export PATH="$HOME/loraham-pi-control/venv/lhpc/bin:$PATH"
+lhpc self-update --repair-integration && lhpc webserver init && lhpc webserver start-service
 ```
 </details>
 

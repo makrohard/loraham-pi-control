@@ -49,7 +49,8 @@ udev rule and `plugdev` come from here.
 
 ## 4. Install lhpc
 
-The one-liner `install.sh` does the same ([README step 5](../README.md#5-install-lhpc)); by hand:
+The one-liner `install.sh` does the same ([README step 5](../README.md#5-install-lhpc)); by hand (the last
+line installs the WebGUI's units; the reboot in step 5 starts it):
 
 ```bash
 mkdir -p ~/loraham-pi-control/src
@@ -60,6 +61,7 @@ python3 -m venv --system-site-packages ~/loraham-pi-control/venv/lhpc
 ~/loraham-pi-control/venv/lhpc/bin/lhpc bootstrap --yes
 mkdir -p ~/.local/bin && ln -sfn ~/loraham-pi-control/venv/lhpc/bin/lhpc ~/.local/bin/lhpc
 export PATH="$HOME/loraham-pi-control/venv/lhpc/bin:$PATH"
+lhpc self-update --repair-integration && lhpc webserver init && lhpc webserver start-service
 ```
 
 ## 5. Reboot
