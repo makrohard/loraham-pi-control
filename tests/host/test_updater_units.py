@@ -475,6 +475,39 @@ def test_the_other_releases_units_read_compatible_for_any_root(tmp_path, root):
     assert U.integration(ud, root)["status"] == "compatible"
 
 
+_PKM = "ProtectKernelModules=true\n"
+
+
+def _without_pkm(root):
+    """The unit set as the next release installs it: each unit's public render without
+    `ProtectKernelModules=true` (Ubuntu 26.04 refuses it in a user unit)."""
+    return {k: U.render(k, *U.deployment_paths(root)).replace(_PKM, "") for k in U.ALL_UNITS}
+
+
+@pytest.mark.parametrize("root", [ROOT, "/srv/lhpc", "/tmp"])
+def test_the_next_releases_units_without_protectkernelmodules_read_compatible_for_any_root(tmp_path, root):
+    paths = U.deployment_paths(root)
+    units = _without_pkm(root)
+    changed = {k for k in U.ALL_UNITS if units[k] != U.render(k, *paths)}
+    assert changed == {U.WEB_UNIT, U.HELPER_UNIT, U.NGINX_UNIT, U.RESTART_UNIT, U.BOOT_RESTORE_UNIT}
+    assert all("\nNoNewPrivileges=true\n" in units[k] for k in changed)   # only that one line went
+    ud = _install(tmp_path, **units)
+    assert {k: U.verify(ud, k, *paths) for k in U.ALL_UNITS} == {
+        k: (U.COMPATIBLE if k in changed else U.OK) for k in U.ALL_UNITS}
+    integ = U.integration(ud, root)
+    assert integ["status"] == "compatible"
+    assert "lhpc self-update --repair-integration" in U.update_refusal(integ)
+
+
+def test_the_previous_and_the_next_releases_units_read_compatible_side_by_side(tmp_path):
+    units = {k: U.render(k, ROOT, CO, VENV) for k in U.ALL_UNITS}
+    units[U.WEB_UNIT] = U.render_compatible(U.WEB_UNIT, ROOT, CO, VENV)
+    units[U.NGINX_UNIT] = _without_pkm(ROOT)[U.NGINX_UNIT]
+    ud = _install(tmp_path, **units)
+    assert [U.verify(ud, k, ROOT, CO, VENV) for k in (U.WEB_UNIT, U.NGINX_UNIT)] == [U.COMPATIBLE] * 2
+    assert U.integration(ud, ROOT)["status"] == "compatible"
+
+
 def test_a_changed_compatible_unit_is_modified_ours_and_a_dropin_still_overrides(tmp_path):
     ud = _install(tmp_path, **{U.WEB_UNIT: U.render_compatible(U.WEB_UNIT, ROOT, CO, VENV) + "# x\n"})
     assert U.verify(ud, U.WEB_UNIT, ROOT, CO, VENV) == U.MODIFIED_OURS

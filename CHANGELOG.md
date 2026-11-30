@@ -4,6 +4,11 @@
 
 - loraham-rns-interface: 6c92f2291 -> fa3c702cb (v0.4.2), used by rns-lora-interface
 
+Changed
+
+- Boot restore, status, doctor and uninstall accept the next release's user units, which drop `ProtectKernelModules=`
+  (Ubuntu 26.04 refuses it), as *compatible*; no installed unit changes in this release.
+
 Fixed
 
 - Reticulum: when the node's port is taken but refuses connections, a radio's card no longer brings up the box's

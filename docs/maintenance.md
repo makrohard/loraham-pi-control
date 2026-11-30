@@ -254,7 +254,8 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     own units.
   - **Variants:** `_COMPATIBLE_EDITS` maps a unit to marked variants, each a set of edits:
     `released` (bytes a release shipped, so a box can carry them) or `staged` (the bytes the next
-    release will ship, never shipped yet); `verify` accepts any variant's render.
+    release will ship, never shipped yet; today the five service units without `ProtectKernelModules=`,
+    which Ubuntu 26.04's AppArmor refuses in a user unit); `verify` accepts any variant's render.
     `unit-templates-compatible.sha256` pins one line per variant with its mark. Every variant renders
     to its pin and differs from the current unit; the released-history check applies to `released`
     lines only (a `staged` line turns `released` in the release that ships it); and both families

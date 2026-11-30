@@ -193,6 +193,21 @@ def test_a_compatible_unit_never_released_or_the_pre_contract_units_dropped_fail
         current, history, dropped, dropped)
 
 
+def test_a_staged_variant_needs_no_history_but_must_differ_and_render():
+    current, history, pins = _pairs(FROZEN), _history(RELEASED.read_text()), _pins(COMPATIBLE)
+    staged = {pin for pin in pins if pin[2] == U.STAGED}
+    assert {name for name, _d, _m in staged} == {U.WEB_UNIT, U.HELPER_UNIT, U.NGINX_UNIT, U.RESTART_UNIT,
+                                                 U.BOOT_RESTORE_UNIT}
+    assert not [pin for pin in staged if (pin[1], pin[0]) in history]  # never shipped: no history line
+    assert _guard(current, history, pins, pins) == []
+    web = next(pin for pin in staged if pin[0] == U.WEB_UNIT)
+    same = pins - {web} | {(U.WEB_UNIT, current[U.WEB_UNIT], U.STAGED)}
+    assert f"compatible unit equals its current unit: {U.WEB_UNIT}" in _guard(current, history, same, same)
+    drifted = pins - {web} | {(U.WEB_UNIT, "3" * 64, U.STAGED)}
+    assert f"compatible units differ from their pinned digests: {sorted(pins ^ drifted)}" in _guard(
+        current, history, pins, drifted)
+
+
 def test_the_next_unit_change_must_keep_the_0_13_0_units_accepted():
     # Repaired on 0.13.0, back to any 0.12.x (no update gate; it reads 0.13.0's units `compatible`),
     # then straight to a later release: that release must still accept 0.13.0's bytes.

@@ -403,7 +403,8 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
 # --------------------------------------------------------------------------- other releases' units
 # The units of the releases on the other side of a unit migration, as marked variants of exact edits
 # of the templates above (old, new). RELEASED: a variant a release shipped, so a box can carry it
-# (here 0.12.0/0.12.1's units). STAGED: a variant the next release will ship, never shipped yet. An
+# (here 0.12.0/0.12.1's units). STAGED: a variant the next release will ship, never shipped yet (here
+# the units without ProtectKernelModules=, which Ubuntu 26.04 refuses in a user unit). An
 # installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
 # runs on it, so a box updated from or to that release restores before `lhpc self-update
 # --repair-integration` rewrites this version's. No replacement text contains a brace (the template
@@ -412,18 +413,22 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
 # tests/host/test_unit_templates_frozen.py fails on it.
 RELEASED = "released"
 STAGED = "staged"
+_NO_PKM = (("ProtectKernelModules=true\n", ""),)
 _COMPATIBLE_EDITS = {
     WEB_UNIT: ((RELEASED, (
         ("# runtime root + /tmp for lhpc itself.\n",
          "# runtime root + /tmp for lhpc itself; %h/.meshcore_nm because a stack GUI started under "
          "this\n# unit (meshcore-nodegui) keeps its sessions/settings/favourites there. %h expanded "
          "by systemd.\n"),
-        (" /tmp\n", " -%h/.meshcore_nm /tmp\n"))),),
+        (" /tmp\n", " -%h/.meshcore_nm /tmp\n"))), (STAGED, _NO_PKM)),
+    HELPER_UNIT: ((STAGED, _NO_PKM),),
     NGINX_UNIT: ((RELEASED, (
         ("# firewall is absent or nothing remote is desired. Exits non-zero (nginx then does not\n"
          "# start) only when that loopback-only config cannot be established.\n",
-         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),)),),
-    BOOT_RESTORE_UNIT: ((RELEASED, ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"),)),),
+         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),)),
+                 (STAGED, _NO_PKM)),
+    RESTART_UNIT: ((STAGED, _NO_PKM),),
+    BOOT_RESTORE_UNIT: ((RELEASED, ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"),)), (STAGED, _NO_PKM)),
 }
 
 
