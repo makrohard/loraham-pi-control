@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
 import socket
 import subprocess
@@ -87,18 +88,17 @@ class Dialled:
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(8)
         self.port = self.sock.getsockname()[1]
-        self.count, self.conns, self.first = 0, [], threading.Event()
-        threading.Thread(target=self._accept, daemon=True).start()
+        self.count, self.conns = 0, []
 
-    def _accept(self) -> None:
-        while True:
-            try:
-                conn, _ = self.sock.accept()
-            except OSError:
-                return
+    def drain(self, wait: float = 0.0) -> int:
+        """Accepts every connection already made (a loopback connect is complete before the connecting side goes on,
+        so one made by a client that has exited is waiting here), waiting up to `wait` s for the first; the count."""
+        while select.select([self.sock], [], [], wait)[0]:
+            conn, _ = self.sock.accept()
             self.conns.append(conn)                  # kept open: the node does not re-dial
             self.count += 1
-            self.first.set()
+            wait = 0.0
+        return self.count
 
     def close(self) -> None:
         self.sock.close()
@@ -216,7 +216,7 @@ def main(argv: list[str]) -> int:
         res = _client(python, bare, "interface_stats")
         check(res.returncode == 2 and res.stdout == "", "no transport identity is no answer, nothing on stdout", res)
         # the lab's path-request client, node up: the probe sees an instance; the request leaves the node on Marker r1
-        check(dial.first.wait(CALL_S), "the node dialled Marker r2 (the dial-out probe sees an instance bring it up)")
+        check(dial.drain(CALL_S) >= 1, "the node dialled Marker r2 (the dial-out probe sees an instance bring it up)")
         deadline = time.monotonic() + CALL_S
         with socket.create_connection(("127.0.0.1", r1), timeout=5) as peer:
             def serves():                       # the node registered the connection as an interface of its own
@@ -232,29 +232,29 @@ def main(argv: list[str]) -> int:
         check(arrived == [True], "node up: the path request left the node on Marker r1 while the client was attached")
     finally:
         _stop(node)
-    before = dial.count                                 # the port free: the node is gone, nothing holds the port
+    before = dial.drain()                                 # the port free: the node is gone, nothing holds the port
     sent, rc, err, expired = _path_request(python, conf, client, _dest())
     check(not expired, f"the path-request client ended within {CALL_S:.0f} s (port free)")
     check(not sent and rc == 2 and "not attached" in err, f"port free: the path-request client is not attached (rc {rc})")
-    check(dial.count == before, "port free: Marker r2 never dialled while the path-request client ran")
+    check(dial.drain() == before, "port free: Marker r2 never dialled while the path-request client ran")
     with socket.socket() as held:                       # the shared port taken, refusing connections
         held.bind(("127.0.0.1", shared))
         check(_refuses(control) and _refuses(r1), "the node is gone: its control and marker ports refuse")
         res = _client(python, conf, "interface_stats")
         check(res.returncode == 2 and res.stdout == "", "the held port: the client is no answer", res)
         check(_refuses(r1), "the held port: the client brought no interface up (Marker r1 refuses)")
-        before = dial.count
+        before = dial.drain()
         sent, rc, err, expired = _path_request(python, conf, client, _dest())
         check(not expired, f"the path-request client ended within {CALL_S:.0f} s (port held)")
         check(not sent and rc == 2 and "not attached" in err,
               f"the held port: the path-request client is not attached (rc {rc})")
-        check(dial.count == before, "the held port: Marker r2 never dialled while the path-request client ran")
-        before = dial.count
+        check(dial.drain() == before, "the held port: Marker r2 never dialled while the path-request client ran")
+        before = dial.drain()
         try:
             old = subprocess.run([rnpath, "--config", str(conf), "-w", "1", _dest().hex()], capture_output=True,
                                  text=True, timeout=CALL_S, check=False)
             print(f"logged, not asserted: the pinned rnpath -w 1 on the held port: rc {old.returncode}, Marker r2 "
-                  f"dialled {dial.count - before}x while it ran", flush=True)
+                  f"dialled {dial.drain() - before}x while it ran", flush=True)
         except subprocess.TimeoutExpired:
             print(f"logged, not asserted: the pinned rnpath -w 1 on the held port: no end within {CALL_S:.0f} s",
                   flush=True)

@@ -195,15 +195,18 @@ def test_the_nodes_interfaces_never_reach_the_client_config(fake_rns, tmp_path):
     assert "[[" not in events[0]["config"]
 
 
+@pytest.mark.wallclock("a still-attached client is measured as not exiting within 1 s")
 def test_it_stays_attached_until_its_stdin_closes(fake_rns, tmp_path):
-    # Deterministic part only: whether a client that exits at once is still alive right after its line is scheduling.
-    # The consequence of exiting at once (the frame never leaves the node) is checked on the pinned RNS in CI.
+    # One-sided: the client must not exit while its stdin is open (RNS sends its frame from its own I/O loop; whether
+    # a client that exits at once still delivers it depends on the timing of RNS's exit RPC). A correct client never
+    # exits here, so the window cannot fail it; one that exits right after its line does so within milliseconds.
     proc = subprocess.Popen([sys.executable, str(_CLIENT), str(_node(tmp_path, TCP_NODE)), str(_NODE_RPC),
                              str(tmp_path / "client"), _DEST], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, env=_env(fake_rns, tmp_path, "up"))
     try:
         assert any(line.rstrip("\n") == _SENT for line in proc.stdout)
-        assert proc.poll() is None
+        with pytest.raises(subprocess.TimeoutExpired):
+            proc.wait(timeout=1.0)
         _out, err = proc.communicate(timeout=60)
     finally:
         if proc.poll() is None:
