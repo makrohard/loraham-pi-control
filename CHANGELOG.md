@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.14.6
 
 - meshcom-qemu-raspi: b4d3bc0c2 -> 32e9daa66 (pin/32e9daa), used by meshcom-gps-relay, meshcom-qemu
