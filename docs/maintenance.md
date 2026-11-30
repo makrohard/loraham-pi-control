@@ -238,9 +238,10 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
     `verify` reads an installed unit equal to its render as `compatible`, and boot restore runs on
-    it. Then the release that ships them, by data only: the edits become the templates, the `staged`
-    variant and its pin lines go, their digests are appended to the released history, and the previous
-    bytes become a `released` variant that reads `compatible` (0.13.0 did this for 0.12.1's three units). Two rules bind every later release: the operator
+    it. Then the release that ships them, by data only: the staged bytes become the templates and
+    their digests are appended to the released history, the `staged` variants and their pin lines go,
+    and the previous bytes become a `released` variant that reads `compatible` (0.13.0 did this for
+    0.12.1's three units). Two rules bind every later release: the operator
     `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
     `lhpc self-update --repair-integration` (one-click already needs `ok` units), and two byte
     families of the three changed units stay accepted, current or `compatible` (the guard enforces
@@ -254,13 +255,12 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     own units.
   - **Variants:** `_COMPATIBLE_EDITS` maps a unit to marked variants, each a set of edits:
     `released` (bytes a release shipped, so a box can carry them) or `staged` (the bytes the next
-    release will ship, never shipped yet; today the five service units without `ProtectKernelModules=`,
-    which Ubuntu 26.04's AppArmor refuses in a user unit); `verify` accepts any variant's render.
+    release will ship, never shipped yet; today the five service units without one hardening line,
+    [why](install-pc.md#1-supported-systems)); `verify` accepts any variant's render.
     `unit-templates-compatible.sha256` pins one line per variant with its mark. Every variant renders
     to its pin and differs from the current unit; the released-history check applies to `released`
-    lines only; and both families
-    above are checked against current-or-any-`released` variant, so the guard fails on a change that
-    would lose one, naming it.
+    lines only; and both families above are checked against current-or-any-`released` variant, so the
+    guard fails on a change that would lose one, naming it.
   - **The proof a patch needs** is what its change calls for. A pin move: the binary builder's
     smoke and clean-runtime test plus the
     [release-verification lane](testlab.md#running-the-verification-lanes), no box. That lane
