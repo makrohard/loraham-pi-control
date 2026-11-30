@@ -15,12 +15,12 @@ Fixed
 - Install by hand (README step 5, docs/install-pc.md step 4): a last line now installs the WebGUI's units; without
   it the WebGUI did not start.
 - Add Hardware: on a box with no hardware list and no board set up (a PC), the first USB stick can be added and
-  creates the list; after `lhpc hardware unset` the old-configuration banner no longer shows.
+  creates the list; after `lhpc hardware unset`, with nothing else set, the old-configuration banner no longer shows.
 
 Upgrading from 0.14.6
 
-- A PC installed by hand from docs/install-pc.md: run `lhpc self-update --repair-integration && lhpc webserver init &&
-  lhpc webserver start-service` once (it installs the WebGUI's units).
+- A box installed by hand (README step 5 or docs/install-pc.md step 4): run `lhpc self-update --repair-integration &&
+  lhpc webserver init && lhpc webserver start-service` once (it installs the WebGUI's units).
 - A PC without dbus-user-session (`dpkg -s dbus-user-session` fails): first `sudo apt install -y dbus-user-session`,
   then the line above where it applies, then reboot.
 
