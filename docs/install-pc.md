@@ -51,8 +51,15 @@ udev rule and `plugdev` come from here.
 
 ## 4. Install lhpc
 
-The one-liner `install.sh` does the same ([README step 5](../README.md#5-install-lhpc)); by hand (the last
-line installs the WebGUI's units; the reboot in step 5 starts it):
+```sh
+curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/install.sh -o install.sh && bash install.sh
+```
+
+As [README step 5](../README.md#5-install-lhpc); the reboot in step 5 starts the WebGUI.
+
+<details><summary><em>By hand instead</em></summary>
+
+The same steps one by one; the last line installs the WebGUI's units.
 
 ```bash
 mkdir -p ~/loraham-pi-control/src
@@ -66,6 +73,8 @@ export PATH="$HOME/loraham-pi-control/venv/lhpc/bin:$PATH"
 lhpc self-update --repair-integration && lhpc webserver init && lhpc webserver start-service
 ```
 
+</details>
+
 ## 5. Reboot
 
 Applies the `plugdev` membership to the user services that start the stacks, and the `PATH` with `lhpc` on it.
@@ -76,7 +85,8 @@ sudo reboot
 
 ## 6. Install the stacks
 
-The daemon and MeshCom come as prebuilt binaries; the rest is built from source.
+The daemon and MeshCom come as prebuilt binaries; the rest is built from source. This takes a while: about 8 minutes
+on our test machine (a Debian 13 guest).
 
 ```bash
 lhpc auto-install --yes
@@ -109,7 +119,8 @@ LHPC's managed firewall is nftables ([Firewall](firewall.md)); Ubuntu's ufw stay
 
 `.github/doc-run/doc-run.sh` runs every `bash` block of this page in order on a fresh Debian 13 and Ubuntu 26.04
 cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation in the commands: the
-commit under test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. A block
+commit under test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. Step 4's
+`install.sh` line is not a `bash` block, so the run installs by hand (*By hand instead*). A block
 that is exactly `sudo reboot` is run as a reboot the script waits for. Before the first block that runs apt and
 before the block that runs pip, it fetches the packages and wheels those blocks download, with the lanes' transfer
 backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks then run as written: apt finds the
