@@ -2,10 +2,14 @@
 
 ## Unreleased
 
+- loraham-rns-interface: 6c92f2291 -> fa3c702cb (v0.4.2), used by rns-lora-interface
+
 Fixed
 
 - Reticulum: when the node's port is taken but refuses connections, a radio's card no longer brings up the box's
   radios in a second Reticulum.
+- Reticulum: an app started on the node (lxmd, NomadNet, Sideband) while the node's port is taken but refuses
+  connections no longer brings up the box's radio itself.
 
 ## 0.14.6
 
