@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Breaking release!
+
+This release changes LHPC's five systemd user units: they drop `ProtectKernelModules=`, which Ubuntu 26.04 refuses.
+Every box needs the first step under "Upgrading from 0.14.6" once. A downgrade to 0.14.6 or older restores at boot
+only after that release's `lhpc self-update --repair-integration`.
+
 - loraham-rns-interface: 6c92f2291 -> fa3c702cb (v0.4.2), used by rns-lora-interface
 
 Fixed
