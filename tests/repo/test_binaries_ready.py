@@ -65,30 +65,30 @@ class Fakes:
                               interval=300, bound=1200)
 
 
-def test_c1_ready_at_once_exits_0_without_a_sleep():
+def test_ready_at_once_exits_0_without_a_sleep():
     f = Fakes(_index(daemon=TARGET, meshcom=TARGET))
     assert f.main(TARGET) == 0 and f.sleeps == 0
 
 
-def test_c2_published_while_waiting_exits_0_after_one_sleep():
+def test_published_while_waiting_exits_0_after_one_sleep():
     f = Fakes(_index(daemon=TARGET, meshcom="aarch64-trixie"), _index(daemon=TARGET, meshcom=TARGET))
     assert f.main(TARGET) == 0 and f.sleeps == 1
 
 
-def test_c3_a_stack_still_missing_past_the_bound_exits_1_naming_it(capsys):
+def test_a_stack_still_missing_past_the_bound_exits_1_naming_it(capsys):
     f = Fakes(_index(daemon=TARGET, meshcom="amd64-resolute"))
     assert f.main(TARGET) == 1 and f.sleeps == 4
     assert "no amd64-trixie entry for meshcom after 20 min (the binaries publish is a train step)" \
         in capsys.readouterr().err
 
 
-def test_c4_a_malformed_index_exits_1_at_once(capsys):
+def test_a_malformed_index_exits_1_at_once(capsys):
     f = Fakes({"schema": bi.INDEX_SCHEMA, "stacks": {"daemon": "not a list"}})
     assert f.main(TARGET) == 1 and f.sleeps == 0
     assert "malformed" in capsys.readouterr().err
 
 
-def test_c5_a_target_without_binary_stacks_is_a_usage_error():
+def test_a_target_without_binary_stacks_is_a_usage_error():
     assert Fakes(_index()).main("aarch64-trixie") == 2
 
 
@@ -101,9 +101,12 @@ def test_each_matrix_row_waits_for_the_target_its_os_installs(tmp_path, row):
     assert row["target"] == box.binary_target()
 
 
-def test_the_page_step_runs_after_the_wait():
+def test_the_page_step_runs_after_the_wait_in_a_venv_with_the_pinned_deps():
     steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["doc-run"]["steps"]
     names = [s.get("name", "") for s in steps]
     wait = names.index("The binary index lists ${{ matrix.target }} for its binary stacks")
     assert wait < next(i for i, n in enumerate(names) if n.startswith("The page, block by block"))
-    assert steps[wait]["run"] == 'python3 .github/scripts/binaries_ready.py "$TARGET"'
+    run = steps[wait]["run"].splitlines()
+    # lhpc imports its pinned dependencies (cryptography): the runner's bare python3 has none of them
+    assert any("install" in line and "--require-hashes" in line and "-r requirements.lock" in line for line in run)
+    assert run[-1] == '"$RUNNER_TEMP/binaries-ready/bin/python" .github/scripts/binaries_ready.py "$TARGET"'
