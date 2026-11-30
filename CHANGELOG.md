@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.7
 
 Breaking release!
 
@@ -12,10 +12,8 @@ only after that release's `lhpc self-update --repair-integration`.
 
 Fixed
 
-- Reticulum: when the node's port is taken but refuses connections, a radio's card no longer brings up the box's
-  radios in a second Reticulum.
-- Reticulum: an app started on the node (lxmd, NomadNet, Sideband) while the node's port is taken but refuses
-  connections no longer brings up the box's radio itself.
+- Reticulum: while the node's port is taken but refuses connections, neither a radio's card nor an app started on
+  the node (lxmd, NomadNet, Sideband) brings up the box's radios a second time.
 - Install on a PC: on Ubuntu 26.04 the web console starts (LHPC's user units no longer carry
   `ProtectKernelModules=`).
 - Install on a PC: `bootstrap-deps.sh` installs `dbus-user-session` and `lhpc doctor` names it when it is missing;
