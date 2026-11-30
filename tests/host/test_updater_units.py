@@ -487,7 +487,7 @@ def test_a_changed_compatible_unit_is_modified_ours_and_a_dropin_still_overrides
 def test_a_broken_next_render_never_raises_in_verify(tmp_path, monkeypatch):
     ud = _install(tmp_path, **{U.WEB_UNIT: U.render_compatible(U.WEB_UNIT, ROOT, CO, VENV)})
     # Stubs the collaborator, the next template table: its web entry cannot be formatted.
-    monkeypatch.setitem(U._COMPATIBLE_TEMPLATES, U.WEB_UNIT, "{no_such_field}")
+    monkeypatch.setitem(U._COMPATIBLE_TEMPLATES, U.WEB_UNIT, ((U.RELEASED, "{no_such_field}"),))
     assert U.verify(ud, U.WEB_UNIT, ROOT, CO, VENV) == U.MODIFIED_OURS
 
 

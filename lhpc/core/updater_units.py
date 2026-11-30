@@ -400,34 +400,37 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
               RESTART_UNIT: _NGINX_RESTART, RESTART_PATH_UNIT: _NGINX_RESTART_PATH,
               BOOT_RESTORE_UNIT: _BOOT_RESTORE}
 
-# --------------------------------------------------------------------------- another release's units
-# The units of the release on the other side of a unit migration, as exact edits of the templates
-# above (old, new): here the previous release's (0.12.0/0.12.1). An installed unit equal to their
-# render for this deployment reads `compatible`: boot restore runs on it, so a box updated from that
-# release restores before `lhpc self-update --repair-integration` rewrites this version's. No
-# replacement text contains a brace (the template is formatted after the edits), and each edit
-# matches its template exactly once; an edit that does not is left out of `_COMPATIBLE_TEMPLATES`
-# here, never raised, and tests/host/test_unit_templates_frozen.py fails on it.
+# --------------------------------------------------------------------------- other releases' units
+# The units of the releases on the other side of a unit migration, as marked variants of exact edits
+# of the templates above (old, new). RELEASED: a variant a release shipped, so a box can carry it
+# (here 0.12.0/0.12.1's units). STAGED: a variant the next release will ship, never shipped yet. An
+# installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
+# runs on it, so a box updated from or to that release restores before `lhpc self-update
+# --repair-integration` rewrites this version's. No replacement text contains a brace (the template
+# is formatted after the edits), and each edit matches its template exactly once; a variant whose
+# edit does not is left out of `_COMPATIBLE_TEMPLATES` here, never raised, and
+# tests/host/test_unit_templates_frozen.py fails on it.
+RELEASED = "released"
+STAGED = "staged"
 _COMPATIBLE_EDITS = {
-    WEB_UNIT: (
+    WEB_UNIT: ((RELEASED, (
         ("# runtime root + /tmp for lhpc itself.\n",
          "# runtime root + /tmp for lhpc itself; %h/.meshcore_nm because a stack GUI started under "
          "this\n# unit (meshcore-nodegui) keeps its sessions/settings/favourites there. %h expanded "
          "by systemd.\n"),
-        (" /tmp\n", " -%h/.meshcore_nm /tmp\n")),
-    NGINX_UNIT: (
+        (" /tmp\n", " -%h/.meshcore_nm /tmp\n"))),),
+    NGINX_UNIT: ((RELEASED, (
         ("# firewall is absent or nothing remote is desired. Exits non-zero (nginx then does not\n"
          "# start) only when that loopback-only config cannot be established.\n",
-         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),),
-    BOOT_RESTORE_UNIT: ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"),),
+         "# firewall is absent or nothing remote is desired. Always exits 0 so nginx still starts.\n"),)),),
+    BOOT_RESTORE_UNIT: ((RELEASED, ((" /tmp\n", " -%h/.meshcore_nm /tmp\n"),)),),
 }
 
 
-def _compatible_template(kind: str):
-    """The other release's template for `kind`, or None (no edits, or an edit that does not match
-    its template exactly once, or a replacement with a brace)."""
+def _edited(kind: str, edits):
+    """The template for `kind` with `edits` applied, or None (no template or edits, an edit that
+    does not match its template exactly once, or a replacement with a brace)."""
     text = _TEMPLATES.get(kind)
-    edits = _COMPATIBLE_EDITS.get(kind)
     if text is None or not edits:
         return None
     for old, new in edits:
@@ -437,27 +440,37 @@ def _compatible_template(kind: str):
     return text
 
 
-_COMPATIBLE_TEMPLATES = {k: t for k in _COMPATIBLE_EDITS if (t := _compatible_template(k)) is not None}
+_COMPATIBLE_TEMPLATES = {kind: tuple((mark, t) for mark, edits in variants
+                                     if (t := _edited(kind, edits)) is not None)
+                         for kind, variants in _COMPATIBLE_EDITS.items()}
 
 
-def render_compatible(kind: str, root: str, checkout: str, venv: str):
-    """The other release's unit text for `kind` (as `render`), or None when there is none."""
-    tmpl = _COMPATIBLE_TEMPLATES.get(kind)
-    if tmpl is None:
-        return None
+def _format(tmpl: str, root: str, checkout: str, venv: str) -> str:
     return tmpl.format(root=root, checkout=checkout, venv=venv,
                        path_unit=PATH_UNIT, restart_path_unit=RESTART_PATH_UNIT,
                        guard=UNINSTALL_GUARD)
 
 
+def render_variants(kind: str, root: str, checkout: str, venv: str) -> list[tuple[str, str]]:
+    """Every other release's unit text for `kind` (as `render`) with its mark, RELEASED or STAGED;
+    empty when there is none."""
+    return [(mark, _format(tmpl, root, checkout, venv))
+            for mark, tmpl in _COMPATIBLE_TEMPLATES.get(kind, ())]
+
+
+def render_compatible(kind: str, root: str, checkout: str, venv: str):
+    """The released other release's unit text for `kind` (as `render`), or None when there is none."""
+    tmpl = next((t for mark, t in _COMPATIBLE_TEMPLATES.get(kind, ()) if mark == RELEASED), None)
+    return None if tmpl is None else _format(tmpl, root, checkout, venv)
+
+
 def _is_compatible(kind: str, text: str, root: str, checkout: str, venv: str) -> bool:
-    """`text` is the other release's unit for this deployment. Never raises: any problem with
-    that render reads as no match (the caller then classifies as before)."""
+    """`text` is another release's unit for this deployment (any variant). Never raises: any
+    problem with those renders reads as no match (the caller then classifies as before)."""
     try:
-        nxt = render_compatible(kind, root, checkout, venv)
+        return any(text == other for _mark, other in render_variants(kind, root, checkout, venv))
     except Exception:
         return False
-    return nxt is not None and text == nxt
 
 
 def render(kind: str, root: str, checkout: str, venv: str) -> str:
@@ -466,9 +479,7 @@ def render(kind: str, root: str, checkout: str, venv: str) -> str:
     tmpl = _TEMPLATES.get(kind)
     if tmpl is None:
         raise ValueError(f"unknown unit kind {kind!r}")
-    return tmpl.format(root=root, checkout=checkout, venv=venv,
-                       path_unit=PATH_UNIT, restart_path_unit=RESTART_PATH_UNIT,
-                       guard=UNINSTALL_GUARD)
+    return _format(tmpl, root, checkout, venv)
 
 
 def deployment_paths(root: str) -> tuple[str, str, str]:

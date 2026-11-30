@@ -35,8 +35,8 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
     against the real signature (`tests/conftest.py`, `tests/repo/test_fake_signatures.py`);
   - the ten systemd unit templates render to the hashes in `tests/data/unit-templates.sha256`; every
     current digest is in the append-only history `tests/data/unit-templates-released.sha256`, and the
-    other release's units (`updater_units._COMPATIBLE_EDITS`) render to
-    `tests/data/unit-templates-compatible.sha256`, which always holds the 0.12.0/0.12.1 units
+    other releases' units (`updater_units._COMPATIBLE_EDITS`, each variant marked `released` or `staged`)
+    render to `tests/data/unit-templates-compatible.sha256`, which always holds the 0.12.0/0.12.1 units
     (`tests/host/test_unit_templates_frozen.py`; the procedure: *Changing a unit* below).
 - `pin-validation`: every pinned source has a rule in the release bot's policy, and every pin is
   an ancestor of its live branch with its referenced scripts present
@@ -235,12 +235,12 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     `lhpc stack stop daemon` took a band selector (that remedy; daemon only; 0.14.0 replaced it with
     `daemon@rN`); no format or default changes.
   - **Changing a unit** takes two releases, so a box restores at boot after an update and after a
-    downgrade between them. First a release that only ACCEPTS the new bytes: edits in
+    downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
-    `verify` reads an installed unit equal to their render as `compatible`, and boot restore runs on
-    it. Then the release that ships them: the edits become the templates, their digests are appended
-    to the released history, and the table is inverted so the previous bytes read `compatible`
-    (0.13.0 did this for 0.12.1's three units). Two rules bind every later release: the operator
+    `verify` reads an installed unit equal to its render as `compatible`, and boot restore runs on
+    it. Then the release that ships them, by data only: the edits become the templates, their digests
+    are appended to the released history, and the previous bytes become a `released` variant that
+    reads `compatible` (0.13.0 did this for 0.12.1's three units). Two rules bind every later release: the operator
     `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
     `lhpc self-update --repair-integration` (one-click already needs `ok` units), and two byte
     families of the three changed units stay accepted, current or `compatible` (the guard enforces
@@ -252,15 +252,14 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     then need the repair after the update. A downgrade to a release older than the accepting one
     (also skipping over it) does not restore at boot until that older release's repair rewrites its
     own units.
-  - **Before the next unit change** (a prerequisite of that change, not a defect of 0.13.0, which
-    accepts only the two families above): the renderer holds one `compatible` variant per unit, but
-    the next change must keep both families accepted and add its own, never-shipped bytes. Its
-    accepting release first extends the machinery: `_COMPATIBLE_EDITS` maps a unit to several edit
-    sets and `verify` accepts any of their renders; `unit-templates-compatible.sha256` pins one line
-    per variant, marked `released` or `staged`; the released-history check applies to `released`
-    lines only (a `staged` line must render and differ from the current unit, and turns `released`
-    in the release that ships it); and both families are checked against current-or-any-compatible.
-    Until then the guard fails on any change of the three units, naming the family it would lose.
+  - **Variants:** `_COMPATIBLE_EDITS` maps a unit to marked variants, each a set of edits:
+    `released` (bytes a release shipped, so a box can carry them) or `staged` (the bytes the next
+    release will ship, never shipped yet); `verify` accepts any variant's render.
+    `unit-templates-compatible.sha256` pins one line per variant with its mark. Every variant renders
+    to its pin and differs from the current unit; the released-history check applies to `released`
+    lines only (a `staged` line turns `released` in the release that ships it); and both families
+    above are checked against current-or-any-`released` variant, so the guard fails on a change that
+    would lose one, naming it.
   - **The proof a patch needs** is what its change calls for. A pin move: the binary builder's
     smoke and clean-runtime test plus the
     [release-verification lane](testlab.md#running-the-verification-lanes), no box. That lane

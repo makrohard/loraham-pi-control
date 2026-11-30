@@ -19,8 +19,9 @@ renders.
 
 The staged migration's data is guarded here too: `unit-templates-released.sha256` is the
 append-only history of every digest a release shipped (it only grows, and every current digest is
-in it), and `unit-templates-compatible.sha256` pins the other release's units
-(`updater_units._COMPATIBLE_EDITS`) both ways, none equal to its current unit and every one released.
+in it), and `unit-templates-compatible.sha256` pins every other release's unit variant
+(`updater_units._COMPATIBLE_EDITS`, one line per variant, marked `released` or `staged`) both ways:
+none equal to its current unit, every `released` one in the released history.
 Two byte families of the three changed units stay accepted, current or `compatible`, in every later
 release (docs/maintenance.md, *Changing a unit*): the 0.12.0/0.12.1 units and the 0.13.0 units. No
 0.12.x has the update gate, and 0.12.1–0.12.11 read 0.13.0's units `compatible`, so a box can carry
@@ -100,18 +101,24 @@ def _pairs(path) -> dict[str, str]:
             (line.split("  ")[:2] for line in path.read_text().splitlines())}
 
 
+def _pins(path) -> set[tuple[str, str, str]]:
+    """(unit, digest, mark) per line of the compatible pin: one line per variant."""
+    return {(name, digest, mark) for digest, name, mark in
+            (line.split("  ") for line in path.read_text().splitlines())}
+
+
 def _history(text: str) -> list[tuple[str, str]]:
     return [tuple(line.split("  ")[:2]) for line in text.splitlines() if line]
 
 
-def _compatible_renders() -> dict[str, str]:
+def _compatible_renders() -> set[tuple[str, str, str]]:
     root = "%h/loraham-pi-control"
-    return {kind: hashlib.sha256(U.render_compatible(kind, root, f"{root}/src/loraham-pi-control",
-                                                     f"{root}/venv/lhpc").encode("utf-8")).hexdigest()
-            for kind in U.ALL_UNITS if U.render_compatible(kind, root, root, root) is not None}
+    return {(kind, hashlib.sha256(text.encode("utf-8")).hexdigest(), mark) for kind in U.ALL_UNITS
+            for mark, text in U.render_variants(kind, root, f"{root}/src/loraham-pi-control",
+                                                f"{root}/venv/lhpc")}
 
 
-def _guard(current: dict, history: list, pinned: dict, rendered: dict) -> list[str]:
+def _guard(current: dict, history: list, pinned: set, rendered: set) -> list[str]:
     """The migration data's rules, as named errors."""
     errors = []
     held = {}
@@ -124,58 +131,64 @@ def _guard(current: dict, history: list, pinned: dict, rendered: dict) -> list[s
     errors += [f"firewall unit's history is not its current digest alone: {name}"
                for name in current if name not in U.ALL_UNITS and held.get(name) != {current[name]}]
     if pinned != rendered:
-        errors.append(f"compatible units differ from their pinned digests: "
-                      f"{sorted(set(pinned.items()) ^ set(rendered.items()))}")
+        errors.append(f"compatible units differ from their pinned digests: {sorted(pinned ^ rendered)}")
     errors += [f"compatible unit equals its current unit: {name}"
-               for name, digest in rendered.items() if current.get(name) == digest]
+               for name, digest, _mark in sorted(rendered) if current.get(name) == digest]
     errors += [f"compatible digest not in the released history: {name}"
-               for name, digest in pinned.items() if digest not in held.get(name, set())]
+               for name, digest, mark in sorted(pinned)
+               if mark == U.RELEASED and digest not in held.get(name, set())]
+    released = {(name, digest) for name, digest, mark in pinned if mark == U.RELEASED}
     errors += [f"permanently accepted unit neither current nor compatible: {name} ({family})"
                for name, families in PERMANENT.items() for family, digest in families.items()
-               if digest not in (current.get(name), pinned.get(name))]
+               if digest != current.get(name) and (name, digest) not in released]
     return errors
+
+
+def _replaced(pins: set, name: str, digest: str) -> set:
+    """`pins` with `name`'s released line holding `digest` instead."""
+    return {pin for pin in pins if pin[0] != name} | {(name, digest, U.RELEASED)}
 
 
 def test_the_released_history_and_the_compatible_units_agree_with_the_templates():
     current = {name: hashlib.sha256(text.encode("utf-8")).hexdigest()
                for name, text in _renders().items()}
-    assert _guard(current, _history(RELEASED.read_text()), _pairs(COMPATIBLE), _compatible_renders()) == []
+    assert _guard(current, _history(RELEASED.read_text()), _pins(COMPATIBLE), _compatible_renders()) == []
 
 
 def test_a_byte_change_without_its_history_line_fails():
     current = _pairs(FROZEN)
     history = _history(RELEASED.read_text())
     current[U.HELPER_UNIT] = "0" * 64                           # a changed template's new digest
-    assert _guard(current, history, _pairs(COMPATIBLE), _pairs(COMPATIBLE)) == [
+    assert _guard(current, history, _pins(COMPATIBLE), _pins(COMPATIBLE)) == [
         f"current digest not in the released history: {U.HELPER_UNIT}"]
-    assert _guard(current, history + [("0" * 64, U.HELPER_UNIT)], _pairs(COMPATIBLE),
-                  _pairs(COMPATIBLE)) == []
+    assert _guard(current, history + [("0" * 64, U.HELPER_UNIT)], _pins(COMPATIBLE),
+                  _pins(COMPATIBLE)) == []
 
 
 def test_a_released_line_removed_from_the_history_fails():
     history = [(d, n) for d, n in _history(RELEASED.read_text()) if n != U.HELPER_UNIT]
-    errors = _guard(_pairs(FROZEN), history, _pairs(COMPATIBLE), _pairs(COMPATIBLE))
+    errors = _guard(_pairs(FROZEN), history, _pins(COMPATIBLE), _pins(COMPATIBLE))
     assert f"history lost a released line: {U.HELPER_UNIT}" in errors
 
 
 def test_a_compatible_unit_without_its_pinned_digest_or_equal_to_current_fails():
     current, history = _pairs(FROZEN), _history(RELEASED.read_text())
-    rendered = dict(_pairs(COMPATIBLE), **{U.HELPER_UNIT: "1" * 64})  # an edit with no pinned line
+    rendered = _pins(COMPATIBLE) | {(U.HELPER_UNIT, "1" * 64, U.RELEASED)}  # an edit with no pinned line
     assert any(e.startswith("compatible units differ") for e in _guard(current, history,  # rule-10: a sentence for people (rule B2); no typed field carries it
-                                                                       _pairs(COMPATIBLE), rendered))
-    same = dict(_pairs(COMPATIBLE), **{U.WEB_UNIT: current[U.WEB_UNIT]})
+                                                                       _pins(COMPATIBLE), rendered))
+    same = _replaced(_pins(COMPATIBLE), U.WEB_UNIT, current[U.WEB_UNIT])
     assert f"compatible unit equals its current unit: {U.WEB_UNIT}" in _guard(current, history, same,
                                                                                same)
 
 
 def test_a_compatible_unit_never_released_or_the_pre_contract_units_dropped_fails():
     current, history = _pairs(FROZEN), _history(RELEASED.read_text())
-    unreleased = dict(_pairs(COMPATIBLE), **{U.NGINX_UNIT: "2" * 64})
+    unreleased = _replaced(_pins(COMPATIBLE), U.NGINX_UNIT, "2" * 64)
     errors = _guard(current, history, unreleased, unreleased)
     assert f"compatible digest not in the released history: {U.NGINX_UNIT}" in errors
     lost = "permanently accepted unit neither current nor compatible"
     assert f"{lost}: {U.NGINX_UNIT} (0.12.0/0.12.1)" in errors
-    dropped = {k: v for k, v in _pairs(COMPATIBLE).items() if k != U.BOOT_RESTORE_UNIT}
+    dropped = {pin for pin in _pins(COMPATIBLE) if pin[0] != U.BOOT_RESTORE_UNIT}
     assert f"{lost}: {U.BOOT_RESTORE_UNIT} (0.12.0/0.12.1)" in _guard(
         current, history, dropped, dropped)
 
@@ -185,21 +198,22 @@ def test_the_next_unit_change_must_keep_the_0_13_0_units_accepted():
     # then straight to a later release: that release must still accept 0.13.0's bytes.
     current, history = _pairs(FROZEN), _history(RELEASED.read_text())
     current[U.WEB_UNIT] = "0" * 64                              # the next change of the web unit
-    errors = _guard(current, history + [("0" * 64, U.WEB_UNIT)], _pairs(COMPATIBLE),
-                    _pairs(COMPATIBLE))
+    errors = _guard(current, history + [("0" * 64, U.WEB_UNIT)], _pins(COMPATIBLE),
+                    _pins(COMPATIBLE))
     assert errors == [f"permanently accepted unit neither current nor compatible: {U.WEB_UNIT} (0.13.0)"]
 
 
 def test_every_compatible_edit_matches_its_template_once_and_has_no_brace():
-    assert set(U._COMPATIBLE_TEMPLATES) == set(U._COMPATIBLE_EDITS)
-    for kind, edits in U._COMPATIBLE_EDITS.items():
-        for old, new in edits:
-            assert U._TEMPLATES[kind].count(old) == 1, (kind, old)
-            assert "{" not in new and "}" not in new, (kind, new)
+    assert {k: [m for m, _t in v] for k, v in U._COMPATIBLE_TEMPLATES.items()} == {
+        k: [m for m, _e in v] for k, v in U._COMPATIBLE_EDITS.items()}
+    for kind, variants in U._COMPATIBLE_EDITS.items():
+        for mark, edits in variants:
+            assert mark in (U.RELEASED, U.STAGED), (kind, mark)
+            for old, new in edits:
+                assert U._TEMPLATES[kind].count(old) == 1, (kind, old)
+                assert "{" not in new and "}" not in new, (kind, new)
 
 
-def test_an_edit_that_does_not_match_is_left_out_never_raised(monkeypatch):
-    monkeypatch.setitem(U._COMPATIBLE_EDITS, U.WEB_UNIT, (("no such text\n", "x\n"),))
-    assert U._compatible_template(U.WEB_UNIT) is None
-    monkeypatch.setitem(U._COMPATIBLE_EDITS, U.WEB_UNIT, ((" /tmp\n", " {root}\n"),))
-    assert U._compatible_template(U.WEB_UNIT) is None
+def test_an_edit_that_does_not_match_is_left_out_never_raised():
+    assert U._edited(U.WEB_UNIT, (("no such text\n", "x\n"),)) is None
+    assert U._edited(U.WEB_UNIT, ((" /tmp\n", " {root}\n"),)) is None
