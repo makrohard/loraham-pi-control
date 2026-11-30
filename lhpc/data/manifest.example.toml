@@ -2314,7 +2314,7 @@ main = "meshcom-qemu"
     check_file = "/usr/lib/{multiarch}/libslirp.so.0"
     sources = ["pinned", "stable", "dev"]   # a source build links it; a binary checks its artifact's runtime packages
     install = "sudo apt install -y libslirp0"
-    note = "libslirp0 — QEMU user-mode networking; the Espressif qemu-system-xtensa (run.sh) aborts with 'libslirp.so.0 missing' without it. arm64/aarch64 path (this project's target)."
+    note = "libslirp0 — QEMU user-mode networking, for a QEMU built with a shared libslirp; run.sh refuses to start such a binary without it, naming libslirp.so.0."
 
     [[stack.component.require]]
     cmd = "socat"
