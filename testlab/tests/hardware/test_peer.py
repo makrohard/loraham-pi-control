@@ -15,6 +15,7 @@ import types
 from typing import ClassVar
 
 import pytest
+from rnsfake import ConfigObj as _ConfigObj
 
 PEER = os.environ.get("PEER", str(pathlib.Path(__file__).parents[2] / "hardware" / "peer.py"))
 spec = importlib.util.spec_from_file_location("peer_under_test", PEER)
@@ -433,20 +434,6 @@ def test_the_device_is_the_by_id_name_the_local_file_gives(clock, monkeypatch):
 
 CONFIGS = []                                                     # the scratch configs the fake Reticulum was given
 ANNOUNCES = []                                                   # per PC announce: was the box's announce heard before it
-
-
-class _ConfigObj(dict):
-    """RNS.vendor.configobj's ConfigObj, as far as the driver reads it: `[section]` and `key = value` lines."""
-    def __init__(self, path):
-        super().__init__()
-        sec = None
-        for raw in (pathlib.Path(path).read_text().splitlines() if os.path.exists(path) else []):
-            line = raw.strip()
-            if line.startswith("[") and line.endswith("]"):
-                sec = self.setdefault(line[1:-1], {})
-            elif "=" in line and sec is not None:
-                k, v = line.split("=", 1)
-                sec[k.strip()] = v.strip()
 
 
 # rns-exchange's second TX (the LXMF message) waits for the runner's go file; no go file = no handle_outbound

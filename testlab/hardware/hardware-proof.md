@@ -59,6 +59,13 @@ on every radio of the node).
 The PC announces at launch and once more after the release (its TX checks passed again), right before its message: the
 box's node runs only from MeshChat's start, and its own send needs the PC's path. The PC's client of the shared rnsd takes
 that rnsd's RPC key from its config (`RNS_CONFIG`), else every request to it is refused.
+The kit reads Reticulum state (the node's path table, the node's and the PC's interfaces) with one authenticated request
+to the node's or the PC's own shared instance (its RPC address and key, as RNS's own client): no Reticulum instance is
+created, so a read can never bring up an interface or a radio; premise: the instance is shared (tcp on the boxes, a local
+socket on the PC). The box's send decides only on a read that answers: the PC's destination absent is a NO-PATH: nothing
+sent; rows 5 and 12 box -> peer NOT RUN, or their FAIL (a path defect) once the box heard the PC's announce; row 13 as
+below. A path read that fails (refused, not authenticated, a bad answer, no answer within the read's own 15 s deadline) is
+a STOP naming it: nothing sent, no verdict; an interface read that fails is a STOP naming it, no verdict.
 Row 12 proves both of the box's announces on air, by the PC's UTC second: MeshChat's START announce (the product's post
 step, about 3 s after MeshChat answers, so that RNS's own register-time announce of the same destinations cannot swallow
 it) is the first the PC hears (the peer's `BOX-ANNOUNCE heard`), strictly before the kit's own call; the call's (`rt_announce`,

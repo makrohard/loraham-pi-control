@@ -49,6 +49,12 @@ def first(t, n):
     return ((t.strip().splitlines() or ["?"])[0])[:n]
 
 
+def refused(what, rc, t):
+    """A read whose call ended != 0 STOPs as that (its rc), never as the value it was to show."""
+    if rc != 0:
+        done("STOP", f"M1: {what}: the call ended rc {rc} ({first(t, 120)}); nothing set")
+
+
 def lh(*a):
     """One `lhpc config` call: (rc, output). A hang (rc 124) or a call that cannot start (rc 127) is a failed call, so
     a failed set goes through the undo like any other (an exception here would skip it)."""
@@ -124,8 +130,9 @@ def main():
         if len(m) != 1:
             done("STOP", f"M1: the {key} check maps to {len(m)} parameters of {sid}; nothing set")
         rc, t = lh(m[0]["name"])
+        refused(f"the {key} check", rc, t)
         cur = shown(t)
-        if rc != 0 or not t.startswith("OK") or cur not in ok:
+        if not t.startswith("OK") or cur not in ok:
             done("STOP", f"M1: the node's {key} reads '{cur}', not {'/'.join(ok)}: row {job[1:]}'s node would relay frames "
                          "the kit never counts; nothing set")
         say(f"CHECK {key}: {cur} (read only)")
@@ -136,8 +143,9 @@ def main():
             done("STOP", f"M1: '{k}' maps to {len(m)} parameters of {sid}")
         f = m[0]
         rc, t = lh(f["name"])
+        refused(f"'{f['name']}'", rc, t)
         pv = shown(t)
-        if rc != 0 or not t.startswith("OK"):
+        if not t.startswith("OK"):
             done("STOP", f"M1: '{f['name']}' is refused ({first(t, 120)})")
         if pv is None:
             done("STOP", f"M1: '{f['name']}' shows no single value line")
@@ -180,7 +188,9 @@ def main():
         undo(f"M3: {len(bad)} other list line(s) changed")
     for n, _f, v, _pv, _b in plan:
         rc, t = lh(n)
-        if rc != 0 or shown(t) != v:
+        if rc != 0:
+            undo(f"M3: {n}: the read-back call ended rc {rc}")
+        if shown(t) != v:
             undo(f"M3: {n} does not read back its value")
     st, p1 = page()
     say(f"--- PAGE1 status {st} ({len(p1)} bytes)")

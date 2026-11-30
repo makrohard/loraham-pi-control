@@ -43,3 +43,43 @@ def test_no_runner_reaches_the_manual_part():
     # Bench setup and reflash stay manual: no lane runs anything under testlab/hardware/manual/.
     runners = [REPO / "testlab/hardware" / name for name in ("rf-proof.sh", "fw-boxproof.sh")]
     assert [p.name for p in runners if "manual/" in p.read_text() or "manual\"" in p.read_text()] == []
+
+
+# A call's failed end read as the probed negative (`rc != 0 or <the value test>`): a failed read must be named as that.
+CONFLATED = re.compile(r"\b(returncode|rc)\s*!=\s*0\s+or\b")
+
+
+def kit_code():
+    return [p for p in tracked() if p.startswith("testlab/hardware/") and p.endswith((".py", ".sh"))]
+
+
+def conflated(text):
+    return [n for n, line in enumerate(text.splitlines(), 1) if CONFLATED.search(line)]
+
+
+def test_the_conflation_pattern_finds_both_forms_only():
+    assert conflated("if rc != 0 or cur not in ok:") == [1] and conflated("if t.returncode != 0 or d not in t.stdout:") == [1]
+    assert conflated("if rc != 0:") == [] and conflated("if rc != 0 and x:") == []
+
+
+def test_no_kit_read_takes_a_failed_call_for_its_value():
+    # red-before (0abf45ea): rf-proof.sh's path read and mcset.py's three reads
+    files = kit_code()
+    assert {"testlab/hardware/rf-proof.sh", "testlab/hardware/mcset.py"} <= set(files), files   # the scan has its files
+    assert [f"{p}:{n}" for p in files for n in conflated((REPO / p).read_text())] == []
+
+
+# RF: a kit read never starts an RNS program or instance with a config that holds a radio (RNS 1.6.1's clients fall back
+# to an instance of their own, the config's interfaces up, when the shared one does not answer): its reads are RNSRPC_PY.
+# The one exception, named: peer.py's own Reticulum instance on the PC's shared rnsd is the exchange's RF actor (it
+# transmits on purpose, under the run's TX GO, after the kit's checks), not a read.
+RNS_START = re.compile(r"\b(rnpath|rnstatus|rnprobe)\b|RNS\.Reticulum\(")
+
+
+def test_no_kit_file_starts_an_rns_client_or_instance_outside_the_peer():
+    # red-before (0abf45ea): rf-proof.sh's rnpath path read, its rnstatus RNSIF and hpower reads (and their comments)
+    files = kit_code()
+    assert {"testlab/hardware/rf-proof.sh", "testlab/hardware/mcset.py", "testlab/hardware/peer.py"} <= set(files), files
+    hits = [f"{p}:{n}" for p in files if p != "testlab/hardware/peer.py"
+            for n, line in enumerate((REPO / p).read_text().splitlines(), 1) if RNS_START.search(line)]
+    assert hits == [] and RNS_START.search((REPO / "testlab/hardware/peer.py").read_text())

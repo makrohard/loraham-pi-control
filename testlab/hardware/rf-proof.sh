@@ -102,19 +102,59 @@ RTPOW_PY='import sys; from lhpc.core import radio_start; from lhpc.core.services
 # Row 13: an instance's OWN stored value of <key> (reticulum@<rid>.toml; "" = none), journalled before the kit saves another
 # channel: the member's dp_FREQ (MHz), the Zero's file_frequency (Hz); a blank restore clears it (renders the default).
 RTOWN_PY='import sys; from lhpc.core import commands, config as c; from lhpc.core.services import ControllerService; print("OWN", c.load_stack_config(ControllerService()._paths, "reticulum", inst=commands.Instance(sys.argv[1])).get(sys.argv[2], ""))'
+# RNSRPC_PY <config dir> path_table|interface_stats: the kit's ONE reader of Reticulum state (the node's path table, the node's
+# and the PC's interfaces): one authenticated request to the config's own SHARED instance, as RNS's own client asks it (RNS
+# 1.6.1 Reticulum.py: address + family :392-397 with :594-606/:874-885 = tcp 127.0.0.1:<instance_control_port, :612-614>, else
+# the Linux abstract socket \0rns/<instance_name, default "default">/rpc; key :399-400 = the full hash of the transport
+# identity's private key (Transport.py:430-445), or the config's rpc_key :616-619; connection :1665-1666; requests :2029-2032
+# path_table, :1733-1735 interface_stats). It creates no Reticulum instance and starts no transport, so no read can bring up
+# an interface or a radio (RNS's own command-line clients fall back to an instance of their own with the config's
+# interfaces when the shared one does not answer). Every failure (refused, not authenticated, no answer: its own 15 s alarm, imports
+# included; an answer not of the pin's shape: path_table a list of entries each with a 16-byte hash (Reticulum.py :2045,
+# TRUNCATED_HASHLENGTH :149), interface_stats a list of interfaces each with a str name and a bool status (:1920, :1954))
+# ends the python != 0. Premise: the instance is shared (tcp on the boxes, a local socket on the PC). This is RNS's
+# internal RPC, not a documented interface: re-prove it on a real rnsd of the pin (tcp and local socket, a wrong key, none, a
+# port bound but not listening) at every RNS pin bump; a change
+# makes the reads fail (a STOP), never a false verdict. No single quote inside: it travels in single-quoted forms.
+RNSRPC_PY='import sys, signal; signal.alarm(15)
+import multiprocessing.connection as mc, RNS, RNS.vendor.umsgpack as mp
+from RNS.vendor.configobj import ConfigObj
+d, q = sys.argv[1], sys.argv[2]; c = ConfigObj(d + "/config")["reticulum"]
+if str(c.get("shared_instance_type", "")).lower() == "tcp":
+    a, f = ("127.0.0.1", int(c.get("instance_control_port", 37429))), "AF_INET"
+else:
+    a, f = "\0rns/" + c.get("instance_name", "default") + "/rpc", "AF_UNIX"
+k = bytes.fromhex(c["rpc_key"]) if "rpc_key" in c else RNS.Identity.full_hash(
+    RNS.Identity.from_file(d + "/storage/transport_identity").get_private_key())
+x = mc.Client(a, family=f, authkey=k)
+x.send_bytes(mp.packb({"get": "path_table", "max_hops": None} if q == "path_table" else {"get": q}))
+r = mp.unpackb(x.recv_bytes())
+if q == "path_table":
+    if type(r) is not list or not all(type(e) is dict and type(e.get("hash")) is bytes and len(e["hash"]) == 16 for e in r):
+        sys.exit("bad answer: path_table is no list of entries each with a 16-byte hash")
+    [print("PATH", RNS.hexrep(e["hash"], delimit=False)) for e in r]
+else:
+    i = r.get("interfaces") if type(r) is dict else None
+    if type(i) is not list or not all(type(e) is dict and type(e.get("name")) is str and type(e.get("status")) is bool for e in i):
+        sys.exit("bad answer: interface_stats is no list of interfaces each with a str name and a bool status")
+    [print("IF", "up" if e["status"] else "down", e["name"]) for e in i]'
 # The box's message to the PC through MeshChat's own API (meshchat.py 45f89a8 :1771, :1837), held to one frame: only with the
-# PC's path in the node's table (rnpath -t: local, no RF; else NO-PATH, exit 4), opportunistic (one packet), cancelled at t0+8 s,
+# PC's path in the node's table (RNSRPC_PY path_table under the node's venv python, local, no RF, 20 s; a read that fails is
+# PATH-CHECK-FAILED, exit 7: nothing sent; a table without the PC is NO-PATH, exit 4), opportunistic (one packet), cancelled at t0+8 s,
 # t0 the clock BEFORE the send's POST (LXMF's next attempt comes >= 10 s after the first, which is after t0: LXMRouter.py
 # :1810); a send not fully answered by t0+5 s (the socket timeout bounds each read, not the whole answer: the clock is read
 # after it), a cancel ending after t0+9.5 s or not answered in 1.5 s is LATE (exit 5); an
-# interval timer armed at t0 kills the python at t0+9.5 s whatever it does (SIGALRM, exit 142); any exit but 0 and 4 stops the
-# node first (the runner: LXMF retries until its node is down). Prints SENT <hash>, CANCEL <s since t0> <state>.
-RTSEND_PY='import json, subprocess, sys, time, urllib.error, urllib.request as u
+# interval timer armed at t0 kills the python at t0+9.5 s whatever it does (SIGALRM, exit 142); any exit but 0, 4 and 7 stops
+# the node first (the runner: LXMF retries until its node is down; 7: the run STOPs, the undo journal cleans up). Prints SENT <hash>, CANCEL <s since t0> <state>.
+RTSEND_PY='import json, re, subprocess, sys, time, urllib.error, urllib.request as u
 from lhpc.core import reticulum_members as m
 from lhpc.core.services import ControllerService
 d, n = sys.argv[1], sys.argv[2]; s = ControllerService(); src = s._lifecycle().source_dir(m._comp(s))
-t = subprocess.run([str(src / ".venv" / "bin" / "rnpath"), "--config", str(m._config_dir(s)), "-t"], capture_output=True, text=True, timeout=30)
-if t.returncode != 0 or d not in t.stdout: print("NO-PATH: the node has no path to the PC (rnpath -t): nothing sent"); sys.exit(4)
+def red(x): return re.sub(r"[0-9a-fA-F]{8,}", "<hex>", x)[:160]
+try: t = subprocess.run([str(src / ".venv" / "bin" / "python"), "-I", "-c", sys.argv[3], str(m._config_dir(s)), "path_table"], capture_output=True, text=True, timeout=20)
+except (OSError, subprocess.TimeoutExpired) as e: print("PATH-CHECK-FAILED: the path read", type(e).__name__); sys.exit(7)
+if t.returncode != 0: print("PATH-CHECK-FAILED: the path read ended %d: %s" % (t.returncode, red((t.stderr.strip().splitlines() or [""])[-1]))); sys.exit(7)
+if d not in [ln.split()[1] for ln in t.stdout.splitlines() if ln.startswith("PATH ")]: print("NO-PATH: the node has no path to the PC (its path table): nothing sent"); sys.exit(4)
 def post(url, body, to): return json.loads(u.urlopen(u.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=to).read().decode())
 t0 = time.monotonic(); import signal; signal.setitimer(signal.ITIMER_REAL, 9.5)
 try: h = post("http://127.0.0.1:8790/api/v1/lxmf-messages/send", {"delivery_method": "opportunistic", "lxmf_message": {"destination_hash": d, "content": n}}, 5)["lxmf_message"]["hash"]
@@ -179,7 +219,7 @@ declare -A F=(
   [rt_get]="{LH} config reticulum@{rid} {k} | sed -n 's/^ *value *= *//p'"
   [rt_pget]="{LH} config reticulum@{rid} txpower | sed -n 's/^ *value *= *//p'"
   [rt_dpget]="cd {RT} && ./venv/lhpc/bin/python -c '$RTPOW_PY' {rid}"
-  [rt_send]="cd {RT} && timeout -k 2 60 ./venv/lhpc/bin/python -c '$RTSEND_PY' {dest} '{n}'"
+  [rt_send]="cd {RT} && timeout -k 2 60 ./venv/lhpc/bin/python -c '$RTSEND_PY' {dest} '{n}' '$RNSRPC_PY'"
   [rt_own]="cd {RT} && ./venv/lhpc/bin/python -c '$RTOWN_PY' {rid} {k}"
   [rt_dfreq]='{LH} config reticulum@{rid} --daemon-param FREQ={f}'
   [rt_zfreq]='{LH} config reticulum@{rid} frequency "{hz}"'   # quoted: the undo's blank must reach the save (unquoted = a show)
@@ -506,7 +546,7 @@ for r, d in devs.items():
 PPY
 )
 HPOWER_PY=$(cat <<'HPY'
-import json, os, re, subprocess, sys
+import os, re, subprocess, sys
 cfg = os.path.realpath(sys.argv[1]); f = os.path.join(cfg, "config"); t = open(f).read()
 m = re.search(r"\[\[RNode 868\]\](.*?)(?=\n\s*\[\[|\Z)", t, re.S)
 if not m: sys.exit(f"no [[RNode 868]] interface in {f}")
@@ -524,10 +564,14 @@ for p in os.listdir("/proc"):
 if len(pids) != 1: sys.exit(f"{len(pids)} rnsd processes run {cfg} (want exactly one)")
 st = int(open(f"/proc/{pids[0]}/stat").read().rsplit(")", 1)[1].split()[19]); hz = os.sysconf("SC_CLK_TCK")
 btime = int(next(l for l in open("/proc/stat") if l.startswith("btime")).split()[1]); started = btime + st / hz
-j = json.loads(subprocess.run([sys.argv[2], "--config", cfg, "-j"], capture_output=True, text=True, timeout=30).stdout or "{}")
-up = [i for i in j.get("interfaces", []) if "RNode 868" in i.get("name", "")]
+# the running rnsd's interfaces through RNSRPC_PY (argv[3], under the rns venv python argv[2]): no instance of its own
+r = subprocess.run([sys.argv[2], "-I", sys.argv[3], cfg, "interface_stats"], capture_output=True, text=True, timeout=30)
+if r.returncode != 0:
+    e = (r.stderr.strip().splitlines() or [""])[-1]
+    sys.exit("the rns-host read failed (rc %d): %s" % (r.returncode, re.sub(r"[0-9a-fA-F]{8,}", "<hex>", e)[:160]))
+up = [ln for ln in r.stdout.splitlines() if ln.startswith("IF ") and "RNode 868" in ln]
 print("TXPOWER", tp[0]); print("PID", pids[0]); print("NEWER", "yes" if started > os.stat(f).st_mtime else "no")
-print("UP", "yes" if len(up) == 1 and up[0].get("status") is True else "no")
+print("UP", "yes" if len(up) == 1 and up[0].startswith("IF up ") else "no")
 HPY
 )
 
@@ -677,7 +721,7 @@ pread() {   # pread <box|PC> <file> <name> [<rid>]: THE one power reader: a fixe
     mt_pget|rt_pget|rt_dpget|mt_cap) c=$(form "$n" rid="$r");;
     radios) c="cd {RT} && ./venv/lhpc/bin/python -c '$RADIOS_PY'";;
     caps) c="cd {RT} && ./venv/lhpc/bin/python -c '$CAPS_PY'";;
-    hpower) w=PC; c="python3 -I $(shq "$SCRATCH/hpower.py") $(shq "$RNSCFG") $(shq "$(dirname "$VRNS")/rnstatus")";;
+    hpower) w=PC; c="python3 -I $(shq "$SCRATCH/hpower.py") $(shq "$RNSCFG") $(shq "$VRNS") $(shq "$SCRATCH/rnsrpc.py")";;
     mt-power|meshcom-power) PAUTH=$n; peer "$f" "$VMT" "$n"; return;;
     mc-power) PAUTH=$n; peerpin "$f" mc-power; return;;
     *) stop "pread: '$n' is not a power read";; esac
@@ -890,10 +934,11 @@ ppower() {   # ppower <key> <peer> <action> <low>: a PC peer set LOW for its row
   jpower PC "$a" "${o:-10}"
   pset PC "PP-$k-1.txt" "$a" "$lo"; [ "$XRC" = 0 ] || stop "$k: the peer power set failed (rc $XRC)"; r=$(body "PP-$k-1.txt" | sed -n 's/^POWER //p' | tail -n 1)
   [ "$MODE" = dry ] || [ "$r" = "$lo" ] || stop "$k: the peer reads back '$r', not the low power $lo: no TX"; keep "P_$k" "$lo"; pwok "PC:$pr"; data "$k: peer power ${o:-?} -> $lo for the row"; }
-hpower() {   # hpower <key> [<capture>]: the shared RNode through the PC's rnsd: <= 7 dBm, the running rnsd's config, Up; else STOP
+hpower() {   # hpower <key> [<capture>]: the shared RNode through the PC's rnsd: <= 7 dBm, the running rnsd's config, Up (its
+  # RNSRPC_PY interface_stats: exactly one RNode 868 interface, and that one up; a read that fails ends hpower.py != 0); else STOP
   local k=$1 f=${2:-${CURROW:-0}-rnode-power.txt}; radk "$k" PC:rnode
-  [ "$MODE" = dry ] && { echo "  [dry] PC > $f: hpower (rns-host config txpower, one rnsd started after its mtime, rnstatus Up)"; pwok PC:rnode; return 0; }
-  printf '%s\n' "$HPOWER_PY" > "$SCRATCH/hpower.py"; pread PC "$f" hpower
+  [ "$MODE" = dry ] && { echo "  [dry] PC > $f: hpower (rns-host config txpower, one rnsd started after its mtime, the rns-host read (RNSRPC interface_stats) Up)"; pwok PC:rnode; return 0; }
+  printf '%s\n' "$HPOWER_PY" > "$SCRATCH/hpower.py"; printf '%s\n' "$RNSRPC_PY" > "$SCRATCH/rnsrpc.py"; pread PC "$f" hpower
   [ "$XRC" = 0 ] || stop "rnode: the shared RNode's power cannot be read now ($(tr '\n' ' ' < "$OUT/$f")): no TX"
   local tp nw up; tp=$(sed -n 's/^TXPOWER //p' "$OUT/$f"); nw=$(sed -n 's/^NEWER //p' "$OUT/$f"); up=$(sed -n 's/^UP //p' "$OUT/$f")
   pdom "$tp" || stop "rnode: no TXPOWER in 0..17 dBm in the read ($f): no TX"
@@ -1505,14 +1550,16 @@ rnsx() {   # rnsx <id> <tag> <box> <rid> <rnode key> <key>...: one exchange with
   [ "$MODE" = dry ] || grep -qxE "DELIVERED $n1 .*" "$OUT/$tg-peer.txt" || fail "row $id peer -> box: no delivery proof of '$n1' from the box ($tg-peer.txt)"
   boxrx "$b" "$tg-box-rx.txt" rx_mchat "$r" "$n1" 30 || fail "not heard: $n1"; }
 rtsend() {   # rtsend <tag> <box> <node rid> <dest> <nonce> <key>...: the box's ONE bounded send (rt_send) to <dest>, the keys the
-  # node's radios (the node picks one: each reserved); rc 1 = NO-PATH (nothing sent). Any other end than SENT (LATE 5, SEND-FAILED
+  # node's radios (the node picks one: each reserved); rc 1 = NO-PATH (nothing sent); PATH-CHECK-FAILED (7: the path
+  # read failed, before any POST) is a STOP: nothing sent, no verdict, the undo journal stops the node. Any other end than SENT (LATE 5, SEND-FAILED
   # 6, SIGALRM 142, timeout 124, ssh 255, ...) stops that box's node FIRST, whatever HTTP answered (LXMF retries until it is down)
   local tg=$1 b=$2 r=$3 d=$4 n=$5 x; shift 5
   for x in "$@"; do tx "$x" 1 control --reserve; done        # the one retry a late cancel can let slip (LATE ends the run)
   for x in "${@:2}"; do tx "$x" 1 control --reserve; done    # the node picks the radio
   tx "$1" 1 "$n" -- X "$b" "$tg.txt" "$(form rt_send dest="$d" n="$n")"
   if [ "$MODE" = dry ]; then case " ${DRY_NOPATH:-} " in *" $tg "*) XRC=4;; esac; fi   # DRY_NOPATH=<tag>...: rehearses that send's NO-PATH
-  case "$XRC" in 0) return 0;; 4) return 1;; esac
+  case "$XRC" in 0) return 0;; 4) return 1;;
+    7) stop "$tg.txt: the node's path read failed (PATH-CHECK-FAILED): nothing sent, no verdict";; esac
   X "$b" "$tg-node-stop.txt" "$(gstop "reticulum@$r")"
   stop "$tg.txt: the box's send ended $XRC, not cancelled in time: $b's node is stopped first, no further TX"; }
 rnsback() {   # rnsback <tag> [<where>]: the exchange's box -> peer word at the PC (rt_send only), else FAIL; RNSB = the REPORT's
@@ -1570,8 +1617,9 @@ row_5() { row_rns 5 "$1" spi; }       # the Zero's board radio, direct SPI (back
 row_12() { RNSCALL=1 row_rns 12 "$1" daemon; }  # box H's Meshstick through the daemon (the product default), + announce call
 
 rnspid() { echo "p=\$(pgrep -f '[l]oraham-rns-node --config' | head -n 1); [ -n \"\$p\" ] || { echo NO-PID; exit 3; }; echo \$p \$(awk '{print \$22}' /proc/\$p/stat)"; }   # the node's pid + start time
-# the node's interfaces (rnstatus -j of its config): IF <up|down> <name>, the name holding "LoRa <rid>"
-RNSIF="cd {RT} && src/reticulum/.venv/bin/rnstatus --config state/reticulum -j | python3 -c 'import json, sys; [print(\"IF\", \"up\" if i.get(\"status\") is True else \"down\", i.get(\"name\", \"\")) for i in json.load(sys.stdin).get(\"interfaces\", [])]'"
+# the node's interfaces (RNSRPC_PY interface_stats of its config, the node's venv python; a read that fails or gets no answer
+# within its own 15 s alarm ends != 0: must() STOPs): IF <up|down> <name>, the name holding "LoRa <rid>"
+RNSIF="cd {RT} && src/reticulum/.venv/bin/python -I -c '$RNSRPC_PY' state/reticulum interface_stats"
 mcready() { echo "for i in \$(seq 1 $1); do (exec 3<>/dev/tcp/127.0.0.1/8790) 2>/dev/null && { echo READY 8790; exit 0; }; sleep 1; done; echo NOT-READY 8790; exit 3"; }   # MeshChat's port, <= $1 s
 MCREADY=$(mcready 15)
 rnslog() { echo "for d in RX TX; do echo \"\$d \$(grep -cF -- \" \$d \" {RT}/logs/$1/rf-reticulum.log 2>/dev/null)\"; done"; }   # rnslog <rid>: its RF log's RX and TX lines

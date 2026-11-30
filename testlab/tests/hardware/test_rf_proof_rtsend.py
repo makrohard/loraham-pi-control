@@ -7,6 +7,7 @@ temporary runtime. No box, no radio."""
 import http.server
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -20,6 +21,7 @@ HW = Path(__file__).resolve().parents[2] / "hardware"
 REPO = HW.parents[1]
 sys.path.insert(0, str(REPO / "tests"))
 import radios_fixture  # noqa: E402
+import rnsfake  # noqa: E402
 
 DEST = "00112233445566778899aabbccddeeff"
 NONCE = "rfp 0a1b2c3d"
@@ -192,29 +194,46 @@ def meshchat():
     srv.shutdown()
 
 
-def _send(tmp_path, srv, path=True, send_delay=0.0, cancel_delay=0.0, patch=(), body_delay=0.0):
-    """RTSEND_PY as the kit holds it (its port the stub's; `patch`: (old, new) edits), its node's rnpath a stub: the
-    python's (returncode, stdout, seconds) and the stub's requests."""
-    root = _runtime(tmp_path)
+def _node(root):
+    """The node's interpreter dir and config dir on the runtime `root`, as the product names them."""
     from lhpc.core import reticulum_members
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=root))
-    rnpath = svc._lifecycle().source_dir(reticulum_members._comp(svc)) / ".venv" / "bin" / "rnpath"
-    rnpath.parent.mkdir(parents=True)
-    rnpath.write_text(f"#!/bin/sh\necho '<{DEST if path else 'ffff'}> is 1 hop away via <x> on LoRa r5'\n")
-    rnpath.chmod(0o755)
+    return svc._lifecycle().source_dir(reticulum_members._comp(svc)) / ".venv" / "bin", reticulum_members._config_dir(svc)
+
+
+def _send(tmp_path, srv, path=True, send_delay=0.0, cancel_delay=0.0, patch=(), body_delay=0.0, kind="up", family="tcp",
+          rpckey=False, python=True, rpc_patch=(), patch_re=(), reply=None):
+    """RTSEND_PY as the kit holds it (its port the stub's; `patch` / `rpc_patch`: (old, new) edits of RTSEND_PY /
+    RNSRPC_PY), the node's shared instance an rnsfake.Rpc of `kind` (badreply: answering `reply`) on its config dir, the node's interpreter the fake python
+    (and the base's rnpath stub of the same scenario): the python's (returncode, stdout, seconds) and what MeshChat got."""
+    root = _runtime(tmp_path)
+    bindir, cfg = _node(root)
+    paths = [DEST if path else "ff" * 16]
     code = _sourced(tmp_path, 'printf "%s" "$RTSEND_PY"').stdout.replace("127.0.0.1:8790", f"127.0.0.1:{srv.server_port}")
+    rpc = _sourced(tmp_path, 'printf "%s" "$RNSRPC_PY"').stdout
     for old, new in patch:
         assert code.count(old) == 1, old
         code = code.replace(old, new)
+    for rx, new in patch_re:
+        code, k = re.subn(rx, new, code)
+        assert k == 1, rx
+    for old, new in rpc_patch:                    # (the base holds no RNSRPC_PY: its read runs unpatched)
+        assert not rpc or rpc.count(old) == 1, old
+        rpc = rpc.replace(old, new)
     _MeshChat.send_delay, _MeshChat.cancel_delay, _MeshChat.body_delay = send_delay, cancel_delay, body_delay
-    t = time.monotonic()  # wallclock: how long the form ran (its own clock is under test)
-    r = subprocess.run([sys.executable, "-c", code, DEST, NONCE], env=_env(tmp_path, LHPC_RUNTIME_ROOT=str(root),
-                       PYTHONPATH=f"{REPO}:{REPO}/testlab"), stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       timeout=60, check=False)
-    return r.returncode, r.stdout, time.monotonic() - t, _MeshChat.seen  # wallclock: as above
+    with rnsfake.Rpc(kind, cfg, family=family, rpckey=rpckey, paths=paths, reply=reply):
+        if python:
+            rnsfake.fake_python(tmp_path, bindir)
+            rnsfake.cli(tmp_path, bindir, "rnpath", kind, paths)
+        t = time.monotonic()  # wallclock: how long the form ran (its own clock is under test)
+        r = subprocess.run([sys.executable, "-c", code, DEST, NONCE, rpc], env=_env(tmp_path, LHPC_RUNTIME_ROOT=str(root),
+                           PYTHONPATH=f"{REPO}:{REPO}/testlab"), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=60, check=False)
+        secs = time.monotonic() - t  # wallclock: as above
+    return r.returncode, r.stdout, secs, _MeshChat.seen
 
 
 @pytest.mark.slow
@@ -270,6 +289,186 @@ def test_a_cancel_ending_after_t0_plus_9_5_is_late(tmp_path, meshchat):
 def test_no_path_sends_nothing(tmp_path, meshchat):
     rc, out, _secs, seen = _send(tmp_path, meshchat, path=False)
     assert rc == 4 and out.startswith("NO-PATH") and seen == []
+
+
+# ---- the path read: one authenticated request to the node's shared instance, never an instance of its own ---------------
+# (red-before on 0abf45ea: `rnpath -t` read a failed read, or one of an instance it started itself
+# with the node's radios, as NO-PATH)
+
+def _rnsrpc(tmp_path):
+    return _sourced(tmp_path, 'printf "%s" "$RNSRPC_PY"').stdout
+
+
+REFUSED = "ConnectionRefusedError: [Errno 111] Connection refused"
+BADPATH = "bad answer: path_table is no list of entries each with a 16-byte hash"
+
+
+@pytest.mark.parametrize("kind, err", [("none", REFUSED), ("bound", REFUSED), ("acceptclose", "EOFError"),
+                                       ("wrongkey", "multiprocessing.context.AuthenticationError: digest sent was rejected"),
+                                       ("badreply", BADPATH)])
+def test_a_path_read_that_fails_is_path_check_failed_and_starts_no_instance(tmp_path, meshchat, kind, err):
+    # red-before (0abf45ea): NO-PATH (4); in none and bound after an instance of its own (the
+    # OWN mark: 1.6.1's standalone fallback brings up the config's interfaces), in wrongkey after its "RPC failed" line
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind=kind)
+    assert (rc, out.strip()) == (7, "PATH-CHECK-FAILED: the path read ended 1: " + err), out
+    assert seen == [] and rnsfake.marks(tmp_path) == []
+
+
+@pytest.mark.parametrize("reply", [{}, "", [5], [{"hash": b"bad"}], [{"hash": "00" * 16}],
+                                   [{"hash": bytes.fromhex(DEST)}, {"hash": b"bad"}], [{"hash": list(bytes.fromhex(DEST))}]])
+def test_a_path_answer_not_of_the_pins_shape_is_path_check_failed(tmp_path, meshchat, reply):
+    # red-before (the reader without its shape check): {} and "" were an empty table (NO-PATH, 4); a table with the PC's
+    # destination and a bad entry, or the destination's hash as a list of ints, SENT
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind="badreply", reply=reply)
+    assert (rc, out.strip(), seen) == (7, "PATH-CHECK-FAILED: the path read ended 1: " + BADPATH, []), out
+
+
+def test_an_empty_path_table_is_no_path(tmp_path, meshchat):
+    # the control (a pin: green with and without the shape check): a table that is a list, without the PC, is NO-PATH
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind="badreply", reply=[])
+    assert (rc, out.strip(), seen) == (4, "NO-PATH: the node has no path to the PC (its path table): nothing sent", []), out
+
+
+@pytest.mark.parametrize("kind, kw", [("up", {}), ("none", {}), ("bound", {}), ("acceptclose", {}), ("wrongkey", {}),
+                                      ("badreply", {}), ("up", {"rpckey": True}), ("up", {"family": "unix"}),
+                                      ("badport", {})])
+def test_the_path_read_is_one_rpc_read_by_the_nodes_python_in_every_scenario(tmp_path, meshchat, kind, kw):
+    # red-before (0abf45ea): no python call (it ran rnpath)
+    _send(tmp_path, meshchat, path=False, kind=kind, **kw)
+    bindir, cfg = _node(tmp_path / "rt")
+    calls = rnsfake.argvs(tmp_path)
+    assert calls == [[str(bindir / "python"), "-I", "-c", _rnsrpc(tmp_path), str(cfg), "path_table"]], calls
+    assert rnsfake.marks(tmp_path) == []                   # no RNS.Reticulum, no instance of its own
+
+
+def test_the_failed_reads_line_is_shown_with_every_hex_run_masked(tmp_path, meshchat):
+    # red-before (0abf45ea): NO-PATH (4)
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind="badport")
+    assert out.strip() == ("PATH-CHECK-FAILED: the path read ended 1: ValueError: invalid literal for int() with base 10: "
+                           "'0x<hex>'") and rc == 7 and seen == []
+    # anchor: the read alone shows the hex run the send's line masks
+    with rnsfake.Rpc("badport", tmp_path / "anchor"):
+        rnsfake.fake_python(tmp_path / "a", tmp_path / "a" / "bin")
+        r = subprocess.run([str(tmp_path / "a" / "bin" / "python"), "-I", "-c", _rnsrpc(tmp_path), str(tmp_path / "anchor"),
+                            "path_table"], capture_output=True, text=True, timeout=30, check=False)
+    assert r.returncode == 1 and "0xdeadbeef1234" in r.stderr.strip().splitlines()[-1], r.stderr
+
+
+def test_a_node_venv_without_python_is_path_check_failed(tmp_path, meshchat):
+    # red-before (0abf45ea): no rnpath either: a traceback, exit 1
+    rc, out, _secs, seen = _send(tmp_path, meshchat, python=False)
+    assert (rc, out.strip(), seen) == (7, "PATH-CHECK-FAILED: the path read FileNotFoundError", [])
+
+
+@pytest.mark.slow
+@pytest.mark.wallclock("the read's own timeout (patched to 1 s) against an instance answering after 3 s")
+def test_a_path_read_over_its_timeout_is_path_check_failed(tmp_path, meshchat):
+    # red-before (0abf45ea): its rnpath stub sleeping 3 s: TimeoutExpired uncaught, a traceback, exit 1
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind="delay", patch_re=[(r"timeout=(20|30)\)", "timeout=1)")])
+    assert (rc, out.strip(), seen) == (7, "PATH-CHECK-FAILED: the path read TimeoutExpired", [])
+
+
+@pytest.mark.slow
+@pytest.mark.wallclock("the reader's own alarm (patched to 1 s) ends a read its instance authenticates and never answers")
+def test_a_path_read_never_answered_ends_by_the_readers_own_alarm(tmp_path, meshchat):
+    # red-before (0abf45ea): its rnpath stub blocking 30 s ran into the 30 s read timeout: exit 1
+    rc, out, _secs, seen = _send(tmp_path, meshchat, kind="hung", rpc_patch=[("signal.alarm(15)", "signal.alarm(1)")])
+    assert (rc, out.strip(), seen) == (7, "PATH-CHECK-FAILED: the path read ended -14:", [])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kw", [{"rpckey": True}, {"family": "unix"}])
+def test_a_config_rpc_key_and_a_local_socket_instance_are_read(tmp_path, meshchat, kw):
+    # the config's rpc_key is the key; an instance without shared_instance_type = tcp answers on \0rns/<name>/rpc
+    rc, out, _secs, seen = _send(tmp_path, meshchat, **kw)
+    assert rc == 0 and out.splitlines()[0] == f"SENT {'ab' * 16}" and len(seen) == 2, out
+
+
+def test_the_path_reads_budget_fits_the_forms_outer_bound(tmp_path):
+    # a pin (green before and after): the read's bound and the send's interval timer within the form's outer limit
+    code = _sourced(tmp_path, 'printf "%s" "$RTSEND_PY"').stdout
+    read = int(re.findall(r"timeout=(\d+)\)", code)[0])
+    alarm = float(re.search(r"setitimer\(signal.ITIMER_REAL, ([\d.]+)\)", code).group(1))
+    outer = int(re.search(r"timeout -k \d+ (\d+) ", _form(tmp_path, "rt_send", dest=DEST, n=NONCE)).group(1))
+    assert read + alarm < outer - 15, (read, alarm, outer)
+
+
+def test_the_rt_send_form_runs_its_path_read_with_the_forms_own_reader(tmp_path):
+    # the form as the box runs it (every other send test hands RTSEND_PY its argv): its 3rd argument is the reader
+    # (without it the send ends IndexError, exit 1); the instance "none" ends it 7 before any POST
+    root = _runtime(tmp_path)
+    bindir, cfg = _node(root)
+    with rnsfake.Rpc("none", cfg):
+        rnsfake.fake_python(tmp_path, bindir)
+        r = _box_run(tmp_path, root, _form(tmp_path, "rt_send", dest=DEST, n=NONCE))
+    assert (r.returncode, r.stdout.strip()) == (7, "PATH-CHECK-FAILED: the path read ended 1: " + REFUSED), r.stdout + r.stderr
+    assert rnsfake.argvs(tmp_path) == [[str(bindir / "python"), "-I", "-c", _rnsrpc(tmp_path), str(cfg), "path_table"]]
+
+
+def test_a_failed_path_read_stops_the_run_with_nothing_sent_and_no_node_stop(tmp_path):
+    # red-before (0abf45ea): rc 7 was "the box's send ended 7", the node stopped first
+    r = _sourced(tmp_path, STUBS + f'RC=7; rtsend 13-zero-send Z r2 {DEST} "{NONCE}" R13-Z-r2', RC="7")
+    assert r.returncode == 2 and r.stdout.splitlines() == ["X Z 13-zero-send.txt"], r.stdout
+    assert "13-zero-send.txt: the node's path read failed (PATH-CHECK-FAILED): nothing sent, no verdict" in r.stderr
+
+
+def _rnsif(tmp_path, kind, ifaces=(), rpc_patch=(), reply=None, check="up"):
+    """Row 13's node interface read (RNSIF) through must() on box Z, run here on a runtime whose node venv is the fake
+    python (and the base's rnstatus stub of the same scenario), its shared instance an rnsfake.Rpc on state/reticulum; `check`:
+    ifis()'s up or gone of r2, printed IS-<CHECK> when it holds."""
+    root = tmp_path / "rt"
+    bindir = root / "src" / "reticulum" / ".venv" / "bin"
+    rnsfake.fake_python(tmp_path, bindir)
+    rnsfake.cli(tmp_path, bindir, "rnstatus", kind, ifaces=ifaces)
+    rnsif = _sourced(tmp_path, 'printf "%s" "$RNSIF"').stdout
+    for old, new in rpc_patch:
+        assert rnsif.count(old) == 1 or "rnstatus" in rnsif, old         # (the base reads with rnstatus: unpatched)
+        rnsif = rnsif.replace(old, new)
+    with rnsfake.Rpc(kind, root / "state" / "reticulum", ifaces=ifaces, reply=reply):
+        r = _sourced(tmp_path, f'boxvar() {{ echo "{root}"; }}; sshrun() {{ bash -c "$3"; }}; RNSIF=$RNSIF_T; '
+                               f'must Z 13-a-if.txt "$RNSIF"; if ifis 13-a-if.txt r2 {check}; then echo IS-{check.upper()}; '
+                               f'else echo NOT-{check.upper()}; fi',
+                     RNSIF_T=rnsif)
+    return r, rnsfake.marks(tmp_path)
+
+
+def test_the_nodes_interface_read_is_its_shared_instances_answer(tmp_path):
+    # the IF lines as before, ifis() reads them
+    r, marks = _rnsif(tmp_path, "up", [("LoRaSPIInterface[LoRa r2]", True), ("LoRaSPIInterface[LoRa r5]", False)])
+    assert r.returncode == 0 and r.stdout.splitlines() == ["IS-UP"], r.stdout + r.stderr
+    assert (tmp_path / "evd" / "13-a-if.txt").read_text().splitlines()[-2:] == [
+        "IF up LoRaSPIInterface[LoRa r2]", "IF down LoRaSPIInterface[LoRa r5]"] and marks == []
+    # one read by the node's python, isolated (-I), of the node's config
+    assert rnsfake.argvs(tmp_path) == [["src/reticulum/.venv/bin/python", "-I", "-c", _rnsrpc(tmp_path), "state/reticulum",
+                                        "interface_stats"]]
+
+
+def test_a_node_interface_read_that_fails_stops_and_starts_no_instance(tmp_path):
+    # red-before (0abf45ea): rnstatus in "bound" read an instance of its own: its LoRa r2 Up (the OWN mark), IS-UP
+    r, marks = _rnsif(tmp_path, "bound", [("LoRaSPIInterface[LoRa r2]", True)])
+    assert r.returncode == 2 and "13-a-if.txt: exit status 1 " in r.stderr and "IS-UP" not in r.stdout, r.stdout + r.stderr
+    assert marks == []
+
+
+@pytest.mark.parametrize("check", ["up", "gone"])
+@pytest.mark.parametrize("reply", [{"interfaces": {}}, {"interfaces": [{"name": "LoRaSPIInterface[LoRa r2]", "status": "yes"}]},
+                                   {"interfaces": [{"status": True}]}, {"interfaces": [5]}, {}, [],
+                                   {"interfaces": [{"name": b"LoRaSPIInterface[LoRa r2]", "status": True}]},
+                                   {"interfaces": [{"name": 5, "status": True}]}])
+def test_a_node_interface_answer_not_of_the_pins_shape_stops(tmp_path, reply, check):
+    # red-before (the reader without its shape check): {"interfaces": {}} was no interface: r2 "gone" held (the leave leg's
+    # check passed); a non-bool status was a "down", an unnamed entry an "up" of no name, a bytes name an "up" of r2, an int
+    # name an "up" of another: each read ended 0, no STOP
+    r, _marks = _rnsif(tmp_path, "badreply", reply=reply, check=check)
+    assert r.returncode == 2 and "13-a-if.txt: exit status 1 " in r.stderr and "IS-" not in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.wallclock("the reader's own alarm (patched to 1 s) ends a read its instance authenticates and never answers")
+def test_a_node_interface_read_never_answered_ends_by_the_readers_own_alarm(tmp_path):
+    # red-before (0abf45ea): rnstatus has no RPC deadline either (its stub blocks 30 s), then STOP on exit status 1
+    r, marks = _rnsif(tmp_path, "hung", rpc_patch=[("signal.alarm(15)", "signal.alarm(1)")])
+    assert r.returncode == 2 and "13-a-if.txt: exit status 142 " in r.stderr and marks == [], r.stderr
 
 
 # ---- any end but SENT and NO-PATH stops the box's node first -------------------------------------------------------------

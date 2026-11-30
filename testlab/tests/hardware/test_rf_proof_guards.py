@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
+import rnsfake
 
 HW = Path(__file__).resolve().parents[2] / "hardware"
 
@@ -1874,8 +1875,79 @@ def test_the_rns_read_quotes_its_paths(tmp_path):
     r, evd = source_only(tmp_path, 'SCRATCH="$EVD"; printf "import sys\\nprint(sys.argv[1:])\\n" > "$EVD/hpower.py"; '
                                    'RNSCFG="$EVD/rns cfg;touch ran2"; VRNS="$EVD/v env/bin/python"; pread PC f.txt hpower; cat "$EVD/f.txt"')
     assert r.returncode == 0, r.stderr
-    assert r.stdout == f"['{evd}/rns cfg;touch ran2', '{evd}/v env/bin/rnstatus']\n"
+    assert r.stdout == f"['{evd}/rns cfg;touch ran2', '{evd}/v env/bin/python', '{evd}/rnsrpc.py']\n"
     assert not (evd / "ran2").exists()
+
+
+# ---- hpower: the PC's rns-host read is one RPC read of its shared instance -------------------------------------------
+# red-before (0abf45ea): `rnstatus -j` of the rns-host config; with its shared instance only bound (not listening) it read
+# an instance of its own (the OWN mark: 1.6.1's standalone fallback brings up the config's interfaces, the PC's RNode)
+
+def _hpower(tmp_path, kind, ifaces=(), rpc_patch=(), reply=None):
+    """hpower() on the PC, the rns-host config's shared instance an rnsfake.Rpc (a local socket, as the PC's), one fake
+    rnsd process running that config, the rns interpreter the fake python (and the base's rnstatus stub of the same scenario)."""
+    cfg, bindir = tmp_path / "rns-host", tmp_path / "vrns" / "bin"
+    rnsfake.fake_python(tmp_path, bindir)
+    rnsfake.cli(tmp_path, bindir, "rnstatus", kind, ifaces=ifaces)
+    (tmp_path / "r").mkdir()
+    rpc = source_only(tmp_path / "r", 'printf "%s" "$RNSRPC_PY"')[0].stdout
+    for old, new in rpc_patch:                    # (the base holds no RNSRPC_PY: its read runs unpatched)
+        assert not rpc or rpc.count(old) == 1, old
+        rpc = rpc.replace(old, new)
+    rnsd = tmp_path / "rnsd"
+    rnsd.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(120)\n")   # wallclock: a process that runs the config
+    rnsd.chmod(0o755)
+    with rnsfake.Rpc(kind, cfg, family="unix", ifaces=ifaces, reply=reply, conf="  [[RNode 868]]\n    enabled = yes\n    txpower = 7"):
+        os.utime(cfg / "config", (1, 1))                   # the config older than the rnsd's start
+        p = subprocess.Popen([str(rnsd), "--config", str(cfg)], stdin=subprocess.DEVNULL)
+        try:
+            r, _evd = source_only(tmp_path, f'SCRATCH="$EVD"; RNSCFG="{cfg}"; VRNS="{bindir}/python"; RNSRPC_PY=$RNSRPC_T; '
+                                            'radk() { :; }; pwok() { :; }; keep() { :; }; ok() { echo "OK $*"; }; hpower K h.txt',
+                                  RNSRPC_T=rpc)
+        finally:
+            p.kill()
+            p.wait()
+    return r, rnsfake.marks(tmp_path)
+
+
+def test_hpower_reads_the_rnode_up_from_the_pcs_shared_instance(tmp_path):
+    r, marks = _hpower(tmp_path, "up", [("RNodeInterface[RNode 868]", True), ("TCPInterface[x]", False)])
+    assert r.returncode == 0 and r.stdout == "OK rnode: the shared RNode at 7 dBm (read now, <= 7)\n", r.stdout + r.stderr
+    assert marks == []
+    # one read by the rns venv's python, isolated (-I), of the rns-host config
+    assert rnsfake.argvs(tmp_path) == [[str(tmp_path / "vrns" / "bin" / "python"), "-I", str(tmp_path / "evd" / "rnsrpc.py"),
+                                        os.path.realpath(tmp_path / "rns-host"), "interface_stats"]]
+
+
+@pytest.mark.parametrize("ifaces", [[("RNodeInterface[RNode 868]", True), ("RNodeInterface[RNode 868 b]", False)],
+                                    [("RNodeInterface[RNode 868]", False)]])
+def test_hpower_wants_exactly_one_rnode_868_interface_and_that_one_up(tmp_path, ifaces):
+    # the base's rule (a pin: green before and after): one up line among two RNode 868 interfaces is not Up
+    r, _marks = _hpower(tmp_path, "up", ifaces)
+    assert r.returncode == 2 and "rnode: the RNode 868 interface is not Up: no TX" in r.stderr, r.stdout + r.stderr
+
+
+def test_an_rns_host_read_that_fails_stops_and_starts_no_instance(tmp_path):
+    # red-before (0abf45ea): the bound instance read as Up (an instance of its own, the OWN mark)
+    r, marks = _hpower(tmp_path, "bound", [("RNodeInterface[RNode 868]", True)])
+    assert r.returncode == 2 and "the rns-host read failed (rc 1): ConnectionRefusedError" in r.stderr, r.stdout + r.stderr
+    assert marks == []
+
+
+@pytest.mark.parametrize("reply", [{"interfaces": {}}, {"interfaces": [{"name": "RNodeInterface[RNode 868]", "status": 1}]}])
+def test_an_rns_host_answer_not_of_the_pins_shape_stops(tmp_path, reply):
+    # red-before (the reader without its shape check): the read ended 0: "not Up" (no interface, status 1 read as down)
+    # instead of a failed read
+    r, _marks = _hpower(tmp_path, "badreply", reply=reply)
+    assert r.returncode == 2 and "the rns-host read failed (rc 1): bad answer: interface_stats" in r.stderr, r.stdout + r.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.wallclock("the reader's own alarm (patched to 1 s) ends a read its instance authenticates and never answers")
+def test_an_rns_host_read_never_answered_ends_by_the_readers_own_alarm(tmp_path):
+    # red-before (0abf45ea): its rnstatus stub blocking 30 s ran into the 30 s read timeout (a traceback)
+    r, _marks = _hpower(tmp_path, "hung", rpc_patch=[("signal.alarm(15)", "signal.alarm(1)")])
+    assert r.returncode == 2 and "the rns-host read failed (rc -14): " in r.stderr, r.stdout + r.stderr
 
 
 def test_the_box_runtime_path_is_one_word_in_a_command_and_as_is_in_a_script(tmp_path):

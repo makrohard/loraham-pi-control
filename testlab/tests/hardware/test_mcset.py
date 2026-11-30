@@ -35,6 +35,7 @@ FAKE_LHPC = textwrap.dedent('''\
         print("OK reset")
     elif len(a) == 1:
         g = s.get("get_bad", {}).get(a[0])                      # [rc, first word]: a read that fails or is not an OK answer
+        g = g or (s.get("readback_bad", {}).get(a[0]) if s["sets"].get(a[0]) else None)   # the same, after its set only
         print(f"{g[1] if g else 'OK'} {a[0]}"); print(f"  value   = {v[a[0]] or '(empty)'}"); rc = g[0] if g else 0
     else:
         n, x = a; c = s["sets"][n] = s["sets"].get(n, 0) + 1
@@ -241,9 +242,9 @@ def test_meshcore_in_chat_mode_copies_the_name_and_never_writes_the_mode(tmp_pat
     assert sets == ["config meshcore@r2 node_name LAB"] and end == {"node_name": "LAB", "mode": "chat"}
 
 
-@pytest.mark.parametrize("bad", [[1, "OK"], [0, "ERROR"]])
+@pytest.mark.parametrize("bad", [[0, "ERROR"]])
 def test_a_mode_read_that_fails_stops_even_with_a_chat_value_line(tmp_path, page_server, bad):
-    # a24 M1 (r4): only `cur not in ok` was tested; a refused read (rc 1, or no OK answer) that still prints chat is no check
+    # only `cur not in ok` was tested; a read with no OK answer that still prints chat is no check
     v, sets, _ = run(tmp_path, page_server, *MC, ("meshcore.toml", LAB), {"node_name": "OLD", "mode": "chat"}, MCF,
                      inst_file='x = 1\n', get_bad={"mode": bad})
     assert v == ("JOB J4 meshcore@r2 STOP: M1: the node's mode reads 'chat', not chat: row 4's node would relay frames "
@@ -260,3 +261,19 @@ def test_a_job_that_asks_to_copy_the_mode_stops(tmp_path, page_server):
 def test_without_one_mode_parameter_the_check_stops(tmp_path, page_server):
     v, sets, _ = run(tmp_path, page_server, *MC, ("meshcore.toml", LAB), {"node_name": "OLD"}, [("node_name", "file")])
     assert v == "JOB J4 meshcore@r2 STOP: M1: the mode check maps to 0 parameters of meshcore; nothing set" and sets == []
+
+
+# ---- a read whose call ended != 0 is named as that, never read as the value -------------------------------------------
+@pytest.mark.parametrize("args, state, want", [
+    ((*MC, ("meshcore.toml", LAB), {"node_name": "OLD", "mode": "chat"}, MCF), {"get_bad": {"mode": [1, "OK"]}},
+     "JOB J4 meshcore@r2 STOP: M1: the mode check: the call ended rc 1 (OK mode); nothing set"),
+    ((*GW, {"call": "OLD"}, [("call", "run")]), {"get_bad": {"call": [1, "OK"]}},
+     "JOB J2 graywolf@r1 STOP: M1: 'call': the call ended rc 1 (OK call); nothing set"),
+    ((*GW, {"call": "OLD"}, [("call", "run")]), {"readback_bad": {"call": [1, "OK"]}},
+     "JOB J2 graywolf@r1 STOP: M3: call: the read-back call ended rc 1; the undo restored PRE"),
+])
+def test_a_read_whose_call_failed_stops_as_that_call(tmp_path, page_server, args, state, want):
+    # red-before (0abf45ea): the mode check's "reads 'chat', not chat", the value's "is refused (OK call)", the read-back's
+    # "does not read back its value": each a failed call (rc 1) read as the value it was to show
+    v, _sets, _end = run(tmp_path, page_server, *args, inst_file="x = 1\n", **state)
+    assert v == want, v
