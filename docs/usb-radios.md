@@ -42,8 +42,8 @@ A stack runs on the radios of its band, so a stick's band decides its stacks:
   [Graywolf APRS](stacks/graywolf.md)
 
 The [daemon](stacks/daemon.md) has no band: it runs on every radio. Chat needs a 433 MHz radio, so on a PC it needs
-the self-built stick. Reticulum with `backend = spi` drives an SPI radio itself and refuses a USB stick; its default,
-`backend = daemon`, runs on one.
+the self-built stick. Meshtastic and Reticulum with `backend = spi` drive an SPI radio themselves and refuse a USB
+stick; their default, `backend = daemon`, runs on one.
 
 ## One USB id for every stick
 
