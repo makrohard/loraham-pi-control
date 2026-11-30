@@ -2901,7 +2901,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """W257: Add Hardware: each plugged-in stick no radio holds (its model picked here), and one HAT row."""
         from lhpc.core import radio_models, radio_start
         models, sticks, view = radio_models.load(), {}, radio_start.hardware_view(service)
-        valid = view["kind"] in ("valid", "absent")      # the first radio is added here; an unreadable list offers nothing
+        # the first stick is added here (it writes the list); an unreadable list or an old [radio] offers nothing
+        valid = view["kind"] == "valid" or radio_start.usb_first_list_ok(service._paths)
         for mid, c in view["addable"] if valid else ():
             sticks.setdefault(c.port, {"port": c.port, "label": c.label, "models": []})["models"].append(models[mid])
         boards = []                     # (model:variant, label): a variant is named only where the band does not pick it

@@ -200,6 +200,25 @@ def test_no_add_list_without_a_valid_hardware_list(web, tmp_path, monkeypatch):
     assert "data-add-port=" not in web().get("/hardware/add").get_data(as_text=True)   # Add Hardware (W257)
 
 
+
+@pytest.mark.no_default_hardware                    # really absent
+def test_a_box_without_a_list_offers_its_sticks(web, tmp_path, monkeypatch):
+    """A guard (green before the first-stick change): a fresh box lists its sticks, the first add creates the list."""
+    _env(tmp_path, monkeypatch, [_dev("1-1.2", serial="ABCDEFGH12")], rows=None)
+    page = web().get("/hardware/add").get_data(as_text=True)
+    assert 'data-add-port="1-1.2"' in page and 'id="hardware-list-state"' not in page
+
+
+@pytest.mark.no_default_hardware
+def test_an_old_radio_config_without_a_list_offers_nothing(web, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch, [_dev("1-1.2", serial="ABCDEFGH12")], rows=None)
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text('[radio]\nmode = "dual"\n')
+    page = web().get("/hardware/add").get_data(as_text=True)
+    assert 'id="hardware-list-state"' in page                    # the "Nothing can be added" note, on this page
+    assert "data-add-port=" not in page
+
+
 # ---- §2.3: a seeded property over random scans ---------------------------------------------------------
 
 def _random_device(rng, i):

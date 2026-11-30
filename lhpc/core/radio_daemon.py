@@ -251,7 +251,9 @@ def old_config_state(paths) -> Tri:
         data = tomllib.loads(text)
     except (tomllib.TOMLDecodeError, RecursionError, ValueError):
         return Tri.UNKNOWN
-    return Tri.YES if isinstance(data.get("radio"), dict) else Tri.NO
+    radio = data.get("radio")
+    # `lhpc hardware unset` writes only `hardware = "unset"`: nothing to convert there
+    return Tri.YES if isinstance(radio, dict) and radio != {"hardware": "unset"} else Tri.NO
 
 
 def restore_plan(items: list, radios) -> tuple:

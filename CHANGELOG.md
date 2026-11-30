@@ -14,6 +14,8 @@ Fixed
   without it the web console did not start (226/NAMESPACE).
 - Install by hand (README step 5, docs/install-pc.md step 4): a last line now installs the WebGUI's units; without
   it the WebGUI did not start.
+- Add Hardware: on a box with no hardware list and no board set up (a PC), the first USB stick can be added and
+  creates the list; after `lhpc hardware unset` the old-configuration banner no longer shows.
 
 ## 0.14.6
 

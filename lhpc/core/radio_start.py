@@ -100,13 +100,26 @@ def meshtastic_trace(svc, runtime: str, on: bool, rid: str) -> tuple:
     return path, (ensure_rf_dir(svc, rid) if path and rid else "")
 
 
-NO_LIST_TEXT = "No hardware list: run lhpc hardware <setup> (until then no stack has an instance on a radio)"
+NO_LIST_TEXT = ("No hardware list: add a USB stick on Add Hardware, or run lhpc hardware <setup> for a HAT (until "
+                "then no stack has an instance on a radio)")
+
+
+def usb_first_list_ok(paths) -> bool:
+    """A box with no hardware list and no old [radio] configuration to convert (a fresh PC) may add its first USB
+    stick; that add writes the list."""
+    return (radios.load(paths).kind == radios.ABSENT
+            and radio_daemon.old_config_state(paths) is radio_daemon.Tri.NO)
 
 
 def no_list_notice(paths) -> str:
     """DEC-W384g: the one line a box without config/radios.toml shows (the console's banner, `lhpc status`), so its
-    empty pages and rows are never silent; "" with a list (a broken one names its own reasons elsewhere)."""
-    return NO_LIST_TEXT if radios.load(paths).kind == radios.ABSENT else ""
+    empty pages and rows are never silent; "" with a list (a broken one names its own reasons elsewhere). With an old
+    [radio] configuration, the text of that state (what blocks the first stick)."""
+    if radios.load(paths).kind != radios.ABSENT:
+        return ""
+    old = radio_daemon.old_config_state(paths)
+    return (NO_LIST_TEXT if old is radio_daemon.Tri.NO
+            else radio_daemon.OLD_CONFIG_TEXT if old is radio_daemon.Tri.YES else radio_daemon.OLD_CONFIG_UNREADABLE)
 
 
 USB_SETUP_HINT = "set up USB access first: the Hardware section's USB setup (a copy-paste command)"
@@ -577,9 +590,9 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     refuse it. (ok, message, copybox) — copybox when this account cannot open the stick's node."""
     from . import usb_access, usb_flow
     state = radios.load(svc._paths)
-    if state.kind == radios.ABSENT:
-        return False, "there is no hardware list: set it up first (lhpc hardware <setup>)", False
-    if state.kind != radios.VALID:
+    if state.kind == radios.ABSENT and not usb_first_list_ok(svc._paths):
+        return False, no_list_notice(svc._paths), False          # the old [radio] configuration's own text
+    if state.kind not in (radios.VALID, radios.ABSENT):
         return False, "the hardware list is not valid: " + "; ".join(state.reasons), False
     models = radio_models.load()
     m = models.get(model_id) if isinstance(model_id, str) else None

@@ -4,7 +4,7 @@ import pytest
 import radios_fixture
 import repo_paths
 
-from lhpc.core import radio_start, radios, usb_access
+from lhpc.core import config, radio_daemon, radio_start, radios, usb_access
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -57,8 +57,6 @@ def test_b2_a_serialless_stick_becomes_r3_on_its_port(web, tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("rows,want", [
-    pytest.param(None, "there is no hardware list: set it up first (lhpc hardware <setup>)",             # B8
-                 marks=pytest.mark.no_default_hardware),                                              # really absent
     (SPI + (radios.Radio("r3", "stick", "meshstick-1262", "868", usb_port="1-1.3"),),
      "the stick on port 1-1.3 is already r3's: re-bind r3 in its card instead"),                       # B4
     (SPI + (radios.Radio("r3", "old", "meshstick-1262", "868", usb_port="1-1.9"),),
@@ -71,6 +69,38 @@ def test_a_refused_add_names_why_and_writes_nothing(tmp_path, monkeypatch, rows,
     ok, msg, box = radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3")
     assert (ok, msg, box) == (False, want, False)
     assert (path.read_bytes() if path.exists() else None) == before
+
+
+@pytest.mark.no_default_hardware                                  # really absent: the list does not exist yet
+@pytest.mark.parametrize("setup", [None, "unset"])               # B8 a fresh PC; B8a after `lhpc hardware unset`
+def test_b8_the_first_stick_of_a_box_without_a_list_creates_it(tmp_path, monkeypatch, setup):
+    _env(tmp_path, monkeypatch, rows=None)
+    if setup:
+        config.save_hardware_setup(Paths(runtime_root=tmp_path), setup)
+    ok, msg, box = radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3")
+    assert (ok, msg, box) == (True, "r1 added: meshstick-1262 on 868 MHz, port 1-1.3 (no serial)", False)
+    st = _list(tmp_path)
+    assert st.kind == radios.VALID
+    assert [(r.id, r.model, r.band, r.usb_port) for r in st.radios] == [("r1", "meshstick-1262", "868", "1-1.3")]
+
+
+def _local(tmp_path, text):
+    (tmp_path / "config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text(text)
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("old,want", [
+    (lambda t: config.save_hardware_setup(Paths(runtime_root=t), "loraham"), radio_daemon.OLD_CONFIG_TEXT),  # B8b
+    (lambda t: _local(t, '[radio]\nmode = "dual"\n'), radio_daemon.OLD_CONFIG_TEXT),                         # B8c
+    (lambda t: _local(t, "[radio\n"), radio_daemon.OLD_CONFIG_UNREADABLE),                                   # B8d
+], ids=["B8b-board-setup", "B8c-pre-0.14-mode", "B8d-unreadable"])
+def test_b8_an_old_or_unreadable_radio_config_refuses_the_first_stick(tmp_path, monkeypatch, old, want):
+    _env(tmp_path, monkeypatch, rows=None)
+    old(tmp_path)
+    ok, msg, box = radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3")
+    assert (ok, msg, box) == (False, want, False)
+    assert not (tmp_path / "config" / "radios.toml").exists()
 
 
 @pytest.mark.parametrize("model,port,want", [

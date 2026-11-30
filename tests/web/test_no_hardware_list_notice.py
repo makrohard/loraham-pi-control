@@ -5,12 +5,13 @@ import pytest
 import radios_fixture
 from htmlq import parse
 
-from lhpc.core import radio_start
+from lhpc.core import radio_daemon, radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
-TEXT = "No hardware list: run lhpc hardware <setup> (until then no stack has an instance on a radio)"
+TEXT = ("No hardware list: add a USB stick on Add Hardware, or run lhpc hardware <setup> for a HAT (until then no "
+        "stack has an instance on a radio)")
 
 
 def test_the_text_is_the_decided_one():
@@ -33,3 +34,16 @@ def test_every_console_page_shows_the_banner_without_a_list_and_none_with_one(we
         assert notice is not None and notice.has_class("depnote-warn") and notice.text == f"{TEXT}.", url
     radios_fixture.write(tmp_path)
     assert 'id="no-list-notice"' not in web().get("/").get_data(as_text=True)
+
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("local,want", [('[radio]\nmode = "dual"\n', radio_daemon.OLD_CONFIG_TEXT),       # W12
+                                        ("[radio\n", radio_daemon.OLD_CONFIG_UNREADABLE)],
+                         ids=["W12", "unreadable"])
+def test_an_old_radio_config_names_itself_not_the_missing_list(tmp_path, local, want):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text(local)
+    assert radio_start.no_list_notice(Paths(runtime_root=tmp_path)) == want
+    details = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path)).status().details
+    assert details[0] == want
+    assert not any("add a USB stick" in d for d in details)

@@ -66,6 +66,18 @@ def test_m1_no_banner_without_an_old_radio_table(tmp_path, text):
     assert _rd().old_config_state(_paths(tmp_path)) is _rd().Tri.NO
 
 
+def test_m1_an_unset_setup_has_nothing_to_convert(tmp_path):
+    """`lhpc hardware unset` writes `[radio] hardware = "unset"`: nothing to convert, so no banner; a board setup or a
+    pre-0.14 key beside it still has."""
+    from lhpc.core import config
+    config.save_hardware_setup(_paths(tmp_path), "unset")
+    assert _rd().old_config_state(_paths(tmp_path)) is _rd().Tri.NO
+    config.save_hardware_setup(_paths(tmp_path), "loraham")
+    assert _rd().old_config_state(_paths(tmp_path)) is _rd().Tri.YES
+    _cfg(tmp_path, "local.toml", '[radio]\nhardware = "unset"\nmode = "dual"\n')
+    assert _rd().old_config_state(_paths(tmp_path)) is _rd().Tri.YES
+
+
 def test_m1_no_banner_on_a_fresh_box(tmp_path):
     assert _rd().old_config_state(_paths(tmp_path)) is _rd().Tri.NO
 
