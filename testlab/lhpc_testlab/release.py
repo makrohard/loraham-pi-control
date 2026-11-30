@@ -56,9 +56,9 @@ def stack_regression(stack: str, phase: str) -> str:
 
     It goes FIRST in a pytest assertion message, on a line of its own::
 
-        assert rnstatus_lists_lora, (
+        assert node_lists_lora, (
             f"{stack_regression('reticulum', 'readiness')}\n"
-            "rnstatus lists no LoRa interface")
+            "the node's interface list names no LoRa interface")
 
     A wait-based readiness check (a port or page that never answered) does not write it
     itself: `readiness_failed` adds it only when LHPC reports the component gone.
@@ -116,7 +116,7 @@ def stack_regression(stack: str, phase: str) -> str:
       components a stack start deliberately leaves alone (meshcore-webui, lxmd, sideband).
     - the readiness evidence of the stack under test (`phase=readiness`): its own port
       (`wait_tcp`/`wait_http`), `alive()` on its own component, `lhpc meshtastic --info`, and
-      `rnstatus` listing Reticulum's LoRa interface.
+      the node's interface list naming Reticulum's LoRa interface.
     - `pty_readiness()` when the caller names the stack (`phase=readiness`) and the program
       shows it is broken: it exited on its own, or drew a traceback or an exception line
       (`_DREW_AN_ERROR`).
@@ -809,10 +809,10 @@ def busy_case_wrong(tx_records: list, rf_text: str, node_text: str, band: str = 
     return ""
 
 
-def rnstatus_lists_interface(out: str, name: str) -> bool:
-    """Whether rnstatus output `out` lists the interface named `name`: both LoRa interface classes print
-    themselves as `<class>[<name>]` (rns-lora-interface daemon.py / interface.py `__str__`), so the
-    bracketed name is exact (`LoRa r1` never matches `[LoRa r10]`, nor another radio's interface)."""
+def lists_interface(out: str, name: str) -> bool:
+    """Whether the node's interface list `out` (rns-node-rpc.py's JSON) names the interface `name`: both LoRa
+    interface classes print themselves as `<class>[<name>]` (rns-lora-interface daemon.py / interface.py
+    `__str__`), so the bracketed name is exact (`LoRa r1` never matches `[LoRa r10]`, nor another radio's interface)."""
     return f"[{name}]" in out
 
 

@@ -1,8 +1,8 @@
 """Radios joined to the running Reticulum node, restart-free (plan reti v21 §1c-§1d, B5 design note v2): a start of a
-further radio offers Connect; Connect = its intent + the ordinary start, whose rns step attaches (rnstatus --attach,
-verified in -j, a member record on the owner's process) and launches nothing; a member's Stop detaches it and never
-signals; the owner's Stop ends the memberships; every owner start reconciles the intended members; a member's saved
-settings are checked first and reloaded live. The node's RPC is a fake (`Node`); its processes are real sleeps."""
+further radio offers Connect; Connect = its intent + the ordinary start, whose rns step attaches (the node's RPC,
+verified in its interface list, a member record on the owner's process) and launches nothing; a member's Stop detaches
+it and never signals; the owner's Stop ends the memberships; every owner start reconciles the intended members; a
+member's saved settings are checked first and reloaded live. The node's RPC is a fake (`Node`); its processes are real sleeps."""
 from __future__ import annotations
 
 import dataclasses
@@ -18,6 +18,7 @@ from seams import seed_framing_driver
 from lhpc.adapters.cli import main as cli
 from lhpc.core import instances, kill, radios
 from lhpc.core import reticulum_members as _rm
+from lhpc.core.assets import asset_path
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.outcomes import Outcome
 from lhpc.core.paths import Paths
@@ -45,14 +46,25 @@ def _real_refusal(block: str) -> str:
     return ""
 
 
+_SCRIPT = str(asset_path("scripts/rns-node-rpc.py"))
+_NO_ANSWER = "no answer: ConnectionRefusedError: [Errno 111] Connection refused"
+_VERB = {"attach_interface": "attach", "detach_interface": "detach", "reload_interface": "reload"}
+
+
 class Node:
-    """The running node's `rnstatus` and the interface's section check, as the box answers them."""
+    """The running node's RPC (the packaged rns-node-rpc.py under the node's venv python) and the interface's section
+    check, as the box answers them. `port` is the node's shared port: "up" (the node answers), "free" (nothing on it) or
+    "held" (taken, refusing connections). The pinned rnstatus (RNS 1.6.1) is modelled too, only so that the held state's
+    test is red against the code that asked it: with the port held it starts an instance of its own from the node's
+    config (Reticulum.py :486-491, :931-940) — the config's enabled interfaces come up (`own`), its `-j` lists them, an
+    `--attach` of a disabled member block succeeds, a `--detach` finds nothing (rnstatus.py :181-209)."""
 
     def __init__(self, base):
         self.base, self.attached, self.calls = base, {"LoRa r2"}, []
         self.refuse_attach, self.unlisted, self.refuse_reload, self.check_line = set(), set(), set(), ""
-        self.j_down, self.j_down_after = False, set()   # `-j` unanswered (a hung or busy RPC); from the op named on
-        self.j_miss, self.j_miss_after = 0, {}           # `-j` unanswered N times after the op named
+        self.j_down, self.j_down_after = False, set()   # the interface list unanswered (a hung or busy RPC); from the op
+        self.j_miss, self.j_miss_after = 0, {}           # the interface list unanswered N times after the op named
+        self.port, self.own = "up", []                   # own: interfaces a second, private instance brought up
 
     def run(self, argv, timeout, cwd=None, env=None):
         tool = os.path.basename(argv[0])
@@ -61,30 +73,65 @@ class Node:
             self.calls.append(("check", block))
             line = self.check_line or _real_refusal(block)
             return CommandResult(1, line + "\n", "") if line else CommandResult(0, "", "")
-        if tool != "rnstatus":
-            return self.base.run(argv, timeout, cwd=cwd, env=env)
-        args = argv[3:]
-        self.calls.append(tuple(args))
-        if args == ["-j"]:
+        if tool == "python" and argv[1:3] == ["-I", _SCRIPT]:
+            self.calls.append(tuple(argv[4:]))
+            return self._rpc(*argv[4:]) if self.port == "up" else CommandResult(2, "", _NO_ANSWER)
+        if tool == "rnstatus":
+            return self._rnstatus(argv[2], argv[3:])
+        return self.base.run(argv, timeout, cwd=cwd, env=env)
+
+    def _rpc(self, call, name=""):
+        if call == "interface_stats":
             if self.j_miss:
                 self.j_miss -= 1
-                return CommandResult(1, "", "No shared RNS instance available to get status from")
+                return CommandResult(2, "", _NO_ANSWER)
             if self.j_down:
-                return CommandResult(1, "", "No shared RNS instance available to get status from")
-            return CommandResult(0, json.dumps({"interfaces": [{"name": f"LoRaSPIInterface[{n}]"}
+                return CommandResult(2, "", _NO_ANSWER)
+            return CommandResult(0, json.dumps({"interfaces": [{"name": f"LoRaSPIInterface[{n}]", "status": True}
                                                                for n in sorted(self.attached)]}), "")
-        op, name = args
-        self.j_down = self.j_down or op in self.j_down_after
-        self.j_miss = self.j_miss_after.get(op, self.j_miss)
-        if op == "--attach" and name not in self.refuse_attach:
+        self.j_down = self.j_down or call in self.j_down_after
+        self.j_miss = self.j_miss_after.get(call, self.j_miss)
+        if call == "attach_interface" and name not in self.refuse_attach:
             self.attached |= {name} - self.unlisted
             return CommandResult(0, f"Interface {name} was attached", "")
-        if op == "--detach":
+        if call == "detach_interface":
             self.attached.discard(name)
-            return CommandResult(0, "", "")
-        if op == "--reload" and name not in self.refuse_reload:
-            return CommandResult(0, "", "")
-        return CommandResult(1, f"Could not {op[2:]} interface {name}", "")
+            return CommandResult(0, f"Interface {name} was detached", "")
+        if call == "reload_interface" and name not in self.refuse_reload:
+            return CommandResult(0, f"Interface {name} was reloaded", "")
+        return CommandResult(1, f"Could not {_VERB[call]} interface {name}", "")
+
+    def _rnstatus(self, config_dir, args):
+        self.calls.append(("rnstatus", *args))
+        if self.port == "up":
+            call = {"-j": "interface_stats", "--attach": "attach_interface", "--detach": "detach_interface",
+                    "--reload": "reload_interface"}[args[0]]
+            res = self._rpc(call, *args[1:])
+            return CommandResult(min(res.returncode, 1), res.stdout, res.stderr.replace(_NO_ANSWER, _NO_SHARED))
+        if self.port == "free":
+            return CommandResult(1, "", _NO_SHARED)
+        enabled = _enabled_blocks(open(os.path.join(config_dir, "config")).read())
+        self.own.append(enabled)
+        if args == ["-j"]:
+            return CommandResult(0, json.dumps({"interfaces": [{"name": f"LoRaSPIInterface[{n}]", "status": True}
+                                                               for n in enabled]}), "")
+        if args[0] == "--attach":
+            return CommandResult(0, f"Interface {args[1]} was attached", "")
+        return CommandResult(1, f"The interface {args[1]} does not exist", "")
+
+
+_NO_SHARED = "No shared RNS instance available to get status from"
+
+
+def _enabled_blocks(config: str) -> list[str]:
+    """The `[[...]]` sections of a Reticulum config whose `enabled` is yes (the ones an instance brings up)."""
+    names, current = [], None
+    for ln in config.splitlines():
+        if m := re.fullmatch(r"\s*\[\[(.+)\]\]\s*", ln):
+            current = m.group(1)
+        elif current and re.fullmatch(r"\s*enabled\s*=\s*(yes|true|on)\s*", ln, re.IGNORECASE):
+            names.append(current)
+    return names
 
 
 @pytest.fixture
@@ -158,7 +205,7 @@ def test_join_attaches_verifies_records_and_launches_nothing(box, capsys):
     launched = len(box.spawned)
     # red-before (064363de): `--join` is no option of `lhpc stack start` (usage error, rc 2)
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0, capsys.readouterr()
-    assert ("--attach", "LoRa r1") in box.node.calls and ("-j",) in box.node.calls
+    assert ("attach_interface", "LoRa r1") in box.node.calls and ("interface_stats",) in box.node.calls
     assert [r["pid"] for r in _member(box, "r1")] == [owner.pid] and _intent(box, "r1") == "r2"
     assert _sections(box) == ["[[LoRa r2]]", "[[LoRa r1]]"] and len(box.spawned) == launched   # S3: nothing launched
 
@@ -200,7 +247,7 @@ def test_a_section_the_interface_refuses_is_never_written_or_attached(box):
     reticulum_members._save_intent(box.svc, "r4", "r2")                  # r4: the stick, the daemon backend
     box.node.check_line = "txpower: above the 868 MHz band cap"
     assert "txpower: above the 868 MHz band cap" in reticulum_members.attach(box.svc, "r2", "r4")
-    assert not [c for c in box.node.calls if c[:1] == ("--attach",)]
+    assert not [c for c in box.node.calls if c[:1] == ("attach_interface",)]
     assert (box.root / "state" / "reticulum" / "config").read_text() == before
 
 
@@ -217,7 +264,7 @@ def test_a_member_stop_detaches_and_never_signals_the_node(box, capsys):
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
     res = box.svc.stop("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r1")[0])
     # red-before (064363de): the member record's stop SIGTERMs the owner's process group
-    assert res.ok and owner.poll() is None and ("--detach", "LoRa r1") in box.node.calls
+    assert res.ok and owner.poll() is None and ("detach_interface", "LoRa r1") in box.node.calls
     assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
 
 
@@ -241,7 +288,7 @@ def test_a_meshchat_stop_on_the_owner_keeps_the_nodes_members(box):
     assert res.ok, res.summary + "\n".join(res.details)
     assert [r.component for r in res.results] == ["meshchat"] and owner.poll() is None
     assert _member(box, "r1") and _intent(box, "r1") == "r2" and "[[LoRa r1]]" in _sections(box)
-    assert box.node.calls[calls:] == [] and "LoRa r1" in box.node.attached        # no rnstatus: the node keeps r1
+    assert box.node.calls[calls:] == [] and "LoRa r1" in box.node.attached        # the node is not asked: it keeps r1
 
 
 def test_a_start_and_a_meshchat_restart_on_the_owner_pass_with_a_live_member(box):
@@ -258,7 +305,7 @@ def test_a_start_and_a_meshchat_restart_on_the_owner_pass_with_a_live_member(box
     assert "Connect r2" not in res.summary, res.summary + "\n".join(res.details)
     assert owner.poll() is None and [r["pid"] for r in _member(box, "r1")] == records and _intent(box, "r1") == "r2"
     assert "[[LoRa r1]]" in _sections(box) and "LoRa r1" in box.node.attached
-    assert not [c for c in box.node.calls[calls:] if c[0] in ("--detach", "--attach")]
+    assert not [c for c in box.node.calls[calls:] if c[0] in ("detach_interface", "attach_interface")]
 
 
 def test_a_meshchat_stop_on_a_member_claims_no_disconnect(box):
@@ -271,7 +318,7 @@ def test_a_meshchat_stop_on_a_member_claims_no_disconnect(box):
     calls = len(box.node.calls)
     _stop(box, "r1", target="meshchat")
     assert _member(box, "r1") and _intent(box, "r1") == "r2" and "[[LoRa r1]]" in _sections(box)
-    assert "LoRa r1" in box.node.attached and not [c for c in box.node.calls[calls:] if c[0] == "--detach"]
+    assert "LoRa r1" in box.node.attached and not [c for c in box.node.calls[calls:] if c[0] == "detach_interface"]
     whole = _stop(box, "r1", apply=False)                                   # guard: its whole-stack Stop still says it
     assert "  [disconnects] r1 from the Reticulum node (it keeps running)" in whole.details, whole.details
 
@@ -343,7 +390,7 @@ def test_a_live_daemon_members_settings_the_interface_refuses_are_never_saved_or
     # red-before (064363de): saved, nothing checked, nothing reloaded
     assert not res.ok and "the interface would refuse these settings: airtime_limit_short" in " ".join(res.details)
     assert box.node.calls[calls:][-1][0] == "check" and re.search(r"airtime_limit_short\s*=\s*30", box.node.calls[-1][1])
-    assert store.read_text() == before and not [c for c in box.node.calls[calls:] if c[:1] == ("--reload",)]
+    assert store.read_text() == before and not [c for c in box.node.calls[calls:] if c[:1] == ("reload_interface",)]
 
 
 def test_a_live_members_settings_are_checked_first_and_reloaded_live(box):
@@ -353,13 +400,13 @@ def test_a_live_members_settings_are_checked_first_and_reloaded_live(box):
     # (the check-first refusal is the daemon interface's: test_a_section_the_interface_refuses_..., the panel test)
     res = box.svc.save_config("reticulum", {"file_frequency": "434000000"}, inst=r1)
     # red-before (064363de): saved, nothing reloaded
-    assert res.ok and ("--reload", "LoRa r1") in box.node.calls and "[member] r1: reloaded live" in "\n".join(res.details)
+    assert res.ok and ("reload_interface", "LoRa r1") in box.node.calls and "[member] r1: reloaded live" in "\n".join(res.details)
     box.node.refuse_reload = {"LoRa r1"}
     res = box.svc.save_config("reticulum", {"file_frequency": "434100000"}, inst=r1)
     text = "\n".join(res.details)
     assert res.ok and "not connected: neither the new settings (refused: Could not reload interface LoRa r1)" in text, text
     # red-before (ea51424b): only the record goes, the refused interface is never detached (plan v25 §9.2)
-    assert ("--detach", "LoRa r1") in box.node.calls and "LoRa r1 is gone from the node" in text
+    assert ("detach_interface", "LoRa r1") in box.node.calls and "LoRa r1 is gone from the node" in text
     assert _member(box, "r1") == [] and _intent(box, "r1") == "r2"
 
 
@@ -439,14 +486,14 @@ def test_a_not_connected_radios_card_names_why_and_offers_connect_and_remove(box
     assert _forms(html, "reticulum@r1") == [("join", "Connect"), ("stop", "Remove")]
     res = box.svc.stop("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r1")[0])
     assert res.ok and "r1 removed from the Reticulum node (it was not connected)" in " ".join(res.details)   # C3
-    assert _intent(box, "r1") == "" and not [c for c in box.node.calls if c[:1] == ("--detach",)]
+    assert _intent(box, "r1") == "" and not [c for c in box.node.calls if c[:1] == ("detach_interface",)]
 
 
 def test_a_member_less_box_never_asks_the_node(box, web):
     _owner_up(box)
-    before = box.node.calls.count(("-j",))
+    before = box.node.calls.count(("interface_stats",))
     _home(box, web)
-    assert box.node.calls.count(("-j",)) == before                           # a25 B6 C1
+    assert box.node.calls.count(("interface_stats",)) == before                           # a25 B6 C1
 
 
 def test_with_the_node_down_the_card_says_so(box, web):
@@ -460,9 +507,9 @@ def test_one_node_answer_serves_every_card_of_a_page(box, web):
     stores = {"r1": 'backend = "spi"\nmember_of = "r2"\n', "r4": 'member_of = "r2"\n'}
     for rid, text in stores.items():
         (box.root / "config" / "stacks" / f"reticulum@{rid}.toml").write_text(text)
-    before = box.node.calls.count(("-j",))
+    before = box.node.calls.count(("interface_stats",))
     _c, html = _home(box, web)
-    assert box.node.calls.count(("-j",)) - before == 1                       # a25 B5 N1: once per request
+    assert box.node.calls.count(("interface_stats",)) - before == 1                       # a25 B5 N1: once per request
     assert "Not connected — daemon@r4 is not ready" in html                  # r4 on the daemon backend, no daemon
 
 
@@ -509,7 +556,7 @@ def test_the_dashboard_signature_follows_the_members_without_asking_the_node(box
     assert box.svc.stop("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r1")[0]).ok   # Remove
     box.svc.invalidate_snapshot()
     # red-before (f4ff210c): the signature does not change when an intent goes (the page would not reload)
-    assert box.svc.dash_signature() != sig and not [c for c in box.node.calls[calls:] if c == ("-j",)]
+    assert box.svc.dash_signature() != sig and not [c for c in box.node.calls[calls:] if c == ("interface_stats",)]
 
 
 # ---- restart once per node (B7) ---------------------------------------------------------------------------------------
@@ -559,11 +606,11 @@ def test_a_joined_radios_panel_save_is_checked_first_and_reloads_it_live(box):
     assert "POWER" not in radio_start.instance_dp(box.svc, "reticulum", "r4")
     box.node.check_line, calls = "", len(box.node.calls)
     res = box.svc.save_daemon_params("reticulum", {"POWER": "12"}, rid="r4")
-    assert res.ok and "r4: reloaded live" in res.summary and ("--reload", "LoRa r4") in box.node.calls[calls:]
+    assert res.ok and "r4: reloaded live" in res.summary and ("reload_interface", "LoRa r4") in box.node.calls[calls:]
     assert box.svc.restart_required("reticulum@r4") is None and _member(box, "r4")
 
 
-# ---- row 218 fold (plan v25 §9): an unanswered `-j` is not "gone" -----------------------------------------------------
+# ---- row 218 fold (plan v25 §9): an unanswered interface list is not "gone" --------------------------------------
 
 def test_a_member_stop_the_node_does_not_answer_about_is_refused_and_keeps_it(box, capsys):
     _owner_up(box)
@@ -572,7 +619,7 @@ def test_a_member_stop_the_node_does_not_answer_about_is_refused_and_keeps_it(bo
     res = box.svc.stop("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r1")[0])
     # red-before (ea51424b): stopped, no --detach asked, block + record + intent gone while the node may still run r1
     assert not res.ok and "did not detach LoRa r1 (the node does not answer)" in "\n".join(res.details), res.details
-    assert ("--detach", "LoRa r1") in box.node.calls
+    assert ("detach_interface", "LoRa r1") in box.node.calls
     assert (_sections(box), len(_member(box, "r1")), _intent(box, "r1")) == (["[[LoRa r2]]", "[[LoRa r1]]"], 1, "r2")
     box.node.j_down = False
     assert box.svc.stop("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r1")[0]).ok
@@ -593,7 +640,7 @@ def test_a_member_of_a_node_that_is_gone_is_removed_without_asking_it(box):
 
 def test_an_attach_the_node_does_not_confirm_is_detached_and_stays_tracked(box, capsys):
     _owner_up(box)
-    box.node.j_down_after = {"--attach"}                            # attached (rc 0), then `-j` no longer answers
+    box.node.j_down_after = {"attach_interface"}                # attached (rc 0), then the interface list no longer answers
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 1
     out = capsys.readouterr().out
     # red-before (ea51424b): the block removed without a --detach, no record, the intent dropped: r1 abandoned live
@@ -601,7 +648,7 @@ def test_an_attach_the_node_does_not_confirm_is_detached_and_stays_tracked(box, 
     assert "not verified: the node attached LoRa r1 but does not answer whether it runs" in out, out
     assert "it may still be live and stays tracked" in out
     assert "did not attach" not in out
-    assert ("--detach", "LoRa r1") in box.node.calls
+    assert ("detach_interface", "LoRa r1") in box.node.calls
     assert (_sections(box), len(_member(box, "r1")), _intent(box, "r1")) == (["[[LoRa r2]]", "[[LoRa r1]]"], 1, "r2")
     box.node.j_down, box.node.j_down_after = False, set()           # the node answers again: its [Connect] ...
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0, capsys.readouterr()
@@ -657,20 +704,20 @@ def test_a_remove_takes_every_member_record_of_the_radio(box):
 
 def test_an_attach_the_node_confirms_only_after_its_teardown_says_it_is_gone(box, capsys):
     _owner_up(box)
-    box.node.j_miss_after = {"--attach": 1}                        # attached (rc 0), the verifying `-j` unanswered once
+    box.node.j_miss_after = {"attach_interface": 1}            # attached (rc 0), the verifying interface list unanswered once
     assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 1
     out = capsys.readouterr().out
     # red-before (a8c5bd67): "did not attach" although the attach succeeded (row 220 B1)
-    # a25 F220 N1: "is gone from the node" (the teardown's own `-j` may answer without it: no --detach needed)
+    # a25 F220 N1: "is gone from the node" (the teardown's own interface list may answer without it: no detach needed)
     assert "not connected: the node attached LoRa r1 but does not answer whether it runs; LoRa r1 is gone from the node" in out
-    assert ("--detach", "LoRa r1") in box.node.calls
+    assert ("detach_interface", "LoRa r1") in box.node.calls
     assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
 
 
 def test_an_owner_starts_reconcile_says_not_verified_while_its_member_stays_tracked(box, tmp_path):
     radios_fixture.reticulum_backend(tmp_path, [])                  # (the dir)
     (tmp_path / "config" / "stacks" / "reticulum@r1.toml").write_text('backend = "spi"\nmember_of = "r2"\n')
-    box.node.j_down_after = {"--attach"}                            # the reconcile's attach: rc 0, then `-j` unanswered
+    box.node.j_down_after = {"attach_interface"}                # the reconcile's attach: rc 0, then the interface list unanswered
     res = _start(box, "r2")
     text = "\n".join(res.details)
     # a25 F220 N2: the reconcile line follows the facts (record kept -> "not verified"), never a fixed "not connected"
@@ -709,7 +756,7 @@ def test_a_member_stop_with_the_owners_meshchat_up_detaches_and_checks_no_client
     _owners_meshchat_up(box)
     res = _stop(box, "r1")
     assert res.ok, res.summary + "\n".join(res.details)
-    assert [r.component for r in res.results] == ["rns"] and owner.poll() is None and ("--detach", "LoRa r1") in box.node.calls
+    assert [r.component for r in res.results] == ["rns"] and owner.poll() is None and ("detach_interface", "LoRa r1") in box.node.calls
     assert not [d for d in res.details if "[kept]" in d] and _member(box, "r1") == []
 
 
@@ -772,7 +819,7 @@ def test_a_never_joined_radios_stop_while_the_node_runs_elsewhere_leaves_as_a_me
     assert res.ok, res.summary + "\n".join(res.details)
     assert [(r.component, r.summary) for r in res.results] == [
         ("rns", "r1 removed from the Reticulum node (it was not connected)")]
-    assert owner.poll() is None and _node_bytes(box) == node and ("--detach", "LoRa r1") not in box.node.calls[calls:]
+    assert owner.poll() is None and _node_bytes(box) == node and ("detach_interface", "LoRa r1") not in box.node.calls[calls:]
 
 
 def test_a_left_radios_stop_again_leaves_as_a_member(box):
@@ -917,7 +964,7 @@ def test_a_daemon_stop_on_a_members_radio_takes_it_out_of_the_node_first(box):
     res = _daemon_stop(box, "r4", apply=True)
     assert res.ok, res.summary + "\n".join(res.details)
     assert _deps(res) == ["reticulum@r4"] and res.results[-1].component == "loraham-daemon"
-    assert ("--detach", "LoRa r4") in box.node.calls and owner.poll() is None
+    assert ("detach_interface", "LoRa r4") in box.node.calls and owner.poll() is None
     assert (_sections(box), _member(box, "r4"), _intent(box, "r4")) == (["[[LoRa r2]]"], [], "r2")      # R3 intent
 
 
@@ -985,7 +1032,7 @@ def test_a_daemon_restart_keeps_the_node_and_its_members(box, monkeypatch):
         assert plan.ok and plan.data["dependents"] == [], plan.details
         res = box.svc.restart("daemon", apply=True, band="868", inst=inst)
         assert res.ok, res.summary + "\n".join(res.details)
-        assert not _deps(res) and not [c for c in box.node.calls if c[:1] == ("--detach",)]
+        assert not _deps(res) and not [c for c in box.node.calls if c[:1] == ("detach_interface",)]
     assert owner.poll() is None and len(_member(box, "r4")) == 1 and _intent(box, "r4") == "r2"
     assert _sections(box) == ["[[LoRa r2]]", "[[LoRa r4]]"]
 
@@ -996,7 +1043,7 @@ def test_a_band_daemon_stop_takes_the_members_out_before_the_node_stops(box):
     assert plan.data["dependents"] == ["reticulum@r4", "reticulum@r2"], plan.details
     res = _daemon_stop(box, "", apply=True, band="868")
     assert res.ok, res.summary + "\n".join(res.details)
-    assert _deps(res) == ["reticulum@r4", "reticulum@r2"] and ("--detach", "LoRa r4") in box.node.calls
+    assert _deps(res) == ["reticulum@r4", "reticulum@r2"] and ("detach_interface", "LoRa r4") in box.node.calls
     assert owner.wait(timeout=10) is not None and _member(box, "r4") == []
 
 
@@ -1101,3 +1148,61 @@ def test_an_owner_restart_keeps_its_members_daemons(box, monkeypatch):
     res = box.svc.restart("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", "r2")[0])
     assert res.ok, res.summary + "\n".join(res.details)
     assert released == [] and _intent(box, "r4") == "r2"
+
+
+# ---- the node's port taken but refusing connections: no second Reticulum -------------------------------------------
+def _joined_then_port(box, state):
+    _owner_up(box)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
+    box.node.port, calls = state, len(box.node.calls)
+    return calls
+
+
+def test_a_node_port_that_refuses_connections_starts_nothing_and_reads_as_no_answer(box, web):
+    calls = _joined_then_port(box, "held")
+    _c, html = _home(box, web)
+    # red-before (ead33c7d): "Not connected — not attached — see the Reticulum log" (a private instance answered)
+    assert "Not connected — the node does not answer" in html and "not attached" not in html
+    assert _running_on(html, "r2") == "Running on r2 Reticulum (RNS)"            # anchor: the owner's card is there
+    why = _rm.attach(box.svc, "r2", "r1")
+    # red-before (ead33c7d): "the node attached LoRa r1 but does not list it", block + record removed
+    assert why and _sections(box) == ["[[LoRa r2]]", "[[LoRa r1]]"] and _member(box, "r1"), why
+    assert box.node.own == [] and ("interface_stats",) in box.node.calls[calls:]   # asked the node, started nothing
+
+
+def test_node_rpc_runs_the_packaged_script_isolated_under_the_nodes_venv_python(box, monkeypatch):
+    _owner_up(box)
+    seen, run = [], box.node.run
+    monkeypatch.setattr(box.svc._system.runner, "run",
+                        lambda argv, timeout, cwd=None, env=None: (seen.append(argv), run(argv, timeout, cwd))[1])
+    _rm.node_rpc(box.svc, "attach_interface", "LoRa r1")
+    src = box.svc._lifecycle().source_dir(_rm._comp(box.svc))
+    assert seen == [[str(src / ".venv" / "bin" / "python"), "-I", _SCRIPT,
+                     str(box.root / "state" / "reticulum"), "attach_interface", "LoRa r1"]]
+
+
+def test_node_rpc_forwards_its_callers_timeout_to_the_runner(box, monkeypatch):
+    _owner_up(box)
+    seen, run = [], box.node.run
+    monkeypatch.setattr(box.svc._system.runner, "run",
+                        lambda argv, timeout, cwd=None, env=None: (seen.append(timeout), run(argv, timeout, cwd))[1])
+    _rm.listed(box.svc, timeout=_rm.VIEW_TIMEOUT_S)                 # a page's one list: a hung RPC never holds a render
+    _rm.node_rpc(box.svc, "attach_interface", "LoRa r1")
+    assert seen == [_rm.VIEW_TIMEOUT_S, _rm.TIMEOUT_S]
+
+
+def test_a_free_node_port_reads_as_no_answer_and_an_attach_keeps_block_and_record(box, web):
+    _joined_then_port(box, "free")                    # not a red-before: the free state was right at the base too
+    _c, html = _home(box, web)
+    assert "Not connected — the node does not answer" in html
+    assert _rm.attach(box.svc, "r2", "r1") and _sections(box) == ["[[LoRa r2]]", "[[LoRa r1]]"] and _member(box, "r1")
+    assert box.node.own == []
+
+
+@pytest.mark.parametrize("names, rids", [(["LoRaSPIInterface[LoRa r1]"], {"r1"}),
+                                         (["LoRaSPIInterface[LoRa r10]"], {"r10"}),
+                                         (["LoRa r1"], set()), (["AutoInterface[Default Interface]"], set())])
+def test_listed_matches_the_whole_interface_name(box, names, rids):
+    box.node._rpc = lambda call, name="": CommandResult(0, json.dumps({"interfaces": [{"name": n, "status": True}
+                                                                                      for n in names]}), "")
+    assert _rm.listed(box.svc) == rids

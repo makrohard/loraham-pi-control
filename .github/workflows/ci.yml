@@ -316,6 +316,13 @@ jobs:
           retry 3 python -m pip install -q --require-hashes --no-deps -r requirements.lock
           python .github/scripts/check-daemon-sections.py "$RUNNER_TEMP/rnscheck/bin/loraham-rns-check-section"
 
+      # LHPC's one client of the node's RPC (lhpc/data/scripts/rns-node-rpc.py) against a real rnsd of the pinned
+      # Reticulum (installed above), loopback only: RNS's RPC is internal, so a pin that changes it fails here.
+      - name: The node RPC client speaks the pinned Reticulum's wire
+        run: |
+          set -euo pipefail
+          python .github/scripts/check-node-rpc.py "$RUNNER_TEMP/rnscheck/bin/python"
+
   meshcore-host:
     # LHPC's OWN tests for `lhpc/data/meshcore_host` — the adapter implementing openHop's
     # LoRaRadio contract on the LoRaHAM daemon's sockets, plus LHPC's identity, persistence and

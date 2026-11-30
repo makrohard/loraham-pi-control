@@ -42,6 +42,7 @@ from lhpc_testlab.release import (
     gui_startable,
     inherits,
     install_build,
+    lists_interface,
     meshchat_attached,
     meshcore_webui_healthy,
     openhop_set_up,
@@ -54,7 +55,6 @@ from lhpc_testlab.release import (
     require_prerequisite,
     required_release_cases,
     reticulum_peers_snapshot,
-    rnstatus_lists_interface,
     set_lab_flags,
     stack_regression,
     start_component,
@@ -66,7 +66,7 @@ from lhpc_testlab.release import (
 )
 from lhpc_testlab.testing import named, port_of, run_lhpc
 
-from lhpc.core import instances
+from lhpc.core import instances, reticulum_members
 from lhpc.core.manifest import default_manifest_path, load_manifest
 
 pytestmark = pytest.mark.slow
@@ -390,7 +390,7 @@ def test_release_meshcore_cli(env, svc):
 
 
 def test_release_reticulum(env, svc):
-    """Reticulum's own client tool must list the LoRa interface this stack installed."""
+    """The running node must list the LoRa interface this stack installed (asked through its RPC)."""
     install_build(env, svc, "reticulum", timeout=3600)
     _start(env, "reticulum", timeout=900)
     assert alive(env, "rns"), readiness_failed(
@@ -402,21 +402,23 @@ def test_release_reticulum(env, svc):
     rnstatus = svc._paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"
     assert rnstatus.exists(), (f"{stack_regression('reticulum', 'install')}\n"
                                f"reticulum did not install its own tools ({rnstatus})")
-    out = ""
+    out = err = ""
 
-    def _rnstatus_lists_an_interface():
-        nonlocal out
-        r = subprocess.run([str(rnstatus), "--config", str(root / "state" / "reticulum")],
-                           capture_output=True, text=True, timeout=60, check=False)
-        out = r.stdout + r.stderr
-        return "Interface" in out
+    def _the_node_lists_an_interface():
+        nonlocal out, err
+        r = reticulum_members.node_rpc(svc, "interface_stats", timeout=60)
+        out, err = r.stdout or "", r.stderr or ""
+        try:
+            return r.returncode == 0 and bool(json.loads(out)["interfaces"])
+        except (ValueError, KeyError, TypeError):
+            return False
 
-    assert wait_for(_rnstatus_lists_an_interface, 120), readiness_failed(
-        env, "reticulum", "rns", f"rnstatus listed no interface:\n{out[-1500:]}")
+    assert wait_for(_the_node_lists_an_interface, 120), readiness_failed(
+        env, "reticulum", "rns", f"the node's interface list names no interface:\n{(out + err)[-1500:]}")
     iface = f"LoRa {named(env, 'reticulum').split('@', 1)[1]}"     # the section LHPC renders for this instance
-    assert rnstatus_lists_interface(out, iface), (
+    assert lists_interface(out, iface), (
         f"{stack_regression('reticulum', 'readiness')}\n"
-        f"rnstatus does not list this instance's interface [{iface}]:\n{out[-1500:]}")
+        f"the node's interface list does not name this instance's interface [{iface}]:\n{out[-1500:]}")
     # A busy channel, before lxmd / MeshChat / Sideband start (their announces would add TX lines). One path
     # request for an unknown destination first goes out answered OK, so the busy tries follow a successful send
     # on this connection (each result carries the next sequence, refused ones too). Then the lab's fake daemon

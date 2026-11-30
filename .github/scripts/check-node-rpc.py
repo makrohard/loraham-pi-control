@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""LHPC's node RPC client (lhpc/data/scripts/rns-node-rpc.py) speaks the PINNED Reticulum's wire.
+
+    check-node-rpc.py <python of a venv with the pinned Reticulum>
+
+RNS's RPC between a shared instance and its clients is internal, not a documented interface, so the unit tests'
+fake cannot prove it. This starts the pinned `rnsd` on a throwaway loopback config (tcp shared instance, ports from
+the OS; an ENABLED TCPServerInterface `Marker r1` stands for the owner's radio, a DISABLED `Marker r9` for a member)
+and asks it through the client as LHPC does (`<python> -I <client> <config dir> <call> [<name>]`): the list names
+`Marker r1` up; `Marker r9` attaches (listed), reloads, detaches (gone); a foreign `rpc_key` is no answer (exit 2).
+Then, with the instance stopped and its shared port held (bound, never listening): the client is no answer and
+brought nothing up (the marker's port refuses connections). The pinned `rnstatus -j` in that state is logged, not
+asserted (it starts an instance of its own there: the reason LHPC does not use it). Exit 1 names the failed check;
+the last line counts the checks.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+CLIENT = REPO / "lhpc" / "data" / "scripts" / "rns-node-rpc.py"
+START_S = 60.0                                 # the node's start, until the client lists its interfaces
+CALL_S = 20.0                                  # one client or rnstatus call (= reticulum_members.TIMEOUT_S)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _config(conf: Path, shared: int, control: int, r1: int, r9: int, rpc_key: str = "") -> None:
+    conf.mkdir(parents=True, exist_ok=True)
+    (conf / "config").write_text("\n".join([
+        "[reticulum]", "  enable_transport = No", "  share_instance = Yes", "  shared_instance_type = tcp",
+        f"  shared_instance_port = {shared}", f"  instance_control_port = {control}",
+        "  panic_on_interface_error = No", *([f"  rpc_key = {rpc_key}"] if rpc_key else []), "",
+        "[logging]", "  loglevel = 4", "",
+        "[interfaces]",
+        "  [[Marker r1]]", "    type = TCPServerInterface", "    enabled = yes", "    listen_ip = 127.0.0.1",
+        f"    listen_port = {r1}",
+        "  [[Marker r9]]", "    type = TCPServerInterface", "    enabled = no", "    listen_ip = 127.0.0.1",
+        f"    listen_port = {r9}", ""]))
+
+
+def _client(python: str, conf: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([python, "-I", str(CLIENT), str(conf), *args], capture_output=True, text=True,
+                          timeout=CALL_S, check=False)
+
+
+def _listed(res: subprocess.CompletedProcess) -> dict:
+    """{interface name: status} of an interface_stats answer."""
+    return {i["name"]: i["status"] for i in json.loads(res.stdout)["interfaces"]}
+
+
+def _marker(listed: dict, name: str):
+    """The status of the TCPServerInterface `name` (it prints itself as TCPServerInterface[<name>/<ip>:<port>])."""
+    return next((up for n, up in listed.items() if n.startswith(f"TCPServerInterface[{name}/")), None)
+
+
+def _refuses(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(5)
+        return s.connect_ex(("127.0.0.1", port)) != 0
+
+
+class Check:
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self, ok: bool, what: str, res: subprocess.CompletedProcess | None = None) -> None:
+        if not ok:
+            got = f" (rc {res.returncode}, stdout {res.stdout.strip()!r}, stderr {res.stderr.strip()[-400:]!r})" if res else ""
+            raise SystemExit(f"node-rpc check FAILED: {what}{got}")
+        self.n += 1
+        print(f"ok {self.n}: {what}", flush=True)
+
+
+def _stop(node: subprocess.Popen) -> None:
+    if node.poll() is None:
+        node.terminate()
+        try:
+            node.wait(10)
+        except subprocess.TimeoutExpired:
+            node.kill()
+            node.wait(10)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    python = argv[0]
+    rnsd, rnstatus = str(Path(python).with_name("rnsd")), str(Path(python).with_name("rnstatus"))
+    check = Check()
+    work = Path(tempfile.mkdtemp(prefix="node-rpc-"))
+    shared, control, r1, r9 = (_free_port() for _ in range(4))
+    conf = work / "node"
+    _config(conf, shared, control, r1, r9)
+    node = subprocess.Popen([rnsd, "--config", str(conf)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + START_S
+        while ((res := _client(python, conf, "interface_stats")).returncode != 0 and node.poll() is None
+               and time.monotonic() < deadline):
+            time.sleep(0.5)
+        check(res.returncode == 0, f"rnsd answers within {START_S:.0f} s", res)
+        check(_marker(_listed(res), "Marker r1") is True, "the list names Marker r1 up", res)
+        check(_marker(_listed(res), "Marker r9") is None, "the disabled Marker r9 is not listed", res)
+        res = _client(python, conf, "attach_interface", "Marker r9")
+        check(res.returncode == 0 and res.stdout == "Interface Marker r9 was attached\n", "attach Marker r9", res)
+        res = _client(python, conf, "interface_stats")
+        check(_marker(_listed(res), "Marker r9") is not None, "Marker r9 listed after its attach", res)
+        res = _client(python, conf, "reload_interface", "Marker r9")
+        check(res.returncode == 0 and res.stdout == "Interface Marker r9 was reloaded\n", "reload Marker r9", res)
+        res = _client(python, conf, "detach_interface", "Marker r9")
+        check(res.returncode == 0 and res.stdout == "Interface Marker r9 was detached\n", "detach Marker r9", res)
+        res = _client(python, conf, "interface_stats")
+        check(_marker(_listed(res), "Marker r9") is None, "Marker r9 gone after its detach", res)
+        foreign = work / "foreign"
+        _config(foreign, shared, control, r1, r9, rpc_key=os.urandom(32).hex())
+        res = _client(python, foreign, "interface_stats")
+        check(res.returncode == 2 and res.stdout == "", "a foreign rpc_key is no answer", res)
+        bare = work / "bare"                            # no rpc_key and no transport identity: RNS logs, we print none
+        _config(bare, shared, control, r1, r9)
+        res = _client(python, bare, "interface_stats")
+        check(res.returncode == 2 and res.stdout == "", "no transport identity is no answer, nothing on stdout", res)
+    finally:
+        _stop(node)
+    with socket.socket() as held:                       # the shared port taken, refusing connections
+        held.bind(("127.0.0.1", shared))
+        check(_refuses(control) and _refuses(r1), "the node is gone: its control and marker ports refuse")
+        res = _client(python, conf, "interface_stats")
+        check(res.returncode == 2 and res.stdout == "", "the held port: the client is no answer", res)
+        check(_refuses(r1), "the held port: the client brought no interface up (Marker r1 refuses)")
+        try:
+            old = subprocess.run([rnstatus, "--config", str(conf), "-j"], capture_output=True, text=True,
+                                 timeout=CALL_S, check=False)
+            print(f"logged, not asserted: the pinned rnstatus -j on the held port: rc {old.returncode}, "
+                  f"lists Marker r1: {'Marker r1' in old.stdout}", flush=True)
+        except subprocess.TimeoutExpired:
+            print("logged, not asserted: the pinned rnstatus -j on the held port: no end within "
+                  f"{CALL_S:.0f} s", flush=True)
+    shutil.rmtree(work, ignore_errors=True)
+    print(f"node-rpc check OK - {check.n} checks")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

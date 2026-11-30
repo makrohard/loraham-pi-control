@@ -18,7 +18,7 @@ _HEADER = re.compile(r"^(\s*)\[\[([^\[\]]+)\]\]\s*$")
 
 
 def name(rid: str) -> str:
-    """The interface's section and RNS name, `LoRa <rid>` (the seam's name, `rnstatus --attach` / `-j`)."""
+    """The interface's section and RNS name, `LoRa <rid>` (the name the node's RPC attaches and lists)."""
     return f"LoRa {rid}"
 
 

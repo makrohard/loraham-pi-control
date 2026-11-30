@@ -2,12 +2,12 @@
 
 One node per box, owned by the radio it was started on; each further radio is a member: its saved `member_of` (the one
 durable intent), its `[[LoRa <rid>]]` section in the node's config (B3), attached live through the node's own RPC
-(`rnstatus --attach/--detach/--reload`) and verified in `rnstatus -j`, then its ownership record on the owner's process
-(`member_of` in the record, written before the attach; never signalled, lifecycle.py). Every way out of the node — a
-Stop, a failed attach, a twice-refused reload, a failed Connect — is `teardown`, which removes the block and the record
-only once the node no longer lists the interface (or the node is gone). Every write of the node file and every rnstatus call runs
-under the node lock (NODE_LOCK, the key every owner start and stop holds), so one member's block never interleaves
-with an owner start's whole-file render.
+(`node_rpc`: attach / detach / reload) and verified in the node's interface list, then its ownership record on the
+owner's process (`member_of` in the record, written before the attach; never signalled, lifecycle.py). Every way out of
+the node — a Stop, a failed attach, a twice-refused reload, a failed Connect — is `teardown`, which removes the block
+and the record only once the node no longer lists the interface (or the node is gone). Every write of the node file and
+every node RPC call runs under the node lock (NODE_LOCK, the key every owner start and stop holds), so one member's
+block never interleaves with an owner start's whole-file render.
 """
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ import re
 import time
 
 from . import commands, instances, procident, reticulum_node, runtime_fs
+from .assets import asset_path
 from .config import ConfigError, update_stack_config
 from .reticulum_interfaces import NODE_ID, STACK_ID
 
 NODE_LOCK = "tcp.port.37428"          # the node's shared-instance port: an exclusive claim of every owner start/stop
-TIMEOUT_S = 20.0                      # one rnstatus round (attach / detach / reload / -j)
-VIEW_TIMEOUT_S = 3.0                  # a page's one `-j` (a hung RPC never holds a render)
+TIMEOUT_S = 20.0                      # one node RPC round (attach / detach / reload / interface list)
+VIEW_TIMEOUT_S = 3.0                  # a page's one interface list (a hung RPC never holds a render)
 RPC_RETRY_S = 2.0                     # the node's RPC after an owner start: retried until the start deadline
 RPC_DEADLINE_S = 60.0                 # = rns's readiness_timeout: the bound of that wait (plan §1c, a25 N2)
 _LISTED = re.compile(r"\[LoRa (r[1-9][0-9]?)\]$")
@@ -35,16 +36,19 @@ def _config_dir(svc):
     return svc._paths.under("state", "reticulum")
 
 
-def rnstatus(svc, *args, timeout: float = TIMEOUT_S):
-    """`rnstatus --config <the node's config dir> *args` from the node's venv -> CommandResult."""
+def node_rpc(svc, call: str, name: str = "", timeout: float = TIMEOUT_S):
+    """One request to the running node's RPC (`interface_stats`, or `attach_interface` / `detach_interface` /
+    `reload_interface` <name>) by the packaged rns-node-rpc.py under the node's venv python -> CommandResult: 0 done,
+    1 refused or no such interface, 2 no answer. It never binds a port nor starts a Reticulum of its own."""
     src = svc._lifecycle().source_dir(_comp(svc))
-    return svc._system.runner.run([str(src / ".venv" / "bin" / "rnstatus"), "--config", str(_config_dir(svc)), *args],
-                                  timeout=timeout, cwd=str(src))
+    argv = [str(src / ".venv" / "bin" / "python"), "-I", str(asset_path("scripts/rns-node-rpc.py")),
+            str(_config_dir(svc)), call, *([name] if name else [])]
+    return svc._system.runner.run(argv, timeout=timeout, cwd=str(src))
 
 
 def listed(svc, timeout: float = TIMEOUT_S):
-    """The rids whose `LoRa <rid>` the running node lists (`rnstatus -j`), or None when it does not answer."""
-    res = rnstatus(svc, "-j", timeout=timeout)
+    """The rids whose `LoRa <rid>` the running node lists (its interface list), or None when it does not answer."""
+    res = node_rpc(svc, "interface_stats", timeout=timeout)
     if res.returncode != 0:
         return None
     try:
@@ -139,8 +143,9 @@ def _save_intent(svc, rid: str, owner: str) -> None:
 
 def attach(svc, owner: str, rid: str) -> str:
     """Bring `rid` up as a member of the running node on `owner` (its intent already saved): render its block, check it,
-    write it, its member record, `--attach`, verify in `-j`. "" = connected, else why — the block and the record go
-    through `teardown` (kept, the card "Not connected", while the node cannot confirm the interface is gone)."""
+    write it, its member record, attach, verify in the node's interface list. "" = connected, else why — the block and
+    the record go through `teardown` (kept, the card "Not connected", while the node cannot confirm the interface is
+    gone)."""
     own = owner_record(svc)
     if own is None or own.get("rid") != owner:
         return f"the Reticulum node on {owner} is not running"
@@ -155,7 +160,7 @@ def attach(svc, owner: str, rid: str) -> str:
     if not _one_record(svc, own, owner, rid):
         return _left("the member's ownership record could not be written", teardown(svc, rid, clear_intent=False))
     name = reticulum_node.name(rid)
-    res = rnstatus(svc, "--attach", name)
+    res = node_rpc(svc, "attach_interface", name)
     if (now := listed(svc) if res.returncode == 0 else set()) is not None and rid in now:
         return ""
     if res.returncode != 0:                                # refused / attached, not confirmed / attached, not listed
@@ -216,14 +221,14 @@ def reconcile(svc, owner: str, deadline: float) -> list[tuple[str, str]]:
 def teardown(svc, rid: str, clear_intent: bool = True) -> str:
     """THE one way a member leaves the node (plan v24 §9.1): a Stop, Disconnect or Remove, a failed attach, a twice-refused
     reload, a failed Connect. While the node runs, an interface it lists — or one it does not answer about — is detached,
-    and the block and record go only once `-j` answers without it; no rnstatus is asked when the node is not running,
-    nor for a radio with neither a record nor a block (a saved intent alone: the node cannot hold it). A restart's stop
-    and an attach keep the intent (`clear_intent` False). "" = gone, else why (nothing changed)."""
+    and the block and record go only once its interface list answers without it; the node is not asked when it is not
+    running, nor for a radio with neither a record nor a block (a saved intent alone: the node cannot hold it). A
+    restart's stop and an attach keep the intent (`clear_intent` False). "" = gone, else why (nothing changed)."""
     recs = _member_records(svc, rid)
     if (recs or _has_block(svc, rid)) and owner_record(svc) is not None:
         name = reticulum_node.name(rid)
         if (now := listed(svc)) is None or rid in now:
-            res = rnstatus(svc, "--detach", name)
+            res = node_rpc(svc, "detach_interface", name)
             if (now := listed(svc)) is None or rid in now:
                 out = (res.stdout or res.stderr or "").strip() if res.returncode != 0 else ""
                 return (f"the node did not detach {name}" + (f": {out}" if out else "")
@@ -287,11 +292,11 @@ def panel_refusal(svc, rid: str, section: dict) -> tuple[str, bool]:
 
 
 def reload(svc, rid: str) -> str:
-    """After a member's saved settings: its section re-rendered and reloaded (`--reload`, verified in `-j`); not
-    confirmed (refused, not listed, or `-j` unanswered: each named as such) -> the previous section back and reloaded;
-    that is not confirmed either -> `teardown` (not connected; "not verified" with block and record kept while the node
-    cannot confirm the interface is gone). "" = reloaded, else
-    what happened (the saved settings stand: they passed the check, a failure here is the node's)."""
+    """After a member's saved settings: its section re-rendered and reloaded (verified in the node's interface list);
+    not confirmed (refused, not listed, or the list unanswered: each named as such) -> the previous section back and
+    reloaded; that is not confirmed either -> `teardown` (not connected; "not verified" with block and record kept
+    while the node cannot confirm the interface is gone). "" = reloaded, else what happened (the saved settings stand:
+    they passed the check, a failure here is the node's)."""
     owner = instances.member_of(svc, STACK_ID, rid)
     old = reticulum_node.section_text(_node_file(svc).read_text(), rid)
     new, why = _block(svc, owner, rid)
@@ -300,7 +305,7 @@ def reload(svc, rid: str) -> str:
 
     def _round(block):                                 # "" = reloaded and listed, else what the node said
         _write_block(svc, rid, block)
-        res = rnstatus(svc, "--reload", reticulum_node.name(rid))
+        res = node_rpc(svc, "reload_interface", reticulum_node.name(rid))
         if res.returncode != 0:
             return f"refused: {(res.stdout or res.stderr or '').strip()}".rstrip(": ")
         now = listed(svc)
@@ -363,7 +368,8 @@ def listed_cached(svc):
 
 def member_entries(svc, band: str) -> list[dict]:
     """Home's entries for the member radios of `band` (B6 note C1): a radio with a member record or a saved intent, keyed
-    by its rid (one card per radio); `member` = {node, live, why}. `rnstatus -j` only when such a radio exists."""
+    by its rid (one card per radio); `member` = {node, live, why}. The node's interface list only when such a radio
+    exists."""
     from . import daemon_control
     stack = svc.stack(STACK_ID)
     if stack is None:

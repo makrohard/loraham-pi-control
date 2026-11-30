@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Fixed
+
+- Reticulum: when the node's port is taken but refuses connections, a radio's card no longer brings up the box's
+  radios in a second Reticulum.
+
 ## 0.14.6
 
 - meshcom-qemu-raspi: b4d3bc0c2 -> 32e9daa66 (pin/32e9daa), used by meshcom-gps-relay, meshcom-qemu

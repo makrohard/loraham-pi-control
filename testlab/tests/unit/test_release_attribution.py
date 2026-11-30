@@ -370,7 +370,7 @@ def test_release_kiss(env):
 
 def test_release_reticulum(env):
     STATE["reticulum"] = "running"
-    assert False, rel.stack_regression("reticulum", "readiness") + "\\nrnstatus listed nothing"
+    assert False, rel.stack_regression("reticulum", "readiness") + "\\nthe node's interface list names no interface"
 """
 
 
@@ -1554,6 +1554,7 @@ def test_only_platformios_own_last_line_makes_a_5xx_a_transfer(monkeypatch, tmp_
 
 # --- a failed start carries the start logs it wrote ---------------------------------------------
 import ast as _ast  # noqa: E402
+import json as _json  # noqa: E402
 import os as _os  # noqa: E402
 import types  # noqa: E402
 
@@ -1632,9 +1633,10 @@ def test_the_start_log_tails_are_the_logs_written_since(tmp_path):
 
 # --- the Reticulum case names its own instance's LoRa interface ----------------------------------
 def _reticulum_interface_check(lane: Path = _RV):
-    """The lane's interface check of test_release_reticulum (the assert after the rnstatus wait, and
-    the `iface` it names), compiled on its own with the instance `reticulum@r1`: a callable of the
-    rnstatus output that raises the case's AssertionError when the check refuses it."""
+    """The lane's interface check of test_release_reticulum (the assert after the wait for the node's
+    interface list, and the `iface` it names), compiled on its own with the instance `reticulum@r1`: a
+    callable of that list (rns-node-rpc.py's JSON) that raises the case's AssertionError when the check
+    refuses it."""
     case = next(f for f in _ast.parse(lane.read_text()).body
                 if isinstance(f, _ast.FunctionDef) and f.name == "test_release_reticulum")
     waited = next(i for i, s in enumerate(case.body) if isinstance(s, _ast.Assert)
@@ -1647,19 +1649,21 @@ def _reticulum_interface_check(lane: Path = _RV):
                           type_params=[])
     glb = {"__builtins__": __builtins__, "env": {}, "named": lambda env, s: f"{s}@r1",
            "stack_regression": rel.stack_regression,
-           "rnstatus_lists_interface": getattr(rel, "rnstatus_lists_interface", None)}
+           "lists_interface": getattr(rel, "lists_interface", None)}
     code = compile(_ast.fix_missing_locations(_ast.Module(body=[fn], type_ignores=[])), str(lane), "exec")
     exec(code, glb)  # noqa: S102 - the lane's own source
     return glb["check"]
 
 
-_RNSTATUS = (" Shared Instance[rns/default]\n    Status    : Up\n    Serving   : 1 program\n\n"
-             " {iface}\n    Status    : Up\n    Mode      : Full\n")
+def _interface_list(iface):
+    """The node's interface list as rns-node-rpc.py prints it."""
+    return _json.dumps({"interfaces": [{"name": "Shared Instance[rns/default]", "status": True},
+                                       {"name": iface, "status": True}]})
 
 
 @pytest.mark.parametrize("listed", ["LoRaDaemonInterface[LoRa r1]", "LoRaSPIInterface[LoRa r1]"])
 def test_the_reticulum_case_accepts_its_own_instances_interface(listed):
-    _reticulum_interface_check()(_RNSTATUS.format(iface=listed))
+    _reticulum_interface_check()(_interface_list(listed))
 
 
 @pytest.mark.parametrize("listed", ["LoRaDaemonInterface[LoRa r2]", "LoRaDaemonInterface[LoRa r10]",
@@ -1667,16 +1671,27 @@ def test_the_reticulum_case_accepts_its_own_instances_interface(listed):
                          ids=["another-radio", "longer-rid", "other-case", "no-lora"])
 def test_the_reticulum_case_refuses_any_other_interface(listed):
     with pytest.raises(AssertionError) as exc:
-        _reticulum_interface_check()(_RNSTATUS.format(iface=listed))
+        _reticulum_interface_check()(_interface_list(listed))
     text = str(exc.value)
     assert text.splitlines()[0] == rel.stack_regression("reticulum", "readiness")
-    assert "does not list this instance's interface [LoRa r1]" in text and listed in text
+    assert "does not name this instance's interface [LoRa r1]" in text and listed in text
 
 
 def test_the_interface_name_is_matched_whole():
-    assert rel.rnstatus_lists_interface("LoRaSPIInterface[LoRa r1]\n", "LoRa r1")
-    assert not rel.rnstatus_lists_interface("LoRaSPIInterface[LoRa r10]\n", "LoRa r1")
-    assert not rel.rnstatus_lists_interface("LoRa r1\n", "LoRa r1")
+    assert rel.lists_interface("LoRaSPIInterface[LoRa r1]\n", "LoRa r1")
+    assert not rel.lists_interface("LoRaSPIInterface[LoRa r10]\n", "LoRa r1")
+    assert not rel.lists_interface("LoRa r1\n", "LoRa r1")
+
+
+def test_the_reticulum_case_waits_on_the_nodes_own_interface_list():
+    """The lane's readiness wait asks the running node through LHPC's one RPC client, never a client of its own."""
+    case = next(f for f in _ast.parse(_RV.read_text()).body
+                if isinstance(f, _ast.FunctionDef) and f.name == "test_release_reticulum")
+    waited = next(n.args[0].id for n in _ast.walk(case) if isinstance(n, _ast.Call) and _ast.unparse(n.func) == "wait_for")
+    probe = next(f for f in case.body if isinstance(f, _ast.FunctionDef) and f.name == waited)
+    calls = [_ast.unparse(n) for n in _ast.walk(probe) if isinstance(n, _ast.Call)
+             and _ast.unparse(n.func) in ("reticulum_members.node_rpc", "subprocess.run")]
+    assert calls == ["reticulum_members.node_rpc(svc, 'interface_stats', timeout=60)"], calls
 
 
 # --- MeshCom's web UI: no login by default, and its gzip assets load ----------------------------
