@@ -77,11 +77,17 @@ esac
 if [ "$1" = clone ]; then mkdir -p "${@: -1}" && echo mirror > "${@: -1}/HEAD"; fi
 """
 # python3 on the driver: the real one, except that `mirror-sources.py config` fails when $FAKE_DRIVER/configfail exists
-# and the `mirror-sources.py` subcommand named in $FAKE_DRIVER/msfail fails.
+# and the `mirror-sources.py` subcommand named in $FAKE_DRIVER/msfail fails; with $FAKE_DRIVER/crlf `list` ends its
+# lines CRLF, as a native Windows python does (only `list`: Git Bash drops the CR in `$(...)`, Linux bash would not);
+# `config` records the MSYS2_ARG_CONV_EXCL it was given in $FAKE_DRIVER/msys.log.
 FAKE_DRIVER_PY = r"""#!/usr/bin/env bash
 if [ -e "$FAKE_DRIVER/configfail" ] && [ "${2-}" = config ]; then exit 1; fi
 if [[ $1 == */mirror-sources.py ]] && [ "$(cat "$FAKE_DRIVER/msfail" 2>/dev/null)" = "${2-}" ]; then exit 1; fi
 if [ -e "$FAKE_DRIVER/classifyfail" ] && [[ $1 == */classify.py ]]; then exit 1; fi
+if [[ $1 == */mirror-sources.py ]] && [ "${2-}" = config ]; then
+  echo "MSYS2_ARG_CONV_EXCL=${MSYS2_ARG_CONV_EXCL-unset}" >> "$FAKE_DRIVER/msys.log"; fi
+if [ -e "$FAKE_DRIVER/crlf" ] && [[ $1 == */mirror-sources.py ]] && [ "${2-}" = list ]; then
+  "$REAL_PYTHON" "$@" | sed 's/$/\r/'; exit "${PIPESTATUS[0]}"; fi
 exec "$REAL_PYTHON" "$@"
 """
 # The tools a person's login PATH has in the guest (the scratch .profile prepends their dir, so a host /etc/profile
@@ -108,7 +114,7 @@ def page(*blocks: str, prose: str = "") -> str:
 
 
 def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
-         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail=""):
+         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail="", crlf=False):
     """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir).
     `host_id`: this driver's machine-id file (DOC_RUN_HOST_ID; None: no such file)."""
     g, drv, ev = tmp_path / "guest", tmp_path / "driver", tmp_path / "ev"
@@ -135,6 +141,8 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
         (drv / "configfail").write_text("")
     if msfail:
         (drv / "msfail").write_text(msfail)
+    if crlf:
+        (drv / "crlf").write_text("")
     if host_id is not None:
         (drv / "machine-id").write_text(host_id)
     doc = tmp_path / "page.md"
@@ -505,6 +513,25 @@ def test_a_mirror_list_or_name_that_fails_is_a_failure_with_its_stage_first(tmp_
     p, g, _ = _run(tmp_path, page(FETCH, CLONE), msfail=msfail)
     assert p.returncode == 1 and p.stdout.splitlines()[0] == f"DOC-RUN-FAILED stage={stage}", p.stdout + p.stderr
     assert calls(g) == []
+
+
+def test_a_driver_python_that_writes_crlf_still_clones_the_plain_remotes(tmp_path):
+    p, _, ev = _run(tmp_path, page(FETCH, CLONE), crlf=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    listed = subprocess.run([sys.executable, str(MS), "list", str(REPO / "lhpc" / "data" / "manifest.example.toml")],
+                            capture_output=True, text=True, check=True).stdout.split()
+    want = [LHPC, *listed]
+    # bytes: a text read would turn a CR into a line end
+    assert (ev / "remotes.txt").read_bytes() == "".join(f"{r}\n" for r in want).encode()
+    log = (tmp_path / "driver" / "git.log").read_bytes().decode().split("\n")
+    cloned = [ln.split(" ")[-2] for ln in log if ln.startswith("clone ")]
+    assert cloned == want
+
+
+def test_the_gitconfig_call_keeps_the_guest_path_from_git_bash_rewriting(tmp_path):
+    p, g, _ = _run(tmp_path, page(FETCH, CLONE))
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (tmp_path / "driver" / "msys.log").read_text() == f"MSYS2_ARG_CONV_EXCL={g / 'home'}\n"
 
 
 def test_an_evidence_dir_of_an_earlier_run_is_a_stop_first(tmp_path):

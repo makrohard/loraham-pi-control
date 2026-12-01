@@ -79,8 +79,9 @@ G_SSH=("${G_SSH[0]}" "${SSH_ALIVE[@]}" "${G_SSH[@]:1}")   # a dead connection en
 MS=$REPO/.github/scripts/mirror-sources.py
 
 # (b) The git sources the page and lhpc clone, fetched here (no guest contact) with the transfer backoff.
-{ echo "$LHPC_REMOTE"; python3 "$MS" list "$REPO/lhpc/data/manifest.example.toml"; } > "$EV/remotes.txt" \
-  || fail "stage=mirror-list"
+# a native Windows python (the WSL2 probe's Git Bash driver) ends its lines CRLF; `read` below would keep the CR
+{ echo "$LHPC_REMOTE"; python3 "$MS" list "$REPO/lhpc/data/manifest.example.toml"; } | tr -d '\r' \
+  > "$EV/remotes.txt" || fail "stage=mirror-list"
 mkdir -p "$EV/mirrors"; NAMES=()
 while read -r remote; do
   name=$(python3 "$MS" name "$remote") || fail "stage=mirror-name ($remote)"; NAMES+=("$name")
@@ -112,7 +113,10 @@ for name in "${NAMES[@]}"; do
   rc=0; tar -C "$EV/mirrors" -cf - "$name" | g 'mkdir -p doc-run/mirrors && tar -xf - -C doc-run/mirrors' || rc=$?
   [ "$rc" -eq 0 ] || fail "stage=staging-$name rc=$rc"
 done
-rc=0; python3 "$MS" config "$EV/remotes.txt" "$ghome/doc-run/mirrors" > "$EV/gitconfig" || rc=$?
+# Git Bash rewrites a `/...` argument for a native program: the guest path stays as it is ("$ghome" only, not '*':
+# the driver paths before it must still be rewritten)
+rc=0; MSYS2_ARG_CONV_EXCL="$ghome" python3 "$MS" config "$EV/remotes.txt" "$ghome/doc-run/mirrors" > "$EV/gitconfig" \
+  || rc=$?
 [ "$rc" -eq 0 ] || fail "stage=staging-config rc=$rc"
 rc=0; g 'cat >> .gitconfig' < "$EV/gitconfig" || rc=$?
 [ "$rc" -eq 0 ] || fail "stage=staging-gitconfig rc=$rc"
