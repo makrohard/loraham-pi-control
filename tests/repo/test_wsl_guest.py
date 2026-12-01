@@ -146,7 +146,8 @@ def test_every_ntfs_invalid_path_lies_under_the_skipped_tests_tree():
                              check=True).stdout.split("\0")
     flagged = {p for p in tracked if p and _ntfs_invalid(p)}
     assert FIXTURE_COLON_PATH in flagged
-    assert {p for p in flagged if not p.startswith("tests/")} == set()
+    outside = {p for p in flagged if not p.startswith("tests/")}
+    assert outside == set()
 
 
 @pytest.mark.parametrize("stages, want", [
