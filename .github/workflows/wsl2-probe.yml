@@ -22,12 +22,22 @@ jobs:
     env:
       WSL_UTF8: "1"
     steps:
-      - name: LF line endings for the checkout
+      # tests/data holds sysfs fixture paths with a colon, invalid on NTFS: Git for Windows refuses such a path while
+      # it builds the index (sparse or not) unless core.protectNTFS is off, and the sparse checkout below keeps
+      # tests/ (no test runs here) off the disk
+      - name: Git settings for the checkout
         timeout-minutes: 2
-        run: git config --global core.autocrlf false
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.protectNTFS false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
+        with:
+          sparse-checkout: |
+            /*
+            !/tests/
+          sparse-checkout-cone-mode: false
 
       - name: WSL2 here?
         id: wsl

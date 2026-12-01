@@ -114,6 +114,41 @@ def test_the_host_id_stays_out_of_the_uploaded_evidence():
     assert "$EV/host-id" not in page
 
 
+# ---- the checkout on NTFS: sysfs fixture paths hold ':' (run 46568564587 died at checkout, no block ran) -----------
+
+FIXTURE_COLON_PATH = "tests/data/usb_sysfs/meshstick/bus/usb/devices/1-1.3:1.0/bInterfaceClass"
+
+
+def _ntfs_invalid(path):
+    """A path Windows cannot write: a reserved character, a part ending in '.' or ' ', or a device name."""
+    return any(re.search(r'[<>:"|?*\\]', part) or part.endswith((".", " "))
+               or re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", part) for part in path.split("/"))
+
+
+@pytest.mark.parametrize("path, want", [
+    ("1-1.3:1.0/x", True), ("a/aux.txt", True), ("a/b. /c", True), ("docs/install-pc.md", False),
+])
+def test_ntfs_invalid_names_what_windows_cannot_write(path, want):
+    assert bool(_ntfs_invalid(path)) is want
+
+
+def test_the_checkout_settings_keep_ntfs_invalid_paths_off_disk():
+    # red-before (aff87f50): no `with` on the checkout step, the settings step without protectNTFS
+    checkout = next(s for s in _job()["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"sparse-checkout": "/*\n!/tests/\n", "sparse-checkout-cone-mode": False}
+    assert _step("name", "Git settings for the checkout")["run"] == (
+        "git config --global core.autocrlf false\ngit config --global core.protectNTFS false\n")
+
+
+@pytest.mark.needs_git_checkout
+def test_every_ntfs_invalid_path_lies_under_the_skipped_tests_tree():
+    tracked = subprocess.run(["git", "-C", str(repo_paths.REPO), "ls-files", "-z"], capture_output=True, text=True,
+                             check=True).stdout.split("\0")
+    flagged = {p for p in tracked if p and _ntfs_invalid(p)}
+    assert FIXTURE_COLON_PATH in flagged
+    assert {p for p in flagged if not p.startswith("tests/")} == set()
+
+
 @pytest.mark.parametrize("stages, want", [
     ("wsl:25:success systemd:15:failure page:55:skipped",
      "WSL2-PROBE RESULT: stage systemd ended failure (failed, or timed out after its bound of 15 min)"),
