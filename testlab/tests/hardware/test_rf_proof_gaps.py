@@ -448,7 +448,7 @@ def test_a_peer_read_dump_of_a_corrupt_frame_loses_its_raw_bytes_and_the_end_sca
     # The live kit at 357667f6: one corrupt FromRadio frame on row 3's G2 read; the meshtastic library printed its raw bytes,
     # the box's full node id and names among them, and the end scan failed. red-before (34c76978): the evidence kept them.
     dump = tmp_path / "dump.txt"   # outside $EVD: only the captured copy is scanned
-    dump.write_text("Error while parsing FromRadio bytes:b'\"]\\x08\\xd0\\n\\t!a1b2c3d4\\x12\\x08e293test'\n"
+    dump.write_text("Error while parsing FromRadio bytes:b'\"]\\x08\\xd0\\n\\t!a1b2c3d4\\x12\\x08abcdtest'\n"
                     "google.protobuf.message.DecodeError: Wire format was corrupt\n")
     r, evd = source_only(tmp_path, f'OPERATOR_CALL=ZZ9ZZZ; capture 3-peer-read.txt cat "{dump}"; secret_scan; echo AFTER')
     assert (evd / "3-peer-read.txt").read_text() == ("Error while parsing FromRadio bytes: <raw bytes dropped>\n"
