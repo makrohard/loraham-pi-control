@@ -39,7 +39,7 @@ if [ -n "${LHPC_MESHTASTIC_WEB_TARBALL:-}" ]; then
 else
 	URL="https://github.com/meshtastic/web/releases/download/v${VERSION}/build.tar"
 	echo "[meshtastic] fetching web client v$VERSION — $URL"
-	curl -fsSL --retry 3 --retry-delay 2 -o "$TAR" "$URL"
+	curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$TAR" "$URL"
 fi
 
 ACTUAL="$(sha256sum "$TAR" | cut -d' ' -f1)"

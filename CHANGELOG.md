@@ -24,6 +24,8 @@ Fixed
   it the WebGUI did not start.
 - Add Hardware: on a box with no hardware list and no board set up (a PC), the first USB stick can be added and
   creates the list; after `lhpc hardware unset`, with nothing else set, the old-configuration banner no longer shows.
+- Install and update: the Meshtastic web client and graywolf downloads from GitHub retry any failed answer up
+  to 3 times, so a passing unusual HTTP error from GitHub no longer stops the install.
 
 Upgrading from 0.14.6
 

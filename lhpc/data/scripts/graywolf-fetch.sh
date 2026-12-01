@@ -63,7 +63,7 @@ if [ -z "$EXPECTED" ] && [ -n "$FROM_UPSTREAM" ]; then
     # the exact .deb name so a rename or a partial file cannot smuggle a different hash in.
     CK_URL="${BASE_URL}/v${VERSION}/checksums.txt"
     echo "[graywolf-fetch] upstream mode: reading ${CK_URL}"
-    CK="$(curl -fsSL --retry 3 --retry-delay 2 "$CK_URL" || true)"
+    CK="$(curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$CK_URL" || true)"
     [ -n "$CK" ] || die "could not fetch upstream checksums.txt for graywolf ${VERSION}"
     # Strip a trailing CR (CRLF-published checksums.txt) before matching the exact .deb name,
     # so a legitimate update is not aborted by line endings; a rename still cannot smuggle a
@@ -109,7 +109,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "[graywolf-fetch] ${DEB} (${ARCH}) <- ${URL}"
-curl -fsSL --retry 3 --retry-delay 2 -o "${WORK}/${DEB}" "$URL" \
+curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "${WORK}/${DEB}" "$URL" \
     || die "download failed: $URL"
 
 echo "${EXPECTED}  ${WORK}/${DEB}" | sha256sum -c - >/dev/null 2>&1 \
