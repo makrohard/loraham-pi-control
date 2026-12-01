@@ -209,7 +209,8 @@ is the next line, read only when row 4 runs. Stdin is then closed.
   counts as the daemon's frames again where the row read its backend as `daemon`) must also be at most 10.
   A count that cannot be proven complete (a log cut or cleared in the run) is a FAIL as well.
 - Every change is undone after its row, the undo recorded before the change. An unplanned reboot stops the run.
-- Every captured output is redacted before it is written: the passwords, the PIN and the operator's call with any SSID.
+- Every captured output is redacted before it is written: the passwords, the PIN and the operator's call with any SSID;
+  the raw bytes of the Meshtastic library's dump of a corrupt frame (a node's id and names) are dropped.
   A received radio line is never written; the receive judges write `SEEN <nonce> <time> rssi=<n>`. The end scan checks
   the evidence again.
 - Reading MeshCom's received frames switches `--setinfo` on for the read and off after, an interrupt included; an off
