@@ -629,9 +629,10 @@ ordkeys() {   # stdin: a status text; args: instance keys -> the keys in status 
 # pid in SPAWN; `reap <pid>` waits for it). Dry prints each command ([dry]) and runs nothing on a box or a peer: the fake box
 # answers from the dry inventory and prints the FRAME lines of a send, the fake peer is fake_peer.py.
 redact() {   # the passwords, the PIN, the tracker call, the operator's call (any SSID or none, any case) and an LXMF address -> masked
+  # The meshtastic library's dump of a corrupt frame (raw bytes: a node's id and names) -> its raw bytes dropped.
   local t s c=${OPERATOR_CALL:-} m=(); t=$(cat; echo x); t=${t%x}
   if [ -s "${SCRATCH:-/nonexistent}/lxmf.list" ]; then while IFS= read -r s; do [ -z "$s" ] || m+=("$s"); done < "$SCRATCH/lxmf.list"; fi   # read by the Reticulum rows
-  t=$(printf '%s' "$t" | sed -E 's/^LXMF [0-9a-f]{32}$/LXMF <LXMF>/'; echo x); t=${t%x}
+  t=$(printf '%s' "$t" | sed -E 's/^LXMF [0-9a-f]{32}$/LXMF <LXMF>/; s/(Error while parsing FromRadio bytes:).*/\1 <raw bytes dropped>/'; echo x); t=${t%x}
   pweq H || m+=("${PW_H:-}"); pweq Z || m+=("${PW_Z:-}")   # a password equal to its login name stays (masking it = the login)
   local j1=${MCSET_J1:-}; j1=${j1#global}
   for s in "${m[@]}" "${MC_PIN:-}" "${TRACKER_CALL:-}" "$j1"; do [ -n "$s" ] || continue

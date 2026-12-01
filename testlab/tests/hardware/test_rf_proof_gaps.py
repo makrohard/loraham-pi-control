@@ -444,6 +444,18 @@ def test_the_redactor_masks_an_lxmf_line_and_every_address_read(tmp_path):
     assert r.stdout.splitlines() == ["LXMF <LXMF>", f"heard {'ab' * 16} from {ADDR}", "", "heard <REDACTED>"], r.stdout
 
 
+def test_a_peer_read_dump_of_a_corrupt_frame_loses_its_raw_bytes_and_the_end_scan_passes(tmp_path):
+    # The live kit at 357667f6: one corrupt FromRadio frame on row 3's G2 read; the meshtastic library printed its raw bytes,
+    # the box's full node id and names among them, and the end scan failed. red-before (34c76978): the evidence kept them.
+    dump = tmp_path / "dump.txt"   # outside $EVD: only the captured copy is scanned
+    dump.write_text("Error while parsing FromRadio bytes:b'\"]\\x08\\xd0\\n\\t!a1b2c3d4\\x12\\x08e293test'\n"
+                    "google.protobuf.message.DecodeError: Wire format was corrupt\n")
+    r, evd = source_only(tmp_path, f'OPERATOR_CALL=ZZ9ZZZ; capture 3-peer-read.txt cat "{dump}"; secret_scan; echo AFTER')
+    assert (evd / "3-peer-read.txt").read_text() == ("Error while parsing FromRadio bytes: <raw bytes dropped>\n"
+                                                     "google.protobuf.message.DecodeError: Wire format was corrupt\n")
+    assert "ok: RE: no full node id" in r.stdout and r.stdout.splitlines()[-1] == "AFTER", r.stdout + r.stderr
+
+
 def test_capture_writes_the_raw_output_only_to_the_scratch(tmp_path):
     r, evd = source_only(tmp_path, f'SCRATCH=$EVD/s; mkdir -p "$SCRATCH"; XRAW=$SCRATCH/raw capture f.txt echo "LXMF {ADDR}"; '
                                    'echo "rc=$XRC"; XRAW=/elsewhere capture g.txt echo x')
