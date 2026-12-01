@@ -2138,8 +2138,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "32e9daa66ea5141a3adc4c7cb0c5fc09e9ba3e47"
-    pin_tag = "pin/32e9daa"
+    pin_commit = "441adf5ca076f227712552ee74862fbdefaabf9e"
+    pin_tag = "pin/32e9daa-7-g441adf5"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2430,8 +2430,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "32e9daa66ea5141a3adc4c7cb0c5fc09e9ba3e47"
-    pin_tag = "pin/32e9daa"
+    pin_commit = "441adf5ca076f227712552ee74862fbdefaabf9e"
+    pin_tag = "pin/32e9daa-7-g441adf5"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -3234,8 +3234,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "521ff9c279919e2918a3477084857147f7391191"
-    pin_tag = "1.1.4-247-g521ff9c"
+    pin_commit = "371cafe3fc930b06fb2f0f0802c7ef7ba44344de"
+    pin_tag = "1.1.4-249-g371cafe"
 
 [[stack]]
 id = "reticulum"
