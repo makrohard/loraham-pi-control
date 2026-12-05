@@ -24,6 +24,11 @@ ADDRESSED = {                                        # route -> the row address 
     "stack_config_save": "stack-cfgacts-", "stack_config_reset": "stack-cfgacts-",
     "stack_web_configure": "stack-webserver-", "stack_webs_configure": "ws-stackwebs",
 }
+# a fragment's form whose route flashes to an address the fragment's level renders, not to a row slot: (template,
+# route) -> (that address, the level template that renders it). Doctor's fix forms post outside the fragment's row
+# model: the result lands in the Doctor level's fix block (own_results), and doctor.js moves it under its finding.
+FRAGMENT_ADDRESSED = {("_doctor_result.html", r): ("doctor-fix", "_ctl_doctor.html")
+                      for r in ("webserver_cert", "doctor_repair_integration")}
 _FORM = re.compile(r'<form\b[^>]*method="post"[^>]*>.*?</form>', re.S | re.I)
 _ROUTE = re.compile(r"url_for\('([a-z_]+)'")
 _SLOT_VALUE = re.compile(r'name="_slot" value="([^"]+)"')
@@ -42,6 +47,10 @@ def test_every_tree_submit_button_names_its_row_and_its_row_has_the_slot(tpl):
         if route in EXEMPT or route.endswith("_dismiss") or 'action="{{ x }}"' in form:   # a persistent notice's ✕
             continue
         buttons = re.findall(r'<button\b[^>]*type="submit"[^>]*>', form) + re.findall(r'<input\b[^>]*type="submit"[^>]*>', form)
+        if (tpl.name, route) in FRAGMENT_ADDRESSED:
+            addr, level = FRAGMENT_ADDRESSED[(tpl.name, route)]
+            assert f'own_results("{addr}")' in (TEMPLATES / level).read_text(), (tpl.name, route, level)
+            continue
         if route in ADDRESSED:
             assert f"result_slot('{ADDRESSED[route]}" in text or "result_slot_results('" + ADDRESSED[route] in text, \
                 (tpl.name, route, "its route address has no slot here")
