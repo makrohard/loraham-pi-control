@@ -20,7 +20,7 @@ CORE = repo_paths.REPO / "lhpc" / "core"
 
 # file: (max lines, max public methods) — measured on dev at 0.12.9, raised where a line says why
 BUDGETS = {
-    "services.py": (2273, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor Q4: +13, the next step under four faults
+    "services.py": (2277, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor Q4: +13, the next step under four faults; doctor: +4, the console's blocked user bus is said, not a linger fault
     "service_base.py": (166, 0),
     "service_admission.py": (457, 0),  # split-s4: split from services.py; K4b: a stop locks its running instances' bands; K6: lowered
     "service_auto_install.py": (1877, 16),  # T-MT-f2: a binary row builds the sources its install adopted, through ONE build site (run_build) shared with the source row

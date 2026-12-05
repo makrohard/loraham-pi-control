@@ -202,6 +202,7 @@ def doctor_box(monkeypatch, tmp_path, name):
         "(`lhpc update alpha --yes`) before starting it with kernel chip selects" if name == "A" else ""))
     monkeypatch.setattr(platforms, "kernel_arch", lambda fs: "x86_64" if name == "A" else "aarch64")
     monkeypatch.setattr(getpass, "getuser", lambda: "op")              # the linger command names a fixed user
+    monkeypatch.delenv("INVOCATION_ID", raising=False)                  # doctor runs as from a shell unless a test says
     usb = USB.get(name, USB["H"])
     monkeypatch.setattr(usb_access, "scan", lambda root: usb["scan"])
     monkeypatch.setattr(usb_access, "rule_state", lambda models, etc_root: usb["rule"])

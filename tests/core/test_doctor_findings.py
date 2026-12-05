@@ -10,6 +10,7 @@ from doctor_boxes import BOXES, PKI, doctor_box
 
 from lhpc.core import pki, platforms
 from lhpc.core.config import GpsConfig
+from lhpc.core.probes.backends import CommandResult
 
 REPAIR = "lhpc self-update --repair-integration"
 NON_USB_KEYS = {
@@ -208,6 +209,33 @@ def test_the_linger_line_falls_back_to_USER_when_the_user_is_unknown(monkeypatch
     f = _one(svc.doctor().data["findings"], "systemctl-user")
     assert f["more"] == ("    for autostart at boot run: loginctl enable-linger $USER",)
     assert f["fixes"] == (_copy("loginctl enable-linger $USER"),)
+
+
+BUS_BLOCKED = CommandResult(1, "", "Failed to connect to user scope bus via local transport: No such file or directory")
+USER_BUS = {"is-system-running": ("systemctl", "--user", "is-system-running"),
+            "show": ("systemctl", "--user", "show", "-p", "Version")}
+
+
+@pytest.mark.parametrize("managed, blocked, severity, more", [
+    (True, ("is-system-running", "show"), "info", ()),              # the console's unit blocks the bus
+    (False, ("is-system-running", "show"), "warn", ("    for autostart at boot run: loginctl enable-linger op",)),
+    (True, ("is-system-running",), "warn", ("    for autostart at boot run: loginctl enable-linger op",))],
+    ids=["managed-console", "shell", "managed-bus-answers"])
+def test_a_user_bus_the_consoles_unit_blocks_is_not_a_linger_problem(monkeypatch, tmp_path, managed, blocked,
+                                                                     severity, more):
+    """intended: in the managed console (its unit blocks the user bus) doctor cannot check the user manager and says
+    so, with no linger advice; the same failure in a shell, or one the bus probe contradicts, keeps the next step."""
+    svc = doctor_box(monkeypatch, tmp_path, "H")
+    for which, argv in USER_BUS.items():
+        svc._system.runner.commands[argv] = BUS_BLOCKED if which in blocked else CommandResult(0, "Version=257\n", "")
+    if managed:
+        monkeypatch.setenv("INVOCATION_ID", "0123abcd")
+    f = _one(svc.doctor().data["findings"], "systemctl-user")
+    assert (f["severity"], f["more"]) == (severity, more)
+    assert f["fixes"] == ((_copy("loginctl enable-linger op"),) if more else ())
+    if not more:
+        assert f["text"] == ("systemctl --user: not checked from the console (its unit blocks the user bus); "
+                             "`lhpc doctor` in a shell checks it")
 
 
 @pytest.mark.parametrize("box, key, printed", [

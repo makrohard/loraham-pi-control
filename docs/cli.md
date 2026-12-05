@@ -57,7 +57,8 @@ off box the line adds that this is checked at start only with kernel chip select
 the stack backends the PC cannot run: Meshtastic's and Reticulum's `spi` backend (*unsupported on x86_64 (needs
 SPI)*). Meshtastic on the `daemon` backend is allowed on a PC ([what is tested](install-pc.md#1-supported-systems)).
 A line below names the next step for an expired server certificate (`lhpc webserver tls-renew`), a `systemctl --user`
-that does not answer (`loginctl enable-linger <user>`) and observed resource conflicts (`lhpc status`). A missing
+that does not answer (`loginctl enable-linger <user>`; the web Doctor of the managed console, whose unit blocks the
+user bus, says it cannot check it) and observed resource conflicts (`lhpc status`). A missing
 `/dev/gpiochip0` is information on a PC and a warning on a Pi, with the HAT and `dtparam=spi=on` check.
 The web console returns the same checks as JSON at `GET /api/doctor` (read-only; one doctor run per request).
 Web: *Apps › LoRaHAM Pi Control › Doctor* (`/stacks/controller/menu/controller-doctor`) runs the same checks when you
