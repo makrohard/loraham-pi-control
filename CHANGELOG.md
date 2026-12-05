@@ -5,8 +5,7 @@
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.
-- A settings or hardware change refused while Auto-install runs now says so (it said "busy, try again
-  shortly").
+- A settings or hardware change refused while Auto-install runs now says so.
 
 ## 0.14.8
 
