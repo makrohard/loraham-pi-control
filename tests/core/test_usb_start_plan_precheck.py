@@ -144,8 +144,8 @@ def test_the_doctor_prints_the_usb_lines_for_a_usb_row(tmp_path, monkeypatch):
         assert want in lines, (want, lines)
     spi_only = tmp_path / "spi"
     radios_fixture.write(spi_only)
-    assert radio_start.doctor_usb(ControllerService(system=FakeSystem().system,
-                                                    paths=Paths(runtime_root=spi_only))) == \
+    assert [f.text for f in radio_start.doctor_usb(ControllerService(system=FakeSystem().system,
+                                                                     paths=Paths(runtime_root=spi_only)))] == \
         ["USB: no USB radio in the hardware list"]
 
 

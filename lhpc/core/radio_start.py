@@ -176,7 +176,7 @@ def _groups(system) -> tuple:
 
 
 def doctor_usb(svc) -> list:
-    """Table D (B5): the doctor's USB host lines for the hardware list's rows (usb_flow.doctor_usb_lines, never
+    """Table D (B5): the doctor's USB host findings for the hardware list's rows (usb_flow.doctor_usb_lines, never
     raises); [] without a valid list. The hotplug note's start record (Table K) is not written yet, so each USB
     radio's hotplug line reads unknown (a known gap of the B5 minimum)."""
     from . import usb_access, usb_flow

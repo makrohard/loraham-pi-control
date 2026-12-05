@@ -77,8 +77,9 @@ def test_the_support_list_names_what_a_pc_cannot_run(machine, stack, backend, ex
 
 
 def test_the_doctor_lines_are_the_list_rows_that_apply():
-    assert platforms.doctor_lines("x86_64") == ["meshtastic spi backend: unsupported on x86_64 (needs SPI)",
-                                                "reticulum spi backend: unsupported on x86_64 (needs SPI)"]
+    assert [f.text for f in platforms.doctor_lines("x86_64")] == [
+        "meshtastic spi backend: unsupported on x86_64 (needs SPI)",
+        "reticulum spi backend: unsupported on x86_64 (needs SPI)"]
     assert platforms.doctor_lines("aarch64") == []
 
 

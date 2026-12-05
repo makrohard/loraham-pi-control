@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .doctor_findings import Finding
+
 PI_MACHINES = ("aarch64", "arm64", "armv7l", "armv6l")
 X86_MACHINES = ("x86_64", "amd64")
 
@@ -58,9 +60,10 @@ def unsupported(machine, stack: str, backend: str) -> str:
     return ""
 
 
-def doctor_lines(machine) -> list[str]:
-    """The doctor's support-list lines for this machine: one per row that applies here."""
-    return [f"{s} {b} backend: {why}" for s, b, _ in PI_ONLY if (why := unsupported(machine, s, b))]
+def doctor_lines(machine) -> list:
+    """The doctor's support-list findings for this machine: one per row that applies here."""
+    return [Finding("hardware", "platform-support", "info", f"{s} {b} backend: {why}")
+            for s, b, _ in PI_ONLY if (why := unsupported(machine, s, b))]
 
 
 def os_release_id(text) -> tuple[str, str] | None:

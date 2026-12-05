@@ -67,7 +67,7 @@ def _probes(**over):
 
 
 def _lines(rows, **over):
-    return _uf().doctor_usb_lines(rows, MODELS, _probes(**over))
+    return [f.text for f in _uf().doctor_usb_lines(rows, MODELS, _probes(**over))]
 
 
 # ---- D-1: which lines apply ---------------------------------------------------------------------
@@ -249,7 +249,7 @@ def test_d1_a_transport_outside_the_librarys_list_is_an_unknown_transport():
     import dataclasses
     models = dict(MODELS)
     models["odd-bus"] = dataclasses.replace(MODELS["loraham"], id="odd-bus", transport="i2c")
-    lines = _uf().doctor_usb_lines([_r("r5", model="odd-bus", band="433")], models, _probes())
+    lines = [f.text for f in _uf().doctor_usb_lines([_r("r5", model="odd-bus", band="433")], models, _probes())]
     assert "unknown transport on r5" in lines
 
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lhpc.core import radio_daemon, radios
+from lhpc.core.doctor_findings import Finding, Fix
 from lhpc.core.usb_access import (
     CH341_MODULE,
     USB_TRANSPORT,
@@ -376,14 +377,30 @@ DOCTOR_TEXTS = {
     "hotplug_unknown": "{rid}: hotplug not known (no note from this start)",
 }
 
+# The severity of each doctor line (every DOCTOR_TEXTS key has one): a good state ok, a fact info, a bad or unknown
+# state warn. The hotplug lines are info: hotplug is not known on any box yet (radio_start.doctor_usb).
+DOCTOR_SEVERITY = {
+    **dict.fromkeys(("rule_current", "plugdev_member", "libusb_present", "access_present", "presence_present",
+                     "presence_present_note"), "ok"),
+    **dict.fromkeys(("no_usb", "module_present", "module_absent", "module_unknown", "plugdev_pending",
+                     "binding_present", "binding_absent", "hotplug_present", "hotplug_absent", "hotplug_unknown"),
+                    "info"),
+    **dict.fromkeys(("unknown_transport", "probe_error", "rule_missing", "rule_stale", "rule_unknown",
+                     "plugdev_absent", "plugdev_unknown", "libusb_absent", "libusb_unknown", "listing_unknown",
+                     "device_unreadable", "binding_other", "binding_unknown", "access_absent", "access_unknown",
+                     "presence_absent", "presence_unknown"), "warn"),
+}
+_COPYBOX_KEYS = ("rule_missing", "rule_stale", "plugdev_absent", "access_absent")   # "(run the copybox)": the USB page
+
 _RULE_KEYS = {RuleState.CURRENT: "rule_current", RuleState.MISSING: "rule_missing", RuleState.STALE: "rule_stale",
               RuleState.UNKNOWN: "rule_unknown"}
 _PLUGDEV_KEYS = {Membership.MEMBER: "plugdev_member", Membership.PENDING: "plugdev_pending",
                  Membership.ABSENT: "plugdev_absent", Membership.UNKNOWN: "plugdev_unknown"}
 
 
-def _text(key, **fields) -> str:
-    return DOCTOR_TEXTS[key].format(**fields)
+def _finding(key, **fields) -> Finding:
+    return Finding("hardware", "usb-" + key.replace("_", "-"), DOCTOR_SEVERITY[key], DOCTOR_TEXTS[key].format(**fields),
+                   fixes=(Fix("link", "hardware-usb"),) if key in _COPYBOX_KEYS else ())
 
 
 def _ask(what, fn, *args, kind):
@@ -391,9 +408,9 @@ def _ask(what, fn, *args, kind):
     try:
         value = fn(*args)
     except Exception as exc:
-        return None, _text("probe_error", what=what, error=exc)
+        return None, _finding("probe_error", what=what, error=exc)
     if not isinstance(value, kind):
-        return None, _text("probe_error", what=what, error=f"not a {kind.__name__}: {value!r}")
+        return None, _finding("probe_error", what=what, error=f"not a {kind.__name__}: {value!r}")
     return value, None
 
 
@@ -401,14 +418,14 @@ def _probe_key(prefix, state) -> str:
     return f"{prefix}_{state.name.lower()}"
 
 
-def _presence_line(rid, p) -> str:
+def _presence_line(rid, p) -> Finding:
     if p.state is Probe.PRESENT:
         if p.note:
-            return _text("presence_present_note", rid=rid, port=p.port, note=p.note)
-        return _text("presence_present", rid=rid, port=p.port)
+            return _finding("presence_present_note", rid=rid, port=p.port, note=p.note)
+        return _finding("presence_present", rid=rid, port=p.port)
     if p.state is Probe.ABSENT:
-        return _text("presence_absent", rid=rid)
-    return _text("presence_unknown", rid=rid, note=p.note or "not judged")
+        return _finding("presence_absent", rid=rid)
+    return _finding("presence_unknown", rid=rid, note=p.note or "not judged")
 
 
 def _stick_lines(found, models_used, probes) -> list:
@@ -418,27 +435,27 @@ def _stick_lines(found, models_used, probes) -> list:
         judged = [match(device, m) for m in models_used]
         if Probe.PRESENT not in judged:
             if Probe.UNKNOWN in judged:
-                out.append(_text("device_unreadable", port=device.port))
+                out.append(_finding("device_unreadable", port=device.port))
             continue
         binding, err = _ask(f"port {device.port}: kernel driver", probes.ch341_binding, device.port, kind=Binding)
         if err:
             out.append(err)
         elif binding.state is Probe.ABSENT and binding.driver:
-            out.append(_text("binding_other", port=device.port, driver=binding.driver))
+            out.append(_finding("binding_other", port=device.port, driver=binding.driver))
         else:
-            out.append(_text(_probe_key("binding", binding.state), port=device.port))
+            out.append(_finding(_probe_key("binding", binding.state), port=device.port))
         access, err = _ask(f"port {device.port}: device node access", probes.node_access, device, kind=Probe)
-        out.append(err or _text(_probe_key("access", access), port=device.port))
+        out.append(err or _finding(_probe_key("access", access), port=device.port))
     return out
 
 
 def doctor_usb_lines(rows, models, probes) -> list:
-    """The doctor's USB host lines for the hardware list's rows, enabled or not, each one of DOCTOR_TEXTS. A probe
+    """The doctor's USB host findings for the hardware list's rows, enabled or not, each one of DOCTOR_TEXTS. A probe
     that raises reads "unknown (<error>)" and the rest still print. Never raises."""
     try:
         return _doctor_lines(rows, models, probes)
     except Exception as exc:
-        return [_text("probe_error", what="USB doctor", error=exc)]
+        return [_finding("probe_error", what="USB doctor", error=exc)]
 
 
 def _doctor_lines(rows, models, probes) -> list:
@@ -446,39 +463,39 @@ def _doctor_lines(rows, models, probes) -> list:
     for row in rows:
         model = models.get(row.model)
         if model is None or line_groups((model.transport,)).usb is Probe.UNKNOWN:
-            out.append(_text("unknown_transport", rid=row.id))
+            out.append(_finding("unknown_transport", rid=row.id))
             continue
         transports.append(model.transport)
         if model.transport == USB_TRANSPORT:
             usb_rows.append((row, model))
     if line_groups(transports).usb is not Probe.PRESENT:
-        return [*out, _text("no_usb")]
+        return [*out, _finding("no_usb")]
     rule, err = _ask("USB udev rule", probes.rule_state, kind=RuleState)
-    out.append(err or _text(_RULE_KEYS[rule]))
+    out.append(err or _finding(_RULE_KEYS[rule]))
     module, err = _ask(f"{CH341_MODULE} kernel module", probes.ch341_module, kind=Probe)
-    out.append(err or _text(_probe_key("module", module)))
+    out.append(err or _finding(_probe_key("module", module)))
     member, err = _ask("group plugdev", probes.plugdev, kind=Membership)
-    out.append(err or _text(_PLUGDEV_KEYS[member]))
+    out.append(err or _finding(_PLUGDEV_KEYS[member]))
     library, err = _ask("libusb", probes.libusb, kind=Library)
-    out.append(err or _text(_probe_key("libusb", library.state), detail=library.detail))
+    out.append(err or _finding(_probe_key("libusb", library.state), detail=library.detail))
     found, scan_err = _ask("USB devices", probes.scan, kind=Scan)
     if scan_err:
         out.append(scan_err)
     elif found.listing is not Probe.PRESENT:
-        out.append(_text("listing_unknown"))
+        out.append(_finding("listing_unknown"))
     else:
         models_used = list({m.id: m for _, m in usb_rows}.values())
         out += _stick_lines(found, models_used, probes)
     for row, model in usb_rows:
         if scan_err:
-            out.append(_text("presence_unknown", rid=row.id, note="the USB scan failed"))
+            out.append(_finding("presence_unknown", rid=row.id, note="the USB scan failed"))
         else:
             try:
                 out.append(_presence_line(row.id, radio_presence(row, model, found)))
             except Exception as exc:
-                out.append(_text("probe_error", what=f"{row.id}: stick presence", error=exc))
+                out.append(_finding("probe_error", what=f"{row.id}: stick presence", error=exc))
         note, err = _ask(f"{row.id}: hotplug", probes.hotplug_for, row.id, kind=Probe)
-        out.append(err or _text(_probe_key("hotplug", note), rid=row.id))
+        out.append(err or _finding(_probe_key("hotplug", note), rid=row.id))
     return out
 
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import time
 
+from .doctor_findings import Finding
+
 # Nothing lhpc writes can predate the commit that introduced this check. A realtime clock reading
 # before this is not merely unsynchronised, it is demonstrably wrong.
 # The earliest date this software can plausibly run. PUBLIC and purpose-named because it is
@@ -83,8 +85,12 @@ def clock_refusal(reason: str, what: str) -> str:
             f"Fix the clock (see `lhpc doctor`), or accept the risk with {CLOCK_OVERRIDE_FLAG}.")
 
 
-def gps_time_line(runner) -> list[str]:
-    """The doctor's GPS-time line (F2): [] when there is nothing to say. Read-only: `chronyc -n -c sources` (the `#`
+def _gps_time(severity, what):
+    return Finding("gps", "gps-time", severity, f"gps time: {what}")
+
+
+def gps_time_line(runner) -> list:
+    """The doctor's GPS-time finding (F2): [] when there is nothing to say. Read-only: `chronyc -n -c sources` (the `#`
     row named GPS; field 5 is its reach), `pgrep -x gpsd` (a gpsd process) and `systemctl is-active gpsd.service`.
     - reach 0, a gpsd process, the unit not active: the trap of the 11-02 field boot, a gpsd started by hand as a
       user; it serves positions but cannot write chrony's root-only SHM, so the clock never follows the GPS;
@@ -96,11 +102,11 @@ def gps_time_line(runner) -> list[str]:
     except FileNotFoundError:
         return []
     except OSError:
-        return ["  gps time: not known (chronyc could not run)"]
+        return [_gps_time("info", "not known (chronyc could not run)")]
     if r.returncode == 127:
         return []
     if r.returncode != 0:
-        return ["  gps time: not known (chronyc sources unreadable)"]
+        return [_gps_time("info", "not known (chronyc sources unreadable)")]
     rows = [ln.split(",") for ln in r.stdout.splitlines()]
     gps = [f for f in rows if len(f) > 5 and f[0] == "#" and f[2] == "GPS"]
     if not gps or gps[0][5] not in ("0", ""):
@@ -109,11 +115,12 @@ def gps_time_line(runner) -> list[str]:
         proc = runner.run(["pgrep", "-x", "gpsd"], 2.0)
         unit = runner.run(["systemctl", "is-active", "gpsd.service"], 2.0)
     except OSError:
-        return ["  gps time: chrony has no GPS samples (reach 0); whether gpsd runs is not known"]
+        return [_gps_time("info", "chrony has no GPS samples (reach 0); whether gpsd runs is not known")]
     service = unit.returncode == 0 and unit.stdout.strip() == "active"
     if service:
-        return ["  gps time: chrony has no GPS samples yet (gpsd runs as its service; the receiver may have no fix)"]
+        return [_gps_time("info", "chrony has no GPS samples yet (gpsd runs as its service; the receiver may have no "
+                          "fix)")]
     if proc.returncode == 0:
-        return ["  gps time: a gpsd runs outside its systemd service and chrony has no GPS samples (reach 0) — a gpsd "
-                "started by hand cannot feed chrony; stop it and run `sudo systemctl start gpsd`"]
+        return [_gps_time("warn", "a gpsd runs outside its systemd service and chrony has no GPS samples (reach 0) — a "
+                          "gpsd started by hand cannot feed chrony; stop it and run `sudo systemctl start gpsd`")]
     return []

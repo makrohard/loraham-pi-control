@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from .doctor_findings import Finding, run_fix
+
 SOFT, KERNEL, OFF, UNSUPPORTED = "soft", "kernel", "off", "unsupported"
 DT = Path("/sys/firmware/devicetree/base")
 CONFIG_TXT = (Path("/boot/firmware/config.txt"), Path("/boot/config.txt"))
@@ -91,15 +93,17 @@ def refusal(boot: str, live: str) -> str:
     return ""
 
 
-def doctor_lines(paths, stacks, source_dir) -> list[str]:
-    """`lhpc doctor`'s read-only SPI report: what config.txt asks for, what the running kernel
-    booted with, and the start gate's refusal while the two disagree or either is unsupported; then
-    one line per installed SPI bus user built from a `kernel_cs_since` component: built with kernel
-    chip selects, or the provenance refusal its start gets once the kernel owns them."""
+def doctor_lines(paths, stacks, source_dir) -> list:
+    """`lhpc doctor`'s read-only SPI report, as findings: what config.txt asks for, what the running
+    kernel booted with, and the start gate's refusal while the two disagree or either is unsupported;
+    then one per installed SPI bus user built from a `kernel_cs_since` component: built with kernel
+    chip selects, or the provenance refusal its start gets once the kernel owns them (with the update
+    it names as its fix)."""
     boot, live = boot_mode(read_config_txt()), live_mode()
     why = refusal(boot, live)
-    lines = [f"SPI chip selects: config.txt {boot}, running kernel {live} — "
-             + (f"SPI stacks are refused: {why}" if why else "they agree")]
+    lines = [Finding("hardware", "spi-chip-selects", "warn" if why else "ok",
+                     f"SPI chip selects: config.txt {boot}, running kernel {live} — "
+                     + (f"SPI stacks are refused: {why}" if why else "they agree"))]
     note = "" if live == KERNEL else " (checked at start only with kernel chip selects)"
     for stack in stacks:
         by_id = {c.id: c for c in stack.components}
@@ -107,8 +111,12 @@ def doctor_lines(paths, stacks, source_dir) -> list[str]:
             owners = [comp] + [by_id[d] for d in (comp.build_requires or ()) if d in by_id]
             if (drives_spi(comp) and any(getattr(o, "kernel_cs_since", "") for o in owners)
                     and Path(source_dir(comp)).is_dir()):
-                state = provenance_refusal(paths, stack, comp, source_dir) or "built with kernel chip selects"
-                lines.append(f"SPI user {stack.id}/{comp.id}: {state}{note}")
+                refused = provenance_refusal(paths, stack, comp, source_dir)
+                how = re.search(r"`(lhpc update [^`]+)`", refused)
+                lines.append(Finding("hardware", "spi-user", "warn" if refused else "ok",
+                                     f"SPI user {stack.id}/{comp.id}: "
+                                     f"{refused or 'built with kernel chip selects'}{note}",
+                                     fixes=(run_fix(how[1]),) if how else ()))
     return lines
 
 
