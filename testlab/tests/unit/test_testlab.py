@@ -179,6 +179,54 @@ def test_nmcli_sim_scenarios_wrong_password_and_unreachable(tmp_path, monkeypatc
     assert labnet not in (uid, uid2)
 
 
+_NM_READS = (["-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"],
+             ["-t", "-f", "UUID,NAME,TYPE,DEVICE", "connection", "show", "--active"],
+             ["-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
+             ["-g", "802-11-wireless.ssid", "connection", "show", "LabNet"],
+             ["-g", "IP4.ADDRESS", "device", "show", "wlan0"],
+             ["-g", "DHCP4.OPTION", "device", "show", "wlan0"])
+_NM_ADD_COFFEESHOP = ["connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", "CoffeeShop",
+                      "ssid", "CoffeeShop", "connection.autoconnect", "no", "connection.autoconnect-priority", "0",
+                      "802-11-wireless-security.key-mgmt", "wpa-psk"]
+
+
+def _nm_profile_names(runner) -> list:
+    out = runner.run(["nmcli", "-t", "-f", "UUID,NAME,TYPE,AUTOCONNECT,AUTOCONNECT-PRIORITY", "connection", "show"], 5.0)
+    return [row.split(":")[1] for row in out.stdout.splitlines()]
+
+
+def test_nmcli_sim_reads_never_write_its_state(tmp_path, monkeypatch):
+    # The reads the Network panel makes answer from the scenario's seed and leave the lab state as it was; the first
+    # verb that changes something writes the seed with that change.
+    paths = make_lab_root(tmp_path, monkeypatch)
+    runner = build_lab_system(paths).runner
+    store = paths.under("state", "testlab", "nm.json")
+    outs = [runner.run(["nmcli", *argv], 5.0) for argv in _NM_READS]
+    assert [o.returncode for o in outs] == [0] * len(_NM_READS)
+    assert "lhpc-ap:802-11-wireless:yes:0" in outs[0].stdout and "LabNet" in outs[1].stdout
+    assert not store.exists()
+    assert runner.run(["nmcli", *_NM_ADD_COFFEESHOP], 5.0).returncode == 0
+    saved = json.loads(store.read_text())
+    assert [p["name"] for p in saved["profiles"]] == ["lhpc-ap", "LabNet", "CoffeeShop"]
+
+
+def test_nmcli_sim_a_scenario_switch_back_drops_a_join(tmp_path, monkeypatch):
+    # Each scenario apply stamps the record with the boot clock and the simulator keys its seed on that stamp. The
+    # test needs two applies of one scenario to be distinct, not real time, and the boot clock has no System seam:
+    # a counter stands in for scenarios._boottime (same signature: no arguments, a float).
+    ticks = iter(range(1, 1000))
+    monkeypatch.setattr(scenarios, "_boottime", lambda: float(next(ticks)))
+    paths = make_lab_root(tmp_path, monkeypatch)
+    runner = build_lab_system(paths).runner
+    scenarios.apply(paths, "healthy")
+    assert runner.run(["nmcli", *_NM_ADD_COFFEESHOP], 5.0).returncode == 0
+    assert _nm_profile_names(runner) == ["lhpc-ap", "LabNet", "CoffeeShop"]
+    scenarios.apply(paths, "wrong-password")
+    assert _nm_profile_names(runner) == ["lhpc-ap"]
+    scenarios.apply(paths, "healthy")
+    assert _nm_profile_names(runner) == ["lhpc-ap", "LabNet"]
+
+
 def test_busctl_and_systemctl_sim(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner
