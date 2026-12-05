@@ -1,6 +1,8 @@
 """Stateful nmcli simulator. Answers the exact terse formats service_network parses;
-state lives in `state/testlab/nm.json` and is RESEEDED whenever the scenario record
-changes (deterministic scenarios; operator joins/forgets persist within one scenario).
+state lives in `state/testlab/nm.json` and is RESEEDED whenever a scenario is applied
+(each apply, the same name again included: deterministic scenarios; operator joins/forgets
+persist within one application). A read never writes the file: the seed lives in memory
+until a verb changes it.
 The real nmcli is never reached — the lab runner routes every `nmcli` argv here.
 """
 from __future__ import annotations
@@ -47,7 +49,7 @@ def _seed(flags: dict) -> dict:
 
 def _load(paths) -> dict:
     flags = scenarios.effective_state(paths)
-    stamp = f"{flags.get('_name')}"
+    stamp = f"{flags.get('_name')}@{scenarios.load(paths).get('applied_boottime')}"   # one scenario application
     try:
         st = json.loads(runtime_fs.read_text_regular(paths, _path(paths),
                                                      max_bytes=1 << 20) or "")
@@ -58,7 +60,6 @@ def _load(paths) -> dict:
         pass
     st = _seed(flags)
     st["seeded_for"] = stamp
-    _save(paths, st)
     return st
 
 
