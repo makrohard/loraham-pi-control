@@ -131,13 +131,14 @@ def flask_page(browser, tmp_path, monkeypatch):
     contexts = []                                     # closed at teardown, also when the test failed before its close
 
     def make(*, choices=True, activity=False, path="/hardware/radio/r3", unix_replies=None, api=None, cmdlines=None,
-             listeners=(), allowed_errors=(), context_options=None, clock=False):
+             listeners=(), allowed_errors=(), context_options=None, clock=False, run_posts=False):
         """A real Chromium page over the console app (no lab): every request of the page is answered by a Flask test
         client on a runtime with a USB radio r3. `unix_replies`: the fake daemon sockets' replies (a radio whose daemon
         answers is up); `api`: {path: JSON} answered in place of the app (a live poll's reply); `cmdlines` and
         `listeners`: the fake processes and TCP listeners (a running stack). `context_options`: extra browser context
         options (a touch device: has_touch, is_mobile, viewport); `clock`: the page's clock installed before it loads
-        (the test then pauses and moves it). Returns (page, posts): `posts` collects each POST the page sends."""
+        (the test then pauses and moves it). Returns (page, posts): `posts` collects each POST the page sends;
+        `run_posts` hands each POST to the app too (its answer or redirect is served), else it is captured, not run."""
         import json
         from urllib.parse import urlsplit
 
@@ -172,9 +173,13 @@ def flask_page(browser, tmp_path, monkeypatch):
                 return
             if request.method == "POST":
                 posts.append((u.path, request.post_data or ""))
-                route.fulfill(status=200, body="posted")              # captured, not run
-                return
-            resp = client.get(path)
+                if not run_posts:
+                    route.fulfill(status=200, body="posted")          # captured, not run
+                    return
+                resp = client.post(path, data=request.post_data or "",
+                                   content_type=request.headers.get("content-type", ""))
+            else:
+                resp = client.get(path)
             if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
                 # Chromium does not route a redirect's follow-up request (it would reach the real port 9): the hop is
                 # served as an immediate refresh to the app's Location, its fragment included (UI-REORG c3)
