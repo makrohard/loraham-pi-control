@@ -1410,7 +1410,23 @@ def link_kinds(c) -> dict:
                            else bool(c.log_paths) or bool(c.run_argv and not c.interactive))}
 
 
-def component_row(svc, c, *, state: str, note: str, interfaces: list, commands: dict) -> dict:
+def row_version(svc, c, cs) -> str:
+    """The installed version of part `c` for its Home row (B12), "" when none is known: the Meshtastic web client's
+    recorded version (the one part without a git source whose version lhpc records); a binary install's part its
+    manifest pin_tag when the artifact was built from this lhpc's pin of it (its own `binary@<hash>` is the file's
+    hash, no version); else the checkout's `git describe` from status (`cs`: the part's ComponentStatus or None)."""
+    from . import web_client
+    from .model import SourceState
+    if c.id == web_client.COMPONENT:
+        return web_client.read_provenance(svc._paths).get("web_version", "")
+    if cs is None:
+        return ""
+    if cs.source_state == SourceState.BINARY:
+        return c.source.pin_tag if c.source and cs.source_head == c.source.pin_commit else ""
+    return cs.source_version
+
+
+def component_row(svc, c, *, state: str, note: str, interfaces: list, commands: dict, version: str = "") -> dict:
     """One component row of Home's cards (K1, E3-4): the one schema for an instance's rows and the band entries'
     (an orphan's) rows. The caller passes what its scope reads: the instance's or the band's state, note and client
     interfaces, and the run commands of the cards the row shows on (an interactive part's only). `runnable`: the card
@@ -1418,13 +1434,14 @@ def component_row(svc, c, *, state: str, note: str, interfaces: list, commands: 
     production GPS feed (its position plan starts it) or a test fixture (run deliberately, by name). `kind`: the
     manifest kind (Home labels a library / firmware row by it; `state` stays for the action rules).
     `has_password`: the component declares a UI password file (the row links its Apps Password
-    section) — a flag only, no secret file is read for Home."""
+    section) — a flag only, no secret file is read for Home. `version`: row_version's answer (the page shows it only
+    in a row with nothing else to show)."""
     return {"id": c.id, "name": c.name, "kind": c.kind.value, "optional": c.optional, "runnable": svc.optional_role(c) != "hidden",
             # Interactive components (GUI/CLI/REPL) are run by the operator, never by lhpc: the command to copy.
             "interactive": c.interactive, "commands": commands if c.interactive else {},
             "blocker": svc.install_blocker(c) if c.interactive else "",
             "has_password": bool(c.ui_password_file),
-            **link_kinds(c), "state": state, "note": note, "interfaces": interfaces}
+            **link_kinds(c), "state": state, "note": note, "interfaces": interfaces, "version": version}
 
 
 STARTING_S = 60       # his "first minute": a just-launched part's missing listener reads 'starting', not 'degraded'
@@ -1551,7 +1568,8 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
                 state, own = _instance_state(svc, c, live[c.id], inst, listeners)
                 note, itfs = component_note(own), svc._client_interfaces(own, stk.id, inst.rid)
             rows.append(component_row(svc, c, state=state, note=note, interfaces=itfs,
-                                      commands=commands_by_radio(svc, c, [inst.rid]) if c.interactive else {}))
+                                      commands=commands_by_radio(svc, c, [inst.rid]) if c.interactive else {},
+                                      version=row_version(svc, c, own if c.id in up else live.get(c.id))))
         from . import meshcore_mode
         out.append({"id": instances.key(stk.id, inst), "sid": stk.id, "rid": inst.rid, "name": stk.name,
                     "main": stk.main, "components": relocate_card_interfaces(rows), "multi_band": False,

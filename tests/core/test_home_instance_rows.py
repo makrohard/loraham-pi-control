@@ -9,11 +9,11 @@ import radios_fixture
 from seams import entry_args, exe
 from htmlq import parse
 
-from lhpc.core import commands, instances, radio_start, radios
+from lhpc.core import commands, instances, radio_start, radios, web_client
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.model import EndpointObservation, EndpointSpec, RunState
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem, Listener
+from lhpc.core.probes.backends import CommandResult as CR, FakeSystem, Listener
 from lhpc.core.services import ControllerService
 
 ROWS = radios_fixture.RADIOS + (radios.Radio("r3", "rfm98 433", "ch341-rfm98pw-433", "433", usb_serial="CHE1W433"),
@@ -171,12 +171,24 @@ R4 = radios.Radio("r4", "stick", "meshstick-1262", "868", usb_serial="MS123456")
 MC_NODE = {"r2": 5133, "r4": 5399}                  # meshcore-node's own TCP port per instance
 MC_WEB = {"r2": 8921, "r4": 9187}                   # meshcore-webui's own port per instance
 K1_KEYS = {"id", "name", "kind", "optional", "state", "note", "configurable", "writes_log", "interfaces", "runnable",
-           "interactive", "commands", "blocker", "has_password"}
+           "interactive", "commands", "blocker", "has_password", "version"}
 
 
-def _mc(tmp_path, running, ports=()):
+def _git(plain, versions):
+    """FakeSystem `paths` + `commands` for checkouts at their pins: {component id: its `git describe` answer}."""
+    paths, cmds = set(), {}
+    for comp in (c for st in plain.stacks() for c in st.components if c.id in versions):
+        src = str(plain._paths.resolve_source(comp.source.path))
+        paths |= {src, src + "/.git"}
+        cmds[("git", "-C", src, "status", "--porcelain=v2", "--branch", "--untracked-files=no")] = \
+            CR(0, f"# branch.oid {comp.source.pin_commit}\n# branch.head main\n", "")
+        cmds[("git", "-C", src, "describe", "--tags", "--always")] = CR(0, versions[comp.id] + "\n", "")
+    return {"paths": paths, "commands": cmds}
+
+
+def _mc(tmp_path, running, ports=(), git=None):
     """meshcore on r2 and r4 (868): `running` {rid: the component ids that run as that instance, each by its own argv
-    token}; `ports`: the 127.0.0.1 listeners that are up."""
+    token}; `ports`: the 127.0.0.1 listeners that are up; `git`: checkouts at their pins (`_git`)."""
     radios_fixture.write(tmp_path, (radios_fixture.R2_868, R4))
     paths = Paths(runtime_root=tmp_path)
     plain = ControllerService(system=FakeSystem().system, paths=paths)
@@ -187,7 +199,8 @@ def _mc(tmp_path, running, ports=()):
             spec = plain.stack("meshcore").component(cid).process
             opt, val = instances._token(plain, plain.stack("meshcore").component(cid), inst, "868")
             table[700 + len(table)] = [exe(spec, spec.exec_name), *entry_args(spec), *[a for a in spec.all_args if a != opt], opt, val]
-    fake = FakeSystem(cmdlines_data=table, listeners=[Listener("ipv4", "127.0.0.1", p, p) for p in ports])
+    fake = FakeSystem(cmdlines_data=table, listeners=[Listener("ipv4", "127.0.0.1", p, p) for p in ports],
+                      **_git(plain, git or {}))
     return ControllerService(system=fake.system, paths=paths)
 
 
@@ -451,3 +464,109 @@ def test_home_renders_a_booting_band_row_with_its_stop(tmp_path, monkeypatch, fa
     doc = _home(web, svc)
     booting = [li for li in doc.find("li", class_="crow") if doc.within(li).find("span", class_="badge-booting")]
     assert booting and all(_ops(doc.within(li)) == ["stop"] for li in booting)
+
+
+# B12: a row with nothing else to show when opened shows the part's installed version (`row["version"]`, span.cver).
+def _band(tmp_path, sid, running, git=None):
+    """`running` parts of stack `sid` up unclaimed (no instance token: Home's band entries) with r2 + r4 (868);
+    `git`: checkouts at their pins (`_git`)."""
+    radios_fixture.write(tmp_path, (radios_fixture.R2_868, R4))
+    paths = Paths(runtime_root=tmp_path)
+    plain = ControllerService(system=FakeSystem().system, paths=paths)
+    specs = [plain.stack(sid).component(cid).process for cid in running]
+    fake = FakeSystem(cmdlines_data={700 + n: [exe(sp, sp.exec_name), *entry_args(sp), *sp.all_args] for n, sp in enumerate(specs)},
+                      **_git(plain, git or {}))
+    return ControllerService(system=fake.system, paths=paths)
+
+
+def _band_versions(svc, sid):
+    """{component id: its row's version} of stack `sid`'s band entry."""
+    return {r["id"]: r.get("version") for e in svc._band_entries() if sid in e.get("entries", {})
+            for r in e["entries"][sid]["components"]}
+
+
+def _rows_of(doc, cid):
+    """Each rendered row (li.crow) of component `cid` (its box id `cbox-<key>-<entry>-<cid>`)."""
+    return [doc.within(li) for li in doc.find("li", class_="crow")
+            if doc.within(li).find("details", class_="cbox")[0]["id"].endswith("-" + cid)]
+
+
+def _cver(scope):
+    return [s.text for s in scope.find("span", class_="cver")]
+
+
+MC_LIB = "openhop-repeater-src"           # a library row: no config, logs, password, endpoint or action
+
+
+def test_an_instances_library_row_carries_its_installed_version(tmp_path):
+    # red-before (ae724fa5): no "version" in the row
+    svc = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]], git={MC_LIB: "v1.1.4-test"})
+    assert _mc_rows(svc)["r4"][MC_LIB].get("version") == "v1.1.4-test"
+
+
+def test_a_band_entrys_library_row_carries_its_installed_version(tmp_path):
+    # red-before (ae724fa5): no "version" in the row
+    svc = _band(tmp_path, "meshcore", ["meshcore-node"], git={MC_LIB: "v1.1.4-test"})
+    assert _band_versions(svc, "meshcore")[MC_LIB] == "v1.1.4-test"
+
+
+def test_the_web_clients_row_carries_its_recorded_version(tmp_path):
+    # red-before (ae724fa5): no "version" in the row; the web client has no checkout, its install record has the version
+    svc = _band(tmp_path, "meshtastic", ["meshtastic"])
+    assert _band_versions(svc, "meshtastic")[web_client.COMPONENT] == ""          # no record: no version
+    web_client.write_provenance(svc._paths, {"web_version": "v2.6.7-test"})
+    assert _band_versions(svc, "meshtastic")[web_client.COMPONENT] == "v2.6.7-test"
+
+
+def test_a_binary_installs_library_row_carries_its_pin_tag(tmp_path, monkeypatch, binary_receipt):
+    # red-before (ae724fa5): no "version" in the row. The daemon stack has no band: its rows are on the instance entry.
+    radios_fixture.write(tmp_path, (radios_fixture.R2_868, R4))
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    pins, tag = dict(svc._binary_pins("daemon")), svc.stack("daemon").component("radiolib").source.pin_tag
+
+    def versions(commits):
+        binary_receipt(svc, commits=commits)
+        live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}
+        (entry,) = [e for e in radio_start.running_instances(svc, "868", live, procs=[("daemon", "r4", "loraham-daemon", 700)])
+                    if e["sid"] == "daemon"]
+        return {r["id"]: r.get("version") for r in entry["components"]}
+
+    at_pin = versions(pins)
+    assert tag and at_pin["radiolib"] == tag            # built from this lhpc's pin: its tag, not the file's binary@<hash>
+    assert at_pin["libch341"] == ""                     # at its pin, but no tag: no version number known
+    assert versions({**pins, "radiolib": "f" * 40})["radiolib"] == ""         # built from another commit
+
+
+def test_home_shows_the_version_in_a_row_with_nothing_else(tmp_path, web):
+    # red-before (ae724fa5): no span.cver
+    rows = _rows_of(_home(web, _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]], git={MC_LIB: "v1.1.4-test"})), MC_LIB)
+    assert rows and all(_cver(r) == ["version v1.1.4-test"] for r in rows)
+
+
+def test_home_never_adds_the_version_to_a_row_with_links(tmp_path, web):
+    # a pin: the web UI row has config + logs links and a known version
+    svc = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]], git={"meshcore-webui": "94dcc3d-test"})
+    assert _mc_rows(svc)["r4"]["meshcore-webui"]["version"] == "94dcc3d-test"
+    rows = _rows_of(_home(web, svc), "meshcore-webui")
+    assert rows and all(r.find("a", class_="logslink") and _cver(r) == [] for r in rows)
+
+
+def test_home_never_adds_the_version_to_a_row_with_only_its_command_or_its_stop(tmp_path, web):
+    # a pin, both sides of an interactive part with a known version: stopped, its row holds only the command to copy
+    # (the caller's `extra` part); running, only its Stop (the `act` part)
+    svc = _band(tmp_path, "reticulum", ["rns"], git={"nomadnet": "1.5.1-test"})
+    assert _band_versions(svc, "reticulum")["nomadnet"] == "1.5.1-test"
+    rows = _rows_of(_home(web, svc), "nomadnet")
+    assert rows and all(r.find("div", class_="cmdbox") and _cver(r) == [] for r in rows)
+    svc = _band(tmp_path, "reticulum", ["rns", "nomadnet"], git={"nomadnet": "1.5.1-test"})
+    assert _band_versions(svc, "reticulum")["nomadnet"] == "1.5.1-test"
+    rows = _rows_of(_home(web, svc), "nomadnet")
+    assert rows and all(r.find("div", class_="cact") and not r.find("div", class_="cmdbox") and _cver(r) == []
+                        for r in rows)
+
+
+def test_home_shows_no_version_line_when_none_is_known(tmp_path, web):
+    # a pin: the library without a checkout keeps its empty box
+    rows = _rows_of(_home(web, _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]])), MC_LIB)
+    assert rows and all(_cver(r) == [] for r in rows)

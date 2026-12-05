@@ -7,7 +7,8 @@
    row: its kind). Body: the note, the addresses (non-web ports), config, logs, RF log, a web UI that does not work for
    this viewer (its explanation), the password link, then `caller('extra')`, and the row's own action LAST (F18: left,
    never in the header). F25: the Meshtastic web client row (an interface moved to it, `card_component`) also shows the
-   connect steps and the address to copy. `rid`: an instance's radio, "" for an entry without an instance. #}
+   connect steps and the address to copy. A row with none of these shows its installed version (`c.version`) instead.
+   `rid`: an instance's radio, "" for an entry without an instance. #}
 {% macro comp_row(c, s, rid, rf='', card_rid='', key='') %}{% set sid = s.sid if rid else s.id %}{% set ns = namespace(href='') %}
                   {%- for itf in c.interfaces if itf.is_web and not ns.href %}{% set ns.href = web_href(itf) | trim %}{% endfor %}<li class="crow">
                     <details class="cbox" id="cbox-{{ key }}-{{ s.id }}-{{ c.id }}"><summary class="shead">
@@ -15,20 +16,21 @@
                       {%- if ns.href %} <a class="webpill" href="{{ ns.href }}" target="_blank" rel="noopener">Web UI ↗</a>
                       {%- for itf in c.interfaces if itf.is_web and itf.pending and (web_href(itf) | trim) %} <a href="{{ url_for('stacks_overview') }}#webserver-row"><span class="ver ver-yellow" title="The live nginx listener does not match the saved proxy mode — run webserver Apply to reconcile.">(pending Apply)</span></a>{% endfor %}{# the link's own marker stays beside it #}{% endif %}
                       {% if c.kind in ('library', 'firmware') %}<span class="badge badge-kind sstate">{{ c.kind }}</span>{# a dependency, never run here #}{% else %}<span class="badge badge-{{ c.state }} sstate">{{ c.state }}</span>{% endif %}</summary>
-                    <div class="csub">{% if c.note %}<span class="muted" data-note="{{ c.id }}">{{ c.note }}</span>{% endif %}
+                    {% set act = caller('act') %}{% set extra = caller('extra') %}{% set conn = ns.href and c.interfaces | selectattr('card_component', 'equalto', c.id) | list %}{% set sub %}{% if c.note %}<span class="muted" data-note="{{ c.id }}">{{ c.note }}</span>{% endif %}
                       {% for itf in c.interfaces if not itf.is_web %}{{ iface(itf, sid, rid) }}{% endfor %}
                       {% if c.configurable %}<a class="logslink" href="{{ url_for('stacks_overview', cfg=sid, radio=rid or None) }}#stack-settings-{{ sid }}" aria-label="{{ c.id }} config">config</a>{% endif %}
                       {% if c.writes_log %}<a class="logslink" href="{{ url_for('logs_view', target=c.id, radio=rid or None) }}" aria-label="{{ c.id }} logs">logs</a>{% endif %}
                       {{ rf }}{# the caller's RF-log line (the daemon row only), its radio context built by the caller #}
                       {% for itf in c.interfaces if itf.is_web and not (web_href(itf) | trim) %}{{ iface(itf, sid, rid) }}{% endfor %}{# no working link: its explanation #}
-                      {% if c.has_password %}<a class="logslink" href="{{ url_for('stacks_overview', open=sid, radio=(rid or card_rid) or None) }}#stack-password-{{ c.id }}" aria-label="{{ c.id }} password">password</a>{% endif %}</div>
-                    {%- if ns.href and c.interfaces | selectattr('card_component', 'equalto', c.id) | list %}
+                      {% if c.has_password %}<a class="logslink" href="{{ url_for('stacks_overview', open=sid, radio=(rid or card_rid) or None) }}#stack-password-{{ c.id }}" aria-label="{{ c.id }} password">password</a>{% endif %}{% endset %}<div class="csub">{{ sub }}
+                      {%- if c.version and not (sub | trim) and not conn and not (extra | trim) and not (act | trim) %}<span class="muted cver">version {{ c.version }}</span>{# B12: a row with nothing else to show #}{% endif %}</div>
+                    {%- if conn %}
                     <div class="cconnect"><ul class="steps"><li>Open the web GUI</li><li><b>Add connection</b> → <b>HTTP</b></li>
                       <li>Enter IP:PORT from the box below, with <b>Use HTTPS</b> on</li><li><b>Test connection</b>, then <b>Save connection</b></li></ul>
                       {{ cmdbox('conn-' ~ key ~ '-' ~ s.id ~ '-' ~ c.id, ns.href | replace('https://', '') | replace('http://', '') | trim('/')) }}</div>
                     {%- endif %}
-                    {{ caller('extra') }}
-                    {%- set act = caller('act') %}{% if act | trim %}<div class="cact">{{ act }}</div>{% endif %}</details></li>{% endmacro %}
+                    {{ extra }}
+                    {%- if act | trim %}<div class="cact">{{ act }}</div>{% endif %}</details></li>{% endmacro %}
 {# The href of a web interface that WORKS for this viewer, else "": a PROXIED web UI via the nginx proxy per its LIVE
    scope (exposed -> the reached host; loopback -> 127.0.0.1 for a LOCAL viewer only); a direct one at its endpoint
    where reachable (exposed -> the reached host; loopback -> a local viewer). #}

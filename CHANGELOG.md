@@ -23,6 +23,8 @@
 - Web page header is slimmer: the title links to Home and shows the box name when it fits; Apps sits at the right.
 - Home: a part that turns from degraded to running refreshes the page within the poll; in the first minute after a
   start a missing listener reads *starting*, not *degraded*. A booting row on a band card keeps its Stop.
+- Home: a card's component row that has nothing else to show (a library or firmware) shows its installed version
+  when known.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

@@ -94,6 +94,19 @@ def test_meshtastics_web_gui_sits_on_the_web_client_box_with_the_steps_and_the_a
     assert pre.text.strip() == f"127.0.0.1:{MT_WEB}"
 
 
+def test_the_web_client_box_with_its_steps_shows_no_version(tmp_path, web):
+    # a pin of Home's version line (shown only in a row with nothing else): the box with the connect steps has a known
+    # version and does not show it
+    from lhpc.core import radio_start, web_client
+    svc = _mt(tmp_path)
+    web_client.write_provenance(svc._paths, {"web_version": "v2.6.7-test"})
+    live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}
+    (entry,) = [e for e in radio_start.running_instances(svc, "433", live) if e["id"] == "meshtastic@r1"]
+    assert [r["version"] for r in entry["components"] if r["id"] == web_client.COMPONENT] == ["v2.6.7-test"]
+    client = _box(_block(_home(web, svc), "meshtastic@r1"), "Meshtastic web client")
+    assert client.find("div", class_="cconnect") and not client.find("span", class_="cver")
+
+
 def test_a_lan_viewer_gets_the_address_that_works_for_them_or_none(tmp_path, web):
     # reader C2 / review N2: pill and copy box from ONE per-viewer href; never 127.0.0.1 to a remote viewer
     from lhpc.core import config

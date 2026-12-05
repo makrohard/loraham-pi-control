@@ -2974,7 +2974,7 @@ class LifecycleOpsMixin:
                 for c in s.components:
                     # E3-4: the one row schema; the band's state and note (F2, F3b), each radio's card its command
                     comps.append(radio_start.component_row(
-                        self, c, note=component_note(live.get(c.id)),
+                        self, c, note=component_note(live.get(c.id)), version=radio_start.row_version(self, c, live.get(c.id)),
                         state=radio_start.shown_state(self, c, live[c.id].run_state, live[c.id].endpoints)
                         if c.id in live and live[c.id].run_state in up else (live[c.id].run_state.value if c.id in live else "unknown"),
                         interfaces=self._client_interfaces(live.get(c.id), s.id),

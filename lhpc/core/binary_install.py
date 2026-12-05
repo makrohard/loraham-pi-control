@@ -9,9 +9,9 @@ descriptor-safe runtime_fs discipline.
 Ordering is the security contract:
 
   1. the index is fetched bounded + parsed STRICTLY (schema 3 = index-v3);
-  2. the entry's target/os must match this box, and its `components` map must equal the
-     manifest pins for EVERY covered component (`built_from` is display-only, never the gate);
-     under index-v3 the first such entry whose build-input digests are this lhpc's is taken;
+  2. the entry is the newest one for this box's target (`newest_entry`): its `components` map
+     must name EVERY covered component with a well-formed commit; neither those commits nor the
+     build-input digests need equal this lhpc's pins (`built_from` is display-only, never the gate);
   3. the tarball is downloaded bounded, then sha256 AND size are verified BEFORE any
      extraction — nothing untrusted is unpacked on an unverified byte stream;
   4. members are validated while streaming (`zstd -dc | tarfile`): regular files/dirs only, no
