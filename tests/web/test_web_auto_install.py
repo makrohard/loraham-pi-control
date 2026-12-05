@@ -97,6 +97,9 @@ def test_post_with_no_stack_ticked_is_refused_and_starts_nothing(tmp_path, monke
         assert [m for _cat, m in s.get("_flashes", [])] == ["no stacks selected"]
     assert spawned == []
     assert ai_mod.read_reservation(Paths(runtime_root=tmp_path))[0] == "absent"
+    back = c.get(r.headers["Location"])                                   # the page comes back, with its form
+    assert back.status_code == 200
+    assert parse(back.get_data(as_text=True)).find("form", action="/auto-install/start")
 
 
 def test_post_requires_csrf(tmp_path, web):
