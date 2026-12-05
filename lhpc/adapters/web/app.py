@@ -2899,14 +2899,16 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.post("/doctor/repair-integration")
     def doctor_repair_integration():
         """Doctor's boot-restore fix: the same repair as `lhpc self-update --repair-integration` (its success clears
-        units-stale) without restarting this console, which still has to answer; the result (summary + every detail
-        line) goes to the Doctor page's fix block."""
+        units-stale) without restarting this console, which still has to answer; a console that cannot reach the user
+        bus (the canonical web unit) is refused before any write with the shell command. A foreground `lhpc web` with
+        bus access may run it (the same as the shell repair). The result (summary + every detail line) goes to the
+        Doctor page's fix block."""
         if not _csrf_ok():
             abort(400)
         if request.form.get("confirmed") != "yes":
             flash("Confirm the unit rewrite first; nothing was changed.", "err @doctor-fix")
         else:
-            r = service.self_update_repair_integration(restart=False)
+            r = service.self_update_repair_integration(restart=False, bus_check=True)
             for line in (r.summary, *r.details):
                 flash(line, ("ok" if r.ok else "err") + " @doctor-fix")
         return redirect(url_for("menu_page", owner="controller", mid="controller-doctor", fix="repair-integration"))

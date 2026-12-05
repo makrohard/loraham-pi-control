@@ -1474,11 +1474,17 @@ class SelfUpdateOpsMixin:
     # ---- integration repair (operator shell, HAS bus) ----------------------------------------
 
     @invalidates_snapshot
-    def self_update_repair_integration(self, *, restart: bool = True) -> ActionResult:
+    def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:
         """The one command that resolves `units-stale` (`units_stale`): its success clears that
         record and no other — a state it did not verify (`venv-unsynced`, `recovery-required`)
-        stays recorded and is named in its result; see `_repair_integration_steps`."""
+        stays recorded and is named in its result; see `_repair_integration_steps`. `bus_check`
+        (a web caller): a console that cannot reach the user bus is refused before any write."""
         import dataclasses as _dc
+        if bus_check and not self._user_bus_ok():
+            return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing "
+                                "was changed. From a shell on this machine run `lhpc self-update "
+                                "--repair-integration`.", data={"bus_unavailable": True},
+                                next_commands=["lhpc self-update --repair-integration"])
         res = self._repair_integration_steps(restart=restart)
         if res.ok:
             if (err := self._units_stale_clear()):
@@ -1796,6 +1802,10 @@ class SelfUpdateOpsMixin:
         return ActionResult(True, "Web + one-click updater integration installed/repaired.",
                             details=tuple(details), data={"actions": dict(actions)})
 
+    def _user_bus_ok(self) -> bool:
+        """Cheap, read-only: can this process reach the user's systemd? The canonical web unit blocks its bus."""
+        return self._system.runner.run(["systemctl", "--user", "show", "-p", "Version"], timeout=20.0).returncode == 0
+
     def _enable_linger(self, timeout: float) -> str:
         """Boot autostart: a `systemctl --user` unit only starts at LOGIN unless the user lingers.
         Installed roots get this from install.sh; a repaired one did not — so repair enables it too.
@@ -1872,10 +1882,8 @@ class SelfUpdateOpsMixin:
                                          "changed or replaced outside lhpc; the box's operator "
                                          "restores or removes them from a shell, then runs the "
                                          "update again"])
-        # Bus preflight — cheap, read-only. A hardened (bus-blocked) console fails here BEFORE any
-        # write and gets shell guidance.
-        probe = self._system.runner.run(["systemctl", "--user", "show", "-p", "Version"], timeout=20.0)
-        if probe.returncode != 0:
+        # Bus preflight: a hardened (bus-blocked) console fails here BEFORE any write and gets shell guidance.
+        if not self._user_bus_ok():
             return ActionResult(False, "This console can't install systemd units itself (the user "
                                 "bus is unavailable). From a shell on this machine run "
                                 "`lhpc self-update --repair-integration`, then click Update.",

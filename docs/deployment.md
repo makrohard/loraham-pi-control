@@ -70,8 +70,8 @@ naming the official repo when it is another one.
   unit is left for manual resolution (a drop-in anywhere systemd reads one counts, including
   `systemctl --user set-property` overrides and the `service.d/` / `lhpc-.service.d/` folders). To repair the integration, run
   `lhpc self-update --repair-integration` from a shell — it restores the exact canonical set on an
-  existing or `--no-service` deployment (the console's *Repair & update* does the same while its
-  unit still has bus access; the Doctor page's *Repair* runs it without restarting the console).
+  existing or `--no-service` deployment (the console's *Repair & update* and the Doctor page's *Repair*, which
+  does not restart the console, do the same while the console still has bus access).
   Units of another release read `compatible`: boot restore runs on them
   and `lhpc status` and `lhpc doctor` name them; only the shell repair rewrites them to this
   version's ([maintenance](maintenance.md), *Changing a unit*).

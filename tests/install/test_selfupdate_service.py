@@ -518,10 +518,12 @@ def _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, *, seed_show=True):
     return svc, fake
 
 
-def test_repair_integration_restart_false_installs_starts_path_no_restart(tmp_path, op_svc, systemctl_ok_rows):
+@pytest.mark.parametrize("bus_check", [False, True])
+def test_repair_integration_restart_false_installs_starts_path_no_restart(tmp_path, op_svc, systemctl_ok_rows,
+                                                                         bus_check):
     U = updater_units
     svc, fake = _legacy_svc(tmp_path, op_svc, systemctl_ok_rows)
-    res = svc.self_update_repair_integration(restart=False)
+    res = svc.self_update_repair_integration(restart=False, bus_check=bus_check)   # the bus answers: it runs
     assert res.ok, res.summary
     ud = svc._user_unit_dir()
     for k in U.ALL_UNITS:                                    # all three now canonical
@@ -573,6 +575,19 @@ def test_repair_and_trigger_bus_unavailable_writes_nothing(tmp_path, op_svc, sys
     assert not res.ok and res.data.get("bus_unavailable")
     assert not (tmp_path / "state" / "selfupdate.request").exists()           # nothing written
     assert not any(c[:3] == ["systemctl", "--user", "enable"] for c in fake.calls)
+
+
+def test_a_bus_checked_repair_on_a_bus_blocked_console_writes_nothing(tmp_path, op_svc, systemctl_ok_rows):
+    svc, fake = _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, seed_show=False)
+    fake.commands[("systemctl", "--user", "show", "-p", "Version")] = \
+        CommandResult(returncode=1, stdout="", stderr="Failed to connect to bus")
+    ud = svc._user_unit_dir()
+    before = {p.name: p.read_text() for p in ud.iterdir()}
+    res = svc.self_update_repair_integration(restart=False, bus_check=True)
+    assert not res.ok and res.data.get("bus_unavailable")
+    assert "From a shell on this machine run `lhpc self-update --repair-integration`" in res.summary
+    assert {p.name: p.read_text() for p in ud.iterdir()} == before                 # no unit written
+    assert not any("daemon-reload" in " ".join(c) for c in fake.calls)
 
 
 def test_repair_and_trigger_refuses_unfixable(tmp_path, monkeypatch, op_svc):

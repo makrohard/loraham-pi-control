@@ -372,11 +372,12 @@ def test_a_reissue_whose_reload_failed_still_shows_the_new_bundles_passphrase(we
 
 
 def _repairing(web, result):
-    """(test client of the fake console whose integration repair returns `result`, the restart flags it was given)."""
+    """(test client of the fake console whose integration repair returns `result`, the (restart, bus_check) flags it
+    was given)."""
     given = []
 
-    def repair(*, restart=True):
-        given.append(restart)
+    def repair(*, restart=True, bus_check=False):
+        given.append((restart, bus_check))
         return result
 
     def guard(svc):
@@ -416,6 +417,6 @@ def test_doctor_repair_keeps_the_console_running_and_shows_every_line(web, csrf,
     details = ["lhpc-web.service: rewritten", "lhpc-updater.path: enabled", "linger: enabled"]
     client, given = _repairing(web, ActionResult(ok, summary, details=details))
     scope = _repair(client, {"_csrf": csrf(client), "confirmed": "yes"})
-    assert given == [False]                                          # restart=False: this console answers the page
+    assert given == [(False, True)]          # no restart (this console answers the page); refused if bus-blocked
     assert _banner(scope) == ("depnote-ok" if ok else "depnote-bad", summary)
     assert [li.text for li in scope.find("li")] == details

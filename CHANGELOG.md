@@ -19,7 +19,8 @@
   fix on a settings page links to it.
 - Doctor reissues a client certificate marked for expiry once you confirm the revocation, and shows the new
   passphrase once.
-- Doctor repairs the units when boot restore would be skipped, with one button; the console keeps running.
+- Doctor's Repair button rewrites the units when boot restore would be skipped and the console can reach systemd
+  (otherwise it names the shell command); the console keeps running.
 - `lhpc doctor` names the next step for an expired server certificate, an unanswering `systemctl --user` and
   resource conflicts; a missing `/dev/gpiochip0` is only information on a PC.
 
