@@ -940,18 +940,17 @@ def test_the_config_lock_wait_is_bounded(tmp_path):
     release.set()
 
 
-_LEASE_IDENT = {"starttime": 1, "pgid": 1, "sid": 1, "exec": "/bin/false", "argv_fp": "x", "argv_len": 1}
-
-
-def _busy_error(tmp_path, lease_pid=None):
+def _busy_error(tmp_path, lease_pid=None, ident=None):
     """The ConfigLockBusy a save meets while another thread holds the config lock, with an auto-install lease naming
-    `lease_pid` (None: no lease)."""
-    from lhpc.core import auto_install
+    `lease_pid` (None: no lease) and `ident` (default: that pid's own identity now)."""
+    from lhpc.core import auto_install, procident
     (tmp_path / "config").mkdir()
     (tmp_path / "state").mkdir()
     paths = Paths(runtime_root=tmp_path)
     if lease_pid is not None:
-        assert auto_install.write_lease(paths, "a" * 32, lease_pid, _LEASE_IDENT, ["daemon"], ["src/x"])
+        ident = ident or procident.proc_identity(lease_pid) or {"starttime": 1, "pgid": 1, "sid": 1,
+                                                                "exec": "/bin/false", "argv_fp": "x", "argv_len": 1}
+        assert auto_install.write_lease(paths, "a" * 32, lease_pid, ident, ["daemon"], ["src/x"])
     held, release = threading.Event(), threading.Event()
 
     def holder():
@@ -986,10 +985,15 @@ def _reaped_pid():
     return p.pid
 
 
-@pytest.mark.parametrize("lease", ["none", "dead pid"])
+@pytest.mark.parametrize("lease", ["none", "dead pid", "reused pid"])
 def test_a_busy_config_lock_claims_no_install_without_a_live_lease(tmp_path, lease):
-    # No lease, or a crashed run's lease (its pid reaped): another holder has the lock, so the generic text stays.
-    exc = _busy_error(tmp_path, None if lease == "none" else _reaped_pid())
+    # No lease, a crashed run's lease (its pid reaped), or a lease whose pid now belongs to another process (a live
+    # pid with an earlier start time): another holder has the lock, so the generic text stays.
+    from lhpc.core import procident
+    if lease == "reused pid":
+        exc = _busy_error(tmp_path, os.getpid(), ident={**procident.proc_identity(os.getpid()), "starttime": 1})
+    else:
+        exc = _busy_error(tmp_path, None if lease == "none" else _reaped_pid())
     assert str(exc) == "config is busy — a long-running operation holds it; try again shortly"
     assert exc.reason == ""
 
