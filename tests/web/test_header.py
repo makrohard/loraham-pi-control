@@ -18,7 +18,7 @@ def test_the_header_title_is_the_one_home_link_with_the_box_name(monkeypatch, we
     h1 = hdr.within(hdr.find("h1")[0])
     assert len(homes) == 1 and h1.find("a", class_="home") == homes, [a.text for a in links]
     assert hdr.within(homes[0]).text == "LoRaHAM Pi Control LHPC"           # the brand (long + short form) is the link
-    assert [s.text for s in h1.find("span", class_="boxname")] == ["· lab-box-1"]
+    assert [s.text for s in h1.find("span", id="boxname")] == ["· lab-box-1"]
     assert links[-1].has_class("apps-link") and links[-1]["href"] == "/stacks"
 
 
@@ -29,7 +29,7 @@ def test_an_unreadable_hostname_leaves_the_box_name_out(monkeypatch, web):
     hdr = _header(web)                                                       # the page renders (no 500)
     h1 = hdr.within(hdr.find("h1")[0])
     assert [h1.within(a).text for a in h1.find("a", class_="home")] == ["LoRaHAM Pi Control LHPC"]
-    assert h1.find("span", class_="boxname") == []
+    assert h1.find("span", id="boxname") == []
 
 
 def test_the_footer_has_no_home_link_and_the_version_links_to_update(web):

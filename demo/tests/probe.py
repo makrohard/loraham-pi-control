@@ -33,7 +33,7 @@ try:
     _bad = {p: st for p in _pages if (st := c.get(p, follow_redirects=True).status_code) != 200}   # as the bridge
     assert not _bad, _bad
     R["pages"] = f"{len(_pages)} pages render"
-    _names = _re.findall(r'<span class="boxname"[^>]*>([^<]*)</span>', c.get("/").get_data(as_text=True))
+    _names = _re.findall(r'id="boxname"[^>]*>([^<]*)</span>', c.get("/").get_data(as_text=True))
     assert [n.replace("&nbsp;", " ").strip(" ·") for n in _names] == ["loraham-demo"], _names   # the demo box, not Pyodide's host
     R["boxname"] = "header shows box loraham-demo"
     # apply gating: dry run does not mutate, apply commits (real ControllerService contract)

@@ -16,7 +16,7 @@
         {# The title is the one home link (narrow viewports show the short form); the box name follows it and wraps
            onto the h1's clipped second line when it does not fit. #}
         <h1><a href="{{ url_for('dashboard') }}" class="home" title="Dashboard (home)"><span class="brand-long">LoRaHAM Pi Control</span><span class="brand-short">LHPC</span></a>
-          {%- if box_name %}<span class="boxname" title="Box {{ box_name }}">&nbsp;·&nbsp;{{ box_name }}</span>{% endif %}</h1>
+          {%- if box_name %}<span class="boxname" id="boxname" title="Box {{ box_name }}">&nbsp;·&nbsp;{{ box_name }}</span>{% endif %}</h1>
         <a href="{{ url_for('stacks_overview') }}" class="apps-link">Apps</a>
       </div>
     </div>
