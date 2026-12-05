@@ -40,6 +40,8 @@
   resource conflicts; a missing `/dev/gpiochip0` is only information on a PC.
 - Web console: the one-time passphrase of a newly issued client certificate shows under the Issue button, in its
   result, no longer at the top of the page.
+- Webserver: in the default access mode the server CA certificate (`/webserver/ca.crt`) downloads without a client
+  certificate, so a phone can fetch the trust first; nothing else is opened, and the CA's private key is never served.
 
 Added
 

@@ -40,6 +40,21 @@ _ACC_LOG = ("logs", "nginx-access.log")
 # self-update when
 # the Waitress upstream is briefly gone) — no JS, no upstream, so it always renders.
 _UPDATING_PAGE = ("config", "nginx", "_lhpc_updating.html")
+# The console's proxy body after `proxy_pass`, shared by `location /` and the ungated ca.crt block so
+# both send the same Host and evidence headers.
+_PROXY_TO_APP = """            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+
+            # STRIP any client-supplied trust/forwarded headers, then set our own evidence
+            # (the app trusts ONLY these nginx-set values).
+            proxy_set_header X-Forwarded-For "";
+            proxy_set_header X-Forwarded-Proto "";
+            proxy_set_header X-Forwarded-Host "";
+            proxy_set_header Forwarded "";
+            proxy_set_header X-LHPC-Peer $lhpc_peer;
+            proxy_set_header X-LHPC-Client-Verify $ssl_client_verify;
+            proxy_set_header X-LHPC-Client-DN $ssl_client_s_dn;
+"""
 
 _NGINX_VALIDATE_TIMEOUT_S = 15.0
 # Starting the unit runs its ExecStartPre (`nginx -t`, `lhpc webserver --firewall-boot-gate`) and,
@@ -916,24 +931,20 @@ http {{
             alias {_abs(paths, _UPDATING_PAGE)};
         }}
 
+        # The server CA CERTIFICATE (public, no key): reachable without a client certificate so a
+        # browser or phone can fetch the trust first. Exact match, and the upstream URI is fixed: this
+        # block reaches ONLY the app's ca.crt route (a normalised alias such as /x/../webserver/ca.crt
+        # is still sent as /webserver/ca.crt).
+        location = /webserver/ca.crt {{
+            proxy_pass http://lhpc_waitress/webserver/ca.crt;
+{_PROXY_TO_APP}        }}
+
         location / {{
             # Access-mode enforcement (revoked client cert => FAILED => rejected here).
             if ($lhpc_need_auth) {{ return 403; }}
 
             proxy_pass http://lhpc_waitress;
-            proxy_http_version 1.1;
-            proxy_set_header Host $host;
-
-            # STRIP any client-supplied trust/forwarded headers, then set our own evidence
-            # (the app trusts ONLY these nginx-set values).
-            proxy_set_header X-Forwarded-For "";
-            proxy_set_header X-Forwarded-Proto "";
-            proxy_set_header X-Forwarded-Host "";
-            proxy_set_header Forwarded "";
-            proxy_set_header X-LHPC-Peer $lhpc_peer;
-            proxy_set_header X-LHPC-Client-Verify $ssl_client_verify;
-            proxy_set_header X-LHPC-Client-DN $ssl_client_s_dn;
-        }}
+{_PROXY_TO_APP}        }}
     }}
 {ui_blocks}}}
 """

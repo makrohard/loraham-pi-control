@@ -57,6 +57,10 @@ Every valid, unrevoked client certificate (a named device credential) has full a
 | `auth-everywhere` | requires a client cert | requires a client cert |
 | `no-auth` | open | open (**dangerous**) |
 
+`/webserver/ca.crt` (the server CA certificate, public, no key) answers without a client certificate in
+`local-open-remote-auth` and `no-auth`; the allowed-source list still applies, and every other path keeps the mode's
+rule (in `auth-everywhere` the TLS handshake itself needs a client certificate).
+
 Decisions use the real TCP peer (`$remote_addr`); nginx blanks client-supplied
 `X-Forwarded-For` / `Forwarded` and overwrites `X-LHPC-Peer` / `X-LHPC-Client-Verify` with its own
 values.

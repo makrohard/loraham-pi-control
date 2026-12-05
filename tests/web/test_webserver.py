@@ -1865,6 +1865,31 @@ def test_mode_no_auth_has_no_mtls_material(tmp_path):
     assert "$lhpc_need_auth {\n        default 0;" in conf          # never rejects on cert
 
 
+_GATE = "if ($lhpc_need_auth) { return 403; }"
+
+
+def _console_locations(conf):
+    """(location, body lines without blanks and comments) for each location of the console server block."""
+    server = conf.split("\n    server {\n", 1)[1].split("\n    }\n", 1)[0]
+    blocks = re.finditer(r"^        location ([^\n{]+) \{\n(.*?)^        \}$", server, re.MULTILINE | re.DOTALL)
+    return [(m[1], [ln.strip() for ln in m[2].splitlines() if ln.strip() and not ln.strip().startswith("#")])
+            for m in blocks]
+
+
+@pytest.mark.parametrize("kw", [
+    {}, {"access_mode": "auth-everywhere"}, {"access_mode": "no-auth"},
+    {"bind": "0.0.0.0", "remote_exposed": True, "port": 8443, "allowed_cidrs": ("192.168.0.0/24",)},
+])
+def test_only_the_server_ca_certificate_skips_the_client_cert_gate(tmp_path, kw):
+    locs = _console_locations(_render(tmp_path, **kw))
+    ungated = [(name, body) for name, body in locs if _GATE not in body and name != "= /_lhpc_updating.html"]
+    assert [name for name, _ in ungated] == ["= /webserver/ca.crt"]
+    ca_body, root_body = ungated[0][1], dict(locs)["/"]
+    assert ca_body[0] == "proxy_pass http://lhpc_waitress/webserver/ca.crt;"     # fixed upstream URI
+    assert root_body[:2] == [_GATE, "proxy_pass http://lhpc_waitress;"]
+    assert ca_body[1:] == root_body[2:]                                           # same Host + evidence headers
+
+
 def test_not_exposed_forces_loopback_listen_even_with_stale_bind(tmp_path):
     conf = _render(tmp_path, bind="0.0.0.0", remote_exposed=False, port=8443)
     assert "listen 127.0.0.1:8443 ssl;" in conf
@@ -2702,6 +2727,35 @@ def test_server_ca_download_is_public_and_keyless(tmp_path, web):
     r = c.get("/webserver/ca.crt", headers={"X-LHPC-Peer": "remote"})
     assert r.status_code == 200 and r.data == pem
     assert 'filename="lhpc-server-ca.crt"' in r.headers["Content-Disposition"]
+
+
+def test_server_ca_route_serves_only_the_certificate_never_the_key(tmp_path, web):
+    """nginx opens /webserver/ca.crt without a client certificate, so the route must never hand out
+    the CA key beside it: not by name, and not through a ca.crt symlink to the key."""
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+
+    (tmp_path / "config" / "stacks").mkdir(parents=True, exist_ok=True)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    c = web(service_factory=lambda: svc)
+    d = tmp_path / "config" / "tls" / "server-ca"
+    d.mkdir(parents=True)
+    marker = b"PRIVATE-KEY-MARKER"
+    (d / "ca.key").write_bytes(marker)
+    pem = b"-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n"
+    (d / "ca.crt").write_bytes(pem)
+    remote = {"X-LHPC-Peer": "remote"}
+
+    r = c.get("/webserver/ca.crt", headers=remote)
+    assert r.status_code == 200 and r.data == pem
+    r = c.get("/webserver/ca.key", headers=remote)
+    assert r.status_code == 404 and marker not in r.data
+
+    (d / "ca.crt").unlink()
+    (d / "ca.crt").symlink_to("ca.key")
+    r = c.get("/webserver/ca.crt", headers=remote)
+    assert r.status_code == 404 and marker not in r.data
 
 
 @pytest.mark.parametrize("how", ["webserver-init", "rotate"])
