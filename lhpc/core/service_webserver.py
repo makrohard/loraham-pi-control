@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import dataclasses as _dc
 
-from . import commands, instances
+from . import commands, firewall, instances
 from . import listeners as _listener_inv
 from . import openhop_store as _openhop_store
 from . import webserver as _ws
@@ -1168,7 +1168,7 @@ class WebserverOpsMixin:
             return row(port, "exposed", "ok", "blocked by firewall", "")
         if verdict == "restricted":
             return row(port, "exposed", "warn", "LAN", "restricted_noauth")
-        return row(port, "exposed", "bad", "public", "review")
+        return row(port, "exposed", "bad", "public" if firewall.firewall_verified(fw_status) else "public · firewall not verified", "review")
 
     def _owner_map(self) -> dict:
         """listeners.owner_map, once per request (a config write clears it, `_request_memo`)."""

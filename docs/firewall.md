@@ -141,10 +141,11 @@ and re-apply.
 
 **Port colours.** On the dashboard's webserver card, a live port that answers without
 authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
-networks), *blocked by firewall* (ok: the firewall drops it) or *public* (red: reachable). A port with no
-listener reads *listener absent*, one whose live port cannot be read *port unverified*. While a
-transition cleanup is pending, a dropped port still reads *blocked by firewall*; a LAN limit is not proven
-until the cleanup ends.
+networks), *blocked by firewall* (ok: the firewall drops it) or *public* (red: reachable). While the
+firewall is absent, not verified or has changes not yet applied, a reachable port reads
+*public · firewall not verified*. A port with no listener reads *listener absent*, one whose live
+port cannot be read *port unverified*. While a transition cleanup is pending, a dropped port still
+reads *blocked by firewall*; a LAN limit is not proven until the cleanup ends.
 
 ## Scenarios
 
