@@ -19,8 +19,8 @@ Added
 
 Upgrading from 0.14.8
 
-- A PC installed before keeps Meshtastic built from source; `lhpc install meshtastic --source binary --yes` once
-  switches it.
+- A PC that installed Meshtastic before keeps its source build; `lhpc install meshtastic --source binary --yes`
+  once switches it.
 
 ## 0.14.8
 
