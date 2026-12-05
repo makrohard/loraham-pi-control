@@ -7,6 +7,7 @@ import re
 
 import pytest
 import radios_fixture
+from htmlq import parse
 
 from lhpc.core import config as cfgmod
 from lhpc.core import radios
@@ -63,8 +64,12 @@ def test_a_busy_hardware_list_changes_nothing(box, monkeypatch):
         raise cfgmod.ConfigLockBusy("held by another save")
         yield
     monkeypatch.setattr(cfgmod, "config_lock", busy)
-    post("/stacks/daemon/daemon-params", radio="r2", dp_FREQ="433.600")
+    r = post("/stacks/daemon/daemon-params", radio="r2", dp_FREQ="433.600")
     assert (tmp_path / "config" / "radios.toml").read_bytes() == before
+    # the busy reason once, in the hardware list's one wrapper, with no advice of its own
+    flashes = [" ".join(f.text.split()) for f in parse(_c.get(r.headers["Location"]).get_data(as_text=True))
+               .find("p", class_="flash")]
+    assert "hardware list not changed — held by another save" in flashes, flashes
 
 
 def test_an_invalid_value_is_refused_and_writes_nothing(box):

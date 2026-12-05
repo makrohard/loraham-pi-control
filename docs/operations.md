@@ -274,7 +274,8 @@ exposure: [webserver.md](webserver.md).
 - **Apps** (`/stacks`) — the controller row, then every stack with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself
   ([adding-a-stack](adding-a-stack.md#run--readiness)). **Auto-install** installs (or updates),
-  builds and optionally tests every stack in one run.
+  builds and optionally tests every stack in one run. While it runs, settings and hardware changes are refused
+  until it ends; the console says why.
   Every row and every submenu in it, at any depth, also opens on its own page: **page ›** at the
   right of its header, same browser tab, with the breadcrumb on top
   (`/stacks/<stack or controller>/menu/<id>`). A form sent there comes back to that page.

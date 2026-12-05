@@ -1159,7 +1159,7 @@ class ParamsConfigMixin:
                                 "not be recovered — nothing was changed "
                                 "(journal retained; see lhpc doctor)")
         except _config.ConfigLockBusy as exc:
-            return ActionResult(False, f"configuration is busy — try again shortly ({exc})")
+            return ActionResult(False, f"settings not saved — {exc}")
         except (OSError, _config.ConfigError) as exc:
             return ActionResult(False, f"could not save operator identity: {exc}")
         self._invalidate_config()

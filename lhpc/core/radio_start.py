@@ -575,7 +575,7 @@ def _with_list_lock(paths, busy, fn, *args):
         with cfgmod.config_lock(paths):
             return fn(*args)
     except cfgmod.ConfigLockBusy as exc:
-        return busy(f"the hardware list is busy ({exc}); nothing was changed — try again")
+        return busy(f"hardware list not changed — {exc}")
 
 
 def add_usb(svc, model_id: str, port: str) -> tuple:
@@ -985,9 +985,7 @@ def set_row_fields(svc, rid: str, fields, done: str, restart=()):
     only at start: a change of one while that daemon runs sets the restart-required marker first (G1-C59). `done` is
     the success summary; `{band}` in it names the row's band."""
     from .service_base import ActionResult
-    return _with_list_lock(svc._paths, lambda why: ActionResult(False, f"the hardware list is busy ({why}); nothing was "
-                                                               "changed — try again"),
-                           _save_row, svc, rid, fields, done, restart)
+    return _with_list_lock(svc._paths, lambda why: ActionResult(False, why), _save_row, svc, rid, fields, done, restart)
 
 
 def set_row_dp(svc, rid: str, updates, save=None):
@@ -995,8 +993,7 @@ def set_row_dp(svc, rid: str, updates, save=None):
     the hardware list's lock (W217); radios.save checks the whole list, keeps its reserved ids and writes it whole.
     `save` = (target, values): the updates of a settings save, validated under that lock (_radio_updates)."""
     from .service_base import ActionResult
-    return _with_list_lock(svc._paths, lambda why: ActionResult(False, f"the hardware list is busy ({why}); nothing was "
-                                                               "changed — try again"), _set_row_dp, svc, rid, updates, save)
+    return _with_list_lock(svc._paths, lambda why: ActionResult(False, why), _set_row_dp, svc, rid, updates, save)
 
 
 def _set_row_dp(svc, rid: str, updates, save=None):
