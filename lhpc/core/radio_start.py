@@ -1519,10 +1519,10 @@ def shown_signature(svc, snap) -> str:
     from .model import RunState
     live = {cid: st for ss in snap.stacks for cid, st in ss.components.items()}
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines())
-    listeners = svc._system.procfs.tcp_listeners()
-    rids = {r.id for r in radios.load(svc._paths).radios}
+    insts = list(_live_instances(svc, {r.id for r in radios.load(svc._paths).radios}, live, procs))
+    listeners = svc._system.procfs.tcp_listeners() if insts else None     # no /proc read without an instance row
     rows = [(f"{stk.id}@{inst.rid}/{cid}", _instance_state(svc, stk.component(cid), live[cid], inst, listeners, False)[0])
-            for stk, inst, up in _live_instances(svc, rids, live, procs) for cid in up]
+            for stk, inst, up in insts for cid in up]
     rows += [(cid, shown_state(svc, ss.stack.component(cid), st.run_state, st.endpoints)) for ss in snap.stacks
              for cid, st in ss.components.items() if st.run_state in (RunState.RUNNING, RunState.DEGRADED)]
     return ",".join(sorted({f"{k}={state}" for k, state in rows if state != "running"}))
@@ -1540,8 +1540,9 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
     from .status import component_note
     on, out = {r.id for r in radios.load(svc._paths).radios if r.band == band}, []
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines()) if procs is None else procs
-    listeners = svc._system.procfs.tcp_listeners()         # one /proc read for every row of the call
+    listeners = None                                     # one /proc read for every row, only once an instance runs
     for stk, inst, up in _live_instances(svc, on, live, procs):
+        listeners = svc._system.procfs.tcp_listeners() if listeners is None else listeners
         rows = []
         for c in stk.components:
             state, note, itfs = "stopped", "", []

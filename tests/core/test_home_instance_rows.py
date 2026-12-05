@@ -395,6 +395,14 @@ def test_a_band_rows_flip_alone_changes_the_dash_signature(tmp_path, monkeypatch
     assert degraded != _band_webui(tmp_path, monkeypatch, fake_clock, {}, up=True).dash_signature()
 
 
+def test_a_band_rows_starting_to_degraded_changes_the_dash_signature(tmp_path, monkeypatch, fake_clock):
+    # a pin of the band rows' shown state in the signature: starting -> degraded at 60 s changes it
+    svc = _band_webui(tmp_path, monkeypatch, fake_clock, {"": 30})
+    starting = svc.dash_signature()
+    fake_clock.advance(31)
+    assert starting != svc.dash_signature()
+
+
 def _row_scopes(doc, target):
     """Each rendered component row (li.crow) whose action forms name `target`."""
     return [doc.within(li) for li in doc.find("li", class_="crow")
