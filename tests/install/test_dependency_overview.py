@@ -5,7 +5,14 @@ and green/yellow banner colouring.
 """
 
 
+from dataclasses import replace
+
+import pytest
+import radios_fixture
+
 from lhpc.adapters.web.app import create_app
+from lhpc.core import config as _cfg
+from lhpc.core import instances
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -250,3 +257,109 @@ def test_optional_dependency_note_is_dismissable_and_returns_when_it_grows(tmp_p
     assert svc.dep_note_dismissed(small) is True           # same shortfall -> stays hidden
     assert svc.dep_note_dismissed({"optional_missing": 2, "gui_missing": 2}) is False
     assert svc.dep_note_dismissed({"optional_missing": 1, "gui_missing": 3}) is False
+
+
+# ---- one dependency source: a stack's section (the stack panel) and the overview read the same rows ----
+_PC = "unsupported on x86_64 (needs SPI)"
+_SPI_REMEDY = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
+_MT_LIBS = ("sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev "
+            "libssl-dev libbluetooth-dev pkg-config")
+_RNS = ("sudo apt install -y python3-libgpiod python3-spidev", "sudo apt install -y python3-spidev")
+
+
+def _switch(sid):
+    return f"; use the daemon backend: lhpc config {sid}@<rid> backend daemon"
+
+
+def _arch_svc(tmp_path, arch, spi_only_meshtastic=False, monkeypatch=None):
+    """r1 + r2 on a LoRaHAM board: Reticulum's r2 and Meshtastic's r1 run their direct-SPI backend; `arch` is the
+    kernel's. `spi_only_meshtastic`: Meshtastic's backend param offers spi alone (no daemon backend)."""
+    radios_fixture.write(tmp_path)
+    radios_fixture.reticulum_backend(tmp_path, ["r2"])
+    radios_fixture.reticulum_backend(tmp_path, ["r2"], "daemon", sid="meshtastic")
+    svc = ControllerService(system=FakeSystem(files={"/proc/sys/kernel/arch": arch}).system,
+                            paths=Paths(runtime_root=tmp_path))
+    _cfg.save_hardware_setup(svc._paths, "loraham")
+    svc._invalidate_config()
+    if spi_only_meshtastic:
+        st = svc.stack("meshtastic")
+        spi_only = replace(st, components=tuple(
+            replace(c, run_params=tuple(replace(p, choices=("spi",)) if p.name == instances.BACKEND else p
+                                        for p in c.run_params)) for c in st.components))
+        stack, stacks = svc.stack, svc.stacks
+        monkeypatch.setattr(svc, "stack", lambda sid: spi_only if sid == "meshtastic" else stack(sid))
+        monkeypatch.setattr(svc, "stacks", lambda: [spi_only if s.id == "meshtastic" else s for s in stacks()])
+    return svc
+
+
+def _section(svc, sid):
+    section = getattr(svc, "dependency_section", None)
+    assert callable(section), "no per-stack dependency section"
+    return section(sid)
+
+
+def _devices(rows):
+    return [d for d in rows if "SPI device" in d["label"]]
+
+
+@pytest.mark.parametrize("sid", ["meshtastic", "reticulum"])
+def test_a_device_this_machine_cannot_have_carries_the_support_reason_and_no_command(tmp_path, sid):
+    """intended: on a PC, a stack's SPI device row says why it cannot exist here (the support list's reason and the
+    switch to the daemon backend), has no command and is not mandatory; a Pi's row has its remedy and no reason."""
+    pc = _devices(_section(_arch_svc(tmp_path / "pc", "x86_64\n"), sid)["deps"])
+    assert [(d.get("not_here"), d["install"], d["mandatory"]) for d in pc] == [(_PC + _switch(sid), "", False)]
+    pi = _devices(_section(_arch_svc(tmp_path / "pi", "aarch64\n"), sid)["deps"])
+    assert [(d.get("not_here"), d["install"], d["mandatory"]) for d in pi] == [("", _SPI_REMEDY, True)]
+
+
+def test_a_stack_without_a_daemon_backend_has_the_reason_alone(tmp_path, monkeypatch):
+    rows = _devices(_section(_arch_svc(tmp_path, "x86_64\n", True, monkeypatch), "meshtastic")["deps"])
+    assert [d.get("not_here") for d in rows] == [_PC]                 # the reason, and no switch to name
+
+
+def test_each_stack_row_names_the_component_that_needs_it(tmp_path):
+    svc = _arch_svc(tmp_path, "aarch64\n")
+    for s in svc.stacks():
+        sec = _section(svc, s.id)
+        own = {c.id for c in s.components}
+        assert all(d.get("component") in own for d in sec["deps"] + sec.get("runtime", [])), s.id
+
+
+def test_a_section_keeps_the_stacks_runtime_ordering(tmp_path):
+    sec = _section(_arch_svc(tmp_path, "aarch64\n"), "chat")
+    assert [(r["label"], r["component"], r["satisfied"]) for r in sec.get("runtime", ())] == [
+        ("loraham-daemon must be running first", "loraham-chat", True)]
+
+
+def test_the_overview_and_a_stacks_section_are_one_source(tmp_path):
+    """Every installed stack's overview section is the stack's own section, row for row."""
+    svc = _arch_svc(tmp_path, "x86_64\n")
+    for s in svc.stacks():                                  # every stack counts as installed
+        mc = s.main_component
+        if mc and mc.source:
+            (tmp_path / mc.source.path).mkdir(parents=True, exist_ok=True)
+    over = {sec["stack"]: sec for sec in svc.dependency_overview()["sections"] if sec["kind"] == "stack"}
+    assert over and set(over) == {s.id for s in svc.stacks() if svc.is_installed(s.id)}
+    for sid, sec in over.items():
+        assert _section(svc, sid) == sec, sid
+
+
+# The install gate before the one source (recorded at its parent): per row (the support reason, command, mandatory).
+GATE = {
+    ("x86_64", "meshtastic"): [("", _MT_LIBS, True), (_PC + _switch("meshtastic"), "", False)],
+    ("x86_64", "reticulum"): [("", "sudo apt install -y libx11-dev", False), ("", _RNS[0], True), ("", _RNS[1], True),
+                              (_PC + _switch("reticulum"), "", False)],
+    ("aarch64", "meshtastic"): [("", _SPI_REMEDY, True), ("", _MT_LIBS, True)],
+    ("aarch64", "reticulum"): [("", _SPI_REMEDY, True), ("", "sudo apt install -y libx11-dev", False),
+                               ("", _RNS[0], True), ("", _RNS[1], True)],
+}
+
+
+@pytest.mark.parametrize("arch, sid", sorted(GATE))
+def test_the_install_gate_is_unchanged(tmp_path, arch, sid):
+    """characterization: the install gate reads the same device reason as the dependency rows, and says what it
+    said before (reason, command, mandatory per missing row)."""
+    svc = _arch_svc(tmp_path, arch + "\n")
+    rows = sorted((d["what"].partition(" — ")[0] if d["what"].startswith("unsupported") else "", d["install"],
+                   d["mandatory"]) for d in svc.missing_system_deps(sid))
+    assert rows == GATE[(arch, sid)]

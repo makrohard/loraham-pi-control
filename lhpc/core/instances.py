@@ -109,6 +109,20 @@ def support_warnings(svc, sid: str, inst) -> list:
     return [f"{sid}: {why}"] if why else []
 
 
+def device_reason(svc, stack, req) -> str:
+    """Why a device requirement of `stack` (its backends in use) has no remedy on this machine: the support list's
+    reason, plus the switch to the stack's daemon backend when it has one. "" when the device can exist here or `req`
+    names no device. The install gate and the dependency report both read it, so they say the same."""
+    if stack is None or not (req.check_file or "").startswith("/dev/"):
+        return ""
+    why = platforms.unsupported(platforms.kernel_arch(svc._system.fs), stack.id,
+                                req.backend or radio_backend(svc, stack, ""))
+    if not why:
+        return ""
+    daemon = any(p.name == BACKEND and "daemon" in p.choices for c in stack.components for p in c.run_params)
+    return why + (f"; use the daemon backend: lhpc config {stack.id}@<rid> backend daemon" if daemon else "")
+
+
 def warns_unsupported(install):
     """The service's `install`, whose result (plan or applied) ends with the support list's `[warning]` lines for
     each stack it covers that this machine cannot run (no instance yet: the stack's default backend). Never a

@@ -5,6 +5,8 @@
 - Dashboard: drag cards by their header into any order and rows (press and hold on phones, a Move button by keyboard);
   the layout is kept per browser.
 - Apps › LoRaHAM Pi Control › Install: Update is now LHPC-Update, System dependencies is now Dependencies.
+- On a PC, the dependency counts take a stack's SPI device as optional, and its row no longer shows the Pi's
+  `config.txt` command.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

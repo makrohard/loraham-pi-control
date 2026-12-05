@@ -460,7 +460,8 @@ class MaintenanceOpsMixin:
                                    classify=self.binary_requirement_class,
                                    artifact_note=self.ARTIFACT_MISSING_NOTE,
                                    artifact_repair=self.binary_artifact_repair,
-                                   source_of=lambda c: deps.requirement_source(self, c))
+                                   source_of=lambda c: deps.requirement_source(self, c),
+                                   device_reason=lambda st, req: instances.device_reason(self, st, req))
         return deps.grouped(report)
 
     def _declared_dep_scopes(self) -> tuple[list[str], list[str], list[str]]:
@@ -1375,46 +1376,16 @@ class MaintenanceOpsMixin:
         (LHPC never runs system-package commands). `mandatory_missing`/`optional_missing` drive the banner
         colour (yellow if any mandatory unmet, else green if only optional). Composes existing GET-safe
         probes only (shutil.which / fs.exists / find_spec / missing_requirements / is_dir) — no subprocess."""
-        def norm(label, satisfied, mandatory, detail, install, runtime=False, note="",
-                 restart_pending=False, gui=False):
-            # NARROW action parse: ONLY `lhpc install <target>` / `lhpc build <target>` where the op is a
-            # real web action and the target resolves to a known stack — anything else stays copyable.
-            op = target = None
-            parts = (install or "").split()
-            if (len(parts) == 3 and parts[0] == "lhpc" and parts[1] in ("install", "build")
-                    and parts[1] in self.WEB_ACTIONS and self.stack(parts[2]) is not None):
-                op, target, install = parts[1], parts[2], ""
-            # GUI-only deps are opt-in (--with-gui), so they are never a mandatory core miss on a
-            # headless box — but they stay visible and carry the remediation.
-            return {"label": label, "satisfied": bool(satisfied),
-                    "mandatory": bool(mandatory) and not bool(gui),
-                    "detail": detail or "", "install": install or "", "op": op, "target": target,
-                    "runtime": bool(runtime), "note": note or "",
-                    "restart_pending": bool(restart_pending), "gui": bool(gui)}
-
         sections: list = []
         # LHPC + web server: controller_system_deps groups carry the explicit required flag (nginx here).
         for grp in self.controller_system_deps():
-            deps_ = [norm(d.get("what", ""), d.get("satisfied"), d.get("required", True),
-                          d.get("purpose", ""), d.get("install", ""), note=d.get("note", ""))
+            deps_ = [self._dependency_row(d.get("what", ""), d.get("satisfied"), d.get("required", True),
+                                             d.get("purpose", ""), d.get("install", ""), note=d.get("note", ""))
                      for d in grp.get("deps", [])]
             sections.append({"title": grp.get("title", "LHPC"), "kind": "controller",
                              "stack": None, "deps": deps_})
-        # Every INSTALLED stack, in manifest order. A dep of an OPTIONAL component is optional.
-        comp_index = {c.id: c for s in self.stacks() for c in s.components}
-        for s in self.stacks():
-            if not self.is_installed(s.id):
-                continue
-            report = self.deps_report(s.id)          # {system, build, runtime: [DepItem]}
-            deps_ = []
-            for kind in ("system", "build"):         # runtime = always-satisfied ordering; omit
-                for it in report.get(kind, []):
-                    comp = comp_index.get(it.component)
-                    mandatory = not (comp is not None and comp.optional)
-                    deps_.append(norm(it.label, it.satisfied, mandatory, it.detail,
-                                      it.install_cmd, runtime=it.runtime,
-                                      restart_pending=it.restart_pending, gui=it.gui))
-            sections.append({"title": s.name, "kind": "stack", "stack": s.id, "deps": deps_})
+        # Every INSTALLED stack, in manifest order, through the one per-stack section.
+        sections += [self.dependency_section(s.id) for s in self.stacks() if self.is_installed(s.id)]
 
         # A restart-pending groups grant stays UNSATISFIED (start is still gated) but is NOT a mandatory
         # dependency "missing" — it is granted and only needs a session restart. Count it separately so
@@ -1433,6 +1404,44 @@ class MaintenanceOpsMixin:
         return {"sections": sections, "mandatory_missing": mandatory_missing,
                 "optional_missing": optional_missing, "restart_pending": restart_pending,
                 "gui_missing": gui_missing}
+
+    def dependency_section(self, stack_id: str) -> dict:
+        """One stack's dependencies (installed or not) in the overview's shape: its system and build rows, each with
+        the component that needs it and a device's `not_here` reason, plus its `runtime` ordering rows (always
+        satisfied, never counted). A dep of an OPTIONAL component is optional."""
+        s = self.stack(stack_id)
+        comp_index = {c.id: c for st in self.stacks() for c in st.components}
+        report = self.deps_report(stack_id)                     # {system, build, runtime: [DepItem]}
+
+        def row(it):
+            comp = comp_index.get(it.component)
+            return self._dependency_row(it.label, it.satisfied, not (comp is not None and comp.optional), it.detail,
+                                        it.install_cmd, runtime=it.runtime, restart_pending=it.restart_pending,
+                                        gui=it.gui, component=it.component, not_here=it.not_here)
+        return {"title": s.name if s else stack_id, "kind": "stack", "stack": stack_id,
+                "deps": [row(it) for kind in ("system", "build") for it in report.get(kind, [])],
+                "runtime": [row(it) for it in report.get("runtime", [])]}
+
+    def _dependency_row(self, label, satisfied, mandatory, detail, install, runtime=False, note="",
+                        restart_pending=False, gui=False, component="", not_here="") -> dict:
+        """One dependency row of the overview / a stack section (one shape for both)."""
+        # NARROW action parse: ONLY `lhpc install <target>` / `lhpc build <target>` where the op is a
+        # real web action and the target resolves to a known stack — anything else stays copyable.
+        op = target = None
+        parts = (install or "").split()
+        if (len(parts) == 3 and parts[0] == "lhpc" and parts[1] in ("install", "build")
+                and parts[1] in self.WEB_ACTIONS and self.stack(parts[2]) is not None):
+            op, target, install = parts[1], parts[2], ""
+        # GUI-only deps are opt-in (--with-gui), so they are never a mandatory core miss on a
+        # headless box — but they stay visible and carry the remediation. A device this machine cannot have
+        # (`not_here`) has no command and is never mandatory: the install gate's rule.
+        return {"label": label, "satisfied": bool(satisfied),
+                "mandatory": bool(mandatory) and not bool(gui) and not not_here,
+                "detail": detail or "", "install": "" if not_here else install or "",
+                "op": op, "target": target,
+                "runtime": bool(runtime), "note": note or "",
+                "restart_pending": bool(restart_pending), "gui": bool(gui),
+                "component": component, "not_here": not_here}
 
     def _running_source_consumers(self, paths: set) -> list:
         """Component ids that are RUNNING/DEGRADED and consume any of the given source paths —

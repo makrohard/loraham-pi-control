@@ -124,6 +124,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "dep_note_dismissed": "read-only",
     "dep_note_signature": "read-only",
     "dependency_overview": "read-only",
+    "dependency_section": "read-only",
     "deps_declared": "read-only",
     "deps_report": "read-only",
     "deps_script": "read-only",

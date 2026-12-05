@@ -54,6 +54,7 @@ class DepItem:
     restart_pending: bool = False  # groups grant CONFIGURED but not yet EFFECTIVE — restart, not usermod
     gui: bool = False    # GUI-ONLY: excluded from the headless-safe default bootstrap (opt-in
     #                      --with-gui). Still SHOWN — it is warn-level, never a mandatory core miss.
+    not_here: str = ""   # a device this machine cannot have: the support list's reason (instances.device_reason)
 
 
 def requirement_source(svc, comp) -> str:
@@ -66,7 +67,8 @@ def requirement_source(svc, comp) -> str:
 
 
 def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
-                 build_free=None, classify=None, artifact_note="", artifact_repair=None, source_of=None) -> list:
+                 build_free=None, classify=None, artifact_note="", artifact_repair=None, source_of=None,
+                 device_reason=None) -> list:
     """Every dependency of `stack_id`'s components, grouped by kind. `lifecycle`
     supplies the bounded `missing_requirements` probe; `comp_index` maps component
     id -> Component manifest-wide (for build/runtime edge resolution).
@@ -80,7 +82,11 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
 
     `source_of(component) -> str` is the install source a component's requirements are judged on (the start gate's
     `requirement_source`); a requirement that does not hold on it (`Requirement.holds_on`) is left out. Absent:
-    "" (every requirement holds)."""
+    "" (every requirement holds).
+
+    `device_reason(stack, req) -> str` is the install gate's reason a device cannot exist here (the support list);
+    absent: "" (every device can)."""
+    _reason = device_reason if callable(device_reason) else (lambda _s, _r: "")
     _source_of = source_of if callable(source_of) else (lambda _c: "")
     _free = build_free if callable(build_free) else (lambda _cid: False)
     # `classify(comp_id, req) -> "blocker"|"irrelevant"|"artifact-missing"` is the SAME predicate
@@ -163,7 +169,7 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
                 # a genuinely-missing grant shows the usermod grant command.
                 install_cmd=GROUP_RESTART_CMD if pending else _fix,
                 runtime=bool(req.groups or req.absent_file), restart_pending=pending,
-                gui=bool(gui_eff.get(key))))
+                gui=bool(gui_eff.get(key)), not_here=_reason(stack, req)))
         from . import source_fs
         for dep_id in c.build_requires:
             dep = comp_index.get(dep_id)

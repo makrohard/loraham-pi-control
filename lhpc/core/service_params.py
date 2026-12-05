@@ -14,7 +14,6 @@ from . import (
     daemon_control,
     deps,
     listeners,
-    platforms,
     runtime_fs,
     spi_mode,
     validators,
@@ -565,13 +564,6 @@ class ParamsConfigMixin:
         source (`source`, else the component's own, `Requirement.holds_on`) is left out."""
         life = self._lifecycle()
         s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # B1 note M7: the backends in use
-        # A stack backend this machine cannot run (the platform support list): its devices have no remedy here (the
-        # manifest's is the Pi's config.txt), so they carry the list's reason instead of a command, name the switch
-        # to the stack's daemon backend when it has one, and only warn (the list's "never a refusal").
-        arch = platforms.kernel_arch(self._system.fs)
-        default_backend = _instances.radio_backend(self, s, "") if s else ""
-        has_daemon_backend = any(p.name == _instances.BACKEND and "daemon" in p.choices
-                                 for c in (s.components if s else ()) for p in c.run_params)
         out, by_key, decls, not_here = [], {}, {}, set()
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
@@ -603,12 +595,12 @@ class ParamsConfigMixin:
                 what = req.note or req.cmd or req.check_file or req.absent_file
                 if req.groups and not sat:
                     what = f"{what} — {GROUP_RESTART_HINT if pending else GROUP_MISSING_HINT}"
-                why = platforms.unsupported(arch, target, req.backend or default_backend)
-                no_device_here = bool(why) and (req.check_file or "").startswith("/dev/")
+                # A stack backend this machine cannot run (the platform support list): its devices have no remedy
+                # here (the manifest's is the Pi's config.txt), so they carry the list's reason instead of a
+                # command and only warn (the list's "never a refusal").
+                no_device_here = _instances.device_reason(self, s, req)
                 if no_device_here:
-                    switch = f"; use the daemon backend: lhpc config {s.id}@<rid> backend daemon" \
-                        if has_daemon_backend else ""
-                    what = f"{why}{switch} — {what}"
+                    what = f"{no_device_here} — {what}"
                     not_here.add(key)
                 entry = {"what": what,
                          "install": "" if pending or no_device_here else req.install,
