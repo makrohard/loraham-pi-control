@@ -21,6 +21,15 @@
     }
   }
 
+  // a daemon duration in whole seconds as "1d 5h 34m 05s"; no "0d" under a day; anything else "?"
+  function fmtDuration(v) {
+    var s = /^\d+$/.test(String(v)) ? Number(v) : NaN;
+    if (!Number.isSafeInteger(s)) return "?";
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    function p(n) { return (n < 10 ? "0" : "") + n; }
+    return (d ? d + "d " : "") + h + "h " + p(m) + "m " + p(s % 60) + "s";
+  }
+
   // A badge shows the answer `d` (UI-REORG s9: the server's ONE readiness -> label mapping); with no `d` it is hidden
   // (F11): a block pill that is not shown (its block closed, s13) never shows a stale or load-time state.
   function paint(badge, d) {
@@ -115,7 +124,7 @@
           set("rd-rx-" + key, d.stats.RX || "?");
           set("rd-txok-" + key, d.stats.TXOK || "?");
           set("rd-txerr-" + key, d.stats.TXERR || "?");
-          set("rd-uptime-" + key, (d.stats.UPTIME || "?") + " s");
+          set("rd-uptime-" + key, fmtDuration(d.stats.UPTIME));
         }
         var feed = document.getElementById("rd-feed-" + key);
         if (feed) {

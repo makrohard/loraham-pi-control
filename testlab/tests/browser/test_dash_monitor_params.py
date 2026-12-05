@@ -4,7 +4,8 @@ Uptime | Packet RSSI, CAD state | CAD RSSI, RX pkts | TX ok/err, and after Live 
 in the field-label look, a name never wraps from its value). Painting: the pill from STATUS TX; an older daemon (no
 RADIOERR= in STATUS) -> STATUS FREQ / POWER / SF, BW "-"; a 1.5.0 daemon -> `radio` (GET RADIO) only while its
 RADIO=READY, else "-" x4 (FAILED, UNPLUGGED, {} or no `radio` key), never STATUS; a missing value -> "-" after a value.
-Home's poll asks for the radio values (?radio=1); a page without the line (Hardware) polls without it."""
+Home's poll asks for the radio values (?radio=1); a page without the line (Hardware) polls without it. Uptime reads as
+days, hours, minutes and seconds."""
 import json
 from urllib.parse import parse_qs, urlsplit
 
@@ -101,4 +102,16 @@ def test_the_five_groups_fit_a_narrow_card(flask_page):
     heights = {h for _k, h in groups}
     assert max(heights) <= min(heights) + 2, groups                                   # each group on one line
     assert page.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
+    page.context.close()
+
+
+def test_the_uptime_reads_as_days_hours_minutes_seconds(flask_page):
+    # the daemon's UPTIME (whole seconds) as "1d 5h 34m 05s": no "0d" under a day, minutes and seconds two digits;
+    # zero is a value; empty, not a safe whole number, or no UPTIME after a value -> "?" (never "? s")
+    api = {"/api/daemon/r3": dict(_BASE, status=_NEW)}
+    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    for up, shown in (("106445", "1d 5h 34m 05s"), ("63907", "17h 45m 07s"), ("86400", "1d 0h 00m 00s"),
+                      ("9007199254740993", "?"), ("65", "0h 01m 05s"), ("", "?"), ("0", "0h 00m 00s"), (None, "?")):
+        api["/api/daemon/r3"] = dict(_BASE, status=_NEW, stats={} if up is None else {"UPTIME": up})
+        page.wait_for_function("want => document.getElementById('rd-uptime-r3').textContent === want", arg=shown)
     page.context.close()
