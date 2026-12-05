@@ -547,9 +547,18 @@ def test_home_shows_the_version_in_a_row_with_nothing_else(tmp_path, web):
 def test_home_never_adds_the_version_to_a_row_with_links(tmp_path, web):
     # a pin: the web UI row has config + logs links and a known version
     svc = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]], git={"meshcore-webui": "94dcc3d-test"})
-    assert _mc_rows(svc)["r4"]["meshcore-webui"]["version"] == "94dcc3d-test"
+    assert _mc_rows(svc)["r4"]["meshcore-webui"].get("version") == "94dcc3d-test"
     rows = _rows_of(_home(web, svc), "meshcore-webui")
     assert rows and all(r.find("a", class_="logslink") and _cver(r) == [] for r in rows)
+
+
+def test_home_never_adds_the_version_to_a_row_with_only_links(tmp_path, web):
+    # a pin: the running node (required: no Run, no Stop) has config + logs links, no action, and a known version
+    svc = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]], git={"meshcore-node": "v1.0.10-test"})
+    assert _mc_rows(svc)["r4"]["meshcore-node"].get("version") == "v1.0.10-test"
+    rows = _rows_of(_home(web, svc), "meshcore-node")
+    assert rows and all(r.find("a", class_="logslink") and not r.find("div", class_="cact") and _cver(r) == []
+                        for r in rows)
 
 
 def test_home_never_adds_the_version_to_a_row_with_only_its_command_or_its_stop(tmp_path, web):

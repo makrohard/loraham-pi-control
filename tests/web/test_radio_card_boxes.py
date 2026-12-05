@@ -102,7 +102,7 @@ def test_the_web_client_box_with_its_steps_shows_no_version(tmp_path, web):
     web_client.write_provenance(svc._paths, {"web_version": "v2.6.7-test"})
     live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}
     (entry,) = [e for e in radio_start.running_instances(svc, "433", live) if e["id"] == "meshtastic@r1"]
-    assert [r["version"] for r in entry["components"] if r["id"] == web_client.COMPONENT] == ["v2.6.7-test"]
+    assert [r.get("version") for r in entry["components"] if r["id"] == web_client.COMPONENT] == ["v2.6.7-test"]
     client = _box(_block(_home(web, svc), "meshtastic@r1"), "Meshtastic web client")
     assert client.find("div", class_="cconnect") and not client.find("span", class_="cver")
 
