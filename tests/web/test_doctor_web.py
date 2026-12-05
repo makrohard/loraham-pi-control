@@ -104,3 +104,45 @@ def _same(scope, items, findings):
         assert _words(li.text) == _words(" ".join([WORD[f["severity"]], f["text"], *f["more"]]))
         slots = [d["data-fix-slot"] for d in item.find("div", class_="doctor-fix-slot")]
         assert slots == [":".join(x["action"]) for x in f["fixes"] if x["kind"] == "run"], f["key"]
+
+
+def _counting(web):
+    """A test client whose service counts doctor runs (the real doctor never runs)."""
+    calls = []
+
+    def doctor():
+        calls.append(1)
+        raise AssertionError("the page ran doctor")
+
+    def guard(svc):
+        svc.doctor = doctor
+        return svc
+    return web(guard=guard), calls
+
+
+def _level(doc):
+    """(the Doctor level <details>, its output element, the level a menu page frame names or None)."""
+    level = doc.by_id("controller-doctor")
+    frame = doc.find("div", class_="menupage")
+    return level, doc.within(level).find("div", class_="doctor-out")[0], frame[0]["data-level"] if frame else None
+
+
+def test_the_apps_page_never_runs_doctor_and_never_opens_its_level(web):
+    client, calls = _counting(web)
+    client.set_cookie("lhpc_open", "controller-row")                 # the open-state restore of the controller row
+    for path in ("/stacks", "/stacks?open=controller-doctor", "/stacks?open=controller-row"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        level, out, frame = _level(parse(r.get_data(as_text=True)))   # anchor: the level is on the page
+        assert not level.has_attr("open") and frame is None, path
+        assert out["data-src"] == "/doctor/result", path
+    assert calls == []
+
+
+def test_the_doctor_page_opens_the_level_and_names_it_to_run(web):
+    client, calls = _counting(web)
+    level, out, frame = _level(parse(client.get("/stacks/controller/menu/controller-doctor").get_data(as_text=True)))
+    assert level.has_attr("open") and frame == "controller-doctor" and out["data-src"] == "/doctor/result"
+    level, out, frame = _level(parse(client.get("/stacks/controller/menu/controller-row").get_data(as_text=True)))
+    assert not level.has_attr("open") and frame == "controller-row"     # the row's page holds it closed: no run
+    assert calls == []                                               # the page's script fetches the result

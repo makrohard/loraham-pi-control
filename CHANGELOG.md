@@ -13,6 +13,8 @@
 - Webserver card: a reachable port reads "public · firewall not verified" while the firewall is absent, not verified
   or has changes not yet applied.
 - Web console: `GET /api/doctor` returns the same checks as `lhpc doctor`, as JSON.
+- Apps › LoRaHAM Pi Control › Doctor shows `lhpc doctor`'s checks grouped, problems first; it runs only when you open
+  it or press Run again.
 
 Added
 

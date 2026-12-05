@@ -20,7 +20,7 @@
     {% if not monitor_view and _ch | length > 1 %}{#- F7: the Monitor has its pins; F15/F21: a page keeps only its node's pin -#}
     <div class="pagehead">{{ radio_switch(_ch) }}</div>{% endif %}
   {% endif %}
-  <div class="card"><div class="body stacklist menupage"{% if page_rid %} data-fullpage="1"{% endif %}>
+  <div class="card"><div class="body stacklist menupage" data-level="{{ here.id }}"{% if page_rid %} data-fullpage="1"{% endif %}>
     {{ body }}
     {#- UI-REORG s8: an action result of this page's level, under it -#}
     {% from "_macros.html" import panel_banner %}{{ panel_banner(panel_results(here.id)) }}

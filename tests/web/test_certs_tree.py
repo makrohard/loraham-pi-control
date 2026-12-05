@@ -66,15 +66,16 @@ def _children(doc, el):
 
 
 def test_the_controller_order(web):
-    # UI-REORG s7 + F1 (his proposal C): Install · Global operator callsign · Network · Webserver · Firewall ·
-    # Position (GPS) · Backup secrets · Logs (Backup secrets just before Logs); Install holds Update · System
-    # dependencies
+    # UI-REORG s7 + F1 (his proposal C): Install · Doctor · Global operator callsign · Network · Webserver ·
+    # Firewall · Position (GPS) · Backup secrets · Logs (Backup secrets just before Logs); Install holds Update ·
+    # System dependencies
     doc = _doc(web(), "/stacks/controller/menu/controller-row")
     top = [i for i in _children(doc, doc.by_id("controller-row")) if i in (
-        "controller-install", "operator-callsign", "controller-network", "webserver-row",
+        "controller-install", "controller-doctor", "operator-callsign", "controller-network", "webserver-row",
         "firewall-row", "gps-row", "controller-backup-secrets", "controller-logs")]
     assert top.index("operator-callsign") < top.index("controller-backup-secrets") == len(top) - 2, top
-    assert top[-1] == "controller-logs" and top[:2] == ["controller-install", "operator-callsign"], top
+    assert top[-1] == "controller-logs", top
+    assert top[:3] == ["controller-install", "controller-doctor", "operator-callsign"], top
     assert _children(doc, doc.by_id("controller-install")) == ["controller-update", "controller-system-deps"]
     tree = web().get("/stacks/menus").get_data(as_text=True)
     order = [m for m in re.findall(r'/stacks/controller/menu/([a-z-]+)"', tree) if m in top]

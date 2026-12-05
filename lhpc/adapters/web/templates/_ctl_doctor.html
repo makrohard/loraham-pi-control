@@ -1,0 +1,12 @@
+{# Doctor (Apps › LoRaHAM Pi Control › Doctor): the same checks as `lhpc doctor`. The Apps page never runs it and
+   never renders it open: doctor.js fetches /doctor/result on a click that opens the level, on "Run again", and at
+   load only on the level's own page (menu_page.html's data-level). The block is the same on both pages. #}
+<details class="advcfg doctor" id="controller-doctor">
+  <summary>Doctor</summary>
+  <div class="body">
+    <div class="doctor-out" aria-live="polite" data-src="{{ url_for('doctor_result') }}">
+      <p class="muted">Not run yet.</p>
+    </div>
+    <noscript><p class="muted">Run <code>lhpc doctor</code> (needs JavaScript here).</p></noscript>
+  </div>
+</details>

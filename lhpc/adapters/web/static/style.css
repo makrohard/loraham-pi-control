@@ -514,6 +514,9 @@ input.wide { width: 100%; min-width: 16rem; }
 }
 .advcfg summary { cursor: pointer; color: var(--muted); font-size: .8rem;
                   text-transform: uppercase; letter-spacing: .4px; }
+/* The Doctor result's own group folds read as headings, not as the level's small caps summary. */
+.advcfg .doctor-out summary { color: inherit; font-size: inherit; text-transform: none; letter-spacing: normal; }
+.doctor-out summary h3 { display: inline; font-size: 1rem; margin: 0; }
 .act { display: inline-block; margin: 0; }
 .act button { background: var(--surface); color: var(--brand); border: 1px solid var(--brand); }
 .act button:hover { background: var(--btn-bg); color: var(--btn-ink); }
