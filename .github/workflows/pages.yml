@@ -17,8 +17,9 @@ permissions:
   pages: write
   id-token: write
 
-# As in ci.yml: on a cons/* branch (dispatch only) a newer run cancels the older one; never on
-# main or dev, where every commit keeps its own complete result.
+# As in ci.yml: on a cons/* branch (dispatch only) a newer run cancels the running one. On main
+# and dev a running run is never cancelled; GitHub keeps one pending run per group, so a newer
+# push can still replace a run that has not started yet.
 concurrency:
   group: demo-pages-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/cons/') }}
