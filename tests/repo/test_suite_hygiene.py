@@ -106,3 +106,25 @@ def test_no_file_cites_a_plan_file_the_repository_does_not_ship():
                     and _ABSENT_PLAN_CITATION.search(p.read_bytes()):
                 hits.append(str(p.relative_to(repo_paths.REPO)))
     assert hits == []
+
+
+def _rewrites_under_an_open_page(path) -> list:
+    """`<file>:<line>` of each write or removal of the radio list (`radios.toml`) that a browser test makes after its
+    `flask_page(...)` call, in the same function."""
+    out = []
+    for fn in (n for n in ast.walk(ast.parse(path.read_text(), filename=str(path))) if isinstance(n, ast.FunctionDef)):
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+        opened = [c.lineno for c in calls if isinstance(c.func, ast.Name) and c.func.id == "flask_page"]
+        out += [f"{path.name}:{c.lineno}" for c in calls
+                if opened and c.lineno > min(opened) and isinstance(c.func, ast.Attribute)
+                and c.func.attr in ("write_text", "write_bytes", "unlink") and "radios.toml" in ast.unparse(c.func.value)]
+    return out
+
+
+def test_no_browser_test_rewrites_the_radio_list_under_an_open_page():
+    """A browser test changes the radio list of an open page only through the `set_radios` fixture, which leaves the
+    page first: a radio column polls /api/daemon/<rid> every 3 s, and a poll landing between a rewrite and a reload is
+    a 404 for a radio no longer listed (a console error that fails the test, by timing: the x86 lab lane met it)."""
+    browser = repo_paths.REPO / "testlab" / "tests" / "browser"
+    hits = [h for p in sorted(browser.glob("test_*.py")) for h in _rewrites_under_an_open_page(p)]
+    assert len(sorted(browser.glob("test_*.py"))) > 20 and hits == [], hits

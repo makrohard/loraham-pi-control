@@ -101,10 +101,9 @@ def test_a_line_between_rows_makes_a_new_row_and_an_emptied_row_goes(flask_page)
     page.context.close()
 
 
-def test_the_no_radio_card_stays_first_and_keeps_its_row(flask_page, tmp_path):
+def test_the_no_radio_card_stays_first_and_keeps_its_row(flask_page, set_radios):
     page, _posts = flask_page(path="/", context_options=_TALL)
-    (tmp_path / "config" / "radios.toml").unlink()
-    page.reload(wait_until="load")
+    set_radios(page, ())
     first = "#dashcards > .dash-sec:first-child > :first-child"
     assert page.locator(first).get_attribute("id") == "radio-none" and _rows(page) == [["card-ws", "card-sys"]]
     assert page.locator("#radio-none .dnd-move").count() == 0
@@ -236,16 +235,15 @@ def test_a_broken_or_outdated_layout_is_repaired(flask_page):
     page.context.close()
 
 
-def test_reset_layout_restores_the_servers_order(flask_page, tmp_path):
+def test_reset_layout_restores_the_servers_order(flask_page, set_radios):
     page, _posts = flask_page(path="/", context_options=_TALL)
     page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps([["card-sys", "radio-r3"], ["card-ws", "radio-r1"]])])
     page.reload(wait_until="load")
     assert _rows(page) == [["card-sys", "radio-r3"], ["card-ws", "radio-r1"]]
     page.get_by_role("button", name="Reset layout").click()
     assert _rows(page) == DEFAULT and _stored(page) is None
-    (tmp_path / "config" / "radios.toml").unlink()                           # the no-radio page: its card keeps its row
     page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps([["card-sys"], ["card-ws"]])])
-    page.reload(wait_until="load")
+    set_radios(page, ())                                                    # the no-radio page: its card keeps its row
     assert _all(page) == [["radio-none", "card-sys"], ["card-ws"]]
     page.get_by_role("button", name="Reset layout").click()
     assert _all(page) == [["radio-none"], ["card-ws", "card-sys"]] and _stored(page) is None

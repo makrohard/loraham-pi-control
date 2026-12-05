@@ -201,3 +201,23 @@ def flask_page(browser, tmp_path, monkeypatch):
         context.close()                               # a no-op for one the test closed itself
     bad = unexpected_console_errors(errors, allowed)
     assert not bad, f"JS console errors: {bad}"
+
+
+@pytest.fixture()
+def set_radios(tmp_path):
+    """Changes the hardware list of a `flask_page` runtime under an open page: `set_radios(page, rows)` leaves the page,
+    writes `rows` (none: no list, a fresh install) and opens the same URL again. Each radio column polls
+    /api/daemon/<rid> every 3 s, and a poll landing between a rewrite and a reload is a 404 for a radio that is no longer
+    listed (a console error, which fails the test); a page that is not open sends none."""
+    from lhpc.core import radios
+
+    def rewrite(page, rows=()):
+        url = page.url
+        page.goto("about:blank")
+        listed = tmp_path / "config" / "radios.toml"
+        if rows:
+            listed.write_text(radios.render(tuple(rows)))
+        else:
+            listed.unlink(missing_ok=True)
+        page.goto(url, wait_until="load")
+    return rewrite

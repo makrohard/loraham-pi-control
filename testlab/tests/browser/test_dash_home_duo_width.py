@@ -13,13 +13,11 @@ _GEO = """() => { const r = s => document.querySelector(s).getBoundingClientRect
           scroll: document.documentElement.scrollWidth - innerWidth}; }"""
 
 
-def test_webserver_and_system_are_the_two_radio_cards_width(flask_page, tmp_path):
+def test_webserver_and_system_are_the_two_radio_cards_width(flask_page, set_radios):
     page, _posts = flask_page(path="/")
-    (tmp_path / "config" / "radios.toml").write_text(radios.render((
-        radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"),
-        radios.Radio("r3", "mstick", "meshstick-1262", "868", usb_serial="MSTICK01"))))
     page.set_viewport_size({"width": 2560, "height": 1200})
-    page.reload(wait_until="load")
+    set_radios(page, (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"),
+                      radios.Radio("r3", "mstick", "meshstick-1262", "868", usb_serial="MSTICK01")))
     g = page.evaluate(_GEO)
     assert g["ws"] == [g["r1"], g["r2"]] and g["ws"][1] - g["ws"][0] == 984 and g["sys"][1] == 984, g
     assert g["duo"] and g["tops"][0] == g["tops"][1] >= g["gridBottom"] and g["sys"][0] == g["r3"], g    # side by side

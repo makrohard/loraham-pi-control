@@ -23,17 +23,15 @@ def test_add_hardware_is_a_button_link_that_opens_add_hardware(page):
 
 
 
-def test_a_long_usb_serial_wraps_inside_its_radio_block_on_a_phone(flask_page, tmp_path):
+def test_a_long_usb_serial_wraps_inside_its_radio_block_on_a_phone(flask_page, set_radios):
     # An unbroken 40-character serial stays inside its cell at 390 px (wrapped, not cut off or sticking out), and the
     # page does not scroll sideways.
     from lhpc.core import radios
     serial = "0123456789ABCDEFGHIJ0123456789ABCDEFGHIJ"
     page, _posts = flask_page(path="/hardware")
-    (tmp_path / "config" / "radios.toml").write_text(radios.render((
-        radios.Radio("r1", "low", "loraham", "433"),
-        radios.Radio("r3", "mstick", "meshstick-1262", "868", usb_serial=serial))))
     page.set_viewport_size({"width": 390, "height": 844})
-    page.goto("http://127.0.0.1:9/hardware", wait_until="load")
+    set_radios(page, (radios.Radio("r1", "low", "loraham", "433"),
+                      radios.Radio("r3", "mstick", "meshstick-1262", "868", usb_serial=serial)))
     assert serial in page.text_content("#hw-list tr[data-rid='r3']")
     assert page.evaluate("() => { const c = document.querySelector(\"#hw-list tr[data-rid='r3'] td:nth-child(4)\");"
                          " return c.scrollWidth - c.clientWidth; }") <= 1
