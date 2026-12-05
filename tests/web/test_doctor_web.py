@@ -16,7 +16,8 @@ from lhpc.core.service_base import ActionResult
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
 TASK_OPS = ("build", "install", "update")                            # the fixes the web runs as /action tasks
 REPAIR_FORM = ("/doctor/repair-integration", None, None, True, "Repair")   # posts only the confirmation
-REISSUE_NOTE = "After it, a browser that uses this certificate must import the new bundle to connect again."
+REISSUE_NOTE = ("After it, a browser that uses this certificate must import the new bundle to connect again; the bundle "
+                "downloads only on the box itself.")
 FORM_ACTION = {**dict.fromkeys(TASK_OPS, "/action"), "reissue": "/webserver/cert",
                "repair-integration": REPAIR_FORM[0]}                 # every fix the web posts
 LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",

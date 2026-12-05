@@ -20,7 +20,7 @@
     <input type="hidden" name="label" value="{{ fx.action[1] }}">
     <label><input type="checkbox" name="confirmed" value="yes" required> Revoke the old certificate now</label>
     <button type="submit" data-busy-label="Reissuing…">Reissue {{ fx.action[1] }}</button>
-    <p class="muted">After it, a browser that uses this certificate must import the new bundle to connect again.</p>
+    <p class="muted">After it, a browser that uses this certificate must import the new bundle to connect again; the bundle downloads only on the box itself.</p>
   </form>
   {%- elif op == "repair-integration" %}
   <form method="post" action="{{ url_for('doctor_repair_integration') }}" class="act doctor-fix" data-busy-form>
