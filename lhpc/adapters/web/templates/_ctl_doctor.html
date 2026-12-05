@@ -20,6 +20,7 @@
     {% endif %}
     <div class="doctor-out" aria-live="polite" data-src="{{ url_for('doctor_result') }}">
       <p class="muted">Not run yet.</p>
+      <button type="button" class="doctor-rerun">Run</button>{# also when a script opened the level (hash, reopen) #}
     </div>
     <noscript><p class="muted">Run <code>lhpc doctor</code> (needs JavaScript here).</p></noscript>
   </div>

@@ -216,10 +216,13 @@ def _counting(web):
 
 
 def _level(doc):
-    """(the Doctor level <details>, its output element, the level a menu page frame names or None)."""
+    """(the Doctor level <details>, its output element, the level a menu page frame names or None). The output starts
+    with a Run button, so a level a script opened (hash link, reopen) can still run doctor."""
     level = doc.by_id("controller-doctor")
     frame = doc.find("div", class_="menupage")
-    return level, doc.within(level).find("div", class_="doctor-out")[0], frame[0]["data-level"] if frame else None
+    out = doc.within(level).find("div", class_="doctor-out")[0]
+    assert [b.text for b in doc.within(out).find("button", class_="doctor-rerun")] == ["Run"]
+    return level, out, frame[0]["data-level"] if frame else None
 
 
 def test_the_apps_page_never_runs_doctor_and_never_opens_its_level(web):
