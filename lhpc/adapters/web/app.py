@@ -3558,18 +3558,22 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _doctor_reissue(label: str):
         """Doctor's reissue fix: the result (summary + every detail line) goes to the Doctor page's fix block, the
         one-time passphrase through the same one-shot slot as issue. A new bundle exists also when the reload after
-        the revoke failed (ok False, `bundle_created`): its passphrase must still be shown."""
-        pw = _secrets.token_urlsafe(18)         # one-time; shown once, never persisted/logged
-        r = service.webserver_cert_reissue(label, pw, _accept_unverified_clock())
-        new, sev = r.ok or bool(r.data.get("bundle_created")), ("ok" if r.ok else "err") + " @doctor-fix"
-        flash(f"{r.summary}. The one-time passphrase is shown below; record it now." if new else r.summary, sev)
-        for line in r.details:
-            flash(line, sev)
-        if new and not peer_is_loopback():
-            flash("Bundle created; a NEW bundle can be downloaded only from a loopback session (remote download is "
-                  "refused).", "warn @doctor-fix")
-        elif new:
-            flash("Bundle ready — download it now from this loopback session.", "info @doctor-fix")
+        the revoke failed (ok False, `bundle_created`): its passphrase must still be shown. The reissue revokes the old
+        certificate at once, so it runs only with the form's confirmation ticked."""
+        pw, new = _secrets.token_urlsafe(18), False     # one-time; shown once, never persisted/logged
+        if request.form.get("confirmed") != "yes":
+            flash("Confirm the revocation first; nothing was changed.", "err @doctor-fix")
+        else:
+            r = service.webserver_cert_reissue(label, pw, _accept_unverified_clock())
+            new, sev = r.ok or bool(r.data.get("bundle_created")), ("ok" if r.ok else "err") + " @doctor-fix"
+            flash(f"{r.summary}. The one-time passphrase is shown below; record it now." if new else r.summary, sev)
+            for line in r.details:
+                flash(line, sev)
+            if new and not peer_is_loopback():
+                flash("Bundle created; a NEW bundle can be downloaded only from a loopback session (remote download "
+                      "is refused).", "warn @doctor-fix")
+            elif new:
+                flash("Bundle ready — download it now from this loopback session.", "info @doctor-fix")
         return redirect(url_for("menu_page", owner="controller", mid="controller-doctor", fix=f"reissue:{label}",
                                 pw=_passphrases.put(pw) if new else None))
 

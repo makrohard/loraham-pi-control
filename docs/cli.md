@@ -60,8 +60,8 @@ The web console returns the same checks as JSON at `GET /api/doctor` (read-only;
 Web: *Apps › LoRaHAM Pi Control › Doctor* (`/stacks/controller/menu/controller-doctor`) runs the same checks when you
 open it, visit its page or press *Run again*; never when the Apps page loads. There a build, install or update fix
 is a button that starts that task (press *Run again* when it has finished), every other command is a copy box, and
-a fix that needs a settings page links to it. A client certificate marked for expiry gets a *Reissue* button; its
-result and the new bundle's one-time passphrase show once on the Doctor page
+a fix that needs a settings page links to it. A client certificate marked for expiry gets a *Reissue* button (after you
+confirm the revocation); its result and the new bundle's one-time passphrase show once on the Doctor page
 ([certificates](webserver.md#certificates-and-the-two-ca-pki)). When boot restore would be skipped, *Repair* (after you
 confirm the unit rewrite) runs the integration repair there without restarting the console
 ([repair](deployment.md#self-update)).

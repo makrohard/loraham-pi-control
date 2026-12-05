@@ -18,7 +18,9 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="op" value="reissue">
     <input type="hidden" name="label" value="{{ fx.action[1] }}">
+    <label><input type="checkbox" name="confirmed" value="yes" required> Revoke the old certificate now</label>
     <button type="submit" data-busy-label="Reissuing…">Reissue {{ fx.action[1] }}</button>
+    <p class="muted">After it, a browser that uses this certificate must import the new bundle to connect again.</p>
   </form>
   {%- elif op == "repair-integration" %}
   <form method="post" action="{{ url_for('doctor_repair_integration') }}" class="act doctor-fix" data-busy-form>

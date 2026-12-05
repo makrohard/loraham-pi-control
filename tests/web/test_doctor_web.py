@@ -16,6 +16,7 @@ from lhpc.core.service_base import ActionResult
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
 TASK_OPS = ("build", "install", "update")                            # the fixes the web runs as /action tasks
 REPAIR_FORM = ("/doctor/repair-integration", None, None, True, "Repair")   # posts only the confirmation
+REISSUE_NOTE = "After it, a browser that uses this certificate must import the new bundle to connect again."
 FORM_ACTION = {**dict.fromkeys(TASK_OPS, "/action"), "reissue": "/webserver/cert",
                "repair-integration": REPAIR_FORM[0]}                 # every fix the web posts
 LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",
@@ -132,6 +133,10 @@ def _fixes(item, f):
     assert forms == [REPAIR_FORM if a[0] == "repair-integration" else
                      (FORM_ACTION[a[0]], *a, a[0] == "reissue", f"{a[0].capitalize()} {a[1]}")
                      for a in acts if a[0] in FORM_ACTION], f["key"]
+    for fm in item.find("form"):                     # a reissue revokes, a repair rewrites units: a ticked box first
+        ticks = [(i["name"], i["value"], i.has_attr("required")) for i in item.within(fm).find("input", type="checkbox")]
+        assert ticks == ([] if fm["action"] == "/action" else [("confirmed", "yes", True)]), f["key"]
+        assert (REISSUE_NOTE in item.within(fm).text) == (fm["action"] == "/webserver/cert"), f["key"]
     notes = [p.text for p in item.find("p", class_="doctor-fix-note")]
     assert notes == ["starts a task: press Run again when it has finished"] * len(tasks), f["key"]
     boxes = [_words(pre.text) for pre in item.find("pre", class_="next")]
@@ -263,10 +268,10 @@ def _reissuing(web, result):
     return web(guard=guard), given
 
 
-def _reissue(client, csrf, **environ):
-    """POST Doctor's reissue of "phone" -> (the redirect's path, its query)."""
-    r = client.post("/webserver/cert", data={"_csrf": csrf(client), "op": "reissue", "label": "phone"},
-                    environ_base=environ)
+def _reissue(client, csrf, confirmed=True, **environ):
+    """POST Doctor's reissue of "phone" (the revocation confirmed or not) -> (the redirect's path, its query)."""
+    data = {"_csrf": csrf(client), "op": "reissue", "label": "phone", **({"confirmed": "yes"} if confirmed else {})}
+    r = client.post("/webserver/cert", data=data, environ_base=environ)
     assert r.status_code == 302, r.status_code
     loc = urlsplit(r.headers["Location"])
     return loc.path, parse_qs(loc.query)
@@ -298,6 +303,7 @@ def test_doctor_reissue_shows_its_result_and_the_passphrase_once_on_the_doctor_p
     client, given = _reissuing(web, ActionResult(True, "reissued client certificate 'phone'; proxy reloaded",
                                                  details=["serial 0A issued", "serial 09 revoked"]))
     path, query = _reissue(client, csrf)
+    assert len(given) == 1, given
     (label, pw), = given
     assert path == "/stacks/controller/menu/controller-doctor" and query["fix"] == ["reissue:phone"] and label == "phone"
     assert query["pw"] != [pw]                                       # the URL carries a nonce, never the passphrase
@@ -312,10 +318,19 @@ def test_doctor_reissue_shows_its_result_and_the_passphrase_once_on_the_doctor_p
     assert summary in scope.text and lines[:2] == ["serial 0A issued", "serial 09 revoked"]
     assert [c.text for c in scope.find("code", class_="doctor-passphrase")] == [pw]
     assert [a["href"] for a in scope.find("a")] == ["/webserver/cert/phone/download"]   # loopback: the download
+    assert "Bundle ready — download it now from this loopback session." in scope.text
     assert doc.find("code", id="one-time-passphrase") == [] and pw not in doc.text.replace(pw, "", 1)  # shown once
     assert "/static/confirm.js" in [s["src"] for s in doc.find("script")]
     _r, doc2, block2 = _fix_block(client, path, query)               # the same URL again: nothing left to show
-    assert block2 is None and pw not in doc2.text
+    assert block2 is None and doc2.by_id("controller-doctor") and pw not in doc2.text
+
+
+def test_only_the_doctor_page_takes_the_passphrase(web, csrf):
+    client, given = _reissuing(web, ActionResult(True, "reissued"))
+    path, query = _reissue(client, csrf)
+    client.get("/stacks/controller/menu/controller-row", query_string={"pw": query["pw"][0]})   # another level's page
+    _r, _doc, (_block, scope) = _fix_block(client, path, query)
+    assert [c.text for c in scope.find("code", class_="doctor-passphrase")] == [given[0][1]]
 
 
 def test_doctor_reissue_from_a_remote_peer_offers_no_download(web, csrf):
@@ -327,9 +342,18 @@ def test_doctor_reissue_from_a_remote_peer_offers_no_download(web, csrf):
     assert "a NEW bundle can be downloaded only from a loopback session" in scope.text
 
 
+def test_doctor_reissue_needs_the_revocation_confirmed(web, csrf):
+    client, given = _reissuing(web, ActionResult(True, "reissued"))
+    path, query = _reissue(client, csrf, confirmed=False)
+    assert given == [] and query == {"fix": ["reissue:phone"]}
+    _r, _doc, (_block, scope) = _fix_block(client, path, query)
+    assert _banner(scope) == ("depnote-bad", "Confirm the revocation first; nothing was changed.")
+
+
 def test_a_refused_doctor_reissue_shows_the_refusal_and_no_passphrase(web, csrf):
-    client, _given = _reissuing(web, ActionResult(False, "no client certificate 'phone'"))
+    client, given = _reissuing(web, ActionResult(False, "no client certificate 'phone'"))
     path, query = _reissue(client, csrf)
+    assert len(given) == 1, given
     assert "pw" not in query and query["fix"] == ["reissue:phone"]
     _r, _doc, (_block, scope) = _fix_block(client, path, query)
     assert _banner(scope) == ("depnote-bad", "no client certificate 'phone'")
