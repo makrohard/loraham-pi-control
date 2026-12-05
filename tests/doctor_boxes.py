@@ -1,0 +1,232 @@
+"""Five fixed boxes for `lhpc doctor` (tests/cli/test_doctor_text.py pins their full text): `doctor_box(monkeypatch,
+tmp_path, name) -> svc`. Every probe doctor reads is a seam set here, so the text depends on nothing of the host
+or the day:
+- H: a healthy box (every ok line, dependencies satisfied, maintenance ok, no block);
+- A: everything wrong at once (the four reasons that make doctor non-OK, the warnings, every block that can show
+  together, the install block);
+- B: the other variants, none non-OK (server certificate over its cap, a GUI-only unmet dependency, boot restore
+  proven on another release's units, gpsd not answering, maintenance never run, disk low, clock not verified,
+  GPS time without samples, every USB probe unknown);
+- C: certificates unreadable, gpsd without a receiver, GPS time not known, no USB radio in the hardware list;
+- R: no runtime root.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import types
+
+import radios_fixture
+
+from lhpc.core import (
+    gps,
+    maintenance,
+    pki,
+    platforms,
+    radios,
+    service_system,
+    spi_mode,
+    usb_access,
+    web_client,
+)
+from lhpc.core.config import GpsConfig, OperatorConfig
+from lhpc.core.deps import DepItem
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import CommandResult, FakeSystem
+from lhpc.core.services import ControllerService
+
+BOXES = ("H", "A", "B", "C", "R")
+SINCE = "709bb99b273f6dfb28d3c0d13b80f6f8f6e93f78"
+MANIFEST = f'''
+[[stack]]
+id = "alpha"
+name = "alpha"
+main = "alpha-d"
+  [[stack.component]]
+  id = "alpha-d"
+  name = "alpha-d"
+  kind = "service"
+  run_argv = ["sleep", "60"]
+  readiness = "process"
+  kernel_cs_since = "{SINCE}"
+    [stack.component.source]
+    path = "src/alpha"
+    [[stack.component.resource]]
+    key = "spi.bus.0"
+    kind = "spi-bus"
+    mode = "cooperative"
+[[stack]]
+id = "beta"
+name = "beta"
+main = "beta-a"
+  [[stack.component]]
+  id = "beta-a"
+  name = "beta-a"
+  kind = "service"
+  run_argv = ["sleep", "60"]
+  readiness = "process"
+    [stack.component.source]
+    path = "src/beta"
+'''
+GIB = 1024 ** 3
+OK = CommandResult(0, "", "")
+CHRONY_GPS_REACH0 = CommandResult(0, "#,?,GPS,0,4,0,0,0.0,0.0,0.0\n", "")
+
+
+def _disk(level, free_gib):
+    return [{"path": "/", "total_b": 32 * GIB, "free_b": int(free_gib * GIB), "total_inodes": 0,
+             "free_inodes": 0, "level": level, "reason": "bytes" if level != "ok" else ""}]
+
+
+def _dep(what, satisfied, required, install, purpose="needed"):
+    return {"what": what, "satisfied": satisfied, "required": required, "install": install, "purpose": purpose}
+
+
+def _field(value):
+    return usb_access.Field(usb_access.Probe.PRESENT, value) if value else usb_access.Field(usb_access.Probe.ABSENT)
+
+
+def _stick(port, serial=""):
+    return usb_access.UsbDevice(port, _field("1a86"), _field("5512"), _field("1"), _field(port.split("-", 1)[1]),
+                                _field("5"), _field(""), _field(serial))
+
+
+def _server(state="ok", over_cap=False, text="valid until 2027-06-01 (fixed)"):
+    return {"expiry": {"state": state, "over_cap": over_cap}, "expiry_text": text}
+
+
+P, A, U = usb_access.Probe.PRESENT, usb_access.Probe.ABSENT, usb_access.Probe.UNKNOWN
+USB = {
+    "H": {"scan": usb_access.Scan(P, (_stick("1-1"), _stick("1-2", "CHE1W433XY"))),
+          "rule": usb_access.RuleState.CURRENT, "plugdev": usb_access.Membership.MEMBER,
+          "libusb": usb_access.Library(P, "libusb-1.0.so.0"), "access": P},
+    "A": {"scan": usb_access.Scan(P, (_stick("1-3", "OTHER0001"),)),           # a foreign stick: no row's
+          "rule": usb_access.RuleState.MISSING, "plugdev": usb_access.Membership.ABSENT,
+          "libusb": usb_access.Library(A, "libusb-1.0.so.0 not found"), "access": A},
+    "B": {"scan": usb_access.Scan(U, ()), "rule": usb_access.RuleState.UNKNOWN,
+          "plugdev": usb_access.Membership.UNKNOWN, "libusb": usb_access.Library(U, "ldconfig unreadable"),
+          "access": U},
+}
+PKI = {
+    "H": {"server_cert": _server(), "clients": []},
+    "A": {"server_cert": _server("expired", text="EXPIRED on 2026-01-01 (fixed)"),
+          "clients": [{"label": "phone", "expiry_mark": "expires in 3 days"}],
+          "index_problem": "index.txt names a missing certificate"},
+    "B": {"server_cert": _server(over_cap=True, text="valid until 2029-01-01, longer than browsers accept (fixed)"),
+          "clients": []},
+}
+DEPS = {
+    "A": {"alpha": {"system": [DepItem("system", "alpha-d", "libfoo", False, "not installed",
+                                       "sudo apt-get install -y libfoo")],
+                    "build": [DepItem("build", "alpha-d", "alpha's build", False, "not built",
+                                      "lhpc install alpha --yes")]}},
+    "B": {"alpha": {"system": [DepItem("system", "alpha-d", "libgui", False, "not installed",
+                                       "sudo apt-get install -y libgui", gui=True)], "build": []}},
+}
+
+
+def _maintenance(root, failed):
+    """A maintenance record: every task ok at a fixed time, or with `failed` failed."""
+    tasks = {name: {"last": "ok", "last_success": {"at": "2026-12-01T10:00:00Z", "message": ""}}
+             for name, _ in maintenance.TASKS}
+    if failed:
+        tasks[failed] = {"last": "failed", "last_success": {"at": "2026-12-01T09:00:00Z", "message": ""},
+                         "last_failure": {"at": "2026-12-01T10:00:00Z", "message": "disk full"}}
+    path = root / "state" / "maintenance.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "tasks": tasks}))
+
+
+def doctor_box(monkeypatch, tmp_path, name):
+    """The service of box `name` (BOXES); every seam doctor reads is set on it or its modules."""
+    assert name in BOXES
+    root = tmp_path / ("absent" if name == "R" else "rt")
+    manifest = tmp_path / "m.toml"
+    manifest.write_text(MANIFEST)
+    present = {"H": ("alpha", "beta"), "A": ("alpha",)}.get(name, ())
+    if name != "R":
+        radios_fixture.write(root, radios_fixture.RADIOS if name == "C" else radios_fixture.BOX_H)
+        assert radios.load(Paths(runtime_root=root)).kind == radios.VALID
+        for d in present:
+            (root / "src" / d).mkdir(parents=True)
+        if name in ("H", "A"):
+            _maintenance(root, "crl-refresh" if name == "A" else "")
+    monkeypatch.setattr(maintenance, "STALE_S", 10 ** 12)        # the fixed record times never read stale
+
+    commands = {}
+    if name != "A":
+        commands[("systemctl", "is-system-running")] = CommandResult(0, "running\n", "")
+        commands[("systemctl", "--user", "is-system-running")] = CommandResult(0, "running\n", "")
+    if name in ("A", "B"):
+        commands[("chronyc", "-n", "-c", "sources")] = CHRONY_GPS_REACH0
+        commands[("pgrep", "-x", "gpsd")] = OK
+        commands[("systemctl", "is-active", "gpsd.service")] = (
+            CommandResult(0, "active\n", "") if name == "B" else CommandResult(3, "inactive\n", ""))
+    if name == "C":
+        commands[("chronyc", "-n", "-c", "sources")] = CommandResult(1, "", "506 Cannot talk to daemon")
+    devs = set() if name == "A" else {"/dev/spidev0.0", "/dev/gpiochip0"}
+    system = FakeSystem(commands=commands, char_devices=devs,
+                        paths={str(root / "src" / d) for d in present}).system
+    svc = ControllerService(manifest_path=manifest, system=system, paths=Paths(runtime_root=root))
+
+    real_config = svc.config
+    operator = OperatorConfig("" if name == "A" else "DL9OP")
+    gps_cfg = {"A": GpsConfig(valid=False, reason="[gps] source 'sky' is not a source"),
+               "B": GpsConfig(source="gpsd"), "C": GpsConfig(source="gpsd")}.get(name, GpsConfig())
+    monkeypatch.setattr(svc, "config", lambda *a, **k: dataclasses.replace(real_config(*a, **k), operator=operator,
+                                                                          gps=gps_cfg))
+    monkeypatch.setattr(gps, "gpsd_devices", lambda host, port, timeout=3.0: (
+        ([], "connection refused") if name == "B" else ([], "")))
+    if name == "B":
+        monkeypatch.setattr(service_system, "read_kernel_time_state", lambda: {"synced": False, "maxerror_us": 1000})
+
+    monkeypatch.setattr(svc, "disk_health", lambda: {"A": _disk("critical", 0.1), "B": _disk("low", 1.5)}.get(
+        name, _disk("ok", 20)))
+    if name == "C":
+        def unreadable(paths):
+            raise pki.PKIError("server-ca/ca.crt: not a certificate")
+        monkeypatch.setattr(pki, "pki_status", unreadable)
+    else:
+        monkeypatch.setattr(pki, "pki_status", lambda paths: PKI.get(name, PKI["H"]))
+    git = _dep("git", True, True, "sudo apt-get install -y git", "source checkouts")
+    monkeypatch.setattr(svc, "controller_system_deps", lambda: [{"deps": [
+        _dep("git", False, True, "sudo apt-get install -y git", "source checkouts"),
+        _dep("nginx", False, False, "sudo apt-get install -y nginx", "the web console over TLS")]
+        if name == "A" else [git]}])
+
+    monkeypatch.setattr(spi_mode, "read_config_txt", lambda: "dtparam=spi=on\n")
+    monkeypatch.setattr(spi_mode, "live_mode", lambda: "soft" if name == "A" else "kernel")
+    monkeypatch.setattr(spi_mode, "provenance_refusal", lambda *a: (
+        f"alpha-d was built from 0123456789, which predates kernel chip selects ({SINCE[:9]}): update it "
+        "(`lhpc update alpha --yes`) before starting it with kernel chip selects" if name == "A" else ""))
+    monkeypatch.setattr(platforms, "kernel_arch", lambda fs: "x86_64" if name == "A" else "aarch64")
+    usb = USB.get(name, USB["H"])
+    monkeypatch.setattr(usb_access, "scan", lambda root: usb["scan"])
+    monkeypatch.setattr(usb_access, "rule_state", lambda models, etc_root: usb["rule"])
+    monkeypatch.setattr(usb_access, "ch341_module", lambda root: A)
+    monkeypatch.setattr(usb_access, "ch341_binding", lambda port, root: usb_access.Binding(A))
+    monkeypatch.setattr(usb_access, "plugdev", lambda effective, configured: usb["plugdev"])
+    monkeypatch.setattr(usb_access, "libusb", lambda: usb["libusb"])
+    monkeypatch.setattr(usb_access, "node_access", lambda device, effective, euid: usb["access"])
+
+    monkeypatch.setattr(svc, "deps_report", lambda sid: DEPS.get(name, {}).get(sid, {"system": [], "build": []}))
+    if name == "A":
+        real_spec = svc.binary_spec
+        monkeypatch.setattr(svc, "binary_spec", lambda sid: types.SimpleNamespace(covers=()) if sid == "alpha"
+                            else real_spec(sid))
+        monkeypatch.setattr(svc, "binary_receipt_state", lambda sid: (
+            "unsafe", None, "files of the receipt are missing on disk"))
+    monkeypatch.setattr(web_client, "status", lambda s: (
+        "installed, unproven since the daemon changed (re-pair it)" if name == "A" else ""))
+    monkeypatch.setattr(svc, "_observed_conflicts", lambda snap=None: ["spi.bus.0"] if name == "A" else [])
+    monkeypatch.setattr(svc, "_web_integration_proven", lambda: {
+        "A": (False, "the managed units differ from what this version renders"),
+        "B": (True, "boot restore runs on units proven by release 0.14.8")}.get(name, (True, "")))
+    monkeypatch.setattr(svc, "firewall_reapply_notice", lambda: {
+        "text": "the installed firewall helper is older than this version's",
+        "commands": ["sudo lhpc firewall apply"]} if name == "A" else None)
+    monkeypatch.setattr(svc, "ap_firewall_gap", lambda: {
+        "line": "AP lhpc-ap: the firewall drops its clients' DHCP and DNS",
+        "commands": ["lhpc firewall allow-ap", "sudo lhpc firewall apply"]} if name == "A" else None)
+    monkeypatch.setattr(svc, "legacy_gps_values", lambda: {"alpha": ["latitude", "longitude"]} if name == "A" else {})
+    return svc
