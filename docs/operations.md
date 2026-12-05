@@ -291,9 +291,12 @@ exposure: [webserver.md](webserver.md).
   switch (`/operator/callsign`, `/hardware`, `/gps`, `/stacks/<id>/mode`)
   ([stacks/daemon.md](stacks/daemon.md)). A save is validated as a whole and patches only its own
   keys; an unsupported file structure refuses the save and leaves the file byte-for-byte.
-- **System panels** — Firewall, Webserver, GPS, Hardware, per-target logs.
 - **Controller row** (*Apps › LoRaHAM Pi Control*) — **Install** (**LHPC-Update**, **Install Stacks**,
-  **Dependencies**) and **Doctor** (the checks of [`lhpc doctor`](cli.md#doctor)).
+  **Dependencies**), **Doctor** (the checks of [`lhpc doctor`](cli.md#doctor)), **Global operator callsign**,
+  [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, **Backup secrets**,
+  **Logs**.
+- **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
+  dashboard radio card and the daemon row's **Hardware** level.
 
 Every mutating action needs an **explicit confirm**; TX-capable ones add an RF/dummy-load warning,
 and Clean requires typing the stack id. Daemon live settings:
