@@ -1651,7 +1651,7 @@ def test_deny_default_greens_both_raw_meshtastic_endpoints(tmp_path, monkeypatch
     svc = _meshtastic_svc(tmp_path, [_MT_4403, _MT_9443], fw, monkeypatch)
     rows = _port_rows(svc)
     for p in ("4403", "9443"):
-        assert rows[p]["exposure"] == {"level": "ok", "label": "firewalled"}, p
+        assert rows[p]["exposure"] == {"level": "ok", "label": "blocked by firewall"}, p
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "ok"
 
 
@@ -1662,7 +1662,7 @@ def test_an_open_raw_9443_reds_the_box_even_while_4403_stays_denied(tmp_path, mo
                   _sc(9443, selected=True, allow_cidrs=[])])          # opened by the operator
     svc = _meshtastic_svc(tmp_path, [_MT_4403, _MT_9443], fw, monkeypatch)
     rows = _port_rows(svc)
-    assert rows["4403"]["exposure"]["label"] == "firewalled"
+    assert rows["4403"]["exposure"]["label"] == "blocked by firewall"
     assert rows["9443"]["exposure"] == {"level": "bad", "label": "public"}
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"
 
@@ -1836,8 +1836,8 @@ def test_the_intended_zero_state_is_constructible(tmp_path, monkeypatch):
     assert console["posture"]["sec_level"] == "warn"                    # https no-auth, LAN-bound
     assert console["posture"]["warn_reason"] == "restricted_noauth"
     assert proxy["posture"]["sec_level"] == "warn"
-    assert by_port["4403"]["exposure"] == {"level": "ok", "label": "firewalled"}
-    assert by_port["9443"]["exposure"] == {"level": "ok", "label": "firewalled"}
+    assert by_port["4403"]["exposure"] == {"level": "ok", "label": "blocked by firewall"}
+    assert by_port["9443"]["exposure"] == {"level": "ok", "label": "blocked by firewall"}
     assert by_port["8001"]["exposure"] == {"level": "warn", "label": "LAN"}   # never "local"
     assert by_port["8001"]["warn_reason"] == "restricted_noauth"
     pill = svc.security_pill(rows)

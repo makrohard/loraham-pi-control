@@ -1116,8 +1116,8 @@ class WebserverOpsMixin:
            IPv4) counts as NON-loopback: never claim safety that has not been shown.
         3. WHICH COLOUR — a LIVE non-loopback no-auth listener is red `public` by default. Only
            the VERIFIED firewall may improve that: fully covering and denying the live scope
-           reads green `firewalled`; covering and restricting it reads yellow `LAN`. Everything
-           else — open, unknown, unverified, transitional, an overlapping `extra_allow` — stays
+           reads green `blocked by firewall`; covering and restricting it reads yellow `LAN`. All else —
+           open, unknown, unverified, a transitional restriction, an overlapping `extra_allow` — stays
            red. The SAVED allow-list is NOT running enforcement: the process keeps its launch-time
            policy until it restarts, so the allow-list colours only an endpoint with NO live
            listener, where it is plainly desired-config information.
@@ -1165,7 +1165,7 @@ class WebserverOpsMixin:
         # Live and reachable off-box, with no authentication in front of it.
         verdict = self.firewall_containment(scopes, fw_status)
         if verdict == "denied":
-            return row(port, "exposed", "ok", "firewalled", "")
+            return row(port, "exposed", "ok", "blocked by firewall", "")
         if verdict == "restricted":
             return row(port, "exposed", "warn", "LAN", "restricted_noauth")
         return row(port, "exposed", "bad", "public", "review")
