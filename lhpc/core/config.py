@@ -48,7 +48,26 @@ class ConfigError(Exception):
 
 class ConfigLockBusy(ConfigError):
     """The exclusive config lock could not be acquired within the bounded timeout —
-    a long-running operation holds it; the mutation should be retried shortly."""
+    a long-running operation holds it (an install holds it for its whole run)."""
+
+
+def _config_busy(paths) -> ConfigLockBusy:
+    """The busy error: it names a running install only when the auto-install lease is well formed and its pid is
+    alive (a crashed run's lease next to another holder must not claim one); otherwise, and on any read error, the
+    generic text."""
+    try:
+        from . import auto_install
+        state, lease = auto_install.read_lease(paths)
+        if state == "valid":
+            try:
+                os.kill(lease["pid"], 0)
+            except PermissionError:
+                pass                    # alive: the run may be root, the console not
+            return ConfigLockBusy("an install is running — settings and hardware changes are refused until it ends",
+                                  reason="install-running")
+    except Exception:                   # ProcessLookupError (the pid is gone) or an unreadable lease
+        pass
+    return ConfigLockBusy("config is busy — a long-running operation holds it; try again shortly")
 
 
 class ConfigLockHeld(ConfigLockBusy):
@@ -132,10 +151,10 @@ def _config_flock(paths: Paths, timeout: float = CONFIG_LOCK_TIMEOUT_S):
     mutation is blocked (the exception propagates), never silently bypassed.
 
     BOUNDED acquire: the exclusive lock is polled non-blocking up to
-    `timeout`, then raises `ConfigLockBusy`. A blocking `LOCK_EX` here would wedge — an auto-install run holds the config-stability lock EXCLUSIVELY for its ENTIRE duration (minutes),
+    `timeout`, then raises `ConfigLockBusy`. A blocking `LOCK_EX` here would wedge — an auto-install run holds the config-stability lock EXCLUSIVELY for its whole run (a source build on a small box can take an hour),
     so a Settings save on one of the web server's fixed thread pool would block that
     thread until the run ended; repeated retries could freeze the whole UI. Failing fast
-    with a truthful 'busy, retry shortly' keeps the server responsive."""
+    with a truthful busy reason keeps the server responsive."""
     import time as _time
 
     from . import runtime_fs
@@ -153,9 +172,7 @@ def _config_flock(paths: Paths, timeout: float = CONFIG_LOCK_TIMEOUT_S):
                 break
             except OSError:
                 if _time.monotonic() >= deadline:
-                    raise ConfigLockBusy(
-                        "config is busy — a long-running operation holds it; "
-                        "try again shortly") from None
+                    raise _config_busy(paths) from None
                 _time.sleep(_CONFIG_LOCK_POLL_S)
         yield
     finally:

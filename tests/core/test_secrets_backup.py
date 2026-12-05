@@ -1012,3 +1012,26 @@ def test_backup_holds_a_removed_radios_copys_secrets_and_state(tmp_path):
     _backup(svc, out)
     names = _names(out)
     assert "config/secrets/r3/meshcore_identity.key" in names and "state/r3/meshcore/companion.db" in names
+
+
+# ---- a held lock: the result says why ---------------------------------------------------------
+
+@pytest.mark.parametrize("held", ["config lock", "resource lock"])
+def test_a_backup_refused_by_a_held_lock_says_why(tmp_path, monkeypatch, held):
+    # A busy config lock carries its own reason (e.g. an install running for its whole run): the result passes it on
+    # with no "try again" advice. A held resource lock keeps its own text.
+    from lhpc.core import config as cfgmod
+    from lhpc.core import reslock
+    root = _root(tmp_path, "a")
+    svc = _seed(root)
+
+    def held_lock(self, op, *, console):
+        raise (cfgmod.ConfigLockBusy("held by another save") if held == "config lock"
+               else reslock.ResourceBusy("secrets", None))
+    monkeypatch.setattr(type(svc), "_secrets_locked", held_lock)
+    r = svc.secrets_backup(str(tmp_path / "b.tar"))
+    lead = "Another operation holds the controller's locks; nothing was backed up or restored"
+    if held == "config lock":
+        assert (r.ok, r.summary) == (False, f"{lead} (held by another save).")
+    else:
+        assert (r.ok, r.summary) == (False, f"{lead}. Try again shortly.")

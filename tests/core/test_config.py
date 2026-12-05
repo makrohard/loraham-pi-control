@@ -940,6 +940,60 @@ def test_the_config_lock_wait_is_bounded(tmp_path):
     release.set()
 
 
+_LEASE_IDENT = {"starttime": 1, "pgid": 1, "sid": 1, "exec": "/bin/false", "argv_fp": "x", "argv_len": 1}
+
+
+def _busy_error(tmp_path, lease_pid=None):
+    """The ConfigLockBusy a save meets while another thread holds the config lock, with an auto-install lease naming
+    `lease_pid` (None: no lease)."""
+    from lhpc.core import auto_install
+    (tmp_path / "config").mkdir()
+    (tmp_path / "state").mkdir()
+    paths = Paths(runtime_root=tmp_path)
+    if lease_pid is not None:
+        assert auto_install.write_lease(paths, "a" * 32, lease_pid, _LEASE_IDENT, ["daemon"], ["src/x"])
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with config_lock(paths):
+            held.set()
+            release.wait(10)
+    t = threading.Thread(target=holder, daemon=True)
+    t.start()
+    try:
+        assert held.wait(5)
+        with pytest.raises(ConfigLockBusy) as ei:
+            with config_lock(paths, timeout=0):
+                pass
+        return ei.value
+    finally:
+        release.set()
+        t.join(5)
+
+
+def test_a_busy_config_lock_names_a_running_install(tmp_path):
+    # The install's own lease with a live pid (this test's): the busy error says why, with no "try again" advice
+    # (an install holds the lock for its whole run).
+    exc = _busy_error(tmp_path, os.getpid())
+    assert str(exc) == "an install is running — settings and hardware changes are refused until it ends"
+    assert exc.reason == "install-running"
+
+
+def _reaped_pid():
+    import subprocess
+    p = subprocess.Popen(["true"])
+    p.wait()
+    return p.pid
+
+
+@pytest.mark.parametrize("lease", ["none", "dead pid"])
+def test_a_busy_config_lock_claims_no_install_without_a_live_lease(tmp_path, lease):
+    # No lease, or a crashed run's lease (its pid reaped): another holder has the lock, so the generic text stays.
+    exc = _busy_error(tmp_path, None if lease == "none" else _reaped_pid())
+    assert str(exc) == "config is busy — a long-running operation holds it; try again shortly"
+    assert exc.reason == ""
+
+
 def test_deeply_nested_toml_is_reported_as_a_diagnostic_not_a_crash(tmp_path):
     # Pathologically deep inline-table nesting -> ConfigError, never RecursionError.
     from lhpc.core import config as cfg
