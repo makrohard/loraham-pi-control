@@ -204,6 +204,8 @@ def test_nmcli_sim_reads_never_write_its_state(tmp_path, monkeypatch):
     outs = [runner.run(["nmcli", *argv], 5.0) for argv in _NM_READS]
     assert [o.returncode for o in outs] == [0] * len(_NM_READS)
     assert "lhpc-ap:802-11-wireless:yes:0" in outs[0].stdout and "LabNet" in outs[1].stdout
+    assert outs[2].stdout.splitlines()[0] == "LabNet:87:WPA2" and outs[3].stdout == "LabNet\n"
+    assert outs[4].stdout == "192.168.87.42/24\n" and "domain_name = lab.lan" in outs[5].stdout
     assert not store.exists()
     assert runner.run(["nmcli", *_NM_ADD_COFFEESHOP], 5.0).returncode == 0
     saved = json.loads(store.read_text())
