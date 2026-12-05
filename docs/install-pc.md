@@ -126,3 +126,12 @@ backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks th
 package archives in its cache (its `apt-get update` still runs, with a short network timeout), and pip reads only
 those wheels. A download that ran out on the network or the
 server reads `EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.
+
+The run concludes as its Debian 13 job: an Ubuntu 26.04 red does not turn it red. Read the Ubuntu job by itself:
+
+```sh
+gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="doc-run (ubuntu2604)")|.conclusion'
+```
+
+The guest has no radio, so the run starts no radio stack. Each stack's start on Debian 13 is testlab's PC check
+([testlab.md](testlab.md#the-x86-leg)).
