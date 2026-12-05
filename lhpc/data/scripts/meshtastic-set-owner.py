@@ -10,10 +10,10 @@ Node.setOwner and the "meshtastic.receive" topic) and closes once its own connec
 packet and the routing reply to its set_owner packet, which must be an ack by the library's own test (no errorReason,
 or "NONE").
 
-Exit 0: the owner is set and acknowledged. Exit 1: the node refused it, or a reply did not come in time; one stderr
-line names which. Every run prints one line, with the admin packets seen before / after set_owner was called. A later
-library that no longer asks for the passkey sends no admin packet, so this exits 1: the pinned CLI version makes that
-show on the release checks of that version bump.
+Exit 0: the owner is set and acknowledged. Exit 1: the node refused it, or a reply did not come in time. Every run
+prints one stderr line (the post-start log keeps only a step's stderr): what failed, or the admin packets seen before /
+after set_owner was called. A later library that no longer asks for the passkey sends no admin packet, so this exits
+1: the pinned CLI version makes that show on the release checks of that version bump.
 """
 import argparse
 import sys
@@ -55,7 +55,7 @@ class Replies:
             self.done.set()
 
     def verdict(self):
-        """(exit code, the one line to print: stdout on success, stderr otherwise)."""
+        """(exit code, the one line to print)."""
         with self.lock:
             reply = self.routing.get(self.sent_id)
             seen = f"admin packets before/after set_owner: {self.admin[0]}/{self.admin[1]}"
@@ -91,7 +91,7 @@ def main(argv):
     finally:
         iface.close()
     rc, line = replies.verdict()
-    print(line, file=sys.stderr if rc else sys.stdout)
+    print(line, file=sys.stderr)                # the post-start runner keeps only a step's stderr
     return rc
 
 

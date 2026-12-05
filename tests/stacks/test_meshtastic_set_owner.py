@@ -109,8 +109,8 @@ def _close_after(log, *portnums):
 
 def test_owner_set_once_the_admin_reply_and_the_ack_came(monkeypatch, capsys):
     rc, cap, log = _run(monkeypatch, capsys, on_wait=[ADMIN, ACK])
-    assert (rc, cap.err) == (0, "")
-    assert cap.out.strip() == "owner set and acknowledged (admin packets before/after set_owner: 0/1)"
+    assert rc == 0
+    assert cap.err.strip() == "owner set and acknowledged (admin packets before/after set_owner: 0/1)"
     assert log[:2] == [("connect", "127.0.0.1", 4403), ("setOwner", "Node One", "N1")]
     _close_after(log, "ADMIN_APP", "ROUTING_APP")
 
@@ -132,14 +132,14 @@ def test_no_reply_at_all_fails(monkeypatch, capsys):
 def test_an_admin_packet_queued_before_the_connect_counts(monkeypatch, capsys):
     # The library then holds the key and asks for none, so the ack is all that follows.
     rc, cap, log = _run(monkeypatch, capsys, on_connect=[ADMIN], on_wait=[ACK])
-    assert (rc, cap.err) == (0, "")
-    assert cap.out.strip() == "owner set and acknowledged (admin packets before/after set_owner: 1/0)"
+    assert rc == 0
+    assert cap.err.strip() == "owner set and acknowledged (admin packets before/after set_owner: 1/0)"
     _close_after(log, "ROUTING_APP")
 
 
 def test_a_routing_reply_to_another_packet_is_not_the_ack(monkeypatch, capsys):
     rc, cap, log = _run(monkeypatch, capsys, in_set_owner=[ADMIN, _routing(SENT_ID - 1)], on_wait=[ACK])
-    assert (rc, cap.err) == (0, "")
+    assert (rc, cap.err.strip()) == (0, "owner set and acknowledged (admin packets before/after set_owner: 0/1)")
     acks = [i for i, e in enumerate(log) if e == ("packet", "meshtastic.receive.routing", "ROUTING_APP")]
     assert len(acks) == 2 and acks[1] < log.index(("close",)), log
 
@@ -156,4 +156,4 @@ def test_the_ack_is_the_librarys_ack(monkeypatch, capsys, routing):
     ack = ("meshtastic.receive.routing",
            {"from": 1, "decoded": {"portnum": "ROUTING_APP", "requestId": SENT_ID, "routing": routing}})
     rc, cap, _ = _run(monkeypatch, capsys, in_set_owner=[ADMIN, ack])
-    assert (rc, cap.err) == (0, "")
+    assert (rc, cap.err.strip()) == (0, "owner set and acknowledged (admin packets before/after set_owner: 0/1)")
