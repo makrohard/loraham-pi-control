@@ -1,0 +1,91 @@
+"""The demo's DemoService (and every other demo class) overrides lhpc methods. When lhpc adds a parameter, an override
+that lacks it breaks the demo at run time only (a TypeError in the browser), never at import. Test 1 is the generic
+guard: every method of a demo class that overrides an `lhpc.*` method takes all of the parent's parameter names (or
+**kwargs). Test 2 runs the real public caller, `install_dep_gate`, for every demo stack.
+
+Importing the demo sets LHPC_FW_PATH_PREFIX and installs its shims at import (demo/lhpc_demo/app.py), so all demo
+imports run in ONE child interpreter per module, with its own runtime root, HOME and TMPDIR: this test process changes
+no sys.path, os.environ or sys.modules. An import error in the child is a non-zero exit, never a skip."""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+import repo_paths
+
+REPO = repo_paths.REPO
+DEMO_PKG = REPO / "demo" / "lhpc_demo"
+
+_CHILD = r'''
+import inspect, importlib, json, pkgutil
+import lhpc_demo.app                     # the demo's own import-time setup first (env default + shims)
+import lhpc_demo
+from lhpc_demo.service import DemoService
+
+modules, pairs, offenders = [], [], []           # modules = the ones imported and scanned
+for modname in ["lhpc_demo"] + ["lhpc_demo." + m.name for m in pkgutil.iter_modules(lhpc_demo.__path__)]:
+    mod = importlib.import_module(modname)
+    modules.append(modname)
+    for _cname, cls in inspect.getmembers(mod, inspect.isclass):
+        if cls.__module__ != modname:
+            continue
+        for name, fn in vars(cls).items():
+            if isinstance(fn, (staticmethod, classmethod)):
+                fn = fn.__func__
+            if name.startswith("__") or not callable(fn):
+                continue
+            for base in cls.__mro__[1:]:
+                if name not in vars(base) or not base.__module__.startswith("lhpc."):
+                    continue
+                parent = vars(base)[name]
+                if isinstance(parent, (staticmethod, classmethod)):
+                    parent = parent.__func__
+                own = inspect.signature(fn).parameters
+                override = f"{modname}.{cls.__qualname__}.{name}"
+                pairs.append([override, f"{base.__module__}.{base.__qualname__}.{name}"])
+                missing = set(inspect.signature(parent).parameters) - set(own)
+                if missing and not any(p.kind is p.VAR_KEYWORD for p in own.values()):
+                    offenders.append(f"{override} lacks {sorted(missing)}")
+                break
+
+svc = DemoService()
+gates = {}
+for st in svc.stacks():
+    try:
+        gates[st.id] = svc.install_dep_gate(st.id, source="")["block"]
+    except Exception as e:  # reported per stack, so one run shows every failing stack
+        gates[st.id] = f"{type(e).__name__}: {e}"
+print(json.dumps({"modules": modules, "pairs": pairs, "offenders": offenders, "gates": gates}, default=str))
+'''
+
+
+@pytest.fixture(scope="module")
+def scan(tmp_path_factory):
+    # Module scope runs before the function-scoped runtime-root/HOME isolation of tests/conftest.py, so the child gets
+    # its own runtime root, HOME and TMPDIR here (never the worker's home, never a live deployment's root).
+    tmp = tmp_path_factory.mktemp("demo_overrides")
+    for d in ("fw", "root", "home", "tmp"):
+        (tmp / d).mkdir()
+    env = {**os.environ, "PYTHONPATH": f"{REPO}{os.pathsep}{REPO / 'demo'}",
+           "LHPC_FW_PATH_PREFIX": str(tmp / "fw"), "LHPC_SYSTEM_PROVIDER": "lhpc_demo.provider:build",
+           "LHPC_RUNTIME_ROOT": str(tmp / "root"), "HOME": str(tmp / "home"), "TMPDIR": str(tmp / "tmp")}
+    r = subprocess.run([sys.executable, "-B", "-c", _CHILD], env=env, cwd=tmp, capture_output=True, text=True, check=False,
+                       timeout=120)
+    assert r.returncode == 0, f"demo scan child failed (rc {r.returncode}):\n{r.stderr[-3000:]}"
+    lines = r.stdout.strip().splitlines()
+    assert lines, f"demo scan child printed no JSON:\n{r.stderr[-3000:]}"
+    return json.loads(lines[-1])
+
+
+def test_every_demo_override_takes_the_parent_parameters(scan):
+    on_disk = {"lhpc_demo" if p.stem == "__init__" else f"lhpc_demo.{p.stem}" for p in DEMO_PKG.glob("*.py")}
+    assert set(scan["modules"]) == on_disk                       # every demo module was imported and scanned
+    assert ["lhpc_demo.service.DemoService.system_deps",
+            "lhpc.core.service_params.ParamsConfigMixin.system_deps"] in scan["pairs"]
+    assert scan["offenders"] == []
+
+
+def test_the_demo_blocks_no_install_through_the_real_gate(scan):
+    assert scan["gates"], "the demo offers no stack"
+    assert {sid: block for sid, block in scan["gates"].items() if block != []} == {}
