@@ -223,7 +223,7 @@ USER_BUS = {"is-system-running": ("systemctl", "--user", "is-system-running"),
     ids=["managed-console", "shell", "managed-bus-answers"])
 def test_a_user_bus_the_consoles_unit_blocks_is_not_a_linger_problem(monkeypatch, tmp_path, managed, blocked,
                                                                      severity, more):
-    """intended: in the managed console (its unit blocks the user bus) doctor cannot check the user manager and says
+    """intended: in a managed console that cannot reach the user bus doctor cannot check the user manager and says
     so, with no linger advice; the same failure in a shell, or one the bus probe contradicts, keeps the next step."""
     svc = doctor_box(monkeypatch, tmp_path, "H")
     for which, argv in USER_BUS.items():
@@ -234,7 +234,7 @@ def test_a_user_bus_the_consoles_unit_blocks_is_not_a_linger_problem(monkeypatch
     assert (f["severity"], f["more"]) == (severity, more)
     assert f["fixes"] == ((_copy("loginctl enable-linger op"),) if more else ())
     if not more:
-        assert f["text"] == ("systemctl --user: not checked from the console (its unit blocks the user bus); "
+        assert f["text"] == ("systemctl --user: not checked from the console (it cannot reach the user bus); "
                              "`lhpc doctor` in a shell checks it")
 
 

@@ -1074,8 +1074,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         for key, user in (("systemctl", False), ("systemctl-user", True)):
             chk = hardware.check_systemctl(sys, user=user)
             if user and not chk.ok and os.environ.get("INVOCATION_ID") and not self._user_bus_ok():
-                add("system", key, "info", "systemctl --user: not checked from the console (its unit blocks the user "
-                    "bus); `lhpc doctor` in a shell checks it")          # the console's sandbox, not a missing linger
+                add("system", key, "info", "systemctl --user: not checked from the console (it cannot reach the user "
+                    "bus); `lhpc doctor` in a shell checks it")          # no user-bus access, not a missing linger
                 continue
             linger = linger_command() if user and not chk.ok else ""
             add("system", key, "ok" if chk.ok else "warn", f"systemctl{' --user' if user else ''}: {chk.detail}",
