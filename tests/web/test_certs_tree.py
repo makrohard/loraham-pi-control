@@ -122,3 +122,22 @@ def test_the_auto_install_crumbs_name_the_levels_as_the_tree_does(web):
     page = _doc(c, "/auto-install").find("nav", class_="crumbs")[0].text
     assert sibling.endswith(" › Install › LHPC-Update"), sibling
     assert page == sibling.removesuffix("LHPC-Update") + label, page
+
+
+def test_server_certificate_offers_the_ca_download_once_the_pki_exists(web, csrf):
+    c = web()
+    server, pki = (f"webserver-row--certificates--{k}" for k in ("server", "pki"))
+
+    def panel(mid):
+        doc = _doc(c, f"/stacks/controller/menu/{mid}")
+        return doc.within(doc.by_id(mid))
+
+    before = panel(server)
+    assert [f for f in before.find("form") if f["action"] == "/webserver/tls-renew"]   # the panel rendered
+    assert not before.find("a", href="/webserver/ca.crt")                              # no PKI, no button
+
+    assert c.post("/webserver/init", data={"_csrf": csrf(c)}).status_code == 302
+
+    [button] = panel(server).find("a", href="/webserver/ca.crt")
+    assert button.has_class("button") and button.has_attr("download")
+    assert panel(pki).find("a", href="/webserver/ca.crt")                              # the PKI link stays
