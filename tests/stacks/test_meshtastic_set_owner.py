@@ -69,7 +69,7 @@ def _run(monkeypatch, capsys, on_connect=(), in_set_owner=(), on_wait=()):
 
     class TCPInterface:
         def __init__(self, hostname, debugOut=None, noProto=False, connectNow=True, portNumber=4403,
-                     **kwargs):
+                     noNodes=False, timeout=300):
             log.append(("connect", hostname, portNumber))
             self.localNode = Node(self)
             publish(on_connect, self)
