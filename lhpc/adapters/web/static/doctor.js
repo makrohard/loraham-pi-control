@@ -3,6 +3,8 @@
 // "Run again", and at load only on the level's own page (its frame names the level: data-level). Never on
 // `toggle`: hash links and the open-state restore open <details> by script and must not run doctor. A sequence
 // number drops a reply to an earlier run. Delegated on the document.
+// A fix's result block (.doctor-fix-result, before .doctor-out) moves after each run into the slot of its finding
+// (data-fix-slot equal to its data-fix, compared as strings); with no such finding it stays where the server put it.
 (function () {
   "use strict";
 
@@ -23,7 +25,16 @@
     out.appendChild(again);
   }
 
+  function place(out, block) {
+    var slots = out.querySelectorAll(".doctor-fix-slot");
+    for (var i = 0; i < slots.length; i++) {
+      if (slots[i].dataset.fixSlot === block.dataset.fix) { slots[i].appendChild(block); return; }
+    }
+  }
+
   function run(out) {
+    var block = out.parentNode.querySelector(".doctor-fix-result");
+    if (block && out.contains(block)) out.parentNode.insertBefore(block, out);   // a new run keeps the block
     var seq = (out.drSeq || 0) + 1;
     out.drSeq = seq;
     out.setAttribute("aria-busy", "true");
@@ -32,6 +43,7 @@
       .then(function (html) {
         if (out.drSeq !== seq) return;
         out.innerHTML = html;                       // the server's fragment, escaped by its template
+        if (block) place(out, block);
         done(out);
       }, function (err) {
         if (out.drSeq !== seq) return;

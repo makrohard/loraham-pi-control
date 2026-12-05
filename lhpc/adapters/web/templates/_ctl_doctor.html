@@ -1,9 +1,23 @@
 {# Doctor (Apps › LoRaHAM Pi Control › Doctor): the same checks as `lhpc doctor`. The Apps page never runs it and
    never renders it open: doctor.js fetches /doctor/result on a click that opens the level, on "Run again", and at
-   load only on the level's own page (menu_page.html's data-level). The block is the same on both pages. #}
+   load only on the level's own page (menu_page.html's data-level). The block is the same on both pages.
+   A fix that posts (reissue) returns to the Doctor page: its result (addressed "@doctor-fix") and, after a reissue,
+   the one-time passphrase render in the fix block at the top; doctor.js moves it under its finding. #}
+{% from "_macros.html" import panel_banner %}
 <details class="advcfg doctor" id="controller-doctor">
   <summary>Doctor</summary>
   <div class="body">
+    {% set fix_rs = own_results("doctor-fix") %}
+    {% if fix_rs or doctor_pw %}
+    <div class="doctor-fix-result" data-fix="{{ doctor_fix }}" aria-live="polite">
+      {{ panel_banner(fix_rs) }}
+      {% if doctor_pw %}
+      <p class="depnote depnote-ok">One-time passphrase (record it now; it is not shown again):
+        <code class="doctor-passphrase">{{ doctor_pw }}</code></p>
+      {% endif %}
+      {% if doctor_dl %}<p><a href="{{ doctor_dl }}">Download .p12</a></p>{% endif %}
+    </div>
+    {% endif %}
     <div class="doctor-out" aria-live="polite" data-src="{{ url_for('doctor_result') }}">
       <p class="muted">Not run yet.</p>
     </div>

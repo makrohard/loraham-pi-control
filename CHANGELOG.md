@@ -17,6 +17,7 @@
   it or press Run again.
 - Doctor's build, install and update fixes are buttons that start the task; other commands are copy boxes, and a
   fix on a settings page links to it.
+- Doctor reissues a client certificate marked for expiry with one button and shows the new passphrase once.
 
 Added
 

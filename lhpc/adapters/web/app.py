@@ -1694,12 +1694,25 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         monitor_view = (request.args.get("view") if request.args.get("view") in kinds else kinds[0]) \
             if mid == _submenus.monitor_id(owner) else ""
         page_rid = here.vars["radio"]["rid"] if monitor_view else _submenus.id_radio(mid)
-        body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view})
+        fix = _doctor_fix_vars(mid)
+        body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view, **fix})
         # `body` is the output of Jinja's own autoescaped render of the level's partial, not request text
         return render_template("menu_page.html", body=Markup(_open_first_details(body)), here=here,  # noqa: S704
                                page_rid=page_rid, monitor_view=monitor_view,   # UI-REORG s4: a Monitor/Live full page
                                crumbs=[(m.label, _level_url(owner, m.id, request.args.get("radio"))) for m in path],
                                show_url=_stacks_place(owner, mid), **ctx)
+
+    def _doctor_fix_vars(mid: str) -> dict:
+        """The Doctor page's fix block: the fix id of ?fix= (only echoed, escaped), and after a reissue the one-time
+        passphrase (taken once from its slot; every answer is no-store) and, from a loopback client, the bundle's
+        download link."""
+        if mid != "controller-doctor":
+            return {}
+        fix = request.args.get("fix", "")
+        pw = _passphrases.take(request.args.get("pw", "")) if request.args.get("pw") else None
+        label = fix.partition("reissue:")[2] if fix.startswith("reissue:") else ""
+        dl = url_for("webserver_cert_download", label=label) if pw and label and peer_is_loopback() else ""
+        return {"doctor_fix": fix, "doctor_pw": pw, "doctor_dl": dl}
 
     def _show_url(owner: str, mid: str) -> str:
         """F12: a log page's "‹ show in Stacks" link: its level's place (_stacks_place) when `mid` is a level of
@@ -3514,6 +3527,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                           "loopback session (remote download is refused).", "warn")
                 return redirect(url_for("stacks_overview", pw=_passphrases.put(pw)) + "#webserver-row")
             flash(r.summary, "err")
+        elif op == "reissue":
+            return _doctor_reissue(label)
         elif op == "revoke":
             # Typed confirmation: the operator must type the exact certificate label to revoke it.
             if f.get("confirm_phrase", "").strip() != label:
@@ -3524,6 +3539,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         else:
             flash("unknown certificate action", "err")
         return _ws_back()
+
+    def _doctor_reissue(label: str):
+        """Doctor's reissue fix: the result (summary + every detail line) goes to the Doctor page's fix block, the
+        one-time passphrase through the same one-shot slot as issue. A new bundle exists also when the reload after
+        the revoke failed (ok False, `bundle_created`): its passphrase must still be shown."""
+        pw = _secrets.token_urlsafe(18)         # one-time; shown once, never persisted/logged
+        r = service.webserver_cert_reissue(label, pw, _accept_unverified_clock())
+        new, sev = r.ok or bool(r.data.get("bundle_created")), ("ok" if r.ok else "err") + " @doctor-fix"
+        flash(f"{r.summary}. The one-time passphrase is shown below; record it now." if new else r.summary, sev)
+        for line in r.details:
+            flash(line, sev)
+        if new and not peer_is_loopback():
+            flash("Bundle created; a NEW bundle can be downloaded only from a loopback session (remote download is "
+                  "refused).", "warn @doctor-fix")
+        elif new:
+            flash("Bundle ready — download it now from this loopback session.", "info @doctor-fix")
+        return redirect(url_for("menu_page", owner="controller", mid="controller-doctor", fix=f"reissue:{label}",
+                                pw=_passphrases.put(pw) if new else None))
 
     @app.route("/webserver/ca.crt")
     def webserver_ca_download():

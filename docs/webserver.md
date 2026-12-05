@@ -218,7 +218,9 @@ does not replace it, `tls-renew` then `apply` under a verified clock does. End d
 - server: the Webserver panel, `lhpc webserver status` and `lhpc doctor`, with the renewal
   commands from 30 days before the end; an expired one makes `lhpc doctor` non-OK;
 - client: marked in the console list and `cert list` from 60 days before expiry (active ones),
-  with a `lhpc doctor` line; `cert reissue <label>` and install the new bundle.
+  with a `lhpc doctor` line; `cert reissue <label>` and install the new bundle. The web Doctor
+  page offers the same reissue as a button and shows the new passphrase once; the bundle
+  downloads only from a loopback client.
 
 ### The clock gate
 
