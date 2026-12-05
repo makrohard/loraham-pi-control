@@ -9,6 +9,8 @@ import pytest
 from doctor_boxes import BOXES, doctor_box
 from htmlq import parse
 
+from lhpc.core.doctor_findings import GROUPS
+
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
 TASK_OPS = ("build", "install", "update")                            # the fixes the web runs as /action tasks
 LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",
@@ -59,7 +61,7 @@ def test_doctor_result_renders_groups_verdict_and_badges(web, monkeypatch, tmp_p
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
 
-    order = []
+    rank = {}
     for gid in dict.fromkeys(f["group"] for f in found):
         fs = [f for f in found if f["group"] == gid]
         problems = [f for f in fs if f["severity"] in ("warn", "err")]
@@ -67,7 +69,7 @@ def test_doctor_result_renders_groups_verdict_and_badges(web, monkeypatch, tmp_p
         el = doc.by_id(f"doctor-group-{gid}")
         assert el.has_attr("open") == bool(problems), gid
         group = doc.within(el)
-        order.append((doc.index(el), 2 if "err" in {f["severity"] for f in fs} else 1 if problems else 0))
+        rank[gid] = 2 if "err" in {f["severity"] for f in fs} else 1 if problems else 0
         uls = group.find("ul", class_="doctor-problems")
         assert len(uls) == (1 if problems else 0), gid
         _same(group, group.within(uls[0]).find("li", class_="doctor-finding") if uls else [], problems)
@@ -80,7 +82,8 @@ def test_doctor_result_renders_groups_verdict_and_badges(web, monkeypatch, tmp_p
             label = " · ".join([f"{n_ok} OK"] * bool(n_ok) + [f"{n_info} INFO"] * bool(n_info))
             assert fold.find("summary")[0].text == label, gid
             _same(fold, fold.find("li", class_="doctor-finding"), rest)
-    assert [rank for _i, rank in sorted(order)] == sorted((rank for _i, rank in order), reverse=True)
+    shown = [el["id"].removeprefix("doctor-group-") for el in doc.find("details", class_="doctor-group")]
+    assert shown == sorted((g for g in GROUPS if g in rank), key=lambda g: -rank[g])   # ERR, WARN, rest; each in GROUPS order
 
     verdict = doc.find("p", class_="doctor-verdict")[0].text
     errs = [f["text"].split(": ", 1)[0] for f in found if f["severity"] == "err"]
