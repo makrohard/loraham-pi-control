@@ -99,6 +99,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "binary_target": "read-only",
     "boot_restore_enabled": "read-only",
     "boot_restore_status": "read-only",
+    "box_name": "read-only",
     "build_inputs_path": "read-only",
     "build_inputs_text": "read-only",
     "build_remedy": "read-only",
