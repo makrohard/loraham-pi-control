@@ -187,8 +187,8 @@ class DemoService(ControllerService):
                 d["detail"] = "present"
         return d
 
-    def system_deps(self, target: str):
-        return [self._satisfy(d) for d in super().system_deps(target)]
+    def system_deps(self, target: str, source: str = ""):
+        return [self._satisfy(d) for d in super().system_deps(target, source=source)]
 
     def controller_system_deps(self) -> list:                    # service_selfupdate.py:115, LHPC's own (the LHPC row)
         groups = super().controller_system_deps()
@@ -548,8 +548,8 @@ class DemoService(ControllerService):
         """A built component's build inputs are the ones it was built from (the demo builds nothing to drift)."""
         return self._d(self._sid(comp))["built"]
 
-    def fetched_artifacts_present(self, stack_id: str) -> bool:     # a fetched package's tree on disk (app.py:1200)
-        return self._d(self._sid(stack_id))["installed"]
+    def fetched_artifacts_present(self, target: str) -> bool:   # a fetched package's tree on disk (lhpc/adapters/web/app.py:1298)
+        return self._d(self._sid(target))["installed"]
 
     def _auto_install_stack_installed(self, st) -> bool:   # service_auto_install.py:767 reads the source leaves
         return self._d(st.id)["installed"]
