@@ -415,6 +415,22 @@ def test_the_bulk_policy_covers_every_page(tmp_path, monkeypatch):
     assert len(set(ports.values())) == 3 and all(p > 0 for p in ports.values())
 
 
+
+def test_a_busy_config_lock_reaches_the_bulk_policy_unchanged(tmp_path, monkeypatch):
+    # The busy reason (e.g. an install running for its whole run) is passed on with no advice of the site's own.
+    import contextlib
+    monkeypatch.setattr(service_webserver, "PAGE_KINDS", ("solo", "two", "two-b"))
+    svc = _svc(tmp_path)
+
+    @contextlib.contextmanager
+    def busy(paths, timeout=0):
+        raise cfgmod.ConfigLockBusy("held by another save")
+        yield
+    monkeypatch.setattr(cfgmod, "config_lock", busy)
+    r = svc.stack_webs_configure_apply(mode="local", scheme="https", access_mode="local-open-remote-auth", cidrs=[])
+    assert (r.ok, r.summary) == (False, "web-UI config not saved — held by another save")
+    assert not _stackweb(tmp_path)
+
 # --- the CLI -----------------------------------------------------------------------------------
 
 def test_cli_proxy_names_the_valid_page_ids_on_an_unknown_one(tmp_path, monkeypatch, capsys):

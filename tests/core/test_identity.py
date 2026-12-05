@@ -425,6 +425,21 @@ def test_global_change_is_atomic_and_lock_serialized(tmp_path, monkeypatch):
         svc.save_config_bundle("chat", callsign="XX0XXA")
 
 
+def test_a_busy_config_lock_reaches_the_identity_save_unchanged(tmp_path, monkeypatch):
+    # The busy reason (e.g. an install running for its whole run) is passed on with no advice of the site's own.
+    import contextlib
+    from lhpc.core import config as cfgmod
+    svc = _svc(tmp_path)
+
+    @contextlib.contextmanager
+    def busy(paths, timeout=0):
+        raise cfgmod.ConfigLockBusy("held by another save")
+        yield
+    monkeypatch.setattr(cfgmod, "config_lock", busy)
+    r = svc.set_operator_identity(callsign="XX0XXB")
+    assert (r.ok, r.summary) == (False, "settings not saved — held by another save")
+
+
 def test_poststart_refuses_bad_identity_before_any_runner_cancellation(tmp_path, monkeypatch):
     # poststart bypassed identity enforcement and fed raw {callsign}
     # substitution to identity-bearing post steps.

@@ -1447,7 +1447,7 @@ class WebserverOpsMixin:
         except _config.ConfigRecoveryRequired as exc:
             return ActionResult(False, f"web-UI config not saved — {exc}")
         except _config.ConfigLockBusy as exc:
-            return ActionResult(False, f"configuration is busy — try again shortly ({exc})")
+            return ActionResult(False, f"web-UI config not saved — {exc}")
         self._invalidate_config()
         details = [f"  {sid}: port {c.port}" + ("" if keeps_port[sid]
                                                 else " (assigned default)")

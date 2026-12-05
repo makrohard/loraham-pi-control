@@ -39,8 +39,7 @@ SPI = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "
 STICK3 = radios.Radio("r3", "stick", "meshstick-1262", "868", usb_port="1-1.9")
 SPARE = radios.Radio("r4", "spare", "meshstick-1262", "868", usb_serial="SPARE0001")
 DEADLINE = 20.0
-BUSY = "the hardware list is busy (config is busy — a long-running operation holds it; try again shortly); nothing was " \
-       "changed — try again"
+BUSY = "hardware list not changed — config is busy — a long-running operation holds it; try again shortly"
 
 
 def _two_sticks(monkeypatch):
@@ -266,6 +265,25 @@ def test_a_busy_lock_refuses_an_add_a_bind_and_the_setup_and_changes_nothing(tmp
         assert radio_start.setup_radios(paths, "loraham") == (False, f"hardware list: not written: {BUSY}")
     assert (tmp_path / "config" / "radios.toml").read_bytes() == before
     assert sorted(p.name for p in (tmp_path / "config").iterdir()) == [".lock", "radios.toml"]
+
+
+def test_an_add_while_an_install_runs_says_so_and_changes_nothing(tmp_path, monkeypatch):
+    # The measured case: a CH341 stick added while an install holds the config lock for its whole run. The install's
+    # lease (a live pid: this test's) gives the reason, in the hardware list's one wrapper, with no "try again".
+    from lhpc.core import auto_install
+    radios_fixture.write(tmp_path, (*SPI, STICK3))
+    _two_sticks(monkeypatch)
+    svc, paths = _svc(tmp_path), Paths(runtime_root=tmp_path)
+    (tmp_path / "state").mkdir(exist_ok=True)
+    assert auto_install.write_lease(paths, "a" * 32, os.getpid(), {"starttime": 1, "pgid": 1, "sid": 1,
+                                    "exec": "/bin/false", "argv_fp": "x", "argv_len": 1}, ["daemon"], ["src/x"])
+    before = (tmp_path / "config" / "radios.toml").read_bytes()
+    _busy_lock(monkeypatch)
+    with _holder(tmp_path):
+        assert radio_start.add_usb(svc, "meshstick-1262", "1-1.3") == (
+            False, "hardware list not changed — an install is running — settings and hardware changes are refused "
+                   "until it ends", False)
+    assert (tmp_path / "config" / "radios.toml").read_bytes() == before
 
 
 # ---- the save itself -------------------------------------------------------------------------------------
