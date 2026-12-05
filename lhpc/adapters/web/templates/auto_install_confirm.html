@@ -25,6 +25,7 @@
           {% if v.tx %}<input type="hidden" name="tx:{{ sid }}" value="yes">{% endif %}
         {% endfor %}
         <input type="hidden" name="confirm_token" value="{{ confirm_token }}">
+        {% if in_tree %}<input type="hidden" name="from" value="tree">{% endif %}
         <p><button class="warnbtn" type="submit">Yes — run everything and transmit</button></p>
       </form>
     </div>

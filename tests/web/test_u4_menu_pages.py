@@ -84,10 +84,11 @@ def _expanded(c, owner, radio=""):
 
 
 # U5 (rule 21): a level whose page is an existing route; its "page ›" and its tree entry link that route.
-# LOGS-IN-TREE: the controller's, the webserver's and the firewall's logs; a program's log is /logs/<program>, a
+# LOGS-IN-TREE: the controller's, the webserver's and the firewall's logs, and Install Stacks; a program's log is /logs/<program>, a
 # stack's RF log /logs/<its writer>?job=… (the writers by hand, the registry's)
 _OWN_PAGES = {"/hardware": ("daemon", "stack-hardware-daemon"), "/controller/logs": ("controller", "controller-logs"),
-              "/webserver/logs": ("controller", "webserver-row--logs"), "/firewall/logs": ("controller", "firewall-row--log")}
+              "/webserver/logs": ("controller", "webserver-row--logs"), "/firewall/logs": ("controller", "firewall-row--log"),
+              "/auto-install": ("controller", "controller-install-stacks")}
 _RF_WRITERS = {"daemon": "loraham-daemon", "kiss": "loraham-kiss-tnc", "meshcom": "meshcom-bridge",
                "meshtastic": "meshtastic", "meshcore": "meshcore-node", "reticulum": "rns"}
 

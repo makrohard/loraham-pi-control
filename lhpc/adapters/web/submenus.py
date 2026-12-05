@@ -37,7 +37,8 @@ class Dest:
 OWN_PAGES = {"stack-hardware-daemon": Dest("hardware_view"),
              "controller-logs": Dest("controller_logs"),
              "webserver-row--logs": Dest("webserver_logs"),
-             "firewall-row--log": Dest("firewall_logs")}
+             "firewall-row--log": Dest("firewall_logs"),
+             "controller-install-stacks": Dest("auto_install_page")}
 _PROGRAM_LOG, _RF_LOG, _BUILD_LOG = "log-", "rflog-", "build-"
 
 
@@ -206,6 +207,7 @@ def controller_menus(ctx: dict) -> list[Submenu]:
 
     add("controller-install", "controller-row", "Install", "_ctl_install.html")           # F1: his proposal C
     add("controller-update", "controller-install", "LHPC-Update", "_ctl_update.html")
+    add("controller-install-stacks", "controller-install", "Install Stacks", "_ctl_install_stacks.html")
     add("controller-system-deps", "controller-install", "Dependencies", "_dependencies.html")
     add("controller-doctor", "controller-row", "Doctor", "_ctl_doctor.html")              # right after Install
     add("operator-callsign", "controller-row", "Global operator callsign", "_ctl_callsign.html")

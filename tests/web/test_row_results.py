@@ -19,6 +19,9 @@ EXEMPT = {                                           # route -> why its controls
     "radio_set": "the daemon radio Apply answers in place (no redirect)",
     "dep_note_dismiss": "the persistent notice's own server close (it is a banner's ✕, not an action row)",
     "hardware_changes_dismiss": "the persistent notice's own server close",
+    **dict.fromkeys(("auto_install_start", "auto_install_ack", "auto_install_abort_route"),
+                    "the Auto-install view, also its page's body: from the Install Stacks level its result shows under "
+                    "the level (the level fallback), on /auto-install on top"),
 }
 ADDRESSED = {                                        # route -> the row address its route flashes to (= its slot id)
     "stack_config_save": "stack-cfgacts-", "stack_config_reset": "stack-cfgacts-",

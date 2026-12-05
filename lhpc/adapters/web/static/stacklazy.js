@@ -84,7 +84,7 @@
   }
 
   function init() {
-    document.querySelectorAll("details.stackrow").forEach(wire);
+    document.querySelectorAll("details.stackrow, details.lazylevel").forEach(wire);
   }
 
   if (document.readyState === "loading") {

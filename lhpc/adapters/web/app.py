@@ -382,7 +382,7 @@ _DOCTOR_RANK = {"ok": 0, "info": 0, "warn": 1, "err": 2}
 # A doctor link fix's page: the controller level and its name, one per doctor_findings.LINKS id ("hardware-usb" is
 # the USB setup on /hardware, not a level).
 _DOCTOR_LINKS = {"operator": ("operator-callsign", "Global operator callsign"), "gps": ("gps-row", "Position (GPS)"),
-                 "install-stacks": ("controller-install", "Install"),
+                 "install-stacks": ("controller-install-stacks", "Install › Install Stacks"),
                  "firewall": ("firewall-apply", "Firewall › Apply & commands"), "hardware-usb": ("", "Hardware › USB setup")}
 
 
@@ -834,8 +834,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     _SRC_LABELS = (("binary", "Binary (prebuilt)"), ("pinned", "Known working"),
                    ("dev", "Development"), ("stable", "Latest stable"))
 
-    @app.get("/auto-install")
-    def auto_install_page():
+    def _auto_install_ctx() -> dict:
+        """The auto-install view's context: ONE builder for the /auto-install page and the Install Stacks level's body
+        (GET /auto-install/body), so the two can never differ."""
         st = service.auto_install_status()
         mode = service.auto_install_mode()
         running = service.auto_install_running()
@@ -875,17 +876,32 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if (not running and not needs_ack
                     and st.get("state") in ("completed", "completed-with-failures", "aborted")):
                 complog_seed = service.auto_install_component_log_seed(st["run_id"])
-        return render_template(
-            "auto_install.html", version=__version__,
-            st=st, mode=mode, running=running, gate=gate, needs_ack=needs_ack,
-            recovery=recovery, orphan_risk=orphan_risk,
-            needs_process_confirmation=needs_process_confirmation,
-            starting=starting, starting_run=starting_run,
-            tests_off=bool(st and not st.get("unsafe") and ai_mod.tests_off(st)),
-            spawn_failed=spawn_failed, dep_preflight=service.auto_install_dep_preflight(),
-            log_seed=chunk.get("data", ""), complog_seed=complog_seed, src_labels=_SRC_LABELS,
-            rows=(_rows := service.auto_install_rows()),
-            ai_form=auto_install_form.view(_rows, session.get(auto_install_form.SESSION_KEY)))
+        rows = service.auto_install_rows()
+        return {
+            "st": st, "mode": mode, "running": running, "gate": gate, "needs_ack": needs_ack,
+            "recovery": recovery, "orphan_risk": orphan_risk,
+            "needs_process_confirmation": needs_process_confirmation,
+            "starting": starting, "starting_run": starting_run,
+            "tests_off": bool(st and not st.get("unsafe") and ai_mod.tests_off(st)),
+            "spawn_failed": spawn_failed, "dep_preflight": service.auto_install_dep_preflight(),
+            "log_seed": chunk.get("data", ""), "complog_seed": complog_seed, "src_labels": _SRC_LABELS,
+            "rows": rows, "ai_form": auto_install_form.view(rows, session.get(auto_install_form.SESSION_KEY))}
+
+    @app.get("/auto-install")
+    def auto_install_page():
+        return render_template("auto_install.html", version=__version__, **_auto_install_ctx())
+
+    @app.get("/auto-install/body")
+    def auto_install_body():
+        # The Install Stacks level's body, fetched when the level opens (stacklazy.js); GET-safe, read-only.
+        return render_template("_auto_install_body.html", in_tree=True, **_auto_install_ctx())
+
+    def _ai_back():
+        """Where an auto-install POST returns: the Install Stacks level on Apps when its form sat there (from=tree,
+        stacks_state.js reopens the level), else the /auto-install page."""
+        if request.form.get("from") == "tree":
+            return redirect(url_for("stacks_overview") + "#controller-install-stacks")
+        return redirect(url_for("auto_install_page"))
 
     _TX_CONFIRM_TTL_S = 300.0
     # Single use of an RF confirmation, held in THIS web process (one process, waitress threads): the
@@ -974,7 +990,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         errs = service.auto_install_check_selection(selection)
         if errs:
             flash(errs[0], "warn")
-            return redirect(url_for("auto_install_page"))
+            return _ai_back()
         if any(v["tx"] for v in selection.values()):
             token = request.form.get("confirm_token", "")
             if not token:
@@ -983,17 +999,17 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 token = _stage_tx_confirmation(canonical)
                 return render_template(
                     "auto_install_confirm.html", version=__version__, selection=selection, canonical=canonical,
-                    confirm_token=token, src_labels=_SRC_LABELS)
+                    confirm_token=token, src_labels=_SRC_LABELS, in_tree=request.form.get("from") == "tree")
             why = _consume_tx_confirmation(token, canonical)
             if why:
                 flash(f"RF confirmation refused: {why}.", "warn")
-                return redirect(url_for("auto_install_page"))
+                return _ai_back()
         _job, err = service.spawn_auto_install_job(selection)
         if err:
             flash(err, "warn")
         else:
             flash("auto-install run started — this can take several minutes.", "ok")
-        return redirect(url_for("auto_install_page"))
+        return _ai_back()
 
     @app.post("/auto-install/ack")
     def auto_install_ack():
@@ -1002,7 +1018,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         res = service.auto_install_ack(
             confirm_orphan=request.form.get("confirm_orphan") == "yes")
         flash(res.summary, "ok" if res.ok else "warn")
-        return redirect(url_for("auto_install_page"))
+        return _ai_back()
 
     @app.post("/auto-install/abort")
     def auto_install_abort_route():
@@ -1010,7 +1026,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         res = service.auto_install_abort(request.form.get("run_id", ""))
         flash(res.summary, "ok" if res.ok else "warn")
-        return redirect(url_for("auto_install_page"))
+        return _ai_back()
 
     @app.get("/api/auto-install")
     def auto_install_api():

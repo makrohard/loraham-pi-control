@@ -1,6 +1,7 @@
 """GUI-SMALL (0.14.0, maintainer's word 11-18): (1) a web proxy's "Monitor · rN" page is its "Info · rN" page, for
-every web proxy, everywhere it shows (level id `--info`); (2) the Auto-install page, which
-the tree does not list, carries the crumb line of the other pages: "All menus · Home › Apps › <the page>"."""
+every web proxy, everywhere it shows (level id `--info`); (2) the Auto-install page carries the crumb line of the other
+pages: "All menus · Home › Apps › …"; B5: it is the Install Stacks level's page, so the line names its place in the
+tree."""
 
 from __future__ import annotations
 
@@ -43,27 +44,28 @@ def _text(el):
     return re.sub(r"\s+", " ", el.text).strip()
 
 
-# ---- (2) the crumb line on the page outside the tree -----------------------------------------------------------
+# ---- (2) the Auto-install page's crumb line ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("path,here", [("/auto-install", "Auto-install")])
 @pytest.mark.parametrize("radio", ["", "r1"])
-def test_the_pages_outside_the_tree_show_all_menus_home_apps_and_their_name(tmp_path, web, path, here, radio):
+def test_the_auto_install_page_shows_all_menus_and_its_place_in_the_tree(tmp_path, web, radio):
     c, _svc = _client(web, tmp_path, radios=bool(radio))
-    html = _html(c, path + (f"?radio={radio}" if radio else ""))
+    html = _html(c, "/auto-install" + (f"?radio={radio}" if radio else ""))
     doc = parse(html)
     line = doc.find("div", class_="crumbline")
-    assert len(line) == 1, path
+    assert len(line) == 1
     # the first thing of the page's content: before the cards (and before an ack banner)
     assert html.index('class="crumbline"') < html.index('class="card"')
     links = doc.within(line[0]).find("a")
     assert [(_text(a), a["href"]) for a in links] == [
-        ("All menus", "/stacks/menus" + (f"?radio={radio}" if radio else "")), ("Home", "/"), ("Apps", "/stacks")]
+        ("All menus", "/stacks/menus" + (f"?radio={radio}" if radio else "")), ("Home", "/"), ("Apps", "/stacks"),
+        ("LoRaHAM Pi Control", "/stacks/controller/menu/controller-row"),
+        ("Install", "/stacks/controller/menu/controller-install")]
     # "All menus" stands before the crumbs' <nav> (as on every other page), the page's name is the last crumb
     nav = doc.within(line[0]).find("nav", class_="crumbs")
     assert len(nav) == 1 and nav[0]["aria-label"] == "You are here"
     assert "All menus" not in _text(nav[0])
-    assert _text(nav[0]) == f"Home › Apps › {here}"
-    assert [_text(s) for s in doc.within(nav[0]).find("span", class_="here")] == [here]
+    assert _text(nav[0]) == "Home › Apps › LoRaHAM Pi Control › Install › Install Stacks"
+    assert [_text(s) for s in doc.within(nav[0]).find("span", class_="here")] == ["Install Stacks"]
 
 
 def test_the_auto_install_crumb_line_stands_before_the_acknowledge_banner(tmp_path, web):

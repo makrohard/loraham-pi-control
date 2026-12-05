@@ -1,0 +1,7 @@
+{#- Where the Auto-install page sits: Home › Apps › LoRaHAM Pi Control › Install › Install Stacks (it is the Install
+    Stacks level's page). The links are the tree's level pages and the labels are the levels' (submenus.py; a test
+    keeps them equal). The last crumb is plain text: the page's cards keep their own headings. -#}
+<div class="crumbline">{% include "_crumbs_all.html" %}<nav class="crumbs" aria-label="You are here"><a href="{{ url_for('dashboard') }}">Home</a> ›
+  <a href="{{ url_for('stacks_overview') }}">Apps</a> ›
+  <a href="{{ level_url('controller', 'controller-row') }}">LoRaHAM Pi Control</a> ›
+  <a href="{{ level_url('controller', 'controller-install') }}">Install</a> › <span class="here">Install Stacks</span></nav></div>

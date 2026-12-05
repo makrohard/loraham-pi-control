@@ -20,8 +20,9 @@ REISSUE_NOTE = ("After it, a browser that uses this certificate must import the 
                 "downloads only on the box itself.")
 FORM_ACTION = {**dict.fromkeys(TASK_OPS, "/action"), "reissue": "/webserver/cert",
                "repair-integration": REPAIR_FORM[0]}                 # every fix the web posts
-LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",
-              "firewall": "Firewall › Apply & commands", "hardware-usb": "Hardware › USB setup"}
+LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)",
+              "install-stacks": "Install › Install Stacks", "firewall": "Firewall › Apply & commands",
+              "hardware-usb": "Hardware › USB setup"}
 
 
 def _box(web, monkeypatch, tmp_path, name):
@@ -236,6 +237,7 @@ def test_every_doctor_link_id_renders_as_a_named_link(web, monkeypatch, tmp_path
     links = _links(parse(r.get_data(as_text=True)))
     assert set(links) == set(LINK_NAMES.values()) and all(links.values()), links
     assert links["Hardware › USB setup"] == ["/hardware#usb-setup"]                 # the section, not only the page
+    assert links["Install › Install Stacks"] == ["/auto-install"]                   # the level's own page (OWN_PAGES)
 
 
 def _counting(web):

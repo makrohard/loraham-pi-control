@@ -342,7 +342,8 @@ def test_g1_w2_2_the_pages_radio_is_picked_in_every_instance_selector(tmp_path, 
         picked = [o["value"] for o in s.find("option") if o.has_attr("selected")]
         assert picked and all(v.endswith(f"@{rid}") for v in picked), picked
     urls = [e["data-body-url"] for e in doc.find("div", class_="lazy-body")]
-    assert urls and all(f"radio={rid}" in u for u in urls)
+    stacks = [u for u in urls if u.startswith("/stacks/")]                  # the stack bodies (Install Stacks: no radio)
+    assert stacks and all(f"radio={rid}" in u for u in stacks) and set(urls) - set(stacks) == {"/auto-install/body"}
 
 
 def test_g1_w2_2_w1s_daemon_panel_link_opens_the_same_radio(tmp_path, web):

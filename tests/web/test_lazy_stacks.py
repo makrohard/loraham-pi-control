@@ -13,6 +13,12 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 
+def _stack_bodies(doc):
+    """The deferred stack bodies (a stack row's placeholder fetches /stacks/<sid>/body); the Install Stacks level's
+    placeholder is a level, not a stack."""
+    return [d for d in doc.find("div", class_="lazy-body") if d["data-body-url"].startswith("/stacks/")]
+
+
 def _client(web, tmp_path):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
@@ -23,7 +29,7 @@ def test_closed_stack_bodies_are_deferred(tmp_path, web):
     c, svc = _client(web, tmp_path)
     body = c.get("/stacks").get_data(as_text=True)
     n = len(svc.stacks())
-    assert len(parse(body).find("div", class_="lazy-body")) == n   # every (closed) stack body is deferred
+    assert len(_stack_bodies(parse(body))) == n                    # every (closed) stack body is deferred
     assert "stacklazy.js" in body and "data-body-url" in body
 
 
@@ -73,7 +79,7 @@ def test_remembered_open_row_renders_inline_and_open(tmp_path, web):
     row = doc.by_id("stackrow-kiss")
     assert row.has_attr("open")                                    # opened at first paint
     assert not doc.within(row).find("div", class_="lazy-body")     # body inline, not deferred
-    assert len(doc.find("div", class_="lazy-body")) == len(svc.stacks()) - 1  # all other rows stay lazy
+    assert len(_stack_bodies(doc)) == len(svc.stacks()) - 1        # all other rows stay lazy
 
 
 def test_closed_placeholder_has_noscript_fallback_link(tmp_path, web):
@@ -144,7 +150,7 @@ def test_the_noscript_fallback_link_keeps_the_page_radio(tmp_path, web):
     so the server-side render shows the radio the operator picked, not the default one."""
     c, svc = _client(web, tmp_path)
     doc = parse(c.get("/stacks?radio=r1").get_data(as_text=True))
-    rows = doc.find("div", class_="lazy-body")
+    rows = _stack_bodies(doc)
     assert len(rows) == len(svc.stacks())
     for row in rows:
         assert "radio=r1" in row["data-body-url"]

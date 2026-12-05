@@ -1088,7 +1088,6 @@ def test_pages_use_auto_install_label(tmp_path, web):
     assert "<title>Auto-install" in body                         # page title renamed
     assert ">Auto-install</button>" in body                      # submit button renamed
     stacks = c.get("/stacks").data.decode()
-    assert ">Auto-install</button>" in stacks                    # stacks-page entry button
     assert "This can take several minutes" not in stacks         # deleted on the stacks page
 
 
@@ -1313,3 +1312,73 @@ def test_the_limit_a_used_token_is_remembered_for_256_later_consumptions_whateve
     c.set_cookie("session", cookie_t)
     c.post("/auto-install/start", data=form_t)
     assert len(spawned) == (1 + later) + (1 if later >= 256 else 0)
+
+
+# --- B5: the view inside the tree, Install › Install Stacks ----------------------------------------------------
+
+_LEVEL = "controller-install-stacks"
+_FROM = '<input type="hidden" name="from" value="tree">'
+
+
+def test_apps_renders_the_level_lazily_and_runs_no_auto_install_probe(tmp_path, monkeypatch, web):
+    c, svc = _client(web, tmp_path)
+    calls = []
+    # the body's own probes (auto_install_status is read on every page by the base layout's running-task banner)
+    for name in ("auto_install_rows", "auto_install_dep_preflight"):
+        real = getattr(type(svc), name)
+        monkeypatch.setattr(type(svc), name,
+                            lambda self, *a, _n=name, _r=real, **k: (calls.append(_n), _r(self, *a, **k))[1])
+    doc = parse(c.get("/stacks?open=controller-row").get_data(as_text=True))
+    level = doc.by_id(_LEVEL)
+    assert level is not None and level.tag == "details" and not level.has_attr("open")
+    assert [d["data-body-url"] for d in doc.within(level).find("div", class_="lazy-body")] == ["/auto-install/body"]
+    assert not calls, calls                                      # the body (and its probes) waits for the open
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["clear", "refused"])
+def test_the_level_body_is_the_pages_body(tmp_path, web, refused):
+    if refused:                                                  # an unreadable run state: the gate and its ack show
+        (tmp_path / "state").mkdir(parents=True)
+        (tmp_path / "state" / "auto-install.json").write_text("{broken")
+    c, _ = _client(web, tmp_path)
+    page = c.get("/auto-install").get_data(as_text=True)
+    assert ("Acknowledge &amp; recover" in page) is refused and (" disabled>Auto-install</button>" in page) is refused
+    r = c.get("/auto-install/body")
+    assert r.status_code == 200
+    body = r.get_data(as_text=True)
+    assert 'id="ai-form"' in body and "<html" not in body       # a fragment holding the start form
+    assert body.count(_FROM) == body.count("<form ")              # every form returns to the level
+    assert body.replace(_FROM, "").strip() in page                # the same view, from the same context
+
+
+@pytest.mark.parametrize("tree", [True, False], ids=["from-tree", "from-page"])
+def test_a_post_returns_where_its_form_sat(tmp_path, monkeypatch, web, csrf, tree):
+    c, svc = _client(web, tmp_path)
+    monkeypatch.setattr(type(svc), "spawn_auto_install_job", lambda self, *a, **k: ("l", None))
+    back = f"/stacks#{_LEVEL}" if tree else "/auto-install"
+    extra = {"from": "tree"} if tree else {}
+    tok = csrf(c, "/auto-install")
+    for url, data in (("/auto-install/start", _all_form(svc, tok, **extra)),
+                      ("/auto-install/ack", {"_csrf": tok, **extra}),
+                      ("/auto-install/abort", {"_csrf": tok, "run_id": "", **extra})):
+        r = c.post(url, data=data)
+        assert r.status_code == 302 and r.headers["Location"].removeprefix("http://localhost") == back, url
+    # the RF confirmation round: the confirm page carries `from`, its confirmed POST returns the same way
+    doc = parse(c.post("/auto-install/start", data=_all_form(svc, tok, source="stable", tx=True, **extra)).data)
+    assert (doc.field_default("from") == "tree") is tree
+    r = c.post("/auto-install/start", data=_all_form(svc, doc.field_default("_csrf"), source="stable", tx=True,
+                                                     confirm_token=doc.field_default("confirm_token"), **extra))
+    assert r.status_code == 302 and r.headers["Location"].removeprefix("http://localhost") == back
+
+
+def test_apps_has_no_auto_install_card_only_the_level(tmp_path, web):
+    c, _ = _client(web, tmp_path)
+    html = c.get("/stacks").get_data(as_text=True)
+    doc = parse(html)
+    level = doc.by_id(_LEVEL)
+    assert doc.within(level).find("div", class_="lazy-body")[0]["data-body-url"] == "/auto-install/body"
+    # every link to the page is the level's: its no-JS fallback inside it, and its "page ›" link
+    links = [a for a in doc.find("a") if a["href"] == "/auto-install"]
+    inside = doc.within(level).find("a", href="/auto-install")
+    assert len(inside) == 1 and [a for a in links if a not in inside and not a.has_class("pagelink")] == []
+    assert len(links) == 2 and ">Auto-install</button>" not in html

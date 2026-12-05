@@ -514,10 +514,10 @@ input.wide { width: 100%; min-width: 16rem; }
 }
 .advcfg summary { cursor: pointer; color: var(--muted); font-size: .8rem;
                   text-transform: uppercase; letter-spacing: .4px; }
-/* The Doctor result's group folds and Install › Dependencies' folds read as headings, not as the level's small caps
-   summary. */
-.advcfg .doctor-out summary, .advcfg .dep-fold > summary { color: inherit; font-size: inherit; text-transform: none;
-                                                           letter-spacing: normal; }
+/* The Doctor result's group folds, Install › Dependencies' folds and Install Stacks' Last run fold read as headings,
+   not as the level's small caps summary. */
+.advcfg .doctor-out summary, .advcfg .dep-fold > summary,
+.advcfg #ai-run > summary { color: inherit; font-size: inherit; text-transform: none; letter-spacing: normal; }
 .doctor-out summary h3 { display: inline; font-size: 1rem; margin: 0; }
 .act { display: inline-block; margin: 0; }
 .act button { background: var(--surface); color: var(--brand); border: 1px solid var(--brand); }
@@ -956,6 +956,5 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .card .body > .navtree { padding-left: 0; }
 .navtree li { margin: .15rem 0; }
 .navtree summary { cursor: pointer; font-weight: 600; padding: .25rem 0; }
-.navtree-other a { font-weight: 600; }   /* All menus' second card, the tree's top-entry look */
 .navtree .tree-self { margin: 0 0 .1rem 1.1rem; font-size: .85rem; }
 .navtree a { display: inline-block; padding: .25rem 0; }

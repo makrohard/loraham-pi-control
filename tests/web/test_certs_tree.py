@@ -67,8 +67,8 @@ def _children(doc, el):
 
 def test_the_controller_order(web):
     # UI-REORG s7 + F1 (his proposal C): Install · Doctor · Global operator callsign · Network · Webserver ·
-    # Firewall · Position (GPS) · Backup secrets · Logs (Backup secrets just before Logs); Install holds Update ·
-    # System dependencies
+    # Firewall · Position (GPS) · Backup secrets · Logs (Backup secrets just before Logs); Install holds LHPC-Update ·
+    # Install Stacks · Dependencies (B5), on its page and on Apps
     doc = _doc(web(), "/stacks/controller/menu/controller-row")
     top = [i for i in _children(doc, doc.by_id("controller-row")) if i in (
         "controller-install", "controller-doctor", "operator-callsign", "controller-network", "webserver-row",
@@ -76,7 +76,10 @@ def test_the_controller_order(web):
     assert top.index("operator-callsign") < top.index("controller-backup-secrets") == len(top) - 2, top
     assert top[-1] == "controller-logs", top
     assert top[:3] == ["controller-install", "controller-doctor", "operator-callsign"], top
-    assert _children(doc, doc.by_id("controller-install")) == ["controller-update", "controller-system-deps"]
+    install = ["controller-update", "controller-install-stacks", "controller-system-deps"]
+    assert _children(doc, doc.by_id("controller-install")) == install
+    apps = _doc(web(), "/stacks?open=controller-row")
+    assert _children(apps, apps.by_id("controller-install")) == install
     tree = web().get("/stacks/menus").get_data(as_text=True)
     order = [m for m in re.findall(r'/stacks/controller/menu/([a-z-]+)"', tree) if m in top]
     assert order[-1] == "controller-backup-secrets", order          # (Logs links its own page, /controller/logs)
@@ -89,9 +92,33 @@ def test_the_controllers_update_and_system_dependencies_sit_under_install(web):
     [inst] = [d for d in tree.find("details") if d.text.startswith("Install Install page ›")
               and "/stacks/controller/menu/controller-install" in str([a["href"] for a in tree.within(d).find("a")])]
     hrefs = [a["href"] for a in tree.within(inst).find("a")]
-    assert hrefs[1:] == ["/stacks/controller/menu/controller-update", "/stacks/controller/menu/controller-system-deps"]
+    assert hrefs[1:] == ["/stacks/controller/menu/controller-update", "/auto-install",       # Install Stacks: its page
+                         "/stacks/controller/menu/controller-system-deps"]
     apps = _doc(c, "/stacks?open=controller-row")
     for mid, last in (("controller-update", "LHPC-Update"), ("controller-system-deps", "Dependencies")):
         crumbs = _doc(c, f"/stacks/controller/menu/{mid}").find("nav", class_="crumbs")[0].text
         assert crumbs.endswith(f"LoRaHAM Pi Control › Install › {last}"), crumbs
         assert apps.within(apps.by_id(mid)).find("summary")[0].text == last
+
+
+def test_all_menus_lists_install_stacks_with_its_page_and_no_second_card(web):
+    # B5: Auto-install is Install › Install Stacks, so All menus' second card (the page the tree could not reach) is
+    # gone; the tree lists the level linking its page /auto-install, and the level's menu URL answers 302 there
+    c = web()
+    doc = _doc(c, "/stacks/menus")
+    assert [a["href"] for a in doc.find("a") if a.text == "Install Stacks"] == ["/auto-install"]
+    assert not doc.present("menu-other") and not doc.find("a", href="/auto-install")[1:]
+    r = c.get("/stacks/controller/menu/controller-install-stacks")
+    assert r.status_code == 302 and r.headers["Location"].removeprefix("http://localhost") == "/auto-install"
+
+
+def test_the_auto_install_crumbs_name_the_levels_as_the_tree_does(web):
+    # B5: the /auto-install page's crumbs (_ai_crumbs.html, written out) = a sibling level page's crumbs down to
+    # Install, then the Install Stacks level's label on Apps
+    c = web()
+    sibling = _doc(c, "/stacks/controller/menu/controller-update").find("nav", class_="crumbs")[0].text
+    apps = _doc(c, "/stacks?open=controller-row")
+    label = apps.within(apps.by_id("controller-install-stacks")).find("summary")[0].text
+    page = _doc(c, "/auto-install").find("nav", class_="crumbs")[0].text
+    assert sibling.endswith(" › Install › LHPC-Update"), sibling
+    assert page == sibling.removesuffix("LHPC-Update") + label, page

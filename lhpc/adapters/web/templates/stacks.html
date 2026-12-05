@@ -74,13 +74,6 @@
     </div>
   </div>
 
-  <div class="card">
-    <div class="body">
-      <p>Installs (or refreshes), builds and optionally tests every stack in dependency order.</p>
-      <p><a href="{{ url_for('auto_install_page') }}"><button type="button">Auto-install</button></a></p>
-    </div>
-  </div>
-
 {% endblock %}
 {% block scripts %}
   {# Lazy-load each stack's settings body on first expand (keeps the initial DOM small). #}
@@ -92,4 +85,6 @@
   <script src="{{ url_for('static', filename='gps.js') }}" defer></script>
   {# The daemon's Hardware submenu: its list's daemon badges update live (also once a lazy body arrives). #}
   <script src="{{ url_for('static', filename='dash.js') }}" defer></script>
+  {# Install › Install Stacks: wires the level's body once it lands (lhpc:bodyloaded); polls only while it is open. #}
+  <script src="{{ url_for('static', filename='auto_install.js') }}" defer></script>
 {% endblock %}

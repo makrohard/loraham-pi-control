@@ -1,0 +1,9 @@
+{#- Install › Install Stacks: the auto-install view inside the tree. Its body (_auto_install_body.html, the page's
+    own) loads on first open (stacklazy.js, GET /auto-install/body), so an Apps load runs no auto-install probe;
+    without JS the link opens the page. -#}
+<details class="advcfg lazylevel" id="controller-install-stacks">
+  <summary>Install Stacks</summary>
+  <div class="lazy-body" data-body-url="{{ url_for('auto_install_body') }}">
+    <noscript><p class="muted"><a href="{{ url_for('auto_install_page') }}">Open Install Stacks</a></p></noscript>
+  </div>
+</details>

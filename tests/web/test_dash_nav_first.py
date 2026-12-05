@@ -2,8 +2,8 @@
 .crumbline, then its optional second line (p.pagebar), then any notice (the disk notice forced on). Home: "All menus ·
 Home · Apps" (Home the h2.here, no link; Apps a static link after the nav), no second line. Apps: "All menus · Home › Apps", no second line. All menus: one line
 "Home › Apps › All menus", no second line. Tree pages: their crumbs + "‹ show in Stacks". Hardware Add / a radio: the
-hardware crumbs + "‹ The radios". Pages outside the tree (Remove radio, Auto-install, a job log)
-and the pages with no place (confirmations, error, self-update progress, HMAC apply: "All menus · Home › Apps ›
+hardware crumbs + "‹ The radios". Pages outside the tree (Remove radio, a job log), the Auto-install page (crumbs:
+its Install Stacks level's place) and the pages with no place (confirmations, error, self-update progress, HMAC apply: "All menus · Home › Apps ›
 <title>") get "‹ Back" (data-back, href Home). Every page except Home links Home in its crumbline. Rendered GETs."""
 import pytest
 from htmlq import parse
@@ -46,7 +46,7 @@ def _top(doc, main):
     ("/hardware/add", None, "‹ The radios"),
     ("/hardware/radio/r1", None, "‹ The radios"),
     ("/hardware/remove/r1", None, "‹ Back"),
-    ("/auto-install", ["All menus", "Home", "Apps"], "‹ Back"),
+    ("/auto-install", ["All menus", "Home", "Apps", "LoRaHAM Pi Control", "Install"], "‹ Back"),
     ("/logs/loraham-daemon?job=start-loraham-daemon-433-r1.log", None, "‹ Back"),
 ])
 def test_the_nav_lines_come_first(client, path, crumbs, second):
