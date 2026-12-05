@@ -1,7 +1,8 @@
 """The Doctor level (Apps › LoRaHAM Pi Control › Doctor) in a real browser: doctor.js runs doctor only on a user's open
 of the level, on its Run / Run again buttons and on the level's own page; never on the Apps page load nor on a scripted
 open (a #controller-doctor link). A fix's result block moves under its finding, or stays at the top when that finding
-is gone. Every busy form shows its busy label on submit: the fetched Doctor forms and the confirm page's form."""
+is gone, also on an in-page Run again. A reissue posts its form and its result lands on the Doctor page. Every busy
+form shows its busy label on submit: the fetched Doctor forms and the confirm page's form."""
 from __future__ import annotations
 
 import pytest
@@ -17,6 +18,7 @@ BOOT = Finding("boot", "boot-restore", "warn", "BOOT RESTORE WILL BE SKIPPED —
 CERT = Finding("certs", "client-cert", "warn", "client certificate 'phone': expires in 20 days", " !", (), False,
                (Fix("run", "lhpc webserver cert reissue phone", action=("reissue", "phone")),))
 REPAIRED = "Web + one-click updater integration installed/repaired."
+REISSUED = "Client certificate 'phone' reissued"
 # Every toggle of the Doctor level, recorded from before the scripted open (it fires one too).
 TOGGLES = ("document.addEventListener('toggle', e => { if (e.target.id === 'controller-doctor') "
            "window.lhpcToggles = (window.lhpcToggles || 0) + 1; }, true);")
@@ -30,8 +32,9 @@ BUSY = ("window.addEventListener('submit', e => { const b = e.target.querySelect
 @pytest.fixture()
 def doctor(monkeypatch, flask_page):
     """(open(path) -> page, state): the console's doctor returns state["findings"] and counts each run in
-    state["runs"]; its repair returns ok and records its (restart, bus_check) flags in state["repairs"]."""
-    state = {"findings": [BOOT, CERT], "runs": 0, "repairs": []}
+    state["runs"]; its repair returns ok and records its (restart, bus_check) flags in state["repairs"]; a reissue
+    returns ok and records its label in state["reissues"]."""
+    state = {"findings": [BOOT, CERT], "runs": 0, "repairs": [], "reissues": []}
 
     def run_doctor(self):
         state["runs"] += 1
@@ -41,7 +44,12 @@ def doctor(monkeypatch, flask_page):
         state["repairs"].append((restart, bus_check))
         return ActionResult(True, REPAIRED, details=["lhpc-web.service: rewritten"])
     monkeypatch.setattr(ControllerService, "doctor", run_doctor)
+
+    def reissue(self, label, passphrase, accept_unverified=False):
+        state["reissues"].append(label)
+        return ActionResult(True, REISSUED)
     monkeypatch.setattr(ControllerService, "self_update_repair_integration", repair)
+    monkeypatch.setattr(ControllerService, "webserver_cert_reissue", reissue)
 
     def open_(path):
         page, _posts = flask_page(path=path, run_posts=True)
@@ -112,6 +120,35 @@ def test_a_repair_result_lands_under_its_finding_or_at_the_top_when_it_is_gone(d
                            "\"[data-fix-slot='repair-integration']\") && document.querySelector('li.doctor-finding')")
     tops = page.query_selector_all("#controller-doctor > .body > .doctor-fix-result")
     assert len(tops) == 1 and REPAIRED in tops[0].inner_text() and len(state["repairs"]) == 2
+
+
+def test_a_reissue_posts_its_form_and_lands_its_result_on_the_doctor_page(doctor):
+    open_, state = doctor
+    page = open_("/stacks/controller/menu/controller-doctor")
+    page.wait_for_selector("#controller-doctor .doctor-out li.doctor-finding")
+    form = "#controller-doctor form[action='/webserver/cert']"
+    page.check(form + " input[name=confirmed]")
+    page.click(form + " button[type=submit]")
+    block = page.wait_for_selector("#controller-doctor .doctor-fix-result")
+    assert REISSUED in block.inner_text() and state["reissues"] == ["phone"]
+    assert "fix=reissue" in page.evaluate("() => location.search")
+
+
+def test_run_again_keeps_a_repair_result_at_the_top_when_its_finding_is_gone(doctor):
+    open_, state = doctor
+    page = open_("/stacks/controller/menu/controller-doctor")
+    page.wait_for_selector("#controller-doctor .doctor-out li.doctor-finding")
+    form = "#controller-doctor form[action='/doctor/repair-integration']"
+    page.check(form + " input[name=confirmed]")
+    page.click(form + " button[type=submit]")
+    page.wait_for_selector("[data-fix-slot='repair-integration'] > .doctor-fix-result")
+
+    state["findings"] = [CERT]                                       # the next run lacks the repaired finding
+    page.click("#controller-doctor .doctor-out button.doctor-rerun")  # an in-page run, no reload
+    page.wait_for_function("() => !document.querySelector(\"[data-fix-slot='repair-integration']\") && "
+                           "document.querySelector('#controller-doctor .doctor-out li.doctor-finding')")
+    tops = page.query_selector_all("#controller-doctor > .body > .doctor-fix-result")
+    assert len(tops) == 1 and REPAIRED in tops[0].inner_text()
 
 
 def test_the_confirm_pages_form_shows_its_busy_label(doctor):
