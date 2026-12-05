@@ -66,17 +66,18 @@ class Fakes:
 
 
 def test_ready_at_once_exits_0_without_a_sleep():
-    f = Fakes(_index(daemon=TARGET, meshcom=TARGET))
+    f = Fakes(_index(daemon=TARGET, meshtastic=TARGET, meshcom=TARGET))
     assert f.main(TARGET) == 0 and f.sleeps == 0
 
 
 def test_published_while_waiting_exits_0_after_one_sleep():
-    f = Fakes(_index(daemon=TARGET, meshcom="aarch64-trixie"), _index(daemon=TARGET, meshcom=TARGET))
+    f = Fakes(_index(daemon=TARGET, meshtastic=TARGET, meshcom="aarch64-trixie"),
+              _index(daemon=TARGET, meshtastic=TARGET, meshcom=TARGET))
     assert f.main(TARGET) == 0 and f.sleeps == 1
 
 
 def test_a_stack_still_missing_past_the_bound_exits_1_naming_it(capsys):
-    f = Fakes(_index(daemon=TARGET, meshcom="amd64-resolute"))
+    f = Fakes(_index(daemon=TARGET, meshtastic=TARGET, meshcom="amd64-resolute"))
     assert f.main(TARGET) == 1 and f.sleeps == 4
     assert "no amd64-trixie entry for meshcom after 20 min (the binaries publish is a train step)" \
         in capsys.readouterr().err
@@ -88,8 +89,14 @@ def test_a_malformed_index_exits_1_at_once(capsys):
     assert "malformed" in capsys.readouterr().err
 
 
-def test_a_target_without_binary_stacks_is_a_usage_error():
-    assert Fakes(_index()).main("aarch64-trixie") == 2
+def test_a_target_the_builder_does_not_publish_for_is_a_usage_error():
+    assert Fakes(_index()).main("amd64-bookworm") == 2
+    assert Fakes(_index(daemon="aarch64-trixie", meshtastic="aarch64-trixie", meshcom="aarch64-trixie")) \
+        .main("aarch64-trixie") == 0                                  # the Pi target is one of them
+
+
+def test_a_pc_target_waits_for_every_binary_stack():
+    assert _script().not_ready(TARGET, lambda url: _index(daemon=TARGET, meshcom=TARGET)) == ["meshtastic"]
 
 
 @pytest.mark.parametrize("row", yaml.safe_load(WORKFLOW.read_text())["jobs"]["doc-run"]["strategy"]["matrix"]

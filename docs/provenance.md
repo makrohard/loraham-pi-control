@@ -75,10 +75,10 @@ sees tracked changes and untracked files, never Git-ignored ones.
 
 Three long-compiling stacks (daemon, meshtastic, meshcom) can be installed as a **prebuilt
 artifact** instead of a source build. Artifacts are built for a Raspberry Pi on Trixie (target `aarch64-trixie`)
-and, for daemon and meshcom, for a PC: `amd64-trixie` (Debian 13) and `amd64-resolute` (Ubuntu 26.04). The
+and for a PC: `amd64-trixie` (Debian 13) and `amd64-resolute` (Ubuntu 26.04). The
 target is the CPU, when the system can run that CPU's programs (its loader `/lib/ld-linux-aarch64.so.1` or
 `/lib64/ld-linux-x86-64.so.2` is present), plus the `VERSION_CODENAME` of `/etc/os-release`; on any other target (a
-32-bit OS on a 64-bit CPU too), and for meshtastic on a PC, the stack installs from source.
+32-bit OS on a 64-bit CPU too), the stack installs from source.
 
 - trust anchor: **HTTPS + sha256 + size**, checked **before** anything is unpacked;
 - the index (`index-v3.json`) keeps, per stack, the newest artifact of every published

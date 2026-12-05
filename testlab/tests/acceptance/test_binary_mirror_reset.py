@@ -1,5 +1,5 @@
 """L1 (DEC-W339), through the lab's public path: the reset installs the stacks our binaries cover on this machine
-(aarch64: meshcom and meshtastic; x86_64: meshcom) from the binary mirror the workflow filled before the lanes
+(meshcom and meshtastic, on aarch64 and x86_64) from the binary mirror the workflow filled before the lanes
 (LHPC_BINARY_MIRROR), and a reset whose mirror lacks the files fails closed, naming the mirror, instead of fetching
 live. With no mirror set these skip; another machine skips with its name."""
 from __future__ import annotations
@@ -11,7 +11,7 @@ import pytest
 from lhpc_testlab.testing import LabServer
 
 # The stacks lhpc-binaries publishes per machine (the workflow's BIN_STACKS of each leg).
-BINARY_STACKS = {"aarch64": ("meshcom", "meshtastic"), "arm64": ("meshcom", "meshtastic"), "x86_64": ("meshcom",)}
+BINARY_STACKS = dict.fromkeys(("aarch64", "arm64", "x86_64"), ("meshcom", "meshtastic"))
 
 pytestmark = pytest.mark.skipif(not os.environ.get("LHPC_BINARY_MIRROR"),
                                 reason="the binary mirror is the CI lane's (LHPC_BINARY_MIRROR unset)")

@@ -270,7 +270,7 @@ jobs:
     timeout-minutes: 120
     continue-on-error: true   # a red x86 leg does not turn the run red; its own job conclusion is read
     env:
-      BIN_STACKS: meshcom   # meshtastic has no x86 binary (not supported on x86)
+      BIN_STACKS: meshcom meshtastic   # the stacks lhpc-binaries publishes for this runner's target
     steps: *lab-steps
 
   release-verify:

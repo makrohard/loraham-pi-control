@@ -18,9 +18,9 @@ from . import binary_extras, deps, platforms, source_registry
 from . import binary_receipt as brx
 from .web_client import COMPONENT as WEB_CLIENT
 
-# The targets the builder publishes for, with the stacks it builds there (None: every stack that declares a binary); the
-# index entry is checked against the target at install time too. A PC (Meshtastic is not built for x86) gets these two.
-_TARGET_STACKS = {"aarch64-trixie": None, "amd64-trixie": ("daemon", "meshcom"), "amd64-resolute": ("daemon", "meshcom")}
+# The targets the builder publishes for: each builds every stack that declares a binary (the Pi, and a PC on Debian 13 or
+# Ubuntu 26.04). The index entry is checked against the target at install time too.
+_TARGETS = ("aarch64-trixie", "amd64-trixie", "amd64-resolute")
 _ARCH = {"aarch64": "aarch64", "arm64": "aarch64", **dict.fromkeys(platforms.X86_MACHINES, "amd64")}
 
 
@@ -53,7 +53,7 @@ class BinaryChannelMixin:
         target = self.binary_target()
         if not target:
             return False, "this platform is not a supported binary target"
-        if (stacks := _TARGET_STACKS.get(target, ())) is not None and stack_id not in stacks:
+        if target not in _TARGETS:
             return False, f"no binary is published for {target}"
         return True, ""
 

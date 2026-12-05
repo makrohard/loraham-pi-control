@@ -3,8 +3,8 @@
 # caches. IMPORTANT: prebuilds run onCreate/updateContent, NOT postCreate/postStart, so all
 # the slow work must live here to boot fast from a prebuild. Runs the shared provisioner end
 # to end: setup (editable installs + lab baseline) then populate (install + build every
-# stack). Codespaces are x86-only, so meshcom/meshtastic BUILD FROM SOURCE here (there is no
-# x86 prebuilt binary); on an ARM host they'd use our binaries. start.sh re-runs the same
+# stack). meshcom/meshtastic install from our prebuilt binaries (a Codespace is an amd64-trixie
+# target). start.sh re-runs the same
 # `populate` in the background so a stack that failed here still self-heals on next boot.
 # set -e so a SETUP failure fails the prebuild LOUD (never bake a half-provisioned image
 # that then reports success). populate is best-effort: a stack that fails to build here is

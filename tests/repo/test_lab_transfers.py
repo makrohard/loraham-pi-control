@@ -143,7 +143,7 @@ def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_run
     assert x86["steps"] == arm["steps"] and len(arm["steps"]) >= 10
     assert x86["runs-on"] == "ubuntu-24.04" and x86["timeout-minutes"] <= arm["timeout-minutes"]
     assert x86["continue-on-error"] is True
-    assert x86["env"]["BIN_STACKS"] == "meshcom"
+    assert x86["env"]["BIN_STACKS"] == arm["env"]["BIN_STACKS"]
     release = re.fullmatch(r"\$\{\{ (.+) \}\}", jobs["release-verify"]["if"])
     assert release, jobs["release-verify"]["if"]
     assert x86["if"] == "${{ !(" + release.group(1) + ") }}"
