@@ -206,10 +206,10 @@ about half an hour.
     A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is
     released and nothing frozen (a deliberate trade). An automation may freeze a stack only on a
     marked failure.
-  - **It runs with `-x`:** the cases chain over one radio pair, so nothing after the first
-    failure is meaningful. A stopped run attributes its first regression but never satisfies the
-    publication gate (every required case passed). Cleanup still runs; a failed stop is a
-    teardown error.
+  - **No fail-fast (`-x`):** every case is evaluated; the cases chain over one radio pair, so a case
+    that depends on an earlier one is skipped when that one did not pass. A failing case's cleanup
+    stops what it holds and proves the lab clean, or raises an unmarked teardown error. A run with
+    any required case not passed never satisfies the publication gate.
   - In CI it is the `release-verify` job ([when it runs](maintenance.md#what-ci-enforces)). It
     uploads `junit-release.xml`, the recorded versions and the lab's own logs.
 - **slow-build** is row C of the [slow-target build row](maintenance.md#branches-and-releases):
