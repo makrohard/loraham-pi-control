@@ -188,6 +188,34 @@ def test_doctor_fixes_post_only_task_ops_copy_the_rest_and_link_live_pages(web, 
         assert kinds == {"run", "copy", "link"} and forms, "box A holds every fix kind: the checks are not vacuous"
 
 
+def test_a_doctor_task_form_as_rendered_hands_its_op_and_stack_to_the_action_route(web, monkeypatch, tmp_path):
+    """Each build/install/update fix form of the fragment (box A has an install and an update), posted with exactly
+    its rendered fields, reaches /action: the route plans that op on that stack (its confirm step, as every
+    Install/Update button) and its confirm form carries the same op and stack."""
+    planned = []
+
+    def plan(op, target, apply=False, **_k):
+        planned.append((op, target, apply))
+        return ActionResult(True, f"{op} plan for {target}")
+    client, data = _console(web, monkeypatch, tmp_path, "A", run_action=plan)
+    doc = parse(client.get("/doctor/result").get_data(as_text=True))
+    tasks = [fm for fm in doc.find("form") if fm["action"] == "/action"]
+    want = sorted(tuple(x["action"]) for f in data["findings"] for x in f["fixes"]
+                  if x["kind"] == "run" and x["action"][0] in TASK_OPS)
+    assert want == [("install", "alpha"), ("install", "alpha"), ("update", "alpha")]
+    assert sorted((doc.within(fm).field_default("op"), doc.within(fm).field_default("target")) for fm in tasks) == want
+    for fm in tasks:
+        fields = {i["name"]: i["value"] for i in doc.within(fm).find("input")}
+        assert fields["_csrf"], "the form renders its CSRF token"
+        planned.clear()
+        r = client.post("/action", data=fields)
+        assert r.status_code == 200, r.status_code
+        assert planned == [(fields["op"], fields["target"], False)]
+        confirm = parse(r.get_data(as_text=True))
+        assert (confirm.field_default("op"), confirm.field_default("target"), confirm.field_default("confirmed")) \
+            == (fields["op"], fields["target"], "yes")
+
+
 def test_a_doctor_link_to_a_level_this_console_lacks_shows_its_name_only(web, monkeypatch, tmp_path):
     def no_gps_view():
         raise OSError("gps view unreadable")                        # the console then registers no GPS level
