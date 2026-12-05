@@ -9,6 +9,7 @@ from __future__ import annotations
 
 
 import gitrepo
+from htmlq import parse
 from selfupdate_fakes import WEB_INACTIVE, frozen_budget
 import pytest
 from lhpc.core import selfupdate
@@ -588,6 +589,29 @@ def test_a_bus_checked_repair_on_a_bus_blocked_console_writes_nothing(tmp_path, 
     assert "From a shell on this machine run `lhpc self-update --repair-integration`" in res.summary
     assert {p.name: p.read_text() for p in ud.iterdir()} == before                 # no unit written
     assert not any("daemon-reload" in " ".join(c) for c in fake.calls)
+
+
+def test_doctors_repair_route_on_a_bus_blocked_console_writes_nothing(tmp_path, op_svc, systemctl_ok_rows, web,
+                                                                      csrf):
+    """Doctor's repair through its public route on a console that cannot reach the user bus: refused before any unit
+    write or daemon-reload, and the Doctor page's fix block names the shell command."""
+    svc, fake = _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, seed_show=False)
+    blocked = CommandResult(returncode=1, stdout="", stderr="Failed to connect to bus")
+    fake.commands[("systemctl", "--user", "show", "-p", "Version")] = blocked
+    fake.commands[("systemctl", "--user", "daemon-reload")] = blocked
+    ud = svc._user_unit_dir()
+    before = {p.name: p.read_text() for p in ud.iterdir()}
+    client = web(service_factory=lambda: svc)
+    r = client.post("/doctor/repair-integration", data={"_csrf": csrf(client), "confirmed": "yes"})
+    assert r.status_code == 302, r.status_code
+    assert {p.name: p.read_text() for p in ud.iterdir()} == before                 # no unit written
+    assert not any("daemon-reload" in " ".join(c) for c in fake.calls)
+    doc = parse(client.get(r.headers["Location"]).get_data(as_text=True))
+    block, = doc.find("div", class_="doctor-fix-result")
+    scope = doc.within(block)
+    banner, = scope.find("div", class_="panel-result")
+    assert banner.has_class("depnote-bad")
+    assert "lhpc self-update --repair-integration" in scope.text
 
 
 def test_repair_and_trigger_refuses_unfixable(tmp_path, monkeypatch, op_svc):
