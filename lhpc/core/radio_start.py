@@ -1512,8 +1512,9 @@ def _instance_state(svc, c, cs, inst, listeners, resolve_owner=True) -> tuple:
 
 def shown_signature(svc, snap) -> str:
     """B11: the sorted `<row>=<state>` of every Home row whose shown state is not 'running', for the dash signature:
-    the radio cards' instance rows `<stack>@<rid>/<part>` (running_instances' walk and rule; presence only, no owner
-    lookups) and the band cards' rows `<part>` (every up part of `snap`). A row's flip (degraded -> running, starting ->
+    the radio cards' instance rows `<stack>@<rid>/<part>` (running_instances' walk and rule: every part of a live
+    instance, a part off its `up` "stopped"; presence only, no owner lookups) and the band cards' rows `<part>` (every
+    up part of `snap`). A row's flip (degraded -> running, starting ->
     running or -> degraded) changes it, so Home reloads once."""
     from . import instances
     from .model import RunState
@@ -1521,8 +1522,8 @@ def shown_signature(svc, snap) -> str:
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines())
     insts = list(_live_instances(svc, {r.id for r in radios.load(svc._paths).radios}, live, procs))
     listeners = svc._system.procfs.tcp_listeners() if insts else None     # no /proc read without an instance row
-    rows = [(f"{stk.id}@{inst.rid}/{cid}", _instance_state(svc, stk.component(cid), live[cid], inst, listeners, False)[0])
-            for stk, inst, up in insts for cid in up]
+    rows = [(f"{stk.id}@{inst.rid}/{c.id}", _instance_state(svc, c, live[c.id], inst, listeners, False)[0]
+             if c.id in up else "stopped") for stk, inst, up in insts for c in stk.components]
     rows += [(cid, shown_state(svc, ss.stack.component(cid), st.run_state, st.endpoints)) for ss in snap.stacks
              for cid, st in ss.components.items() if st.run_state in (RunState.RUNNING, RunState.DEGRADED)]
     return ",".join(sorted({f"{k}={state}" for k, state in rows if state != "running"}))

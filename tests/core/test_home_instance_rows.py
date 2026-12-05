@@ -389,6 +389,16 @@ def test_an_instance_rows_flip_alone_changes_the_dash_signature(tmp_path):
     assert _mc(tmp_path, run).dash_signature() != _mc(tmp_path, run, ports=[MC_NODE["r4"]]).dash_signature()
 
 
+def test_a_part_stopping_on_one_instance_alone_changes_the_dash_signature(tmp_path):
+    # red-before (e372abac): equal; r2's web UI stays degraded (its listener absent), so the stack's aggregate and the
+    # running instances do not change when r4's web UI stops (its row: running -> stopped)
+    both = {"r2": ["meshcore-node", "meshcore-webui"], "r4": ["meshcore-node", "meshcore-webui"]}
+    ports = [MC_NODE["r2"], MC_NODE["r4"], MC_WEB["r4"]]
+    before = _mc(tmp_path, both, ports=ports).dash_signature()
+    after = _mc(tmp_path, {**both, "r4": ["meshcore-node"]}, ports=ports[:2]).dash_signature()
+    assert before != after
+
+
 def test_a_band_rows_flip_alone_changes_the_dash_signature(tmp_path, monkeypatch, fake_clock):
     # red-before (ba16e5fd): equal; a band-card part with no instance row turns from degraded to running
     degraded = _band_webui(tmp_path, monkeypatch, fake_clock, {}).dash_signature()
