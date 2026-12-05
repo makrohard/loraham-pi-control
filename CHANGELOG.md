@@ -17,6 +17,11 @@ Added
 
 - A PC (Debian 13, Ubuntu 26.04) installs Meshtastic as a prebuilt binary, like the Pi.
 
+Fixed
+
+- On a host without a Bluetooth adapter (a VM, a PC without it) the first Meshtastic radio gets its own node MAC from
+  the machine-id, so meshtasticd no longer refuses to start with a blank MAC.
+
 Upgrading from 0.14.8
 
 - On a PC, Meshtastic runs on a USB stick from its dev lane: `lhpc update meshtastic --source dev --yes` switches the

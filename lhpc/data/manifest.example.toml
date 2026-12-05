@@ -1553,8 +1553,9 @@ main = "meshtastic"
       hidden = true
       default = "{port:4403}"
       # Each further radio's node gets its own node number: meshtasticd derives it from General.MACAddress
-      # (PortduinoGlue); r1 keeps the base's line as it is (the shipped base has none active: the host's own MAC),
-      # rN a stable locally administered MAC (commands.instance_mac: from the box's machine-id and the radio).
+      # (PortduinoGlue); on a host with Bluetooth r1 keeps the base's line as it is (the shipped base has none active:
+      # the adapter's MAC), without Bluetooth r1 gets its own too; rN a stable locally administered MAC
+      # (commands.instance_mac: from the box's machine-id and the radio; the rule: instances.instance_mac).
       [[stack.component.config_file.param]]
       name = "mac_address"
       key = "MACAddress"

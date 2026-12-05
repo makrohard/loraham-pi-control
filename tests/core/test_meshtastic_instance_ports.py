@@ -54,12 +54,15 @@ def test_the_ports_are_derived_a_save_is_refused_and_a_stored_value_never_read(t
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef\n"
 R2_MAC = "02:3D:35:E6:AC:9F"                 # 02: + sha256(MACHINE_ID stripped + "r2")[:5]: pinned, a change renumbers r2
+R1_MAC = "02:ED:F8:ED:00:3F"                 # 02: + sha256(MACHINE_ID stripped + "r1")[:5]: r1 without Bluetooth
+HCI0 = "/sys/class/bluetooth/hci0"           # meshtasticd's own MAC source when its YAML sets none (a Pi has it)
 
 
-def _mac_svc(tmp_path, machine_id=MACHINE_ID, rows=None):
+def _mac_svc(tmp_path, machine_id=MACHINE_ID, rows=None, bluetooth=True):
     radios_fixture.write(tmp_path, rows or radios_fixture.RADIOS)
     files = {"/etc/machine-id": machine_id} if machine_id is not None else {}
-    return ControllerService(system=FakeSystem(files=files).system, paths=Paths(runtime_root=tmp_path))
+    return ControllerService(system=FakeSystem(files=files, paths={HCI0} if bluetooth else set()).system,
+                             paths=Paths(runtime_root=tmp_path))
 
 
 def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_none(tmp_path):
@@ -67,7 +70,7 @@ def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_non
     from lhpc.core import commands
     svc = _mac_svc(tmp_path)
     r1 = _rendered(svc, tmp_path, "r1")[1]["General"]
-    assert r1["APIPort"] == 4403 and "MACAddress" not in r1                           # r1: the host's own, as before
+    assert r1["APIPort"] == 4403 and "MACAddress" not in r1                           # r1: the Bluetooth MAC, as before
     mac = _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"]
     assert mac == R2_MAC == _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"]   # stable across renders
     assert re.fullmatch(r"02(:[0-9A-F]{2}){5}", mac)                                  # locally administered unicast
@@ -76,8 +79,18 @@ def test_a_further_radio_gets_its_own_stable_locally_administered_mac_and_r1_non
     assert commands.instance_mac(MACHINE_ID.strip(), "") == commands.instance_mac("", "r2") == ""
 
 
+def test_r1_on_a_host_without_bluetooth_gets_its_own_mac(tmp_path):
+    # without Bluetooth meshtasticd finds no MAC and refuses to start ("Blank MAC Address not allowed!"): r1 gets one
+    svc = _mac_svc(tmp_path, bluetooth=False)
+    mac = _rendered(svc, tmp_path, "r1")[1]["General"]["MACAddress"]
+    assert mac == R1_MAC == _rendered(svc, tmp_path, "r1")[1]["General"]["MACAddress"]   # stable across renders
+    assert re.fullmatch(r"02(:[0-9A-F]{2}){5}", mac) and mac != R2_MAC                # locally administered, own node
+    assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == R2_MAC          # r2 as on any host
+
+
 def test_r1_keeps_an_active_mac_line_of_its_base_and_r2_gets_its_own(tmp_path):
-    # a base that sets General.MACAddress (the lab's simulated radio does): r1's blank value keeps that line; removing
+    # on a Bluetooth host, a base that sets General.MACAddress (the lab's simulated radio does): r1's blank value keeps
+    # that line; removing
     # it left meshtasticd without a MAC ("Blank MAC Address not allowed!": it does not start)
     from lhpc.core import manifest
     base = tmp_path / "state" / "meshtasticd-mac.yaml"
@@ -90,7 +103,8 @@ def test_r1_keeps_an_active_mac_line_of_its_base_and_r2_gets_its_own(tmp_path):
     assert text.count(line) == 1
     m.write_text(text.replace(line, 'base = "{runtime}/state/meshtasticd-mac.yaml"'))
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
-    svc = ControllerService(manifest_path=m, system=FakeSystem(files={"/etc/machine-id": MACHINE_ID}).system,
+    system = FakeSystem(files={"/etc/machine-id": MACHINE_ID}, paths={HCI0}).system
+    svc = ControllerService(manifest_path=m, system=system,
                             paths=Paths(runtime_root=tmp_path))
     assert _rendered(svc, tmp_path, "r1")[1]["General"].get("MACAddress") == "02:4C:48:50:00:01"
     assert _rendered(svc, tmp_path, "r2")[1]["General"]["MACAddress"] == R2_MAC

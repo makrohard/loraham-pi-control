@@ -137,11 +137,17 @@ def _stored_backend(svc, sid: str, comp, stored: dict):
 
 
 MACHINE_ID = "/etc/machine-id"    # the box's identity, read through the injected System ({instance_mac})
+BLUETOOTH = "/sys/class/bluetooth/hci0"   # meshtasticd's MAC source when its YAML sets none (PortduinoGlue getMacAddr)
 
 
 def instance_mac(svc, rid: str) -> str:
-    """`{instance_mac}` of radio `rid`: commands.instance_mac of the box's machine-id ("" on r1, unread, or without one)."""
-    return commands.instance_mac(svc._system.fs.read_text(MACHINE_ID, 64).strip(), rid) if commands.instance_index(rid) else ""
+    """`{instance_mac}` of radio `rid`: commands.instance_mac of the box's machine-id. r1 (and the TEMPLATE) on a host
+    with Bluetooth gets "" and keeps that adapter's MAC, as meshtasticd takes it; without Bluetooth meshtasticd has no
+    MAC and refuses to start, so r1 gets its own too. "" also when the machine-id is unread or missing."""
+    fs = svc._system.fs
+    if not commands.instance_index(rid) and fs.exists(BLUETOOTH):
+        return ""
+    return commands.instance_mac(fs.read_text(MACHINE_ID, 64).strip(), rid)
 
 
 def backend_value(svc, sid: str, comp, p, inst):

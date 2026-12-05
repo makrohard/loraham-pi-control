@@ -462,7 +462,8 @@ def test_with_a_machine_id_r2s_spi_yaml_differs_from_0_14_4_by_its_mac_line_only
     from lhpc.core import instances, spi_mode
     monkeypatch.setattr(spi_mode, "live_mode", lambda dt=None: "soft")
     radios_fixture.write(tmp_path)
-    svc = ControllerService(system=FakeSystem(files={"/etc/machine-id": "abc\n"}).system,
+    bluetooth = {"/sys/class/bluetooth/hci0"}      # a Pi with a uputronics HAT has Bluetooth: r1 keeps its MAC
+    svc = ControllerService(system=FakeSystem(files={"/etc/machine-id": "abc\n"}, paths=bluetooth).system,
                             paths=Paths(runtime_root=Path(tmp_path)))
     golden = json.loads(SPI_389920CD.read_text())
     for rid, name in (("r1", "r1-433-soft"), ("r2", "r2-868-soft")):
