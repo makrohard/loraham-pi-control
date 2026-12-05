@@ -162,13 +162,14 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
   (10 minutes by default), so "Skip send NodeInfo since we sent it <600s ago" means one was
   generated, not that it went over the air — a logged node-info is not proof of a transmission.
   (That line and "Started Tx"/"Completed sending" are DEBUG: `lhpc config meshtastic@<rid> loglevel debug`.)
-- The node number follows the node's MAC: r1's is the host's Bluetooth MAC (its YAML sets no `MACAddress`); on a
-  host without a Bluetooth adapter (a VM, a PC without Bluetooth) r1's comes from the machine-id like the further
-  radios. Each further radio's YAML sets `General.MACAddress` to a MAC derived from the box's `/etc/machine-id` and
-  the radio id, so two radios of one box are two nodes.
+- Each node has its own MAC, meshtasticd's device id: r1's is the host's Bluetooth MAC (its YAML sets no
+  `MACAddress`); on a host without a Bluetooth adapter (a VM, a PC without Bluetooth) r1's comes from the machine-id
+  like the further radios. Each further radio's YAML sets `General.MACAddress` to a MAC derived from the box's
+  `/etc/machine-id` and the radio id, so two radios of one box are two nodes. A node without a number in its state
+  picks one: the pinned build from the MAC, the dev lane from the node's key.
 - A new image, `lhpc clean meshtastic --purge` or a deleted `state/<rid>/meshtasticd` gives the node a
-  new key. After a purge or a deleted state its node number stays (the same MAC); a new image keeps r1's on a host
-  with Bluetooth (its MAC) and, with its new machine-id, gives the others new ones.
+  new key. After a purge or a deleted state the node keeps its MAC and picks its node number again; a new image keeps
+  r1's MAC on a host with Bluetooth and, with its new machine-id, gives the others new MACs.
   A peer that stored the old key drops node-info carrying the new one, so direct messages fail both
   ways (`PKI_UNKNOWN_PUBKEY`, `NO_CHANNEL`) while broadcasts on a shared channel work. On the peer,
   remove the node (`meshtastic --remove-node '!<node id>'`); it learns the new key from the next
