@@ -28,9 +28,9 @@
 
   <div class="card">
     <header>
-      <h2>{% if mode == 'install' %}Install and Build all Stacks
-          {% elif mode == 'update' %}Update all Stacks
-          {% else %}Install and update all stacks{% endif %}</h2>
+      <h2>{% if mode == 'install' %}Install and Build Stacks
+          {% elif mode == 'update' %}Update Stacks
+          {% else %}Install and update stacks{% endif %}</h2>
       {% if st and not st.unsafe and not starting %}{# a new run starting: the last run's outcome is not the current one #}
         <span class="badge badge-{{ 'running' if running else ('stopped' if st.state in ('completed','completed-with-failures','aborted') else 'failed') }}"
               id="ai-status">

@@ -101,7 +101,7 @@
   {% call(part) banner('ok', title='Welcome!', x=url_for('welcome_dismiss'), x_label='Dismiss the welcome note') %}
     {%- if part == 'body' %}Nothing is installed yet — set up all LoRaHAM stacks in one guided run.
     {%- else %}<a href="{{ url_for('auto_install_page') }}"><button type="button">Install and Build
-      all Stacks</button></a>{% endif %}
+      Stacks</button></a>{% endif %}
   {% endcall %}
   {% elif welcome and not welcome.fresh %}
   {% call(part) banner('warn') %}{% if part == 'body' %}Nothing is installed, but the runtime state needs attention

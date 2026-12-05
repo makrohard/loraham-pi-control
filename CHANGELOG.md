@@ -17,6 +17,8 @@
   Install Stacks.
 - Install Stacks (Auto-install) starts with no stack ticked; tick the stacks to install, or All. The CLI
   `lhpc auto-install` is unchanged.
+- The Install Stacks page headings and the welcome button drop "all": Install and Build Stacks, Update Stacks,
+  Install and update stacks.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

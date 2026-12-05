@@ -48,7 +48,7 @@ def test_form_defaults_and_install_mode(tmp_path, web):
     c, _ = _client(web, tmp_path)
     body = c.get("/auto-install").data.decode()
     doc = parse(body)
-    assert "Install and Build all Stacks" in body
+    assert "Install and Build Stacks" in body
     install = doc.find("input", name="install:daemon")[0]
     assert install["value"] == "yes" and not install.has_attr("checked")   # per-stack install default OFF
     assert doc.present("ai-all-install") and doc.present("ai-all-version")  # the "All" master row
@@ -239,9 +239,21 @@ def test_unsafe_marker_blocks_posts_and_shows_recovery(tmp_path, monkeypatch, we
     assert ln is None and "acknowledge" in err
 
 
+@pytest.mark.parametrize("mode,heading", [("install", "Install and Build Stacks"), ("update", "Update Stacks"),
+                                          ("mixed", "Install and update stacks")])
+def test_the_install_stacks_page_heading_names_the_mode(tmp_path, monkeypatch, web, mode, heading):
+    monkeypatch.setattr(ControllerService, "auto_install_mode", lambda self: mode)
+    c, _ = _client(web, tmp_path)
+    doc = parse(c.get("/auto-install").data.decode())
+    assert [" ".join(h.text.split()) for h in doc.find("h2")][:1] == [heading]
+
+
 def test_welcome_banner_tristate(tmp_path, web):
     c, _ = _client(web, tmp_path)
-    assert b"Welcome!" in c.get("/").data                        # fresh
+    dash = parse(c.get("/").data.decode())                        # fresh
+    assert "Welcome!" in dash.text
+    welcome = [(" ".join(a.text.split()), a["href"]) for a in dash.find("a") if "Install and Build" in a.text]
+    assert welcome == [("Install and Build Stacks", "/auto-install")]           # the button inside the link
     (tmp_path / "src" / "loraham-kiss-tnc").mkdir(parents=True)  # unmanaged tree
     c2, _ = _client(web, tmp_path)
     dash = c2.get("/").data.decode()

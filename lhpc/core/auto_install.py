@@ -1,6 +1,6 @@
 """auto-install install/update run: operation lease, immutable-run context, and durable run state.
 
-The auto-install driver ("Install and Build all Stacks") holds ONE outer operation boundary —
+The auto-install driver ("Install and Build Stacks") holds ONE outer operation boundary —
 config-stable shared lock + the source-transaction index handoff + ALL affected source-path
 locks — for its whole lifetime, and composes the existing typed lifecycle operations under
 it. This module owns the pure data pieces:

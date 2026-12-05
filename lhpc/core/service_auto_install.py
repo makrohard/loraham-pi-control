@@ -932,7 +932,7 @@ class AutoInstallOpsMixin:
     def auto_install(self, source: str = "pinned", tests: bool = True, tx: bool = False,
                     run_id: str = "", apply: bool = False, emit=print,
                     selection=None, load_plan: bool = False) -> ActionResult:
-        """THE auto-install driver ("Install and Build all Stacks"): one outer auto-install boundary
+        """THE auto-install driver ("Install and Build Stacks"): one outer auto-install boundary
         (config-stable + all source locks + durable lease), one immutable global plan,
         per-source-group reconciliation, dependency-aware continuation, durable run
         marker at every transition (a write failure STOPS the run), disclosed TX phase.
