@@ -11,9 +11,10 @@ packet and the routing reply to its set_owner packet, which must be an ack by th
 or "NONE").
 
 Exit 0: the owner is set and acknowledged. Exit 1: the node refused it, or a reply did not come in time. Every run
-prints one stderr line (the post-start log keeps only a step's stderr): what failed, or the admin packets seen before /
-after set_owner was called. A later library that no longer asks for the passkey sends no admin packet, so this exits
-1: the pinned CLI version makes that show on the release checks of that version bump.
+that reaches its verdict prints one stderr line (the post-start log keeps only a step's stderr): what failed, or the
+admin packets seen before / after set_owner was called; a connection or library error exits non-zero with its
+traceback. A later library that no longer asks for the passkey sends no admin packet, so this exits 1: the pinned CLI
+version makes that show on the release checks of that version bump.
 """
 import argparse
 import sys
