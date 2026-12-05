@@ -1,30 +1,27 @@
 # GitHub Pages demo — builds the interactive Pyodide demo (the REAL lhpc app + the demo
-# simulation backend) and deploys it. INDEPENDENT of ci.yml and testlab.yml; touches only
-# demo/. One-time setup: repo Settings -> Pages -> Build and deployment -> Source:
-# "GitHub Actions".
+# simulation backend), runs its two gates, and deploys it from main only. Every push to main
+# and dev runs the gates, and a cons/* train ref runs them by dispatch. INDEPENDENT of ci.yml
+# and testlab.yml; touches only demo/. One-time setup: repo Settings -> Pages -> Build and
+# deployment -> Source: "GitHub Actions".
 name: demo-pages
 
 on:
-  workflow_dispatch:        # manual (also refreshes the bundled lhpc version)
+  workflow_dispatch:        # manual; a cons/* train ref is dispatched (gates only, no deploy)
+  # No path filter: the demo bundles the lhpc wheel + lhpc's web static assets (assemble.sh),
+  # and its gates catch an lhpc change the demo no longer fits, so every push runs them.
   push:
-    branches: [main]
-    paths:
-      - "demo/**"
-      - ".github/workflows/pages.yml"
-      - ".github/scripts/retry.sh"
-      # The demo bundles the lhpc wheel + lhpc's web static assets (assemble.sh), so a
-      # production UI/API change must redeploy it too or the demo silently goes stale.
-      - "lhpc/**"
-      - "pyproject.toml"
+    branches: [main, dev]
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# As in ci.yml: on a cons/* branch (dispatch only) a newer run cancels the older one; never on
+# main or dev, where every commit keeps its own complete result.
 concurrency:
-  group: demo-pages
-  cancel-in-progress: false
+  group: demo-pages-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/cons/') }}
 
 jobs:
   build:
@@ -87,15 +84,18 @@ jobs:
           test -n "$CHROME" || { echo "no chrome on runner"; exit 1; }
           DEMO_URL="http://127.0.0.1:8099/index.html" CHROME="$CHROME" node tests/browser.mjs
 
+      # The Pages artifact only on main; the deploy job's `if:` below is the publish guard.
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.ref == 'refs/heads/main'
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.ref == 'refs/heads/main'
         with:
           path: demo/web
 
   deploy:
     needs: build
-    # main ONLY. Without this a workflow_dispatch on a topic branch publishes that branch to
-    # Pages — which is exactly what verifying this workflow on a branch requires you to do.
+    # main ONLY. dev pushes and cons/* dispatches run the gates above and stop here; without
+    # this guard such a run would publish that branch to Pages.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment:
