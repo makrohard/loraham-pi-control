@@ -1,8 +1,7 @@
-# LHPC test-lab image — builds for the host arch. GitHub Codespaces are x86-only: there
-# meshcom installs from our amd64 lhpc-binaries and meshtastic, which has no x86 binary,
-# SOURCE-builds; on an ARM host meshtastic too comes from our binaries (`lhpc install <stack>
-# --source binary` fetches and RUNS our real binaries with no compile). Either way the
-# toolchain below covers both paths. Everything is installed at build time as root, then an
+# LHPC test-lab image — builds for the host arch. GitHub Codespaces are x86-only: meshcom and
+# meshtastic install from our amd64 lhpc-binaries there, from our aarch64 ones on an ARM host
+# (`lhpc install <stack> --source binary` fetches and RUNS our real binaries with no compile).
+# The toolchain below covers the stacks that build from source. Everything is installed at build time as root, then an
 # unprivileged user with NO sudo — the lab's command-safety boundary is that privilege
 # drop, not any argv filter. (containerEnv sets LHPC_QEMU_MIN_FREE_INODES=0 so build-qemu.sh's
 # inode pre-check passes on overlay/dynamic-inode filesystems that report df -i favail as 0.)
