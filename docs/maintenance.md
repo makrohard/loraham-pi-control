@@ -63,10 +63,11 @@ run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](i
 `.github/workflows/pages.yml`, on every push to `main` and `dev` and on dispatch, not a required check: the demo's
 two gates; only `main` deploys ([demo/README.md](../demo/README.md#deploy)).
 
-`.github/workflows/wsl2-probe.yml`, on dispatch only, not a required check: the WSL2 probe, the first
-five blocks of that page (up to the reboot) in WSL2 Debian with systemd on a Windows runner, ending in one result line,
-also when a stage hangs: every step has its own time bound, and the line names a stage that ended on it. It checks out
-the tree without tests/, with Git's NTFS path check off (sysfs fixture paths hold ':', invalid on NTFS).
+`.github/workflows/wsl2-probe.yml`, on pushes to `main` and on dispatch, not a required check (a red run flags, it never
+blocks a landing or a release): the WSL2 probe, the first five blocks of the PC install page (up to the reboot) in WSL2
+Debian with systemd on a Windows runner, ending in one result line, also when a stage hangs: every step has its own time
+bound, and the line names a stage that ended on it. It checks out the tree without tests/, with Git's NTFS path check
+off (sysfs fixture paths hold ':', invalid on NTFS).
 
 No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
 `tests/test-fetch-qemu.sh` in `pin-validation`.

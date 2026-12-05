@@ -114,6 +114,14 @@ def test_the_host_id_stays_out_of_the_uploaded_evidence():
     assert "$EV/host-id" not in page
 
 
+def test_the_probe_runs_on_the_events_of_the_pc_install_test():
+    def on(name):                                        # PyYAML reads the key `on` as True
+        wf = yaml.safe_load((WORKFLOW.parent / name).read_text())
+        return wf.get(True, wf.get("on"))
+    probe, pc = on("wsl2-probe.yml"), on("install-pc.yml")
+    assert set(probe) == set(pc) and probe["push"] == pc["push"], (probe, pc)
+
+
 # ---- the checkout on NTFS: sysfs fixture paths hold ':' (run 46568564587 died at checkout, no block ran) -----------
 
 FIXTURE_COLON_PATH = "tests/data/usb_sysfs/meshstick/bus/usb/devices/1-1.3:1.0/bInterfaceClass"

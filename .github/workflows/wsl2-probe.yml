@@ -1,11 +1,13 @@
 # The WSL2 probe: on a GitHub Windows runner, WSL2 Debian with systemd as the guest of
 # .github/doc-run/doc-run.sh, through .github/doc-run/wsl-guest.sh, for the first five blocks of docs/install-pc.md
-# (up to and with the reboot). Dispatch only, not a required check. Every outcome ends in one line
-# "WSL2-PROBE RESULT: ..." in the job summary and in wsl2-probe/result.txt; no WSL2 on the runner is the result
-# "not measurable without Windows", not a failure.
+# (up to and with the reboot). On pushes to main and on dispatch, not a required check: a red probe flags, it never
+# blocks. Every outcome ends in one line "WSL2-PROBE RESULT: ..." in the job summary and in wsl2-probe/result.txt; no
+# WSL2 on the runner is the result "not measurable without Windows", not a failure.
 name: wsl2-probe
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
