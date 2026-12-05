@@ -6,6 +6,7 @@
   day.
 - The online demo now follows releases again.
 - A port the firewall drops reads safe also while a firewall transition cleanup is pending.
+- Webserver card: a port the firewall drops reads "blocked by firewall" (was "firewalled").
 
 ## 0.14.8
 

@@ -77,7 +77,8 @@ _CONSOLE = {"kind": "console", "name": "LHPC", "port": "8770", "logs_component":
 
 
 @pytest.mark.parametrize("level,label,color", [
-    ("ok", "local", "pill-ok"), ("warn", "LAN", "pill-warn"), ("bad", "public", "pill-bad")])
+    ("ok", "local", "pill-ok"), ("warn", "LAN", "pill-warn"), ("bad", "public", "pill-bad"),
+    ("ok", "blocked by firewall", "pill-ok")])
 def test_dashboard_port_line_colour_and_logs(web, tmp_path, monkeypatch, level, label, color):
     rows = [_CONSOLE,
             {"kind": "port", "name": "KISS TNC", "sid": "kiss", "port": "8001",
@@ -300,13 +301,13 @@ def test_a_saved_allow_list_never_improves_a_running_listener(tmp_path):
     ("verified restriction", _fw(eps=[_ep(8001, selected=True, allow_cidrs=["10.42.0.0/24"])]),
      {"level": "warn", "label": "LAN"}),
     ("verified deny", _fw(eps=[_ep(8001, selected=False, deny_default=True, allow_cidrs=[])]),
-     {"level": "ok", "label": "firewalled"}),
+     {"level": "ok", "label": "blocked by firewall"}),
     ("an unrestricted allow", _fw(eps=[_ep(8001, selected=True, allow_cidrs=[])]),
      {"level": "bad", "label": "public"}),
     ("no covering rule", _fw(eps=[]), {"level": "bad", "label": "public"}),
     ("a transitional ruleset", _fw(eps=[_ep(8001, selected=False, deny_default=True,
                                             allow_cidrs=[])], transitional=True),
-     {"level": "ok", "label": "firewalled"}),
+     {"level": "ok", "label": "blocked by firewall"}),
     ("a transitional restriction", _fw(eps=[_ep(8001, selected=True, allow_cidrs=["10.42.0.0/24"])],
                                        transitional=True),
      {"level": "bad", "label": "public"}),
