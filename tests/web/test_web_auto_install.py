@@ -1370,7 +1370,7 @@ _LEVEL = "controller-install-stacks"
 _FROM = '<input type="hidden" name="from" value="tree">'
 
 
-def test_apps_renders_the_level_lazily_and_runs_no_auto_install_probe(tmp_path, monkeypatch, web):
+def test_apps_renders_the_level_lazily_and_defers_the_body_probes(tmp_path, monkeypatch, web):
     c, svc = _client(web, tmp_path)
     calls = []
     # the body's own probes; auto_install_status is still read on GET /stacks (_stacks_context "tasks" =
