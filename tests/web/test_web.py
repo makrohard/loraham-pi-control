@@ -212,7 +212,7 @@ def test_get_routes_make_no_network_calls(tmp_path, web):
 def test_radio_dashboard_has_two_band_columns(web):
     body = web(guard=ReadOnlyGuard).get("/").get_data(as_text=True)
     doc = parse(body)
-    assert doc.find("div", class_="radiogrid")
+    assert doc.by_id("dashcards")
     assert doc.find("div", **{"data-radio-band": "433"}) and doc.find("div", **{"data-radio-band": "868"})
     assert "LoRaHAM 433 (r1, 433 MHz)" in body and "LoRaHAM 868 (r2, 868 MHz)" in body   # S2: one card per radio (W286)
     # per-band: a start-stack control and the daemon's state (no card "Radio config" link any more)

@@ -3,7 +3,7 @@ justify-content start): two radios side by side from the grid's left edge, one r
 (no narrowed page), and on a phone one column that shrinks to the width. Computed geometry in a real browser."""
 from lhpc.core import radios
 
-_GEO = """() => { const g = document.querySelector('.radiogrid').getBoundingClientRect();
+_GEO = """() => { const g = document.querySelector('#dashcards > .dash-sec').getBoundingClientRect();
   return {grid: [g.left, g.width], cards: [...document.querySelectorAll('.radio-col')].map(c => {
     const r = c.getBoundingClientRect(); return [Math.round(r.left - g.left), Math.round(r.width), Math.round(r.top)]; }),
     narrow: document.body.classList.contains('dash-narrow'), scroll: document.documentElement.scrollWidth - innerWidth}; }"""

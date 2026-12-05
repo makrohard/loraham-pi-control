@@ -120,7 +120,7 @@ def test_home_has_one_card_per_enabled_radio_with_its_daemon_controls(tmp_path, 
 def test_a_running_start_of_a_radios_daemon_makes_home_check_every_2_s(tmp_path, web):
     _box(tmp_path)
     c = web()
-    grid = lambda: parse(c.get("/").get_data(as_text=True)).find("div", class_="radiogrid")[0]   # noqa: E731
+    grid = lambda: parse(c.get("/").get_data(as_text=True)).by_id("dashcards")   # noqa: E731
     assert grid()["data-pending-interactive"] == "0"
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     log = "web-start-daemon-r2.log"

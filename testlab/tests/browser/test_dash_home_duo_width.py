@@ -8,7 +8,7 @@ _GEO = """() => { const r = s => document.querySelector(s).getBoundingClientRect
   return {ws: [Math.round(r('.card.wsbox').left), Math.round(r('.card.wsbox').right)],
           sys: [Math.round(r('.card.sysbox').left), Math.round(r('.card.sysbox').width)],
           tops: [Math.round(r('.card.wsbox').top), Math.round(r('.card.sysbox').top)], r3: Math.round(r('#radio-r3').left),
-          gridBottom: Math.round(r('.radiogrid').bottom), duo: !!document.querySelector('.homeduo > .card.wsbox + .card.sysbox'),
+          gridBottom: Math.round(r('#dashcards > .dash-sec').bottom), duo: !!document.querySelector('.dash-sec > .card.wsbox + .card.sysbox'),
           r1: Math.round(r('#radio-r1').left), r2: Math.round(r('#radio-r2').right), inner: Math.round(main.width - 2 * pad),
           scroll: document.documentElement.scrollWidth - innerWidth}; }"""
 

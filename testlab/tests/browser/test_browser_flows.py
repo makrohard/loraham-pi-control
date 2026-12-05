@@ -314,7 +314,7 @@ def test_a_start_marks_its_stack_and_reloads_the_page_once_when_it_finishes(page
     interception the system-box tests use, so no job has to be really started.
 
     `/stacks` deliberately, not the dashboard: there `dash.js` owns the reload (the banner steps
-    aside when `.radiogrid` is present), so the dashboard would prove the opposite.
+    aside when `[data-dash-sig]` is present), so the dashboard would prove the opposite.
     """
     import json
 
@@ -331,7 +331,7 @@ def test_a_start_marks_its_stack_and_reloads_the_page_once_when_it_finishes(page
     page.add_init_script("addEventListener('beforeunload', () => { window.lhpcLeaving = true; });")
 
     page.goto(page.lab_base + "/stacks", wait_until="networkidle")
-    assert page.locator(".radiogrid").count() == 0, "this page must not be the reload owner"
+    assert page.locator("[data-dash-sig]").count() == 0, "this page must not be the reload owner"
     mark = page.locator("#stackrow-kiss > summary .col-status > .badge[data-task]")
     mark.wait_for(timeout=15000)                                                       # s14 mark: running start
     assert (mark.get_attribute("class"), mark.inner_text()) == ("badge badge-starting", "⏳ start")

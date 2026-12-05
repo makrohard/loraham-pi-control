@@ -46,10 +46,10 @@ def _open_dashboard(page, pending=False):
     page.route("**/api/daemon/*", lambda route: route.fulfill(
         status=200, content_type="application/json", body='{"reachable": false}'))
     if pending:
-        # The page marks a pending interactive start on the grid it renders; set it before any
+        # The page marks a pending interactive start on the cards container it renders; set it before any
         # script runs, as the server does then.
         page.add_init_script(
-            "new MutationObserver(() => { const g = document.querySelector('.radiogrid');"
+            "new MutationObserver(() => { const g = document.getElementById('dashcards');"
             " if (g) g.setAttribute('data-pending-interactive', '1'); })"
             ".observe(document, {childList: true, subtree: true});")
     page.goto(page.lab_base + "/", wait_until="load")

@@ -91,6 +91,22 @@ def test_every_radio_count_is_the_same_wide_grid(web, tmp_path, rows):
     assert not doc.find("body")[0].has_class("dash-narrow")
 
 
+def _cards(scope):
+    return [c["data-card"] for c in scope.find("div") if c.has_attr("data-card")]
+
+
+def test_home_renders_its_cards_in_rows_by_card_id(web, tmp_path):
+    # the default layout: the radio cards, then Webserver and System; the container carries what dash.js polls by
+    r, doc = _page(web, tmp_path)
+    box = doc.by_id("dashcards")
+    assert r.status_code == 200 and box is not None, "no #dashcards container"
+    assert box.has_attr("data-dash-sig") and box["data-pending-interactive"] == "0"
+    rows = doc.within(box).find("div", class_="dash-sec")
+    assert [_cards(doc.within(row)) for row in rows] == [["radio-r1", "radio-r2"], ["card-ws", "card-sys"]]
+    assert _cards(doc) == ["radio-r1", "radio-r2", "card-ws", "card-sys"]           # no card outside the rows
+    assert not any(row.has_attr("data-dash-sig") for row in rows)
+
+
 def _none_card(doc):
     return [c for c in doc.find("div", class_="radio-col") if c["id"] == "radio-none"]
 
@@ -119,6 +135,7 @@ def test_without_a_radio_a_stray_band_daemon_keeps_its_card_after_the_no_radio_c
                    replies={"/tmp/loraconf433.sock": b"STATUS RADIO=READY TX=0 TXMODE=MANAGED\n"})
     assert r.status_code == 200
     assert [c["id"] for c in doc.find("div", class_="radio-col")] == ["radio-none", "radio-433"]
+    assert _cards(doc.within(doc.by_id("dashcards"))) == ["radio-433", "card-ws", "card-sys"]  # the no-radio card is fixed
 
 
 @pytest.mark.no_default_hardware

@@ -152,8 +152,11 @@
       {%- else %}<a href="{{ url_for('hardware_add_page') }}">Open Hardware &rarr;</a>{% endif %}
     {% endcall %}
   {% endif %}
-  <div class="radiogrid" data-pending-interactive="{{ '1' if pending_interactive else '0' }}"
+  {# The cards in rows: the default is the radio cards, then Webserver and System; dashdnd.js re-orders them by the
+     layout this browser saved. dash.js reads the poll signature and the pending start off this container. #}
+  <div id="dashcards" data-pending-interactive="{{ '1' if pending_interactive else '0' }}"
        data-dash-sig="{{ dash_sig }}">
+  <div class="dash-sec">
     {% if not hardware_configured and radio_list_empty %}
       {# no radio on the hardware list: one card in the radio cards' look, pointing at the first radio's setup; a stray
          band daemon's card can follow it. Radios listed but none enabled, or a list that cannot be read: no card. #}
@@ -180,7 +183,7 @@
       {% endset %}
       {# the same RF-log links (target/job/radio, error pill) in the daemon component row, logslink look #}
       {% set rfline %}<span class="rfline">RF log: {% for l in r.rflogs %}{% if not loop.first %} · {% endif %}{% if l.error %}<span class="pill warn">{{ l.error }}</span>{% else %}<a class="logslink" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}">{{ l.label }}</a>{% endif %}{% endfor %}</span>{% endset %}
-      <div class="card radio-col{{ ' radio-stray' if r.stray }}" id="radio-{{ key }}" data-radio-band="{{ r.band }}"{% if r.rid %} data-radio-rid="{{ r.rid }}"{% endif %}>
+      <div class="card radio-col{{ ' radio-stray' if r.stray }}" id="radio-{{ key }}" data-card="radio-{{ key }}" data-radio-band="{{ r.band }}"{% if r.rid %} data-radio-rid="{{ r.rid }}"{% endif %}>
        {# collapsible like Webserver / System (default open; dash.js restores the operator's choice) #}
        <details class="radiobox" id="radiobox-{{ key }}" open>
         <summary>
@@ -427,12 +430,12 @@
     {% endfor %}
   </div>
 
-  {# Webserver and System in one wrapping row below the radio grid, side by side when both fit #}
-  <div class="homeduo">
+  {# Webserver and System in the second row, side by side when both fit #}
+  <div class="dash-sec">
   {# Webserver box: LHPC console (always), then per RUNNING stack its web-UI line and a line per other
      open TCP port. Web lines: security+running pills. Port lines (no auth): one exposure-coloured
      IP:Port·label pill (green local / yellow LAN / red public) + a per-service logs link. #}
-  <div class="card wsbox stackrow-wrap">
+  <div class="card wsbox stackrow-wrap" data-card="card-ws">
     {# Action link OUTSIDE the summary (a11y — an interactive element nested in the
        summary toggle is not reliably reachable by keyboard/AT), overlaid on the
        header row exactly like .row-actions on the stack rows. #}
@@ -533,7 +536,7 @@
      renders no values and system.js polls /api/system ONLY while the box is open, so a collapsed
      box costs the host nothing. Rows carry explicit per-metric classes (never nth-child): the
      conditionally revealed runtime-disk/Power rows must not shift another row's hue. #}
-  <div class="card sysbox">
+  <div class="card sysbox" data-card="card-sys">
     <details id="sysbox">
       <summary><h2>System</h2></summary>
       <div class="body">
@@ -631,7 +634,8 @@
       </div>
     </details>
   </div>
-  </div>{# /homeduo #}
+  </div>{# /second row #}
+  </div>{# /dashcards #}
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', filename='dash.js') }}" defer></script>
