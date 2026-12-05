@@ -50,7 +50,7 @@ class _Pub:
 
 
 def _run(monkeypatch, capsys, on_connect=(), in_set_owner=(), on_wait=()):
-    """Run the script's main with the fakes; returns (rc, stderr, log of packets / calls in order)."""
+    """Run the script's main with the fakes; returns (rc, captured stdout/stderr, log of packets / calls in order)."""
     log = []
     pub = _Pub(log)
 
@@ -96,7 +96,7 @@ def _run(monkeypatch, capsys, on_connect=(), in_set_owner=(), on_wait=()):
     spec.loader.exec_module(script)
     monkeypatch.setattr(script, "Event", WaitEvent)
     rc = script.main(ARGV)
-    return rc, capsys.readouterr().err, log
+    return rc, capsys.readouterr(), log
 
 
 def _close_after(log, *portnums):
@@ -108,44 +108,46 @@ def _close_after(log, *portnums):
 
 
 def test_owner_set_once_the_admin_reply_and_the_ack_came(monkeypatch, capsys):
-    rc, err, log = _run(monkeypatch, capsys, on_wait=[ADMIN, ACK])
-    assert (rc, err) == (0, "")
+    rc, cap, log = _run(monkeypatch, capsys, on_wait=[ADMIN, ACK])
+    assert (rc, cap.err) == (0, "")
+    assert cap.out.strip() == "owner set and acknowledged (admin packets before/after set_owner: 0/1)"
     assert log[:2] == [("connect", "127.0.0.1", 4403), ("setOwner", "Node One", "N1")]
     _close_after(log, "ADMIN_APP", "ROUTING_APP")
 
 
 def test_an_ack_without_the_admin_reply_fails(monkeypatch, capsys):
-    rc, err, log = _run(monkeypatch, capsys, on_wait=[ACK])
+    rc, cap, log = _run(monkeypatch, capsys, on_wait=[ACK])
     assert rc == 1
-    assert "no admin reply" in err and "no ack" not in err
+    assert "no admin reply" in cap.err and "no ack" not in cap.err
     assert log[-1] == ("close",)
 
 
 def test_no_reply_at_all_fails(monkeypatch, capsys):
-    rc, err, log = _run(monkeypatch, capsys)
+    rc, cap, log = _run(monkeypatch, capsys)
     assert rc == 1
-    assert "no ack and no admin reply" in err
+    assert "no ack and no admin reply" in cap.err
     assert log[-1] == ("close",)
 
 
 def test_an_admin_packet_queued_before_the_connect_counts(monkeypatch, capsys):
     # The library then holds the key and asks for none, so the ack is all that follows.
-    rc, err, log = _run(monkeypatch, capsys, on_connect=[ADMIN], on_wait=[ACK])
-    assert (rc, err) == (0, "")
+    rc, cap, log = _run(monkeypatch, capsys, on_connect=[ADMIN], on_wait=[ACK])
+    assert (rc, cap.err) == (0, "")
+    assert cap.out.strip() == "owner set and acknowledged (admin packets before/after set_owner: 1/0)"
     _close_after(log, "ROUTING_APP")
 
 
 def test_a_routing_reply_to_another_packet_is_not_the_ack(monkeypatch, capsys):
-    rc, err, log = _run(monkeypatch, capsys, in_set_owner=[ADMIN, _routing(SENT_ID - 1)], on_wait=[ACK])
-    assert (rc, err) == (0, "")
+    rc, cap, log = _run(monkeypatch, capsys, in_set_owner=[ADMIN, _routing(SENT_ID - 1)], on_wait=[ACK])
+    assert (rc, cap.err) == (0, "")
     acks = [i for i, e in enumerate(log) if e == ("packet", "meshtastic.receive.routing", "ROUTING_APP")]
     assert len(acks) == 2 and acks[1] < log.index(("close",)), log
 
 
 def test_a_refusal_of_set_owner_fails_and_names_the_reason(monkeypatch, capsys):
-    rc, err, log = _run(monkeypatch, capsys, in_set_owner=[ADMIN, _routing(SENT_ID, "NO_CHANNEL")])
+    rc, cap, log = _run(monkeypatch, capsys, in_set_owner=[ADMIN, _routing(SENT_ID, "NO_CHANNEL")])
     assert rc == 1
-    assert err.strip() == "set_owner refused by the node: NO_CHANNEL"
+    assert cap.err.strip() == "set_owner refused by the node: NO_CHANNEL"
     assert log[-1] == ("close",)
 
 
@@ -153,5 +155,5 @@ def test_a_refusal_of_set_owner_fails_and_names_the_reason(monkeypatch, capsys):
 def test_the_ack_is_the_librarys_ack(monkeypatch, capsys, routing):
     ack = ("meshtastic.receive.routing",
            {"from": 1, "decoded": {"portnum": "ROUTING_APP", "requestId": SENT_ID, "routing": routing}})
-    rc, err, _ = _run(monkeypatch, capsys, in_set_owner=[ADMIN, ack])
-    assert (rc, err) == (0, "")
+    rc, cap, _ = _run(monkeypatch, capsys, in_set_owner=[ADMIN, ack])
+    assert (rc, cap.err) == (0, "")

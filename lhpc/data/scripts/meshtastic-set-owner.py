@@ -11,8 +11,9 @@ packet and the routing reply to its set_owner packet, which must be an ack by th
 or "NONE").
 
 Exit 0: the owner is set and acknowledged. Exit 1: the node refused it, or a reply did not come in time; one stderr
-line names which. A later library that no longer asks for the passkey sends no admin packet, so this exits 1:
-the pinned CLI version makes that show on the release checks of that version bump.
+line names which. Every run prints one line, with the admin packets seen before / after set_owner was called. A later
+library that no longer asks for the passkey sends no admin packet, so this exits 1: the pinned CLI version makes that
+show on the release checks of that version bump.
 """
 import argparse
 import sys
@@ -54,7 +55,7 @@ class Replies:
             self.done.set()
 
     def verdict(self):
-        """(exit code, stderr line or None)."""
+        """(exit code, the one line to print: stdout on success, stderr otherwise)."""
         with self.lock:
             reply = self.routing.get(self.sent_id)
             seen = f"admin packets before/after set_owner: {self.admin[0]}/{self.admin[1]}"
@@ -63,7 +64,7 @@ class Replies:
             missing = [what for what, ok in (("no ack", reply == "ACK"), ("no admin reply", sum(self.admin))) if not ok]
             if missing:
                 return 1, f"set_owner: {' and '.join(missing)} from the node ({seen})"
-            return 0, None
+            return 0, f"owner set and acknowledged ({seen})"
 
 
 def main(argv):
@@ -90,8 +91,7 @@ def main(argv):
     finally:
         iface.close()
     rc, line = replies.verdict()
-    if line:
-        print(line, file=sys.stderr)
+    print(line, file=sys.stderr if rc else sys.stdout)
     return rc
 
 
