@@ -79,6 +79,8 @@ The dashboard's Firewall line then reads, for example:
 
 - `Firewall: Active — Secure default · Config ✓ · Boot ✓ · Live ✓`
 - `Firewall: Active — Compatibility · unwanted stack ports blocked · Config ✓ · Boot ✓ · Live ✓`
+- `Firewall: Active — Secure default · allows unauthenticated 4403 · Config ✓ · Boot ✓ · Live ✓`
+- `Firewall: Transition cleanup pending · Secure default`
 - `Firewall: Update required — re-apply the firewall after the update · Config ✓ · Boot ✓ · Live ?`
 - `Firewall: Changes pending · Config ✗ · Boot ✓ · Live ?`
 - `Firewall: Verification unavailable — setup required`
