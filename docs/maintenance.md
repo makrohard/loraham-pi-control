@@ -57,6 +57,9 @@ dispatch only), a newer run of a workflow cancels that branch's older run of it;
 `.github/workflows/install-pc.yml`, on pushes to `main` and on dispatch, not a required check: the PC install page
 run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](install-pc.md#how-this-page-is-tested)).
 
+`.github/workflows/pages.yml`, on every push to `main` and `dev` and on dispatch, not a required check: the demo's
+two gates; only `main` deploys ([demo/README.md](../demo/README.md#deploy)).
+
 `.github/workflows/wsl2-probe.yml`, on dispatch only, not a required check: the WSL2 probe, the first
 five blocks of that page (up to the reboot) in WSL2 Debian with systemd on a Windows runner, ending in one result line,
 also when a stage hangs: every step has its own time bound, and the line names a stage that ended on it. It checks out

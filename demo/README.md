@@ -56,10 +56,9 @@ Then run the two gates: [demo tests](tests/README.md).
 
 ## Deploy
 
-`.github/workflows/pages.yml` assembles the bundle, runs both gates, and deploys to Pages. It
-runs on manual dispatch (which also refreshes the bundled lhpc version) and on pushes to `main`
-that touch `demo/**`, `lhpc/**`, `pyproject.toml`, `.github/scripts/retry.sh` or the workflow
-itself.
+`.github/workflows/pages.yml` assembles the bundle and runs both gates on every push to `main`
+and `dev` and on manual dispatch (a `cons/*` train ref runs it by dispatch). Only a run on
+`main` deploys to Pages, which also refreshes the bundled lhpc version.
 
 ## What runs vs what's simulated
 

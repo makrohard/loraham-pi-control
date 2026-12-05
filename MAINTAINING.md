@@ -44,8 +44,7 @@ and a linked document disagree, the linked document is right.
 
 One release: the controller release commit → the binaries its moved pins need, built from that
 commit → the image tag with the same version. The Pages demo also publishes from this repository,
-on every `main` push that touches `lhpc/`, `demo/` or `pyproject.toml`
-([demo/README](demo/README.md#deploy)).
+on every `main` push ([demo/README](demo/README.md#deploy)).
 
 **Temporary forks** (TEMPORARY-PR: remove each item, and this paragraph with the last one, when its
 upstream has taken the change) carry upstream fixes until upstream merges them. Nobody syncs them
