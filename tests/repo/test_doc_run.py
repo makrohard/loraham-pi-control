@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 import repo_paths
 
@@ -852,3 +853,12 @@ def test_the_webgui_block_passes_only_on_200(tmp_path, answer, ok):
                        env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
     assert (p.returncode == 0) is ok, p.stdout + p.stderr
     assert ("WebGUI answers 200" in p.stdout) is ok
+
+
+def test_install_pc_counts_debian_and_only_flags_ubuntu():
+    """The run's conclusion is the Debian 13 job's (the PC image's system); an Ubuntu 26.04 red only flags: its job
+    continues on error, and no matrix row cancels another."""
+    job = yaml.safe_load((repo_paths.REPO / ".github" / "workflows" / "install-pc.yml").read_text())["jobs"]["doc-run"]
+    assert job.get("continue-on-error") == "${{ matrix.os == 'ubuntu2604' }}"
+    assert {row["os"] for row in job["strategy"]["matrix"]["include"]} == {"debian13", "ubuntu2604"}
+    assert job["strategy"]["fail-fast"] is False

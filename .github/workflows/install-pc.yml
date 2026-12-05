@@ -1,6 +1,7 @@
 # The PC install page (docs/install-pc.md) run block by block on a fresh amd64 cloud image of each supported
 # system, by .github/doc-run/doc-run.sh (the page's "How this page is tested"). Not a required check; a 30-60 min
-# install per system, so never on dev pushes.
+# install per system, so never on dev pushes. The run concludes as its Debian 13 job; an Ubuntu 26.04 red does not turn
+# it red, its own job conclusion is read by itself.
 name: install-pc
 
 on:
@@ -16,6 +17,7 @@ jobs:
     name: doc-run (${{ matrix.os }})
     runs-on: ubuntu-26.04
     timeout-minutes: 300
+    continue-on-error: ${{ matrix.os == 'ubuntu2604' }}
     strategy:
       fail-fast: false
       matrix:
