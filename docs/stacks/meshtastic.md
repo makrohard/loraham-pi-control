@@ -56,12 +56,14 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
   **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), whose radio rows the bridge sets.
   LHPC sets the region and that ceiling, meshtasticd its modem preset; the bridge applies both to the radio.
   It needs a meshtasticd build with transparent radio — today the dev lane; on another build the start is refused,
-  naming that. The switch is two commands, the install takes the dev source and the build builds it:
+  naming that. From a binary or without Meshtastic, the switch is two commands, the install takes the dev source and
+  the build builds it:
 
   ```
   lhpc install meshtastic --source dev --yes
   lhpc build meshtastic --yes
   ```
+  A box that builds Meshtastic from source switches with `lhpc update meshtastic --source dev --yes`, which builds too.
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
   before; on a USB radio the save and the start are refused.
 

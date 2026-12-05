@@ -19,8 +19,8 @@ Added
 
 Upgrading from 0.14.8
 
-- On a PC, Meshtastic runs on a USB stick from its dev lane: `lhpc install meshtastic --source dev --yes`, then
-  `lhpc build meshtastic --yes`.
+- On a PC, Meshtastic runs on a USB stick from its dev lane: `lhpc update meshtastic --source dev --yes` switches the
+  source build and builds it.
 
 ## 0.14.8
 
