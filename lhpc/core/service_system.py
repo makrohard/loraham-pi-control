@@ -747,13 +747,16 @@ class SystemStatsMixin:
             return out
         return None
 
-    def _host_info(self, fs) -> dict:
+    def box_name(self) -> str:
+        """The box's host name (the page header and the System card), "" when it cannot be read."""
         try:
-            hostname = socket.gethostname()
+            return socket.gethostname()
         except OSError:
-            hostname = ""
+            return ""
+
+    def _host_info(self, fs) -> dict:
         uname = os.uname()
-        return {"hostname": hostname,
+        return {"hostname": self.box_name(),
                 "model": parse_dt_model(fs.read_text("/proc/device-tree/model", _MAX_SMALL)),
                 "os": parse_os_release(fs.read_text("/etc/os-release", _MAX_SMALL)),
                 "kernel": uname.release, "arch": uname.machine}

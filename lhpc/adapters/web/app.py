@@ -517,6 +517,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                    "update_available": False}}
 
     @app.context_processor
+    def _inject_box_name():
+        # The header's box name, on every page. No catch here: box_name() catches its only failure (OSError) itself.
+        return {"box_name": service.box_name()}
+
+    @app.context_processor
     def _inject_firewall_pending():
         # A Webserver Apply the firewall gate deferred leaves a durable marker until the watchdog
         # completes it after the firewall is verified. Every page shows a persistent notice with

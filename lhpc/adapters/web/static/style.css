@@ -82,33 +82,35 @@ h3 { font-size: 1rem; margin: .6rem 0 .35rem; }
 .site-header {
   background: linear-gradient(180deg, var(--header-grad-a), var(--header-grad-b));
   color: var(--header-ink);
-  padding: 1rem 1.25rem;
+  padding: .35rem 0;
   box-shadow: var(--shadow);
 }
 .site-header a { color: var(--header-ink); }
-.site-header h1 { margin: 0; font-size: 1.2rem; letter-spacing: .2px; }
+.site-header h1 { margin: 0; letter-spacing: .2px; }
 .site-header .sub { opacity: .85; font-size: .85rem; margin-top: .2rem; }
-/* Header line is the navigation: the title is the Dash/home button (left), "Apps" is a same-style
-   button on the right. Both look clickable. Wraps to keep both tappable on small screens. */
+/* One slim line across the full width, title flush with the page content: the title is the home link (left), then
+   the box name, "Apps" on the right. The h1 is one line high and clips, so a box name that does not fit wraps onto
+   its hidden second line instead of pushing "Apps" away. */
+.site-header .header-wrap { max-width: none; padding-left: max(1.25rem, 2vw); padding-right: max(1.25rem, 2vw); }
 .header-top { display: flex; align-items: center; justify-content: space-between;
-              gap: .4rem 1rem; flex-wrap: wrap; }
-.home, .apps-link { display: inline-block; text-decoration: none; font-weight: 700;
-                    padding: .2rem .7rem; border: 1px solid rgba(255, 255, 255, .4);
-                    border-radius: 8px; background: rgba(255, 255, 255, .1); }
-.home:hover, .apps-link:hover { background: rgba(255, 255, 255, .22); }
-.apps-link { font-size: 1.2rem; white-space: nowrap; }
-/* Centered brand between Home and Apps; flex:1 centers it in the leftover space without ever
-   overlapping the buttons. Narrow viewports switch to the short form. */
-.brand-title { flex: 1; text-align: center; font-weight: 800; font-size: 1.25rem;
-               letter-spacing: .2px; white-space: nowrap; overflow: hidden; }
+              gap: .4rem .75rem; flex-wrap: wrap; min-height: 2.3rem; }
+.site-header h1 { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; flex: 1 1 0;
+                  height: 2.1rem; overflow: hidden; font-size: 1.12rem; }
+.home, .apps-link { flex: none; text-decoration: none; font-weight: 800; font-size: 1.12rem; white-space: nowrap;
+                    padding: .2rem .35rem; border-radius: 6px; line-height: 1.5; }
+.home { margin-left: -.35rem; }
+.apps-link { margin-right: -.35rem; }
+.home:hover, .apps-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.site-header a:focus-visible, .site-header button:focus-visible { outline: 2px solid var(--header-ink); outline-offset: 2px; }
+.boxname { flex: none; white-space: nowrap; font-weight: 500; font-size: .95rem; opacity: .85; }
 .brand-short { display: none; }
 @media (max-width: 480px) {
   .brand-long { display: none; }
   .brand-short { display: inline; }
 }
 .wrap { max-width: 1024px; margin: 0 auto; padding: 1.25rem; }
-/* every page is wide (main uncapped, side padding max(1.25rem, 2vw)); the header keeps the 1024 px
-   .wrap, so its buttons never move; the named narrow exceptions (the confirmation pages: body.narrow-page) keep it too */
+/* every page is wide (main uncapped, side padding max(1.25rem, 2vw)), and so is the header on every page; the named
+   narrow exceptions (the confirmation pages: body.narrow-page) keep the 1024 px main */
 main.wrap { max-width: none; padding-left: max(1.25rem, 2vw); padding-right: max(1.25rem, 2vw); }
 body.narrow-page main.wrap { max-width: 1024px; padding-left: 1.25rem; padding-right: 1.25rem; }
 /* Home's cards in rows (#dashcards > .dash-sec; dashdnd.js moves cards between rows). One rule for every row: it
@@ -448,6 +450,7 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
   /* Every wide block scrolls inside its own box so no section overflows the phone viewport. */
   table { display: block; overflow-x: auto; max-width: 100%; }
   .wrap, main.wrap, body.narrow-page main.wrap { padding: .8rem; }
+  .site-header .header-wrap { padding-left: .8rem; padding-right: .8rem; }
   .card .body, .card > header { padding-left: .7rem; padding-right: .7rem; }
   /* Config/param FORM tables reflow to stacked rows (name → full-width input → help) instead of a
      3-column grid that overran the viewport. */

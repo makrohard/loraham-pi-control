@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+from lhpc.core import service_system
 from lhpc.core.paths import Paths
 
 from lhpc.core.probes.backends import FakeSystem
@@ -226,6 +227,19 @@ def test_system_stats_empty_host_is_fail_soft(tmp_path):
     for key in ("cpu", "load", "mem", "net", "disk", "temp_mc", "power", "uptime_s"):
         assert key not in d
     assert "kernel" in d["info"]                # uname-based fields still present
+
+
+def test_box_name_is_empty_when_the_host_name_cannot_be_read(tmp_path, monkeypatch):
+    # one source for the page header and the System card: the host name, or "" when it cannot be read (never a raise)
+    svc = _svc(tmp_path, FakeSystem())
+    monkeypatch.setattr(service_system.socket, "gethostname", lambda: "lab-box-1")
+    assert callable(getattr(svc, "box_name", None)), "the service names the box"
+    assert svc.box_name() == "lab-box-1" and svc.system_stats()["info"]["hostname"] == "lab-box-1"
+
+    def unreadable():
+        raise OSError("no host name")
+    monkeypatch.setattr(service_system.socket, "gethostname", unreadable)
+    assert svc.box_name() == "" and svc.system_stats()["info"]["hostname"] == ""
 
 
 # --- Power truthfulness --------------------------------------------------------------------------

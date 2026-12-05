@@ -114,6 +114,10 @@ class DemoService(ControllerService):
         self._comp2stack: dict[str, str] | None = None
         self._radio_sets: dict[str, dict[str, str]] = {}               # rid -> the radio params its daemon acked
 
+    def box_name(self) -> str:
+        from . import system_sim
+        return system_sim.info()["hostname"]                         # the simulated box, as its System card shows
+
     # --- model access (robust to untrusted/partial localStorage state) -----------------
     def _d(self, sid) -> dict:
         d = self._demo.get(str(sid))

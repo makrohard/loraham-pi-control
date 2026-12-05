@@ -42,13 +42,13 @@ def test_the_disk_notice_shows_level_figure_and_link_on_every_page(monkeypatch, 
 
 
 def test_the_disk_notice_names_the_system_box_by_the_names_the_pages_show(monkeypatch, web):
-    # The link's text is a path: the header's link to Home, then the System box's heading on Home (the same class as
-    # the bypass warning's firewall path, G2 row 56 B1); red on 9b15a5d9: "Dashboard → System", Home's old title
+    # The link's text is a path: Home's own crumb, then the System box's heading on Home (the same class as the bypass
+    # warning's firewall path); red on 9b15a5d9: "Dashboard → System", Home's old title
     monkeypatch.setattr(ControllerService, "disk_health", lambda self: [_row("low", "bytes")])
     client = web()
     home = client.get("/", headers={"Host": "127.0.0.1"}).get_data(as_text=True)
     named = re.findall(r'<a href="/#sysbox">([^<]*)</a>', home)
-    title = re.findall(r'<a [^>]*class="home"[^>]*>([^<]+)</a>', home)
+    title = re.findall(r'<h2 class="here">([^<]+)</h2>', home)
     box = re.findall(r'<details id="sysbox">\s*<summary><h2>([^<]+)</h2>', home)
     assert len(title) == 1 and len(box) == 1, (title, box)
     assert named == [f"{title[0]} → {box[0]}"], named
