@@ -6,7 +6,7 @@
 {%- set sev_badge = {"ok": "badge-running", "info": "badge-kind", "warn": "badge-degraded", "err": "badge-failed"} -%}
 {#- One fix of a finding (id = its copy box id, unique in the fragment): build/install/update run as the existing
     /action task on the stack of Fix.action (the command, flags included, stays copyable for the CLI); a reissue posts
-    to /webserver/cert, whose result returns to the Doctor page; every command is also a copy box; a link opens its page (no such page on this console: its name only, never a dead link).
+    to /webserver/cert and a repair to /doctor/repair-integration, each result returning to the Doctor page; every command is also a copy box; a link opens its page (no such page on this console: its name only, never a dead link).
     A run fix keeps its slot. -#}
 {%- macro fix(fx, id) -%}
   {%- set op = fx.action[0] if fx.action else "" %}
@@ -19,6 +19,12 @@
     <input type="hidden" name="op" value="reissue">
     <input type="hidden" name="label" value="{{ fx.action[1] }}">
     <button type="submit" data-busy-label="Reissuing…">Reissue {{ fx.action[1] }}</button>
+  </form>
+  {%- elif op == "repair-integration" %}
+  <form method="post" action="{{ url_for('doctor_repair_integration') }}" class="act doctor-fix" data-busy-form>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label><input type="checkbox" name="confirmed" value="yes" required> Rewrite the LHPC units</label>
+    <button type="submit" data-busy-label="Repairing…">Repair</button>
   </form>
   {%- endif %}
   {%- if fx.kind in ("run", "copy") %}

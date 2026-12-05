@@ -15,7 +15,9 @@ from lhpc.core.service_base import ActionResult
 
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
 TASK_OPS = ("build", "install", "update")                            # the fixes the web runs as /action tasks
-FORM_ACTION = {**dict.fromkeys(TASK_OPS, "/action"), "reissue": "/webserver/cert"}   # every fix the web posts
+REPAIR_FORM = ("/doctor/repair-integration", None, None, True, "Repair")   # posts only the confirmation
+FORM_ACTION = {**dict.fromkeys(TASK_OPS, "/action"), "reissue": "/webserver/cert",
+               "repair-integration": REPAIR_FORM[0]}                 # every fix the web posts
 LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",
               "firewall": "Firewall › Apply & commands", "hardware-usb": "Hardware › USB setup"}
 
@@ -127,7 +129,8 @@ def _fixes(item, f):
     forms = [(fm["action"], item.within(fm).field_default("op"),
               item.within(fm).field_default("target") or item.within(fm).field_default("label"),
               fm.has_attr("data-busy-form"), item.within(fm).find("button")[0].text) for fm in item.find("form")]
-    assert forms == [(FORM_ACTION[a[0]], *a, a[0] == "reissue", f"{a[0].capitalize()} {a[1]}")
+    assert forms == [REPAIR_FORM if a[0] == "repair-integration" else
+                     (FORM_ACTION[a[0]], *a, a[0] == "reissue", f"{a[0].capitalize()} {a[1]}")
                      for a in acts if a[0] in FORM_ACTION], f["key"]
     notes = [p.text for p in item.find("p", class_="doctor-fix-note")]
     assert notes == ["starts a task: press Run again when it has finished"] * len(tasks), f["key"]
@@ -163,7 +166,7 @@ def test_doctor_fixes_post_only_task_ops_copy_the_rest_and_link_live_pages(web, 
     doc = parse(client.get("/doctor/result").get_data(as_text=True))
     forms = doc.find("form")
     for fm in forms:                                                # no sudo or copy command is ever posted
-        op = doc.within(fm).field_default("op")
+        op = doc.within(fm).field_default("op") or "repair-integration"   # the repair posts no op field
         assert (fm["action"], fm["method"]) == (FORM_ACTION.get(op), "post"), op
     ids = [pre["id"] for pre in doc.find("pre", class_="next")]
     assert len(ids) == len(set(ids))
@@ -342,3 +345,53 @@ def test_a_reissue_whose_reload_failed_still_shows_the_new_bundles_passphrase(we
     assert _banner(scope)[0] == "depnote-bad" and "proxy reload failed" in _banner(scope)[1]
     assert r.headers["Cache-Control"] == "no-store"
     assert [c.text for c in scope.find("code", class_="doctor-passphrase")] == [given[0][1]]
+
+
+def _repairing(web, result):
+    """(test client of the fake console whose integration repair returns `result`, the restart flags it was given)."""
+    given = []
+
+    def repair(*, restart=True):
+        given.append(restart)
+        return result
+
+    def guard(svc):
+        svc.self_update_repair_integration = repair
+        return svc
+    return web(guard=guard), given
+
+
+def _repair(client, data):
+    """POST Doctor's repair with form `data` -> the fix block's parsed scope on the Doctor page it returned to."""
+    r = client.post("/doctor/repair-integration", data=data)
+    assert r.status_code == 302, r.status_code
+    loc = urlsplit(r.headers["Location"])
+    query = parse_qs(loc.query)
+    assert loc.path == "/stacks/controller/menu/controller-doctor" and query == {"fix": ["repair-integration"]}
+    _r, _doc, (block, scope) = _fix_block(client, loc.path, query)
+    assert block["data-fix"] == "repair-integration"
+    return scope
+
+
+def test_doctor_repair_needs_the_csrf_token(web):
+    client, given = _repairing(web, ActionResult(True, "repaired"))
+    assert client.post("/doctor/repair-integration", data={"confirmed": "yes"}).status_code == 400
+    assert given == []
+
+
+def test_doctor_repair_needs_the_unit_rewrite_confirmed(web, csrf):
+    client, given = _repairing(web, ActionResult(True, "repaired"))
+    scope = _repair(client, {"_csrf": csrf(client)})
+    assert given == [] and _banner(scope) == ("depnote-bad", "Confirm the unit rewrite first; nothing was changed.")
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_doctor_repair_keeps_the_console_running_and_shows_every_line(web, csrf, ok):
+    summary = ("Web + one-click updater integration installed/repaired." if ok
+               else "Could not enable the web service; not proceeding.")
+    details = ["lhpc-web.service: rewritten", "lhpc-updater.path: enabled", "linger: enabled"]
+    client, given = _repairing(web, ActionResult(ok, summary, details=details))
+    scope = _repair(client, {"_csrf": csrf(client), "confirmed": "yes"})
+    assert given == [False]                                          # restart=False: this console answers the page
+    assert _banner(scope) == ("depnote-ok" if ok else "depnote-bad", summary)
+    assert [li.text for li in scope.find("li")] == details

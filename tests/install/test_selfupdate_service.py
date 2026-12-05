@@ -857,6 +857,10 @@ def test_stale_units_after_an_applied_update_are_the_named_state_units_stale(
                for d in svc.status().details), svc.status().details
     monkeypatch.undo()
     monkeypatch.setattr(ControllerService, "_repair_integration_steps",
+                        lambda self, *, restart=True: ActionResult(False, "refused"))
+    assert not svc.self_update_repair_integration(restart=False).ok
+    assert svc.units_stale()                                      # a refused repair keeps the record
+    monkeypatch.setattr(ControllerService, "_repair_integration_steps",
                         lambda self, *, restart=True: ActionResult(True, "repaired"))
     assert svc.self_update_repair_integration(restart=False).ok
     assert not svc.units_stale()
