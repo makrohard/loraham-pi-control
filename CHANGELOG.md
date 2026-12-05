@@ -12,6 +12,7 @@
 - Webserver card: a port the firewall drops reads "blocked by firewall".
 - Webserver card: a reachable port reads "public · firewall not verified" while the firewall is absent, not verified
   or has changes not yet applied.
+- Web console: `GET /api/doctor` returns the same checks as `lhpc doctor`, as JSON.
 
 Added
 

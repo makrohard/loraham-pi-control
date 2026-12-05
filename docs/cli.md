@@ -56,6 +56,7 @@ build contains that commit, or names the refusal its start gets with kernel chip
 off box the line adds that this is checked at start only with kernel chip selects. On an x86_64 PC it lists
 the stack backends the PC cannot run: Meshtastic's and Reticulum's `spi` backend (*unsupported on x86_64 (needs
 SPI)*). Meshtastic on the `daemon` backend is allowed on a PC ([what is tested](install-pc.md#1-supported-systems)).
+The web console returns the same checks as JSON at `GET /api/doctor` (read-only; one doctor run per request).
 
 ### deps
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the

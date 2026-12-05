@@ -67,6 +67,7 @@ from lhpc.core import meshcore_mode as _meshcore_mode
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
+from lhpc.core.doctor_findings import GROUPS as _DOCTOR_GROUP_IDS
 from lhpc.core.services import ControllerService
 from lhpc.core.status import (
     component_note,
@@ -373,6 +374,32 @@ def _row_needs_body(inline: bool, only_sid) -> bool:
     """Whether a Stacks row gets its settings-body fields built: only a row the page renders inline,
     or the one row a lazy body request asks for."""
     return inline or only_sid is not None
+
+
+_DOCTOR_LABELS = {"system": "System", "certs": "Certificates", "packages": "Packages", "hardware": "Hardware",
+                  "stacks": "Stacks", "boot": "Boot", "gps": "GPS", "maint": "Maintenance"}   # one per GROUPS id
+_DOCTOR_RANK = {"ok": 0, "info": 0, "warn": 1, "err": 2}
+
+
+def _doctor_report(findings: list) -> dict:
+    """The doctor fragment's layout from the findings' plain data: groups with ERR first, then WARN, then the rest
+    (each in doctor's order); per group the WARN/ERR lines, then its OK + INFO lines folded under one count label;
+    the severity counts and the names of the ERR lines (the verdict)."""
+    groups = []
+    for gid in _DOCTOR_GROUP_IDS:
+        fs = [f for f in findings if f["group"] == gid]
+        if not fs:
+            continue
+        rest = [f for f in fs if _DOCTOR_RANK[f["severity"]] == 0]
+        n_ok = sum(f["severity"] == "ok" for f in rest)
+        counts = ([f"{n_ok} OK"] if n_ok else []) + ([f"{len(rest) - n_ok} INFO"] if len(rest) > n_ok else [])
+        groups.append({"id": gid, "label": _DOCTOR_LABELS[gid], "worst": max(_DOCTOR_RANK[f["severity"]] for f in fs),
+                       "problems": [f for f in fs if _DOCTOR_RANK[f["severity"]]], "rest": rest,
+                       "rest_label": " · ".join(counts)})
+    groups.sort(key=lambda g: -g["worst"])                  # stable: doctor's group order within each rank
+    return {"groups": groups,
+            "counts": {s: sum(f["severity"] == s for f in findings) for s in ("err", "warn", "info", "ok")},
+            "err_names": [f["text"].split(": ", 1)[0] for f in findings if f["severity"] == "err"]}
 
 
 
@@ -2826,6 +2853,24 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # gpsd sources only; for a direct receiver the sample's own tail rides in /api/gps and this
         # answers [] — it never opens a serial device (one reader, one sample).
         return jsonify(lines=service.gps_nmea())
+
+    # ---- doctor on the web: the same checks as `lhpc doctor`, one run per request -------------------------------
+    def _doctor_view() -> dict:
+        """One doctor run as plain data: {ok, summary, ran_at, findings, install_cmds}. Read-only: doctor writes
+        nothing, so both routes are GET."""
+        r = service.doctor()
+        return {"ok": r.ok, "summary": r.summary, "ran_at": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
+                **r.data}
+
+    @app.get("/api/doctor")
+    def doctor_api():
+        return jsonify(_doctor_view())
+
+    @app.get("/doctor/result")
+    def doctor_result():
+        # The Doctor level fetches this fragment; the Apps page never runs doctor itself.
+        view = _doctor_view()
+        return render_template("_doctor_result.html", dv=view, **_doctor_report(view["findings"]))
 
     @app.post("/gps")
     def gps_set():

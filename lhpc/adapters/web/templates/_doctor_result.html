@@ -1,0 +1,52 @@
+{#- The Doctor result fragment (GET /doctor/result): one doctor run, rendered from the same data as
+    GET /api/doctor. dv = the view (ok, summary, ran_at, findings, install_cmds); groups / counts / err_names =
+    _doctor_report(dv.findings). Every word comes from doctor's own text; Jinja escapes it. -#}
+{%- set sev_word = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"} -%}
+{%- set sev_badge = {"ok": "badge-running", "info": "badge-kind", "warn": "badge-degraded", "err": "badge-failed"} -%}
+{%- macro finding(f) -%}
+<li class="doctor-finding" data-sev="{{ f.severity }}" data-key="{{ f.key }}">
+  <span class="badge {{ sev_badge[f.severity] }}">{{ sev_word[f.severity] }}</span> {{ f.text }}
+  {%- if f.more %}
+  <pre class="doctor-more">{{ f.more | join("\n") }}</pre>
+  {%- endif %}
+  {%- for fx in f.fixes if fx.kind == "run" %}
+  <div class="doctor-fix-slot" data-fix-slot="{{ fx.action | join(':') }}"></div>
+  {%- endfor %}
+</li>
+{%- endmacro -%}
+<div class="doctor-summary">
+  <p class="doctor-verdict">
+    {%- if err_names %}Needs attention: {{ err_names | join(", ") }}
+    {%- elif counts.warn %}{{ counts.warn }} warning{{ "s" if counts.warn != 1 }}, nothing failing
+    {%- else %}No problems found{% endif %}</p>
+  <p class="doctor-counts">{{ counts.err }} ERR · {{ counts.warn }} WARN · {{ counts.info }} INFO · {{ counts.ok }} OK
+    · last run {{ dv.ran_at }}</p>
+  <p class="doctor-scope muted">{{ dv.summary }}</p>
+  <button type="button" class="doctor-rerun">Run again</button>
+</div>
+{%- for g in groups %}
+<details class="doctor-group" id="doctor-group-{{ g.id }}"{% if g.problems %} open{% endif %}>
+  <summary><h3>{{ g.label }}</h3></summary>
+  {%- if g.problems %}
+  <ul class="doctor-problems">
+    {%- for f in g.problems %}
+    {{ finding(f) }}
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+  {%- if g.rest %}
+  <details class="doctor-rest">
+    <summary>{{ g.rest_label }}</summary>
+    <ul>
+      {%- for f in g.rest %}
+      {{ finding(f) }}
+      {%- endfor %}
+    </ul>
+  </details>
+  {%- endif %}
+</details>
+{%- endfor %}
+{%- if dv.install_cmds %}
+<p class="doctor-install">Missing dependencies: install them under
+  <a href="{{ url_for('menu_page', owner='controller', mid='controller-system-deps') }}">Install › System dependencies</a>.</p>
+{%- endif %}
