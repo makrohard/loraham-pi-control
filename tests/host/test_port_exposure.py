@@ -306,6 +306,9 @@ def test_a_saved_allow_list_never_improves_a_running_listener(tmp_path):
     ("no covering rule", _fw(eps=[]), {"level": "bad", "label": "public"}),
     ("a transitional ruleset", _fw(eps=[_ep(8001, selected=False, deny_default=True,
                                             allow_cidrs=[])], transitional=True),
+     {"level": "ok", "label": "firewalled"}),
+    ("a transitional restriction", _fw(eps=[_ep(8001, selected=True, allow_cidrs=["10.42.0.0/24"])],
+                                       transitional=True),
      {"level": "bad", "label": "public"}),
 ])
 def test_only_a_verified_firewall_may_colour_a_live_wildcard_listener(tmp_path, monkeypatch,

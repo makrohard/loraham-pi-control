@@ -158,7 +158,7 @@ class WebserverOpsMixin:
         they bypass nothing. Containment decides:
           * `denied`  — not bypassable;
           * `restricted` — bypassable, for the allowed sources;
-          * `open` / `unknown` / unverified / transitional — bypassable, nothing was proven;
+          * `open` / `unknown` / unverified / transitional (not dropped) — bypassable, nothing proven;
           * loopback or absent — nothing to bypass.
         """
         try:

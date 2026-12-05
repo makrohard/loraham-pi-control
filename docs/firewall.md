@@ -139,6 +139,13 @@ later edit needs its own Apply). At boot, nginx binds a remote port only once th
 verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel](ssh-tunnel.md)
 and re-apply.
 
+**Port colours.** On the dashboard's webserver card, a live port that answers without
+authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
+networks), *firewalled* (ok: the firewall drops it) or *public* (red: reachable). A port with no
+listener reads *listener absent*, one whose live port cannot be read *port unverified*. While a
+transition cleanup is pending, a dropped port still reads *firewalled*; a LAN limit is not proven
+until the cleanup ends.
+
 ## Scenarios
 
 Each is a choice in the Firewall panel that regenerates the ruleset. Exposing the console itself
