@@ -123,7 +123,7 @@ def warns_unsupported(install):
 
 
 def support_doctor_lines(svc) -> list:
-    """The doctor's support-list lines for this machine (platforms.doctor_lines)."""
+    """The doctor's support-list findings for this machine (platforms.doctor_lines)."""
     return platforms.doctor_lines(platforms.kernel_arch(svc._system.fs))
 
 

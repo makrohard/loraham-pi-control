@@ -1041,8 +1041,15 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         )
 
     def doctor(self) -> ActionResult:
+        from .doctor_findings import Finding, Fix, as_data, render, run_fix
         sys = self._system
-        details: list[str] = []
+        found: list[Finding] = []          # one finding per line; the CLI text is render(found, install_cmds)
+
+        def add(group, key, severity, text, prefix="  ", more=(), block=False, fixes=()):
+            found.append(Finding(group, key, severity, text, prefix, tuple(more), block, tuple(fixes)))
+
+        def block(group, key, severity, text, more=(), fixes=()):          # "  ! " after an empty line
+            add(group, key, severity, text, "  ! ", more, True, fixes)
         # Copyable install/grant commands for every UNSATISFIED dep (mandatory OR optional), collected
         # here and printed as one block at the VERY END. Shell commands only — `lhpc install`/`build`
         # action entries are NOT shell commands and are excluded.
@@ -1052,26 +1059,28 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             if cmd and cmd not in install_cmds and not cmd.startswith(("lhpc install", "lhpc build")):
                 install_cmds.append(cmd)
 
-        root = self._paths.runtime_root
-        details.append(
-            f"runtime root: {'present' if self._paths.runtime_root_exists else 'absent (run lhpc bootstrap)'} ({root})"
-        )
+        root, have_root = self._paths.runtime_root, self._paths.runtime_root_exists
+        add("system", "runtime-root", "ok" if have_root else "warn",
+            f"runtime root: {'present' if have_root else 'absent (run lhpc bootstrap)'} ({root})", prefix="",
+            fixes=() if have_root else (Fix("copy", "lhpc bootstrap"),))
         op = self.config().operator
-        details.append(
-            f"  operator: {op.callsign if op.configured else 'not configured (set in runtime config/local.toml)'}"
-        )
-        details.append(f"  systemctl: {hardware.check_systemctl(sys, user=False).detail}")
-        details.append(f"  systemctl --user: {hardware.check_systemctl(sys, user=True).detail}")
+        add("system", "operator", "ok" if op.configured else "warn",
+            f"operator: {op.callsign if op.configured else 'not configured (set in runtime config/local.toml)'}",
+            fixes=() if op.configured else (Fix("link", "operator"),))
+        for key, user in (("systemctl", False), ("systemctl-user", True)):
+            chk = hardware.check_systemctl(sys, user=user)
+            add("system", key, "ok" if chk.ok else "warn", f"systemctl{' --user' if user else ''}: {chk.detail}")
         # The clock gate's verdict: every PKI refusal ("the clock is not synchronised …") sends the
         # operator here, so name the same predicate and its reason. Informational: it never makes
         # doctor non-OK (commissioning and running stacks do not need a verified clock).
         from .clock import CLOCK_OVERRIDE_FLAG, gps_time_line
         from .service_system import clock_verified
         clock_ok, clock_why = clock_verified(sys.fs, self._paths.runtime_root)
-        details.append("  clock: " + ("verified (certificates may be issued)" if clock_ok else
-                       f"NOT verified — {clock_why}; certificate operations refuse while the clock "
-                       f"remains unverified; resolve the clock or verification problem, or use {CLOCK_OVERRIDE_FLAG}"))
-        details += gps_time_line(sys.runner)                     # F2: gpsd started by hand feeds chrony nothing
+        add("system", "clock", "ok" if clock_ok else "info", "clock: " + (
+            "verified (certificates may be issued)" if clock_ok else
+            f"NOT verified — {clock_why}; certificate operations refuse while the clock "
+            f"remains unverified; resolve the clock or verification problem, or use {CLOCK_OVERRIDE_FLAG}"))
+        found += gps_time_line(sys.runner)                       # F2: gpsd started by hand feeds chrony nothing
         # Disk space: one line per filesystem, from the ONE classifier. `critical` on ANY row makes
         # doctor non-OK (a nearly full card breaks installs, builds and config writes); `low` is
         # informational.
@@ -1080,53 +1089,60 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         for row in self.disk_health():
             inodes = ("" if not row["total_inodes"] else
                       f", {100 - 100 * row['free_inodes'] // row['total_inodes']} % inodes used")
-            details.append(f"  disk {row['path']}: {row['free_b'] / 1024 ** 3:.1f} GiB free of "
-                           f"{row['total_b'] / 1024 ** 3:.0f} GiB{inodes}: {row['level']}"
-                           + (f" ({disk_figure(row)})" if row["level"] != "ok" else ""))
+            add("system", "disk", {"ok": "ok", "critical": "err"}.get(row["level"], "info"),
+                f"disk {row['path']}: {row['free_b'] / 1024 ** 3:.1f} GiB free of "
+                f"{row['total_b'] / 1024 ** 3:.0f} GiB{inodes}: {row['level']}"
+                + (f" ({disk_figure(row)})" if row["level"] != "ok" else ""))
             disk_critical = disk_critical or row["level"] == "critical"
         # Certificate expiry, from the ONE helper in pki (the same line as the console and
         # `webserver status`). An EXPIRED server certificate makes doctor non-OK (nginx then serves
         # a certificate browsers reject); everything else here is information.
         cert_expired = False
-        if self._paths.runtime_root_exists:
+        if have_root:
             from . import pki as _pki
             try:
                 pst = _pki.pki_status(self._paths)
             except (_pki.PKIError, OSError, ValueError) as exc:
-                details.append(f"  certificates: unreadable ({exc})")
+                add("certs", "certs-unreadable", "warn", f"certificates: unreadable ({exc})")
             else:
                 sv = pst["server_cert"].get("expiry")
                 if sv:
                     flag = "!" if (sv["state"] != "ok" or sv["over_cap"]) else " "
-                    details.append(f" {flag}server certificate: {pst['server_cert']['expiry_text']}")
                     cert_expired = sv["state"] == "expired"
+                    add("certs", "server-cert", "err" if cert_expired else "warn" if flag == "!" else "ok",
+                        f"server certificate: {pst['server_cert']['expiry_text']}", prefix=f" {flag}")
                 for c in pst["clients"]:
                     if c.get("expiry_mark"):
-                        details.append(f" !client certificate '{c.get('label', '?')}': "
-                                       f"{c['expiry_mark']}: reissue it: lhpc webserver cert "
-                                       f"reissue {c.get('label', '?')}")
+                        label = c.get("label", "?")
+                        cmd = f"lhpc webserver cert reissue {label}"
+                        add("certs", "client-cert", "warn",
+                            f"client certificate '{label}': {c['expiry_mark']}: reissue it: {cmd}", prefix=" !",
+                            fixes=(Fix("run", cmd, action=("reissue", label)),))
                 if pst.get("index_problem"):
-                    details.append(f" !client-certificate list: repair needed: {pst['index_problem']}")
+                    add("certs", "client-cert-list", "warn",
+                        f"client-certificate list: repair needed: {pst['index_problem']}", prefix=" !")
         # Controller's OWN system/runtime deps (same source as the /stacks System-dependencies panel).
         # A missing REQUIRED dep makes doctor non-OK (machine-actionable); optional ones never do.
         required_missing = False
         for grp in self.controller_system_deps():
             for d in grp["deps"]:
                 if d["satisfied"]:
-                    state = "present"
+                    state, sev = "present", "ok"
                 elif d["required"]:
                     required_missing = True
-                    state = f"MISSING — {d['install']}" if d["install"] else "MISSING"
+                    state, sev = (f"MISSING — {d['install']}" if d["install"] else "MISSING"), "err"
                 else:
                     hint = f": {d['install']}" if d["install"] else ""
-                    state = f"not installed (optional — {d['purpose']}{hint})"
+                    state, sev = f"not installed (optional — {d['purpose']}{hint})", "info"
                 if not d["satisfied"]:
                     _add_cmd(d["install"])
-                details.append(f"  {d['what']}: {state}")
+                add("packages", "controller-dep", sev, f"{d['what']}: {state}",
+                    fixes=(Fix("copy", d["install"]),) if sev != "ok" and d["install"] else ())
         for dev in (_SPI_DEV, _GPIO_DEV):
             chk = hardware.check_char_device(sys, dev)
-            details.append(f"  {dev}: {chk.detail}")
-        details.extend(f"  {x}" for x in [*spi_mode.doctor_lines(self._paths, instances.stacks_in_use(self), self._lifecycle().source_dir), *radio_start.doctor_usb(self), *instances.support_doctor_lines(self)])   # B5 Table D: the USB lines; the support list
+            add("hardware", "char-device", "ok" if chk.ok else "warn", f"{dev}: {chk.detail}")
+        found += [*spi_mode.doctor_lines(self._paths, instances.stacks_in_use(self), self._lifecycle().source_dir),
+                  *radio_start.doctor_usb(self), *instances.support_doctor_lines(self)]  # B5 Table D: USB; support list
 
         # Configured source paths present?
         present = missing = covered = 0
@@ -1143,12 +1159,13 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     covered += 1
                 else:
                     missing += 1
-        _src = f"  configured sources: {present} present"
+        _src = f"configured sources: {present} present"
         if covered:
             _src += f", {covered} provided by a binary artifact"
         if missing:
             _src += f", {missing} missing"
-        details.append(_src)
+        add("packages", "sources", "warn" if missing else "ok", _src,
+            fixes=(Fix("link", "install-stacks"),) if missing else ())
 
         # Itemized UNMET dependencies per stack (grouped): system prerequisites carry the
         # exact operator command — LHPC never installs system packages itself.
@@ -1160,16 +1177,20 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             if not unmet:
                 continue
             any_missing = True
-            details.append(f"  {s.id}: unmet dependencies")
+            lines, fixes = [], []
             for d in unmet:
                 line = f"    [{d.kind}] {d.label} — {d.detail}"
                 if d.install_cmd:
                     line += f" | run yourself: {d.install_cmd}"
                     _add_cmd(d.install_cmd)
-                details.append(line)
+                    fixes.append(run_fix(d.install_cmd))
+                lines.append(line)
+            # GUI-only prerequisites are opt-in (`--with-gui`): a stack missing only those is information.
+            add("packages", "stack-deps", "info" if all(d.gui for d in unmet) else "warn",
+                f"{s.id}: unmet dependencies", more=lines, fixes=fixes)
         if not any_missing:
-            details.append("  dependencies: all declared system/build prerequisites satisfied")
-        details.append(f"  ({deps_mod.NOT_EXECUTED_NOTE})")
+            add("packages", "deps-satisfied", "ok", "dependencies: all declared system/build prerequisites satisfied")
+        add("packages", "deps-note", "info", f"({deps_mod.NOT_EXECUTED_NOTE})")
 
         # BINARY-channel ownership: a receipt that no longer matches the disk (files removed
         # by a source adoption of a shared checkout, an interrupted transaction, a hand-edited
@@ -1181,12 +1202,12 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 continue
             state, _rec, why = self.binary_receipt_state(s.id)
             if state in ("unsafe", "superseded"):
-                details.append(f"  {s.id}: binary install {state} — {why}")
                 _cmd = f"lhpc install {s.id} --yes"
-                details.append(f"    | run yourself: {_cmd}")
+                add("packages", "binary-receipt", "warn", f"{s.id}: binary install {state} — {why}",
+                    more=[f"    | run yourself: {_cmd}"], fixes=[run_fix(_cmd)])
                 _add_cmd(_cmd)
         if (_wl := web_client.status(self)) and "unproven" in _wl:
-            details.append(f"  meshtastic: {_wl}")      # a daemon change since the pairing
+            add("stacks", "meshtastic-web-client", "warn", f"meshtastic: {_wl}")   # a daemon change since the pairing
 
         # The console's maintenance pass (`maintenance.py`): each task's last success and last
         # failure. Informational, like the clock line — but a task whose last pass failed, or a
@@ -1194,11 +1215,11 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         from . import maintenance
         m_state, m_tasks = maintenance.read(self._paths)
         if m_state == "absent":
-            details.append("  maintenance: never run — the console runs it every 60 s or 300 s "
-                           "while it runs; until then no log is cut on a schedule and nothing is "
-                           "refreshed")
+            add("maint", "maintenance-never", "info", "maintenance: never run — the console runs it every 60 s or "
+                "300 s while it runs; until then no log is cut on a schedule and nothing is refreshed")
         for name, at, msg in maintenance.failing(self._paths):
-            details.append(f" !maintenance {name}: FAILED{' at ' + at if at else ''} — {msg}")
+            add("maint", "maintenance-failed", "warn", f"maintenance {name}: FAILED{' at ' + at if at else ''} — {msg}",
+                prefix=" !")
         if m_state == "ok":
             for name, _task in maintenance.TASKS:
                 e = m_tasks.get(name) or {}
@@ -1206,9 +1227,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     continue
                 ok_at = e.get("last_success", {}).get("at", "")
                 fail = e.get("last_failure")
-                details.append(f"  maintenance {name}: ok at {ok_at}"
-                               + (f" (last failure {fail.get('at', '')}: {fail.get('message', '')})"
-                                  if fail else ""))
+                add("maint", "maintenance-ok", "ok", f"maintenance {name}: ok at {ok_at}"
+                    + (f" (last failure {fail.get('at', '')}: {fail.get('message', '')})" if fail else ""))
 
         # Run-state tally from a fresh snapshot.
         snap = self.build_snapshot()
@@ -1216,9 +1236,9 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         for ss in snap.stacks:
             for st in ss.components.values():
                 tally[st.run_state.value] = tally.get(st.run_state.value, 0) + 1
-        details.append("  components: " + ", ".join(f"{k}={v}" for k, v in sorted(tally.items())))
+        add("stacks", "components", "ok", "components: " + ", ".join(f"{k}={v}" for k, v in sorted(tally.items())))
         observed = self._observed_conflicts(snap)
-        details.append(f"  observed resource conflicts: {len(observed)}")
+        add("stacks", "conflicts", "warn" if observed else "ok", f"observed resource conflicts: {len(observed)}")
 
         # Boot restore silently STOPS working when the managed units stop matching what
         # this version renders — which every controller update that touches a unit
@@ -1229,14 +1249,13 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             proven, why = self._web_integration_proven()
         except Exception:                       # never let a diagnostic break doctor
             proven, why = True, ""
+        repair = "lhpc self-update --repair-integration"
         if not proven:
-            details.append("")
-            details.append("  ! BOOT RESTORE WILL BE SKIPPED — " + why)
-            details.append("    stacks will NOT come back after a reboot until this is repaired:")
-            details.append("      lhpc self-update --repair-integration")
+            block("boot", "boot-restore", "warn", "BOOT RESTORE WILL BE SKIPPED — " + why,
+                  ["    stacks will NOT come back after a reboot until this is repaired:", f"      {repair}"],
+                  [Fix("run", repair, confirm=True, action=("repair-integration",))])
         elif why:                               # proven on another release's units: say so
-            details.append("")
-            details.append(f"  ! {why}")
+            block("boot", "boot-restore-compatible", "info", why, fixes=[Fix("copy", repair)])
 
         # An update that replaced the firewall helper leaves the installed one stale: the next boot
         # starts the console loopback-only until it is re-applied. Say it before that reboot.
@@ -1245,10 +1264,9 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         except Exception:                       # never let a diagnostic break doctor
             fw_note = None
         if fw_note:
-            details.append("")
-            details.append("  ! FIREWALL RE-APPLY REQUIRED — " + fw_note["text"])
-            details.append("    run, before you reboot:")
-            details.extend(f"      {c}" for c in fw_note["commands"])
+            block("boot", "firewall-reapply", "err", "FIREWALL RE-APPLY REQUIRED — " + fw_note["text"],
+                  ["    run, before you reboot:", *(f"      {c}" for c in fw_note["commands"])],
+                  [*(Fix("copy", c) for c in fw_note["commands"]), Fix("link", "firewall")])
 
         # CO-16: an AP profile whose clients the firewall drops (no DHCP/DNS) is a visible AP
         # nobody can join — the field failure. Name it with the commands that make it usable.
@@ -1257,21 +1275,18 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         except Exception:                       # never let a diagnostic break doctor
             ap_gap = None
         if ap_gap:
-            details.append("")
-            details.append(f"  ! {ap_gap['line']}")
-            if ap_gap["commands"]:
-                details.append("    run:")
-                details.extend(f"      {c}" for c in ap_gap["commands"])
+            cmds = ap_gap["commands"]
+            block("boot", "ap-firewall-gap", "warn", ap_gap["line"], ["    run:", *(f"      {c}" for c in cmds)] if cmds
+                  else [], [Fix("copy", c) for c in cmds])
 
         # GPS: a malformed [gps] has already disabled position (fail closed), and stale
         # per-stack values are inert but misleading. Both are quiet failures otherwise —
         # the operator believes a stack is reporting position when it is not.
         gcfg = getattr(self.config(), "gps", None)
         if gcfg is not None and not getattr(gcfg, "valid", True):
-            details.append("")
-            details.append(f"  ! POSITION SOURCE DISABLED — {gcfg.reason}")
-            details.append("    stacks that would use GPS will start without a position:")
-            details.append("      lhpc gps --source <auto|off|gpsd|nmea|fixed>")
+            block("gps", "gps-disabled", "warn", f"POSITION SOURCE DISABLED — {gcfg.reason}",
+                  ["    stacks that would use GPS will start without a position:",
+                   "      lhpc gps --source <auto|off|gpsd|nmea|fixed>"], [Fix("link", "gps")])
         elif gcfg is not None and getattr(gcfg, "source", "") == "gpsd":
             # gpsd ANSWERING is not gpsd HAVING A RECEIVER. Debian's default is `DEVICES=""` with
             # `USBAUTO`, so gpsd depends on a udev hotplug event: restart it while the receiver is
@@ -1288,28 +1303,22 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             # expanded IPv6 loopback); a second hand-rolled check would drift from it.
             _where = "" if gcfg.local_gpsd else f"   # ON {gcfg.host}, not here"
             if _err:
-                details.append("")
-                details.append(f"  ! gpsd at {gcfg.host}:{gcfg.port} is not answering — {_err}")
-                details.append("    a stack with GPS on will refuse to start:")
-                details.append(f"      sudo systemctl status gpsd{_where}")
+                block("gps", "gpsd-down", "warn", f"gpsd at {gcfg.host}:{gcfg.port} is not answering — {_err}",
+                      ["    a stack with GPS on will refuse to start:", f"      sudo systemctl status gpsd{_where}"],
+                      [Fix("copy", "sudo systemctl status gpsd")])
             elif not _devs:
-                details.append("")
-                details.append(f"  ! gpsd at {gcfg.host}:{gcfg.port} answers but owns NO receiver")
-                details.append("    it will deliver no position at all; re-attach the device:")
-                details.append(f"      sudo gpsdctl add /dev/ttyACM0{_where or '      # its path'}")
+                block("gps", "gpsd-no-receiver", "warn",
+                      f"gpsd at {gcfg.host}:{gcfg.port} answers but owns NO receiver",
+                      ["    it will deliver no position at all; re-attach the device:",
+                       f"      sudo gpsdctl add /dev/ttyACM0{_where or '      # its path'}"],
+                      [Fix("copy", "sudo gpsdctl add /dev/ttyACM0")])
         for sid, keys in self.legacy_gps_values().items():
-            details.append("")
-            details.append(f"  ! {sid} has old per-stack position values on disk "
-                           f"({', '.join(keys)})")
-            details.append("    they are IGNORED — `lhpc gps` is authoritative for every stack")
+            block("gps", "gps-legacy", "warn", f"{sid} has old per-stack position values on disk ({', '.join(keys)})",
+                  ["    they are IGNORED — `lhpc gps` is authoritative for every stack"])
 
-        # Consolidated, copyable install/grant commands for everything unsatisfied — at the very end.
-        if install_cmds:
-            details.append("Install the missing dependencies:")
-            details.extend(f"  {cmd}" for cmd in install_cmds)
-
+        # render() puts the install commands last; ok = no err (a required dep, critical disk, expired cert, firewall)
         return ActionResult(
-            ok=not (required_missing or disk_critical or cert_expired or fw_note),
+            ok=not any(f.severity == "err" for f in found),
             # The ONLY network access is a bounded ?DEVICES query to the gpsd the operator
             # configured, and only when the source IS gpsd — say so rather than promising
             # "no network" and then opening a socket.
@@ -1323,7 +1332,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                           "checks only (no init, no RF; contacts only a configured gpsd)." if fw_note
                      else "doctor: bounded checks only "
                           "(no init, no RF; contacts only a configured gpsd)."),
-            details=details,
+            details=render(found, install_cmds), data=as_data(found, install_cmds),
             next_commands=["lhpc status", "lhpc status --versions"],
         )
 

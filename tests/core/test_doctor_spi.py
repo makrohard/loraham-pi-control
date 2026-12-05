@@ -74,7 +74,7 @@ def _repo(tmp_path):
 
 
 def _rows(lines):
-    return [x for x in lines if x.startswith("SPI user ")]
+    return [x.text for x in lines if x.text.startswith("SPI user ")]
 
 
 def _daemon_stack(since, extra=()):

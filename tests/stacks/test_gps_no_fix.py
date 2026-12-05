@@ -163,4 +163,5 @@ def test_r7_reach_0_with_the_gpsd_checks_unrunnable_says_not_known(missing):
             if argv[0] == missing:
                 raise FileNotFoundError(argv[0])
             return {"chronyc": _src("0"), "pgrep": PROC, "systemctl": ACTIVE}[argv[0]]
-    assert clock.gps_time_line(Runner()) == ["  gps time: chrony has no GPS samples (reach 0); whether gpsd runs is not known"]
+    assert [f.prefix + f.text for f in clock.gps_time_line(Runner())] == [
+        "  gps time: chrony has no GPS samples (reach 0); whether gpsd runs is not known"]

@@ -1,0 +1,200 @@
+"""`lhpc doctor`'s findings (lhpc/core/doctor_findings.py; `ActionResult.data["findings"]`): each line doctor
+reports carries its group, severity and fixes, and `ok` follows the findings (an error makes doctor non-OK). Driven
+on the five fixed boxes of tests/doctor_boxes.py, whose full CLI text tests/cli/test_doctor_text.py pins."""
+import json
+
+import pytest
+from doctor_boxes import BOXES, PKI, doctor_box
+
+from lhpc.core import pki
+
+REPAIR = "lhpc self-update --repair-integration"
+NON_USB_KEYS = {
+    "runtime-root", "operator", "systemctl", "systemctl-user", "clock", "gps-time", "disk", "certs-unreadable",
+    "server-cert", "client-cert", "client-cert-list", "controller-dep", "char-device", "spi-chip-selects", "spi-user",
+    "platform-support", "sources", "stack-deps", "deps-satisfied", "deps-note", "binary-receipt",
+    "meshtastic-web-client", "maintenance-never", "maintenance-failed", "maintenance-ok", "components", "conflicts",
+    "boot-restore", "boot-restore-compatible", "firewall-reapply", "ap-firewall-gap", "gps-disabled", "gpsd-down",
+    "gpsd-no-receiver", "gps-legacy"}
+ERR_KEYS = {"controller-dep", "disk", "server-cert", "firewall-reapply"}
+
+
+def _doctor(monkeypatch, tmp_path, name):
+    tmp_path.mkdir(exist_ok=True)                  # a test that builds two boxes gives each its own directory
+    res = doctor_box(monkeypatch, tmp_path, name).doctor()
+    return res, res.data.get("findings", [])
+
+
+def _one(findings, key, anchor=""):
+    """The one finding of `key` whose text holds `anchor`."""
+    hits = [f for f in findings if f["key"] == key and anchor in f["text"]]
+    assert len(hits) == 1, (key, anchor, [f["text"] for f in findings if f["key"] == key])
+    return hits[0]
+
+
+def _fault(monkeypatch, svc, reason):
+    """Box H with one of the four faults that make doctor non-OK."""
+    if reason == "controller-dep":
+        monkeypatch.setattr(svc, "controller_system_deps", lambda: [{"deps": [
+            {"what": "git", "satisfied": False, "required": True, "install": "sudo apt-get install -y git",
+             "purpose": "source checkouts"}]}])
+    elif reason == "disk":
+        monkeypatch.setattr(svc, "disk_health", lambda: [{"path": "/", "total_b": 32 << 30, "free_b": 1 << 26,
+                                                          "total_inodes": 0, "free_inodes": 0, "level": "critical",
+                                                          "reason": "bytes"}])
+    elif reason == "server-cert":
+        monkeypatch.setattr(pki, "pki_status", lambda paths: {**PKI["H"], "server_cert": PKI["A"]["server_cert"]})
+    else:
+        monkeypatch.setattr(svc, "firewall_reapply_notice", lambda: {"text": "stale helper",
+                                                                     "commands": ["sudo lhpc firewall apply"]})
+
+
+@pytest.mark.parametrize("reason", sorted(ERR_KEYS))
+def test_each_error_makes_doctor_not_ok(monkeypatch, tmp_path, reason):
+    """intended: each of the four errors is an err finding of its key, and doctor is then not OK."""
+    svc = doctor_box(monkeypatch, tmp_path, "H")
+    _fault(monkeypatch, svc, reason)
+    res = svc.doctor()
+    findings = res.data.get("findings", [])
+    assert [f["severity"] for f in findings if f["key"] == reason] == ["err"]
+    assert res.ok is False
+
+
+def test_warnings_and_infos_alone_keep_doctor_ok(monkeypatch, tmp_path):
+    """intended: box B has warnings (its server certificate over the cap among them) and no error: doctor is OK."""
+    res, findings = _doctor(monkeypatch, tmp_path, "B")
+    assert _one(findings, "server-cert")["severity"] == "warn"
+    assert [f["key"] for f in findings if f["severity"] == "err"] == []
+    assert res.ok is True
+
+
+SEVERITY_ROWS = [
+    ("H", "runtime-root", "", "system", "ok"), ("R", "runtime-root", "", "system", "warn"),
+    ("H", "operator", "", "system", "ok"), ("A", "operator", "", "system", "warn"),
+    ("H", "systemctl", "", "system", "ok"), ("A", "systemctl", "", "system", "warn"),
+    ("H", "systemctl-user", "", "system", "ok"), ("A", "systemctl-user", "", "system", "warn"),
+    ("H", "clock", "", "system", "ok"), ("B", "clock", "", "system", "info"),
+    ("A", "gps-time", "", "gps", "warn"), ("B", "gps-time", "", "gps", "info"), ("C", "gps-time", "", "gps", "info"),
+    ("H", "disk", "", "system", "ok"), ("B", "disk", "", "system", "info"), ("A", "disk", "", "system", "err"),
+    ("C", "certs-unreadable", "", "certs", "warn"),
+    ("H", "server-cert", "", "certs", "ok"), ("B", "server-cert", "", "certs", "warn"),
+    ("A", "server-cert", "", "certs", "err"),
+    ("A", "client-cert", "", "certs", "warn"), ("A", "client-cert-list", "", "certs", "warn"),
+    ("H", "controller-dep", "git", "packages", "ok"), ("A", "controller-dep", "git", "packages", "err"),
+    ("A", "controller-dep", "nginx", "packages", "info"),
+    ("H", "char-device", "gpiochip0", "hardware", "ok"), ("A", "char-device", "gpiochip0", "hardware", "warn"),
+    ("H", "spi-chip-selects", "", "hardware", "ok"), ("A", "spi-chip-selects", "", "hardware", "warn"),
+    ("H", "spi-user", "", "hardware", "ok"), ("A", "spi-user", "", "hardware", "warn"),
+    ("H", "usb-rule-current", "", "hardware", "ok"), ("A", "usb-rule-missing", "", "hardware", "warn"),
+    ("B", "usb-rule-unknown", "", "hardware", "warn"),
+    ("H", "usb-plugdev-member", "", "hardware", "ok"), ("A", "usb-plugdev-absent", "", "hardware", "warn"),
+    ("B", "usb-plugdev-unknown", "", "hardware", "warn"),
+    ("H", "usb-libusb-present", "", "hardware", "ok"), ("A", "usb-libusb-absent", "", "hardware", "warn"),
+    ("B", "usb-libusb-unknown", "", "hardware", "warn"),
+    ("H", "usb-access-present", "1-1", "hardware", "ok"), ("A", "usb-access-absent", "", "hardware", "warn"),
+    ("H", "usb-presence-present", "r4", "hardware", "ok"), ("A", "usb-presence-absent", "r3", "hardware", "warn"),
+    ("B", "usb-presence-unknown", "r3", "hardware", "warn"), ("B", "usb-listing-unknown", "", "hardware", "warn"),
+    ("H", "usb-module-absent", "", "hardware", "info"), ("H", "usb-binding-absent", "1-1", "hardware", "info"),
+    ("H", "usb-hotplug-unknown", "r3", "hardware", "info"), ("C", "usb-no-usb", "", "hardware", "info"),
+    ("A", "platform-support", "meshtastic", "hardware", "info"),
+    ("H", "sources", "", "packages", "ok"), ("A", "sources", "", "packages", "warn"),
+    ("A", "stack-deps", "", "packages", "warn"), ("B", "stack-deps", "", "packages", "info"),
+    ("H", "deps-satisfied", "", "packages", "ok"), ("H", "deps-note", "", "packages", "info"),
+    ("A", "binary-receipt", "", "packages", "warn"), ("A", "meshtastic-web-client", "", "stacks", "warn"),
+    ("B", "maintenance-never", "", "maint", "info"), ("A", "maintenance-failed", "", "maint", "warn"),
+    ("H", "maintenance-ok", "crl-refresh", "maint", "ok"),
+    ("H", "components", "", "stacks", "ok"), ("H", "conflicts", "", "stacks", "ok"),
+    ("A", "conflicts", "", "stacks", "warn"),
+    ("A", "boot-restore", "", "boot", "warn"), ("B", "boot-restore-compatible", "", "boot", "info"),
+    ("A", "firewall-reapply", "", "boot", "err"), ("A", "ap-firewall-gap", "", "boot", "warn"),
+    ("A", "gps-disabled", "", "gps", "warn"), ("B", "gpsd-down", "", "gps", "warn"),
+    ("C", "gpsd-no-receiver", "", "gps", "warn"), ("A", "gps-legacy", "", "gps", "warn"),
+]
+
+
+@pytest.mark.parametrize("box, key, anchor, group, severity", SEVERITY_ROWS,
+                         ids=[f"{r[0]}-{r[1]}-{r[4]}" for r in SEVERITY_ROWS])
+def test_each_line_kind_has_its_group_and_severity(monkeypatch, tmp_path, box, key, anchor, group, severity):
+    """intended: a good state ok, a neutral fact info, a bad or unknown state warn, the four non-OK reasons err."""
+    f = _one(_doctor(monkeypatch, tmp_path, box)[1], key, anchor)
+    assert (f["group"], f["severity"]) == (group, severity)
+
+
+def _run(cmd, action, confirm=False):
+    return {"kind": "run", "target": cmd, "confirm": confirm, "action": action}
+
+
+def _copy(cmd):
+    return {"kind": "copy", "target": cmd, "confirm": False, "action": ()}
+
+
+def _link(page):
+    return {"kind": "link", "target": page, "confirm": False, "action": ()}
+
+
+FIX_ROWS = [
+    ("A", "client-cert", "", [_run("lhpc webserver cert reissue phone", ("reissue", "phone"))]),
+    ("A", "boot-restore", "", [_run(REPAIR, ("repair-integration",), confirm=True)]),
+    ("B", "boot-restore-compatible", "", [_copy(REPAIR)]),
+    ("A", "stack-deps", "", [_copy("sudo apt-get install -y libfoo"), _run("lhpc install alpha --yes",
+                                                                           ("install", "alpha"))]),
+    ("A", "binary-receipt", "", [_run("lhpc install alpha --yes", ("install", "alpha"))]),
+    ("A", "spi-user", "", [_run("lhpc update alpha --yes", ("update", "alpha"))]),
+    ("H", "spi-user", "", []),
+    ("A", "controller-dep", "git", [_copy("sudo apt-get install -y git")]),
+    ("A", "controller-dep", "nginx", [_copy("sudo apt-get install -y nginx")]),
+    ("H", "controller-dep", "git", []),
+    ("R", "runtime-root", "", [_copy("lhpc bootstrap")]),
+    ("A", "operator", "", [_link("operator")]),
+    ("A", "sources", "", [_link("install-stacks")]),
+    ("A", "usb-rule-missing", "", [_link("hardware-usb")]),
+    ("A", "usb-plugdev-absent", "", [_link("hardware-usb")]),
+    ("A", "usb-access-absent", "", [_link("hardware-usb")]),
+    ("B", "usb-rule-unknown", "", []),
+    ("A", "firewall-reapply", "", [_copy("sudo lhpc firewall apply"), _link("firewall")]),
+    ("A", "ap-firewall-gap", "", [_copy("lhpc firewall allow-ap"), _copy("sudo lhpc firewall apply")]),
+    ("A", "gps-disabled", "", [_link("gps")]),
+    ("B", "gpsd-down", "", [_copy("sudo systemctl status gpsd")]),
+    ("C", "gpsd-no-receiver", "", [_copy("sudo gpsdctl add /dev/ttyACM0")]),
+    ("A", "gps-legacy", "", []),
+]
+
+
+@pytest.mark.parametrize("box, key, anchor, fixes", FIX_ROWS, ids=[f"{r[0]}-{r[1]}-{r[2]}" for r in FIX_ROWS])
+def test_each_line_kind_offers_its_fixes(monkeypatch, tmp_path, box, key, anchor, fixes):
+    """intended: a stack's `lhpc build|install|update` and the reissue / repair commands run (the repair asks first);
+    other commands are copied; a missing setting links to its page."""
+    assert _one(_doctor(monkeypatch, tmp_path, box)[1], key, anchor)["fixes"] == tuple(fixes)
+
+
+def test_a_stack_missing_only_gui_prerequisites_is_information(monkeypatch, tmp_path):
+    """intended: GUI prerequisites are opt-in, so a stack missing only those is info (box B); one missing anything
+    else is a warning (box A)."""
+    assert _one(_doctor(monkeypatch, tmp_path / "b", "B")[1], "stack-deps")["severity"] == "info"
+    assert _one(_doctor(monkeypatch, tmp_path / "a", "A")[1], "stack-deps")["severity"] == "warn"
+
+
+def test_every_finding_stays_inside_the_model(monkeypatch, tmp_path):
+    """intended: over the five boxes, every value is one of the model's sets, a fix runs exactly when it names an
+    action, every line kind shows in some box, every USB text has a severity, only the four reasons are errors, and
+    the data is JSON."""
+    from lhpc.core import doctor_findings as m
+    from lhpc.core import usb_flow
+    usb_keys = {"usb-" + k.replace("_", "-") for k in usb_flow.DOCTOR_TEXTS}
+    every = []
+    for name in BOXES:
+        res, findings = _doctor(monkeypatch, tmp_path / name, name)
+        json.dumps(res.data)
+        every += findings
+    for f in every:
+        assert f["severity"] in m.SEVERITIES and f["group"] in m.GROUPS, f
+        assert f["key"] in NON_USB_KEYS | usb_keys, f
+        for fix in f["fixes"]:
+            assert fix["kind"] in m.FIX_KINDS, fix
+            assert (fix["kind"] == "run") == bool(fix["action"]), fix
+            assert not fix["action"] or fix["action"][0] in m.ACTIONS, fix
+            assert fix["kind"] != "link" or fix["target"] in m.LINKS, fix
+    assert NON_USB_KEYS <= {f["key"] for f in every}
+    assert {f["key"] for f in every if f["severity"] == "err"} <= ERR_KEYS
+    assert set(usb_flow.DOCTOR_TEXTS) == set(usb_flow.DOCTOR_SEVERITY)
+    assert set(usb_flow.DOCTOR_SEVERITY.values()) <= set(m.SEVERITIES)
