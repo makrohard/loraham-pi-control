@@ -135,7 +135,7 @@ def _named(job: dict, name: str) -> dict:
 
 def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_runs():
     jobs = _jobs()
-    assert set(jobs) == {"testlab", "testlab-x86", "release-verify", "slow-build"}
+    assert set(jobs) == {"testlab", "testlab-x86", "release-verify", "release-verify-x86", "slow-build"}
     arm, x86 = jobs["testlab"], jobs["testlab-x86"]
     assert (arm["runs-on"], arm["timeout-minutes"]) == ("ubuntu-24.04-arm", 120)
     assert not {"if", "continue-on-error", "strategy"} & set(arm), sorted(arm)
@@ -152,6 +152,25 @@ def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_run
     assert jobs["slow-build"]["needs"] == "testlab"
 
 
+def test_the_pc_check_runs_the_release_steps_on_x86_in_a_run_of_its_own():
+    """The PC check is release-verify's own step list on an x86_64 runner, and only a dispatch with `pc_verify`
+    runs it, in its own concurrency group: a release run (a `main` push or the release automation's
+    `release_verify` dispatch) never carries it, so a red PC job cannot hold or re-run-block the Pi's release job,
+    and a PC dispatch on the same ref neither cancels nor waits behind it."""
+    doc = yaml.safe_load(WORKFLOW)
+    jobs = doc["jobs"]
+    assert "release-verify-x86" in jobs, sorted(jobs)
+    pi, pc = jobs["release-verify"], jobs["release-verify-x86"]
+    assert pc["steps"] == pi["steps"] and len(pi["steps"]) >= 5
+    assert (pc["runs-on"], pc["timeout-minutes"]) == ("ubuntu-24.04", 90)
+    assert pc["if"] == "${{ inputs.pc_verify }}"
+    assert "continue-on-error" not in pc and "continue-on-error" not in pi
+    pc_input = doc[True]["workflow_dispatch"]["inputs"]["pc_verify"]       # PyYAML reads the key `on` as True
+    assert (pc_input["type"], pc_input["default"]) == ("boolean", False)
+    assert doc["concurrency"] == {"group": "testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}",
+                                  "cancel-in-progress": "${{ startsWith(github.ref, 'refs/heads/cons/') }}"}
+
+
 def test_both_binary_mirror_steps_take_the_jobs_stacks():
     arm = _jobs()["testlab"]
     for name in (_MIRROR_STEP, _VERIFY_STEP):
@@ -165,13 +184,14 @@ def test_both_binary_mirror_steps_take_the_jobs_stacks():
 def test_each_testlab_job_uploads_its_logs_under_its_own_name():
     jobs = _jobs()
     names = set()
-    for job in ("testlab", "testlab-x86"):
+    for job in ("testlab", "testlab-x86", "release-verify", "release-verify-x86"):
         assert job in jobs, sorted(jobs)
         uploads = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@")]
         assert len(uploads) == 1, job
         assert uploads[0]["with"]["name"] == "testlab-logs-${{ github.job }}", job
         names.add(uploads[0]["with"]["name"].replace("${{ github.job }}", job))
-    assert names == {"testlab-logs-testlab", "testlab-logs-testlab-x86"}
+    assert names == {"testlab-logs-testlab", "testlab-logs-testlab-x86",
+                     "testlab-logs-release-verify", "testlab-logs-release-verify-x86"}     # the bot reads the third
 
 
 def _mirror_step(tmp_path, machine: str, stacks: str) -> tuple[subprocess.CompletedProcess, list[list[str]]]:

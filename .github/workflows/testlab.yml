@@ -12,6 +12,11 @@
 # `testlab-x86` runs the same steps as `testlab` (one step list, the YAML alias `*lab-steps`) on an x86_64
 # runner, with the stacks lhpc-binaries publishes for that target. It is not a required check and never runs in a
 # release run (the exact negation of release-verify's `if:`), so it cannot hold, skip or block a release job.
+#
+# `release-verify-x86` is the PC check: release-verify's steps (one step list, the YAML alias `*release-steps`) on an
+# x86_64 runner, only in a dispatch with `pc_verify=true`, in a run and a concurrency group of its own, so it cannot
+# hold, skip or re-run-block a release job. That holds for two separate dispatches, one input each: a dispatch with
+# both inputs runs both jobs.
 name: testlab
 
 on:
@@ -24,13 +29,18 @@ on:
         description: "also run the release-verification lane (every stack installed, built, started, identity-proved)"
         type: boolean
         default: false
+      pc_verify:
+        description: "run the PC check: the release-verification steps on an x86_64 runner, in a run of their own"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# As in ci.yml: on a topic branch (`cons/*`, run by dispatch only) a newer run cancels the older one.
+# As in ci.yml: on a topic branch (`cons/*`, run by dispatch only) a newer run cancels the older one. A PC check
+# (`pc_verify`) has a group of its own, so it neither cancels nor waits behind a release run on the same ref.
 concurrency:
-  group: testlab-${{ github.ref }}
+  group: testlab-${{ github.ref }}${{ inputs.pc_verify && '-pc' || '' }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/cons/') }}
 
 jobs:
@@ -277,7 +287,7 @@ jobs:
     if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.release_verify }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
-    steps:
+    steps: &release-steps
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -397,7 +407,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: testlab-logs-release-verify
+          name: testlab-logs-${{ github.job }}
           path: releaseevidence/**
           if-no-files-found: warn
           retention-days: 14
@@ -418,6 +428,15 @@ jobs:
           echo "::error::a step left containers, removed now: $(echo $ids)"
           timeout -k 5 "${LHPC_SWEEP_S:-60}" docker rm -f $ids >/dev/null || echo "::error::the sweep's docker rm -f failed (rc $?)"
           exit 1
+
+  release-verify-x86:
+    # The PC check: release-verify's steps on an x86_64 runner, only in a dispatch with `pc_verify=true` (a run and a
+    # concurrency group of its own), so it cannot hold, skip or re-run-block a release job: docs/testlab.md
+    # "The x86 leg".
+    if: ${{ inputs.pc_verify }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps: *release-steps
 
   slow-build:
     # Row C of the slow-target build proof (docs/maintenance.md, the slow-target build row): every
