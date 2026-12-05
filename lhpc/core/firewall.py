@@ -201,6 +201,13 @@ def scope_covers(protector: dict, listener: dict) -> bool:
     return pa == "*" or pa == la
 
 
+def firewall_verified(status) -> bool:
+    """True when a firewall status (`firewall_status()`) shows the integration installed, the applied
+    intent equal to the saved one and the live ruleset verified. Absent, setup required, no receipt,
+    changes pending, live missing and update required are all False, and so is no status at all."""
+    return bool(status and status.get("installed") and status.get("config_ok") and status.get("live_ok"))
+
+
 # --- validation ------------------------------------------------------------------------------
 
 def validate_candidate(cand) -> list[str]:

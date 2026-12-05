@@ -1642,7 +1642,7 @@ def test_a_raw_https_endpoint_gets_its_own_security_verdict(tmp_path):
     assert set(rows) >= {"4403", "9443"}                       # BOTH are represented
     assert rows["9443"]["scheme"] == "https"
     for p in ("4403", "9443"):
-        assert rows[p]["exposure"] == {"level": "bad", "label": "public"}, p
+        assert rows[p]["exposure"] == {"level": "bad", "label": "public · firewall not verified"}, p
 
 
 def test_deny_default_greens_both_raw_meshtastic_endpoints(tmp_path, monkeypatch):
@@ -2468,7 +2468,7 @@ def test_one_line_per_listener_keeps_the_address_link_exposure_warning_and_logs_
     one = box.within(line)
     assert [a["href"] for a in one.find("a", class_="iface-web")] == ["http://localhost:18083"]   # the direct link
     [addr] = one.find("span", class_="wsaddr")                         # the raw verdict: address + exposure class
-    assert addr.text.strip() == "localhost:18083 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:18083 · public · firewall not verified" and "pill-bad" in addr.classes
     assert "restart pending" in line.text                              # the warning
     assert [a["href"] for a in one.find("a", class_="logslink")] == ["/logs/meshcom-qemu"]   # the log action
     # the merged raw row still decides the box's colour (one line on screen, not one listener less)
@@ -2482,7 +2482,7 @@ def test_one_port_on_two_bind_addresses_stays_two_lines_and_the_public_one_is_re
     assert [n for n, _h, _l in lines] == ["MeshCom (QEMU) @r1", "MeshCom (QEMU) @r1"]
     [raw] = [line for _n, _h, line in lines if box.within(line).find("span", class_="wsaddr")]
     [addr] = box.within(raw).find("span", class_="wsaddr")
-    assert addr.text.strip() == "localhost:18083 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:18083 · public · firewall not verified" and "pill-bad" in addr.classes
 
 
 def test_an_unverified_listener_is_never_merged(tmp_path, monkeypatch, web):
@@ -2506,7 +2506,7 @@ def test_an_unknown_sets_fallback_row_equal_to_a_verified_row_is_one_line(tmp_pa
     [(name, line)] = raw
     assert name == "MeshCom (QEMU) @r1"
     [addr] = box.within(line).find("span", class_="wsaddr")
-    assert addr.text.strip() == "localhost:18083 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:18083 · public · firewall not verified" and "pill-bad" in addr.classes
     assert sorted(n for n, _h, _l in lines) == ["MeshCom (QEMU) @r1", "MeshCom (QEMU) @r2"]
 
 
@@ -2540,8 +2540,8 @@ def test_a_radio_less_fallback_never_stands_for_an_observed_radios_line(tmp_path
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = {n: [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")]
            for n, _h, line in lines if n.startswith("LoRaHAM KISS")}
-    assert got == {"LoRaHAM KISS TNC @r1": ["localhost:8001 · public"],
-                   "LoRaHAM KISS TNC @r2": ["localhost:8134 · public"]}, got
+    assert got == {"LoRaHAM KISS TNC @r1": ["localhost:8001 · public · firewall not verified"],
+                   "LoRaHAM KISS TNC @r2": ["localhost:8134 · public · firewall not verified"]}, got
 
 def _public(port, inode=1):
     return {"family": "ipv4", "ip": "0.0.0.0", "port": port, "inode": inode}
@@ -2556,7 +2556,7 @@ def test_an_unresolved_fallback_row_never_hides_a_verified_public_listener(tmp_p
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     by_name = {n: (h, line) for n, h, line in lines}
     [addr] = box.within(by_name["LoRaHAM KISS TNC @r1"][1]).find("span", class_="wsaddr")
-    assert addr.text.strip() == "localhost:8001 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:8001 · public · firewall not verified" and "pill-bad" in addr.classes
     href, line = by_name["LoRaHAM KISS TNC"]                           # the fallback: no radio, the stack's Settings
     assert href == "/stacks?open=kiss&cfg=kiss#stack-settings-kiss" and ":8001 · port unverified" in line.text
     assert _box_pill(box) == "exposed"
@@ -2739,7 +2739,7 @@ def test_a_stopped_instances_live_raw_listener_keeps_its_line_and_the_box_pill(t
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     [r2] = [line for n, _h, line in lines if n == "LoRaHAM KISS TNC @r2"]
     [addr] = box.within(r2).find("span", class_="wsaddr")
-    assert addr.text.strip() == "localhost:8134 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:8134 · public · firewall not verified" and "pill-bad" in addr.classes
     # the instance state only labels it: stopped where it is known not to run
     assert bool(box.within(r2).find("span", **{"data-state": "instance-stopped"})) == (run is not None or state == "STOPPED")
     assert _box_pill(box) == "exposed"
@@ -2765,7 +2765,7 @@ def test_a_running_instance_on_a_radio_disabled_since_keeps_its_raw_line(tmp_pat
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     [r2] = [line for n, _h, line in lines if n == "LoRaHAM KISS TNC @r2"]
     [addr] = box.within(r2).find("span", class_="wsaddr")
-    assert addr.text.strip() == "localhost:8134 · public" and "pill-bad" in addr.classes
+    assert addr.text.strip() == "localhost:8134 · public · firewall not verified" and "pill-bad" in addr.classes
     assert not box.within(r2).find("span", **{"data-state": "instance-stopped"})
     assert _box_pill(box) == "exposed"
 
@@ -2784,7 +2784,7 @@ def test_every_residual_listener_of_a_stack_with_no_instance_has_its_own_line(tm
     svc = _kiss_box(tmp_path, monkeypatch, [_public(8001), _public(8134, 2)], run=[], state=state)
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = {n: [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")] for n, _h, line in lines}
-    assert got == {"LoRaHAM KISS TNC @r1": ["localhost:8001 · public"], "LoRaHAM KISS TNC @r2": ["localhost:8134 · public"]}
+    assert got == {"LoRaHAM KISS TNC @r1": ["localhost:8001 · public · firewall not verified"], "LoRaHAM KISS TNC @r2": ["localhost:8134 · public · firewall not verified"]}
     assert _box_pill(box) == "exposed"
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"
 
@@ -2818,7 +2818,7 @@ def test_every_listener_no_row_explains_has_its_own_line_after_a_port_move(tmp_p
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = sorted((n.rpartition(" ")[2], a.text.strip()) for n, _h, line in lines if n.startswith("LoRaHAM KISS TNC")
                  for a in box.within(line).find("span", class_="wsaddr"))
-    assert [g for g in got if g[1].endswith("· public")] == [(r, f"localhost:{p} · public") for r, p in want], got
+    assert [g for g in got if g[1].endswith("· public · firewall not verified")] == [(r, f"localhost:{p} · public · firewall not verified") for r, p in want], got
     assert _box_pill(box) == "exposed"
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"
 
@@ -2835,7 +2835,7 @@ def test_a_disabled_radios_listener_at_its_saved_port_has_its_own_line(tmp_path,
     assert instances.observed_insts(svc.stack("kiss"), {9133}) == []              # no radio's default port
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = {n: [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")] for n, _h, line in lines}
-    assert got.get("LoRaHAM KISS TNC @r2") == ["localhost:9133 · public"], got
+    assert got.get("LoRaHAM KISS TNC @r2") == ["localhost:9133 · public · firewall not verified"], got
     assert _box_pill(box) == "exposed"
 
 
@@ -2852,8 +2852,8 @@ def test_a_fixed_port_listener_is_one_line_on_the_running_radio(tmp_path, monkey
     got = sorted((n, [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")],
                   "instance stopped" in line.text) for n, _h, line in lines if n.startswith("Reticulum"))
     name = f"Reticulum (RNS) @{runs}"
-    assert [g for g in got if g[1]] == [(name, ["localhost:4242 · public"], False),
-                                        (name, ["localhost:8790 · public"], False)]
+    assert [g for g in got if g[1]] == [(name, ["localhost:4242 · public · firewall not verified"], False),
+                                        (name, ["localhost:8790 · public · firewall not verified"], False)]
     assert [g for g in got if not g[1]] == ([] if runs == "r1" else [("Reticulum (RNS) @r1", [], True)])   # r1's page
     assert _box_pill(box) == "exposed"
 
@@ -2888,7 +2888,7 @@ def test_a_radio_moved_to_another_band_keeps_its_saved_port_line(tmp_path, monke
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = [(n.rpartition(" ")[2], a.text.strip()) for n, _h, line in lines for a in box.within(line).find("span", class_="wsaddr")]
-    assert ("@r2", "localhost:5233 · public") in got, got
+    assert ("@r2", "localhost:5233 · public · firewall not verified") in got, got
     assert _box_pill(box) == "exposed"
 
 
@@ -2903,7 +2903,7 @@ def test_a_stack_missing_from_the_snapshot_still_shows_what_listens(tmp_path, mo
     monkeypatch.setattr(type(svc), "build_snapshot", lambda self, *a, **k: snap)
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     got = [(n, a.text.strip()) for n, _h, line in lines for a in box.within(line).find("span", class_="wsaddr")]
-    assert ("LoRaHAM KISS TNC @r1", "localhost:8001 · public") in got, got
+    assert ("LoRaHAM KISS TNC @r1", "localhost:8001 · public · firewall not verified") in got, got
     assert _box_pill(box) == "exposed"
 
 
@@ -2956,7 +2956,7 @@ def test_a_proxied_pages_public_upstream_has_its_own_line(tmp_path, monkeypatch,
                                    confirm_public=True).ok
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     addrs = [a.text.strip() for n, _h, line in lines if n.endswith("@r1") for a in box.within(line).find("span", class_="wsaddr")]
-    assert addrs == ["localhost:8080 · public"], [n for n, _h, _l in lines]
+    assert addrs == ["localhost:8080 · public · firewall not verified"], [n for n, _h, _l in lines]
     assert _box_pill(box) == "exposed"
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"
 
@@ -3127,8 +3127,8 @@ def test_a_leftover_listener_of_a_radio_no_longer_listed_has_its_own_line(tmp_pa
         _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
         got = [(n, [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")]) for n, _h, line in lines
                if n.startswith("LoRaHAM KISS TNC @")]
-        r1 = [("LoRaHAM KISS TNC @r1", ["localhost:8001 · public"])] if len(listeners) == 2 else []
-        assert got == r1 + [(f"LoRaHAM KISS TNC @{rid}", [f"localhost:{port} · public"])]
+        r1 = [("LoRaHAM KISS TNC @r1", ["localhost:8001 · public · firewall not verified"])] if len(listeners) == 2 else []
+        assert got == r1 + [(f"LoRaHAM KISS TNC @{rid}", [f"localhost:{port} · public · firewall not verified"])]
         assert _box_pill(box) == "exposed"
         assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"
 
@@ -3143,4 +3143,4 @@ def test_a_leftover_listeners_line_keeps_the_radio_order(tmp_path, monkeypatch, 
     got = [(n, [a.text.strip() for a in box.within(line).find("span", class_="wsaddr")]) for n, _h, line in lines
            if n.startswith("LoRaHAM KISS TNC")]
     assert got == [("LoRaHAM KISS TNC @r1", [":8001 · listener absent"]),
-                   ("LoRaHAM KISS TNC @r3", ["localhost:8267 · public"])]
+                   ("LoRaHAM KISS TNC @r3", ["localhost:8267 · public · firewall not verified"])]

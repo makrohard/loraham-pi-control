@@ -78,7 +78,7 @@ _CONSOLE = {"kind": "console", "name": "LHPC", "port": "8770", "logs_component":
 
 @pytest.mark.parametrize("level,label,color", [
     ("ok", "local", "pill-ok"), ("warn", "LAN", "pill-warn"), ("bad", "public", "pill-bad"),
-    ("ok", "blocked by firewall", "pill-ok")])
+    ("ok", "blocked by firewall", "pill-ok"), ("bad", "public · firewall not verified", "pill-bad")])
 def test_dashboard_port_line_colour_and_logs(web, tmp_path, monkeypatch, level, label, color):
     rows = [_CONSOLE,
             {"kind": "port", "name": "KISS TNC", "sid": "kiss", "port": "8001",
@@ -284,7 +284,7 @@ def test_the_row_follows_the_live_port_not_the_saved_one(tmp_path, equals):
                     [{"family": "ipv4", "ip": "0.0.0.0", "port": 9001, "inode": 1}])
     row = _kiss_row(svc)
     assert row["port"] == "9001" and row["live_scope"] == "exposed"
-    assert row["exposure"] == {"level": "bad", "label": "public"}
+    assert row["exposure"] == {"level": "bad", "label": "public · firewall not verified"}
 
 
 def test_a_saved_allow_list_never_improves_a_running_listener(tmp_path):
@@ -292,9 +292,9 @@ def test_a_saved_allow_list_never_improves_a_running_listener(tmp_path):
     # that is already running, so it must not repaint a red row yellow.
     svc = _kiss_svc(tmp_path, _argv("8001", "0.0.0.0"),
                     [{"family": "ipv4", "ip": "0.0.0.0", "port": 8001, "inode": 1}])
-    assert _kiss_row(svc)["exposure"] == {"level": "bad", "label": "public"}
+    assert _kiss_row(svc)["exposure"] == {"level": "bad", "label": "public · firewall not verified"}
     assert svc.save_stack_config("kiss", {"kiss_bind": "192.168.0.0/24"}).ok
-    assert _kiss_row(svc)["exposure"] == {"level": "bad", "label": "public"}
+    assert _kiss_row(svc)["exposure"] == {"level": "bad", "label": "public · firewall not verified"}
 
 
 @pytest.mark.parametrize("name,fw,expect", [
@@ -311,6 +311,12 @@ def test_a_saved_allow_list_never_improves_a_running_listener(tmp_path):
     ("a transitional restriction", _fw(eps=[_ep(8001, selected=True, allow_cidrs=["10.42.0.0/24"])],
                                        transitional=True),
      {"level": "bad", "label": "public"}),
+    ("firewall absent", _fw(eps=[_ep(8001, selected=False, deny_default=True, allow_cidrs=[])], installed=False),
+     {"level": "bad", "label": "public · firewall not verified"}),
+    ("changes pending", _fw(eps=[_ep(8001, selected=False, deny_default=True, allow_cidrs=[])], config_ok=False),
+     {"level": "bad", "label": "public · firewall not verified"}),
+    ("live not verified", _fw(eps=[_ep(8001, selected=False, deny_default=True, allow_cidrs=[])], live_ok=False),
+     {"level": "bad", "label": "public · firewall not verified"}),
 ])
 def test_only_a_verified_firewall_may_colour_a_live_wildcard_listener(tmp_path, monkeypatch,
                                                                       name, fw, expect):

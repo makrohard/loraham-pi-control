@@ -188,7 +188,7 @@ def test_a_listener_left_on_an_earlier_saved_port_is_its_launchs_row(tmp_path):
     # G2-UIU3-R3 H2a/H3 (SWEEP-CLASS-UI-U3-LISTENER-v2): r2 launched at 9000 (:9133), saved again at 9500. Its argv
     # names :9133: r2's one row is that public socket, the pill "bad"
     assert _kiss_rows_after_a_second_move(tmp_path, {"8001": 9000}, argv=["./loraham-kiss-tnc", "--kiss-port", "9133"]) \
-        == ([("r2", "9133", "exposed", "public")], "bad")
+        == ([("r2", "9133", "exposed", "public · firewall not verified")], "bad")
 
 
 def test_a_listener_whose_argv_names_no_port_is_still_its_launchs_row(tmp_path):
@@ -203,7 +203,7 @@ def test_a_not_started_stacks_leftover_on_an_earlier_saved_port_is_its_launchs_r
     # second read v7 M1 (Y1): kiss reads as not started (its main down) while r2's verified launch still listens on
     # :9133, its port before the move to 9500. The launch record still names it: one public r2 row, pill "bad"
     assert _kiss_rows_after_a_second_move(tmp_path, {"8001": 9000}, stopped=monkeypatch) == (
-        [("r2", "9133", "exposed", "public")], "bad")
+        [("r2", "9133", "exposed", "public · firewall not verified")], "bad")
 
 
 def test_a_start_records_the_bases_of_the_instance_it_launches(tmp_path, monkeypatch):

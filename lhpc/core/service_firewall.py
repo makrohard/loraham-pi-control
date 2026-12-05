@@ -498,7 +498,7 @@ class FirewallOpsMixin:
         compatibility the chain policy is ACCEPT and those CIDR allows are not installed as
         restrictions at all; only the explicit early DROP for an unselected endpoint contains
         anything there."""
-        from .firewall import _scopes_overlap, scope_covers
+        from .firewall import _scopes_overlap, firewall_verified, scope_covers
         if status is not None:
             st = status
         else:
@@ -506,7 +506,7 @@ class FirewallOpsMixin:
                 st = self.firewall_status()
             except Exception:
                 return "unknown"            # never fail a render over a firewall read
-        if not (st.get("installed") and st.get("config_ok") and st.get("live_ok")):
+        if not firewall_verified(st):
             return "unknown"
         cand = st.get("candidate") or {}
         if not scopes:
