@@ -25,17 +25,18 @@ prebuilt binary (tested on Debian 13, see [How this page is tested](#how-this-pa
 
 ## 2. Check what will be installed
 
-Fetch the dependency script:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/bootstrap-deps.sh -o bootstrap-deps.sh
-```
-
-Then refresh the package lists (a fresh cloud image has none or only some) and simulate the script's package set
-(the simulation is read-only; exit codes: [deps](cli.md#deps)):
+Refresh the package lists (a fresh cloud image has none or only some), install curl (Debian 13 under WSL has none)
+and fetch the dependency script:
 
 ```bash
 sudo apt-get update
+sudo apt-get install -y --no-install-recommends ca-certificates curl
+curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/bootstrap-deps.sh -o bootstrap-deps.sh
+```
+
+Then simulate the script's package set (the simulation is read-only; exit codes: [deps](cli.md#deps)):
+
+```bash
 bash bootstrap-deps.sh --dry-run
 ```
 

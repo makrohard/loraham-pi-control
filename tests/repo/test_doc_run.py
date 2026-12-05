@@ -749,14 +749,15 @@ def test_the_page_apt_blocks_run_with_the_apt_bound_written_right_before_and_rem
     p, g, _ = _run(tmp_path, PAGE.read_text())
     assert p.returncode == 0, p.stdout + p.stderr
     cs = _cmds(g)
-    for n in ("002", "003"):                             # the page's apt-get / bootstrap-deps.sh blocks
+    for n in ("001", "002", "003"):                      # the page's apt-get / bootstrap-deps.sh blocks
         at = _at(cs, _run_of(n))
-        assert cs[at - 1:at + 2] == [BOUND_WRITE, _run_of(n), BOUND_RM]
-    assert cs.count(BOUND_WRITE) == cs.count(BOUND_RM) == 2           # none around blocks 001, 004-007
+        tail = ["rm -f .curlrc"] if n == "001" else []   # 001 also fetches: its .curlrc goes first
+        assert cs[at - 1:at + 2 + len(tail)] == [BOUND_WRITE, _run_of(n), *tail, BOUND_RM]
+    assert cs.count(BOUND_WRITE) == cs.count(BOUND_RM) == 3           # none around blocks 004-007
     assert _at(cs, DOWNLOAD) < _at(cs, BOUND_WRITE)                  # after the apt stage
-    assert [r.split("\t")[2] for r in runs(g)] == ["bound=no", "bound=yes", "bound=yes", "bound=no", "bound=no",
+    assert [r.split("\t")[2] for r in runs(g)] == ["bound=yes", "bound=yes", "bound=yes", "bound=no", "bound=no",
                                                     "bound=no"]
-    assert (g / "bound-writes").read_text() == BOUND_CONF * 2 and not (g / "bound").exists()
+    assert (g / "bound-writes").read_text() == BOUND_CONF * 3 and not (g / "bound").exists()
 
 
 def test_a_page_without_apt_gets_no_apt_bound(tmp_path):
@@ -770,9 +771,9 @@ def test_a_page_without_apt_gets_no_apt_bound(tmp_path):
 def test_an_apt_bound_that_cannot_be_written_is_a_failure_and_the_block_does_not_run(tmp_path):
     p, g, _ = _run(tmp_path, PAGE.read_text(), fail_on="sudo sh -c 'test ! -e")
     assert p.returncode == 1, p.stdout + p.stderr
-    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002"
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=001"
     cs = _cmds(g)
-    assert _run_of("002") not in cs and BOUND_RM not in cs
+    assert _run_of("001") not in cs and BOUND_RM not in cs
 
 
 def test_an_existing_apt_bound_is_refused_never_overwritten(tmp_path):
@@ -780,9 +781,9 @@ def test_an_existing_apt_bound_is_refused_never_overwritten(tmp_path):
     (tmp_path / "guest" / "bound").write_text("a guest's own\n")
     p, g, _ = _run(tmp_path, PAGE.read_text())
     assert p.returncode == 1, p.stdout + p.stderr
-    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002"
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=001"
     cs = _cmds(g)
-    assert _run_of("002") not in cs and BOUND_RM not in cs
+    assert _run_of("001") not in cs and BOUND_RM not in cs
     assert (g / "bound").read_text() == "a guest's own\n" and not (g / "bound-writes").exists()
 
 
@@ -798,8 +799,8 @@ def test_a_failing_apt_block_still_removes_the_apt_bound_then_ends_with_its_own_
 def test_an_apt_bound_that_cannot_be_removed_ends_the_run(tmp_path):
     p, g, _ = _run(tmp_path, PAGE.read_text(), fail_on=BOUND_RM)
     assert p.returncode == 1, p.stdout + p.stderr
-    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=002 (not removed)"
-    assert _run_of("003") not in _cmds(g)
+    assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=001 (not removed)"
+    assert _run_of("002") not in _cmds(g)
 
 
 # --- the real page ----------------------------------------------------------------------------------------------
@@ -815,15 +816,22 @@ def test_the_page_runs_as_written_and_extracts_with_its_anchors(tmp_path):
                        capture_output=True, text=True, check=False)
     assert p.returncode == 0, p.stdout + p.stderr
     assert p.stdout.splitlines()[0] == f"DOC-RUN-OK extract-only blocks={len(_page_blocks())}"
-    # on the fake guest: the apt stage before block 002 (its first apt-get line), the pip stage before block 004 (its
+    # on the fake guest: the apt stage before block 001 (its first apt-get line), the pip stage before block 004 (its
     # hashed pip line), which alone runs with pip's no-index settings
     p, g, _ = _run(tmp_path / "run", PAGE.read_text())
     assert p.returncode == 0 and p.stdout.splitlines()[0] == f"DOC-RUN-OK blocks={len(_page_blocks())}", p.stdout + p.stderr
     cs = _cmds(g)
-    assert _at(cs, _run_of("001")) < _at(cs, UPDATE) < _at(cs, DOWNLOAD) < _at(cs, _run_of("002"))
+    assert _at(cs, UPDATE) < _at(cs, DOWNLOAD) < _at(cs, _run_of("001"))
     assert _at(cs, _run_of("003")) < _at(cs, PIP_DL) < _at(cs, "mkdir -p doc-run && cat > doc-run/004.sh")
     assert [r.split("\t")[0] for r in runs(g) if "PIP_NO_INDEX" in r] == [
         f"PIP_NO_INDEX=1 PIP_FIND_LINKS={g / 'home'}/doc-run/stage/wheels {_run_of('004')}"]
+
+
+def test_the_page_installs_curl_before_its_first_curl_line():
+    lines = [ln.strip() for b in _page_blocks() for ln in b.splitlines()]
+    curl_at = next(i for i, ln in enumerate(lines) if ln.startswith("curl "))
+    install_at = next((i for i, ln in enumerate(lines) if "apt-get install" in ln and "curl" in ln.split()), len(lines))
+    assert install_at < curl_at, lines[:curl_at + 1]
 
 
 def test_the_pages_lhpc_block_is_the_readmes_manual_block():
