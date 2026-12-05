@@ -39,8 +39,9 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | `loglevel`, `max_nodes`, `ble`, `mqtt`, `cs`, `irq`, `reset`, `busy`, `ssl_key`, `ssl_cert`, `web_root` | advanced | YAML keys (`cs`, `irq`, `reset`, `busy`: backend `spi` only). `cs`/`irq` default 7/16 (868) and 8/25 (433); `reset`/`busy` are omitted when empty — the Uputronics RF95 boards have neither line, and BCM 6/13 are the daemon's LEDs |
 | `data_socket` / `conf_socket` | `/tmp/loraf-<rid>.sock` / `/tmp/loraconf-<rid>.sock` | advanced, backend `daemon`: the bridge's link to the instance's radio daemon |
 
-Region, node identity, GPS mode and fixed position are device settings applied through the
-managed CLI after start (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
+Region, GPS mode and fixed position are device settings applied through the managed CLI after start;
+the node identity goes last, through LHPC's script on the same managed Meshtastic library, which waits
+for the node's replies (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
 The web port is derived, not settable: 9443 on r1, + 133 per further radio; it serves HTTPS only. Upstream meshtastic/web #1464, merged after the
 pinned v2.7.2, makes the Add Connection dialog default a local address to HTTP in Chromium-based
 browsers; if it shows HTTP, switch it to HTTPS for this box.

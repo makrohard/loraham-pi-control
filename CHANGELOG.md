@@ -21,6 +21,8 @@ Fixed
 
 - On a host without a Bluetooth adapter (a VM, a PC without it) the first Meshtastic radio gets its own node MAC from
   the machine-id, so meshtasticd no longer refuses to start with a blank MAC.
+- `lhpc meshtastic --info` right after a Meshtastic start no longer fails: the start's node identity step now waits
+  for the node's replies, so none is left for the next client.
 
 Upgrading from 0.14.8
 

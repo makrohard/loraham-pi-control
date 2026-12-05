@@ -1297,8 +1297,10 @@ main = "meshtastic"
   # a failed region push must fail the start (and trigger the verified cleanup) instead of leaving a
   # silently mute node. The node identity push sends the node-info, and every config save retunes the
   # radio at once (cutting a packet on air), so no LHPC save may follow it. Every step is required;
-  # its outcome is recorded in the post-start sidecar and shown by `lhpc status`. All invoke the
-  # MANAGED CLI by absolute path via `paths` — never whatever `meshtastic` happens to be on PATH.
+  # its outcome is recorded in the post-start sidecar and shown by `lhpc status`. The first three
+  # invoke the MANAGED CLI by absolute path via `paths` — never whatever `meshtastic` happens to be on
+  # PATH. The node identity runs LHPC's script under that CLI's venv python, also by absolute path:
+  # it waits for the node's replies before it closes, so none is left for the next client.
   post_steps = [
     { kind = "delay", seconds = 12 },
     # A station that does not move needs no GPS at all: meshtasticd has native fixed-position
@@ -1320,7 +1322,7 @@ main = "meshtastic"
     # silently beacons no position, or one that keeps beaconing after GPS was turned off.
     # `{gps_mode}` is controller-owned, resolved from the ONE global `[gps]` plan.
     { kind = "exec", label = "gps mode", required = true, argv = ["meshtastic", "--host", "127.0.0.1:{port:4403}", "--set", "position.gps_mode", "{gps_mode}"], paths = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"] },
-    { kind = "exec", label = "node identity", required = true, argv = ["meshtastic", "--host", "127.0.0.1:{port:4403}", "--set-owner", "{param:node_name}", "--set-owner-short", "{param:node_short}"], paths = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/meshtastic"] },
+    { kind = "exec", label = "node identity", required = true, argv = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/python", "-I", "{asset}/scripts/meshtastic-set-owner.py", "--host", "127.0.0.1:{port:4403}", "--set-owner", "{param:node_name}", "--set-owner-short", "{param:node_short}"] },
   ]
   note = "ONE-TIME setup (free the radio + stop the packaged service auto-starting): `sudo systemctl disable --now meshtasticd`. Backend spi: SPI must be enabled (config.txt: dtparam=spi=on, dtoverlay=spi0-0cs). lhpc runs/stops it WITHOUT root ONLY WHEN you are in the spi+gpio groups — see System dependencies below; grant with the shown command (then log out/in or reboot) if missing. Shares the SPI radio with the LoRaHAM daemon. Region + node name are applied automatically after start (config: Region / Node name)."
 
