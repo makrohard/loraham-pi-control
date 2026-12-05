@@ -457,7 +457,7 @@ def test_a_fold_opens_by_itself_only_on_a_mandatory_miss_or_a_pending_restart(tm
     assert not _fold(doc, "System packages (apt)").has_attr("open")         # optional misses only
     assert not _fold(doc, "LoRaHAM KISS TNC").has_attr("open")                          # nothing missing
     row = svc._dependency_row
-    assert svc._section({"deps": [row("a", False, True, "", "", restart_pending=True)]})["urgent"] is True
+    assert svc._section({"deps": [row("a", False, False, "", "", restart_pending=True)]})["urgent"] is True  # optional
     assert svc._section({"deps": [row("a", False, False, "", ""), row("b", False, True, "", "", gui=True),
                                   row("c", True, True, "", "")]})["urgent"] is False
 

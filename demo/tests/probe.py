@@ -402,7 +402,7 @@ try:
         ("#19", "/stacks", "t", True, "satisfied pip · required"),
         ("#19", "/stacks", "t", False, "LHPC_TIME_SOURCE"),
         ("#20", "/stacks/controller/menu/controller-system-deps", "t", False,
-         _re.compile(r"satisfied [^·]{1,200}· missing")),
+         _re.compile(r"satisfied [^·]{1,200}· (?:required|optional) — missing")),
         ("#22", "/stacks", "t", True, "identity ok"),
         ("#22", "/stacks", "t", True, "Up to date."),
         ("#22", "/stacks", "t", False, "not running from a git checkout"),
