@@ -8,6 +8,7 @@
   day.
 - The online demo now follows releases again.
 - A settings or hardware change refused while Auto-install runs now says so.
+- A port the firewall drops reads safe also while a firewall transition cleanup is pending.
 
 ## 0.14.8
 

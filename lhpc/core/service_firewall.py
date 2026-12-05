@@ -487,9 +487,9 @@ class FirewallOpsMixin:
         """`denied` | `restricted` | `open` | `unknown` for a set of live listener scopes.
 
         `unknown` means "prove nothing" — the caller keeps its conservative colour. It is the
-        answer whenever the firewall is absent, unverified, TRANSITIONAL (a verified transitional
-        ruleset may still carry older transition_allow scopes that widen reachability), or when
-        no candidate rule fully covers the listener.
+        answer whenever the firewall is absent or unverified, or when no candidate rule fully covers
+        the listener. A TRANSITIONAL ruleset still proves an early DROP (it precedes every transition
+        rule), never a restriction or an open port (older transition_allow scopes may widen those).
 
         Coverage uses `scope_covers` (directional), never `_scopes_overlap` — overlap would let
         an IPv4-only rule vouch for a dual listener.
@@ -507,8 +507,6 @@ class FirewallOpsMixin:
             except Exception:
                 return "unknown"            # never fail a render over a firewall read
         if not (st.get("installed") and st.get("config_ok") and st.get("live_ok")):
-            return "unknown"
-        if st.get("transitional"):
             return "unknown"
         cand = st.get("candidate") or {}
         if not scopes:
@@ -550,6 +548,8 @@ class FirewallOpsMixin:
             if hit == "restricted" and any(_scopes_overlap(x, sc) for x in extra):
                 hit = "unknown"
             verdicts.append(hit)
+        if st.get("transitional") and not all(v == "denied" for v in verdicts):
+            return "unknown"
         if "unknown" in verdicts:
             return "unknown"
         if all(v == "denied" for v in verdicts):

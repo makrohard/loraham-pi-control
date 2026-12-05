@@ -212,6 +212,24 @@ def test_model_rule_order_lo_then_deny_drops_before_conntrack():
     assert drop_i < ct_i
 
 
+
+@pytest.mark.parametrize("mode", ["secure-default", "compatibility"])
+def test_a_transition_allow_never_precedes_the_drop_of_its_port(mode):
+    # A transitional ruleset may still accept an old scope (transition_allow); a dropped
+    # endpoint's verdict stays `denied` only because its early DROP comes first.
+    c = _candidate(mode=mode)
+    ep = next(e for e in c["endpoints"]
+              if not e["selected"] and (mode == "compatibility" or e["deny_default"]))
+    allow = [{"proto": ep["proto"], "family": ep["family"], "addr": ep["addr"], "port": ep["port"]}]
+    rules = _resolve(c, transition_allow=allow)["rules"]
+    drop_i = [i for i, r in enumerate(rules) if r["action"] == "drop" and r.get("endpoint") == ep["id"]]
+    accept_i = [i for i, r in enumerate(rules) if r["action"] == "accept" and r.get("port") == ep["port"]]
+    assert drop_i
+    if mode == "secure-default":
+        assert accept_i and all(drop_i[0] < i for i in accept_i)   # the transition accept exists, after the drop
+    else:
+        assert accept_i == []                                       # compatibility emits no transition accept
+
 def test_secure_default_baseline_has_dhcp_client_rules_with_ap_disabled():
     m = _resolve()
     matches = {r.get("match") for r in m["rules"]}
@@ -2996,8 +3014,14 @@ def test_firewall_containment_verdicts(tmp_path):
         ("compatibility CIDRs prove nothing", _fwstat("compatibility", eps=[allow]), "open"),
         ("compatibility still drops unselected", _fwstat("compatibility", eps=[deny]), "denied"),
         # A verified TRANSITIONAL ruleset may retain older transition_allow scopes that widen
-        # reachability, so it may never improve a colour.
-        ("transitional proves nothing", _fwstat(eps=[dict(deny, deny_default=True)], transitional=True), "unknown"),
+        # reachability, so it never proves a restriction or an open port; its early DROPs still
+        # come before every transition rule, so a dropped port stays denied.
+        ("transitional keeps a deny_default drop",
+         _fwstat(eps=[dict(deny, deny_default=True)], transitional=True), "denied"),
+        ("transitional keeps a compatibility drop",
+         _fwstat("compatibility", eps=[deny], transitional=True), "denied"),
+        ("transitional proves no LAN restriction", _fwstat(eps=[allow], transitional=True), "unknown"),
+        ("transitional proves no open allow", _fwstat(eps=[open_ep], transitional=True), "unknown"),
         ("stale config proves nothing", _fwstat(eps=[dict(deny, deny_default=True)], config_ok=False), "unknown"),
         ("unverified live proves nothing", _fwstat(eps=[dict(deny, deny_default=True)], live_ok=False), "unknown"),
         ("absent firewall proves nothing", _fwstat(eps=[dict(deny, deny_default=True)], installed=False), "unknown"),

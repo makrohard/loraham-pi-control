@@ -1679,6 +1679,20 @@ def test_a_denied_upstream_is_not_reachable_around_the_proxy(tmp_path, monkeypat
     assert svc.webserver_verify().data["checks"].get("upstream_bypass_stacks", []) == []
 
 
+def test_a_transitional_ruleset_still_proves_a_denied_upstream(tmp_path, monkeypatch):
+    # A pending transition cleanup keeps the early DROP ahead of every transition rule, so a
+    # dropped upstream bypasses nothing while the cleanup is pending.
+    fw = _fw(eps=[_sc(9443, selected=False, deny_default=True, allow_cidrs=[])], transitional=True)
+    svc = _meshtastic_svc(tmp_path, [_MT_9443], fw, monkeypatch)
+    assert svc.stack_web_configure("meshtastic@r1", mode="local", port=8445).ok
+    view = svc.stack_web_view("meshtastic@r1")
+    assert view["upstream_scope"] == "exposed" and view["bypassable"] is False
+    monitor = svc.webserver_monitor().data
+    assert [p["bypassable"] for p in monitor["stack_proxies"]
+            if p["stack_id"] == "meshtastic@r1"] == [False]           # the proxy row is there
+    assert not any("bypassing" in w["text"] for w in monitor["warnings"])
+
+
 @pytest.mark.parametrize("verdict,eps,bypassable", [
     ("restricted", [_sc(9443, selected=True, allow_cidrs=["192.168.0.0/24"])], True),
     ("open", [_sc(9443, selected=True, allow_cidrs=[])], True),
@@ -1755,7 +1769,7 @@ def test_a_verified_source_restriction_makes_a_live_no_auth_proxy_yellow(tmp_pat
 @pytest.mark.parametrize("name,fw", [
     ("compatibility CIDRs are not restrictions",
      _fw(mode="compatibility", ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])])),
-    ("a transitional ruleset proves nothing",
+    ("a transitional ruleset proves no restriction",
      _fw(ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])], transitional=True)),
     ("an unverified ruleset proves nothing",
      _fw(ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])], live_ok=False)),
