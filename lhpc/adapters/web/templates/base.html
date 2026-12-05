@@ -35,10 +35,6 @@
     {% for sev, msg in page_results() %}
       <p class="depnote {{ depnote_classes(sev) }} flash">{{ close_x() }}{{ msg }}</p>
     {% endfor %}
-    {% if new_passphrase %}
-      <p class="depnote depnote-ok flash">{{ close_x() }}One-time passphrase (record it now; it is not shown again):
-        <code id="one-time-passphrase">{{ new_passphrase }}</code></p>
-    {% endif %}
     {# Persistent: the disk-space warning while the worst filesystem is low or critical. #}
     {% if disk_notice %}
       {% call(part) banner('bad' if disk_notice.level == 'critical' else 'warn', id='disk-notice',

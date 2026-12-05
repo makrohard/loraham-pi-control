@@ -1551,7 +1551,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         _controller_extras(ctx)
         ctx.update(over)
         new_passphrase = _passphrases.take(request.args.get("pw", "")) if request.args.get("pw") else None
-        resp = make_response(render_template("stacks.html", new_passphrase=new_passphrase, **ctx))
+        if new_passphrase:
+            # One more line of the issue's result, under the Issue button (its slot); on top if that slot is absent.
+            _flash_entries().append(("ok", "slot-ws-issue", Markup(
+                'One-time passphrase (record it now; it is not shown again): <code id="one-time-passphrase">%s</code>'
+            ) % new_passphrase))
+        resp = make_response(render_template("stacks.html", **ctx))
         if new_passphrase:
             resp.headers["Cache-Control"] = "no-store"
         return resp

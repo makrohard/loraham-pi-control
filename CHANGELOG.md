@@ -38,6 +38,8 @@
   (otherwise it names the shell command); the console keeps running.
 - `lhpc doctor` names the next step for an expired server certificate, an unanswering `systemctl --user` and
   resource conflicts; a missing `/dev/gpiochip0` is only information on a PC.
+- Web console: the one-time passphrase of a newly issued client certificate shows under the Issue button, in its
+  result, no longer at the top of the page.
 
 Added
 

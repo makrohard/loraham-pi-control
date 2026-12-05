@@ -1764,6 +1764,22 @@ def test_the_p12_passphrase_never_enters_the_session_cookie_and_shows_once(tmp_p
     assert shown.group(1) not in again and "one-time-passphrase" not in again   # shown once only
 
 
+def test_the_one_time_passphrase_shows_under_the_issue_button(tmp_path, web, csrf):
+    # His word: the passphrase opens below the Issue button, in the issue's result, not at the top of the page.
+    from htmlq import parse
+    c, svc = _app_svc(web, tmp_path)
+    assert svc.webserver_init().ok
+    r = c.post("/webserver/cert", data={"_csrf": csrf(c), "op": "issue", "label": "laptop", "_slot": "slot-ws-issue"})
+    doc = parse(c.get(r.headers["Location"]).data.decode())
+    code = doc.by_id("one-time-passphrase")
+    assert code is not None
+    issue = next(f for f in doc.find("form") if doc.within(f).find("button", name="_slot", value="slot-ws-issue"))
+    slot = [d for d in doc.find("div", class_="panel-result") if d.index == issue.end + 1]   # the form's next sibling
+    assert slot and slot[0].index < code.index <= slot[0].end            # inside the Issue button's result
+    assert all(d.has_attr("open") for d in doc.find("details") if d.index < code.index <= d.end)   # it arrives open
+    assert not [p for p in doc.find("p", class_="flash") if p.index < code.index <= p.end]          # not on top
+
+
 def test_an_unread_passphrase_is_gone_after_its_ttl_at_the_next_slot_operation():
     from lhpc.adapters.web.oneshot import OneShot
     now = [100.0]
