@@ -50,7 +50,9 @@ aarch64 runner (`testlab-x86` runs them on x86_64 outside release runs, not a re
 [testlab.md](testlab.md#the-x86-leg)); `release-verify` installs, builds, starts and
 identity-proves every stack a pin release may move, on pushes to `main` and on dispatch with
 `release_verify=true` only
-([testlab.md](testlab.md#running-the-verification-lanes)); `slow-build`, on the same triggers
+([testlab.md](testlab.md#running-the-verification-lanes)); `release-verify-x86` runs
+`release-verify`'s steps on x86_64, only on dispatch with `pc_verify=true`, in a run of its own
+([testlab.md](testlab.md#the-x86-leg)); `slow-build`, on the same triggers
 and only after `testlab` passed, is the slow-target build row below. On a `cons/*` branch (run by
 dispatch only), a newer run of a workflow cancels that branch's older run of it; nothing else is cancelled.
 

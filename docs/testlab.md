@@ -269,6 +269,21 @@ its amd64 binary; meshtastic has no x86 binary, so it is not installed and its b
   release automation from re-running the arm jobs of that run. It runs on `dev` pushes, pull
   requests and plain dispatches.
 - Its lab logs upload as `testlab-logs-testlab-x86`; the arm job's stay `testlab-logs-testlab`.
+- The PC check, the job `release-verify-x86`, runs `release-verify`'s own steps on the same x86_64
+  runner, only in a dispatch with `pc_verify=true`. That run and its concurrency group are its own:
+  it cannot hold or re-run-block a release run, and neither waits behind the other on one ref. This
+  holds for two separate dispatches, one input each; a dispatch with both inputs runs both jobs.
+  Start it on a ref:
+
+  ```sh
+  gh workflow run testlab.yml --ref <ref> -f pc_verify=true
+  ```
+
+  Its evidence uploads as `testlab-logs-release-verify-x86`; its conclusion is read per job:
+
+  ```sh
+  gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="release-verify-x86")|.conclusion'
+  ```
 
 ## Codespaces costs
 
