@@ -50,7 +50,7 @@ def test_form_defaults_and_install_mode(tmp_path, web):
     doc = parse(body)
     assert "Install and Build all Stacks" in body
     install = doc.find("input", name="install:daemon")[0]
-    assert install["value"] == "yes" and install.has_attr("checked")   # per-stack install default ON
+    assert install["value"] == "yes" and not install.has_attr("checked")   # per-stack install default OFF
     assert doc.present("ai-all-install") and doc.present("ai-all-version")  # the "All" master row
     # Tests + TX default OFF (opt-in): neither the master nor a per-stack tests/tx box is pre-checked.
     master = doc.by_id("ai-all-tests")
@@ -62,6 +62,41 @@ def test_form_defaults_and_install_mode(tmp_path, web):
     assert tx.has_class("ai-tx") and tx["value"] == "yes" and tx.has_attr("disabled")   # TX disabled off daemon
     assert "several minutes" in body
     assert "Known working" in body and "Development" in body and "Latest stable" in body
+
+
+def test_a_saved_selection_ticks_its_rows_and_all_only_when_every_row_is_ticked(tmp_path, web):
+    """With nothing ticked by default, a saved selection ticks exactly its rows; All is ticked only when every row
+    is."""
+    c, svc = _client(web, tmp_path)
+    rows = svc.auto_install_rows()
+    assert len(rows) > 1
+
+    def boxes(saved):
+        with c.session_transaction() as s:
+            s["_ai_selection"] = {r["id"]: {"install": True, "version": r["channels"][0], "tests": False,
+                                            "tx": False} for r in saved}
+        doc = parse(c.get("/auto-install").data.decode())
+        return ({r["id"]: doc.find("input", name=f"install:{r['id']}")[0].has_attr("checked") for r in rows},
+                doc.by_id("ai-all-install").has_attr("checked"))
+    assert boxes(rows[:1]) == ({r["id"]: r is rows[0] for r in rows}, False)
+    assert boxes(rows) == (dict.fromkeys((r["id"] for r in rows), True), True)
+
+
+def test_post_with_no_stack_ticked_is_refused_and_starts_nothing(tmp_path, monkeypatch, web, csrf):
+    """The default form (nothing ticked) posted as is: the run refuses with "no stacks selected", no detached
+    driver starts, no reservation is taken, and the page comes back."""
+    from lhpc.core.lifecycle import Lifecycle
+    spawned = []
+    monkeypatch.setattr(Lifecycle, "_real_spawn", lambda self, argv, *a, **k: spawned.append(argv))
+    c, svc = _client(web, tmp_path)
+    data = {k: v for k, v in _all_form(svc, csrf(c, "/auto-install"), tests=False).items()
+            if not k.startswith("install:")}
+    r = c.post("/auto-install/start", data=data)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/auto-install"), r.headers.get("Location")
+    with c.session_transaction() as s:
+        assert [m for _cat, m in s.get("_flashes", [])] == ["no stacks selected"]
+    assert spawned == []
+    assert ai_mod.read_reservation(Paths(runtime_root=tmp_path))[0] == "absent"
 
 
 def test_post_requires_csrf(tmp_path, web):

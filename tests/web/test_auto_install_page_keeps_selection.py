@@ -95,13 +95,13 @@ def test_r4_control_a_saved_selection_that_does_not_fit_shows_the_defaults(web, 
         with client.session_transaction() as s:
             s["_ai_selection"] = saved
     doc, install = _boxes(client)
-    assert all(install.values()) and doc.by_id("ai-all-install").has_attr("checked")
+    assert install and not any(install.values()) and not doc.by_id("ai-all-install").has_attr("checked")
 
 
-def test_r5_control_the_first_visit_checks_every_install_box(web, tmp_path):
+def test_r5_control_the_first_visit_checks_no_install_box(web, tmp_path):
     client, _svc = _client(web, tmp_path)
     doc, install = _boxes(client)
-    assert install and all(install.values()) and doc.by_id("ai-all-install").has_attr("checked")
+    assert install and not any(install.values()) and not doc.by_id("ai-all-install").has_attr("checked")
 
 
 @pytest.mark.parametrize("state", ["running", "interrupted"])

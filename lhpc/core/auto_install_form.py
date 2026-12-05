@@ -25,7 +25,7 @@ def to_session(selection: dict) -> dict:
 
 def view(rows: list, saved) -> dict:
     """{"rows": {stack id: {install, version, tests, tx}} for each row the saved selection fits, "all_install":
-    whether the All box is checked}. Without a saved selection: no rows (the template's defaults), All checked."""
+    whether the All box is checked}. Without a saved selection: no rows (the template's defaults), All unchecked."""
     out: dict = {}
     for r in rows:
         v = saved.get(r["id"]) if isinstance(saved, dict) else None
@@ -36,4 +36,4 @@ def view(rows: list, saved) -> dict:
             continue
         out[r["id"]] = {"install": flags[0], "version": v["version"],
                         "tests": flags[1] and bool(r["testable"]), "tx": flags[2] and bool(r["tx_capable"])}
-    return {"rows": out, "all_install": all(out.get(r["id"], {"install": True})["install"] for r in rows)}
+    return {"rows": out, "all_install": all(out.get(r["id"], {"install": False})["install"] for r in rows)}

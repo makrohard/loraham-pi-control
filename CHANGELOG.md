@@ -15,6 +15,8 @@
   (`/auto-install`) stays as the level's page.
 - Removed: the Auto-install card on Apps and the second card of All menus; use Apps › LoRaHAM Pi Control › Install ›
   Install Stacks.
+- Install Stacks (Auto-install) starts with no stack ticked; tick the stacks to install, or All. The CLI
+  `lhpc auto-install` is unchanged.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

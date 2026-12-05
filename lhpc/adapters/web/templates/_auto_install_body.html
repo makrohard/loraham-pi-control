@@ -101,7 +101,7 @@
               data-txcapable="{{ 1 if r.tx_capable else 0 }}">
             <td>{{ r.name }}</td>
             <td class="muted">{{ 'yes' if r.installed else 'no' }}</td>
-            <td><input type="checkbox" class="ai-install" name="install:{{ r.id }}" value="yes"{% if not f or f.install %} checked{% endif %}></td>
+            <td><input type="checkbox" class="ai-install" name="install:{{ r.id }}" value="yes"{% if f and f.install %} checked{% endif %}></td>
             {# Only the channels THIS stack allows (binary appears where a signed-off artifact
                is published for this platform), preselected with the stack's default. #}
             <td><select class="ai-version" name="version:{{ r.id }}" aria-label="Version for {{ r.name }}"
