@@ -58,7 +58,9 @@ the stack backends the PC cannot run: Meshtastic's and Reticulum's `spi` backend
 SPI)*). Meshtastic on the `daemon` backend is allowed on a PC ([what is tested](install-pc.md#1-supported-systems)).
 The web console returns the same checks as JSON at `GET /api/doctor` (read-only; one doctor run per request).
 Web: *Apps › LoRaHAM Pi Control › Doctor* (`/stacks/controller/menu/controller-doctor`) runs the same checks when you
-open it, visit its page or press *Run again*; never when the Apps page loads.
+open it, visit its page or press *Run again*; never when the Apps page loads. There a build, install or update fix
+is a button that starts that task (press *Run again* when it has finished), every other command is a copy box, and
+a fix that needs a settings page links to it.
 
 ### deps
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the

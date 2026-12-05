@@ -15,6 +15,8 @@
 - Web console: `GET /api/doctor` returns the same checks as `lhpc doctor`, as JSON.
 - Apps › LoRaHAM Pi Control › Doctor shows `lhpc doctor`'s checks grouped, problems first; it runs only when you open
   it or press Run again.
+- Doctor's build, install and update fixes are buttons that start the task; other commands are copy boxes, and a
+  fix on a settings page links to it.
 
 Added
 

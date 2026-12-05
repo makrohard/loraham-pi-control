@@ -6,10 +6,13 @@ import json
 import re
 
 import pytest
-from doctor_boxes import doctor_box
+from doctor_boxes import BOXES, doctor_box
 from htmlq import parse
 
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
+TASK_OPS = ("build", "install", "update")                            # the fixes the web runs as /action tasks
+LINK_NAMES = {"operator": "Global operator callsign", "gps": "Position (GPS)", "install-stacks": "Install",
+              "firewall": "Firewall › Apply & commands", "hardware-usb": "Hardware › USB setup"}
 
 
 def _box(web, monkeypatch, tmp_path, name):
@@ -101,9 +104,83 @@ def _same(scope, items, findings):
     for li, f in zip(items, findings, strict=True):
         item = scope.within(li)
         assert item.find("span", class_="badge")[0].text == WORD[f["severity"]]
-        assert _words(li.text) == _words(" ".join([WORD[f["severity"]], f["text"], *f["more"]]))
+        head = _words(" ".join([WORD[f["severity"]], f["text"], *f["more"]]))
+        assert _words(li.text)[:len(head)] == head, f["key"]                # the fixes follow the line
         slots = [d["data-fix-slot"] for d in item.find("div", class_="doctor-fix-slot")]
         assert slots == [":".join(x["action"]) for x in f["fixes"] if x["kind"] == "run"], f["key"]
+        _fixes(item, f)
+
+
+def _fixes(item, f):
+    """Each fix of finding f renders as its kind: build/install/update as a form posting that /action op on the stack
+    of Fix.action, with the "starts a task" line; every run or copy command as a copy box of the exact command; a
+    link as its page's name. No other form."""
+    tasks = [x["action"] for x in f["fixes"] if x["kind"] == "run" and x["action"][0] in TASK_OPS]
+    forms = [(fm["action"], item.within(fm).field_default("op"), item.within(fm).field_default("target"))
+             for fm in item.find("form")]
+    assert forms == [("/action", op, stack) for op, stack in tasks], f["key"]
+    notes = [p.text for p in item.find("p", class_="doctor-fix-note")]
+    assert notes == ["starts a task: press Run again when it has finished"] * len(tasks), f["key"]
+    boxes = [_words(pre.text) for pre in item.find("pre", class_="next")]
+    assert boxes == [_words(x["target"]) for x in f["fixes"] if x["kind"] != "link"], f["key"]
+    names = [p.text for p in item.find("p", class_="doctor-fix-link")]
+    assert names == [LINK_NAMES[x["target"]] for x in f["fixes"] if x["kind"] == "link"], f["key"]
+
+
+def _console(web, monkeypatch, tmp_path, name, **swap):
+    """(test client of the fake console, whose doctor is box `name`'s and whose other service calls `swap` replaces;
+    that box's doctor data). The box's own service builds no controller levels, so links need the console."""
+    box = doctor_box(monkeypatch, tmp_path, name)
+
+    def guard(svc):
+        for attr, fn in {"doctor": box.doctor, **swap}.items():
+            setattr(svc, attr, fn)
+        return svc
+    return web(guard=guard), json.loads(json.dumps(box.doctor().data))
+
+
+def _links(doc):
+    """{shown name: [hrefs]} of the fragment's link fixes."""
+    out = {}
+    for p in doc.find("p", class_="doctor-fix-link"):
+        out.setdefault(p.text, []).extend(a["href"] for a in doc.within(p).find("a"))
+    return out
+
+
+@pytest.mark.parametrize("name", BOXES)
+def test_doctor_fixes_post_only_task_ops_copy_the_rest_and_link_live_pages(web, monkeypatch, tmp_path, name):
+    client, data = _console(web, monkeypatch, tmp_path, name)
+    doc = parse(client.get("/doctor/result").get_data(as_text=True))
+    forms = doc.find("form")
+    for fm in forms:                                                # no sudo or copy command is ever posted
+        assert (fm["action"], fm["method"], doc.within(fm).field_default("op") in TASK_OPS) == ("/action", "post", True)
+    ids = [pre["id"] for pre in doc.find("pre", class_="next")]
+    assert len(ids) == len(set(ids))
+    assert sorted(b["data-copy"] for b in doc.find("button", class_="copybtn")) == sorted(ids)
+    links = _links(doc)
+    assert set(links) == {LINK_NAMES[x["target"]] for f in data["findings"] for x in f["fixes"] if x["kind"] == "link"}
+    for shown, hrefs in links.items():                              # every page this console has: linked and live
+        assert hrefs, shown
+        for href in hrefs:
+            assert client.get(href.split("#")[0]).status_code == 200, href
+    kinds = {x["kind"] for f in data["findings"] for x in f["fixes"]}
+    if name == "A":
+        assert kinds == {"run", "copy", "link"} and forms, "box A holds every fix kind: the checks are not vacuous"
+
+
+def test_a_doctor_link_to_a_level_this_console_lacks_shows_its_name_only(web, monkeypatch, tmp_path):
+    def no_gps_view():
+        raise OSError("gps view unreadable")                        # the console then registers no GPS level
+    client, _data = _console(web, monkeypatch, tmp_path, "A", gps_view=no_gps_view)
+    links = _links(parse(client.get("/doctor/result").get_data(as_text=True)))
+    assert links["Position (GPS)"] == [] and client.get("/stacks/controller/menu/gps-row").status_code == 404
+    assert links["Global operator callsign"] == ["/stacks/controller/menu/operator-callsign"]   # the others stay linked
+
+
+def test_every_doctor_link_id_names_a_page():
+    from lhpc.adapters.web.app import _DOCTOR_LINKS
+    from lhpc.core.doctor_findings import LINKS
+    assert set(_DOCTOR_LINKS) == set(LINKS) == set(LINK_NAMES)
 
 
 def _counting(web):

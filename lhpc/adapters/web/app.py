@@ -379,6 +379,11 @@ def _row_needs_body(inline: bool, only_sid) -> bool:
 _DOCTOR_LABELS = {"system": "System", "certs": "Certificates", "packages": "Packages", "hardware": "Hardware",
                   "stacks": "Stacks", "boot": "Boot", "gps": "GPS", "maint": "Maintenance"}   # one per GROUPS id
 _DOCTOR_RANK = {"ok": 0, "info": 0, "warn": 1, "err": 2}
+# A doctor link fix's page: the controller level and its name, one per doctor_findings.LINKS id ("hardware-usb" is
+# the USB setup on /hardware, not a level).
+_DOCTOR_LINKS = {"operator": ("operator-callsign", "Global operator callsign"), "gps": ("gps-row", "Position (GPS)"),
+                 "install-stacks": ("controller-install", "Install"),
+                 "firewall": ("firewall-apply", "Firewall › Apply & commands"), "hardware-usb": ("", "Hardware › USB setup")}
 
 
 def _doctor_report(findings: list) -> dict:
@@ -2866,11 +2871,17 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def doctor_api():
         return jsonify(_doctor_view())
 
+    def _doctor_link(link_id: str) -> tuple:
+        """(url, name) of a doctor link fix; url "" when that level does not exist on this console."""
+        mid, name = _DOCTOR_LINKS[link_id]
+        return (_level_url_if("controller", mid) if mid else url_for("hardware_view") + "#usb-setup"), name
+
     @app.get("/doctor/result")
     def doctor_result():
         # The Doctor level fetches this fragment; the Apps page never runs doctor itself.
         view = _doctor_view()
-        return render_template("_doctor_result.html", dv=view, **_doctor_report(view["findings"]))
+        return render_template("_doctor_result.html", dv=view, doctor_link=_doctor_link,
+                               **_doctor_report(view["findings"]))
 
     @app.post("/gps")
     def gps_set():

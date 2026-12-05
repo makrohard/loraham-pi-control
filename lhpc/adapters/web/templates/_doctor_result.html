@@ -1,16 +1,38 @@
 {#- The Doctor result fragment (GET /doctor/result): one doctor run, rendered from the same data as
     GET /api/doctor. dv = the view (ok, summary, ran_at, findings, install_cmds); groups / counts / err_names =
     _doctor_report(dv.findings). Every word comes from doctor's own text; Jinja escapes it. -#}
+{%- from "_macros.html" import action_btn, cmdbox -%}
 {%- set sev_word = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"} -%}
 {%- set sev_badge = {"ok": "badge-running", "info": "badge-kind", "warn": "badge-degraded", "err": "badge-failed"} -%}
-{%- macro finding(f) -%}
+{#- One fix of a finding (id = its copy box id, unique in the fragment): build/install/update run as the existing
+    /action task on the stack of Fix.action (the command, flags included, stays copyable for the CLI); every other
+    command is a copy box; a link opens its page (no such page on this console: its name only, never a dead link).
+    A run fix keeps its slot. -#}
+{%- macro fix(fx, id) -%}
+  {%- set op = fx.action[0] if fx.action else "" %}
+  {%- if fx.kind == "run" and op in ("build", "install", "update") %}
+  <div class="doctor-fix doctor-fix-task">{{ action_btn(op, fx.action[1], op | capitalize ~ " " ~ fx.action[1]) }}
+    <p class="doctor-fix-note muted">starts a task: press Run again when it has finished</p></div>
+  {%- endif %}
+  {%- if fx.kind in ("run", "copy") %}
+  {{ cmdbox(id, fx.target) }}
+  {%- else %}
+  {%- set url, label = doctor_link(fx.target) %}
+  <p class="doctor-fix doctor-fix-link">
+    {%- if url %}<a href="{{ url }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</p>
+  {%- endif %}
+  {%- if fx.kind == "run" %}
+  <div class="doctor-fix-slot" data-fix-slot="{{ fx.action | join(':') }}"></div>
+  {%- endif %}
+{%- endmacro -%}
+{%- macro finding(f, id) -%}
 <li class="doctor-finding" data-sev="{{ f.severity }}" data-key="{{ f.key }}">
   <span class="badge {{ sev_badge[f.severity] }}">{{ sev_word[f.severity] }}</span> {{ f.text }}
   {%- if f.more %}
   <pre class="doctor-more">{{ f.more | join("\n") }}</pre>
   {%- endif %}
-  {%- for fx in f.fixes if fx.kind == "run" %}
-  <div class="doctor-fix-slot" data-fix-slot="{{ fx.action | join(':') }}"></div>
+  {%- for fx in f.fixes %}
+  {{ fix(fx, id ~ "-" ~ loop.index) }}
   {%- endfor %}
 </li>
 {%- endmacro -%}
@@ -30,7 +52,7 @@
   {%- if g.problems %}
   <ul class="doctor-problems">
     {%- for f in g.problems %}
-    {{ finding(f) }}
+    {{ finding(f, "doctor-cmd-" ~ g.id ~ "-p" ~ loop.index) }}
     {%- endfor %}
   </ul>
   {%- endif %}
@@ -39,7 +61,7 @@
     <summary>{{ g.rest_label }}</summary>
     <ul>
       {%- for f in g.rest %}
-      {{ finding(f) }}
+      {{ finding(f, "doctor-cmd-" ~ g.id ~ "-r" ~ loop.index) }}
       {%- endfor %}
     </ul>
   </details>
