@@ -283,7 +283,7 @@ def test_footer_has_no_radio_hardware_line(tmp_path, configured):
     [footer] = doc.find("footer", class_="site-footer")
     foot = doc.within(footer)
     assert "Radio hardware" not in footer.text and not foot.find("div", class_="sub"), footer.text
-    assert "LoRaHAM Pi Control" in footer.text and "GitHub" in footer.text and foot.find("span", class_="ver")
+    assert "GitHub" in footer.text and foot.find("a", class_="ver")
 
 
 def test_hw_preset_label_is_friendly_never_legacy():

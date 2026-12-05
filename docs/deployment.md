@@ -169,7 +169,8 @@ loginctl enable-linger "$USER"     # keep running after logout
 
 The controller row (first entry on **Apps**/`/stacks`) and the footer version indicator render
 only the cache ([controller identity](architecture.md#controller-identity--self-update)); a
-missing or stale cache shows "unchecked/unknown".
+missing or stale cache shows "unchecked/unknown". The footer version is a link to the
+controller's update section on **Apps**.
 
 - **Background check:** the console refreshes the cache at startup and then every
   `update_check_hours` (`config/local.toml`, `[web]`; default 12, clamped 1–168, `0` disables).

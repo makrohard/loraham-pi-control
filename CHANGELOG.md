@@ -19,6 +19,7 @@
   `lhpc auto-install` is unchanged.
 - The Install Stacks page headings and the welcome button drop "all": Install and Build Stacks, Update Stacks,
   Install and update stacks.
+- Web page footer: the version links to the update section on Apps; the footer has no Home link any more.
 - Web page header is slimmer: the title links to Home and shows the box name when it fits; Apps sits at the right.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
