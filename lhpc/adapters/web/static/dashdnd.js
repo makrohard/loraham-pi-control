@@ -131,6 +131,8 @@
     drag.card.style.left = (drag.x - drag.offx) + "px"; drag.card.style.top = (drag.y - drag.offy) + "px";
     retarget();
   }
+  // the fresh-install "No radio configured yet" card (no data-card) opens row 1: nothing goes above it
+  function fixedTop() { var f = rows()[0] && rows()[0].firstElementChild; return !!f && !isCard(f); }
   function lineYs() {                                    // 0 = above the first row ... n = below the last one
     var list = rows(); if (!list.length) return [];
     return [list[0].getBoundingClientRect().top - 6].concat(list.map(function (r) { return r.getBoundingClientRect().bottom - 9; }));
@@ -140,6 +142,7 @@
     if (!drag) return;
     var top = root.getBoundingClientRect().top;
     lineYs().forEach(function (y, k) {
+      if (k === 0 && fixedTop()) return;
       var d = document.createElement("div"); d.className = "insline" + (k === active ? " on" : "");
       d.style.top = (y - top) + "px"; lines.appendChild(d);
     });
@@ -163,6 +166,7 @@
   function retarget() {
     var ph = drag.ph, ys = lineYs(), k = -1, bd = 15;
     ys.forEach(function (ly, j) { if (Math.abs(drag.y - ly) < bd) { bd = Math.abs(drag.y - ly); k = j; } });
+    if (k === 0 && fixedTop()) k = -1;                   // no row above the fixed card: the drop goes into row 1
     if (k >= 0) {                                        // on a line: a new row for this card
       var own = rows().indexOf(ph.parentNode), alone = ph.parentNode.children.length === 1;
       if (!(alone && (k === own || k === own + 1))) flip(function () { newRow(k).appendChild(ph); cleanRows(); });
@@ -200,7 +204,8 @@
     else {
       var down = key === "ArrowDown", nb = list[ri + (down ? 1 : -1)];
       if (nb) { tgt = nb; ti = Math.min(i, cardsOf(nb).length); }
-      else if (r.children.length > 1) fresh = down ? ri + 1 : ri;   // beyond the first / last row: a new row
+      else if (r.children.length > 1 && (down || ri > 0 || !fixedTop())) fresh = down ? ri + 1 : ri;   // beyond the
+                                                                        // first / last row: a new row
     }
     if (fresh >= 0) flip(function () { newRow(fresh).appendChild(card); cleanRows(); });
     else if (tgt) flip(function () { insertAt(tgt, card, ti); cleanRows(); });

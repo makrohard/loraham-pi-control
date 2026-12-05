@@ -59,6 +59,12 @@ def _before(card):
     return aim
 
 
+def _line_above_first_row(page):
+    """Aims at the line above the first row: a card dropped there gets a new first row (unless a fixed card opens it)."""
+    b = page.locator("#dashcards > .dash-sec").first.bounding_box()
+    return 300, b["y"] - 6
+
+
 def _line_below_last_row(page):
     """Aims at the line below the last row: a card dropped there gets a new row."""
     y = page.evaluate("() => [...document.querySelectorAll('#dashcards > .dash-sec')].pop().getBoundingClientRect().bottom")
@@ -97,6 +103,12 @@ def test_the_no_radio_card_stays_first_and_keeps_its_row(flask_page, tmp_path):
     _drag(page, _mid(_head(page, "card-ws")), _before("card-sys"))
     assert _rows(page) == [["card-ws", "card-sys"]]
     assert page.locator(first).get_attribute("id") == "radio-none"          # its row stays while it holds the card
+    _drag(page, _mid(_head(page, "card-sys")), _line_above_first_row)      # no new row above it: into row 1
+    assert _rows(page) == [["card-sys"], ["card-ws"]] and page.locator(first).get_attribute("id") == "radio-none"
+    page.locator("[data-card='card-sys'] .dnd-move").focus()
+    for key in (" ", "ArrowUp", "ArrowUp", " "):                           # nor by keyboard
+        page.keyboard.press(key)
+    assert _rows(page) == [["card-sys"], ["card-ws"]] and page.locator(first).get_attribute("id") == "radio-none"
     page.context.close()
 
 
@@ -180,6 +192,14 @@ def test_the_move_button_moves_a_card_by_keyboard(flask_page):
     page.keyboard.press("Escape")
     assert _rows(page) == [["radio-r1"], ["card-ws", "radio-r3", "card-sys"]]   # Escape: back where it was
     assert _stored(page) == _rows(page) and page.evaluate(is_open, "radiobox-r3") is True
+    for key in (" ", "ArrowUp", "Tab"):                                     # Tab leaves the button: dropped there
+        page.keyboard.press(key)
+    assert _rows(page) == DEFAULT and _stored(page) == DEFAULT
+    page.locator(move).focus()
+    page.keyboard.press(" ")
+    page.keyboard.press("ArrowDown")
+    page.locator("h2.here").click()                                         # a press elsewhere: dropped there too
+    assert _rows(page) == [["radio-r1"], ["card-ws", "radio-r3", "card-sys"]] and _stored(page) == _rows(page)
     sys_move = "[data-card='card-sys'] .dnd-move"
     assert page.evaluate(is_open, "sysbox") is False                        # System is folded by default
     _tab_to(page, sys_move)
