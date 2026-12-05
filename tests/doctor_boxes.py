@@ -218,6 +218,9 @@ def doctor_box(monkeypatch, tmp_path, name):
             "unsafe", None, "files of the receipt are missing on disk"))
     monkeypatch.setattr(web_client, "status", lambda s: (
         "installed, unproven since the daemon changed (re-pair it)" if name == "A" else ""))
+    # Two privates stubbed as collaborators (only their answer reaches doctor's text; their rules have their own
+    # tests): a live conflict needs two running components claiming one resource in the snapshot, and the boot
+    # restore proof reads the installed user units and their enablement symlink on the real disk.
     monkeypatch.setattr(svc, "_observed_conflicts", lambda snap=None: ["spi.bus.0"] if name == "A" else [])
     monkeypatch.setattr(svc, "_web_integration_proven", lambda: {
         "A": (False, "the managed units differ from what this version renders"),
