@@ -2,12 +2,13 @@
 reports carries its group, severity and fixes, and `ok` follows the findings (an error makes doctor non-OK). Driven
 on the five fixed boxes of tests/doctor_boxes.py, whose full CLI text tests/cli/test_doctor_text.py pins."""
 import dataclasses
+import getpass
 import json
 
 import pytest
 from doctor_boxes import BOXES, PKI, doctor_box
 
-from lhpc.core import pki
+from lhpc.core import pki, platforms
 from lhpc.core.config import GpsConfig
 
 REPAIR = "lhpc self-update --repair-integration"
@@ -84,7 +85,7 @@ SEVERITY_ROWS = [
     ("A", "client-cert", "", "certs", "warn"), ("A", "client-cert-list", "", "certs", "warn"),
     ("H", "controller-dep", "git", "packages", "ok"), ("A", "controller-dep", "git", "packages", "err"),
     ("A", "controller-dep", "nginx", "packages", "info"),
-    ("H", "char-device", "gpiochip0", "hardware", "ok"), ("A", "char-device", "gpiochip0", "hardware", "warn"),
+    ("H", "char-device", "gpiochip0", "hardware", "ok"), ("A", "char-device", "gpiochip0", "hardware", "info"),
     ("H", "spi-chip-selects", "", "hardware", "ok"), ("A", "spi-chip-selects", "", "hardware", "warn"),
     ("H", "spi-user", "", "hardware", "ok"), ("A", "spi-user", "", "hardware", "warn"),
     ("H", "usb-rule-current", "", "hardware", "ok"), ("A", "usb-rule-missing", "", "hardware", "warn"),
@@ -159,6 +160,9 @@ FIX_ROWS = [
     ("B", "gpsd-down", "", [_copy("sudo systemctl status gpsd")]),
     ("C", "gpsd-no-receiver", "", [_copy("sudo gpsdctl add /dev/ttyACM0      # its path")]),
     ("A", "gps-legacy", "", []),
+    ("A", "server-cert", "", [_copy("lhpc webserver tls-renew")]), ("B", "server-cert", "", []),
+    ("A", "systemctl-user", "", [_copy("loginctl enable-linger op")]), ("H", "systemctl-user", "", []),
+    ("A", "conflicts", "", [_copy("lhpc status")]), ("H", "conflicts", "", []),
 ]
 
 
@@ -167,6 +171,43 @@ def test_each_line_kind_offers_its_fixes(monkeypatch, tmp_path, box, key, anchor
     """intended: a stack's `lhpc build|install|update` and the reissue / repair commands run (the repair asks first);
     other commands are copied; a missing setting links to its page."""
     assert _one(_doctor(monkeypatch, tmp_path, box)[1], key, anchor)["fixes"] == tuple(fixes)
+
+
+MORE_ROWS = [
+    ("A", "server-cert", "", ("    renew it: lhpc webserver tls-renew",)), ("B", "server-cert", "", ()),
+    ("A", "systemctl-user", "", ("    for autostart at boot run: loginctl enable-linger op",)),
+    ("H", "systemctl-user", "", ()),
+    ("A", "conflicts", "", ("    `lhpc status` names them",)), ("H", "conflicts", "", ()),
+    ("A", "char-device", "gpiochip0", ("    normal on a PC: only SPI radios on a Pi's GPIO header use it",)),
+    ("H", "char-device", "gpiochip0", ()), ("A", "char-device", "spidev", ()),
+]
+
+
+@pytest.mark.parametrize("box, key, anchor, more", MORE_ROWS, ids=[f"{r[0]}-{r[1]}-{r[2]}" for r in MORE_ROWS])
+def test_each_fault_names_its_next_step_under_its_line(monkeypatch, tmp_path, box, key, anchor, more):
+    """intended: an expired server certificate, a silent user systemd, observed conflicts and a missing GPIO chip
+    each say what to do (or what it means) on the line below; the healthy lines say nothing more."""
+    assert _one(_doctor(monkeypatch, tmp_path, box)[1], key, anchor)["more"] == more
+
+
+def test_a_missing_gpio_chip_on_a_pi_is_a_warning_with_the_hat_check(monkeypatch, tmp_path):
+    svc = doctor_box(monkeypatch, tmp_path, "A")
+    monkeypatch.setattr(platforms, "kernel_arch", lambda fs: "aarch64")
+    f = _one(svc.doctor().data["findings"], "char-device", "gpiochip0")
+    assert f["severity"] == "warn" and f["more"] == (
+        "    the SPI radios on the GPIO header need it: check that the HAT is seated and `dtparam=spi=on` is in "
+        "config.txt",)
+
+
+def test_the_linger_line_falls_back_to_USER_when_the_user_is_unknown(monkeypatch, tmp_path):
+    svc = doctor_box(monkeypatch, tmp_path, "A")
+
+    def unknown():
+        raise KeyError("getpwuid(): uid not found")
+    monkeypatch.setattr(getpass, "getuser", unknown)
+    f = _one(svc.doctor().data["findings"], "systemctl-user")
+    assert f["more"] == ("    for autostart at boot run: loginctl enable-linger $USER",)
+    assert f["fixes"] == (_copy("loginctl enable-linger $USER"),)
 
 
 @pytest.mark.parametrize("box, key, printed", [

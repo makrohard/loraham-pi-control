@@ -54,6 +54,20 @@ def _identity_remedy(reason: str, root, spec) -> tuple[list[str], list[str]]:
                 f"operator restores that layout (install.sh again), then runs `{_RETRY}`"]
 
 
+def _linger_user() -> str:
+    """This user's name for `loginctl enable-linger`; "" when it cannot be resolved."""
+    import getpass
+    try:
+        return getpass.getuser()
+    except Exception:
+        return ""
+
+
+def linger_command() -> str:
+    """The command that lets this user's units start at boot without a login (`$USER` when the name is unknown)."""
+    return f"loginctl enable-linger {_linger_user() or '$USER'}"
+
+
 class SelfUpdateOpsMixin:
 
     def controller_log_tail(self, source: str = "web", lines: int = 300):
@@ -1790,15 +1804,12 @@ class SelfUpdateOpsMixin:
         managed non-canonical web unit that still has the user bus, and gating would silently deny it boot
         autostart. FAIL-SOFT by contract — a linger failure NEVER fails the repair/update; where the
         bus is unavailable (the canonical web unit blocks %t/bus) we return the shell command."""
-        import getpass
-        try:
-            user = getpass.getuser()
-        except Exception:
-            return "  linger: could not resolve the user — run: loginctl enable-linger $USER"
+        user = _linger_user()
+        if not user:
+            return f"  linger: could not resolve the user — run: {linger_command()}"
         r = self._system.runner.run(["loginctl", "enable-linger", user], timeout=timeout)
         if getattr(r, "not_found", False) or r.returncode != 0:
-            return (f"  linger: NOT enabled (no user bus here) — for autostart at boot run: "
-                    f"loginctl enable-linger {user}")
+            return f"  linger: NOT enabled (no user bus here) — for autostart at boot run: {linger_command()}"
         return f"  linger: enabled for {user} — the console now autostarts at boot"
 
     @invalidates_snapshot

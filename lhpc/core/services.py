@@ -27,6 +27,7 @@ from . import (
     jobresult,
     known_bands,
     meshcom_image,
+    platforms,
     radio_start,
     spi_mode,
     stackupdates,
@@ -55,6 +56,9 @@ from .snapshot_memo import invalidates_snapshot
 from .status import Snapshot, StatusProber, component_note, rollup_states, summarize
 
 _SPI_DEV = "/dev/spidev0.0"
+_GPIO_MEANS = {True: "    normal on a PC: only SPI radios on a Pi's GPIO header use it",     # by: is this an x86 PC
+               False: "    the SPI radios on the GPIO header need it: check that the HAT is seated and "
+                      "`dtparam=spi=on` is in config.txt"}
 _GPIO_DEV = "/dev/gpiochip0"
 _UNSET = object()                # sentinel: "not yet resolved" (distinct from None)
 
@@ -110,7 +114,7 @@ from .service_network import NetworkOpsMixin
 from .service_params import ParamsConfigMixin
 from .service_rflog import RflogOpsMixin
 from .service_secrets import SecretsOpsMixin
-from .service_selfupdate import SelfUpdateOpsMixin
+from .service_selfupdate import SelfUpdateOpsMixin, linger_command
 from .service_stop import StopOpsMixin
 from .service_system import SystemStatsMixin
 from .service_webserver import WebserverOpsMixin
@@ -1069,7 +1073,10 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             fixes=() if op.configured else (Fix("link", "operator"),))
         for key, user in (("systemctl", False), ("systemctl-user", True)):
             chk = hardware.check_systemctl(sys, user=user)
-            add("system", key, "ok" if chk.ok else "warn", f"systemctl{' --user' if user else ''}: {chk.detail}")
+            linger = linger_command() if user and not chk.ok else ""
+            add("system", key, "ok" if chk.ok else "warn", f"systemctl{' --user' if user else ''}: {chk.detail}",
+                more=(f"    for autostart at boot run: {linger}",) if linger else (),
+                fixes=(Fix("copy", linger),) if linger else ())
         # The clock gate's verdict: every PKI refusal ("the clock is not synchronised …") sends the
         # operator here, so name the same predicate and its reason. Informational: it never makes
         # doctor non-OK (commissioning and running stacks do not need a verified clock).
@@ -1109,8 +1116,10 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 if sv:
                     flag = "!" if (sv["state"] != "ok" or sv["over_cap"]) else " "
                     cert_expired = sv["state"] == "expired"
+                    renew = "lhpc webserver tls-renew" if cert_expired else ""
                     add("certs", "server-cert", "err" if cert_expired else "warn" if flag == "!" else "ok",
-                        f"server certificate: {pst['server_cert']['expiry_text']}", prefix=f" {flag}")
+                        f"server certificate: {pst['server_cert']['expiry_text']}", prefix=f" {flag}",
+                        more=(f"    renew it: {renew}",) if renew else (), fixes=(Fix("copy", renew),) if renew else ())
                 for c in pst["clients"]:
                     if c.get("expiry_mark"):
                         label = c.get("label", "?")
@@ -1138,9 +1147,12 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     _add_cmd(d["install"])
                 add("packages", "controller-dep", sev, f"{d['what']}: {state}",
                     fixes=(Fix("copy", d["install"]),) if sev != "ok" and d["install"] else ())
+        pc = platforms.kernel_arch(sys.fs) in platforms.X86_MACHINES
         for dev in (_SPI_DEV, _GPIO_DEV):
             chk = hardware.check_char_device(sys, dev)
-            add("hardware", "char-device", "ok" if chk.ok else "warn", f"{dev}: {chk.detail}")
+            gpio_gone = dev == _GPIO_DEV and not chk.ok
+            add("hardware", "char-device", "ok" if chk.ok else "info" if gpio_gone and pc else "warn",
+                f"{dev}: {chk.detail}", more=(_GPIO_MEANS[pc],) if gpio_gone else ())
         found += [*spi_mode.doctor_lines(self._paths, instances.stacks_in_use(self), self._lifecycle().source_dir),
                   *radio_start.doctor_usb(self), *instances.support_doctor_lines(self)]  # B5 Table D: USB; support list
 
@@ -1238,7 +1250,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 tally[st.run_state.value] = tally.get(st.run_state.value, 0) + 1
         add("stacks", "components", "ok", "components: " + ", ".join(f"{k}={v}" for k, v in sorted(tally.items())))
         observed = self._observed_conflicts(snap)
-        add("stacks", "conflicts", "warn" if observed else "ok", f"observed resource conflicts: {len(observed)}")
+        add("stacks", "conflicts", "warn" if observed else "ok", f"observed resource conflicts: {len(observed)}",
+            more=("    `lhpc status` names them",) if observed else (), fixes=(Fix("copy", "lhpc status"),) if observed else ())
 
         # Boot restore silently STOPS working when the managed units stop matching what
         # this version renders — which every controller update that touches a unit

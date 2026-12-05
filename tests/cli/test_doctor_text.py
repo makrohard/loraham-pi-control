@@ -56,16 +56,19 @@ runtime root: present (<tmp>/rt)
   operator: not configured (set in runtime config/local.toml)
   systemctl: not found
   systemctl --user: not found
+    for autostart at boot run: loginctl enable-linger op
   clock: verified (certificates may be issued)
   gps time: a gpsd runs outside its systemd service and chrony has no GPS samples (reach 0) — a gpsd started by hand cannot feed chrony; stop it and run `sudo systemctl start gpsd`
   disk /: 0.1 GiB free of 32 GiB: critical (/: 0.1 GiB free)
  !server certificate: EXPIRED on 2026-01-01 (fixed)
+    renew it: lhpc webserver tls-renew
  !client certificate 'phone': expires in 3 days: reissue it: lhpc webserver cert reissue phone
  !client-certificate list: repair needed: index.txt names a missing certificate
   git: MISSING — sudo apt-get install -y git
   nginx: not installed (optional — the web console over TLS: sudo apt-get install -y nginx)
   /dev/spidev0.0: absent
   /dev/gpiochip0: absent
+    normal on a PC: only SPI radios on a Pi's GPIO header use it
   SPI chip selects: config.txt kernel, running kernel soft — SPI stacks are refused: reboot required: config.txt asks for kernel SPI chip selects, but the running kernel booted with soft
   SPI user alpha/alpha-d: alpha-d was built from 0123456789, which predates kernel chip selects (709bb99b2): update it (`lhpc update alpha --yes`) before starting it with kernel chip selects (checked at start only with kernel chip selects)
   USB udev rule: missing (run the copybox)
@@ -97,6 +100,7 @@ runtime root: present (<tmp>/rt)
   maintenance attention: ok at 2026-12-01T10:00:00Z
   components: not-installed=2
   observed resource conflicts: 1
+    `lhpc status` names them
 
   ! BOOT RESTORE WILL BE SKIPPED — the managed units differ from what this version renders
     stacks will NOT come back after a reboot until this is repaired:

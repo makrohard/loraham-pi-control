@@ -13,6 +13,7 @@ or the day:
 from __future__ import annotations
 
 import dataclasses
+import getpass
 import json
 import types
 
@@ -200,6 +201,7 @@ def doctor_box(monkeypatch, tmp_path, name):
         f"alpha-d was built from 0123456789, which predates kernel chip selects ({SINCE[:9]}): update it "
         "(`lhpc update alpha --yes`) before starting it with kernel chip selects" if name == "A" else ""))
     monkeypatch.setattr(platforms, "kernel_arch", lambda fs: "x86_64" if name == "A" else "aarch64")
+    monkeypatch.setattr(getpass, "getuser", lambda: "op")              # the linger command names a fixed user
     usb = USB.get(name, USB["H"])
     monkeypatch.setattr(usb_access, "scan", lambda root: usb["scan"])
     monkeypatch.setattr(usb_access, "rule_state", lambda models, etc_root: usb["rule"])
