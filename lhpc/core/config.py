@@ -52,20 +52,16 @@ class ConfigLockBusy(ConfigError):
 
 
 def _config_busy(paths) -> ConfigLockBusy:
-    """The busy error: it names a running install only when the auto-install lease is well formed and its pid is
-    alive (a crashed run's lease next to another holder must not claim one); otherwise, and on any read error, the
-    generic text."""
+    """The busy error: it names a running install only when the auto-install lease is well formed and its process is
+    still the run it records (procident: start time, so a crashed run's lease or a reused pid next to another holder
+    never claims one); otherwise, and on any read error, the generic text."""
     try:
-        from . import auto_install
+        from . import auto_install, procident
         state, lease = auto_install.read_lease(paths)
-        if state == "valid":
-            try:
-                os.kill(lease["pid"], 0)
-            except PermissionError:
-                pass                    # alive: the run may be root, the console not
+        if state == "valid" and procident.identity_matches(lease["ident"], lease["pid"]):
             return ConfigLockBusy("an install is running — settings and hardware changes are refused until it ends",
                                   reason="install-running")
-    except Exception:                   # ProcessLookupError (the pid is gone) or an unreadable lease
+    except Exception:                   # an unreadable lease: the generic text
         pass
     return ConfigLockBusy("config is busy — a long-running operation holds it; try again shortly")
 
