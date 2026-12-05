@@ -1340,8 +1340,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                              "live_radios": _live_radios}),   # W3: the daemon's radio links
                     "config_groups": service.config_param_groups(stack.id, inst=_view_inst),
                     # Folded-in detail sections (all read-only / GET-safe):
-                    "system_deps": service.system_deps(stack.id),
-                    "deps_report": service.deps_report(stack.id),
+                    "dep_section": service.dependency_section(stack.id),
                     # U8: what refuses a start ([(cid, reason)]) and what starts but has a rebuild available
                     # Q11b: an optional part that may not start is skipped with a warning (start_optional), never
                     # "required to start"; the required refusals and the rebuild list are the readiness' own
@@ -1476,7 +1475,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             "groups": groups, "auto_install_mode": service.auto_install_mode(),
             "observed_conflicts": service.observed_conflicts(snapshot),   # band-aware
             "controller": service.controller_status(),
-            "controller_system_deps": service.controller_system_deps(),
             "ws_mon": _ws, "ws_certs": (_ws or {}).get("pki", {}).get("clients", []),
             "ws_modes": list(_WS_MODES), "ws_loopback": peer_is_loopback(),
             "firewall_view": _firewall_view_safe(service, fw_status),
@@ -1961,13 +1959,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             args = {k: v for k, v in request.args.items() if k != "rid"}
             return redirect(url_for("stacks_overview", **args, radio=request.args["rid"]))
         return _render_stacks()
-
-    @app.get("/dependencies")
-    def dependencies_page():
-        # Read-only: every dependency of LHPC, the web server and each INSTALLED stack, with a fulfill
-        # action or copyable command for each unmet one. No mutation / subprocess on load.
-        return render_template("dependencies.html", overview=service.dependency_overview(),
-                               version=__version__)
 
     @app.post("/self-update/check")
     def self_update_check():

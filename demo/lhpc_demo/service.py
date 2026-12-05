@@ -190,6 +190,10 @@ class DemoService(ControllerService):
     def system_deps(self, target: str, source: str = ""):
         return [self._satisfy(d) for d in super().system_deps(target, source=source)]
 
+    def dependency_section(self, stack_id: str) -> dict:          # a stack's panel and its overview fold
+        sec = super().dependency_section(stack_id)
+        return self._section({**sec, "deps": [self._satisfy(d) for d in sec["deps"]]})   # its fold counts again
+
     def controller_system_deps(self) -> list:                    # service_selfupdate.py:115, LHPC's own (the LHPC row)
         groups = super().controller_system_deps()
         for g in groups:

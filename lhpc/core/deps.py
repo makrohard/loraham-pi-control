@@ -795,7 +795,7 @@ def time_source_setup_sh() -> str:
         "# is a persistent boot floor, so after one good install it survives every later failed\n"
         "# re-run. The dependency panel therefore reports what it can actually see (the files are\n"
         "# present). What keeps the repair reachable is the per-run stamp beside this file: a setup\n"
-        "# that failed leaves the row UNSATISFIED, and dependencies.html renders the copybox only\n"
+        "# that failed leaves the row UNSATISFIED, and the dependency row (dep_row) renders the copybox only\n"
         "# then. Re-running bootstrap is the documented recovery path; hiding it was the bug.\n"
         'install -D -m 0644 /dev/null "$CLOCK_EPOCH"\n'
         "touch -d " + CLOCK_EPOCH_FLOOR + ' "$CLOCK_EPOCH"\n'

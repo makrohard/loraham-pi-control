@@ -969,7 +969,7 @@ fi
 # is a persistent boot floor, so after one good install it survives every later failed
 # re-run. The dependency panel therefore reports what it can actually see (the files are
 # present). What keeps the repair reachable is the per-run stamp beside this file: a setup
-# that failed leaves the row UNSATISFIED, and dependencies.html renders the copybox only
+# that failed leaves the row UNSATISFIED, and the dependency row (dep_row) renders the copybox only
 # then. Re-running bootstrap is the documented recovery path; hiding it was the bug.
 install -D -m 0644 /dev/null "$CLOCK_EPOCH"
 touch -d 2026-09-14 "$CLOCK_EPOCH"

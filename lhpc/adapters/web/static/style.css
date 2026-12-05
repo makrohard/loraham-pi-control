@@ -267,7 +267,7 @@ form input[type=search] { font: inherit; padding: .2rem .3rem;
 option { background: var(--surface); color: var(--ink); }   /* native dropdown list in dark mode */
 input[type=checkbox], input[type=radio] { accent-color: var(--brand); }
 /* Base button = THE one blue-button look: border-only (outline), fills on hover. Every button (incl. bare
-   button-in-link like "Dependency Overview", form submits, the webserver Apply) uses this; the yellow
+   button-in-link like a dependency fix's Install button, form submits, the webserver Apply) uses this; the yellow
    (.warnbtn / pending) and neutral utility buttons (.copybtn/.dismiss/.liveclose/.theme-toggle) set their
    own colours and out-specify it. `--btn-*` are the hover fill. */
 button { font: inherit; padding: .3rem .8rem; border-radius: 6px; border: 1px solid var(--brand);
@@ -514,8 +514,10 @@ input.wide { width: 100%; min-width: 16rem; }
 }
 .advcfg summary { cursor: pointer; color: var(--muted); font-size: .8rem;
                   text-transform: uppercase; letter-spacing: .4px; }
-/* The Doctor result's own group folds read as headings, not as the level's small caps summary. */
-.advcfg .doctor-out summary { color: inherit; font-size: inherit; text-transform: none; letter-spacing: normal; }
+/* The Doctor result's group folds and Install › Dependencies' folds read as headings, not as the level's small caps
+   summary. */
+.advcfg .doctor-out summary, .advcfg .dep-fold > summary { color: inherit; font-size: inherit; text-transform: none;
+                                                           letter-spacing: normal; }
 .doctor-out summary h3 { display: inline; font-size: 1rem; margin: 0; }
 .act { display: inline-block; margin: 0; }
 .act button { background: var(--surface); color: var(--brand); border: 1px solid var(--brand); }

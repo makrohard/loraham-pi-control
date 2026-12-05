@@ -1,7 +1,8 @@
 """The demo's DemoService (and every other demo class) overrides lhpc methods. When lhpc adds a parameter, an override
 that lacks it breaks the demo at run time only (a TypeError in the browser), never at import. Test 1 is the generic
 guard: every method of a demo class that overrides an `lhpc.*` method takes all of the parent's parameter names (or
-**kwargs). Test 2 runs the real public caller, `install_dep_gate`, for every demo stack.
+**kwargs). Test 2 runs the real public caller, `install_dep_gate`, for every demo stack; test 3 opens every demo stack's
+System dependencies menu page and Install › Dependencies through the demo app.
 
 Importing the demo sets LHPC_FW_PATH_PREFIX and installs its shims at import (demo/lhpc_demo/app.py), so all demo
 imports run in ONE child interpreter per module, with its own runtime root, HOME and TMPDIR: this test process changes
@@ -11,6 +12,7 @@ import os
 import subprocess
 import sys
 
+import htmlq
 import pytest
 import repo_paths
 
@@ -56,7 +58,23 @@ for st in svc.stacks():
         gates[st.id] = svc.install_dep_gate(st.id, source="")["block"]
     except Exception as e:  # reported per stack, so one run shows every failing stack
         gates[st.id] = f"{type(e).__name__}: {e}"
-print(json.dumps({"modules": modules, "pairs": pairs, "offenders": offenders, "gates": gates}, default=str))
+from lhpc_demo.app import build_app
+app, _svc = build_app(svc)
+app.config["SESSION_COOKIE_SECURE"] = False
+client = app.test_client()
+panels = {}                              # each stack's System dependencies menu page, as the browser gets it
+for st in svc.stacks():
+    r = client.get(f"/stacks/{st.id}/menu/stack-install-{st.id}--system-dependencies")
+    panels[st.id] = [r.status_code, r.get_data(as_text=True)]
+r = client.get("/stacks/controller/menu/controller-system-deps")      # Install › Dependencies
+panels["controller"] = [r.status_code, r.get_data(as_text=True)]
+sections = {}                            # each stack's fold state as the level gets it: (missing, urgent, unmet rows)
+for st in svc.stacks():
+    sec = svc.dependency_section(st.id)
+    sections[st.id] = [sec["missing"], sec["urgent"], sum(1 for d in sec["deps"] if not d["satisfied"])]
+print(json.dumps({"modules": modules, "pairs": pairs, "offenders": offenders, "gates": gates, "panels": panels,
+                  "sections": sections},
+                 default=str))
 '''
 
 
@@ -83,9 +101,43 @@ def test_every_demo_override_takes_the_parent_parameters(scan):
     assert set(scan["modules"]) == on_disk                       # every demo module was imported and scanned
     assert ["lhpc_demo.service.DemoService.system_deps",
             "lhpc.core.service_params.ParamsConfigMixin.system_deps"] in scan["pairs"]
+    assert ["lhpc_demo.service.DemoService.dependency_section",
+            "lhpc.core.service_maintenance.MaintenanceOpsMixin.dependency_section"] in scan["pairs"]
     assert scan["offenders"] == []
 
 
 def test_the_demo_blocks_no_install_through_the_real_gate(scan):
     assert scan["gates"], "the demo offers no stack"
     assert {sid: block for sid, block in scan["gates"].items() if block != []} == {}
+
+
+def test_the_demo_stack_panels_read_satisfied(scan):
+    badges = []
+    for sid, (status, body) in scan["panels"].items():
+        if sid == "controller":
+            continue
+        assert status == 200, sid
+        doc = htmlq.parse(body)
+        panel = doc.by_id(f"stack-install-{sid}--system-dependencies")
+        badges += [(sid, b.text) for b in doc.within(panel).find("span", class_="badge")]
+    assert badges, "no demo stack shows a dependency row"
+    assert [b for b in badges if b[1] not in ("satisfied", "GUI-only — opt-in")] == []
+
+
+def test_the_demo_dependency_folds_count_their_rows_and_none_is_urgent(scan):
+    # every demo stack's section counts its satisfied rows (a fold of an installed stack), none is urgent
+    assert {sid: v for sid, v in scan["sections"].items() if v[0] != v[2] or v[1]} == {}
+    status, body = scan["panels"]["controller"]
+    assert status == 200
+    doc = htmlq.parse(body)
+    level = doc.within(doc.by_id("controller-system-deps"))
+    folds = level.find("details", class_="dep-fold")
+    assert folds and not [f for f in folds if f.has_attr("open")]
+    assert not level.find("span", class_="badge-failed")
+    for f in folds:                                  # each fold's count is its rows' (the demo's GUI-only ones)
+        fold = doc.within(f)
+        unmet = sum(1 for li in fold.find("li")
+                    if fold.within(li).find("span", class_="badge")[0].text != "satisfied")
+        summary = fold.within(fold.find("summary")[0]).find("span", class_="badge")[0].text
+        assert summary == (f"{unmet} not satisfied" if unmet else "all satisfied ✓"), summary
+

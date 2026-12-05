@@ -74,7 +74,8 @@ reach systemd; otherwise it names the shell command ([repair](deployment.md#self
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the
 SPI/`config.txt` overlay, `spi`/`gpio` group grants, disabling the OS-managed `meshtasticd`);
 Python venv packages are `install.sh`'s. LHPC never installs system packages itself: it shows the
-command for each missing one (web: the stack's **System dependencies** view, the **Checks** page).
+command for each missing one (web: the stack's **System dependencies** view,
+*Apps › LoRaHAM Pi Control › Install › Dependencies*).
 `--script` prints them as one executable `bootstrap-deps.sh` (one non-interactive
 `apt-get install -y --no-install-recommends` first, no third-party apt repository) that you run:
 

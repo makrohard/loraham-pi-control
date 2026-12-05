@@ -1,6 +1,6 @@
 """GUI-SMALL (0.14.0, maintainer's word 11-18): (1) a web proxy's "Monitor · rN" page is its "Info · rN" page, for
-every web proxy, everywhere it shows (level id `--info`); (2) the Auto-install and Dependency Overview pages, which
-the tree does not list, carry the crumb line of the other pages: "All menus · Home › Apps › <the page>"."""
+every web proxy, everywhere it shows (level id `--info`); (2) the Auto-install page, which
+the tree does not list, carries the crumb line of the other pages: "All menus · Home › Apps › <the page>"."""
 
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ def _text(el):
     return re.sub(r"\s+", " ", el.text).strip()
 
 
-# ---- (2) the crumb line on the two pages outside the tree ------------------------------------------------------
+# ---- (2) the crumb line on the page outside the tree -----------------------------------------------------------
 
-@pytest.mark.parametrize("path,here", [("/auto-install", "Auto-install"), ("/dependencies", "Dependency Overview")])
+@pytest.mark.parametrize("path,here", [("/auto-install", "Auto-install")])
 @pytest.mark.parametrize("radio", ["", "r1"])
 def test_the_pages_outside_the_tree_show_all_menus_home_apps_and_their_name(tmp_path, web, path, here, radio):
     c, _svc = _client(web, tmp_path, radios=bool(radio))

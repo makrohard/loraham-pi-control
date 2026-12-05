@@ -1369,7 +1369,7 @@ class MaintenanceOpsMixin:
         return self._safe_marker_write(self._dep_note_marker(), self.dep_note_signature(summary))
 
     def dependency_overview(self) -> dict:
-        """Read-only, GET-safe aggregation for the Dependency Overview page + Stacks banner: LHPC's own
+        """Read-only, GET-safe aggregation for Install › Dependencies + the Stacks banner: LHPC's own
         dependencies (including the web-server nginx dep) plus every INSTALLED stack's, each normalized to
         one shape and classified mandatory vs optional. An unmet dep LHPC can satisfy itself carries an
         in-page action (op/target for the /action dispatcher); everything else carries a copyable command
@@ -1382,8 +1382,8 @@ class MaintenanceOpsMixin:
             deps_ = [self._dependency_row(d.get("what", ""), d.get("satisfied"), d.get("required", True),
                                              d.get("purpose", ""), d.get("install", ""), note=d.get("note", ""))
                      for d in grp.get("deps", [])]
-            sections.append({"title": grp.get("title", "LHPC"), "kind": "controller",
-                             "stack": None, "deps": deps_})
+            sections.append(self._section({"title": grp.get("title", "LHPC"), "kind": "controller",
+                                           "stack": None, "deps": deps_}))
         # Every INSTALLED stack, in manifest order, through the one per-stack section.
         sections += [self.dependency_section(s.id) for s in self.stacks() if self.is_installed(s.id)]
 
@@ -1403,7 +1403,8 @@ class MaintenanceOpsMixin:
                           if not d["satisfied"] and d.get("gui"))
         return {"sections": sections, "mandatory_missing": mandatory_missing,
                 "optional_missing": optional_missing, "restart_pending": restart_pending,
-                "gui_missing": gui_missing}
+                "gui_missing": gui_missing,
+                "not_installed": [s.name for s in self.stacks() if not self.is_installed(s.id)]}
 
     def dependency_section(self, stack_id: str) -> dict:
         """One stack's dependencies (installed or not) in the overview's shape: its system and build rows, each with
@@ -1418,9 +1419,16 @@ class MaintenanceOpsMixin:
             return self._dependency_row(it.label, it.satisfied, not (comp is not None and comp.optional), it.detail,
                                         it.install_cmd, runtime=it.runtime, restart_pending=it.restart_pending,
                                         gui=it.gui, component=it.component, not_here=it.not_here)
-        return {"title": s.name if s else stack_id, "kind": "stack", "stack": stack_id,
-                "deps": [row(it) for kind in ("system", "build") for it in report.get(kind, [])],
-                "runtime": [row(it) for it in report.get("runtime", [])]}
+        return self._section({"title": s.name if s else stack_id, "kind": "stack", "stack": stack_id,
+                              "deps": [row(it) for kind in ("system", "build") for it in report.get(kind, [])],
+                              "runtime": [row(it) for it in report.get("runtime", [])]})
+
+    @staticmethod
+    def _section(sec: dict) -> dict:
+        """A section with its count of unmet rows (`missing`) and `urgent`: a mandatory miss or a pending restart,
+        the rule that opens its fold in Install › Dependencies."""
+        miss = [d for d in sec["deps"] if not d["satisfied"]]
+        return {**sec, "missing": len(miss), "urgent": any(d["mandatory"] or d["restart_pending"] for d in miss)}
 
     def _dependency_row(self, label, satisfied, mandatory, detail, install, runtime=False, note="",
                         restart_pending=False, gui=False, component="", not_here="") -> dict:

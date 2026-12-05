@@ -1,4 +1,5 @@
-"""Dependency Overview aggregation + /dependencies page + Stacks-page banner.
+"""Dependency aggregation + the Dependencies level (Apps › LoRaHAM Pi Control › Install › Dependencies) + a stack's
+System dependencies + the Stacks-page banner.
 
 Read-only page load (proven via a mutating-method guard), mandatory/optional/runtime classification,
 and green/yellow banner colouring.
@@ -7,6 +8,7 @@ and green/yellow banner colouring.
 
 from dataclasses import replace
 
+import htmlq
 import pytest
 import radios_fixture
 
@@ -16,7 +18,8 @@ from lhpc.core import instances
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.lifecycle import GROUP_RESTART_CMD, GROUP_RESTART_HINT
+from lhpc.core.deps import DepItem
+from lhpc.core.lifecycle import GROUP_MISSING_HINT, GROUP_RESTART_CMD, GROUP_RESTART_HINT, GUI_MISSING_HINT
 
 
 _MUTATING = {"start", "stop", "build", "update", "test", "uninstall", "daemon_set"}
@@ -55,6 +58,9 @@ def _svc(tmp_path, groups=("spi", "gpio"), install=(), paths=()):
         if mc and mc.source:
             (tmp_path / mc.source.path).mkdir(parents=True, exist_ok=True)
     return svc
+
+
+LEVEL = "/stacks/controller/menu/controller-system-deps"     # the Dependencies level's menu page
 
 
 def _client(svc):
@@ -121,11 +127,11 @@ def test_build_dependency_becomes_a_narrow_install_action(tmp_path):
                for d in actions)
 
 
-# --- page ------------------------------------------------------------------------------------------
+# --- level -----------------------------------------------------------------------------------------
 
-def test_dependencies_page_lists_installed_stack_with_grant_command(tmp_path):
-    body = _client(_svc(tmp_path, groups=(), install=["meshtastic"])).get("/dependencies").get_data(as_text=True)
-    assert "Dependency Overview" in body
+def test_dependencies_level_lists_installed_stack_with_grant_command(tmp_path):
+    body = _client(_svc(tmp_path, groups=(), install=["meshtastic"])).get(LEVEL).get_data(as_text=True)
+    assert "<summary>Dependencies</summary>" in body
     assert "grant it:" in body and "sudo usermod -aG spi,gpio $USER" in body   # runtime cap wording
     assert "Python venv dependencies" in body                                  # LHPC controller section
 
@@ -149,7 +155,7 @@ def test_pending_group_grant_shows_restart_command_not_seedocs(tmp_path):
     assert ov["restart_pending"] >= 1
     assert not any(sec.get("stack") == "meshtastic" and dd is d and dd["mandatory"] and not dd.get("restart_pending")
                    for sec in ov["sections"] for dd in sec["deps"])
-    body = _client(svc).get("/dependencies").get_data(as_text=True)
+    body = _client(svc).get(LEVEL).get_data(as_text=True)
     assert "restart pending" in body                       # badge + summary
     # the copyable restart command renders (Jinja HTML-escapes the quotes; copy.js copies textContent).
     assert "loginctl terminate-user" in body and "apply the grant:" in body
@@ -170,7 +176,7 @@ def test_pending_only_page_is_not_all_satisfied_nor_mandatory_missing(tmp_path):
                                for dd in sec["deps"]
                                if not dd["satisfied"] and dd["mandatory"] and not dd.get("restart_pending"))
     assert mt_mandatory_missing == 0 and ov["restart_pending"] >= 1
-    body = _client(svc).get("/dependencies").get_data(as_text=True)
+    body = _client(svc).get(LEVEL).get_data(as_text=True)
     assert "restart pending" in body and "All dependencies satisfied" not in body
 
 
@@ -189,25 +195,25 @@ def test_command_less_controller_dep_shows_its_note_not_seedocs(tmp_path, monkey
     sysd = next(d for sec in svc.dependency_overview()["sections"] if sec["kind"] == "controller"
                 for d in sec["deps"] if "systemd" in d["label"])
     assert not sysd["satisfied"] and sysd["install"] == "" and sysd["note"]
-    body = _client(svc).get("/dependencies").get_data(as_text=True)
+    body = _client(svc).get(LEVEL).get_data(as_text=True)
     assert "managed-service mode is unavailable" in body and "no automatic install command" not in body
 
 
-def test_dependencies_page_renders_install_action_form(tmp_path):
-    body = _client(_svc(tmp_path, install=["daemon"])).get("/dependencies").get_data(as_text=True)
+def test_dependencies_level_renders_install_action_form(tmp_path):
+    body = _client(_svc(tmp_path, install=["daemon"])).get(LEVEL).get_data(as_text=True)
     assert 'name="op" value="install"' in body and 'name="target" value="daemon"' in body
 
 
-def test_dependencies_page_is_read_only(tmp_path):
+def test_dependencies_level_is_read_only(tmp_path):
     # _Guard raises if the GET path touches a mutating method.
-    assert _client(_svc(tmp_path, install=["meshtastic"])).get("/dependencies").status_code == 200
+    assert _client(_svc(tmp_path, install=["meshtastic"])).get(LEVEL).status_code == 200
 
 
 # --- stacks banner ---------------------------------------------------------------------------------
 
 def test_stacks_banner_yellow_when_mandatory_missing(tmp_path):
     body = _client(_svc(tmp_path, groups=(), install=["meshtastic"])).get("/stacks").get_data(as_text=True)
-    assert "depnote depnote-warn" in body and 'href="/dependencies"' in body
+    assert "depnote depnote-warn" in body and f'href="{LEVEL}"' in body
     assert "mandatory" in body
 
 
@@ -215,7 +221,7 @@ def test_stacks_banner_green_when_only_optional_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "dependency_overview",
                         lambda self: {"sections": [], "mandatory_missing": 0, "optional_missing": 2})
     body = _client(_svc(tmp_path)).get("/stacks").get_data(as_text=True)
-    assert "depnote depnote-ok" in body and 'href="/dependencies"' in body
+    assert "depnote depnote-ok" in body and f'href="{LEVEL}"' in body
     assert "optional dependencies are missing" in body        # green banner text
     assert "mandatory dependenc" not in body                  # not the yellow variant
 
@@ -224,9 +230,9 @@ def test_stacks_no_banner_when_all_satisfied(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "dependency_overview",
                         lambda self: {"sections": [], "mandatory_missing": 0, "optional_missing": 0})
     body = _client(_svc(tmp_path)).get("/stacks").get_data(as_text=True)
-    # no dependency banner (neither colour) — but the bottom Dependency Overview box link is still there
+    # no dependency banner (neither colour); the Install row is there and the Dependency Overview card is gone
     assert "dependencies are missing" not in body and "dependency is missing" not in body
-    assert "Dependency Overview</button>" in body
+    assert 'id="controller-install"' in body and "Dependency Overview" not in body
 
 
 def test_stacks_banner_yellow_when_restart_pending(tmp_path):
@@ -238,7 +244,7 @@ def test_stacks_banner_yellow_when_restart_pending(tmp_path):
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     # the fixture adopts the source and provides the build header + managed CLI
     body = _client(svc).get("/stacks").get_data(as_text=True)
-    assert "depnote depnote-warn" in body and 'href="/dependencies"' in body   # proactive yellow banner
+    assert "depnote depnote-warn" in body and f'href="{LEVEL}"' in body   # proactive yellow banner
     assert "restart pending" in body
     assert "mandatory dependenc" not in body                                   # NOT counted mandatory-missing
 
@@ -363,3 +369,148 @@ def test_the_install_gate_is_unchanged(tmp_path, arch, sid):
     rows = sorted((d["what"].partition(" — ")[0] if d["what"].startswith("unsupported") else "", d["install"],
                    d["mandatory"]) for d in svc.missing_system_deps(sid))
     assert rows == GATE[(arch, sid)]
+
+
+# ---- the Dependencies level: one fold per section, the rows of the former Dependency Overview + stack panel ----
+_C = "loraham-chat"
+_BINARY_OK = "not needed — this component came from a binary artifact"
+_APT = [{"title": "System packages (apt)", "deps": [
+    {"what": "git", "satisfied": True, "required": True, "purpose": "source checkouts", "install": "x"},
+    {"what": "nginx", "satisfied": False, "required": False, "purpose": "web proxy",
+     "install": "sudo apt install -y nginx"},
+    {"what": "systemd (systemctl, loginctl)", "satisfied": False, "required": False, "purpose": "managed service",
+     "install": "", "note": "managed-service mode is unavailable on this host"}]}]
+
+
+def _chat_report():
+    """One row of every kind a stack section shows, for the chat stack (component loraham-chat)."""
+    def it(kind, label, sat, detail="", cmd="", **kw):
+        return DepItem(kind=kind, component=_C, label=label, satisfied=sat, detail=detail, install_cmd=cmd, **kw)
+    return {"system": [
+        it("system", "group spi", False, GROUP_RESTART_HINT, GROUP_RESTART_CMD, runtime=True, restart_pending=True),
+        it("system", "group gpio", False, GROUP_MISSING_HINT, "sudo usermod -aG gpio $USER", runtime=True),
+        it("system", "python3-tk", False, GUI_MISSING_HINT, "sudo apt install -y python3-tk", gui=True),
+        it("system", "SPI device /dev/spidev0.0", False, "missing: /dev/spidev0.0", _SPI_REMEDY,
+           not_here=_PC + _switch("chat")),
+        it("system", "a tool without a command", False, "missing: tool")],
+        "build": [it("build", "chat build", False, "not built", "lhpc build chat")],
+        "runtime": [it("runtime", "loraham-daemon must be running first", True, "start the daemon first")]}
+
+
+def _level(tmp_path, monkeypatch, path=LEVEL):
+    """(svc, parsed page): chat and kiss installed; chat's report has every row kind, kiss has none."""
+    svc = _svc(tmp_path, install=["chat", "kiss"])
+    monkeypatch.setattr(ControllerService, "controller_system_deps", lambda self: _APT)
+    real = ControllerService.deps_report
+    monkeypatch.setattr(ControllerService, "deps_report", lambda self, sid: (
+        _chat_report() if sid == "chat" else {} if sid == "kiss" else real(self, sid)))
+    resp = _client(svc).get(path)
+    assert resp.status_code == 200, path
+    return svc, htmlq.parse(resp.get_data(as_text=True))
+
+
+def _fold(doc, title):
+    for f in doc.find("details", class_="dep-fold"):
+        if doc.within(f).find("summary")[0].text.startswith(title):
+            return f
+    raise AssertionError(f"no fold {title!r}")
+
+
+def _rows(doc, el):
+    return {li.text.split(" · ")[0]: li for li in doc.within(el).find("li")}
+
+
+def test_the_level_keeps_every_function_of_the_former_pages(tmp_path, monkeypatch):
+    svc, doc = _level(tmp_path, monkeypatch)
+    level = doc.by_id("controller-system-deps")
+    assert level is not None
+    assert " ".join(doc.within(level).find("div", class_="depnote")[0].text.split()) == (
+        "3 mandatory dependencies missing · 1 restart pending · 3 optional · 1 GUI-only (opt-in) — resolve the "
+        "mandatory ones below.")
+    apt = _rows(doc, _fold(doc, "System packages (apt)"))
+    assert "· required — source checkouts" in apt["satisfied git"].text
+    systemd = apt["optional — missing systemd (systemctl, loginctl)"]
+    assert "managed-service mode is unavailable on this host" in systemd.text
+    chat = _fold(doc, "LoRaHAM Chat")
+    rows = _rows(doc, chat)
+    spi = rows["restart pending group spi"].text
+    assert "apply the grant:" in spi and GROUP_RESTART_CMD in spi
+    gpio = rows["missing group gpio"].text
+    assert "grant it:" in gpio and "sudo usermod -aG gpio $USER" in gpio
+    assert "GUI-only — opt-in python3-tk" in rows
+    here = rows["not on this platform SPI device /dev/spidev0.0"]
+    assert _PC + _switch("chat") in here.text and not doc.within(here).find("pre")       # the reason, no command
+    assert "no automatic install command — see docs" in rows["missing a tool without a command"].text
+    form = doc.within(rows["missing chat build"]).find("form")[0]
+    assert doc.within(form).field_default("op") == "build" and doc.within(form).field_default("target") == "chat"
+    assert all(f"needed by {_C}" in li.text for li in rows.values() if "loraham-daemon" not in li.text)
+    assert [h.text for h in doc.within(chat).find("h3")] == ["Runtime ordering"]
+    assert f"{_C} loraham-daemon must be running first (start the daemon first)" in rows
+    assert "None required for this stack." in doc.within(_fold(doc, "LoRaHAM KISS TNC")).text
+    assert "Not installed, so not listed here:" in doc.within(level).text
+    assert svc.stack("meshtastic").name in doc.within(level).text
+
+
+def test_a_fold_opens_by_itself_only_on_a_mandatory_miss_or_a_pending_restart(tmp_path, monkeypatch):
+    svc, doc = _level(tmp_path, monkeypatch)
+    assert _fold(doc, "LoRaHAM Chat").has_attr("open")                      # mandatory misses
+    assert not _fold(doc, "System packages (apt)").has_attr("open")         # optional misses only
+    assert not _fold(doc, "LoRaHAM KISS TNC").has_attr("open")                          # nothing missing
+    row = svc._dependency_row
+    assert svc._section({"deps": [row("a", False, True, "", "", restart_pending=True)]})["urgent"] is True
+    assert svc._section({"deps": [row("a", False, False, "", ""), row("b", False, True, "", "", gui=True),
+                                  row("c", True, True, "", "")]})["urgent"] is False
+
+
+def test_the_badges_read_the_row_states(tmp_path, monkeypatch):
+    _, doc = _level(tmp_path, monkeypatch)
+    def badges(title):
+        return [(b.text, b["class"]) for b in doc.within(_fold(doc, title)).find("span", class_="badge")]
+    off, bad = "badge badge-not-installed", "badge badge-failed"
+    assert badges("LoRaHAM Chat") == [("6 not satisfied", bad), ("restart pending", off), ("missing", bad),
+                                      ("GUI-only — opt-in", off), ("not on this platform", off), ("missing", bad),
+                                      ("missing", bad)]
+    assert badges("System packages (apt)") == [("2 not satisfied", off), ("satisfied", "badge badge-running"),
+                                               ("optional — missing", off), ("optional — missing", off)]
+
+
+def test_a_stacks_panel_shows_the_rows_of_its_fold(tmp_path, monkeypatch):
+    _s, level = _level(tmp_path, monkeypatch)
+    _s, page = _level(tmp_path / "p", monkeypatch, "/stacks/chat/menu/stack-install-chat--system-dependencies")
+    panel = page.by_id("stack-install-chat--system-dependencies")
+    fold = [li.text for li in level.within(_fold(level, "LoRaHAM Chat")).find("li")]
+    assert fold and [li.text for li in page.within(panel).find("li")] == fold
+
+
+def test_the_dependency_overview_page_is_gone(tmp_path):
+    assert _client(_svc(tmp_path)).get("/dependencies").status_code == 404
+
+
+def test_the_apps_banner_links_the_level_and_the_card_is_gone(tmp_path, monkeypatch):
+    _s, doc = _level(tmp_path, monkeypatch, "/stacks")
+    assert doc.by_id("controller-install") is not None
+    [banner] = [d for d in doc.find("div", class_="depnote-warn") if doc.within(d).find("a")]   # not the level's note
+    assert [a["href"] for a in doc.within(banner).find("a")] == [LEVEL]
+    assert "Dependency Overview" not in doc.text
+
+
+@pytest.mark.parametrize("verdict", ["irrelevant", "artifact-missing"])
+def test_a_provisioned_requirement_reads_as_the_binary_classifier_says(tmp_path, monkeypatch, verdict):
+    """Meshtastic's managed CLI (provisioned, absent here) on the level, through the real report: a pure build tool of
+    a binary install reads satisfied "not needed"; an artifact-delivered one that is gone carries its repair."""
+    groups = frozenset(("spi", "gpio"))
+    fake = FakeSystem(effective_group_names=groups, configured_group_names=groups,
+                      paths={_MT_HDR, _MT_JSON, "/dev/spidev0.0", "/usr/bin/meshtasticd"})
+    (tmp_path / _MT_SRC).mkdir(parents=True)
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    monkeypatch.setattr(ControllerService, "binary_requirement_class", lambda self, cid, req: verdict)
+    doc = htmlq.parse(_client(svc).get(LEVEL).get_data(as_text=True))
+    rows = doc.within(_fold(doc, "Meshtastic")).find("li")
+    [cli] = [li for li in rows if "Managed Meshtastic Python CLI" in li.text]
+    badge = doc.within(cli).find("span", class_="badge")[0].text
+    if verdict == "irrelevant":
+        assert badge == "satisfied" and _BINARY_OK in cli.text and not doc.within(cli).find("pre")
+    else:
+        assert badge == "missing" and svc.ARTIFACT_MISSING_NOTE in cli.text
+        assert [pre.text for pre in doc.within(cli).find("pre")] == ["lhpc install meshtastic --source binary --yes"]
+

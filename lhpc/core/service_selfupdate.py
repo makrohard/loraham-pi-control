@@ -250,7 +250,7 @@ class SelfUpdateOpsMixin:
                 {"what": "clock discipline (chrony + gpsd)",
                  "required": False, "bootstrap": False,
                  "satisfied": self._time_source_present(),
-                 # `dependencies.html` renders this command only when NOT satisfied, so what keeps
+                 # the dependency row (dep_row) renders this command only when NOT satisfied, so what keeps
                  # the repair reachable is the per-run stamp: a setup that failed partway leaves
                  # the row unsatisfied and the command visible. The command itself is idempotent,
                  # and re-running it IS the documented repair.
@@ -303,7 +303,7 @@ class SelfUpdateOpsMixin:
         completed", not "a run once completed". /usr/lib/clock-epoch cannot serve here: it is a
         persistent boot floor by design, so after one good install it survives every later failed
         re-run, and re-running bootstrap is the documented recovery path. Reporting satisfied then
-        hides the repair copybox (`dependencies.html` renders it only when NOT satisfied), which
+        hides the repair copybox (the dependency row, dep_row, renders it only when NOT satisfied), which
         is exactly when the operator needs it.
 
         A chrony installed by someone else, without our refclock, is still NOT this feature.

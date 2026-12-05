@@ -1,0 +1,42 @@
+{#- Install › Dependencies: every dependency of LHPC, the web server and each installed stack
+    (service.dependency_overview), one fold per section; a fold opens by itself only on a mandatory miss or a pending
+    restart. A stack's System dependencies (_stack_sysdeps.html) shows the same rows (dep_row). -#}
+{% from "_macros.html" import dep_section -%}
+{% set overview = dep_summary %}
+<details class="advcfg" id="controller-system-deps">
+            <summary>Dependencies</summary>
+            <div class="body">
+              <p class="muted">Every dependency of LHPC, the web server and each <strong>installed</strong> stack.
+                Shell commands are <strong>not executed by LHPC</strong> — run them yourself; only LHPC's own
+                install/build steps are buttons.</p>
+              {% if overview.mandatory_missing %}
+                <div class="depnote depnote-warn"><strong>{{ overview.mandatory_missing }} mandatory</strong>
+                  dependenc{{ 'y' if overview.mandatory_missing == 1 else 'ies' }} missing{% if overview.restart_pending %}
+                  · {{ overview.restart_pending }} restart pending{% endif %}{% if overview.optional_missing %}
+                  · {{ overview.optional_missing }} optional{% endif %}{% if overview.gui_missing %}
+                  · {{ overview.gui_missing }} GUI-only (opt-in){% endif %} — resolve the mandatory ones below.</div>
+              {% elif overview.restart_pending %}
+                <div class="depnote depnote-warn">{{ overview.restart_pending }} dependency grant{{ '' if overview.restart_pending == 1 else 's' }}
+                  restart pending — apply the session restart shown below.</div>
+              {% elif overview.optional_missing or overview.gui_missing %}
+                <div class="depnote depnote-ok">{% if overview.optional_missing %}{{ overview.optional_missing }} optional
+                  dependenc{{ 'y' if overview.optional_missing == 1 else 'ies' }} missing{% endif %}{% if overview.gui_missing %}{% if overview.optional_missing %} · {% endif %}{{ overview.gui_missing }} GUI-only
+                  dependenc{{ 'y' if overview.gui_missing == 1 else 'ies' }} not installed (headless-safe default){% endif %} — nothing mandatory.</div>
+              {% else %}
+                <div class="depnote depnote-ok">All dependencies satisfied ✓</div>
+              {% endif %}
+              {% for sec in overview.sections %}
+                <details class="dep-fold"{% if sec.urgent %} open{% endif %}>
+                  <summary>{{ sec.title }}{% if sec.kind == 'stack' %} <span class="pill">stack</span>{% endif %}
+                    {% if sec.missing %}<span class="badge badge-{{ 'failed' if sec.urgent else 'not-installed' }}">{{ sec.missing }} not satisfied</span>
+                    {% else %}<span class="badge badge-running">all satisfied ✓</span>{% endif %}
+                    <span class="muted">{{ sec.deps|length - sec.missing }} of {{ sec.deps|length }} satisfied</span></summary>
+                  {{ dep_section(sec, 'depov-' ~ loop.index0) }}
+                </details>
+              {% endfor %}
+              {% if overview.not_installed %}
+                <p class="muted">Not installed, so not listed here: {{ overview.not_installed|join(', ') }}. Their
+                  dependencies show in each stack's Install › System dependencies.</p>
+              {% endif %}
+            </div>
+          </details>

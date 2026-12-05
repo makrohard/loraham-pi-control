@@ -58,7 +58,7 @@ def test_the_gps_panel_opens_with_its_controls(page):
     assert gps.locator("select, input").count() >= 1, "the GPS panel exposes no controls"
 
 
-@pytest.mark.parametrize("path", ["/", "/stacks", "/dependencies"])
+@pytest.mark.parametrize("path", ["/", "/stacks", "/auto-install"])
 def test_a_phone_viewport_has_no_horizontal_overflow(page, path):
     """One smartphone smoke test: the page must not scroll sideways and its primary
     navigation must stay reachable. No screenshots, no pixel geometry."""

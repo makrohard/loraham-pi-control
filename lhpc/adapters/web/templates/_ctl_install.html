@@ -8,9 +8,9 @@
     {% include "_ctl_update.html" %}
     {{ page_actions('controller', 'controller-update') }}
     </div>
-    {# ----- Controller's own system dependencies (styled like a stack's panel) ----- #}
+    {# ----- every dependency of LHPC, the web server and each installed stack ----- #}
     <div class="stackrow-wrap">
-    {% include "_ctl_sysdeps.html" %}
+    {% include "_dependencies.html" %}
     {{ page_actions('controller', 'controller-system-deps') }}
     </div>
   </div>

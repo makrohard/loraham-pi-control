@@ -215,6 +215,60 @@
 </div>
 {% endmacro %}
 
+{# One dependency row (service_maintenance._dependency_row) for Install › Dependencies and a stack's System
+   dependencies: badge, name, required/optional + purpose, the component that needs it, then its fix. `id` names its
+   command box. #}
+{% macro dep_row(d, id) %}
+<li>
+  {% if d.satisfied %}<span class="badge badge-running">satisfied</span>
+  {% elif d.restart_pending %}<span class="badge badge-not-installed">restart pending</span>
+  {% elif d.gui %}<span class="badge badge-not-installed">GUI-only — opt-in</span>
+  {% elif d.not_here %}<span class="badge badge-not-installed">not on this platform</span>
+  {% elif d.mandatory %}<span class="badge badge-failed">missing</span>
+  {% else %}<span class="badge badge-not-installed">optional — missing</span>{% endif %}
+  {{ d.label }} <span class="muted">· {{ 'required' if d.mandatory else 'optional' }}
+    {%- if d.detail %} — {{ d.detail }}{% endif %}
+    {%- if d.component %} · needed by {{ d.component }}{% endif %}</span>
+  {% if not d.satisfied %}
+    {% if d.op and d.target %}
+      {{ action_btn(d.op, d.target, d.op|capitalize ~ ' ' ~ d.target) }}
+    {% elif d.restart_pending %}
+      <div class="muted">apply the grant:</div>{{ cmdbox(id, d.install) }}
+    {% elif d.install %}
+      <div class="muted">{{ 'grant it:' if d.runtime else 'run it yourself:' }}</div>{{ cmdbox(id, d.install) }}
+    {% elif d.not_here %}
+      <div class="muted">{{ d.not_here }}</div>
+    {% elif d.runtime %}
+      {# a runtime capability with no command: its detail above carries the fix #}
+    {% elif d.note %}
+      <div class="muted">{{ d.note }}</div>
+    {% else %}
+      <div class="muted">no automatic install command — see docs</div>
+    {% endif %}
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# A dependency section's body (service.dependency_section / an overview section): its rows, else the one empty
+   wording, then its runtime ordering. `id` prefixes the rows' command boxes. #}
+{% macro dep_section(sec, id) %}
+{% if sec.deps %}
+  <ul class="clean">
+    {% for d in sec.deps %}{{ dep_row(d, id ~ '-' ~ loop.index0) }}{% endfor %}
+  </ul>
+{% else %}
+  <p class="muted">None required for this stack.</p>
+{% endif %}
+{% if sec.runtime %}
+  <h3>Runtime ordering</h3>
+  <ul class="clean">
+    {% for d in sec.runtime %}
+      <li><span class="pill">{{ d.component }}</span> {{ d.label }} <span class="muted">({{ d.detail }})</span></li>
+    {% endfor %}
+  </ul>
+{% endif %}
+{% endmacro %}
+
 {# A stored password, shown on the authenticated page with a copy button (same copy.js wiring as
    cmdbox: `.copybtn` + `data-copy`). The value appears here and NOWHERE else — never in a flash,
    a marker, a log or a JSON API. #}

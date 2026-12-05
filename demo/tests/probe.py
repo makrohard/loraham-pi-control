@@ -26,7 +26,8 @@ try:
     _sids = sorted(set(_re.findall(r'id="stackrow-([A-Za-z0-9_.-]+)"', _apps)))
     _menus = sorted(set(_re.findall(r'href="(/stacks/[^"/]+/menu/[^"#?]+)', _apps)))
     assert len(_sids) == len(svc.stacks()) and _menus, (_sids, _menus)     # floor: an empty scan cannot pass
-    _pages = ["/", "/stacks", "/healthz", "/stacks/menus", "/dependencies", "/hardware", "/hardware/add",
+    _pages = ["/", "/stacks", "/healthz", "/stacks/menus", "/stacks/controller/menu/controller-system-deps",
+              "/hardware", "/hardware/add",
               "/hardware/radio/r1", "/hardware/radio/r2", "/logs/daemon", "/controller/logs", "/webserver/logs",
               "/firewall/logs"] + [p for s in _sids for p in (f"/stacks/{s}", f"/stacks/{s}/body")] + _menus
     _bad = {p: st for p in _pages if (st := c.get(p, follow_redirects=True).status_code) != 200}   # as the bridge
@@ -400,7 +401,8 @@ try:
         ("#19", "/stacks", "t", True, "satisfied git · required"),
         ("#19", "/stacks", "t", True, "satisfied pip · required"),
         ("#19", "/stacks", "t", False, "LHPC_TIME_SOURCE"),
-        ("#20", "/dependencies", "t", False, _re.compile(r"satisfied [^·]{1,200}· missing")),
+        ("#20", "/stacks/controller/menu/controller-system-deps", "t", False,
+         _re.compile(r"satisfied [^·]{1,200}· missing")),
         ("#22", "/stacks", "t", True, "identity ok"),
         ("#22", "/stacks", "t", True, "Up to date."),
         ("#22", "/stacks", "t", False, "not running from a git checkout"),

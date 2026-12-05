@@ -7,6 +7,10 @@
 - Apps › LoRaHAM Pi Control › Install: Update is now LHPC-Update, System dependencies is now Dependencies.
 - On a PC, the dependency counts take a stack's SPI device as optional, and its row no longer shows the Pi's
   `config.txt` command.
+- Install › Dependencies shows every dependency of LHPC, the web server and each installed stack, one fold per group;
+  a stack's System dependencies uses the same rows, so a build tool a binary install does not need reads "not needed".
+- Removed: the Dependency Overview page (`/dependencies`) and its Apps card; use Apps › LoRaHAM Pi Control › Install ›
+  Dependencies.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

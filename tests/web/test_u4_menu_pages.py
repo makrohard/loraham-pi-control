@@ -196,7 +196,9 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
                                                      sorted({m.group(1) or m.group(3) for m in map(web_level.fullmatch, menus) if m})]
         ids, links = set(), set()
         for shown, only, _radio in views:
-            assert not re.search(r"<details(?![^>]*\bid=)[^>]*>", shown), f"{owner}: a level without an id"
+            # a fold inside a level's body (Install › Dependencies' groups, class dep-fold) is no level
+            assert not re.search(r"<details(?![^>]*\b(?:id=|class=\"dep-fold\"))[^>]*>", shown), \
+                f"{owner}: a level without an id"
             ids |= {i for i in re.findall(r'<(?:details\b|div class="daemonview")[^>]*\bid="([^"]+)"', shown)
                     if not only or only.fullmatch(i)}
             hrefs = [a["href"] for a in parse(shown).find("a", class_="pagelink")]

@@ -2,7 +2,7 @@
 .crumbline, then its optional second line (p.pagebar), then any notice (the disk notice forced on). Home: "All menus ·
 Home · Apps" (Home the h2.here, no link; Apps a static link after the nav), no second line. Apps: "All menus · Home › Apps", no second line. All menus: one line
 "Home › Apps › All menus", no second line. Tree pages: their crumbs + "‹ show in Stacks". Hardware Add / a radio: the
-hardware crumbs + "‹ The radios". Pages outside the tree (Remove radio, Dependency Overview, Auto-install, a job log)
+hardware crumbs + "‹ The radios". Pages outside the tree (Remove radio, Auto-install, a job log)
 and the pages with no place (confirmations, error, self-update progress, HMAC apply: "All menus · Home › Apps ›
 <title>") get "‹ Back" (data-back, href Home). Every page except Home links Home in its crumbline. Rendered GETs."""
 import pytest
@@ -46,7 +46,6 @@ def _top(doc, main):
     ("/hardware/add", None, "‹ The radios"),
     ("/hardware/radio/r1", None, "‹ The radios"),
     ("/hardware/remove/r1", None, "‹ Back"),
-    ("/dependencies", ["All menus", "Home", "Apps"], "‹ Back"),
     ("/auto-install", ["All menus", "Home", "Apps"], "‹ Back"),
     ("/logs/loraham-daemon?job=start-loraham-daemon-433-r1.log", None, "‹ Back"),
 ])
@@ -107,6 +106,6 @@ def test_home_links_the_apps_page_after_its_nav_and_no_other_page_gains_it(clien
     assert [(a.text.strip(), a["href"]) for a in line.find("a")] == [("All menus", "/stacks/menus" + query), ("Apps", "/stacks")]
     [nav] = line.find("nav", class_="crumbs")
     assert " ".join(doc.within(nav).text.split()) == "Home" and not doc.within(nav).find("a")   # the nav ends at Home
-    for path, text in (("/stacks", "All menus · Home › Apps"), ("/dependencies", "All menus · Home › Apps › Dependency Overview")):
+    for path, text in (("/stacks", "All menus · Home › Apps"),):
         d, m = _main(client, path)
         assert " ".join(d.within(_top(d, m)[0]).text.split()) == text, path                       # unchanged elsewhere
