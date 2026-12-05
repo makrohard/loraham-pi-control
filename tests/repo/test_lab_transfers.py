@@ -181,6 +181,18 @@ def test_both_binary_mirror_steps_take_the_jobs_stacks():
     assert 'python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS' in verify
 
 
+def test_the_release_jobs_fail_when_a_required_case_did_not_pass():
+    """pytest exits 0 with skipped cases, so the step right after the lane judges the JUnit against the required list
+    and fails the job unless every required case passed; no `if:` and no continue-on-error, so the job's conclusion
+    is that judgement. The PC check runs the same step list (test above)."""
+    steps = _jobs()["release-verify"]["steps"]
+    at = [s.get("name") for s in steps].index("Release verification")
+    assert steps[at + 1] == {
+        "name": "Every required release case passed",
+        "run": "python3 .github/scripts/release_cases_passed.py releaseevidence/junit-release.xml "
+               "testlab/lhpc_testlab/data/required-release-cases.json"}
+
+
 def test_each_testlab_job_uploads_its_logs_under_its_own_name():
     jobs = _jobs()
     names = set()
