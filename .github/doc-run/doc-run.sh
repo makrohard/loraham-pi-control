@@ -181,7 +181,7 @@ for b in "${BLOCKS[@]}"; do
   fetch=0; has "$b" "${RAW_BLOCKS[@]}" && fetch=1
   if [ "$fetch" = 1 ]; then printf "$CURLRC" | g 'test ! -e .curlrc && cat > .curlrc' || fail "stage=curlrc block=$n"; fi
   if [ "$apt" = 1 ]; then printf "$BOUND_CONF" | g "sudo sh -c 'test ! -e $BOUND && cat > $BOUND.new && mv $BOUND.new $BOUND'" \
-    || fail "stage=apt-bound block=$n"; fi
+    || { [ "$fetch" = 0 ] || g 'rm -f .curlrc'; fail "stage=apt-bound block=$n"; }; fi
   rc=0; g "$run" < /dev/null > "$EV/block-$n.log" 2>&1 || rc=$?
   if [ "$fetch" = 1 ]; then g 'rm -f .curlrc' || fail "stage=curlrc block=$n (not removed)"; fi
   if [ "$apt" = 1 ]; then g "sudo rm -f $BOUND" || fail "stage=apt-bound block=$n (not removed)"; fi

@@ -774,6 +774,7 @@ def test_an_apt_bound_that_cannot_be_written_is_a_failure_and_the_block_does_not
     assert p.stdout.splitlines()[0] == "DOC-RUN-FAILED stage=apt-bound block=001"
     cs = _cmds(g)
     assert _run_of("001") not in cs and BOUND_RM not in cs
+    assert cs[-1] == "rm -f .curlrc"                     # block 001 also fetches: its .curlrc does not stay
 
 
 def test_an_existing_apt_bound_is_refused_never_overwritten(tmp_path):
