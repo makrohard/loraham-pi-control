@@ -1302,16 +1302,16 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             # `local_gpsd` is the CANONICAL answer (it knows 127.0.0.2, `localhost.`, and
             # expanded IPv6 loopback); a second hand-rolled check would drift from it.
             _where = "" if gcfg.local_gpsd else f"   # ON {gcfg.host}, not here"
-            if _err:
+            if _err:                            # the copied command is the printed one, its comment included
+                cmd = f"sudo systemctl status gpsd{_where}"
                 block("gps", "gpsd-down", "warn", f"gpsd at {gcfg.host}:{gcfg.port} is not answering — {_err}",
-                      ["    a stack with GPS on will refuse to start:", f"      sudo systemctl status gpsd{_where}"],
-                      [Fix("copy", "sudo systemctl status gpsd")])
+                      ["    a stack with GPS on will refuse to start:", f"      {cmd}"], [Fix("copy", cmd)])
             elif not _devs:
+                cmd = f"sudo gpsdctl add /dev/ttyACM0{_where or '      # its path'}"
                 block("gps", "gpsd-no-receiver", "warn",
                       f"gpsd at {gcfg.host}:{gcfg.port} answers but owns NO receiver",
-                      ["    it will deliver no position at all; re-attach the device:",
-                       f"      sudo gpsdctl add /dev/ttyACM0{_where or '      # its path'}"],
-                      [Fix("copy", "sudo gpsdctl add /dev/ttyACM0")])
+                      ["    it will deliver no position at all; re-attach the device:", f"      {cmd}"],
+                      [Fix("copy", cmd)])
         for sid, keys in self.legacy_gps_values().items():
             block("gps", "gps-legacy", "warn", f"{sid} has old per-stack position values on disk ({', '.join(keys)})",
                   ["    they are IGNORED — `lhpc gps` is authoritative for every stack"])
