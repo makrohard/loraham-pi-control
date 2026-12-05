@@ -39,9 +39,9 @@ def test_the_level_body_is_wired_on_its_open_and_polls_only_while_open(tmp_path,
     assert polls == [], polls                                    # Apps alone asks nothing
     _open_level(page)
     # initForm on lhpc:bodyloaded: the All row's Install box sets every row
-    page.uncheck(f"{LEVEL} #ai-all-install")
+    page.check(f"{LEVEL} #ai-all-install")
     assert page.eval_on_selector_all(f"{LEVEL} input.ai-install:not([disabled])",
-                                     "els => els.length > 0 && els.every(e => !e.checked)")
+                                     "els => els.length > 0 && els.every(e => e.checked)")
     # initRun on lhpc:bodyloaded: its first tick fills the run's row and badge from the live answer
     page.wait_for_function("() => document.querySelector("
                            "'#controller-install-stacks #ai-tasks tr[data-stack=\"daemon\"]').children[3].textContent"
