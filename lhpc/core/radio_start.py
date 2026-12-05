@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import time
 
 from . import config as cfgmod
 from . import known_bands, radio_daemon, radio_models, radios, rflog
@@ -1426,6 +1427,26 @@ def component_row(svc, c, *, state: str, note: str, interfaces: list, commands: 
             **link_kinds(c), "state": state, "note": note, "interfaces": interfaces}
 
 
+STARTING_S = 60       # his "first minute": a just-launched part's missing listener reads 'starting', not 'degraded'
+
+
+def shown_state(svc, comp, run_state, endpoints, rid=None) -> str:
+    """B11: the state a Home row shows for an up part (`run_state` RUNNING or DEGRADED, its `endpoints`), the one rule
+    for the radio cards' and the band cards' rows: 'booting' while a post-start runner of the part (on `rid`; None =
+    any) still applies settings; 'starting' when it is DEGRADED by absent TCP listeners only and its newest main
+    launch record (on `rid`; None = any) is less than STARTING_S old; else the state itself. A display word only, like
+    'booting': start and stop logic never read it."""
+    from .model import RunState
+    if svc._component_booting(comp.id, rid):
+        return "booting"
+    if run_state == RunState.DEGRADED and all(o.spec.kind == "tcp" for o in endpoints or () if not o.present):
+        times = [r["launched_at"] for r in svc._lifecycle().owned_records(comp.id, role="", rid=rid)
+                 if isinstance(r.get("launched_at"), (int, float))]
+        if times and 0 <= time.time() - max(times) < STARTING_S:
+            return "starting"
+    return run_state.value
+
+
 def relocate_card_interfaces(rows: list) -> list:
     """F25: move each client interface whose endpoint names a `card_component` from its own row to that row of the
     SAME entry (the manifest guarantees the component is in the stack). ONE rule for both row builders (an instance's
@@ -1466,6 +1487,47 @@ def card_ident(svc, stk, inst) -> str:
         return ""
 
 
+def _live_instances(svc, rids, live: dict, procs):
+    """(stack, instance, ids of the parts that run as it) for each instance on a radio of `rids` that runs at least
+    one part of `live`, by process membership (`procs`: ONE read of the instances' processes). Home's radio cards and
+    the dash signature share this walk, so the rows shown and the rows watched cannot drift."""
+    from . import commands
+    runs = {(sid, rid, comp) for sid, rid, comp, _pid in procs}
+    for stk, inst in ((s, i) for s in svc.stacks() for i in commands.stack_instances(s, svc._paths) if i.rid in rids):
+        up = {c.id for c in stk.components if (stk.id, inst.rid, c.id) in runs and c.id in live}
+        if up:                                           # an instance that runs no component shows nowhere
+            yield stk, inst, up
+
+
+def _instance_state(svc, c, cs, inst, listeners, resolve_owner=True) -> tuple:
+    """(shown state, own status) of part `c` running as instance `inst` (`cs`: its snapshot status), judged as the
+    core's already_healthy does (G1-C49): RUNNING, or DEGRADED when one of its own TCP listeners is absent (`listeners`:
+    the caller's one tcp_listeners() snapshot); own = `cs` with its own endpoints only (G1-B1-PLAN-RE2 B2)."""
+    from . import instances
+    from .model import RunState
+    eps = instances.endpoint_statuses(svc, cs, inst, listeners=listeners, resolve_owner=resolve_owner)
+    st = RunState.DEGRADED if any(o.spec.kind == "tcp" and not o.present for o in eps) else RunState.RUNNING
+    return shown_state(svc, c, st, eps, inst.rid), dataclasses.replace(cs, run_state=st, endpoints=eps)
+
+
+def shown_signature(svc, snap) -> str:
+    """B11: the sorted `<row>=<state>` of every Home row whose shown state is not 'running', for the dash signature:
+    the radio cards' instance rows `<stack>@<rid>/<part>` (running_instances' walk and rule; presence only, no owner
+    lookups) and the band cards' rows `<part>` (every up part of `snap`). A row's flip (degraded -> running, starting ->
+    running or -> degraded) changes it, so Home reloads once."""
+    from . import instances
+    from .model import RunState
+    live = {cid: st for ss in snap.stacks for cid, st in ss.components.items()}
+    procs = instances.instance_processes(svc, svc._system.procfs.cmdlines())
+    listeners = svc._system.procfs.tcp_listeners()
+    rids = {r.id for r in radios.load(svc._paths).radios}
+    rows = [(f"{stk.id}@{inst.rid}/{cid}", _instance_state(svc, stk.component(cid), live[cid], inst, listeners, False)[0])
+            for stk, inst, up in _live_instances(svc, rids, live, procs) for cid in up]
+    rows += [(cid, shown_state(svc, ss.stack.component(cid), st.run_state, st.endpoints)) for ss in snap.stacks
+             for cid, st in ss.components.items() if st.run_state in (RunState.RUNNING, RunState.DEGRADED)]
+    return ",".join(sorted({f"{k}={state}" for k, state in rows if state != "running"}))
+
+
 def running_instances(svc, band: str, live: dict, procs=None) -> list:
     """Cleanup C7c (W286, W290; K5: decision B out), K1: Home's entry for each instance that runs on a radio of
     `band` (`<sid>@<rid>`, for its own radio's card only), with a row per component of its stack. A row's state is
@@ -1474,27 +1536,17 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
     RUNNING, or DEGRADED when one of its own TCP listeners is absent, noted in component_note's words; one that does
     not is `stopped` (never another instance's state in `live`), without interfaces. The entry shows while at least
     one of its components runs. `live` is the snapshot's component statuses."""
-    import dataclasses
-
-    from . import commands, instances
-    from .model import RunState
+    from . import instances
     from .status import component_note
     on, out = {r.id for r in radios.load(svc._paths).radios if r.band == band}, []
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines()) if procs is None else procs
-    runs = {(sid, rid, comp) for sid, rid, comp, _pid in procs}
-    for stk, inst in ((s, i) for s in svc.stacks() for i in commands.stack_instances(s, svc._paths) if i.rid in on):
-        up = {c.id for c in stk.components if (stk.id, inst.rid, c.id) in runs and c.id in live}
-        if not up:
-            continue                                     # an instance that runs no component shows nowhere
+    listeners = svc._system.procfs.tcp_listeners()         # one /proc read for every row of the call
+    for stk, inst, up in _live_instances(svc, on, live, procs):
         rows = []
         for c in stk.components:
             state, note, itfs = "stopped", "", []
             if c.id in up:
-                cs = live[c.id]
-                eps = instances.endpoint_statuses(svc, cs, inst)
-                st = RunState.DEGRADED if any(o.spec.kind == "tcp" and not o.present for o in eps) else RunState.RUNNING
-                own = dataclasses.replace(cs, run_state=st, endpoints=eps)      # its own endpoints only (G1-B1-PLAN-RE2 B2)
-                state = "booting" if svc._component_booting(c.id, inst.rid) else st.value
+                state, own = _instance_state(svc, c, live[c.id], inst, listeners)
                 note, itfs = component_note(own), svc._client_interfaces(own, stk.id, inst.rid)
             rows.append(component_row(svc, c, state=state, note=note, interfaces=itfs,
                                       commands=commands_by_radio(svc, c, [inst.rid]) if c.interactive else {}))

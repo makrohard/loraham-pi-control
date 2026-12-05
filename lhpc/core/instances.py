@@ -1147,9 +1147,10 @@ def running_claim_keys(svc, sid: str, comp, claim) -> set:
 
 
 
-def endpoint_statuses(svc, cs, inst) -> list:
+def endpoint_statuses(svc, cs, inst, listeners=None, resolve_owner=True) -> list:
     """`cs`'s endpoint statuses as instance `inst` serves them: each TCP endpoint probed at its own address
-    (endpoints_for); without an instance (a template caller): the snapshot's as they are."""
+    (endpoints_for); without an instance (a template caller): the snapshot's as they are. `listeners` and
+    `resolve_owner` pass to tcp_endpoint_match (a caller's shared /proc snapshot; False = presence only)."""
     if inst is None or not inst.rid:
         return list(cs.endpoints or ())
     from . import meshcore_mode as _mm
@@ -1157,8 +1158,8 @@ def endpoint_statuses(svc, cs, inst) -> list:
     from .probes.endpoints import tcp_endpoint_match
     inst = _based(svc, svc.stack_of(cs.component_id), inst)        # G2 NOTE 11: at its saved ports, as a start judges
     if cs.component_id == _mm.NODE_ID:            # K8f S4-5 (DEC-W409ah): its own mode at its own addresses, probed
-        return [EndpointObservation(e, *tcp_endpoint_match(svc._system, e.address)) for e in node_endpoints(svc, [inst])]
-    own = [dataclasses.replace(o, spec=e, present=tcp_endpoint_match(svc._system, e.address)[0]) if e.kind == "tcp"
+        return [EndpointObservation(e, *tcp_endpoint_match(svc._system, e.address, resolve_owner, listeners)) for e in node_endpoints(svc, [inst])]
+    own = [dataclasses.replace(o, spec=e, present=tcp_endpoint_match(svc._system, e.address, resolve_owner, listeners)[0]) if e.kind == "tcp"
            else o for o in cs.endpoints or () for e in endpoints_for([o.spec], inst)]
     return list({(o.spec.kind, o.spec.address): o for o in own}.values())  # several instances' specs, one address
 

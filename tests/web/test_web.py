@@ -2005,9 +2005,9 @@ def test_dash_signature_flips_when_booting_clears(tmp_path, monkeypatch):
     svc = ControllerService(system=FakeSystem(cmdlines_data={555: ["loraham-kiss-tnc"]}).system,
                             paths=Paths(runtime_root=tmp_path))
     monkeypatch.setattr(type(svc), "_component_booting",
-                        lambda self, cid: cid == "loraham-kiss-tnc")
+                        lambda self, cid, rid=None: cid == "loraham-kiss-tnc")
     sig_booting = svc.dash_signature()
-    monkeypatch.setattr(type(svc), "_component_booting", lambda self, cid: False)
+    monkeypatch.setattr(type(svc), "_component_booting", lambda self, cid, rid=None: False)
     sig_done = svc.dash_signature()
     assert sig_booting != sig_done                               # reload triggers
     assert "B:" in sig_booting

@@ -3,6 +3,7 @@ the instance's own endpoints and its own `<page>@<rid>` policy; "booting" is a b
 (his Q-B2-5 rule). Through radio_start.running_instances, the band entries Home renders from, and the rendered Home
 page for the band card (Home renders an instance row's state only; its links are the web bundle's)."""
 import dataclasses
+import types
 
 import radios_fixture
 from seams import entry_args, exe
@@ -10,6 +11,7 @@ from htmlq import parse
 
 from lhpc.core import commands, instances, radio_start, radios
 from lhpc.core.lifecycle import Lifecycle
+from lhpc.core.model import EndpointObservation, EndpointSpec, RunState
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
@@ -288,3 +290,146 @@ def test_an_applied_proxy_reads_in_sync(tmp_path):
     _seed_applied(svc, "meshcom@r3", 8845)
     (r3,) = _web(_rows(svc)["r3"])
     assert (r3["proxy_port"], r3["link"], r3["pending"]) == (8845, "http://127.0.0.1:8845/", False)
+
+
+# --- B11: a missing listener reads "starting" in the first minute after a launch; a row's flip reloads Home ----------
+
+def _launched(monkeypatch, clock, comp, ages):
+    """Main launch records of `comp`, one per rid of `ages` ({rid: seconds old}; "" = a record without a radio), with
+    the real rid filter (lifecycle owned_records); radio_start's clock is `clock`."""
+    recs = [{"component": comp, "rid": rid, "pid": 4000 + n, "launched_at": int(clock.time() - age)}
+            for n, (rid, age) in enumerate(ages.items())]
+    real = Lifecycle.owned_records
+
+    def owned_records(self, comp_id, band=None, role="", rid=None):
+        if role == "" and comp_id == comp:
+            return [r for r in recs if rid is None or r["rid"] == rid]
+        return real(self, comp_id, band, role, rid)
+    monkeypatch.setattr(Lifecycle, "owned_records", owned_records)
+    monkeypatch.setattr(radio_start, "time", types.SimpleNamespace(time=clock.time))
+
+
+def _node_r4(tmp_path, monkeypatch, fake_clock, ages, up=False, more=()):
+    """meshcore@r4 runs its node (+ `more` running instances), its listener up or absent; node launch records `ages`;
+    r4's node row state."""
+    _launched(monkeypatch, fake_clock, "meshcore-node", ages)
+    running = {"r4": ["meshcore-node"], **{rid: ["meshcore-node"] for rid in more}}
+    return _mc_rows(_mc(tmp_path, running, ports=[MC_NODE["r4"]] if up else []))["r4"]["meshcore-node"]["state"]
+
+
+def test_a_missing_listener_reads_starting_in_the_first_minute(tmp_path, monkeypatch, fake_clock):
+    # red-before (ba16e5fd): "degraded" (the case: meshcore-webui's listener came up 47 s after its spawn)
+    assert _node_r4(tmp_path, monkeypatch, fake_clock, {"r4": 30}) == "starting"
+
+
+def test_after_the_first_minute_a_missing_listener_reads_degraded(tmp_path, monkeypatch, fake_clock):
+    assert _node_r4(tmp_path, monkeypatch, fake_clock, {"r4": 61}) == "degraded"                      # a pin
+
+
+def test_without_a_launch_record_a_missing_listener_reads_degraded(tmp_path, monkeypatch, fake_clock):
+    assert _node_r4(tmp_path, monkeypatch, fake_clock, {}) == "degraded"                              # a pin
+
+
+def test_a_quick_start_reads_running_at_once(tmp_path, monkeypatch, fake_clock):
+    assert _node_r4(tmp_path, monkeypatch, fake_clock, {"r4": 30}, up=True) == "running"             # a pin
+
+
+def test_another_radios_launch_does_not_make_this_row_starting(tmp_path, monkeypatch, fake_clock):
+    # a pin: r2's fresh launch record, none on r4 -> r4's node stays degraded
+    assert _node_r4(tmp_path, monkeypatch, fake_clock, {"r2": 30}, more=("r2",)) == "degraded"
+
+
+def _band_webui(tmp_path, monkeypatch, fake_clock, ages, up=False):
+    """An unclaimed MeshCore node + web UI (no instance token: Home's band cards, no instance row; the node, a band
+    part, puts the stack on the cards; the web UI is optional, not interactive), the web UI's template listener up or
+    absent; the web UI's launch records `ages`."""
+    _launched(monkeypatch, fake_clock, "meshcore-webui", ages)
+    radios_fixture.write(tmp_path, (radios_fixture.R2_868, R4))
+    paths = Paths(runtime_root=tmp_path)
+    stack = ControllerService(system=FakeSystem().system, paths=paths).stack("meshcore")
+    specs = [stack.component(cid).process for cid in ("meshcore-node", "meshcore-webui")]
+    fake = FakeSystem(cmdlines_data={700 + n: [exe(sp, sp.exec_name), *entry_args(sp), *sp.all_args] for n, sp in enumerate(specs)},
+                      listeners=[Listener("ipv4", "127.0.0.1", 8788, 8788)] if up else [])
+    return ControllerService(system=fake.system, paths=paths)
+
+
+def _band_row(svc):
+    return next(r for e in svc._band_entries() if "meshcore" in e.get("entries", {})
+                for r in e["entries"]["meshcore"]["components"] if r["id"] == "meshcore-webui")
+
+
+def test_the_band_card_reads_starting_in_the_first_minute(tmp_path, monkeypatch, fake_clock):
+    # red-before (ba16e5fd): "degraded"
+    assert _band_row(_band_webui(tmp_path, monkeypatch, fake_clock, {"": 30}))["state"] == "starting"
+
+
+def test_a_missing_unix_socket_is_never_starting(tmp_path, monkeypatch, fake_clock):
+    # a pin of the new helper: only absent TCP listeners make a fresh start read "starting"
+    svc = _band_webui(tmp_path, monkeypatch, fake_clock, {"": 30})
+    comp = svc.stack("meshcore").component("meshcore-webui")
+    gone = [EndpointObservation(EndpointSpec("unix", "/run/x.sock", role="provider"), present=False)]
+    assert radio_start.shown_state(svc, comp, RunState.DEGRADED, gone) == "degraded"
+
+
+def test_the_dash_signature_follows_a_rows_shown_state(tmp_path, monkeypatch, fake_clock):
+    # red-before (ba16e5fd): equal signatures in each pair, so Home kept "degraded" until a manual reload
+    absent = _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()
+    up = _mc(tmp_path, {"r4": ["meshcore-node"]}, ports=[MC_NODE["r4"]]).dash_signature()
+    assert absent != up                                                          # degraded -> running
+    assert absent == _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()  # nothing changed: equal (a pin)
+    _launched(monkeypatch, fake_clock, "meshcore-node", {"r4": 30})
+    starting = _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()
+    fake_clock.advance(31)
+    assert starting != _mc(tmp_path, {"r4": ["meshcore-node"]}).dash_signature()  # starting -> degraded at 60 s
+
+
+def test_an_instance_rows_flip_alone_changes_the_dash_signature(tmp_path):
+    # red-before (ba16e5fd): equal; r2's node stays degraded throughout, only r4's instance row flips
+    run = {"r2": ["meshcore-node"], "r4": ["meshcore-node"]}
+    assert _mc(tmp_path, run).dash_signature() != _mc(tmp_path, run, ports=[MC_NODE["r4"]]).dash_signature()
+
+
+def test_a_band_rows_flip_alone_changes_the_dash_signature(tmp_path, monkeypatch, fake_clock):
+    # red-before (ba16e5fd): equal; a band-card part with no instance row turns from degraded to running
+    degraded = _band_webui(tmp_path, monkeypatch, fake_clock, {}).dash_signature()
+    assert degraded != _band_webui(tmp_path, monkeypatch, fake_clock, {}, up=True).dash_signature()
+
+
+def _row_scopes(doc, target):
+    """Each rendered component row (li.crow) whose action forms name `target`."""
+    return [doc.within(li) for li in doc.find("li", class_="crow")
+            if doc.within(li).find("input", name="target", value=target)]
+
+
+def _ops(scope):
+    return sorted(i["value"] for i in scope.find("input", name="op"))
+
+
+def _home(web, svc):
+    r = web(service_factory=lambda: svc).get("/", headers={"Host": "localhost:8443"})
+    assert r.status_code == 200
+    return parse(r.get_data(as_text=True))
+
+
+def test_home_renders_a_starting_radio_card_row_with_its_stop(tmp_path, monkeypatch, fake_clock, web):
+    # red-before (ba16e5fd): badge-degraded; a starting row keeps its Stop and offers no Run beside it
+    _launched(monkeypatch, fake_clock, "meshcore-webui", {"r4": 30})
+    svc = _mc(tmp_path, {"r4": ["meshcore-node", "meshcore-webui"]}, ports=[MC_NODE["r4"]])
+    (row,) = _row_scopes(_home(web, svc), "meshcore-webui@r4")
+    assert row.find("span", class_="badge-starting") and _ops(row) == ["stop"]
+
+
+def test_home_renders_a_starting_band_row_with_its_stop(tmp_path, monkeypatch, fake_clock, web):
+    # red-before (ba16e5fd): badge-degraded
+    doc = _home(web, _band_webui(tmp_path, monkeypatch, fake_clock, {"": 30}))
+    rows = [doc.within(li) for li in doc.find("li", class_="crow") if doc.within(li).find("span", class_="badge-starting")]
+    assert rows and all(_ops(r) == ["stop"] for r in rows)
+
+
+def test_home_renders_a_booting_band_row_with_its_stop(tmp_path, monkeypatch, fake_clock, web):
+    # red-before (ba16e5fd): no Stop (the band card's Stop states lacked 'booting'); like a booting radio-card row
+    svc = _band_webui(tmp_path, monkeypatch, fake_clock, {}, up=True)
+    monkeypatch.setattr(type(svc), "_component_booting", lambda self, cid, rid=None: cid == "meshcore-webui")
+    doc = _home(web, svc)
+    booting = [li for li in doc.find("li", class_="crow") if doc.within(li).find("span", class_="badge-booting")]
+    assert booting and all(_ops(doc.within(li)) == ["stop"] for li in booting)

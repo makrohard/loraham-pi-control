@@ -2641,7 +2641,8 @@ class LifecycleOpsMixin:
         return ("R:" + ",".join(running) + ";D:" + ",".join(usable) + ";I:" + ",".join(marks) + ";RR:" + ",".join(rr)
                 + ";B:" + ",".join(booting) + ";N:" + ",".join(insts)
                 + ";M:" + "+".join(self.radio_bands())   # a band added or removed reflows the columns -> force a reload
-                + ";RM:" + _rm.members_signature(self))  # B6: a member connected, disconnected or removed
+                + ";RM:" + _rm.members_signature(self)   # B6: a member connected, disconnected or removed
+                + ";S:" + radio_start.shown_signature(self, snap))  # B11: a Home row's shown state flipped
 
     def manual_start_command(self, comp, inst=None) -> str:
         """The command the operator runs in a terminal to start an interactive
@@ -2971,13 +2972,11 @@ class LifecycleOpsMixin:
                     up_elsewhere = not running_up
                 comps = []
                 for c in s.components:
-                    # A running component whose post-start runner is still applying settings reads 'booting' until
-                    # the callsign lands (e.g. MeshCom); its links follow its listeners only (his Q-B2-5 rule).
-                    booting = c.id in live and live[c.id].run_state in up and self._component_booting(c.id)
                     # E3-4: the one row schema; the band's state and note (F2, F3b), each radio's card its command
                     comps.append(radio_start.component_row(
                         self, c, note=component_note(live.get(c.id)),
-                        state="booting" if booting else (live[c.id].run_state.value if c.id in live else "unknown"),
+                        state=radio_start.shown_state(self, c, live[c.id].run_state, live[c.id].endpoints)
+                        if c.id in live and live[c.id].run_state in up else (live[c.id].run_state.value if c.id in live else "unknown"),
                         interfaces=self._client_interfaces(live.get(c.id), s.id),
                         commands=radio_start.commands_by_radio(self, c, band_rids) if c.interactive else {}))
                 entry = {"id": s.id, "name": s.name, "main": s.main, "license": s.license,    # F32; no F30 ident: no instance

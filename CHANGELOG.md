@@ -21,6 +21,8 @@
   Install and update stacks.
 - Web page footer: the version links to the update section on Apps; the footer has no Home link any more.
 - Web page header is slimmer: the title links to Home and shows the box name when it fits; Apps sits at the right.
+- Home: a part that turns from degraded to running refreshes the page within the poll; in the first minute after a
+  start a missing listener reads *starting*, not *degraded*. A booting row on a band card keeps its Stop.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.
