@@ -1323,7 +1323,8 @@ _FROM = '<input type="hidden" name="from" value="tree">'
 def test_apps_renders_the_level_lazily_and_runs_no_auto_install_probe(tmp_path, monkeypatch, web):
     c, svc = _client(web, tmp_path)
     calls = []
-    # the body's own probes (auto_install_status is read on every page by the base layout's running-task banner)
+    # the body's own probes; auto_install_status is still read on GET /stacks (_stacks_context "tasks" =
+    # service.running_tasks(), app.py:1522; the running-task banner is fed by GET /api/tasks)
     for name in ("auto_install_rows", "auto_install_dep_preflight"):
         real = getattr(type(svc), name)
         monkeypatch.setattr(type(svc), name,

@@ -7,8 +7,6 @@ A real Chromium over the console app (`flask_page`); the poll is answered from t
 Playwright's fake clock (page.clock), never a wait."""
 from __future__ import annotations
 
-import time
-
 from lhpc.core import auto_install as ai
 from lhpc.core.paths import Paths
 from lhpc.core.services import ControllerService
@@ -28,7 +26,7 @@ def _open_level(page):
 
 def test_the_level_body_is_wired_on_its_open_and_polls_only_while_open(tmp_path, flask_page):
     m = ai.new_marker(RUN, "install", "pinned", False, False, [{"id": "daemon", "name": "LoRaHAM daemon"}])
-    m.update(state="completed", finished_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    m.update(state="completed", finished_at="2026-01-01T00:00:00Z")   # shown as text only; nothing ages it
     assert ai.write_marker(Paths(runtime_root=tmp_path), m)
     live = {"run_id": RUN, "running": True, "log": {"offset": 0, "data": ""},
             "state": {"state": "running", "stacks": [{"id": "daemon", "status": "building", "detail": "step 2"}]}}

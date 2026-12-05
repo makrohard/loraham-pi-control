@@ -462,6 +462,24 @@ def test_a_fold_opens_by_itself_only_on_a_mandatory_miss_or_a_pending_restart(tm
                                   row("c", True, True, "", "")]})["urgent"] is False
 
 
+def test_a_fold_whose_only_miss_is_an_optional_pending_restart_opens_on_the_level(tmp_path, monkeypatch):
+    # through the public report and the rendered level: kiss's only miss is a grant of its OPTIONAL component
+    # (loraham-kiss-serial) that waits for a restart; chat has nothing missing
+    svc = _svc(tmp_path, install=["chat", "kiss"])
+    monkeypatch.setattr(ControllerService, "controller_system_deps", lambda self: _APT)
+    pending = DepItem(kind="system", component="loraham-kiss-serial", label="group dialout", satisfied=False,
+                      detail=GROUP_RESTART_HINT, install_cmd=GROUP_RESTART_CMD, runtime=True, restart_pending=True)
+    monkeypatch.setattr(ControllerService, "deps_report",
+                        lambda self, sid: {"system": [pending]} if sid == "kiss" else {})
+    sec = svc.dependency_section("kiss")
+    assert [(d["mandatory"], d["restart_pending"]) for d in sec["deps"]] == [(False, True)]    # optional, pending
+    resp = _client(svc).get(LEVEL)
+    assert resp.status_code == 200
+    doc = htmlq.parse(resp.get_data(as_text=True))
+    assert _fold(doc, "LoRaHAM KISS TNC").has_attr("open")
+    assert not _fold(doc, "LoRaHAM Chat").has_attr("open")
+
+
 def test_the_badges_read_the_row_states(tmp_path, monkeypatch):
     _, doc = _level(tmp_path, monkeypatch)
     def badges(title):

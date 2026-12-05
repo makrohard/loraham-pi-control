@@ -70,8 +70,11 @@ r = client.get("/stacks/controller/menu/controller-system-deps")      # Install 
 panels["controller"] = [r.status_code, r.get_data(as_text=True)]
 sections = {}                            # each stack's fold state as the level gets it: (missing, urgent, unmet rows)
 for st in svc.stacks():
-    sec = svc.dependency_section(st.id)
-    sections[st.id] = [sec["missing"], sec["urgent"], sum(1 for d in sec["deps"] if not d["satisfied"])]
+    try:
+        sec = svc.dependency_section(st.id)
+        sections[st.id] = [sec["missing"], sec["urgent"], sum(1 for d in sec["deps"] if not d["satisfied"])]
+    except Exception as e:  # reported per stack, like the gates
+        sections[st.id] = f"{type(e).__name__}: {e}"
 print(json.dumps({"modules": modules, "pairs": pairs, "offenders": offenders, "gates": gates, "panels": panels,
                   "sections": sections},
                  default=str))
