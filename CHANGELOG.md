@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
+  day.
+
 ## 0.14.8
 
 - meshcom-qemu-raspi: 32e9daa66 -> 441adf5ca (pin/32e9daa-7-g441adf5), used by meshcom-gps-relay, meshcom-qemu
