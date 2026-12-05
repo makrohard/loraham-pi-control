@@ -65,8 +65,8 @@ def test_an_unreadable_junit_exits_1(tmp_path):
     assert _run(junit, listed) == (1, [f"::error::release cases unreadable ({junit})"])
 
 
-@pytest.mark.parametrize("text", ["{not json", '{"required_cases": []}', '{"required_cases": "test_a"}', "[]"],
-                         ids=["malformed", "empty", "not-a-list", "no-key"])
+@pytest.mark.parametrize("text", ["{not json", '{"required_cases": []}', '{"required_cases": "test_a"}', "{}", "[]"],
+                         ids=["malformed", "empty", "not-a-list", "no-key", "not-an-object"])
 def test_an_unreadable_required_list_exits_1(tmp_path, text):
     junit, listed = _files(tmp_path, [("test_a", "passed"), ("test_b", "passed")])
     listed.write_text(text)
