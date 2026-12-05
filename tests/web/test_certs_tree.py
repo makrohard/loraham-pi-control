@@ -83,13 +83,15 @@ def test_the_controller_order(web):
 
 
 def test_the_controllers_update_and_system_dependencies_sit_under_install(web):
-    # F1: the tree page nests them under Install; their pages' crumbs read … › Install › Update / System dependencies
+    # The tree page nests them under Install; their pages' crumbs and the levels on Apps read LHPC-Update / Dependencies
     c = web()
     tree = parse(c.get("/stacks/menus").get_data(as_text=True))
     [inst] = [d for d in tree.find("details") if d.text.startswith("Install Install page ›")
               and "/stacks/controller/menu/controller-install" in str([a["href"] for a in tree.within(d).find("a")])]
     hrefs = [a["href"] for a in tree.within(inst).find("a")]
     assert hrefs[1:] == ["/stacks/controller/menu/controller-update", "/stacks/controller/menu/controller-system-deps"]
-    for mid, last in (("controller-update", "Update"), ("controller-system-deps", "System dependencies")):
+    apps = _doc(c, "/stacks?open=controller-row")
+    for mid, last in (("controller-update", "LHPC-Update"), ("controller-system-deps", "Dependencies")):
         crumbs = _doc(c, f"/stacks/controller/menu/{mid}").find("nav", class_="crumbs")[0].text
         assert crumbs.endswith(f"LoRaHAM Pi Control › Install › {last}"), crumbs
+        assert apps.within(apps.by_id(mid)).find("summary")[0].text == last

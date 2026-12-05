@@ -205,8 +205,8 @@ def controller_menus(ctx: dict) -> list[Submenu]:
         out.append(Submenu(mid, parent, label, template, kw))
 
     add("controller-install", "controller-row", "Install", "_ctl_install.html")           # F1: his proposal C
-    add("controller-update", "controller-install", "Update", "_ctl_update.html")
-    add("controller-system-deps", "controller-install", "System dependencies", "_ctl_sysdeps.html")
+    add("controller-update", "controller-install", "LHPC-Update", "_ctl_update.html")
+    add("controller-system-deps", "controller-install", "Dependencies", "_ctl_sysdeps.html")
     add("controller-doctor", "controller-row", "Doctor", "_ctl_doctor.html")              # right after Install
     add("operator-callsign", "controller-row", "Global operator callsign", "_ctl_callsign.html")
     if ctx.get("network_view"):

@@ -291,7 +291,7 @@ exposure: [webserver.md](webserver.md).
   switch (`/operator/callsign`, `/hardware`, `/gps`, `/stacks/<id>/mode`)
   ([stacks/daemon.md](stacks/daemon.md)). A save is validated as a whole and patches only its own
   keys; an unsupported file structure refuses the save and leaves the file byte-for-byte.
-- **System panels** — Firewall, Webserver, GPS, Hardware, System dependencies, per-target logs.
+- **System panels** — Firewall, Webserver, GPS, Hardware, Dependencies, per-target logs.
 
 Every mutating action needs an **explicit confirm**; TX-capable ones add an RF/dummy-load warning,
 and Clean requires typing the stack id. Daemon live settings:

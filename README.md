@@ -214,7 +214,7 @@ sudo usermod -aG spi,gpio "$USER"                        # → applied by the re
 <!-- test:deps-manual:end -->
 
 The polkit rules (Reboot/Shut down, Network panel) and the clock packages are not in this list:
-`lhpc doctor` (or Apps → LoRaHAM Pi Control → Install → System dependencies) prints their commands while
+`lhpc doctor` (or Apps → LoRaHAM Pi Control → Install → Dependencies) prints their commands while
 they are missing. The USB setup (udev rule, `plugdev`) is not in it either: the console's Hardware
 section gives it as one command.
 </details>
@@ -439,7 +439,7 @@ A default install starts the WebGUI at boot, and the stacks running before a reb
 
 ### Updating
 
-**Apps → LoRaHAM Pi Control → Install → Update → Check for updates → Update now**, or
+**Apps → LoRaHAM Pi Control → Install → LHPC-Update → Check for updates → Update now**, or
 `lhpc self-update --apply`. Backup and mechanism: [self-update](docs/deployment.md#self-update).
 
 ## Troubleshooting
