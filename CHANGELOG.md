@@ -2,8 +2,7 @@
 
 ## Unreleased
 
-- A settings or hardware change refused while Auto-install runs now says so (it said "busy, try again
-  shortly").
+- A settings or hardware change refused while Auto-install runs now says so.
 
 ## 0.14.8
 

@@ -55,7 +55,11 @@ def test_a_blank_value_clears_the_radios_own_value_and_reset_clears_them_all(box
     assert _row(tmp_path, "r2").dp == ()
 
 
-def test_a_busy_hardware_list_changes_nothing(box, monkeypatch):
+@pytest.mark.parametrize("path, form", [
+    ("/stacks/daemon/daemon-params", {"dp_FREQ": "433.600"}),       # a row's dp_* fields (set_row_dp)
+    ("/hardware/high-power", {"rid": "r2", "value": "on"}),        # a row's settings (set_row_fields)
+], ids=["dp save", "high power"])
+def test_a_busy_hardware_list_changes_nothing(box, monkeypatch, path, form):
     _c, post, _fake, tmp_path = box
     before = (tmp_path / "config" / "radios.toml").read_bytes()
 
@@ -64,7 +68,7 @@ def test_a_busy_hardware_list_changes_nothing(box, monkeypatch):
         raise cfgmod.ConfigLockBusy("held by another save")
         yield
     monkeypatch.setattr(cfgmod, "config_lock", busy)
-    r = post("/stacks/daemon/daemon-params", radio="r2", dp_FREQ="433.600")
+    r = post(path, radio="r2", **form)
     assert (tmp_path / "config" / "radios.toml").read_bytes() == before
     # the busy reason once, in the hardware list's one wrapper, with no advice of its own
     flashes = [" ".join(f.text.split()) for f in parse(_c.get(r.headers["Location"]).get_data(as_text=True))
