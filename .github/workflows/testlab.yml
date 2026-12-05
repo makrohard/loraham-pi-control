@@ -386,6 +386,11 @@ jobs:
           test -s releaseevidence/junit-release.xml \
             || { echo "::error::the lane produced no JUnit — it did not run"; exit 1; }
 
+      # pytest exits 0 when cases are skipped: this step fails the job unless every required case PASSED, so the
+      # job's conclusion alone says whether the lane proved every stack (docs/testlab.md "Case names are the contract").
+      - name: Every required release case passed
+        run: python3 .github/scripts/release_cases_passed.py releaseevidence/junit-release.xml testlab/lhpc_testlab/data/required-release-cases.json
+
       - name: Collect the lab's own logs (also on failure)
         if: always()
         run: |

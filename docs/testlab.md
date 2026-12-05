@@ -187,7 +187,9 @@ about half an hour.
   - Case names are the contract (`test_release_<stack>`); the required ones are listed in
     `testlab/lhpc_testlab/data/required-release-cases.json`, so an automated release requires
     the stack it moved to have PASSED (a skip or a count is not proof). The first case fails if
-    that list and the module disagree.
+    that list and the module disagree. The job itself fails when a required case did not pass,
+    skipped or missing included (`.github/scripts/release_cases_passed.py`), so its conclusion
+    alone is that gate.
   - Only a failure at a genuine per-stack step carries the JUnit marker
     `STACK-REGRESSION stack=<id> phase=<install|build|start|readiness>` (grammar and unmarked
     sites: `lhpc_testlab.release.stack_regression`); a build only at a step the manifest marks
