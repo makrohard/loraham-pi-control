@@ -63,7 +63,11 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
   lhpc install meshtastic --source dev --yes
   lhpc build meshtastic --yes
   ```
-  A box that builds Meshtastic from source switches with `lhpc update meshtastic --source dev --yes`, which builds too.
+  A box that builds Meshtastic from source switches with one command, which builds too:
+
+  ```
+  lhpc update meshtastic --source dev --yes
+  ```
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
   before; on a USB radio the save and the start are refused.
 
