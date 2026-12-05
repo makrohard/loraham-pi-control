@@ -37,7 +37,7 @@ and a linked document disagree, the linked document is right.
 | Repository | Its job in a release | Maintainer doc |
 |---|---|---|
 | [loraham-pi-control](https://github.com/makrohard/loraham-pi-control) | the controller; its manifest pins every source a box installs; the version everything is named after | [docs/maintenance.md](docs/maintenance.md), [docs/test-matrix.md](docs/test-matrix.md) |
-| [lhpc-binaries](https://github.com/makrohard/lhpc-binaries) | prebuilt aarch64 builds of the long compiles (daemon, meshtastic, meshcom), built from a controller commit | [README](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary) |
+| [lhpc-binaries](https://github.com/makrohard/lhpc-binaries) | prebuilt builds of the long compiles (daemon, meshtastic, meshcom) for the Pi (aarch64) and the PC (amd64: Debian 13, Ubuntu 26.04), built from a controller commit | [README](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary) |
 | [loraham-images](https://github.com/makrohard/loraham-images) | Raspberry Pi OS images with the released controller preinstalled, built on a `v*` tag and refreshed monthly | [docs/maintenance.md](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md) |
 | [lhpc-release-bot](https://github.com/makrohard/lhpc-release-bot) | the weekly pin patch: watch upstream, repin, rebuild binaries, prove, release, image | [README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md) |
 | [LoRaHAM_Daemon](https://github.com/makrohard/LoRaHAM_Daemon) | the radio daemon; its pins are moved by hand, never by the bot | [CONTRIBUTING](https://github.com/makrohard/LoRaHAM_Daemon/blob/main/CONTRIBUTING.md) |

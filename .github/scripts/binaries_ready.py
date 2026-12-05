@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wait, bounded, until the binary index has an entry for <target> for every binary stack of that target.
+"""Wait, bounded, until the binary index has an entry for <target> for every binary stack.
 
 install-pc runs docs/install-pc.md on a fresh PC; its stack install takes the newest binary for the box's
 target (binary_install.newest_entry). On a release push the binaries publish is a later train step, so this
@@ -20,26 +20,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from lhpc.core import binary_install as bi
 from lhpc.core import manifest
-from lhpc.core.service_binary_channel import _TARGET_STACKS
+from lhpc.core.service_binary_channel import _TARGETS
+
+
+def binary_stacks() -> list:
+    """The manifest stacks that declare a binary; every target builds each of them."""
+    return [stack for stack in manifest.load_manifest() if getattr(stack, "binary", None) is not None]
 
 
 def not_ready(target: str, fetch) -> list:
-    """The target's binary stacks the index has no installable entry for yet."""
+    """The binary stacks the index has no installable entry for <target> yet."""
     left = []
-    for stack in manifest.load_manifest():
-        if stack.id in _TARGET_STACKS[target]:
-            try:
-                bi.newest_entry(bi.index_entries(fetch(stack.binary.index_url), stack.id), target,
-                                stack.binary.covers)
-            except bi.BinaryNoneCompatible:
-                left.append(stack.id)
+    for stack in binary_stacks():
+        try:
+            bi.newest_entry(bi.index_entries(fetch(stack.binary.index_url), stack.id), target, stack.binary.covers)
+        except bi.BinaryNoneCompatible:
+            left.append(stack.id)
     return left
 
 
 def main(argv, fetch=bi.fetch_index, sleep=time.sleep, clock=time.monotonic, interval=300, bound=7200) -> int:
-    if len(argv) != 1 or not _TARGET_STACKS.get(argv[0]):
-        targets = ", ".join(t for t, stacks in _TARGET_STACKS.items() if stacks)
-        print(f"usage: binaries_ready.py <target>  (one of: {targets})", file=sys.stderr)
+    if len(argv) != 1 or argv[0] not in _TARGETS:
+        print(f"usage: binaries_ready.py <target>  (one of: {', '.join(_TARGETS)})", file=sys.stderr)
         return 2
     target, end = argv[0], clock() + bound
     while True:
@@ -49,7 +51,7 @@ def main(argv, fetch=bi.fetch_index, sleep=time.sleep, clock=time.monotonic, int
             print(f"binary index: {exc}", file=sys.stderr)
             return 1
         if not left:
-            print(f"binary index: {target} has an entry for {', '.join(_TARGET_STACKS[target])}")
+            print(f"binary index: {target} has an entry for {', '.join(s.id for s in binary_stacks())}")
             return 0
         if clock() >= end:
             print(f"binary index: no {target} entry for {', '.join(left)} after {bound // 60} min "

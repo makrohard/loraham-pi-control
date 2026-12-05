@@ -693,8 +693,7 @@ def _prepare_aprs_sink(svc, details: list) -> None:
 # Headless stacks that `populate` installs+builds so every non-desktop-GUI stack is
 # startable out of the box. meshcom & meshtastic are included: where our binaries cover the
 # host, reset already binary-installed them (populate then skips; it prefers the binary
-# itself too). meshtastic has no x86 binary, so on a Codespace (x86) populate SOURCE-builds
-# it. voice & sideband run headless under Xvfb. Interactive/desktop pieces (nomadnet,
+# itself too); elsewhere populate SOURCE-builds them. voice & sideband run headless under Xvfb. Interactive/desktop pieces (nomadnet,
 # lxmd TUIs) are intentionally excluded.
 _POPULATE_STACKS = ("kiss", "graywolf", "meshcore", "reticulum",
                     "voice", "sideband", "meshcom", "meshtastic")
@@ -792,7 +791,7 @@ def populate(svc) -> ActionResult:
 def _install_binary_stacks(svc, details: list) -> str:
     """Pull meshcom and meshtastic from OUR binaries (lhpc-binaries) via the production binary
     channel where it covers this host's target — the real qemu-system-xtensa and meshtasticd, no
-    compile (aarch64: both; x86_64: meshcom). Where the channel is unavailable the stack is simply
+    compile (aarch64 and x86_64). Where the channel is unavailable the stack is simply
     left uninstalled with the channel's own reason (its acceptance leg then skips). The lane reads
     them from the binary mirror (LHPC_BINARY_MIRROR, filled before the lanes; no live fetch in a
     lane), and the product retries a transfer failure itself, so an install that fails is returned

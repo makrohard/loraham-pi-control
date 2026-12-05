@@ -130,12 +130,15 @@ def test_a_binary_install_on_a_box_that_cannot_run_it_is_pointed_to_source(tmp_p
 
 
 @pytest.mark.parametrize("target", ["amd64-trixie", "amd64-resolute"])
-def test_a_pc_offers_the_binary_only_for_the_stacks_built_for_it(tmp_path, monkeypatch, target):
+def test_a_pc_offers_the_binary_for_every_binary_stack(tmp_path, monkeypatch, target):
     svc = _svc(tmp_path, target=target, monkeypatch=monkeypatch)
-    for sid in ("daemon", "meshcom"):
-        assert svc.binary_available(sid) == (True, "") and svc.default_channel(sid) == "binary"
-    assert svc.binary_available("meshtastic") == (False, f"no binary is published for {target}")
-    assert svc.default_channel("meshtastic") == "pinned"            # its source, as before on a PC
+    sids = [s.id for s in svc.stacks() if svc.binary_spec(s.id) is not None]
+    assert {"daemon", "meshtastic", "meshcom"} <= set(sids)
+    for sid in sids:
+        assert svc.binary_available(sid) == (True, "") and svc.default_channel(sid) == "binary", sid
+    # a target the builder does not publish for (a Debian 12 PC) gets no binary
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "amd64-bookworm")
+    assert svc.binary_available("daemon") == (False, "no binary is published for amd64-bookworm")
 
 
 def test_channel_choices_keep_source_choices_pure():

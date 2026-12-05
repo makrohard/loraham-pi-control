@@ -345,8 +345,9 @@ predating pin).
    step in `ci.yml` is the recipe.
 3. **Commit + push**; note the SHA.
 4. **Binary-covered stack** (`daemon`, `meshtastic`, `meshcom`): `lhpc-binaries` → Actions →
-   **build-binary** → `stack`, `lhpc_ref = <that SHA>`, `source_commit` blank, `smoke_test = true`.
-   The builder rejects a binary whose `components` differ from the manifest pins, so the pin lands
+   **build-binary** → `stack`, `lhpc_ref = <that SHA>`, `source_commit` blank, `smoke_test = true`,
+   once per `target` (`aarch64-trixie`, `amd64-trixie`, `amd64-resolute`). The release bot builds the Pi
+   target only, so its release train dispatches the two PC targets by hand. The builder rejects a binary whose `components` differ from the manifest pins, so the pin lands
    first. The meshcom firmware is not bit-reproducible (a new sha per build is expected). Until
    the binary is published, installs of that stack take the newest one already published.
 5. **Images**: tag `loraham-images` only after every moved binary is published; a stale index
