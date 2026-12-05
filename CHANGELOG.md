@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Dashboard: drag cards by their header into any order and rows (press and hold on phones, a Move button by keyboard);
+  the layout is kept per browser.
 - Radio card RX-TX Monitor: the uptime reads as days, hours, minutes and seconds (`1d 5h 34m 05s`); no `0d` under a
   day.
 - The online demo now follows releases again.

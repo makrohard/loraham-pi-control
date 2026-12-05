@@ -185,6 +185,8 @@
       {% set rfline %}<span class="rfline">RF log: {% for l in r.rflogs %}{% if not loop.first %} · {% endif %}{% if l.error %}<span class="pill warn">{{ l.error }}</span>{% else %}<a class="logslink" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}">{{ l.label }}</a>{% endif %}{% endfor %}</span>{% endset %}
       <div class="card radio-col{{ ' radio-stray' if r.stray }}" id="radio-{{ key }}" data-card="radio-{{ key }}" data-radio-band="{{ r.band }}"{% if r.rid %} data-radio-rid="{{ r.rid }}"{% endif %}>
        {# collapsible like Webserver / System (default open; dash.js restores the operator's choice) #}
+       {# the keyboard's Move button (dashdnd.js; shown on focus), OUTSIDE the details so a folded card keeps it #}
+       <div class="row-actions"><button type="button" class="dnd-move" hidden>Move</button></div>
        <details class="radiobox" id="radiobox-{{ key }}" open>
         <summary>
           <h2>{% if r.rid %}{{ r.name }} ({{ r.rid }}, {{ r.band }} MHz){% else %}{{ where }}{% endif %}{% if r.stray %} <span class="pill">no listed radio</span>{% endif %}</h2>
@@ -440,6 +442,7 @@
        summary toggle is not reliably reachable by keyboard/AT), overlaid on the
        header row exactly like .row-actions on the stack rows. #}
     <div class="row-actions">
+      <button type="button" class="dnd-move" hidden>Move</button>
       <a class="logslink" href="{{ url_for('webserver_logs') }}" aria-label="webserver logs">logs</a>
     </div>
     <details id="wsbox">
@@ -537,6 +540,7 @@
      box costs the host nothing. Rows carry explicit per-metric classes (never nth-child): the
      conditionally revealed runtime-disk/Power rows must not shift another row's hue. #}
   <div class="card sysbox" data-card="card-sys">
+    <div class="row-actions"><button type="button" class="dnd-move" hidden>Move</button></div>
     <details id="sysbox">
       <summary><h2>System</h2></summary>
       <div class="body">
@@ -636,9 +640,11 @@
   </div>
   </div>{# /second row #}
   </div>{# /dashcards #}
+  <button type="button" class="dash-reset" id="dash-reset" hidden>Reset layout</button>
 {% endblock %}
 {% block scripts %}
   <script src="{{ url_for('static', filename='dash.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='dashdnd.js') }}" defer></script>
   <script src="{{ url_for('static', filename='taskbanner.js') }}" defer></script>
   <script src="{{ url_for('static', filename='system.js') }}" defer></script>
 {% endblock %}

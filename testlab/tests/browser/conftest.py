@@ -128,14 +128,16 @@ def flask_page(browser, tmp_path, monkeypatch):
     ones `allowed_errors` names (`(text substring, URL path regex)` pairs: an error the test itself provokes)."""
     errors: list[tuple[str, str]] = []
     allowed: list[tuple[str, str]] = []
+    contexts = []                                     # closed at teardown, also when the test failed before its close
 
     def make(*, choices=True, activity=False, path="/hardware/radio/r3", unix_replies=None, api=None, cmdlines=None,
-             listeners=(), allowed_errors=()):
+             listeners=(), allowed_errors=(), context_options=None, clock=False):
         """A real Chromium page over the console app (no lab): every request of the page is answered by a Flask test
         client on a runtime with a USB radio r3. `unix_replies`: the fake daemon sockets' replies (a radio whose daemon
         answers is up); `api`: {path: JSON} answered in place of the app (a live poll's reply); `cmdlines` and
-        `listeners`: the fake processes and TCP listeners (a running stack). Returns (page, posts): `posts` collects
-        each POST the page sends."""
+        `listeners`: the fake processes and TCP listeners (a running stack). `context_options`: extra browser context
+        options (a touch device: has_touch, is_mobile, viewport); `clock`: the page's clock installed before it loads
+        (the test then pauses and moves it). Returns (page, posts): `posts` collects each POST the page sends."""
         import json
         from urllib.parse import urlsplit
 
@@ -182,9 +184,12 @@ def flask_page(browser, tmp_path, monkeypatch):
                 return
             route.fulfill(status=resp.status_code, body=resp.get_data(),
                           headers={k: v for k, v in resp.headers.items() if k.lower() != "content-length"})
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context = browser.new_context(**{"viewport": {"width": 1280, "height": 900}, **(context_options or {})})
+        contexts.append(context)
         context.route("http://127.0.0.1:9/**", handle)
         page = context.new_page()
+        if clock:
+            page.clock.install()
         allowed.extend(allowed_errors)
         page.on("console", lambda msg: errors.append((msg.text, (msg.location or {}).get("url", "")))
                 if msg.type == "error" else None)
@@ -192,5 +197,7 @@ def flask_page(browser, tmp_path, monkeypatch):
         page.goto("http://127.0.0.1:9" + path, wait_until="load")
         return page, posts
     yield make
+    for context in contexts:
+        context.close()                               # a no-op for one the test closed itself
     bad = unexpected_console_errors(errors, allowed)
     assert not bad, f"JS console errors: {bad}"

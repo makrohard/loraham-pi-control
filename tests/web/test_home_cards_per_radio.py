@@ -107,6 +107,18 @@ def test_home_renders_its_cards_in_rows_by_card_id(web, tmp_path):
     assert not any(row.has_attr("data-dash-sig") for row in rows)
 
 
+def test_every_movable_card_has_one_move_button_outside_its_details(web, tmp_path):
+    # the keyboard path of moving a card: a Move button the card keeps while folded (not inside <details>)
+    r, doc = _page(web, tmp_path)
+    for card in doc.find("div", class_="card"):
+        if not card.has_attr("data-card"):
+            continue
+        scope = doc.within(card)
+        assert len(scope.find("button", class_="dnd-move")) == 1, card["data-card"]
+        assert not any(doc.within(d).find("button", class_="dnd-move") for d in scope.find("details")), card["data-card"]
+    assert [s["src"] for s in doc.find("script") if (s["src"] or "").endswith("/dashdnd.js")] == ["/static/dashdnd.js"]
+
+
 def _none_card(doc):
     return [c for c in doc.find("div", class_="radio-col") if c["id"] == "radio-none"]
 
@@ -136,6 +148,7 @@ def test_without_a_radio_a_stray_band_daemon_keeps_its_card_after_the_no_radio_c
     assert r.status_code == 200
     assert [c["id"] for c in doc.find("div", class_="radio-col")] == ["radio-none", "radio-433"]
     assert _cards(doc.within(doc.by_id("dashcards"))) == ["radio-433", "card-ws", "card-sys"]  # the no-radio card is fixed
+    assert not doc.within(doc.by_id("radio-none")).find("button", class_="dnd-move")
 
 
 @pytest.mark.no_default_hardware

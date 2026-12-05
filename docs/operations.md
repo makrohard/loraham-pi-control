@@ -268,7 +268,9 @@ The console runs every action through the same service layer as the `lhpc` verbs
 exposure: [webserver.md](webserver.md).
 
 - **Dashboard** — per band: the daemon monitor (RSSI/stats/CAD), the stacks on that band, a
-  start control; the System box (host metrics, Autostart, Reboot / Shut down).
+  start control; the System box (host metrics, Autostart, Reboot / Shut down). Drag a card by its header into any
+  order and rows (on a phone: press and hold the header; by keyboard: the card's **Move** button, then the arrow
+  keys); this browser keeps the layout, and **Reset layout** below the cards restores the default.
 - **Apps** (`/stacks`) — the controller row, then every stack with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself
   ([adding-a-stack](adding-a-stack.md#run--readiness)). **Auto-install** installs (or updates),
