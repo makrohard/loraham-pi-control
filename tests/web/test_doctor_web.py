@@ -10,7 +10,7 @@ import pytest
 from doctor_boxes import BOXES, doctor_box
 from htmlq import parse
 
-from lhpc.core.doctor_findings import GROUPS
+from lhpc.core.doctor_findings import GROUPS, LINKS, Finding, Fix, as_data
 from lhpc.core.service_base import ActionResult
 
 WORD = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"}
@@ -126,8 +126,9 @@ def _fixes(item, f):
     tasks = [a for a in acts if a[0] in TASK_OPS]
     forms = [(fm["action"], item.within(fm).field_default("op"),
               item.within(fm).field_default("target") or item.within(fm).field_default("label"),
-              fm.has_attr("data-busy-form")) for fm in item.find("form")]
-    assert forms == [(FORM_ACTION[a[0]], *a, a[0] == "reissue") for a in acts if a[0] in FORM_ACTION], f["key"]
+              fm.has_attr("data-busy-form"), item.within(fm).find("button")[0].text) for fm in item.find("form")]
+    assert forms == [(FORM_ACTION[a[0]], *a, a[0] == "reissue", f"{a[0].capitalize()} {a[1]}")
+                     for a in acts if a[0] in FORM_ACTION], f["key"]
     notes = [p.text for p in item.find("p", class_="doctor-fix-note")]
     assert notes == ["starts a task: press Run again when it has finished"] * len(tasks), f["key"]
     boxes = [_words(pre.text) for pre in item.find("pre", class_="next")]
@@ -187,10 +188,17 @@ def test_a_doctor_link_to_a_level_this_console_lacks_shows_its_name_only(web, mo
     assert links["Global operator callsign"] == ["/stacks/controller/menu/operator-callsign"]   # the others stay linked
 
 
-def test_every_doctor_link_id_names_a_page():
-    from lhpc.adapters.web.app import _DOCTOR_LINKS
-    from lhpc.core.doctor_findings import LINKS
-    assert set(_DOCTOR_LINKS) == set(LINKS) == set(LINK_NAMES)
+def test_every_doctor_link_id_renders_as_a_named_link(web, monkeypatch, tmp_path):
+    """A finding linking every id doctor may name: the fragment shows each page's name with its link (an id the web
+    does not map fails the route)."""
+    every = Finding("system", "links", "warn", "links: every page", fixes=tuple(Fix("link", i) for i in LINKS))
+    client, _data = _console(web, monkeypatch, tmp_path, "A",
+                             doctor=lambda: ActionResult(True, "doctor", data=as_data([every], [])))
+    r = client.get("/doctor/result")
+    assert r.status_code == 200 and set(LINK_NAMES) == set(LINKS)
+    links = _links(parse(r.get_data(as_text=True)))
+    assert set(links) == set(LINK_NAMES.values()) and all(links.values()), links
+    assert links["Hardware › USB setup"] == ["/hardware#usb-setup"]                 # the section, not only the page
 
 
 def _counting(web):
