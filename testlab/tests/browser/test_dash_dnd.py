@@ -8,11 +8,17 @@ KEY = "lhpc:dash-layout"
 DEFAULT = [["radio-r1", "radio-r3"], ["card-ws", "card-sys"]]
 _ROWS = """() => [...document.querySelectorAll('#dashcards > .dash-sec')]
   .map(r => [...r.children].filter(c => c.dataset.card).map(c => c.dataset.card)).filter(r => r.length)"""
+_ALL = """() => [...document.querySelectorAll('#dashcards > .dash-sec')]
+  .map(r => [...r.children].map(c => c.dataset.card || c.id))"""      # every row with every element, #radio-none too
 _TALL = {"viewport": {"width": 1600, "height": 4000}, "reduced_motion": "reduce"}
 
 
 def _rows(page):
     return page.evaluate(_ROWS)
+
+
+def _all(page):
+    return page.evaluate(_ALL)
 
 
 def _stored(page):
@@ -88,6 +94,10 @@ def test_a_line_between_rows_makes_a_new_row_and_an_emptied_row_goes(flask_page)
     assert _rows(page) == [["radio-r1", "radio-r3"], ["card-ws"], ["card-sys"]]
     _drag(page, _mid(_head(page, "card-sys")), _after("card-ws"))
     assert _rows(page) == DEFAULT and page.locator("#dashcards > .dash-sec").count() == 2
+    _drag(page, _mid(_head(page, "radio-r1")), _line_above_first_row)     # the first card of row 1 above it
+    assert _rows(page) == [["radio-r1"], ["radio-r3"], ["card-ws", "card-sys"]]
+    _drag(page, _mid(_head(page, "radio-r3")), _line_above_first_row)
+    assert _rows(page) == [["radio-r3"], ["radio-r1"], ["card-ws", "card-sys"]]
     page.context.close()
 
 
@@ -103,6 +113,9 @@ def test_the_no_radio_card_stays_first_and_keeps_its_row(flask_page, tmp_path):
     _drag(page, _mid(_head(page, "card-ws")), _before("card-sys"))
     assert _rows(page) == [["card-ws", "card-sys"]]
     assert page.locator(first).get_attribute("id") == "radio-none"          # its row stays while it holds the card
+    assert _stored(page) == [[], ["card-ws", "card-sys"]]                  # and is kept, with no card in it
+    page.reload(wait_until="load")
+    assert _all(page) == [["radio-none"], ["card-ws", "card-sys"]]
     _drag(page, _mid(_head(page, "card-sys")), _line_above_first_row)      # no new row above it: into row 1
     assert _rows(page) == [["card-sys"], ["card-ws"]] and page.locator(first).get_attribute("id") == "radio-none"
     page.locator("[data-card='card-sys'] .dnd-move").focus()
@@ -223,11 +236,17 @@ def test_a_broken_or_outdated_layout_is_repaired(flask_page):
     page.context.close()
 
 
-def test_reset_layout_restores_the_servers_order(flask_page):
+def test_reset_layout_restores_the_servers_order(flask_page, tmp_path):
     page, _posts = flask_page(path="/", context_options=_TALL)
     page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps([["card-sys", "radio-r3"], ["card-ws", "radio-r1"]])])
     page.reload(wait_until="load")
     assert _rows(page) == [["card-sys", "radio-r3"], ["card-ws", "radio-r1"]]
     page.get_by_role("button", name="Reset layout").click()
     assert _rows(page) == DEFAULT and _stored(page) is None
+    (tmp_path / "config" / "radios.toml").unlink()                           # the no-radio page: its card keeps its row
+    page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps([["card-sys"], ["card-ws"]])])
+    page.reload(wait_until="load")
+    assert _all(page) == [["radio-none", "card-sys"], ["card-ws"]]
+    page.get_by_role("button", name="Reset layout").click()
+    assert _all(page) == [["radio-none"], ["card-ws", "card-sys"]] and _stored(page) is None
     page.context.close()

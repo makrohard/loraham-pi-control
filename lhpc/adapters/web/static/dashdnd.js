@@ -34,19 +34,19 @@
   function cleanRows() { rows().forEach(function (r) { if (!r.children.length) root.removeChild(r); }); }   // a row with no element goes
 
   // ---------- layout: read, write, apply ----------
-  function serialize() {
-    return rows().map(function (r) { return cardsOf(r).map(function (c) { return c.getAttribute("data-card"); }); })
-      .filter(function (r) { return r.length; });
+  function serialize() {                                // every row that holds an element; the fixed card's row may hold no card
+    return rows().filter(function (r) { return r.children.length; })
+      .map(function (r) { return cardsOf(r).map(function (c) { return c.getAttribute("data-card"); }); });
   }
   var DEFAULT = serialize();                            // the server's order
   function save() { lsSet(JSON.stringify(serialize())); }
-  function sanitize(o) {                                // unknown and repeated ids dropped, empty rows dropped
+  function sanitize(o) {                                // unknown and repeated ids dropped, empty rows dropped but the first
     var seen = {}, out = (Array.isArray(o) ? o : []).map(function (r) {
       return (Array.isArray(r) ? r : []).filter(function (id) {
         if (typeof id !== "string" || !cards[id] || seen[id]) return false;
         seen[id] = 1; return true;
       });
-    }).filter(function (r) { return r.length; });
+    }).filter(function (r, i) { return r.length || i === 0; });   // an empty first row: the fixed card's own row
     var miss = Object.keys(cards).filter(function (id) { return !seen[id]; });
     if (miss.length) out.push(miss);                    // a card the layout does not know: a row of its own at the end
     return out;
@@ -131,8 +131,8 @@
     drag.card.style.left = (drag.x - drag.offx) + "px"; drag.card.style.top = (drag.y - drag.offy) + "px";
     retarget();
   }
-  // the fresh-install "No radio configured yet" card (no data-card) opens row 1: nothing goes above it
-  function fixedTop() { var f = rows()[0] && rows()[0].firstElementChild; return !!f && !isCard(f); }
+  // the fresh-install "No radio configured yet" card (#radio-none) opens row 1: nothing goes above it
+  function fixedTop() { var f = rows()[0] && rows()[0].firstElementChild; return !!f && f.id === "radio-none"; }
   function lineYs() {                                    // 0 = above the first row ... n = below the last one
     var list = rows(); if (!list.length) return [];
     return [list[0].getBoundingClientRect().top - 6].concat(list.map(function (r) { return r.getBoundingClientRect().bottom - 9; }));
