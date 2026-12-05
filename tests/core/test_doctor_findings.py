@@ -1,12 +1,14 @@
 """`lhpc doctor`'s findings (lhpc/core/doctor_findings.py; `ActionResult.data["findings"]`): each line doctor
 reports carries its group, severity and fixes, and `ok` follows the findings (an error makes doctor non-OK). Driven
 on the five fixed boxes of tests/doctor_boxes.py, whose full CLI text tests/cli/test_doctor_text.py pins."""
+import dataclasses
 import json
 
 import pytest
 from doctor_boxes import BOXES, PKI, doctor_box
 
 from lhpc.core import pki
+from lhpc.core.config import GpsConfig
 
 REPAIR = "lhpc self-update --repair-integration"
 NON_USB_KEYS = {
@@ -155,7 +157,7 @@ FIX_ROWS = [
     ("A", "ap-firewall-gap", "", [_copy("lhpc firewall allow-ap"), _copy("sudo lhpc firewall apply")]),
     ("A", "gps-disabled", "", [_link("gps")]),
     ("B", "gpsd-down", "", [_copy("sudo systemctl status gpsd")]),
-    ("C", "gpsd-no-receiver", "", [_copy("sudo gpsdctl add /dev/ttyACM0")]),
+    ("C", "gpsd-no-receiver", "", [_copy("sudo gpsdctl add /dev/ttyACM0      # its path")]),
     ("A", "gps-legacy", "", []),
 ]
 
@@ -165,6 +167,22 @@ def test_each_line_kind_offers_its_fixes(monkeypatch, tmp_path, box, key, anchor
     """intended: a stack's `lhpc build|install|update` and the reissue / repair commands run (the repair asks first);
     other commands are copied; a missing setting links to its page."""
     assert _one(_doctor(monkeypatch, tmp_path, box)[1], key, anchor)["fixes"] == tuple(fixes)
+
+
+@pytest.mark.parametrize("box, key, printed", [
+    ("B", "gpsd-down", "sudo systemctl status gpsd   # ON 192.0.2.5, not here"),
+    ("C", "gpsd-no-receiver", "sudo gpsdctl add /dev/ttyACM0   # ON 192.0.2.5, not here")])
+def test_a_remote_gpsds_fix_copies_the_printed_command(monkeypatch, tmp_path, box, key, printed):
+    """intended: for a gpsd on another host the copied command is the printed one, with its "ON <host>" comment, so
+    the operator does not run it on the wrong box."""
+    svc = doctor_box(monkeypatch, tmp_path, box)
+    real = svc.config
+    monkeypatch.setattr(svc, "config", lambda *a, **k: dataclasses.replace(
+        real(*a, **k), gps=GpsConfig(source="gpsd", host="192.0.2.5")))
+    res = svc.doctor()
+    f = _one(res.data.get("findings", []), key)
+    assert f["more"][-1] == "      " + printed
+    assert f["fixes"] == (_copy(printed),)
 
 
 def test_a_stack_missing_only_gui_prerequisites_is_information(monkeypatch, tmp_path):
