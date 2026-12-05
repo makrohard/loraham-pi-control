@@ -165,8 +165,9 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
 - Each node has its own MAC, meshtasticd's device id: r1's is the host's Bluetooth MAC (its YAML sets no
   `MACAddress`); on a host without a Bluetooth adapter (a VM, a PC without Bluetooth) r1's comes from the machine-id
   like the further radios. Each further radio's YAML sets `General.MACAddress` to a MAC derived from the box's
-  `/etc/machine-id` and the radio id, so two radios of one box are two nodes. A node without a number in its state
-  picks one: the pinned build from the MAC, the dev lane from the node's key.
+  `/etc/machine-id` and the radio id, so two radios of one box are two nodes. The node number: the
+  pinned build keeps the one in its state and, when it has none, picks one from the MAC; the dev lane sets it from the
+  node's key at every start, so a node moved from the pinned build to the dev lane gets a new number once.
 - A new image, `lhpc clean meshtastic --purge` or a deleted `state/<rid>/meshtasticd` gives the node a
   new key. After a purge or a deleted state the node keeps its MAC and picks its node number again; a new image keeps
   r1's MAC on a host with Bluetooth and, with its new machine-id, gives the others new MACs.
