@@ -42,7 +42,7 @@ t0=$(now); g 'sudo systemctl reboot' || true
 b1=$(wait_reboot "$BOUND" "$b0") || fail "no new boot id within $BOUND s: the guest did not reboot"
 wait_up "$BOUND" > /dev/null || fail "not up after the reboot"
 t1=$(now); m reboot_s $(( t1 - t0 )); m boot_id_before "$b0"; m boot_id_after "$b1"
-line=$(g "grep -m1 '# installs the units' \"\$(cat ~/install-doc)\"" | sed 's/ *#.*$//')
+line=$(g "grep -m1 '# installs the units' ~/install-doc.md" | sed 's/ *#.*$//')
 printf '%s\n' "$line" > "$EV/units-line.txt"
 case "$line" in "lhpc self-update --repair-integration"*) ;; *) fail "the install doc at $FROM has no units line" ;; esac
 [[ $line != *$'\n'* ]] || fail "the units line is not one line"

@@ -28,10 +28,10 @@ clone() {
 
 lhpc_install() {
   [ -d "$SRC/.git" ] || clone
-  # The install doc at FROM (docs/install-pi.md from 0.15.1, README.md before); topic.sh reads the same file.
+  # The install doc at FROM (docs/install-pi.md from 0.15.1, README.md before); topic.sh reads it as ~/install-doc.md.
   local doc=$SRC/docs/install-pi.md
   [ -f "$doc" ] || doc=$SRC/README.md
-  echo "$doc" > "$HOME/install-doc"
+  ln -sfn "$doc" "$HOME/install-doc.md"
   # The rest of its manual block, after its clone line, up to the closing fence.
   awk '/Manual — clone \/ venv \/ bootstrap/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b{print}' "$doc" \
     | sed -n '/^git clone /,$p' | tail -n +2 > "$HOME/manual-block.sh"

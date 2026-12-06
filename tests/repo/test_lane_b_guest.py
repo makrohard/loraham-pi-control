@@ -1,5 +1,6 @@
 """The lane-B guest helpers (.github/lane-b/*.sh) as the jobs run them, against a stubbed guest: each must fail
 closed without a VM (the reboot counts only with a new boot id)."""
+import os
 import re
 import subprocess
 
@@ -126,11 +127,12 @@ def test_the_lane_adds_no_cli_link_to_the_commits_block(tmp_path):
 @pytest.mark.parametrize("doc", ["README.md", "docs/install-pi.md"])
 def test_the_install_runs_the_block_of_the_commits_install_doc(tmp_path, doc):
     # The manual install moved from README.md to docs/install-pi.md in 0.15.1; a FROM of either shape installs, and the
-    # guest names the file it read in ~/install-doc for topic.sh's units line.
+    # guest links the file it read as ~/install-doc.md for topic.sh's units line.
     p, _ = _guest_install(tmp_path, "7da3c7dff23f9bc5ad7dbf61b53dfa857ebd56be", "touch block-ran", doc)
     home = tmp_path / "home"
     assert p.returncode == 0 and (home / "block-ran").is_file(), p.stdout + p.stderr
-    assert (home / "install-doc").read_text().strip() == str(home / "loraham-pi-control/src/loraham-pi-control" / doc)
+    link = home / "install-doc.md"
+    assert link.is_symlink() and os.readlink(link) == str(home / "loraham-pi-control/src/loraham-pi-control" / doc)
 
 
 @pytest.mark.parametrize("frm", ["v0.13.2", "7da3c7df", "main"])
@@ -147,8 +149,8 @@ def test_the_lane_needs_no_state_of_main():
 
 def _topic(tmp_path, fault):
     """topic.sh as the job runs it, with the VM steps stubbed and every ssh answer from a stub guest; `fault` names the
-    one observation whose ssh call fails (rc 255). The units line comes only from the file the guest named in
-    ~/install-doc, expanded in the guest (the runner must not expand it)."""
+    one observation whose ssh call fails (rc 255). The units line comes only from ~/install-doc.md, the install doc
+    guest-install.sh linked there."""
     ws = tmp_path / "ws"
     (ws / ".github" / "lane-b").mkdir(parents=True)
     (ws / ".github" / "scripts").mkdir()
@@ -163,7 +165,7 @@ g() {{ local c="$*" f={fault!r}
     "uname -m") echo aarch64;; "uname -r") echo 6.12.0-guest;; "cat /etc/os-release") echo VERSION_CODENAME=trixie;;
     "test -f /etc/rpi-issue"*) echo yes;; *"bash guest-install.sh "*) echo t_deps=1; echo t_install=1;;
     "cat /proc/sys/kernel/random/boot_id") [ "$f" = bootid ] && return 255; echo {_B0};;
-    *"# installs the units"*'"$(cat ~/install-doc)"'*) [ "$f" = unitsline ] && return 255; echo "lhpc self-update --repair-integration   # installs the units";;
+    *"# installs the units' ~/install-doc.md") [ "$f" = unitsline ] && return 255; echo "lhpc self-update --repair-integration   # installs the units";;
     *"command -v lhpc"*) [ "$f" = commandv ] && return 255; echo /home/lhpc/.local/bin/lhpc;;
     *"is-active lhpc-web.service lhpc-nginx.service"*)
       if [ "$f" = isactive-rc ]; then   # the remote shell runs the job's own command; its systemctl prints both lines, rc 7
