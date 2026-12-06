@@ -1,8 +1,8 @@
-"""The README's manual install block creates the same `lhpc` command link as install.sh.
+"""The manual install block (docs/install-pi.md) creates the same `lhpc` command link as install.sh.
 
 Only install.sh linked `~/.local/bin/lhpc`; the manual block ended with an `export PATH` for its
 own shell. Step 6 says the reboot puts `lhpc` on the PATH, so a reader who followed the manual
-block got `lhpc: command not found` after it. Both READMEs are checked: the block runs as written,
+block got `lhpc: command not found` after it. Both languages are checked: the block runs as written,
 with the network and build commands stubbed, and the link it leaves must equal the one install.sh's
 own lines leave under the default target. The commands are language-independent, so the German block
 must equal the English one (it had kept an unpinned `pip install -e` after the lock install landed).
@@ -57,7 +57,7 @@ def _install_sh_link(tmp_path):
     return _link(home)
 
 
-@pytest.mark.parametrize("name", ["README.md", "README.de.md"])
+@pytest.mark.parametrize("name", ["docs/install-pi.md", "docs/install-pi.de.md"])
 def test_the_manual_block_links_lhpc_as_install_sh_does(tmp_path, name):
     home, stubs = tmp_path / "home", tmp_path / "stubs"
     for cmd in ("git", "python3"):
@@ -71,4 +71,5 @@ def test_the_manual_block_links_lhpc_as_install_sh_does(tmp_path, name):
 
 
 def test_the_german_manual_block_equals_the_english_one():
-    assert _manual_block((_REPO / "README.de.md").read_text()) == _manual_block((_REPO / "README.md").read_text())
+    de, en = (_REPO / "docs" / "install-pi.de.md").read_text(), (_REPO / "docs" / "install-pi.md").read_text()
+    assert _manual_block(de) == _manual_block(en)

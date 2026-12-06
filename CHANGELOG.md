@@ -15,6 +15,10 @@ Fixed
 - GPS `auto` with no receiver: the stacks show `no receiver` with the hint `lhpc gps --source fixed|off`
   instead of degraded; a receiver that stops delivering still shows degraded.
 
+Main features
+
+- The manual Raspberry Pi install moved from the README to docs/install-pi.md (German: docs/install-pi.de.md).
+
 ## 0.15.0
 
 Breaking release!

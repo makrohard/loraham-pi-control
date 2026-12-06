@@ -835,16 +835,16 @@ def test_the_page_installs_curl_before_its_first_curl_line():
     assert install_at < curl_at, lines[:curl_at + 1]
 
 
-def test_the_pages_lhpc_block_is_the_readmes_manual_block():
-    readme = (REPO / "README.md").read_text()
+def test_the_pages_lhpc_block_is_the_pi_install_manual_block():
+    readme = (REPO / "docs" / "install-pi.md").read_text()
     manual = re.search(r"<summary><em>Manual — clone / .*?^```bash\n(.*?)^```$", readme, re.M | re.S).group(1)
     assert manual in _page_blocks()
 
 
 def test_install_pc_by_hand_installs_the_units():
-    # The by-hand install ends like install.sh without --no-service: README's own after-`--no-service` line installs
-    # the console's units in step 4, before step 5's reboot starts them.
-    readme = (REPO / "README.md").read_text()
+    # The by-hand install ends like install.sh without --no-service: the Pi install page's own after-`--no-service`
+    # line installs the console's units in step 4, before step 5's reboot starts them.
+    readme = (REPO / "docs" / "install-pi.md").read_text()
     units = re.search(r"After `--no-service`:\n\n```bash\n(lhpc self-update --repair-integration[^\n#]*?)\s*(?:#.*)?\n```",
                       readme).group(1)
     blocks = _page_blocks()

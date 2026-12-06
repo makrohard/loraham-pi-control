@@ -1416,4 +1416,4 @@ if [ -n "$_PLUMB_FAILED" ]; then
 	echo "[bootstrap-deps] the service-call helper could not run (see above)." >&2
 	exit 12
 fi
-echo "[bootstrap-deps] done. Next: install lhpc (install.sh), then ONE reboot applies SPI + groups + PATH — see README steps 5-6."
+echo "[bootstrap-deps] done. Next: install lhpc (install.sh), then ONE reboot applies SPI + groups + PATH — see docs/install-pi.md steps 5-6."

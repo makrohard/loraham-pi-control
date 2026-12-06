@@ -2055,5 +2055,5 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "\texit 12",
         "fi",
         'echo "[bootstrap-deps] done. Next: install lhpc (install.sh), then ONE reboot applies '
-        'SPI + groups + PATH — see README steps 5-6."')
+        'SPI + groups + PATH — see docs/install-pi.md steps 5-6."')
     return "\n".join(L) + "\n"

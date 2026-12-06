@@ -46,7 +46,7 @@ bash bootstrap-deps.sh --dry-run
 sudo bash bootstrap-deps.sh --spi-mode skip
 ```
 
-What it does beyond apt: the list under [README step 4](../README.md#4-install-dependencies). The USB radios'
+What it does beyond apt: the list under [Pi install step 4](install-pi.md#4-install-dependencies). The USB radios'
 udev rule and `plugdev` come from here.
 
 ## 4. Install lhpc
@@ -55,7 +55,7 @@ udev rule and `plugdev` come from here.
 curl -fsSL https://raw.githubusercontent.com/makrohard/loraham-pi-control/main/install.sh -o install.sh && bash install.sh
 ```
 
-As [README step 5](../README.md#5-install-lhpc); the reboot in step 5 starts the WebGUI.
+As [Pi install step 5](install-pi.md#5-install-lhpc); the reboot in step 5 starts the WebGUI.
 
 <details><summary><em>By hand instead</em></summary>
 
@@ -102,7 +102,7 @@ test "$code" = 200
 echo "WebGUI answers $code"
 ```
 
-Open it in the browser on the PC. From another machine: [README step 8](../README.md#8-the-webgui--and-reaching-it-from-another-machine).
+Open it in the browser on the PC. From another machine: [Pi install step 8](install-pi.md#8-the-webgui--and-reaching-it-from-another-machine).
 
 ## 8. The radio
 

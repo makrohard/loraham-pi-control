@@ -362,7 +362,7 @@ They act through logind (`systemctl reboot|poweroff`), a graceful teardown; runn
 back via boot restore. A button renders only when logind authorizes that action for the operator
 (`CanReboot` / `CanPowerOff`, probed per button), because the rule file
 `/etc/polkit-1/rules.d/49-lhpc-power.rules` is not readable by the operator on stock Debian.
-Install it: [README step 4](../README.md#4-install-dependencies); on an existing box the
+Install it: [Pi install step 4](install-pi.md#4-install-dependencies); on an existing box the
 System-dependencies panel and `lhpc doctor` show the command, as does a refusal at apply time.
 Apply records a short-lived pending marker that refuses every new task until the trigger
 fires (an unreadable marker is named in the refusal; delete it yourself — a stale one is removed
