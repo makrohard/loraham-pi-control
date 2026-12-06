@@ -152,12 +152,17 @@ def stick_port(serial: str, port: str, found) -> tuple:
     return port, ""
 
 
+def _is_usb(models, row) -> bool:
+    """Radio `row` is a USB stick: a known model that is not a board on the Pi's pins (usb_pin + usb_signature)."""
+    m = models.get(row.model)
+    return m is not None and m.transport != "spi"
+
+
 def usb_pin(svc, row, models=None, found=None) -> dict | None:
     """Home's USB pin for radio `row`: None for a board on the Pi's pins (or an unknown model), else whether its stick
     is plugged in, by the start's own answer (stick_port), and the hover text: its port, or why not.
     `models` / `found` (the USB scan): passed in by a caller that asks for several radios."""
-    m = (models or radio_models.load()).get(row.model)
-    if m is None or m.transport == "spi":
+    if not _is_usb(models or radio_models.load(), row):
         return None
     port, why = stick_port(row.usb_serial, row.usb_port, _scan(svc) if found is None else found)
     return {"connected": bool(port), "title": f"USB stick on port {port}" if port else why}
@@ -167,8 +172,7 @@ def usb_signature(svc) -> str:
     """The dash signature's USB term: `<rid>=<pin title>` of every enabled USB radio, so a stick plugged, pulled or
     moved to another port reloads Home once. One USB scan per call, none without a USB radio."""
     models = radio_models.load()
-    usb = [r for r in radios.load(svc._paths).radios
-           if r.enabled and (m := models.get(r.model)) is not None and m.transport != "spi"]
+    usb = [r for r in radios.load(svc._paths).radios if r.enabled and _is_usb(models, r)]
     if not usb:
         return ""
     found = _scan(svc)
