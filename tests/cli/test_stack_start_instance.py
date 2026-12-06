@@ -387,6 +387,21 @@ def test_the_first_start_beside_the_radios_running_daemon_is_planned_and_run_as_
     assert ("loraham-daemon", "868", "r2") not in launches                         # its running daemon serves it
 
 
+def test_the_unanswered_start_of_an_unsaved_spi_radio_shows_its_daemon_plan_and_writes_nothing(
+        box, tmp_path, monkeypatch, capsys):
+    # what the hardware kit reads as the radio's backend (rf-proof.sh form mt_be): the start without --yes on a closed
+    # stdin prints the plan the apply would run, answers no, and starts or saves nothing
+    from lhpc.core.lifecycle import Lifecycle
+    _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
+    started, real = [], Lifecycle.start
+    monkeypatch.setattr(Lifecycle, "start", lambda self, stack, comp, *a, **kw: started.append(comp.id) or real(
+        self, stack, comp, *a, **kw))
+    rc = cli.main(["stack", "start", "meshtastic@r2"])
+    out = capsys.readouterr().out
+    assert rc == 0 and "  [start] meshtastic-bridge (band 868)" in out and "Aborted." in out, out
+    assert (started, _saved_backend(tmp_path, "r2")) == ([], None)
+
+
 def test_spi_chosen_after_the_first_start_is_kept_and_runs(box, tmp_path, monkeypatch):
     # A1e (an operator's backend choice persists): a saved `backend spi` stays, the next start runs meshtasticd alone
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)

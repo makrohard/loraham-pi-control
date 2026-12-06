@@ -100,17 +100,18 @@ listener on the box, connected before the G2 sends (Meshtastic keeps no history 
 queue, read with meshcore-cli. That read takes the messages out of the queue, so a MeshCore client already running there
 (the web UI, an interactive meshcore-cli) makes row 4 NOT RUN. A direction passes only with both checks. Their evidence holds
 markers only: `SEEN <nonce> <time>` (the app gives no RSSI), and for row 3 `LISTENER-ENDED <rc>` when its listener ended early.
-Rows 14 and 15 run Meshtastic through the daemon. Each reads the radio's saved `backend` (row 14 `daemon`; row 15
-`daemon` on box H, `spi` on the Zero), else STOP; the kit sets neither. A USB radio reads `daemon`, a board `spi` until
-a value is saved ([Backends](../../docs/stacks/meshtastic.md#backends)), so the Meshstick needs nothing. Row 15's
-prerequisite (an operator step before the run, kept), once on box H's board 433, with a meshtasticd that has the
-transparent radio:
+Rows 14 and 15 run Meshtastic through the daemon, row 3 on SPI. Each Meshtastic row reads the backend its radio's start
+would run (the start's plan, unanswered: it writes nothing; row 3 `spi`, row 14 `daemon`, row 15 `daemon` on box H and
+`spi` on the Zero), else STOP; the kit sets nothing. A USB radio starts on the daemon, so the Meshstick needs nothing. A
+board with no saved `backend` starts on the daemon once its meshtasticd has the transparent radio (the binary from LHPC
+0.15.2 on), else on `spi` ([Backends](../../docs/stacks/meshtastic.md#backends)). The prerequisites (operator steps
+before the run, once): box H's board 433, with a meshtasticd that has the transparent radio:
 
 ```
 lhpc config meshtastic@<rid> backend daemon
 ```
 
-The Zero's board 433 reads `spi` as it is; if it reads `daemon` ([Backends](../../docs/stacks/meshtastic.md#backends)):
+The Zero's board 433 and board 868, once their meshtasticd has the transparent radio:
 
 ```
 lhpc config meshtastic@<rid> backend spi

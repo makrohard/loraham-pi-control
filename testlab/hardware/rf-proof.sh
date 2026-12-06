@@ -209,7 +209,9 @@ declare -A F=(
   [mc_send]="{RT}/src/meshcore-cli/.venv/bin/meshcore-cli -t 127.0.0.1 -p {cport} public '{n}'"
   [mc_pget]="{RT}/src/meshcore-cli/.venv/bin/meshcore-cli -t 127.0.0.1 -p {cport} get tx"
   [mt_cap]="{LH} config meshtastic@{rid} max_power | sed -n 's/^ *value *= *//p'"
-  [mt_be]="{LH} config meshtastic@{rid} backend | sed -n 's/^ *value *= *//p'"
+  # the backend the radio's start would run: its plan, unanswered (stdin closed: "Aborted.", nothing written); the heading and
+  # meshtasticd's own [start] line are needed, then the bridge line = daemon, none = spi; anything else reads ''
+  [mt_be]="{LH} stack start meshtastic@{rid} </dev/null | awk '/Run plan for /{p=1} /\\[start\\] meshtastic-bridge /{b=1} /\\[start\\] meshtastic /{m=1} END{if (p && m) print (b ? \"daemon\" : \"spi\")}'"
   # Meshtastic on the daemon: the bridge logs the daemon's answer to each frame meshtasticd queued (its TX_RESULT) as
   # `QueueStatus res=<n> free=..` (loraham-meshtastic-bridge 0.1.2 node.py:234) in that start's log (radio_start.start_log_name)
   [mt_qsn]="cat {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | wc -l"
@@ -250,7 +252,7 @@ declare -A F=(
 CHAT_READY='Ctrl-K: Konf'   # the chat client's footer
 # The forms each row needs (rt_send is optional in rows 5 and 12: their box -> peer is NOT RUN without it; row 13's member leg is
 # its two bounded sends, so it needs it).
-declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_cap mt_send mt_pget rx_mt rx_mt_app"
+declare -A RFORMS=([1]="start stop tx_mcom rx_mcom rx_mcom_app" [2]="start stop" [3]="start stop mt_be mt_cap mt_send mt_pget rx_mt rx_mt_app"
   [14]="start stop mt_be mt_send rx_mt rx_mt_app mt_qsn mt_qs" [15]="start stop mt_be mt_brv mt_cap mt_pget mt_send rx_mt rx_mt_app mt_qsn mt_qs"
   [4]="start stop mc_send mc_pget rx_mc rx_mc_app"
   [5]="start stop rt_get rt_pget rx_mchat" [6]="start stop chat_client rx_rf" [12]="start stop rt_get rt_dpget rx_mchat rt_announce"
@@ -1288,6 +1290,7 @@ ackjudge() {   # ackjudge <file> <nonce>: row 2 peer -> box: the Graywolf helper
 row_3() {   # Meshtastic box radio 868 (EU_868 LongFast, direct SPI) <-> the Station G2 (set to 1, its lowest, restored after)
   needs $(rforms 3) || { notrun_row 3 "form not confirmed: $NEEDS_MISSING"; return 0; }
   local m n1 n2 b=${1%%:*} r; m=$(undo_mark) || stop "undo journal: unreadable (no mark)"; r=$(getk "${1#*:}"); n1=$(nonce); n2=$(nonce)
+  mtread 3 "$b" "$r" spi ""
   mt_up 3 "$b" "$r" spi ""
   ppower R3-g2 g2 mt-power 1
   mt_dirs 3 "$b" "$r" "$n1" "$n2" ""
@@ -1308,8 +1311,9 @@ mt_up() {   # mt_up <id> <box> <rid> <spi|daemon> <tag>: the power read before a
     || fail "row $id: meshtastic@$r's meshtasticd listens on '$got', want exactly '$ap $wp' (its own API and web ports)"; ok "row $id: meshtastic@$r binds $ap + $wp, ready on $ap"; }
   [ "$be" = daemon ] || spower "$b" mt_pget "$r" "$q"; }
 mtpw() { [ "$(getk "MT_$1_$2")" = daemon ] && printf 'daemon POWER '; printf '%s dBm (as-is)' "$(getk "P_R$3-$1-$2" as-is)"; }   # mtpw <box> <rid> <id>
-mtread() {   # mtread <id> <box> <rid> <backend> <tag>: the radio's saved Meshtastic backend, read only (the kit sets nothing: a
-  # one-time lab setting, hardware-proof.md), else STOP; RS counts the radio's Meshtastic log by it (mtrids)
+mtread() {   # mtread <id> <box> <rid> <backend> <tag>: the backend the radio's start would run (its plan, unanswered: nothing
+  # written), read only (the kit sets nothing: a one-time lab setting, hardware-proof.md), else STOP; RS counts the radio's
+  # Meshtastic log by it (mtrids)
   local id=$1 b=$2 r=$3 be=$4 t=$5 o
   must "$b" "$id-mtbe$t.txt" "$(form mt_be rid="$r")"; o=$(body "$id-mtbe$t.txt" | tail -n 1)
   [ "$MODE" = dry ] || [ "$o" = "$be" ] || stop "row $id: backend reads '$o', not $be (the row's backend): the kit sets nothing, no TX"

@@ -476,7 +476,12 @@ MT_LEGS_14 = ["peer -> box", "box -> peer", "unplug + replug", "peer -> box afte
 
 def mtbe_cmds(out):
     """The dry backend-read command lines, the runtime's lhpc path as {LH}."""
-    return [re.sub(r"\S+/lhpc config ", "{LH} config ", ln) for ln in out.splitlines() if re.match(r"  \[dry\] \w+ > \S*-mtbe", ln)]
+    return [re.sub(r"\S+/lhpc ", "{LH} ", ln) for ln in out.splitlines() if re.match(r"  \[dry\] \w+ > \S*-mtbe", ln)]
+
+
+# the tail of the backend read after `meshtastic@<rid>`: the start's plan, unanswered, mapped to one word
+MTBE = (""" </dev/null | awk '/Run plan for /{p=1} /\\[start\\] meshtastic-bridge /{b=1} /\\[start\\] meshtastic /{m=1} """
+        """END{if (p && m) print (b ? "daemon" : "spi")}'""")
 
 
 def test_the_mt_lane_runs_rows_14_and_15_with_their_backend_reads(tmp_path):
@@ -486,31 +491,64 @@ def test_the_mt_lane_runs_rows_14_and_15_with_their_backend_reads(tmp_path):
     assert [(r[0], r[5], r[8]) for r in d.rows("REPORT")] == [("14", leg, "DRY-PASS") for leg in MT_LEGS_14] + [
         ("15", "box -> peer", "DRY-PASS"), ("15", "peer -> box", "DRY-PASS")]
     # the whole backend-read commands (B5); only the runtime's lhpc path varies
-    be = " backend | sed -n 's/^ *value *= *//p'"
-    assert mtbe_cmds(block(d.out, 14)) == [f"  [dry] H > 14-mtbe.txt: {{LH}} config meshtastic@r5{be}"]
-    assert mtbe_cmds(block(d.out, 15)) == [f"  [dry] H > 15-mtbe-a.txt: {{LH}} config meshtastic@r1{be}",
-                                           f"  [dry] Z > 15-mtbe-b.txt: {{LH}} config meshtastic@r1{be}"]
+    assert mtbe_cmds(block(d.out, 14)) == [f"  [dry] H > 14-mtbe.txt: {{LH}} stack start meshtastic@r5{MTBE}"]
+    assert mtbe_cmds(block(d.out, 15)) == [f"  [dry] H > 15-mtbe-a.txt: {{LH}} stack start meshtastic@r1{MTBE}",
+                                           f"  [dry] Z > 15-mtbe-b.txt: {{LH}} stack start meshtastic@r1{MTBE}"]
     full = dry(tmp_path, "full")
     assert full.rc == 0 and not {r[0] for r in full.rows("REPORT")} & {"14", "15"}   # its own lane: the full lane's budget
+    # row 3 (the Zero's board 868) reads its backend the same way before its start
+    assert mtbe_cmds(block(full.out, 3)) == [f"  [dry] Z > 3-mtbe.txt: {{LH}} stack start meshtastic@r2{MTBE}"]
 
 
-# a Meshtastic row (ROW: 14 or 15) on stand-in boxes: the backend reads answer BEA (row 14, row 15's A) and BEB (row 15's B),
+# a Meshtastic row (ROW: 3, 14 or 15) on stand-in boxes: the backend reads answer BEA (rows 3 + 14, row 15's A) and BEB (row 15's B),
 # the bridge read BRV; any other command is only recorded; mt_up (the power read, then the start) is where it would go on
 MTROW = ('MODE=live; needs() { return 0; }; undo_mark() { echo 0; }; nonce() { echo rfkit 0a1b2c3d; }; '
-         'must() { case $2 in 14-mtbe.txt|15-mtbe-a.txt) printf "%s\\n" "$BEA" > "$OUT/$2";; 15-mtbe-b.txt) printf "%s\\n" "$BEB" > "$OUT/$2";; '
+         'must() { case $2 in 3-mtbe.txt|14-mtbe.txt|15-mtbe-a.txt) printf "%s\\n" "$BEA" > "$OUT/$2";; 15-mtbe-b.txt) printf "%s\\n" "$BEB" > "$OUT/$2";; '
          '15-brv.txt) printf "BRV %s\\n" "$BRV" > "$OUT/$2";; *) echo "MUST $2" >> "$EVD/ran.txt";; esac; XRC=0; }; '
          'mt_up() { echo REACHED; exit 0; }; keep KH r5; keep KZ r1; "row_$ROW" H:KH Z:KZ')
 
 
 @pytest.mark.parametrize("row, bea, beb, stop", [
     ("14", "spi", "", "row 14: backend reads 'spi', not daemon"), ("14", "", "", "row 14: backend reads '', not daemon"),
-    ("15", "spi", "spi", "row 15: backend reads 'spi', not daemon"), ("15", "daemon", "daemon", "row 15: backend reads 'daemon', not spi")])
-def test_a_meshtastic_row_stops_unless_each_radio_saves_its_backend_and_sets_nothing(tmp_path, row, bea, beb, stop):
+    ("15", "spi", "spi", "row 15: backend reads 'spi', not daemon"), ("15", "daemon", "daemon", "row 15: backend reads 'daemon', not spi"),
+    ("3", "", "", "row 3: backend reads '', not spi"), ("3", "daemon", "", "row 3: backend reads 'daemon', not spi")])
+def test_a_meshtastic_row_stops_unless_each_radio_starts_on_its_backend_and_sets_nothing(tmp_path, row, bea, beb, stop):
     # red-before (6f94872c): "row_14: command not found", rc 127 (no rows 14 + 15)
     r, evd = source_only(tmp_path, MTROW, ROW=row, BEA=bea, BEB=beb, BRV="0.1.2 True")
     assert r.returncode == 2 and "REACHED" not in r.stdout, r.stdout + r.stderr
     assert stop_lines(r) == [f"STOP: {stop} (the row's backend): the kit sets nothing, no TX"]
     assert not (evd / "ran.txt").exists()                  # nothing after the reads: no set, no start
+
+
+def test_row_3_goes_on_when_its_radio_starts_on_spi(tmp_path):
+    # green at 0b7f7320 too (row 3 read nothing then): the pass case beside the row 3 STOP cases above
+    r, evd = source_only(tmp_path, MTROW, ROW="3", BEA="spi", BEB="", BRV="")
+    assert r.returncode == 0 and "REACHED" in r.stdout, r.stdout + r.stderr
+    assert not (evd / "ran.txt").exists()
+
+
+# the start's plan as `lhpc stack start meshtastic@<rid>` prints it unanswered (heading, steps, the question, "Aborted.")
+PLAN = ("OK    Run plan for 'meshtastic@r9': {n} component(s) in order.\n{steps}\nNext:\n  lhpc stack start meshtastic@r9 --yes\n\n"
+        "Apply these changes? [y/N] Aborted.\n")
+BRIDGE_STEPS = "  [daemon] start/ensure --radio 868\n  [start] meshtastic-bridge (band 868)\n  [start] meshtastic (band 868)\n"
+
+
+@pytest.mark.parametrize("plan, want", [
+    (PLAN.format(n=3, steps=BRIDGE_STEPS), "daemon\n"), (PLAN.format(n=1, steps="  [start] meshtastic (band 868)\n"), "spi\n"),
+    ("ERR   meshtastic@r9: no such radio\n", ""), ("OK    Run plan for 'meshtastic@r9': 1 component(s) in order.\n", ""),
+    (PLAN.format(n=1, steps="  [start] other (band 868)\n"), ""), ("  [start] meshtastic (band 868)\n", "")])
+def test_the_backend_read_is_the_path_the_radios_start_would_run(tmp_path, plan, want):
+    # red-before (0b7f7320): the form read the `value` line of `lhpc config ... backend` -> "spi" for every plan
+    (tmp_path / "plan.txt").write_text(plan)
+    lh = tmp_path / "lhpc"
+    lh.write_text('#!/bin/sh\ncase "$*" in\n  "stack start meshtastic@r9") cat "${0%/*}/plan.txt";;\n'
+                  '  "config meshtastic@r9 backend") printf "value   = spi\\n";;\nesac\n')
+    lh.chmod(0o755)
+    r, _ = source_only(tmp_path, "form mt_be rid=r9")
+    assert r.returncode == 0 and r.stdout, r.stderr
+    out = subprocess.run(["bash", "-c", r.stdout.replace("{LH}", str(lh))], stdin=subprocess.DEVNULL, cwd=tmp_path,
+                         capture_output=True, text=True, timeout=60, check=False)
+    assert (out.returncode, out.stdout) == (0, want), out.stderr[-1500:]
 
 
 @pytest.mark.parametrize("brv, stop", [("0.1.2 True", None), ("0.1.10 True", None), ("0.1.1 True", "bridge 0.1.1, EU_433 True"),
