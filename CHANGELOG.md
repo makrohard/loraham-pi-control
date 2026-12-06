@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.14.9
+
+Breaking release!
+
+This release removes the Dependency Overview page (`/dependencies`) and the Auto-install cards, and renames two
+Install entries; their places are now under Apps › LoRaHAM Pi Control › Install.
 
 - Dashboard: drag cards by their header into any order and rows (press and hold on phones, a Move button by keyboard);
   the layout is kept per browser.
@@ -63,6 +68,7 @@ Fixed
 
 Upgrading from 0.14.8
 
+- A bookmark of `/dependencies` no longer opens; use Apps › LoRaHAM Pi Control › Install › Dependencies.
 - On a PC, Meshtastic runs on a USB stick from its dev lane: `lhpc update meshtastic --source dev --yes` switches the
   source build and builds it.
 
