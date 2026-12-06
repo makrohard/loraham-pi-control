@@ -111,6 +111,19 @@ def test_cli_expose_due_off_a_terminal_refuses_and_writes_nothing(tmp_path, monk
     assert _snapshot(paths) == before
 
 
+def test_cli_expose_due_asks_the_replacement_as_a_question_not_an_error(tmp_path, monkeypatch, capsys):
+    # on a terminal the real prompt runs; the empty stdin answers no (EOF)
+    svc, paths = _box(tmp_path, monkeypatch)
+    before = _snapshot(paths)
+    assert _cli(monkeypatch, svc, tty=True) == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert "Exposing REPLACES the server certificate — nothing was saved yet" in lines, out
+    assert [ln for ln in lines if ln.split()[:1] == ["ERR"]] == [], out
+    assert "Replace the server certificate? [y/N] " in out and "Aborted." in out
+    assert _snapshot(paths) == before
+
+
 def test_cli_expose_with_the_flag_replaces_keeping_the_key_and_every_name(tmp_path, monkeypatch,
                                                                          capsys):
     svc, paths = _box(tmp_path, monkeypatch, dns=("pi.local", "box.lan"))

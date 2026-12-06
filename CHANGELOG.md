@@ -7,6 +7,10 @@
 - Home: a USB radio's card shows a USB mark, green when its stick is plugged in (its port on hover), red when a start
   would be refused for its stick (the reason on hover); each running stack's heading links its own RF log.
 
+Fixed
+
+- `lhpc webserver expose`: the question to replace the server certificate no longer shows as an `ERR` line.
+
 ## 0.15.0
 
 Breaking release!

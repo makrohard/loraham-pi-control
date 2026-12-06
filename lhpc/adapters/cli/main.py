@@ -1901,8 +1901,11 @@ def _run(argv: list[str] | None = None) -> int:
             if r.data.get("reason") != "certificate-replacement":
                 return _render(r)
             # The installed certificate would be REPLACED: nothing was written. The consent is bound
-            # to the shown replacement's digest, checked again under the PKI lock.
-            _render(r)
+            # to the shown replacement's digest, checked again under the PKI lock. Printed without the
+            # OK/ERR label: it is a question, not a failure.
+            print(r.summary)
+            for line in r.details:
+                print(line)
             if not sys.stdin.isatty():
                 print("\nNot on a terminal: nothing was written. To replace the certificate, run the "
                       "same command with --replace-certificate.")
