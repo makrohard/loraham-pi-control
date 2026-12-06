@@ -398,7 +398,7 @@ try:
         ("#10", "/stacks/kiss/menu/stackrow-kiss", "t", True, "Source / profile current / installed-unvalidated"),
         ("#11", "/stacks/graywolf/menu/stackrow-graywolf", "t", False, "Rebuild available"),
         ("#11", "/stacks/graywolf/menu/stackrow-graywolf", "t", True, "Check upstream"),
-        ("#12", "/stacks/daemon/menu/stackrow-daemon", "t", True, "installed radiolib source checkout (src/RadioLib)"),
+        ("#12", "/stacks/daemon/menu/stackrow-daemon", "t", True, "satisfied radiolib source checkout (src/RadioLib) · required"),
         ("#15", "/stacks/kiss/menu/stackrow-kiss", "t", True, "loraham-daemon: running"),
         ("#15", "/stacks/graywolf/menu/stackrow-graywolf", "t", True, "loraham-kiss-tnc: running (433 MHz)"),
         ("#19", "/stacks", "t", True, "satisfied git · required"),
