@@ -15,6 +15,7 @@
     var logbox = root.querySelector("#ai-logbox");
     var complog = root.querySelector("#ai-complog");
     var badge = root.querySelector("#ai-status");
+    var abortForm = root.querySelector("#ai-abort");
     var ci = 0, co = 0;                              // component-log stream cursor
     var COMPLOG_MAX = 1500000;                       // big scrollback, front-trimmed
     var runId = runCard.getAttribute("data-run") || "";
@@ -89,6 +90,7 @@
         setBadge("completed with failures", "badge-failed");
       else if (st.state === "aborted") setBadge("aborted by operator", "badge-stopped");
       else setBadge("ended unexpectedly — incomplete", "badge-failed");
+      if (!d.running && abortForm) abortForm.hidden = true;   // the run ended: nothing to abort
       var log = d.log || {};
       if (typeof log.offset === "number") {
         if (log.offset < offset) { offset = 0; logbox.textContent = ""; }

@@ -194,7 +194,7 @@
         {% if collapsed %}(historical, in execution order){% else %}(live, in execution order){% endif %}</p>
       <pre class="logbox logbox-half" id="ai-complog">{% if collapsed %}{{ complog_seed }}{% endif %}</pre>
       {% if running %}
-      <form method="post" action="{{ url_for('auto_install_abort_route') }}" class="inline">
+      <form method="post" action="{{ url_for('auto_install_abort_route') }}" class="inline" id="ai-abort">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         {% if in_tree %}<input type="hidden" name="from" value="tree">{% endif %}
         <input type="hidden" name="run_id" value="{{ st.run_id }}">
