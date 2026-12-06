@@ -97,13 +97,14 @@ def test_the_reboot_step_reads_the_boot_id_before_and_waits_for_a_new_one():
     assert at == sorted(at) and at[2] == at[1] + 1
 
 
-def _guest_install(tmp_path, frm, block):
+def _guest_install(tmp_path, frm, block, doc="README.md"):
     """guest-install.sh as the guest runs it, against stubs: curl writes a no-op bootstrap, sudo runs its command, the
-    clone already exists, and the README's manual block is `block` (after its clone line)."""
+    clone already exists, and the manual block of the install doc `doc` is `block` (after its clone line)."""
     home, bin_ = tmp_path / "home", tmp_path / "bin"
     src = home / "loraham-pi-control" / "src" / "loraham-pi-control"
     (src / ".git").mkdir(parents=True)
-    (src / "README.md").write_text("### Manual — clone / venv / bootstrap\n\n```bash\n"
+    (src / doc).parent.mkdir(parents=True, exist_ok=True)
+    (src / doc).write_text("### Manual — clone / venv / bootstrap\n\n```bash\n"
                                    "git clone https://github.com/makrohard/loraham-pi-control.git x\n" + block + "\n```\n")
     bin_.mkdir()
     stubs = {"curl": 'while [ $# -gt 1 ]; do [ "$1" = -o ] && echo true > "$2"; shift; done',
@@ -122,6 +123,16 @@ def test_the_lane_adds_no_cli_link_to_the_commits_block(tmp_path):
     assert p.returncode == 0 and not is_link, p.stdout + p.stderr
 
 
+@pytest.mark.parametrize("doc", ["README.md", "docs/install-pi.md"])
+def test_the_install_runs_the_block_of_the_commits_install_doc(tmp_path, doc):
+    # The manual install moved from README.md to docs/install-pi.md in 0.15.1; a FROM of either shape installs, and the
+    # guest names the file it read in ~/install-doc for topic.sh's units line.
+    p, _ = _guest_install(tmp_path, "7da3c7dff23f9bc5ad7dbf61b53dfa857ebd56be", "touch block-ran", doc)
+    home = tmp_path / "home"
+    assert p.returncode == 0 and (home / "block-ran").is_file(), p.stdout + p.stderr
+    assert (home / "install-doc").read_text().strip() == str(home / "loraham-pi-control/src/loraham-pi-control" / doc)
+
+
 @pytest.mark.parametrize("frm", ["v0.13.2", "7da3c7df", "main"])
 def test_the_install_takes_a_full_commit_sha_only(tmp_path, frm):
     p, _ = _guest_install(tmp_path, frm, "true")
@@ -136,7 +147,8 @@ def test_the_lane_needs_no_state_of_main():
 
 def _topic(tmp_path, fault):
     """topic.sh as the job runs it, with the VM steps stubbed and every ssh answer from a stub guest; `fault` names the
-    one observation whose ssh call fails (rc 255)."""
+    one observation whose ssh call fails (rc 255). The units line comes only from the file the guest named in
+    ~/install-doc, expanded in the guest (the runner must not expand it)."""
     ws = tmp_path / "ws"
     (ws / ".github" / "lane-b").mkdir(parents=True)
     (ws / ".github" / "scripts").mkdir()
@@ -151,7 +163,7 @@ g() {{ local c="$*" f={fault!r}
     "uname -m") echo aarch64;; "uname -r") echo 6.12.0-guest;; "cat /etc/os-release") echo VERSION_CODENAME=trixie;;
     "test -f /etc/rpi-issue"*) echo yes;; *"bash guest-install.sh "*) echo t_deps=1; echo t_install=1;;
     "cat /proc/sys/kernel/random/boot_id") [ "$f" = bootid ] && return 255; echo {_B0};;
-    *"# installs the units"*) [ "$f" = unitsline ] && return 255; echo "lhpc self-update --repair-integration   # installs the units";;
+    *"# installs the units"*'"$(cat ~/install-doc)"'*) [ "$f" = unitsline ] && return 255; echo "lhpc self-update --repair-integration   # installs the units";;
     *"command -v lhpc"*) [ "$f" = commandv ] && return 255; echo /home/lhpc/.local/bin/lhpc;;
     *"is-active lhpc-web.service lhpc-nginx.service"*)
       if [ "$f" = isactive-rc ]; then   # the remote shell runs the job's own command; its systemctl prints both lines, rc 7

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs IN the guest as its user: the documented install of one LHPC commit (README "Manual install" steps 4 and 5).
+# Runs IN the guest as its user: the documented install of one LHPC commit ("Manual install" steps 4 and 5 of the
+# install doc: README.md, or docs/install-pi.md from 0.15.1).
 #   guest-install.sh <commit sha, 40 hex>
-# Step 4: the README's curl, the sha in place of main, so bootstrap-deps.sh is the commit's own. Step 5: the README's
+# Step 4: the install doc's curl, the sha in place of main, so bootstrap-deps.sh is the commit's own. Step 5: its
 # manual block, with the stated test-only deviation (RUN QEMU-B): `git reset --hard FROM` right after the clone, so
-# the rest of the block is read from the README AT FROM and run as written there; the lane adds nothing to it (a
-# block that does not put `lhpc` on the login PATH fails the job's PATH check). The order is the README's (step 4
+# the rest of the block is read from the install doc AT FROM and run as written there; the lane adds nothing to it (a
+# block that does not put `lhpc` on the login PATH fails the job's PATH check). The order is the install doc's (step 4
 # installs git, which the clone in step 5 needs). Prints t_<step>=<s>.
 set -euo pipefail
 FROM=$1
@@ -27,10 +28,14 @@ clone() {
 
 lhpc_install() {
   [ -d "$SRC/.git" ] || clone
-  # The rest of the README block at FROM, after its clone line, up to the closing fence.
-  awk '/Manual — clone \/ venv \/ bootstrap/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b{print}' "$SRC/README.md" \
+  # The install doc at FROM (docs/install-pi.md from 0.15.1, README.md before); topic.sh reads the same file.
+  local doc=$SRC/docs/install-pi.md
+  [ -f "$doc" ] || doc=$SRC/README.md
+  echo "$doc" > "$HOME/install-doc"
+  # The rest of its manual block, after its clone line, up to the closing fence.
+  awk '/Manual — clone \/ venv \/ bootstrap/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b{print}' "$doc" \
     | sed -n '/^git clone /,$p' | tail -n +2 > "$HOME/manual-block.sh"
-  echo "--- the README block at $FROM after the clone (run as written):"; cat "$HOME/manual-block.sh"
+  echo "--- the block of $doc at $FROM after the clone (run as written):"; cat "$HOME/manual-block.sh"
   [ -s "$HOME/manual-block.sh" ]
   bash -euo pipefail "$HOME/manual-block.sh" < /dev/null
 }

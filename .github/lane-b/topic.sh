@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The from-topic job (lane-b.yml, a stated lane deviation): a fresh Pi OS guest booted the documented way, then the
-# documented install of one LHPC commit (its own bootstrap-deps.sh and its README's manual block), the reboot and
-# step 8's units line; lhpc-web and lhpc-nginx must then both be active.
+# documented install of one LHPC commit (its own bootstrap-deps.sh and the manual block of its install doc: README.md,
+# or docs/install-pi.md from 0.15.1), the reboot and step 8's units line; lhpc-web and lhpc-nginx must then both be
+# active.
 #   topic.sh <commit sha, 40 hex>
 # Needs WORK (the verified images, key, key.pub) and EV. Measurements go to $EV/measurements.txt.
 set -euo pipefail
@@ -27,7 +28,7 @@ hk=$(uname -r) || fail "the runner kernel cannot be read"
 [ -n "$hk" ] || fail "the runner kernel read empty"
 python3 "$GITHUB_WORKSPACE/.github/scripts/lane_b.py" identity "$hk" "$EV/guest"
 
-# README steps 4 and 5 at FROM (the stated reset), then step 6 (reboot), then step 8's units line for a manual install.
+# Install doc steps 4 and 5 at FROM (the stated reset), then step 6 (reboot), then step 8's units line for a manual install.
 gcp "$LB/guest-install.sh" guest-install.sh
 start_samplers
 t0=$(now); irc=0; g "SVC_CALL_BOUND_S=${SVC_CALL_BOUND_S:-90} bash guest-install.sh $FROM" > "$EV/install.txt" 2>&1 || irc=$?
@@ -41,9 +42,9 @@ t0=$(now); g 'sudo systemctl reboot' || true
 b1=$(wait_reboot "$BOUND" "$b0") || fail "no new boot id within $BOUND s: the guest did not reboot"
 wait_up "$BOUND" > /dev/null || fail "not up after the reboot"
 t1=$(now); m reboot_s $(( t1 - t0 )); m boot_id_before "$b0"; m boot_id_after "$b1"
-line=$(g "grep -m1 '# installs the units' ~/loraham-pi-control/src/loraham-pi-control/README.md" | sed 's/ *#.*$//')
+line=$(g "grep -m1 '# installs the units' \"\$(cat ~/install-doc)\"" | sed 's/ *#.*$//')
 printf '%s\n' "$line" > "$EV/units-line.txt"
-case "$line" in "lhpc self-update --repair-integration"*) ;; *) fail "the README at $FROM has no units line" ;; esac
+case "$line" in "lhpc self-update --repair-integration"*) ;; *) fail "the install doc at $FROM has no units line" ;; esac
 [[ $line != *$'\n'* ]] || fail "the units line is not one line"
 q=$(printf %q "$line") || fail "the units line cannot be quoted"
 g 'bash -lc "command -v lhpc"' > "$EV/command-v.txt" 2>&1 || fail "lhpc is not on the login PATH (see command-v.txt)"
