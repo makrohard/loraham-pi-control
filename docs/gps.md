@@ -110,7 +110,7 @@ meshcom-gps` is refused unless the current plan uses that feed.
 
 | Source | Use when | Notes |
 |---|---|---|
-| `auto` | default | gpsd on `127.0.0.1:2947` if one is listening, otherwise no position; never refuses a start |
+| `auto` | default | gpsd on `127.0.0.1:2947` if one is listening, otherwise no position; never refuses a start. A gpsd with no receiver: the stacks run without position and show `no receiver`; a receiver plugged in later is used without a restart |
 | `gpsd` | almost always | USB receiver, HAT, or a GPS server on the network all look the same through gpsd; `--host` reaches a gpsd on another box |
 | `nmea` | no gpsd, one consumer | opens the device directly, so gpsd must **not** also own it. Bootstrap skips gpsd once `source = nmea` is saved (or pass `--no-time-source`) — see below |
 | `fixed` | the station does not move | no receiver needed |
@@ -179,7 +179,8 @@ exists long before position flows).
 |---|---|
 | `running` | position is flowing: sentences that carry a valid fix |
 | `running` (warning) | source reachable, no fix yet; a cold receiver needs minutes |
-| `degraded` | the source went away, or stopped delivering |
+| `running` (`no receiver`) | source `auto` and the feed has received nothing since it started; the line names `lhpc gps --source fixed\|off` |
+| `degraded` | a source that delivered went away or stopped delivering; with an explicit source also one that never delivered |
 | start refused | the source was unreachable at startup; the feed is cleaned up rather than left inert |
 
 When the source returns, the stack goes back to `running` without a restart. A stopped feed

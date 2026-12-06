@@ -206,7 +206,7 @@ class LifecycleOpsMixin:
             return True, ev
         if getattr(getattr(self.config(), "gps", None), "source", "") == "auto":
             st = self.gps_feed_state(comp, inst) or {}
-            if str(st.get("state", "")) in ("starting", "source-lost"):
+            if str(st.get("state", "")) in gps.AUTO_SOFT_STATES:
                 return True, ("running WITHOUT position (auto: "
                               f"{st.get('detail') or st.get('state')}; the feed stays up "
                               "and reconnects if gpsd delivers later)")

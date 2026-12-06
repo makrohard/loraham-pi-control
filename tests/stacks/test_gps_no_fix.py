@@ -17,11 +17,14 @@ import time
 import pytest
 from htmlq import parse
 
+from lhpc.core import gps
+from lhpc.core.model import RunState
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult as CR
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 from lhpc.core.status import StatusProber
+from seams import entry_args, exe
 
 CHRONY = ("chronyc", "-n", "-c", "sources")
 GPSD = ("systemctl", "is-active", "gpsd.service")
@@ -33,8 +36,8 @@ def _svc(tmp_path, commands=None):
     return ControllerService(system=FakeSystem(commands=commands or {}).system, paths=Paths(runtime_root=tmp_path))
 
 
-def _marker(tmp_path, payload):
-    d = tmp_path / "state" / "gps" / "meshtastic"
+def _marker(tmp_path, payload, stack="meshtastic"):
+    d = tmp_path / "state" / "gps" / stack
     d.mkdir(parents=True, exist_ok=True)
     (d / "readiness.json").write_text(payload if isinstance(payload, str) else json.dumps(payload))
 
@@ -73,15 +76,15 @@ def test_r2_an_unreadable_stale_or_foreign_marker_never_reads_fix_or_no_fix(tmp_
     assert _fix(tmp_path).get("gps.fix") == ""
 
 
-def _snapshot_with(svc, evidence):
+def _snapshot_with(svc, evidence, stack="meshtastic"):
     from lhpc.core.model import ComponentStatus, RunState
     from lhpc.core.status import Snapshot, StackStatus
-    st = svc.stack("meshtastic")
+    st = svc.stack(stack)
     snap = Snapshot(runtime_root_exists=True)
     ss = StackStatus(stack=st)
     for comp in st.components:
         ss.components[comp.id] = ComponentStatus(component_id=comp.id, run_state=RunState.RUNNING,
-                                                 evidence=dict(evidence) if comp.id == "meshtastic-gps" else {})
+                                                 evidence=dict(evidence) if comp.id == gps.FEED_COMPONENTS[stack] else {})
     snap.stacks.append(ss)
     return snap
 
@@ -165,3 +168,86 @@ def test_r7_reach_0_with_the_gpsd_checks_unrunnable_says_not_known(missing):
             return {"chronyc": _src("0"), "pgrep": PROC, "systemctl": ACTIVE}[argv[0]]
     assert [f.prefix + f.text for f in clock.gps_time_line(Runner())] == [
         "  gps time: chrony has no GPS samples (reach 0); whether gpsd runs is not known"]
+
+
+# --- GPS `auto` with no receiver: info, not degraded (a gpsd that runs with no receiver on a fresh PC) ---------------
+
+FEED_STACKS = ["meshcore", "meshtastic", "meshcom"]       # the three GPS feeds share one status verdict
+HINT = "no GPS receiver (auto): running without position; to choose: lhpc gps --source fixed|off"
+
+
+def _feed_status(tmp_path, stack, marker, source=None):
+    """The stack's GPS feed component through the public status path (build_snapshot), its bare feed running (one
+    process, no instance token) with `marker` written; `source` sets `[gps] source` (none set = auto)."""
+    svc = _svc(tmp_path)
+    if source:
+        (tmp_path / "config" / "local.toml").write_text(f'[gps]\nsource = "{source}"\n')
+    if marker is not None:
+        _marker(tmp_path, marker, stack)
+    comp = next(c for c in svc.stack(stack).components if c.id == gps.FEED_COMPONENTS[stack])
+    table = {500: [exe(comp.process, f"/x/{comp.process.exec_name}"), *entry_args(comp.process),
+                   *comp.process.all_args]}
+    svc = ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
+    return svc.build_snapshot(fresh=True).stack(stack).components[comp.id]
+
+
+@pytest.mark.parametrize("stack", FEED_STACKS)
+@pytest.mark.parametrize("state", ["starting", "source-lost"])
+def test_auto_with_no_receiver_runs_without_position_not_degraded(tmp_path, stack, state):
+    """RED before: degraded ("source not delivering"). auto + a feed that never heard from a receiver is healthy."""
+    st = _feed_status(tmp_path, stack, _feed(state, sentences=0, detail="waiting for sentences"))
+    assert (st.run_state, st.evidence.get("gps.fix")) == (RunState.RUNNING, "no-receiver"), st.evidence
+
+
+@pytest.mark.parametrize("marker", [
+    ("starting", {"sentences": 5}),          # a receiver was there this run and stopped: lost, not missing
+    ("stale", {}),                           # the bridge writes stale only after ready (sentences > 0)
+    None,                                    # a running feed without a marker
+], ids=["receiver-was-there", "stale", "no-marker"])
+def test_auto_with_a_lost_receiver_or_no_marker_still_degrades(tmp_path, marker):
+    st = _feed_status(tmp_path, "meshcore", marker and _feed(marker[0], **marker[1]))
+    assert st.run_state is RunState.DEGRADED and st.evidence.get("gps.fix") == "", (st.run_state, st.evidence)
+
+
+@pytest.mark.parametrize("stack", FEED_STACKS)
+def test_an_explicit_gpsd_source_without_sentences_still_degrades(tmp_path, stack):
+    st = _feed_status(tmp_path, stack, _feed("starting", sentences=0), source="gpsd")
+    assert st.run_state is RunState.DEGRADED and st.evidence.get("gps.fix") == "", (st.run_state, st.evidence)
+
+
+def test_the_meshcore_page_and_lhpc_status_show_no_receiver_with_the_hint(web, tmp_path, monkeypatch):
+    """RED before: no badge, no line. (The snapshot is stood in for; the typed state is the tests above.)"""
+    svc = _svc(tmp_path)
+    snap = _snapshot_with(svc, {"gps.fix": "no-receiver"}, stack="meshcore")
+    monkeypatch.setattr(ControllerService, "build_snapshot", lambda self, *a, **k: snap)
+    doc = parse(web(service_factory=lambda: svc).get("/stacks/meshcore/body").get_data(as_text=True))
+    badges = doc.within(doc.by_id("comp-meshcore-gps")).find("span", **{"data-state": "no-receiver"})
+    assert [(b.text, "lhpc gps --source fixed|off" in b["title"]) for b in badges] == [("no receiver", True)]
+    lines = [d.strip() for d in svc.status("meshcore").details]
+    i = next(n for n, d in enumerate(lines) if d.split()[:1] == ["meshcore-gps"])
+    assert lines[i + 1] == HINT
+
+
+def _gate(tmp_path, monkeypatch):
+    """The START gate's verdict (`_gps_feed_admission`) on the meshtastic feed, with no readiness wait."""
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    monkeypatch.setattr(type(svc), "ENDPOINT_VERIFY_TIMEOUT_S", 0.0, raising=False)
+    return svc._gps_feed_admission(next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic-gps"))
+
+
+@pytest.mark.parametrize("source", ["auto", "gpsd"])
+@pytest.mark.parametrize("marker", [
+    ("ready", {}), ("connected", {}), ("starting", {"sentences": 0}), ("source-lost", {"sentences": 0}),
+    ("starting", {}), ("stale", {}), None,
+], ids=["ready", "connected", "starting-0", "source-lost-0", "starting-3", "stale-3", "no-marker"])
+def test_status_is_never_softer_than_the_start_gate(tmp_path, monkeypatch, source, marker):
+    """A feed that status calls healthy is one the start gate admits: a change that softens status alone fails."""
+    st = _feed_status(tmp_path, "meshtastic", marker and _feed(marker[0], **marker[1]), source=source)
+    if st.run_state is RunState.RUNNING:
+        assert _gate(tmp_path, monkeypatch)[0], (source, marker)
+
+
+def test_the_start_gate_refuses_a_receiver_that_stopped_under_auto(tmp_path, monkeypatch):
+    """A stale feed (its receiver delivered, then stopped) is never one of auto's soft states."""
+    _marker(tmp_path, _feed("stale"))
+    assert _gate(tmp_path, monkeypatch) == (False, "source not reachable (stale)")

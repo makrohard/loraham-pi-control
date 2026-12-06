@@ -450,6 +450,18 @@ def marker_is_fresh(got: dict, now: float, max_age: float = MARKER_MAX_AGE_S) ->
     return _finite(updated) and -max_age <= now - updated <= max_age
 
 
+# The two states a live feed writes while its upstream is missing (no gpsd, or a gpsd that sends nothing).
+AUTO_SOFT_STATES = ("starting", "source-lost")
+
+
+def auto_no_receiver(source: str, marker: dict) -> bool:
+    """Under `auto`, is this feed waiting for an upstream it has never heard from (no receiver)? Its counters
+    live for the feed process, so a receiver that delivered and then stopped keeps `sentences > 0`: lost, not
+    missing."""
+    return (source == "auto" and str(marker.get("state", "")) in AUTO_SOFT_STATES
+            and marker.get("sentences", 0) == 0)
+
+
 def marker_owner_pid(got: dict) -> int | None:
     """The feed pid a readiness marker names, or None. The pid is REQUIRED, not a bonus: the
     bridge writes it on every refresh, so a marker without one is not from a feed we are running.

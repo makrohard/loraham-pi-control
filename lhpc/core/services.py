@@ -528,7 +528,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     binary_cover[cid] = rec
         owned = self._lifecycle().owned_running()
         snap = StatusProber(self._system, self._paths, binary_cover=binary_cover, owned_running=owned,
-                            sources=sources, cache=None if fresh else source_cache.SHARED,
+                            gps_source=self.config().gps.source, sources=sources, cache=None if fresh else source_cache.SHARED,
                             instance_endpoints=lambda t: instances.status_endpoints(self, t, owned)).assess_stacks(
                                 tuple(instances.stack_as(self, s, instances.live) for s in self.stacks()))   # B1 note C2
         self._overlay_runtime_bands(snap)

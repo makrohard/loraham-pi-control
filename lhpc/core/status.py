@@ -68,7 +68,7 @@ class StatusProber:
     def __init__(self, system: System, paths: Paths,
                  binary_cover: dict | None = None,
                  instance_endpoints: dict | None = None, sources: bool = True,
-                 cache=None, owned_running: dict | None = None) -> None:
+                 cache=None, owned_running: dict | None = None, gps_source: str = "") -> None:
         self._system = system
         self._sources = sources                  # False: no git per source (`build_snapshot`)
         self._cache = cache                      # a `source_cache.SourceCache` for the git part, or None
@@ -87,6 +87,9 @@ class StatusProber:
         # running even when the spec no longer matches its argv: one started by an older LHPC,
         # before its argv gained an instance token (A §2.3 "across the update", T-R6).
         self._owned_running = owned_running or {}
+        # The configured `[gps] source`, passed in by the service like `binary_cover`: under `auto` a feed that
+        # never heard from a receiver is healthy without position (gps.auto_no_receiver).
+        self._gps_source = gps_source
         # {component_id: pids} the listed copies run (their own token or record): never another instance's (C7, W286).
         # ONE /proc/net/tcp read and ONE /proc cmdline table per whole-snapshot assessment (set by
         # `assess_stacks`); None outside it, so a standalone `assess_component` still reads fresh.
@@ -226,7 +229,8 @@ class StatusProber:
             status.evidence["gps.feed"] = feed_note
             # F2: a feed reachable without a fix is healthy (a cold receiver takes minutes), but it reads
             # "no fix" until it has one: the clock cannot follow a fix that does not exist yet.
-            status.evidence["gps.fix"] = {"ready": "fix", "connected": "no-fix"}.get(feed_state, "")
+            status.evidence["gps.fix"] = {"ready": "fix", "connected": "no-fix",
+                                          "no-receiver": "no-receiver"}.get(feed_state, "")
 
         status.run_state = _run_state_for_service(
             unit_states=unit_states,
@@ -386,6 +390,8 @@ class StatusProber:
             return True, f"source live ({got.get('sentences', 0)} sentences)", state
         if state == "connected":
             return True, "source reachable, waiting for a fix", state
+        if gps.auto_no_receiver(self._gps_source, got):
+            return True, "no GPS receiver (source auto): running without position", "no-receiver"
         return False, f"source not delivering ({got.get('detail') or state or 'unknown'})", state
 
     def _assess_endpoints(
@@ -575,6 +581,8 @@ def component_note(status) -> str:
     ev = getattr(status, "evidence", None) or {}
     if ev.get("gps.fix") == "no-fix":
         return "no fix yet (the receiver is reachable)"
+    if ev.get("gps.fix") == "no-receiver":
+        return "no GPS receiver (auto): running without position; to choose: lhpc gps --source fixed|off"
     if getattr(getattr(status, "run_state", None), "value", "") not in ("degraded", "failed"):
         return ""
     if ev.get("gps.feed") and ev.get("gps.fix") != "fix":
