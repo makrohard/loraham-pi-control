@@ -193,6 +193,8 @@
        <details class="radiobox" id="radiobox-{{ key }}" open>
         <summary>
           <h2>{% if r.rid %}{{ r.name }} ({{ r.rid }}, {{ r.band }} MHz){% else %}{{ where }}{% endif %}{% if r.stray %} <span class="pill">no listed radio</span>{% endif %}</h2>
+          {# a USB radio's stick: green = plugged in (its port on hover), red = a start would be refused (why on hover) #}
+          {% if r.usb %}<span class="badge badge-{{ 'running' if r.usb.connected else 'failed' }}" id="rd-usb-{{ key }}" title="{{ r.usb.title }}">USB</span> {% endif %}
           {{ daemon_badge(r.daemon, "rd-badge-" ~ key) }}
         </summary>
         <div class="body">

@@ -2639,7 +2639,7 @@ class LifecycleOpsMixin:
         booting = sorted(cid for cid in running if self._component_booting(cid))
         insts = [k for ss in snap.stacks if set(ss.components) & set(running) for k in instances.running_keys(self, ss.stack.id)]
         return ("R:" + ",".join(running) + ";D:" + ",".join(usable) + ";I:" + ",".join(marks) + ";RR:" + ",".join(rr)
-                + ";B:" + ",".join(booting) + ";N:" + ",".join(insts)
+                + ";B:" + ",".join(booting) + ";N:" + ",".join(insts) + ";U:" + radio_start.usb_signature(self)  # U: a stick plugged, pulled or moved
                 + ";M:" + "+".join(self.radio_bands())   # a band added or removed reflows the columns -> force a reload
                 + ";RM:" + _rm.members_signature(self)   # B6: a member connected, disconnected or removed
                 + ";S:" + radio_start.shown_signature(self, snap))  # B11: a Home row's shown state flipped

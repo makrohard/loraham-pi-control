@@ -18,10 +18,10 @@ TWO_433 = (radios.Radio("r1", "left", "uputronics", "433", ce="ce0"), radios.Rad
 STATUS = "STATUS ID={} BOUND=- RADIO=READY TX=0 TXMODE={} CADWAIT=1500 CADRSSI=-90\n"
 
 
-def _page(web, tmp_path, rows=TWO_433, replies=None):
+def _page(web, tmp_path, rows=TWO_433, replies=None, sys_root=None):
     if rows is not None:
         radios_fixture.write(tmp_path, rows)
-    fake = FakeSystem(unix_replies=replies or {})
+    fake = FakeSystem(unix_replies=replies or {}, sys_root=sys_root)
     r = web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))).get("/")
     return r, parse(r.get_data(as_text=True))
 
@@ -176,3 +176,53 @@ def test_a_hardware_list_that_cannot_be_read_shows_no_no_radio_card(web, tmp_pat
     assert radios.load(Paths(runtime_root=tmp_path)).kind == radios.INVALID
     r, doc = _page(web, tmp_path, rows=None)
     assert r.status_code == 200 and not _none_card(doc) and "No radio configured yet." not in doc.text
+
+
+HAT_AND_STICK = (TWO_433[0], radios_fixture.R3)                     # r1 on the Pi's pins, r3 a USB stick (MSTICK01)
+
+
+def _sysfs(tmp_path, sticks):
+    """A sysfs root listing each USB device `port: serial` of `sticks` (the service's System reads it)."""
+    base = tmp_path / "sys" / "bus" / "usb" / "devices"
+    base.mkdir(parents=True, exist_ok=True)
+    for old in base.iterdir():
+        (old / "serial").unlink()
+        old.rmdir()
+    for port, serial in sticks.items():
+        (base / port).mkdir()
+        (base / port / "serial").write_text(serial + "\n")
+    return str(tmp_path / "sys")
+
+
+@pytest.mark.parametrize("plugged", [True, False], ids=["plugged", "unplugged"])
+def test_a_usb_radios_card_marks_its_stick_before_the_daemon_badge(web, tmp_path, plugged):
+    # his word: a USB radio's card shows whether its stick is connected (green) or not (red), before the daemon badge;
+    # the hover is its port, or why a start would be refused; a board on the Pi's pins has no mark
+    root = _sysfs(tmp_path, {"1-1.3": "MSTICK01"} if plugged else {})
+    r, doc = _page(web, tmp_path, rows=HAT_AND_STICK, sys_root=root)
+    pin = doc.by_id("rd-usb-r3")
+    assert r.status_code == 200 and pin is not None and pin.text.strip() == "USB"
+    assert pin.has_class("badge-running" if plugged else "badge-failed")
+    assert pin["title"] == ("USB stick on port 1-1.3" if plugged else "no stick with serial MSTICK01 is plugged in")
+    badges = [b["id"] for b in doc.within(doc.by_id("radiobox-r3")).find("span") if (b["id"] or "").startswith("rd-")]
+    assert badges[:2] == ["rd-usb-r3", "rd-badge-r3"]                 # the pin comes first in the card's summary
+    assert doc.by_id("rd-usb-r1") is None                             # the HAT radio's card has none
+
+
+def test_the_dash_signature_changes_when_a_usb_radios_stick_is_plugged_moved_or_pulled(web, tmp_path):
+    # the pin is not live-updated by dash.js: a plug, a move to another port or a pull changes the signature, so Home
+    # reloads once; nothing changed -> the same signature
+    radios_fixture.write(tmp_path, HAT_AND_STICK)
+    fake = FakeSystem(sys_root=_sysfs(tmp_path, {}))
+    client = web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)))
+
+    def sig(sticks):
+        _sysfs(tmp_path, sticks)
+        return client.get("/api/dash-signature").get_json()["sig"]
+    absent = sig({})
+    plugged = sig({"1-1.3": "MSTICK01"})
+    assert plugged != absent
+    assert sig({"1-1.3": "MSTICK01"}) == plugged
+    moved = sig({"1-1.4": "MSTICK01"})
+    assert moved not in (plugged, absent)
+    assert sig({}) != moved

@@ -87,3 +87,17 @@ def _sysfs(root):
     fake = FakeSystem()
     fake.sys_root = str(root)
     return fake.system
+
+
+def test_usb_pin_is_the_starts_stick_answer(tmp_path, monkeypatch):
+    """Home's USB pin (radio_start.usb_pin) is the start's stick answer: none for a board on the Pi's pins or an
+    unknown model; red with the start's refusal text when the listing cannot be read or two sticks share the serial."""
+    svc = _svc(tmp_path, monkeypatch, [])
+    assert radio_start.usb_pin(svc, radios.Radio("r1", "low", "loraham", "433")) is None
+    assert radio_start.usb_pin(svc, radios.Radio("r9", "x", "no-such-model", "868", usb_serial="CHE1W868")) is None
+    unreadable = Scan(Probe.UNKNOWN, ())
+    assert radio_start.usb_pin(svc, STICK, found=unreadable) == {
+        "connected": False, "title": "the USB device list cannot be read"}
+    two = Scan(Probe.PRESENT, (_dev("1-1.2", "CHE1W868"), _dev("3-1", "CHE1W868XX")))
+    assert radio_start.usb_pin(svc, STICK, found=two) == {
+        "connected": False, "title": "more than one stick reports serial CHE1W868"}

@@ -152,6 +152,29 @@ def stick_port(serial: str, port: str, found) -> tuple:
     return port, ""
 
 
+def usb_pin(svc, row, models=None, found=None) -> dict | None:
+    """Home's USB pin for radio `row`: None for a board on the Pi's pins (or an unknown model), else whether its stick
+    is plugged in, by the start's own answer (stick_port), and the hover text: its port, or why not.
+    `models` / `found` (the USB scan): passed in by a caller that asks for several radios."""
+    m = (models or radio_models.load()).get(row.model)
+    if m is None or m.transport == "spi":
+        return None
+    port, why = stick_port(row.usb_serial, row.usb_port, _scan(svc) if found is None else found)
+    return {"connected": bool(port), "title": f"USB stick on port {port}" if port else why}
+
+
+def usb_signature(svc) -> str:
+    """The dash signature's USB term: `<rid>=<pin title>` of every enabled USB radio, so a stick plugged, pulled or
+    moved to another port reloads Home once. One USB scan per call, none without a USB radio."""
+    models = radio_models.load()
+    usb = [r for r in radios.load(svc._paths).radios
+           if r.enabled and (m := models.get(r.model)) is not None and m.transport != "spi"]
+    if not usb:
+        return ""
+    found = _scan(svc)
+    return ",".join(f"{r.id}={usb_pin(svc, r, models, found)['title']}" for r in usb)
+
+
 def usb_precheck(radio, model, system) -> str:
     """Table P (B5): "" when the radio may start, else the refusal. An SPI row always passes; a USB row is checked
     against the attached sticks and its node's access (usb_flow.start_precheck, which never raises). A node this
@@ -1646,7 +1669,7 @@ def overview_entry(svc, row, e: dict) -> dict:
                        **{k: dv.status.get(k.upper()) if up else None for k in ("radio", "txmode", "cadrssi", "cadwait")},
                        "liverssi": ch.get("LIVERSSI") if up else None,
                        "high_power": svc.high_power_state(band, dv, rid)},
-            "running": running, "startable": startable, "interactive": interactive,
+            "running": running, "startable": startable, "interactive": interactive, "usb": usb_pin(svc, row),
             "rflogs": [x for x in e["rflogs"] if not ("/" in (x.get("job") or "") and not x["job"].startswith(rid + "/"))],
             "conflict": svc._radio_competitors(running + [x for x in interactive if x.get("running")])}
 
