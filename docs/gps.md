@@ -110,7 +110,7 @@ meshcom-gps` is refused unless the current plan uses that feed.
 
 | Source | Use when | Notes |
 |---|---|---|
-| `auto` | default | gpsd on `127.0.0.1:2947` if one is listening, otherwise no position; never refuses a start. A gpsd with no receiver: the stacks run without position and show `no receiver`; a receiver plugged in later is used without a restart |
+| `auto` | default | gpsd on `127.0.0.1:2947` if one is listening, otherwise no position; no gpsd or no receiver never refuses a start. A gpsd with no receiver: the stacks run without position and show `no receiver`; a receiver plugged in later is used without a restart |
 | `gpsd` | almost always | USB receiver, HAT, or a GPS server on the network all look the same through gpsd; `--host` reaches a gpsd on another box |
 | `nmea` | no gpsd, one consumer | opens the device directly, so gpsd must **not** also own it. Bootstrap skips gpsd once `source = nmea` is saved (or pass `--no-time-source`) — see below |
 | `fixed` | the station does not move | no receiver needed |
