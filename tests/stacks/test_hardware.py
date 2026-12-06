@@ -247,8 +247,9 @@ def test_dashboard_unconfigured_shows_configure_card(tmp_path):
     app = create_app(service_factory=lambda: svc)
     app.config["SESSION_COOKIE_SECURE"] = False
     body = app.test_client().get("/").get_data(as_text=True)
-    assert "No radio configured yet." in body                             # Home's setup card (W250)
-    assert 'href="/hardware/add"' in body                                 # it opens Add Hardware
+    import htmlq
+    doc = htmlq.parse(body)
+    assert doc.within(doc.by_id("radio-none")).find("a", href="/hardware/add")   # Home's setup card opens Add Hardware (W250)
     assert "No radio hardware is set up yet." not in body                 # no banner repeats the card
 
 
