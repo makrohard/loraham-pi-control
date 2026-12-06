@@ -103,10 +103,11 @@ Flags: [CLI](cli.md#webserver).
    The bind change makes `apply` restart nginx ([applying changes](#applying-changes-and-recovery)).
 3. **Issue a device certificate** and write its bundle to a file:
    ```
-   lhpc webserver cert issue lhpc-laptop                       # prints a ONE-TIME passphrase; record it
-   lhpc webserver cert export lhpc-laptop ~/lhpc-laptop.p12    # encrypted .p12, mode 0600
+   lhpc webserver cert issue lhpc-laptop-<hostname>       # prints a ONE-TIME passphrase; record it
+   lhpc webserver cert export lhpc-laptop-<hostname> ~/lhpc-laptop-<hostname>.p12   # encrypted, 0600
    ```
-   The label is what the device's certificate chooser shows; prefix it with `lhpc-`. The console's
+   The label is what the device's certificate chooser shows; prefix it with `lhpc-` and end it with
+   the box's name, so a browser that knows two boxes tells their certificates apart. The console's
    **Webserver and mTLS proxy → Certificates** panel offers **Download .p12** on a loopback
    session only.
 4. **Copy the bundle and the server CA to the remote machine**, one file per `scp` (the panel
@@ -114,7 +115,7 @@ Flags: [CLI](cli.md#webserver).
    `config/tls/exports/`; `ca.crt` is also a plain download there,
    the path phones use):
    ```
-   scp <user>@<host>:lhpc-laptop.p12 .
+   scp <user>@<host>:lhpc-laptop-<hostname>.p12 .
    scp <user>@<host>:loraham-pi-control/config/tls/server-ca/ca.crt .
    ```
    **Never** `scp host:{a,b}`: the last argument is the destination, so the first file
@@ -127,9 +128,9 @@ Flags: [CLI](cli.md#webserver).
    ([scenarios](firewall.md#scenarios)); then apply the
    [managed firewall](firewall.md#the-managed-firewall-one-command), or open `8443` in your own.
 7. **Prove it:** `lhpc webserver verify`, browse to `https://192.168.0.10:8443/` from the remote
-   machine and pick the `lhpc-laptop` certificate. Then delete the bundle on the Pi:
-   `lhpc webserver cert discard-export lhpc-laptop && rm ~/lhpc-laptop.p12` (the certificate stays
-   valid).
+   machine and pick the `lhpc-laptop-<hostname>` certificate. Then delete the bundle on the Pi:
+   `lhpc webserver cert discard-export lhpc-laptop-<hostname> && rm ~/lhpc-laptop-<hostname>.p12`
+   (the certificate stays valid).
 
 Back to loopback: `lhpc webserver disable-remote && lhpc webserver apply`, then `verify`.
 
@@ -190,19 +191,20 @@ into its file):
 
 - **Server TLS CA** signs the HTTPS server certificate (DNS + IP SANs; `0.0.0.0` is never a
   SAN). `tls-renew` stays under the same CA.
-- **Client-auth CA** signs device certificates and the CRL.
+- **Client-auth CA** signs device certificates and the CRL. A client CA created on the box carries
+  the box's name (`LHPC Client Auth CA <hostname>`); an existing one keeps its name.
 
 Same CAs on a second box (one device certificate for both): `lhpc secrets backup` on the first,
 `lhpc secrets restore <file> --only pki` on the second ([cli](cli.md#secrets)).
 
 ```
 lhpc webserver init --dns pi.local --ip 192.168.0.10     # once; --confirm-recreate to redo
-lhpc webserver cert issue lhpc-laptop                    # one-time .p12 passphrase
-lhpc webserver cert reissue lhpc-laptop                  # rotate + new passphrase
+lhpc webserver cert issue lhpc-laptop-<hostname>                    # one-time .p12 passphrase
+lhpc webserver cert reissue lhpc-laptop-<hostname>                  # rotate + new passphrase
 lhpc webserver cert list
-lhpc webserver cert export lhpc-laptop <path> [--force]  # write the .p12 (0600; no overwrite without --force)
-lhpc webserver cert discard-export lhpc-laptop           # delete the stored .p12 (certificate kept)
-lhpc webserver cert revoke lhpc-laptop --confirm-label lhpc-laptop
+lhpc webserver cert export lhpc-laptop-<hostname> <path> [--force]  # write the .p12 (0600; --force overwrites)
+lhpc webserver cert discard-export lhpc-laptop-<hostname>           # delete the stored .p12 (certificate kept)
+lhpc webserver cert revoke lhpc-laptop-<hostname> --confirm-label lhpc-laptop-<hostname>
 lhpc webserver tls-renew                                 # new server cert, same CAs
 ```
 
@@ -280,6 +282,9 @@ it: a trust warning) and the **`.p12`** (without it, cert-requiring modes reject
 - **iOS / iPadOS**: AirDrop or mail both files, install each profile (Settings → *Profile
   Downloaded*), finish under Settings → General → *VPN & Device Management*; for the CA also
   Settings → General → About → *Certificate Trust Settings* → enable full trust.
+
+`400 Bad Request` with `The SSL certificate error`: the browser sent another box's certificate; pick
+the one labelled for this box.
 
 ### Revocation
 

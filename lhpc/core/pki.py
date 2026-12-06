@@ -447,9 +447,15 @@ def init_server_ca(paths: Paths, *, days: int = _CA_DAYS_DEFAULT, force: bool = 
                     validity=validity)
 
 
+def client_ca_name(box: str = "") -> str:
+    """The client CA's common name: the box's name appended, so a browser that holds client
+    certificates of two boxes tells them apart; cut to the X.509 limit of 64 characters."""
+    return f"LHPC Client Auth CA {box.strip()}".strip()[:64]
+
+
 def init_client_ca(paths: Paths, *, days: int = _CA_DAYS_DEFAULT, force: bool = False,
-                   validity=None) -> dict:
-    return _init_ca(paths, _CLIENT_CA, "LHPC Client Auth CA", days=days, force=force,
+                   validity=None, box: str = "") -> dict:
+    return _init_ca(paths, _CLIENT_CA, client_ca_name(box), days=days, force=force,
                     validity=validity)
 
 

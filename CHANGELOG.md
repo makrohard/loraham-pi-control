@@ -10,6 +10,8 @@
 Fixed
 
 - `lhpc webserver expose`: the question to replace the server certificate no longer shows as an `ERR` line.
+- Client certificates: a newly created client CA carries the box's name and the docs label each certificate
+  per box (`lhpc-laptop-<hostname>`), so a browser that knows two boxes tells them apart.
 
 ## 0.15.0
 

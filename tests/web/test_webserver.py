@@ -2076,6 +2076,21 @@ def test_init_bootstraps_pki(tmp_path):
     assert pki.cas_are_distinct(svc._paths)
 
 
+@pytest.mark.parametrize("box,cn", [
+    ("lhpc-test", "LHPC Client Auth CA lhpc-test"),
+    ("b" * 63, ("LHPC Client Auth CA " + "b" * 63)[:64]),   # a long host name never breaks the init
+    ("", "LHPC Client Auth CA"),                            # host name unreadable: the plain name
+], ids=["box-name", "cut-to-64", "no-box-name"])
+def test_init_names_the_client_ca_after_the_box(tmp_path, monkeypatch, box, cn):
+    # a browser that holds client certificates of two boxes tells them apart by the CA name
+    svc = _svc_webserver_service(tmp_path)
+    monkeypatch.setattr(svc, "box_name", lambda: box)
+    assert svc.webserver_init(dns_sans=["pi.local"]).ok
+    st = pki.pki_status(svc._paths)
+    assert st["client_ca"]["subject"] == f"CN={cn}" and len(cn) <= 64
+    assert st["server_ca"]["subject"] == "CN=LHPC Server TLS CA"
+
+
 def test_webserver_log_tail_reads_nginx_logs(tmp_path):
     from lhpc.core import runtime_fs
     svc = _svc_webserver_service(tmp_path)

@@ -359,7 +359,7 @@ class WebserverOpsMixin:
                                             f"the unverified clock ({exc}); no PKI was created "
                                             "or replaced")
                 _pki.init_server_ca(self._paths, force=True, validity=validity)
-                _pki.init_client_ca(self._paths, force=True, validity=validity)
+                _pki.init_client_ca(self._paths, force=True, validity=validity, box=self.box_name())
                 _pki.issue_server_cert(self._paths, dns_sans=dns, ip_sans=ips,
                                        days=cfg.server_cert_days, validity=validity)
                 _pki.reset_client_state(self._paths, validity=validity)     # new client CA
