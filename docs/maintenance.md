@@ -179,7 +179,7 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
 | R7 | **MAINTAINING.md:** one line plus a link per step; where it disagrees with a linked doc, the linked doc is right |
 | R8 | **CHANGELOG entries:** one or two lines in the operator's words. The why, measurements and history go to the docs or the commit. Tooling and test changes get no entry. Released sections are not corrected for a minor inaccuracy |
 | R9 | **Upgrade steps:** before 1.0.0, an upgrade problem is a step under "Upgrading from …" in the CHANGELOG, never one-time migration code |
-| R10 | **Major and minor sections:** major changes only, no history back and forth; written once before the tag, upgrade steps kept |
+| R10 | **Release sections:** every release section, a patch too, is short and has three parts in this order: What breaks, How to fix (the R9 "Upgrading from …" steps), Main features; a release that breaks something opens with the line `Breaking release!`. An empty part is left out; a section of pin moves alone is that list. Major changes only, no history back and forth, details stay in the docs; written once before the tag (the R16 docs pass trims it), upgrade steps kept |
 | R11 | **Names:** no Co-Authored-By or AI attribution; no tool, agent or session names in committed text. The maintainer's name and email appear in copyright files only. No secrets, addresses, call signs, node ids or box names. English, except the German README |
 | R12 | **Special files:** README.de.md is a full translation, worked last, and lands together with its English twin. Out of scope: the vendored rnode-flasher README, released CHANGELOG sections, licence texts |
 | R13 | **Run docs** (item READMEs, read-ins, plans) follow R1, R2 and R6 |
