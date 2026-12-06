@@ -1364,7 +1364,7 @@ def daemon_rf_links(svc, e, band: str) -> list:
         return [{"label": "", "target": e.writer, "job": "",
                  "error": f"logs/ cannot be listed ({type(exc).__name__})"}]
     mine = {r.id for r in state.radios if r.band == band} if state.startable else set()
-    return [{"label": j.label, "target": e.writer, "job": j.job}
+    return [{"label": j.label, "target": e.writer, "job": j.job, "stack": svc.stack_of(e.writer) or e.surface}
             for j in rflog.list_jobs(state.radios if state.startable else ()) if j.key in mine]
 
 

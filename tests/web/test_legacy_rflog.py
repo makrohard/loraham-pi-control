@@ -57,7 +57,8 @@ def test_home_and_the_hardware_page_link_only_the_radios_rf_logs(tmp_path, web, 
     home = _html(c, "/")
     _no_band_file(home, "/")
     doc = parse(home)
-    col = doc.within(doc.find("div", **{"data-radio-band": "433"})[0])
+    card = doc.within(doc.find("div", **{"data-radio-band": "433"})[0])
+    col = doc.within(card.find("span", class_="rfline")[0])               # the daemon row's line (headings link too)
     pills = [(a.text.strip(), a["href"]) for a in col.find("a", class_="logslink") if "rf-daemon" in a["href"]]
     assert pills == [("daemon r1 (433)", "/logs/loraham-daemon?job=r1/rf-daemon.log&radio=r1")], pills
     hw = _html(c, "/hardware/radio/r1")

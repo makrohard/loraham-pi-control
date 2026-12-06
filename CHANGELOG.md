@@ -4,8 +4,8 @@
 
 - Home: a box with no radio shows its "No radio configured yet" card, without the banners that repeated it.
 - Auto-install: the Abort button goes away once the run has ended.
-- Home: a USB radio's card shows a USB mark: green when its stick is plugged in (its port on hover), red when a
-  start would be refused for its stick (the reason on hover).
+- Home: a USB radio's card shows a USB mark, green when its stick is plugged in (its port on hover), red when a start
+  would be refused for its stick (the reason on hover); each running stack's heading links its own RF log.
 
 ## 0.15.0
 

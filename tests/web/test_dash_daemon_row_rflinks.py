@@ -1,6 +1,7 @@
 """"Radio config" and "Daemon log" are gone from a radio card (the daemon row's config / logs open the
 same pages); the card's RF-log links (each link's target / job / radio, an unreadable entry's error pill) sit in the
-daemon component row, after its config / logs, as logslink links, and nowhere else on the card. The component macro
+daemon component row, after its config / logs, as logslink links: the one RF-log line of the card; each running stack's
+heading also links its own. The component macro
 gets that line from its callers: the instance's and an orphan entry's (rid ""), both with the card's radio. A stopped
 daemon's card has no log links; a stray band card keeps its Stop and its links. Driven through the rendered Home page."""
 import subprocess
@@ -133,3 +134,36 @@ def test_a_stray_band_card_keeps_its_stop_and_links(web, tmp_path, monkeypatch, 
     assert [_q(a) for a in card.find("a") if urlsplit(a["href"]).path == "/logs/loraham-daemon"] == [
         ("/logs/loraham-daemon", {"job": "start-loraham-daemon-868.log"}), ("/logs/loraham-daemon", {"job": "rf-daemon-868.log"})]
     assert [a.text for a in card.find("a") if a.text == "Daemon log"] == ["Daemon log"]
+
+
+def _rf_heading_links(doc, sid):
+    """The RF-Log links in the heading (summary) of `sid`'s stack block on r1's card."""
+    block = doc.by_id(f"stk-r1-{sid}@r1")
+    assert block is not None, f"no running {sid}@r1 block"
+    head = doc.within(block).find("summary", class_="stitle")[0]
+    return [_q(a) for a in doc.within(head).find("a", class_="logslink")]
+
+
+def test_each_running_stacks_heading_links_its_own_rf_log(web, tmp_path, monkeypatch, procs):
+    # his word: each radio stack's heading links its RF log, e.g. "MeshCore (OpenHop) meshcore@r1 RF-Log": that stack's
+    # own file on this radio (meshcom here: meshcore runs on 868 only, this radio is 433); the kiss TNC writes
+    # rf-kiss.log, so kiss@r1 links it and graywolf (on top of it) none; a stack without an RF log (chat) gets no link;
+    # the daemon row's "RF log:" line stays
+    radios_fixture.write(tmp_path, TWO_433[:1])
+    monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
+    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY.replace(b"{}", b"r1")})
+    svc = lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))  # noqa: E731
+    for sid in ("daemon", "meshcom", "kiss", "graywolf", "chat"):
+        procs.append(subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True))
+        s = svc()
+        stk = s.stack(sid)
+        assert s._lifecycle().record_launch(stk, stk.main_component, procs[-1].pid, band="433", extra={"rid": "r1"})
+    page = web(service_factory=svc).get("/")
+    assert page.status_code == 200
+    doc = parse(page.get_data(as_text=True))
+    assert _rf_heading_links(doc, "meshcom") == [("/logs/meshcom-bridge", {"job": "r1/rf-meshcom.log", "radio": "r1"})]
+    assert _rf_heading_links(doc, "kiss") == [("/logs/loraham-kiss-tnc", {"job": "r1/rf-kiss.log", "radio": "r1"})]
+    assert _rf_heading_links(doc, "daemon") == [("/logs/loraham-daemon", {"job": "r1/rf-daemon.log", "radio": "r1"})]
+    assert _rf_heading_links(doc, "graywolf") == []
+    assert _rf_heading_links(doc, "chat") == []
+    assert len(doc.find("span", class_="rfline")) == 1                  # the daemon row's line is kept

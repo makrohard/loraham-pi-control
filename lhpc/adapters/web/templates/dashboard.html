@@ -310,10 +310,11 @@
                  top of the list, and being emitted before each later item keeps it off the end.
                  The component rows inside each stack get their own, lighter rule (`.complist`). #}
               {% if not loop.first %}<hr class="runsep">{% endif %}
-              {#- F18: the stack block folds, its title line the toggle (no link: each row keeps its config link); the daemon's
+              {#- F18: the stack block folds, its title line the toggle (its one link: the stack's own RF log on this radio, the
+                  card's `rflogs` link whose `stack` is this stack; each row keeps its config link); the daemon's
                   starts closed, every other stack open; dash.js remembers the viewer's choice by its id. -#}
               <details class="runstack" id="stk-{{ key }}-{{ s.id }}"{% if (s.sid or s.id) != 'daemon' %} open{% endif %}>
-                <summary class="stitle" data-stack="{{ s.id }}">{{ licence_mark(s.license) }}<strong>{{ s.name }}</strong> <span class="pill">{{ s.id }}</span></summary>{# F32: licence mark first; F30: its name / call is in the Running on line #}
+                <summary class="stitle" data-stack="{{ s.id }}">{{ licence_mark(s.license) }}<strong>{{ s.name }}</strong> <span class="pill">{{ s.id }}</span>{% for l in r.rflogs if l.job and l.stack == (s.sid or s.id) %} <a class="logslink" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}" aria-label="{{ s.id }} RF log">RF-Log</a>{% endfor %}</summary>{# F32: licence mark first; F30: its name / call is in the Running on line #}
                 {% if s.mode %}<p class="smode muted">Mode: <b>{{ s.mode }}</b></p>{% endif %}{# F29: display only, the running mode #}
                 {% if s.member %}
                 {# B6: a radio of the running Reticulum node: its connection, never its own process rows #}

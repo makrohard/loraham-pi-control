@@ -155,10 +155,10 @@ class RflogOpsMixin:
                 out.extend(radio_start.daemon_rf_links(self, e, band))
             elif e.instanced:
                 rec = instances.recorded_bands(self, self.stack_of(e.writer) or e.surface)
-                out += [{"label": f"{e.surface} {r}", "target": e.writer, "job": f"{r}/{e.job()}"}
+                out += [{"label": f"{e.surface} {r}", "target": e.writer, "job": f"{r}/{e.job()}", "stack": self.stack_of(e.writer) or e.surface}
                         for r in sorted(rec, key=lambda r: int(r[1:])) if rec[r] == band]
             elif e.surface in up:
-                out.append({"label": e.surface, "target": e.writer, "job": e.job()})
+                out.append({"label": e.surface, "target": e.writer, "job": e.job(), "stack": self.stack_of(e.writer) or e.surface})
         return out
 
     def rflog_switcher(self, job: str, rid: str = "") -> dict:

@@ -30,6 +30,12 @@ def _links(doc, target, job, radio=""):
             and parse_qs(urlsplit(a["href"]).query) == want]
 
 
+def _rfline(doc, band):
+    """The daemon row's RF-log line of the radio card on `band` (each running stack's heading links its own file too)."""
+    card = doc.within(doc.find("div", **{"data-radio-band": band})[0])
+    return doc.within(card.find("span", class_="rfline")[0])
+
+
 def _row(doc, label):
     return doc.within(doc.find("nav", **{"aria-label": label})[0])
 
@@ -259,8 +265,7 @@ def test_the_dashboard_links_the_bands_rf_logs(tmp_path, web, monkeypatch, daemo
     daemon_record("r2", "868")
     c = web(service_factory=factory)
     doc = parse(c.get("/").get_data(as_text=True))
-    col433 = doc.within(doc.find("div", **{"data-radio-band": "433"})[0])
-    col868 = doc.within(doc.find("div", **{"data-radio-band": "868"})[0])
+    col433, col868 = _rfline(doc, "433"), _rfline(doc, "868")
     # Every link carries the card's radio (W4), so the page opens on it (the stack's running band, not
     # its manifest default).
     assert len(_links(col433, "loraham-daemon", "r1/rf-daemon.log", "r1")) == 1
@@ -295,8 +300,7 @@ def test_the_radio_follows_from_the_dashboard_through_the_page_and_its_bottom_fo
     real = instances.recorded_bands               # B3b: r2's launch record (868): its link is its file, like meshtastic's
     monkeypatch.setattr(instances, "recorded_bands", lambda svc, sid: {"r2": "868"} if sid == "reticulum" else real(svc, sid))
     c = web(service_factory=factory)
-    col868 = parse(c.get("/").get_data(as_text=True)).find("div", **{"data-radio-band": "868"})[0]
-    link = _links(parse(c.get("/").get_data(as_text=True)).within(col868), "rns", "r2/rf-reticulum.log", "r2")   # B3b: RF log per radio (plan reti v21 §1)
+    link = _links(_rfline(parse(c.get("/").get_data(as_text=True)), "868"), "rns", "r2/rf-reticulum.log", "r2")   # B3b: RF log per radio (plan reti v21 §1)
     assert len(link) == 1
     doc = parse(c.get(link[0]["href"]).get_data(as_text=True))
     assert [a.text for a in _row(doc, "RF log radios").find("a", **{"aria-current": "page"})] == ["r2 · 868"]
@@ -443,8 +447,7 @@ def test_a_stack_on_its_non_default_band_keeps_its_radio_through_the_page_and_it
                         lambda svc, sid: {"r1": "433"} if sid == "meshtastic" else real(svc, sid))
     daemon_record("r1", "433")                   # the RF link sits in r1's recorded daemon row
     c = web(service_factory=factory)
-    col433 = parse(c.get("/").get_data(as_text=True)).find("div", **{"data-radio-band": "433"})[0]
-    link = _links(parse(c.get("/").get_data(as_text=True)).within(col433), "meshtastic", "r1/rf-meshtastic.log", "r1")
+    link = _links(_rfline(parse(c.get("/").get_data(as_text=True)), "433"), "meshtastic", "r1/rf-meshtastic.log", "r1")
     assert len(link) == 1
     doc = parse(c.get(link[0]["href"]).get_data(as_text=True))
     assert [a.text for a in _row(doc, "RF log radios").find("a", **{"aria-current": "page"})] == ["r1 · 433"]
