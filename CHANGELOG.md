@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.15.0
+
+Breaking release!
+
+0.15.0 is 0.14.9 as the release of the 0.14 line: LHPC on a PC, Meshtastic through the daemon, Doctor and the
+reworked web console. Coming from 0.14.9, nothing changes; coming from an older 0.14 release, these break:
+
+What breaks
+
+- LHPC's five systemd user units changed (0.14.7): every box needs a one-time repair; until then status and doctor
+  name it and `lhpc self-update --apply` refuses.
+- The Dependency Overview page (`/dependencies`) and the Auto-install cards are gone (0.14.9); both now live under
+  Apps › LoRaHAM Pi Control › Install.
+- Meshtastic's dev lane builds `develop`, not `master`, and an SPI radio on a transparent-radio build moves to backend
+  `daemon` at its next start (0.14.5).
+
+How to fix
+
+- From 0.13.x: first 0.14.0's "Upgrading from 0.13.x" below.
+- Follow "Upgrading from 0.14.4", "… 0.14.6" and "… 0.14.8" below from your release on, in that order; from 0.14.6
+  or older, run `lhpc self-update --repair-integration` first.
+
+Main features
+
+- Install on a Debian 13 or Ubuntu 26.04 PC (x86_64, docs/install-pc.md); the daemon, MeshCom and Meshtastic
+  install there as prebuilt binaries, and Meshtastic runs on a USB stick from its dev lane.
+- A headless PC image is published beside the Pi images (proven in a virtual machine only).
+- Meshtastic runs through the LoRaHAM daemon on any radio from its dev lane; every radio on a box is its own node.
+- Apps › LoRaHAM Pi Control › Doctor runs `lhpc doctor` in the browser; its build, install and update fixes are
+  buttons.
+- The dashboard's cards drag into any order; Install › Dependencies lists every dependency of LHPC, the web server
+  and each installed stack.
+
 ## 0.14.9
 
 Breaking release!
