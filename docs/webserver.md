@@ -283,8 +283,9 @@ it: a trust warning) and the **`.p12`** (without it, cert-requiring modes reject
   Downloaded*), finish under Settings → General → *VPN & Device Management*; for the CA also
   Settings → General → About → *Certificate Trust Settings* → enable full trust.
 
-`400 Bad Request` with `The SSL certificate error`: the browser sent another box's certificate; pick
-the one labelled for this box.
+`400 Bad Request` with `The SSL certificate error`: the box refused the certificate the browser sent:
+another box's (pick the one labelled for this box), a revoked or replaced one ([revocation](#revocation)),
+or any once the CRL expired.
 
 ### Revocation
 
