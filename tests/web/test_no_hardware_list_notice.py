@@ -28,10 +28,12 @@ def test_status_names_the_missing_hardware_list_first_and_drops_it_with_a_list(t
 
 
 @pytest.mark.no_default_hardware
-def test_every_console_page_shows_the_banner_without_a_list_and_none_with_one(web, tmp_path):
-    for url in ("/", "/stacks"):
+def test_every_console_page_shows_the_banner_without_a_list_but_home_its_card(web, tmp_path):
+    for url in ("/stacks", "/hardware"):
         notice = parse(web().get(url).get_data(as_text=True)).by_id("no-list-notice")
         assert notice is not None and notice.has_class("depnote-warn") and notice.text == f"{TEXT}.", url
+    home = parse(web().get("/").get_data(as_text=True))      # Home's "No radio configured" card says it there
+    assert home.by_id("radio-none") is not None and home.by_id("no-list-notice") is None
     radios_fixture.write(tmp_path)
     assert 'id="no-list-notice"' not in web().get("/").get_data(as_text=True)
 

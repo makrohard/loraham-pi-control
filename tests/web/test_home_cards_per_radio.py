@@ -1,7 +1,7 @@
 """DEC-W384bu/bv/cl: Home is one card per enabled radio, labelled "<name> (<rid>, <band> MHz)", every value and control
 its radio's own (radio_overview), then the §6 stray band daemons (stray_daemons). No link carries a band. With radios
-listed but none enabled the banner says so (the former per-band card hint, DEC-W384cl); without a list it says none is
-set up. Driven through the rendered page."""
+listed but none enabled the banner says so (the former per-band card hint, DEC-W384cl); without a radio the "No radio
+configured" card says it, alone. Driven through the rendered page."""
 import dataclasses
 from urllib.parse import parse_qs, urlsplit
 
@@ -67,20 +67,35 @@ def test_a_conflict_and_the_high_power_note_name_the_radio(web, tmp_path, monkey
     assert "Radio conflict" not in doc.within(doc.by_id("radio-r1")).text
 
 
-@pytest.mark.parametrize("case", [pytest.param("no-list", marks=pytest.mark.no_default_hardware), "all-disabled"])
-def test_the_banner_tells_no_list_from_radios_none_enabled(web, tmp_path, case):
-    # DEC-W384cl: the per-band card's hint is one truthful banner line; each case its text and its Hardware link
-    rows = None if case == "no-list" else tuple(dataclasses.replace(x, enabled=False) for x in TWO_433)
+NO_HW = pytest.mark.no_default_hardware
+
+
+@pytest.mark.parametrize("case", [pytest.param("no-list", marks=NO_HW), "empty-list",
+                                  pytest.param("old-radio", marks=NO_HW), "all-disabled", "unreadable"])
+def test_home_without_a_radio_shows_the_card_alone_and_other_cases_their_banner(web, tmp_path, case):
+    # DEC-W384cl: one truthful hint per case. His word: on a box with no radio the "No radio configured" card stays and
+    # the banners that repeated it go; radios none enabled or an unreadable list keep their banner (no card there).
+    rows = {"no-list": None, "old-radio": None, "empty-list": (), "unreadable": None,
+            "all-disabled": tuple(dataclasses.replace(x, enabled=False) for x in TWO_433)}[case]
+    if case == "old-radio":                             # W12: an old [radio] table and no hardware list
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "local.toml").write_text('[radio]\nmode = "dual"\n')
+    if case == "unreadable":
+        (p := radios.path(Paths(runtime_root=tmp_path))).parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("[[radio]\nnot toml", encoding="utf-8")
     r, doc = _page(web, tmp_path, rows=rows)
     page = " ".join(doc.text.split())
     assert r.status_code == 200
-    assert [c["id"] for c in doc.find("div", class_="radio-col")] == (["radio-none"] if case == "no-list" else [])
-    if case == "no-list":
-        assert "No radio hardware is set up yet." in page and doc.find("a", href="/hardware/add")
-        assert "none is enabled" not in page
-    else:
+    card = case in ("no-list", "empty-list", "old-radio")
+    assert [c["id"] for c in doc.find("div", class_="radio-col")] == (["radio-none"] if card else [])
+    assert ("No radio hardware is set up yet." in page) is (case == "unreadable")
+    assert "none is enabled" not in page or case == "all-disabled"
+    if card:
+        assert doc.by_id("no-list-notice") is None
+        assert doc.within(doc.by_id("radio-none")).find("a", href="/hardware/add")
+        assert (doc.by_id("old-radio-notice") is not None) is (case == "old-radio")
+    elif case == "all-disabled":
         assert "Radios are set up, but none is enabled." in page and doc.find("a", href="/hardware")
-        assert "No radio hardware is set up yet." not in page
 
 
 @pytest.mark.parametrize("rows", [TWO_433[:1], TWO_433, TWO_433 + (radios_fixture.R3,)], ids=["one", "two", "three"])

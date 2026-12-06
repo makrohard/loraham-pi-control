@@ -215,7 +215,9 @@ def test_the_detail_page_links_the_radios_rf_log_while_a_daemon_is_installed(web
 def test_home_without_hardware_points_at_add_hardware(web):
     r = web().get("/")
     page = _text(r.get_data(as_text=True))
-    assert r.status_code == 200 and "No radio hardware is set up yet." in page and 'href="/hardware/add"' in page
+    doc = parse(r.get_data(as_text=True))
+    assert r.status_code == 200 and "No radio hardware is set up yet." not in page     # the card points there, alone
+    assert doc.within(doc.by_id("radio-none")).find("a", href="/hardware/add")
 
 
 def test_the_daemon_settings_hold_no_board_setup_any_more(web, tmp_path, monkeypatch):

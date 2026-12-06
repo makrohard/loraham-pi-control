@@ -148,7 +148,7 @@
       {%- if part == 'body' %}No daemon starts on a disabled radio: enable one on the Hardware page.
       {%- else %}<a href="{{ url_for('hardware_view') }}">Open Hardware &rarr;</a>{% endif %}
     {% endcall %}
-  {% elif not hardware_configured %}
+  {% elif not hardware_configured and not radio_none %}
     {% call(part) banner('warn', title='No radio hardware is set up yet.') %}
       {%- if part == 'body' %}No daemon can start until it is (Apps › Daemon › Hardware).
       {%- else %}<a href="{{ url_for('hardware_add_page') }}">Open Hardware &rarr;</a>{% endif %}
@@ -159,9 +159,10 @@
   <div id="dashcards" data-pending-interactive="{{ '1' if pending_interactive else '0' }}"
        data-dash-sig="{{ dash_sig }}">
   <div class="dash-sec">
-    {% if not hardware_configured and radio_list_empty %}
+    {% if radio_none %}
       {# no radio on the hardware list: one card in the radio cards' look, pointing at the first radio's setup; a stray
-         band daemon's card can follow it. Radios listed but none enabled, or a list that cannot be read: no card. #}
+         band daemon's card can follow it. Radios listed but none enabled, or a list that cannot be read: no card.
+         The banners stay off while it shows: the card says it. #}
       <div class="card radio-col" id="radio-none">
         <div class="body"><p>No radio configured yet.<br><a href="{{ url_for('hardware_add_page') }}">Configure Hardware</a></p></div>
       </div>

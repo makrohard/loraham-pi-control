@@ -241,14 +241,15 @@ def _body_has_class(html, name):
     return htmlq.parse(html).find("body")[0].has_class(name)
 
 
-def test_dashboard_unconfigured_shows_configure_banner(tmp_path):
+def test_dashboard_unconfigured_shows_configure_card(tmp_path):
     from lhpc.adapters.web.app import create_app
     svc = _svc(tmp_path)
     app = create_app(service_factory=lambda: svc)
     app.config["SESSION_COOKIE_SECURE"] = False
     body = app.test_client().get("/").get_data(as_text=True)
-    assert "No radio hardware is set up yet." in body                     # Home's setup banner (W250)
+    assert "No radio configured yet." in body                             # Home's setup card (W250)
     assert 'href="/hardware/add"' in body                                 # it opens Add Hardware
+    assert "No radio hardware is set up yet." not in body                 # no banner repeats the card
 
 
 def test_stacks_page_renders_when_unconfigured(tmp_path):

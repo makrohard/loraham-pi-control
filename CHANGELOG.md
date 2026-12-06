@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Home: a box with no radio shows its "No radio configured yet" card, without the banners that repeated it.
+
 ## 0.15.0
 
 Breaking release!
