@@ -1,3 +1,3 @@
 """Single source of truth for the controller version."""
 
-__version__ = "0.14.9"
+__version__ = "0.15.0"
