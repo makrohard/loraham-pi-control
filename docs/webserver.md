@@ -284,8 +284,8 @@ it: a trust warning) and the **`.p12`** (without it, cert-requiring modes reject
   Settings → General → About → *Certificate Trust Settings* → enable full trust.
 
 `400 Bad Request` with `The SSL certificate error`: the box refused the certificate the browser sent:
-another box's (pick the one labelled for this box), a revoked or replaced one ([revocation](#revocation)),
-or any once the CRL expired.
+another box's (pick the one labelled for this box), a revoked, replaced or expired one
+([revocation](#revocation)), or any once the CRL expired.
 
 ### Revocation
 
