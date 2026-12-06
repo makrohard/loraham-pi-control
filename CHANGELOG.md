@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The LoRaHAM daemon is v1.7.4, built with a newer RadioLib (8.0.0-94-g8b0625a2); protocol and settings are
+  unchanged.
+
 ## 0.15.1
 
 0.15.1 is a patch release; nothing breaks.
