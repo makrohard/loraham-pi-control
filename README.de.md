@@ -411,10 +411,10 @@ Ein Stack mit eigenem Login legt ihn beim **ersten Start** an (**Apps → *Stack
 *Home* zeigt eine Karte pro aktiviertem Funkmodul ("<name> (<rid>, <band> MHz)": beim USB-Funkmodul dessen Stick
 (grün, wenn er eingesteckt ist, mit seinem Port als Tooltip; rot, wenn ein Start wegen des Sticks abgelehnt würde, mit
 dem Grund als Tooltip), den Zustand seines Daemons, Stop daemon, Radio config, Daemon log und seine RF-Logs, wobei die
-Überschrift jedes laufenden Stacks auf dessen RF-Log verlinkt und jede Komponente mit Web-UI auf dieses; ein Daemon,
-der ohne gelistetes Funkmodul läuft, bekommt eine eigene Karte mit Stop), die Banner (darunter *Needs attention*), die
-Webserver-Box und die System-Box; die Liste der Funkmodule liegt unter *Apps › Daemon › Hardware*. *Apps* hat eine
-Zeile pro Stack: Einstellungen, Start/Stopp, Logs, Passwort. Die Konsole:
+Überschrift jedes laufenden Stacks auf dessen RF-Log verlinkt und jede Komponente mit funktionierendem Web-UI auf
+dieses; ein Daemon, der ohne gelistetes Funkmodul läuft, bekommt eine eigene Karte mit Stop), die Banner (darunter
+*Needs attention*), die Webserver-Box und die System-Box; die Liste der Funkmodule liegt unter
+*Apps › Daemon › Hardware*. *Apps* hat eine Zeile pro Stack: Einstellungen, Start/Stopp, Logs, Passwort. Die Konsole:
 [operations](docs/operations.md#operating-the-console) (englisch).
 
 <details><summary><em>Dasselbe auf der CLI</em></summary>
