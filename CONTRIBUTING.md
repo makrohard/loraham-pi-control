@@ -86,8 +86,6 @@ enforce](docs/maintenance.md#what-ci-does-not-enforce)); don't let it drop when 
   tags its widest-seam happy and refusal case `@pytest.mark.contract`.
 - **Docs in the same commit.** The CLI reference and the operator docs change with the code,
   by the [docs rules](docs/maintenance.md#docs-and-changelog).
-- **Both READMEs.** `README.de.md` is a full translation: a change to `README.md` lands with its
-  German twin.
 - **No architecture change without a discussion first.** Open an issue; the
   [architecture](docs/architecture.md) doc is the model to argue against.
 - **Prefer deletion.** Compatibility shims, feature flags and do-nothing knobs are not taken.

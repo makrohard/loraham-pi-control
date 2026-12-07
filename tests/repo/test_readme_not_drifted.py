@@ -8,9 +8,7 @@ owned by generators:
 
 This test pins the docs to those generators so the manual list can never silently rot back into
 the state it was in before the rewrite (GUI deps unconditional, no `--no-install-recommends`,
-missing core packages such as cmake/curl/build-essential). It runs against BOTH docs/install-pi.md and the
-German docs/install-pi.de.md — package tokens and hardware ids/presets are language-independent, so a stale
-translation is caught by the identical contract.
+missing core packages such as cmake/curl/build-essential).
 
 The docs delimit the machine-checked regions with HTML-comment markers (invisible when rendered):
     <!-- test:deps-manual:start --> ... a bash block ... <!-- test:deps-manual:end -->
@@ -32,7 +30,7 @@ from lhpc.core.services import ControllerService
 import repo_paths
 
 _REPO = repo_paths.REPO
-_READMES = [_REPO / "docs" / "install-pi.md", _REPO / "docs" / "install-pi.de.md"]
+_READMES = [_REPO / "docs" / "install-pi.md"]
 
 _DEPS_START, _DEPS_END = "<!-- test:deps-manual:start -->", "<!-- test:deps-manual:end -->"
 _HW_START, _HW_END = "<!-- test:hw-table:start -->", "<!-- test:hw-table:end -->"

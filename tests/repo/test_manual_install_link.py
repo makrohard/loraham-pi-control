@@ -2,18 +2,15 @@
 
 Only install.sh linked `~/.local/bin/lhpc`; the manual block ended with an `export PATH` for its
 own shell. Step 6 says the reboot puts `lhpc` on the PATH, so a reader who followed the manual
-block got `lhpc: command not found` after it. Both languages are checked: the block runs as written,
-with the network and build commands stubbed, and the link it leaves must equal the one install.sh's
-own lines leave under the default target. The commands are language-independent, so the German block
-must equal the English one (it had kept an unpinned `pip install -e` after the lock install landed).
+block got `lhpc: command not found` after it. The block runs as written, with the network and build
+commands stubbed, and the link it leaves must equal the one install.sh's own lines leave under the
+default target.
 """
 from __future__ import annotations
 
 import os
 import re
 import subprocess
-
-import pytest
 
 import repo_paths
 
@@ -22,7 +19,7 @@ _STUB = "#!/bin/sh\nexit 0\n"
 
 
 def _manual_block(readme: str) -> str:
-    m = re.search(r"<summary><em>(?:Manual|Manuell) — clone / venv / bootstrap</em></summary>\s*```bash\n(.*?)\n```",
+    m = re.search(r"<summary><em>Manual — clone / venv / bootstrap</em></summary>\s*```bash\n(.*?)\n```",
                   readme, re.S)
     assert m, "no manual clone/venv/bootstrap block"
     return m.group(1)
@@ -57,19 +54,13 @@ def _install_sh_link(tmp_path):
     return _link(home)
 
 
-@pytest.mark.parametrize("name", ["docs/install-pi.md", "docs/install-pi.de.md"])
-def test_the_manual_block_links_lhpc_as_install_sh_does(tmp_path, name):
+def test_the_manual_block_links_lhpc_as_install_sh_does(tmp_path):
     home, stubs = tmp_path / "home", tmp_path / "stubs"
     for cmd in ("git", "python3"):
         _stub(stubs, cmd)
     for cmd in ("pip", "lhpc"):
         _stub(home / "loraham-pi-control" / "venv" / "lhpc" / "bin", cmd)
-    block = _manual_block((_REPO / name).read_text())
+    block = _manual_block((_REPO / "docs" / "install-pi.md").read_text())
     subprocess.run(["bash", "-euo", "pipefail", "-c", block], check=True,
                    env={"HOME": str(home), "PATH": f"{stubs}:/usr/bin:/bin"})
     assert _link(home) == _install_sh_link(tmp_path) == "loraham-pi-control/venv/lhpc/bin/lhpc"
-
-
-def test_the_german_manual_block_equals_the_english_one():
-    de, en = (_REPO / "docs" / "install-pi.de.md").read_text(), (_REPO / "docs" / "install-pi.md").read_text()
-    assert _manual_block(de) == _manual_block(en)

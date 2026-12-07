@@ -140,16 +140,15 @@ def _control_texts():
 
 
 def _doc_files():
-    return [repo_paths.REPO / "README.md", repo_paths.REPO / "README.de.md",
-            *sorted((repo_paths.REPO / "docs").glob("*.md"))]
+    return [repo_paths.REPO / "README.md", *sorted((repo_paths.REPO / "docs").glob("*.md"))]
 
 
 def test_every_bold_menu_path_in_the_readmes_and_docs_names_entries_that_exist(tmp_path, web):
-    # A bold path "Apps → LoRaHAM Pi Control → A → B …", "… → A" or "Webserver… → A" (README EN + DE, docs/*.md)
+    # A bold path "Apps → LoRaHAM Pi Control → A → B …", "… → A" or "Webserver… → A" (README, docs/*.md)
     # starts with entries that exist, each below the one before (Apps: from the controller row; "…" or a bare entry:
     # anywhere in the tree); what follows the entries is the panel's action, each part a button's or a label's text.
     # A renamed entry the docs still name fails here, also behind entries that exist.
-    # Only bold paths in README EN + DE and docs/*.md are read; a path a template writes has its own test.
+    # Only bold paths in README and docs/*.md are read; a path a template writes has its own test.
     c, _svc = _client(web, tmp_path)
     paths = set(_levels(c).values())
     controls = _control_texts()

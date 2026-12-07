@@ -17,7 +17,7 @@ Fixed
 
 Main features
 
-- The manual Raspberry Pi install moved from the README to docs/install-pi.md (German: docs/install-pi.de.md).
+- The manual Raspberry Pi install moved from the README to docs/install-pi.md.
 
 ## 0.15.0
 

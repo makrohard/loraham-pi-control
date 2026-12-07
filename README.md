@@ -1,7 +1,5 @@
 # LoRaHAM Pi Control (`lhpc`)
 
-**[Hier geht's zur deutschen Anleitung](README.de.md)**
-
 `lhpc` turns a Raspberry Pi or a Linux PC with a LoRa radio into a working LoRa station. It installs the
 stacks you choose, licence-free mesh networks as well as amateur-radio applications, from tested
 versions or the latest upstream, and sets them all up from one place. It starts them in the right order,

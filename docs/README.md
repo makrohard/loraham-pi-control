@@ -19,7 +19,6 @@ The `lhpc` docs by task; the top-level README links the install pages. Start wit
 
 - [CLI](cli.md) — every command and flag.
 - [Install on a Raspberry Pi](install-pi.md) — by hand, from a freshly flashed card to running stacks, step by step.
-- [Installation auf einem Raspberry Pi](install-pi.de.md) — the same page in German.
 - [Install on a PC](install-pc.md) — Debian 13 or Ubuntu 26.04 on x86_64, step by step.
 - [Operations](operations.md) — running the box: boot restore, TX safety, secrets, backup, the console.
 - [GPS](gps.md) — the global position source and how each stack uses it.
