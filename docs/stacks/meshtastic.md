@@ -83,7 +83,8 @@ On a binary install the install also fetches the bridge for the daemon backend a
 lhpc install meshtastic --yes
 ```
 
-A later release's update moves the bridge to that release's pin and builds it again:
+A later release's update moves the bridge to that release's pin when it changed, and builds it when it moved or is
+not built:
 
 ```
 lhpc update meshtastic --yes
