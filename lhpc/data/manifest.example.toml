@@ -2591,8 +2591,8 @@ main = "meshcore-node"
     { argv = [".venv/bin/pip", "install", "--no-deps", "{asset}/meshcore_host"], announce = "[install] LHPC MeshCore host application (shipped with lhpc) into {source}/.venv" },
     # openHop REPEATER (upstream openhop_repeater, pinned in `openhop-repeater-src`): its own
     # dependency closure — runtime AND build (setuptools/wheel/setuptools_scm) — is pinned by the
-    # constraints file FIRST, then the checkout is installed with --no-deps (its pyproject would
-    # pull a floating openhop_core from git) and --no-build-isolation (so pip cannot fetch
+    # constraints file FIRST, then the checkout is installed with --no-deps (its pyproject names
+    # openhop_core==1.1.4 from PyPI, not the pinned core) and --no-build-isolation (so pip cannot fetch
     # unconstrained build requirements into a throwaway env). One venv, one core.
     { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
     { argv = [".venv/bin/pip", "install", "--no-deps", "--no-build-isolation", "{runtime}/src/openhop-repeater"], announce = "[install] openHop repeater (pinned checkout) into {source}/.venv — same pinned core as the node" },
@@ -2903,8 +2903,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "63f9d305a7de79b3356123c07fe7d2f8d3f1e448"
-    pin_tag = "v1.0.10-490-g63f9d30"
+    pin_commit = "1fb73054de86a8a7d98c955894685d9b3fda1628"
+    pin_tag = "v1.0.10-498-g1fb7305"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
@@ -3222,7 +3222,7 @@ main = "meshcore-node"
   # upstream openHop REPEATER — the program the node runs in the `chat+repeater` / `repeater`
   # modes. A LIBRARY component: a pinned build-time dependency of `meshcore-node`, installed into
   # the node's venv (see its build steps), never started on its own. Pinned on `dev` like core;
-  # `openhop_core` is NOT taken from its pyproject (git+https, floating) but from the pinned core
+  # `openhop_core` is NOT taken from its pyproject (openhop_core==1.1.4 from PyPI) but from the pinned core
   # checkout already in that venv.
   [[stack.component]]
   id = "openhop-repeater-src"
@@ -3237,8 +3237,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "371cafe3fc930b06fb2f0f0802c7ef7ba44344de"
-    pin_tag = "1.1.4-249-g371cafe"
+    pin_commit = "b544ddd590a73dc07fda2e2684f7af7d68601acf"
+    pin_tag = "1.1.4-282-gb544ddd"
 
 [[stack]]
 id = "reticulum"

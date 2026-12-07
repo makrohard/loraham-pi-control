@@ -4,6 +4,7 @@
 
 - The LoRaHAM daemon is v1.7.4, built with a newer RadioLib (8.0.0-94-g8b0625a2); protocol and settings are
   unchanged.
+- meshcore-cli 1.6.15, MeshCom firmware 4.41a and openHop core + repeater at their current dev lines.
 
 ## 0.15.1
 
