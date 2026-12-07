@@ -274,6 +274,8 @@ accounting state blocks transmit, never receive.
 
 - `rnstatus` interface counters are the RX/TX evidence; `Valid announce` is not logged at the
   default log level, so grepping the node log proves nothing.
+- With `backend = spi`, a frame with a bad CRC is logged with a running count (the daemon backend drops it inside
+  the daemon).
 
 ## Conflicts
 
