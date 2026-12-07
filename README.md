@@ -12,10 +12,12 @@ from a web interface, also on your phone, or from the command line.
   Raspberry Pi OS with LHPC and every stack installed and built; its first boot configures the box
   and reads an optional `lhpc-config.txt` from the boot partition. Proven on a Pi Zero 2W and a Pi 5.
 
-  > ## → [Get a ready-made image](https://github.com/makrohard/loraham-images) · [Manual install](docs/install-pi.md)
+  > ### → [Get a ready-made image](https://github.com/makrohard/loraham-images) · [Manual install](docs/install-pi.md)
 
-- **A Linux PC (x86) with a [USB stick](#hardware)?** Take the [PC image](https://github.com/makrohard/loraham-images/blob/main/docs/install-pc-image.md)
-  or install it yourself: **[install on a PC](docs/install-pc.md)**.
+- **A Linux PC (x86) with a [USB stick](#hardware)?** Take the PC image: boot it in a VM and pass a
+  [USB radio](docs/usb-radios.md) through to it.
+
+  > ### → [PC image](https://github.com/makrohard/loraham-images/blob/main/docs/install-pc-image.md) · [Install on a PC](docs/install-pc.md)
 
 - **No hardware?** Try it in your browser or in the test lab:
 
