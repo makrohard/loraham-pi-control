@@ -2100,11 +2100,16 @@ def test_the_cli_update_builds_an_unbuilt_bridge_at_its_pin(tmp_path, monkeypatc
                                               is_built=is_built)
     lane = svc.stack_lane("meshtastic")                                      # what the CLI's bare update takes
     assert lane == svc.BINARY_CHANNEL
-    rc = _apply_flow(lambda a: svc.update("meshtastic", apply=a, source=lane), yes=True)
+    applies = []
+
+    def _run(a):
+        applies.append(a)
+        return svc.update("meshtastic", apply=a, source=lane)
+    rc = _apply_flow(_run, yes=True)
     out = capsys.readouterr().out
     assert rc == 0 and seen == []
+    assert applies == ([False] if is_built else [False, True]), out          # the gate: plan only, or plan + apply
     assert built == ([] if is_built else [(_BRIDGE, True)]), out
-    assert ("Nothing to do." in out) is is_built, out
 
 
 def test_a_failed_bridge_build_names_its_own_build(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
