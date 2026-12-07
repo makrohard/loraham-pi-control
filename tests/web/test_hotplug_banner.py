@@ -219,6 +219,9 @@ def test_a_failing_banner_gives_no_banner_never_an_error(web, tmp_path, monkeypa
     usb.devices = [BOUND[0]]                                     # a change, so the diff runs
     r = c.get("/")
     assert r.status_code == 200 and 'id="hardware-changes"' not in r.get_data(as_text=True)
+    if broken == "the sysfs scan":                               # r2's card reads the same scan: red, with why
+        pin = parse(r.get_data(as_text=True)).by_id("rd-usb-r2")
+        assert pin["title"] == "the USB device list cannot be read" and pin.has_class("badge-failed")
 
 
 

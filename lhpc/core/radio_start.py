@@ -127,9 +127,13 @@ USB_SETUP_HINT = "set up USB access first: the Hardware section's USB setup (a c
 
 
 def _scan(svc):
-    """The attached USB devices as the service's System lists them (its sysfs root)."""
+    """The attached USB devices as the service's System lists them (its sysfs root). A scan that fails reads as a
+    listing that cannot be read, as usb_access.scan's own: Home and a start show that reason, never an error page."""
     from . import usb_access
-    return usb_access.scan(svc._system.sys_root)
+    try:
+        return usb_access.scan(svc._system.sys_root)
+    except OSError:
+        return usb_access.Scan(usb_access.Probe.UNKNOWN, ())
 
 
 def stick_port(serial: str, port: str, found) -> tuple:
