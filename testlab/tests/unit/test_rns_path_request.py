@@ -64,7 +64,7 @@ _FAKE_RNS = {
                 except OSError:
                     return None
 
-        class Reticulum:                         # the pinned signature (RNS 1.6.1 Reticulum.py :240-242)
+        class Reticulum:                         # the pinned signature (RNS 1.6.2 Reticulum.py :240-242)
             def __init__(self, configdir=None, loglevel=None, logdest=None, verbosity=None,
                          require_shared_instance=False, shared_instance_type=None,
                          enable_stamping=False, enforce_stamps=False):

@@ -1,7 +1,8 @@
 """The kit's Reticulum reads under test (RNSRPC_PY in testlab/hardware/rf-proof.sh): a fake `RNS` package, an RPC server
-standing in for a shared instance, and stubs of the pinned command-line clients (rns 1.6.1) the base read ran. No vendor
-file is copied: both ends here use the same pack pair; the real wire format is proved on a real rnsd of
-the pin. Every file goes under the test's own `base` directory: the fake package, the marks and the argv log."""
+standing in for a shared instance, and stubs of the pinned command-line clients (rns 1.6.2; captured on 1.6.1, same at
+1.6.2) the base read ran. No vendor file is copied: both ends here use the same pack pair; the real wire format is
+proved on a real rnsd of the pin. Every file goes under the test's own `base` directory: the fake package, the marks and
+the argv log."""
 import ast
 import hashlib
 import json

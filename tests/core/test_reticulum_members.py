@@ -54,7 +54,7 @@ _VERB = {"attach_interface": "attach", "detach_interface": "detach", "reload_int
 class Node:
     """The running node's RPC (the packaged rns-node-rpc.py under the node's venv python) and the interface's section
     check, as the box answers them. `port` is the node's shared port: "up" (the node answers), "free" (nothing on it) or
-    "held" (taken, refusing connections). The pinned rnstatus (RNS 1.6.1) is modelled too, only so that the held state's
+    "held" (taken, refusing connections). The pinned rnstatus (RNS 1.6.2) is modelled too, only so that the held state's
     test is red against the code that asked it: with the port held it starts an instance of its own from the node's
     config (Reticulum.py :486-491, :931-940) — the config's enabled interfaces come up (`own`), its `-j` lists them, an
     `--attach` of a disabled member block succeeds, a `--detach` finds nothing (rnstatus.py :181-209)."""

@@ -6,6 +6,7 @@
   unchanged.
 - meshcore-cli 1.6.15, MeshCom firmware 4.41a and openHop core + repeater at their current dev lines.
 - Reticulum's direct SPI driver logs a frame with a bad CRC with a running count (was dropped silently).
+- Reticulum 1.6.2, LXMF 1.3.2, NomadNet 1.5.2, Sideband 2.3.2. Breaks: peers on Reticulum 1.6.0 or older need 1.6.1+.
 
 ## 0.15.1
 
