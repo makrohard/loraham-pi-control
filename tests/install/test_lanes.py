@@ -35,7 +35,8 @@ LIB = "src/lib"                                   # a second source of the same 
 def box(tmp_path, git, make_repo, monkeypatch):
     """An upstream with three commits: c1 tagged v2.7.0, c2 tagged v2.8.0.7239fe8 (a build-suffixed tag, a
     release only when GitHub says so), c3 the untagged tip. `b.release` is what the releases API answers:
-    a tag name (200), 404 (no release) or 429 (rate-limited). `b.cli(*argv)` runs lhpc on the box."""
+    a tag name (200), 404 (no release), 429 (rate-limited) or "curl-fail" (no answer: curl itself failed).
+    `b.cli(*argv)` runs lhpc on the box."""
     work = tmp_path / "up"
     c1 = make_repo(work, {"f": "1\n"})
     git(work, "branch", "-M", "main")
@@ -95,6 +96,8 @@ def box(tmp_path, git, make_repo, monkeypatch):
             b.repo_calls.append(argv)
             return CommandResult(0, f'{{"name": "app"}}\n{b.repo}', "")
         b.api_calls.append(argv)
+        if b.release == "curl-fail":
+            return CommandResult(7, "", "curl: (7) Failed to connect to api.github.com port 443")
         if b.release in ("404", "429", "503"):
             return CommandResult(0, f'{{"message": "x"}}\n{b.release}', "")
         if b.release.startswith("{"):                 # a raw 200 body (no or an unusable tag_name)
@@ -174,20 +177,34 @@ def test_a_plain_tag_behind_the_tip_is_current(box):
     assert box.status() == su.UP_TO_DATE             # RED before: behind the tip
 
 
-def test_a_failed_release_check_refuses_the_update_and_changes_nothing(box, capsys, web, csrf):
+def _refused_with(text, answer):
+    """Every line of `text` that says "try again later" says it once and ends with the API's `answer`."""
+    lines = [ln for ln in text.splitlines() if "try again later" in ln]
+    shown = f"releases could not be checked — try again later (GitHub API: {answer})"
+    assert lines and all(ln.count("try again later") == 1 and ln.rstrip().endswith(shown) for ln in lines), text
+
+
+@pytest.mark.parametrize(("failure", "answer"), [("429", "HTTP 429"), ("curl-fail", "no answer")])
+def test_a_failed_release_check_refuses_the_update_and_changes_nothing(box, capsys, web, csrf, failure, answer):
+    box.release = failure
+    rc, out = _run(box, capsys, "install", "s", "--source", "stable", "--yes")
+    assert rc != 0 and not box.dest.exists(), out    # a fresh source: nothing installs
+    _refused_with(out, answer)
+    box.release = "404"
     assert box.cli("install", "s", "--source", "stable", "--yes") == 0
     box.push_tag("v2.9.0", box.c[2])
-    box.release = "429"
-    capsys.readouterr()
-    assert box.cli("update", "s", "--source", "stable", "--yes") != 0
-    assert "releases could not be checked — try again later" in capsys.readouterr().out
+    box.release = failure
+    rc, out = _run(box, capsys, "update", "s", "--source", "stable", "--yes")
+    assert rc != 0, out
+    _refused_with(out, answer)
     assert box.head() == box.c[0]
     box.cli("source-check", "s")
     assert box.status() == su.ERROR                  # "could not check", not "update available"
     client = web(system=RealSystem(), manifest=box.manifest, paths=Paths(runtime_root=box.rt))
     page = client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "s",
                                         "source": "stable"}).get_data(as_text=True)
-    assert "releases could not be checked — try again later" in page
+    assert f"releases could not be checked — try again later (GitHub API: {answer})" in page
+    assert page.count("try again later") == 1, page
     assert box.head() == box.c[0]
 
 

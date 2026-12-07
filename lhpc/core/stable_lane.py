@@ -199,9 +199,11 @@ def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
             release = tag if isinstance(tag, str) else ""        # any name: the upstream's statement (MeshCom)
             verified = release in commits                         # unparseable, or not in the tag list yet: no answer
         else:                                                     # 404 is "no release" only from a repo the API shows
-            verified = code == "404" and _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}")[0] == "200"
-    if not verified:
-        return StableRef(why=TRY_LATER, history=str(mirror), branch=branch)
+            code = _api(run, f"https://api.github.com/repos/{gh[1]}/{gh[2]}")[0] if code == "404" else code
+            verified = code == "200"
+    if not verified:                                              # the deciding answer, unless the API said 200
+        said = "" if code == "200" else f" (GitHub API: {f'HTTP {code}' if code else 'no answer'})"
+        return StableRef(why=TRY_LATER + said, history=str(mirror), branch=branch)
     walk = _git(run, mirror, "rev-list", "--first-parent", lane_ref(branch))
     line = walk.stdout.split() if walk.returncode == 0 else []
     if not line:
@@ -224,10 +226,15 @@ def resolve(run, remote: str, branch: str, paths, history=None) -> StableRef:
     return StableRef(sha, label, True, "", name, str(mirror), bool(release) and name == release, branch)
 
 
+def api_argv(url: str, max_time: int, *flags: str) -> list:
+    """A GitHub API curl: the JSON header, curl's own credentials for the host (`~/.netrc`, optional), `flags`."""
+    return ["curl", "--netrc-optional", *flags, "--max-time", str(max_time), "-H", "Accept: application/vnd.github+json",
+            url]
+
+
 def _api(run, url: str) -> tuple[str, str]:
     """One GitHub API GET: (HTTP code, "" when the call itself failed; body)."""
-    out = run(["curl", "-sSL", "--max-time", "10", "-H", "Accept: application/vnd.github+json", "-w", "\n%{http_code}",
-               url], timeout=12.0)
+    out = run(api_argv(url, 10, "-sSL", "-w", "\n%{http_code}"), timeout=12.0)
     body, _, code = (out.stdout or "").rpartition("\n")
     return (code if out.returncode == 0 else ""), body
 
@@ -443,5 +450,5 @@ def update_refusal(ref: StableRef) -> str:
     if is_final(ref.why):
         return ref.why
     if not ref.sha:
-        return TRY_LATER + (f" ({ref.why})" if ref.why and ref.why != TRY_LATER else "")
+        return ref.why if ref.why.startswith(TRY_LATER) else TRY_LATER + (f" ({ref.why})" if ref.why else "")
     return ""

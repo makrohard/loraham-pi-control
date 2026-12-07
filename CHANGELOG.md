@@ -9,6 +9,8 @@
 - Reticulum 1.6.2, LXMF 1.3.2, NomadNet 1.5.2, Sideband 2.3.2. Breaks: peers on Reticulum 1.6.0 or older need 1.6.1+.
 - Meshtastic follows develop 2.8.3 (web client 2.8.2): the published binary runs the daemon backend, no on-box build.
   Breaks: SPI radios run through the daemon; keep SPI with `lhpc config meshtastic@<rid> backend spi`.
+- Auto-install on the binary channel no longer asks GitHub's release API, so a rate-limited box still installs; a
+  refused stable check names the API's answer, and a `~/.netrc` entry for `api.github.com` lifts its hourly limit.
 
 ## 0.15.1
 
