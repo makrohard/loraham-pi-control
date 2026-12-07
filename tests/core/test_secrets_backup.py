@@ -982,6 +982,77 @@ def test_backup_holds_a_listed_instances_state_and_secrets(tmp_path):
     _backup(svc, out)
     names = _names(out)
     assert "state/r3/meshcore/companion.db" in names and "config/secrets/r3/meshcore_identity.key" in names
+    b = _root(tmp_path, "b")                  # ... and a restore onto a fresh root brings meshcore@r3 back
+    (b / "config/secrets").rmdir()
+    r = _svc(b).secrets_restore(str(out), choice="yes")
+    assert r.ok, r.summary
+    assert _tree(b) == _tree(a)
+
+
+def _with_r3(root: Path) -> None:
+    """meshcore@r3's saved state and identity, as a radio's stack keeps them."""
+    (root / "state/r3/meshcore").mkdir(parents=True)
+    (root / "state/r3/meshcore/companion.db").write_bytes(b"companion")
+    os.chmod(root / "state/r3/meshcore/companion.db", 0o640)
+    (root / "config/secrets/r3").mkdir()
+    (root / "config/secrets/r3/meshcore_identity.key").write_bytes(b"k")
+
+
+def test_overwrite_on_the_same_box_restores_a_radios_stack_folder(tmp_path):
+    a = _root(tmp_path, "a")
+    svc = _seed(a, pki=False)
+    _with_r3(a)
+    _backup(svc, tmp_path / "b.tar")
+    want = _tree(a)
+    (a / "state/r3/meshcore/companion.db").write_bytes(b"changed")
+    r = svc.secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
+    assert r.ok, r.summary
+    assert _tree(a) == want
+
+
+@pytest.mark.parametrize("box", ["fresh root, --yes", "bootstrapped root, --overwrite"])
+def test_a_radios_stack_folder_restores_onto_a_box_without_that_radio(tmp_path, box):
+    # A reflashed box knows no state/r3 yet: the restore makes it (0700) and writes meshcore@r3's state into it. The
+    # second case is the documented whole-box path: bootstrap already wrote config/secrets and secrets.toml.
+    a = _root(tmp_path, "a")
+    _with_r3(a)
+    _backup(_seed(a, pki=False), tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    if box.startswith("fresh"):
+        (b / "config/secrets").rmdir()
+    else:
+        (b / "config/local.toml").write_text("[webserver]\n")
+        (b / "config/secrets.toml").write_text("[y]\n")
+        (b / "config/secrets/web_session.key").write_bytes(b"b" * 48)
+    old = os.umask(0o277)                  # mkdir(0o700) would give 0o500: no writes below it
+    try:
+        r = _svc(b).secrets_restore(str(tmp_path / "b.tar"),
+                                    choice="yes" if box.startswith("fresh") else "overwrite")
+    finally:
+        os.umask(old)
+    assert r.ok, r.summary
+    assert stat.S_IMODE((b / "state/r3").stat().st_mode) == 0o700
+    assert _tree(b) == _tree(a)
+
+
+@pytest.mark.parametrize("case", ["rid r0", "undeclared stack under a radio", "bare radio folder",
+                                  "radio folder a symlink on the box"])
+def test_a_radio_state_member_of_the_wrong_shape_is_refused(tmp_path, case):
+    p = tmp_path / "x.tar"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    b = _root(tmp_path, "b")
+    rel = {"rid r0": "state/r0/meshcore", "undeclared stack under a radio": "state/r3/notastack",
+           "bare radio folder": "state/r3"}.get(case, "state/r3/meshcore")
+    _craft(p, _OK + [(rel, "dir", 0o700, b"")] + ([] if rel == "state/r3" else [(rel + "/x", "file", 0o600, b"x")]))
+    if case.endswith("symlink on the box"):
+        (b / "state/r3").symlink_to(outside)
+    before = _tree(b)
+    r = _svc(b).secrets_restore(str(p), choice="overwrite")
+    want = ("state/r3 is a symlink or not a folder" if case.endswith("symlink on the box")
+            else f"({rel!r} is outside the backup's folders)")
+    assert not r.ok and want in r.summary and "No target was changed" in r.summary, r.summary
+    assert _tree(b) == before and list(outside.iterdir()) == []
 
 
 def test_backup_holds_a_disabled_radios_copys_state(tmp_path):

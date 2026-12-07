@@ -302,9 +302,9 @@ class SecretsOpsMixin:
 
     def _secrets_restore_snap(self, root, snap, only_pki, choice, expected_plan) -> ActionResult:
         from . import secrets_backup as sb
-        roots = self._secrets_state_roots()
+        bases = {c.state_root for s in self.stacks() for c in s.components if c.state_root}
         try:
-            archive = sb.read_archive(snap, roots)
+            archive = sb.read_archive(snap, bases)      # the declared names, not this disk (new box)
         except sb.SecretsError as exc:
             return ActionResult(False, f"Restore refused: {exc}. No target was changed.")
         if only_pki:

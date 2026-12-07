@@ -4,9 +4,9 @@ knows the stacks; this module reads and checks the files, writes the backup file
 the targets.
 
 The file: every member but `MANIFEST.json` is a directory or a regular file under `config/tls/`,
-`config/secrets/`, `config/secrets.toml` or a declared `state/<name>/`, with its runtime-relative
-name and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST member and lists every other member (type,
-mode, size, sha256) and the absent targets. Nothing here is encrypted: the file is written 0600
+`config/secrets/`, `config/secrets.toml`, a declared `state/<name>/` or a radio's `state/<rid>/<name>/`,
+with its runtime-relative name and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST
+member and lists every other member (type, mode, size, sha256) and the absent targets. Nothing here is encrypted: the file is written 0600
 and the operator is told to encrypt it before it leaves the box.
 """
 from __future__ import annotations
@@ -21,6 +21,8 @@ import stat
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .commands import _RID_RE
 
 FORMAT = "lhpc-secrets-backup"
 FORMAT_VERSION = 1
@@ -65,6 +67,7 @@ class Archive:
     infos: list
     manifest: dict
     absent: set = field(default_factory=set)
+    bases: set = field(default_factory=set)     # the declared `state/<name>` it was checked against
 
     @property
     def names(self) -> set:
@@ -251,18 +254,28 @@ def _canonical(name: str) -> bool:
         c not in ("", ".", "..") for c in name.split("/"))
 
 
-def _top_target(name: str, declared: set) -> str | None:
+def state_target(name: str, bases) -> str | None:
+    """The state target a member belongs to: `state/<n>`, or a radio's `state/<rid>/<n>`, when
+    `state/<n>` is a declared base (`bases`); else None. The same names on every box, whatever
+    is on its disk."""
+    parts = name.split("/")
+    if len(parts) >= 2 and parts[0] == "state" and f"state/{parts[1]}" in bases:
+        return f"state/{parts[1]}"
+    if len(parts) >= 3 and parts[0] == "state" and _RID_RE.fullmatch(parts[1]) \
+            and f"state/{parts[2]}" in bases:
+        return f"state/{parts[1]}/{parts[2]}"
+    return None
+
+
+def _top_target(name: str, bases: set) -> str | None:
     """The restore target a member belongs to (`config/tls`, `config/secrets`,
-    `config/secrets.toml`, `state/<declared>`), or None outside them."""
+    `config/secrets.toml`, a state target), or None outside them."""
     if name == SECRETS_TOML:
         return SECRETS_TOML
     for t in (TLS, SECRETS):
         if name == t or name.startswith(t + "/"):
             return t
-    parts = name.split("/")
-    if len(parts) >= 2 and parts[0] == "state" and f"state/{parts[1]}" in declared:
-        return f"state/{parts[1]}"
-    return None
+    return state_target(name, bases)
 
 
 def _reader(snapfd: int):
@@ -279,7 +292,7 @@ def _hash_stream(src) -> str:
     return h.hexdigest()
 
 
-def read_archive(snapfd: int, declared) -> Archive:
+def read_archive(snapfd: int, bases) -> Archive:
     """Pass 1 on the private snapshot: the archive is the backup's own uncompressed tar and
     complete, or `SecretsError`. Reads every file member once to compare it with the manifest."""
     head = os.pread(snapfd, 512, 0)
@@ -288,12 +301,12 @@ def read_archive(snapfd: int, declared) -> Archive:
     with _reader(snapfd) as f:
         try:
             with tarfile.open(fileobj=f, mode="r:") as tar:      # "r:": never decompress
-                return _check(tar, set(declared))
+                return _check(tar, set(bases))
         except (tarfile.TarError, OSError, EOFError):
             raise SecretsError(f"{NOT_COMPLETE} (unreadable tar)") from None
 
 
-def _check(tar, declared: set) -> Archive:
+def _check(tar, bases: set) -> Archive:
     infos = tar.getmembers()
     if not infos or infos[-1].name != MANIFEST or not infos[-1].isfile():
         raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not the last member)")
@@ -306,7 +319,7 @@ def _check(tar, declared: set) -> Archive:
         if i.name in seen:
             raise SecretsError(f"{NOT_COMPLETE} ({i.name!r} appears twice)")
         seen.add(i.name)
-        if i.name != MANIFEST and _top_target(i.name, declared) is None:
+        if i.name != MANIFEST and _top_target(i.name, bases) is None:
             raise SecretsError(f"{NOT_COMPLETE} ({i.name!r} is outside the backup's folders)")
     members = infos[:-1]
     try:
@@ -319,7 +332,7 @@ def _check(tar, declared: set) -> Archive:
         raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not an LHPC secrets manifest)")
     absent = manifest["absent"]
     if (not all(isinstance(a, str) for a in absent) or len(set(absent)) != len(absent)
-            or any(a != TLS and a not in declared for a in absent)):
+            or any(a != TLS and state_target(a, bases) != a for a in absent)):
         raise SecretsError(f"{NOT_COMPLETE} (an absent target is not one of this box's)")
     absent = set(absent)
     by_name = {i.name: i for i in members}
@@ -331,7 +344,7 @@ def _check(tar, declared: set) -> Archive:
     if toml is not None and not toml.isfile():
         raise SecretsError(f"{NOT_COMPLETE} (config/secrets.toml is not a file)")
     for i in members:
-        top = _top_target(i.name, declared)
+        top = _top_target(i.name, bases)
         if i.name == top:                      # a top-level target: exempt from the parent rule
             if top.startswith("state/") and (not i.isdir() or top in absent):
                 raise SecretsError(f"{NOT_COMPLETE} ({top} is not a folder, or is also listed absent)")
@@ -354,7 +367,7 @@ def _check(tar, declared: set) -> Archive:
         if e.get("type") != kind or e.get("mode") != i.mode or (kind == "file" and (
                 e.get("size") != i.size or e.get("sha256") != _hash_stream(tar.extractfile(i)))):
             raise SecretsError(f"{NOT_COMPLETE} ({i.name!r} differs from the manifest)")
-    return Archive(infos=members, manifest=manifest, absent=absent)
+    return Archive(infos=members, manifest=manifest, absent=absent, bases=bases)
 
 
 def member_bytes(snapfd: int, name: str) -> bytes | None:
@@ -374,7 +387,7 @@ def targets(archive: Archive, only_pki: bool) -> list:
     if only_pki:
         return [t for t in PKI_ONLY if archive.carries(t)]
     return [t for t in (TLS, SECRETS, SECRETS_TOML) if archive.carries(t)] + sorted(
-        i.name for i in archive.infos if i.name.startswith("state/") and i.name.count("/") == 1)
+        i.name for i in archive.infos if state_target(i.name, archive.bases) == i.name)
 
 
 def classify(root: Path, archive: Archive, declared, only_pki: bool) -> dict:
@@ -428,15 +441,25 @@ def _write_all(fd: int, b: bytes) -> None:
         view = view[n:]
 
 
+def _instance_parent(target: str) -> str | None:
+    """`state/<rid>` for a radio's state target `state/<rid>/<n>`, else None."""
+    parts = target.split("/")
+    return f"state/{parts[1]}" if len(parts) == 3 and parts[0] == "state" and _RID_RE.fullmatch(parts[1]) \
+        else None
+
+
 def check_ancestors(root: Path, target: str) -> None:
     """Every folder between the runtime root and `target` is a real folder, not a symlink
-    (`lstat`): a restore never removes or writes through a link that leads out of the root."""
+    (`lstat`): a restore never removes or writes through a link that leads out of the root. Only
+    a radio's folder above `state/<rid>/<n>` may be missing (a new box): `apply` makes it."""
     parts = target.split("/")
     for i in range(1, len(parts)):
         rel = "/".join(parts[:i])
         try:
             st = os.lstat(root / rel)
         except FileNotFoundError:
+            if _instance_parent(target) == rel:
+                continue
             raise SecretsError(f"{rel} is missing") from None
         if not stat.S_ISDIR(st.st_mode):
             raise SecretsError(f"{rel} is a symlink or not a folder; a restore writes only through "
@@ -457,6 +480,18 @@ def apply(root: Path, snapfd: int, archive: Archive, plan: dict, only_pki: bool)
             mine = [i for i in archive.infos if i.name == t or i.name.startswith(t + "/")]
             try:
                 check_ancestors(root, t)             # again, right before the removal
+                if t in plan["created"] and _instance_parent(t):
+                    sfd = _open_dirs(root, "state")
+                    rid = parent.split("/")[1]
+                    try:
+                        os.mkdir(rid, 0o700, dir_fd=sfd)
+                        rfd = _open_dirs(sfd, rid)
+                        os.fchmod(rfd, 0o700)        # whatever the umask
+                        os.close(rfd)
+                    except FileExistsError:          # an earlier target made it; checked below
+                        pass
+                    finally:
+                        os.close(sfd)
                 pfd = _open_dirs(root, parent)
             except (SecretsError, OSError) as exc:
                 raise ApplyFailed(f"{parent} cannot be opened as a real folder ({exc})",

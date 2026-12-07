@@ -246,7 +246,8 @@ Sources are not in the backup: re-adopt them with `lhpc install` (or `lhpc auto-
 restored `config/` drives the rebuild.
 
 **Secrets only** (`lhpc secrets`, [synopsis](cli.md#secrets)): one plain tar of `config/tls/`,
-`config/secrets/`, `config/secrets.toml` and each stack's declared state folder.
+`config/secrets/`, `config/secrets.toml` and each stack's declared state folder, a radio's own
+(`state/<rid>/<name>`) included; a restore onto a box without that radio makes its `state/<rid>/`.
 
 - `backup` writes it mode `0600`, in clear, to `~/lhpc-secrets-<host>-<UTC time>.tar` or `<file>` —
   never over an existing file, never inside the runtime root — and refuses while a stack that
