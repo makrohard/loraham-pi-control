@@ -2495,8 +2495,8 @@ main = "meshcom-qemu"
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "991119081b6bcdae55ff07918d4aadd8a1e065b7"
-    pin_tag = "v4.40a.11.22-44-g99111908"
+    pin_commit = "546716e6e33959c8cecee1f296cea207344253e6"
+    pin_tag = "v4.41a-2-g546716e"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
