@@ -220,10 +220,9 @@ removes only canonical units of the same root (this version's or another release
 (`config/tls/`), the secrets (`config/secrets/`, `config/secrets.toml`), the settings
 (`config/local.toml`, `config/stacks/`, `config/radios.toml`) and each stack's declared state folder,
 a radio's own (`state/<rid>/<name>`) included; a restore onto a box without that radio makes its
-`state/<rid>/`. Of an openHop plugin it holds the settings, not the program: after a restore
-reinstall each plugin from the catalogue (dashboard → Plugins) and its settings and on/off come
-back. A setting you never changed is not stored, so after a restore on a newer LHPC it follows that
-LHPC's default.
+`state/<rid>/`. Of an openHop plugin it holds the settings, not the program
+([reinstall after a restore](openhop-on-lhpc.md#backup-restore-purge)). A setting you never changed
+is not stored, so after a restore on a newer LHPC it follows that LHPC's default.
 
 - `backup` writes it mode `0600`, in clear, to `~/lhpc-secrets-<host>-<UTC time>.tar` or `<file>` —
   never over an existing file, never inside the runtime root — and refuses while a stack that
