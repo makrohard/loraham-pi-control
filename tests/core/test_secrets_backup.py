@@ -1117,7 +1117,8 @@ def test_the_settings_replace_the_boxs_own_and_only_pki_leaves_them(tmp_path):
     svc = _seed(a)
     (a / "config/stacks").mkdir(exist_ok=True)
     (a / "config/stacks/meshcore@r3.toml").write_text("[run]\nname = \"a\"\n")
-    _backup(svc, tmp_path / "b.tar")
+    r = _backup(svc, tmp_path / "b.tar")
+    assert "  settings: config/local.toml, config/stacks" in r.details, r.details
     b = _root(tmp_path, "b")
     _seed(b)
     (b / "config/stacks").mkdir(exist_ok=True)
@@ -1164,7 +1165,7 @@ def test_a_full_restore_needs_every_stack_stopped_only_pki_does_not(tmp_path, mo
     svc = _svc(b)
     monkeypatch.setattr(type(svc), "stack_running", lambda self, s: s == "daemon")     # no state root
     r = svc.secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
-    assert not r.ok and r.summary.startswith("A stack is running: daemon. Stop it first"), r.summary
+    assert (r.ok, r.summary) == (False, "A stack is running: daemon. Stop it first; no target was changed.")
     assert _tree(b) == before
     r = svc.secrets_restore(str(tmp_path / "b.tar"), only_pki=True, choice="overwrite")
     assert r.ok, r.summary
@@ -1190,11 +1191,13 @@ def test_the_frozen_format_2_file_restores_onto_a_fresh_box(tmp_path):
     ("format 1", "this backup was made by an older LHPC (0.15.x or older); this LHPC restores only files from LHPC "
                  "0.16.0 or newer"),
     ("format 3", "this backup was made by a newer LHPC (file format 3); update LHPC first"),
-    ("no lhpc_version", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)")])
+    ("no lhpc_version", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)"),
+    ("another tool's format", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)")])
 def test_a_file_of_another_format_is_refused_by_name(tmp_path, case, literal):
     p = tmp_path / "x.tar"
     edit = {"format 1": lambda m: m.update(format="lhpc-secrets-backup", version=1),
-            "format 3": lambda m: m.update(version=3), "no lhpc_version": lambda m: m.pop("lhpc_version")}[case]
+            "format 3": lambda m: m.update(version=3), "no lhpc_version": lambda m: m.pop("lhpc_version"),
+            "another tool's format": lambda m: m.update(format="other-tool")}[case]
     _craft(p, _OK, mangle=edit)
     b = _root(tmp_path, "b")
     before = _tree(b)
