@@ -67,7 +67,7 @@ def _children(doc, el):
 
 def test_the_controller_order(web):
     # UI-REORG s7 + F1 (his proposal C): Install · Doctor · Global operator callsign · Network · Webserver ·
-    # Firewall · Position (GPS) · Backup secrets · Logs (Backup secrets just before Logs); Install holds LHPC-Update ·
+    # Firewall · Position (GPS) · Backup · Logs (Backup just before Logs); Install holds LHPC-Update ·
     # Install Stacks · Dependencies (B5), on its page and on Apps
     doc = _doc(web(), "/stacks/controller/menu/controller-row")
     top = [i for i in _children(doc, doc.by_id("controller-row")) if i in (

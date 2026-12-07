@@ -18,6 +18,7 @@ import pytest
 import radios_fixture
 
 from lhpc.core import config, reslock, selfupdate
+from lhpc.version import __version__
 from lhpc.core import secrets_backup as sb
 from lhpc.core import service_secrets
 from lhpc.core.paths import Paths
@@ -29,7 +30,7 @@ PROBE = b"SECRET-PROBE-7f3a"
 
 def _root(tmp_path: Path, name: str) -> Path:
     r = tmp_path / name
-    for d in ("config/secrets", "config/stacks", "state"):
+    for d in ("config/secrets", "state"):
         (r / d).mkdir(parents=True, exist_ok=True)
     return r
 
@@ -63,7 +64,7 @@ def _tree(root: Path) -> dict:
     """{relative name: (kind, mode, bytes)} of everything under the restore targets."""
     out = {}
     roots = _svc(root)._secrets_state_roots() if root.exists() else []
-    for top in ("config/tls", "config/secrets", "config/secrets.toml", *roots):
+    for top in (*(t for t, _k, _c in sb.CONFIG_TARGETS), *roots):
         base = root / top
         if not os.path.lexists(base):
             continue
@@ -342,7 +343,7 @@ def test_the_plan_lists_the_three_groups_and_left_ones_stay(tmp_path):
     r = _svc(b).secrets_restore(str(tmp_path / "b.tar"))
     text = "\n".join(r.details)
     assert r.ok and "OVERWRITTEN (1): config/secrets" in text
-    assert "CREATED (3): config/tls, state/graywolf, state/meshtasticd" in text
+    assert "CREATED (4): config/tls, config/local.toml, state/graywolf, state/meshtasticd" in text
     assert "LEFT AS IT IS (2): state/reticulum, config/secrets.toml" in text
     assert "passphrases are not in this file" in text  # no passphrase in the backup
     assert "lhpc webserver cert reissue" in text
@@ -363,7 +364,7 @@ def test_yes_refuses_over_an_existing_target_and_names_overwrite(tmp_path):
 
 # ---- restore: the archive checks (pass 1) ------------------------------------------------
 
-def _craft(path: Path, entries, *, manifest=None, absent=("config/tls",), tail=(), mangle=None,
+def _craft(path: Path, entries, *, manifest=None, absent=sb._OPTIONAL, tail=(), mangle=None,
            manifest_name=sb.MANIFEST):
     """A tar of `entries` [(name, kind, mode, data)], then the manifest (built from them unless
     given), then `tail` entries. `mangle(man)` edits the built manifest."""
@@ -375,7 +376,7 @@ def _craft(path: Path, entries, *, manifest=None, absent=("config/tls",), tail=(
         if kind == "link":
             t.linkname = "/etc/passwd"
         return t
-    man = manifest or {"format": sb.FORMAT, "version": sb.FORMAT_VERSION, "hostname": "h",
+    man = manifest or {"format": sb.FORMAT, "version": sb.FORMAT_VERSION, "hostname": "h", "lhpc_version": __version__,
                        "members": [{"name": n, "type": k if k in ("dir", "file") else "file", "mode": m,
                                     **({"size": len(d), "sha256": hashlib.sha256(d).hexdigest()}
                                        if k == "file" else {})} for n, k, m, d in entries],
@@ -1016,6 +1017,7 @@ def test_a_radios_stack_folder_restores_onto_a_box_without_that_radio(tmp_path, 
     # second case is the documented whole-box path: bootstrap already wrote config/secrets and secrets.toml.
     a = _root(tmp_path, "a")
     _with_r3(a)
+    (a / "config/local.toml").write_text("[webserver]\nport = 8443\n")
     _backup(_seed(a, pki=False), tmp_path / "b.tar")
     b = _root(tmp_path, "b")
     if box.startswith("fresh"):
@@ -1033,6 +1035,9 @@ def test_a_radios_stack_folder_restores_onto_a_box_without_that_radio(tmp_path, 
     assert r.ok, r.summary
     assert stat.S_IMODE((b / "state/r3").stat().st_mode) == 0o700
     assert _tree(b) == _tree(a)
+    assert "lhpc webserver apply" in r.next_commands               # local.toml restored (no config/tls in the file)
+    assert ("  Start your stacks; each start writes its files from the restored settings. Missing sources: "
+            "lhpc install <stack>.") in r.details
 
 
 @pytest.mark.parametrize("case", ["rid r0", "undeclared stack under a radio", "bare radio folder",
@@ -1084,6 +1089,186 @@ def test_backup_holds_a_removed_radios_copys_secrets_and_state(tmp_path):
     names = _names(out)
     assert "config/secrets/r3/meshcore_identity.key" in names and "state/r3/meshcore/companion.db" in names
 
+
+
+# ---- the whole box: settings, file format 2, openHop plugins -----------------------------------
+
+_SETTINGS = ("config/local.toml", "config/stacks", "config/radios.toml")
+
+
+def test_the_hardware_list_comes_back_and_only_pki_leaves_it(tmp_path):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    radios_fixture.write(a, (radios_fixture.R2_868, radios_fixture.R3))
+    os.chmod(a / "config/radios.toml", 0o640)
+    _backup(svc, tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    _seed(b)
+    radios_fixture.write(b, (radios_fixture.R2_868,))
+    mine = (b / "config/radios.toml").read_bytes()
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), only_pki=True, choice="overwrite").ok
+    assert (b / "config/radios.toml").read_bytes() == mine
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite").ok
+    assert _tree(b)["config/radios.toml"] == _tree(a)["config/radios.toml"] == ("file", 0o640, (a / "config/radios.toml").read_bytes())
+
+
+def test_the_settings_replace_the_boxs_own_and_only_pki_leaves_them(tmp_path):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    (a / "config/stacks").mkdir(exist_ok=True)
+    (a / "config/stacks/meshcore@r3.toml").write_text("[run]\nname = \"a\"\n")
+    _backup(svc, tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    _seed(b)
+    (b / "config/stacks").mkdir(exist_ok=True)
+    (b / "config/stacks/meshcore@r3.toml").write_text("[run]\nname = \"b\"\n")
+    (b / "config/stacks/extra.toml").write_text("[run]\n")
+    own = {t: _tree(b)[t] for t in ("config/local.toml", "config/stacks/meshcore@r3.toml", "config/stacks/extra.toml")}
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), only_pki=True, choice="overwrite").ok
+    assert {t: _tree(b)[t] for t in own} == own
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite").ok
+    after = _tree(b)
+    assert {t: after[t] for t in ("config/local.toml", "config/stacks/meshcore@r3.toml")} == \
+        {t: _tree(a)[t] for t in ("config/local.toml", "config/stacks/meshcore@r3.toml")}
+    assert "config/stacks/extra.toml" not in after
+
+
+@pytest.mark.parametrize("target", _SETTINGS)
+def test_a_settings_target_missing_at_the_backup_is_left_as_it_is(tmp_path, target):
+    a = _root(tmp_path, "a")
+    svc = _seed(a, pki=False)                       # no webserver init: no local.toml
+    _backup(svc, tmp_path / "b.tar")
+    with tarfile.open(tmp_path / "b.tar", "r:") as t:
+        assert target in json.loads(t.extractfile(sb.MANIFEST).read())["absent"]
+    b = _root(tmp_path, "b")
+    _seed(b, pki=False)
+    if target == "config/stacks":
+        (b / target).mkdir()
+        (b / target / "mine.toml").write_text("mine")
+    else:
+        (b / target).write_text("mine")
+    before = _tree(b)
+    r = _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
+    assert r.ok, r.summary
+    assert target in "\n".join(r.details).split("LEFT AS IT IS")[1].splitlines()[0]
+    assert {k: v for k, v in _tree(b).items() if k.startswith(target)} == \
+        {k: v for k, v in before.items() if k.startswith(target)}      # rule-10: a filter over the tree's paths
+
+
+def test_a_full_restore_needs_every_stack_stopped_only_pki_does_not(tmp_path, monkeypatch):
+    a = _root(tmp_path, "a")
+    _backup(_seed(a), tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    _seed(b)
+    before = _tree(b)
+    svc = _svc(b)
+    monkeypatch.setattr(type(svc), "stack_running", lambda self, s: s == "daemon")     # no state root
+    r = svc.secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
+    assert not r.ok and r.summary.startswith("A stack is running: daemon. Stop it first"), r.summary
+    assert _tree(b) == before
+    r = svc.secrets_restore(str(tmp_path / "b.tar"), only_pki=True, choice="overwrite")
+    assert r.ok, r.summary
+
+
+def test_the_frozen_format_2_file_restores_onto_a_fresh_box(tmp_path):
+    # tests/fixtures/lhpc-backup-v2.tar: written once by this LHPC's writer (fake content, host golden-box, LHPC
+    # 0.16.0) and never regenerated: every later LHPC must read it (secrets_backup.READERS).
+    golden = Path(__file__).resolve().parents[1] / "fixtures" / "lhpc-backup-v2.tar"
+    with tarfile.open(golden, "r:") as t:
+        assert json.loads(t.extractfile(sb.MANIFEST).read())["lhpc_version"] == "0.16.0"
+    b = _root(tmp_path, "b")
+    (b / "config/secrets").rmdir()
+    r = _svc(b).secrets_restore(str(golden), choice="yes")
+    assert r.ok, r.summary
+    assert (b / "config/secrets/xr_pw").read_bytes() == b"golden-secret"
+    assert (b / "config/local.toml").read_bytes() == b"[webserver]\nport = 8443\n"
+    assert (b / "state/r3/meshcore/companion.db").read_bytes() == b"radio-3"
+    assert (b / "state/r1/openhop/plugins/waev.outpost/data/config.json").read_bytes() == b'{"title": "golden"}'
+
+
+@pytest.mark.parametrize("case, literal", [
+    ("format 1", "this backup was made by an older LHPC (0.15.x or older); this LHPC restores only files from LHPC "
+                 "0.16.0 or newer"),
+    ("format 3", "this backup was made by a newer LHPC (file format 3); update LHPC first"),
+    ("no lhpc_version", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)")])
+def test_a_file_of_another_format_is_refused_by_name(tmp_path, case, literal):
+    p = tmp_path / "x.tar"
+    edit = {"format 1": lambda m: m.update(format="lhpc-secrets-backup", version=1),
+            "format 3": lambda m: m.update(version=3), "no lhpc_version": lambda m: m.pop("lhpc_version")}[case]
+    _craft(p, _OK, mangle=edit)
+    b = _root(tmp_path, "b")
+    before = _tree(b)
+    r = _svc(b).secrets_restore(str(p), choice="overwrite")
+    assert (r.ok, r.summary) == (False, f"Restore refused: {literal}. No target was changed.")
+    assert _tree(b) == before
+
+
+@pytest.mark.parametrize("made, shown", [("0.1.0", True), (__version__, False)])
+def test_the_plan_names_the_lhpc_that_made_the_file(tmp_path, made, shown):
+    p = tmp_path / "x.tar"
+    _craft(p, _OK, mangle=lambda m: m.update(lhpc_version=made, created_utc="2026-12-08T00:00:00Z"))
+    r = _svc(_root(tmp_path, "b")).secrets_restore(str(p))
+    assert r.ok, r.summary
+    assert f"  made by LHPC {made} on h at 2026-12-08T00:00:00Z; this box is " in "\n".join(r.details)
+    older = (f'  Made by an older LHPC: after the restore, follow the CHANGELOG "Upgrading from" steps since '
+             f"{made}.")
+    assert (older in r.details) is shown
+
+
+def _plugin(root: Path, rel: str) -> None:
+    """An installed openHop plugin as openHop keeps it: its settings and its program."""
+    d = root / rel
+    (d / "data").mkdir(parents=True)
+    (d / "state.json").write_text('{"version": "1.0.0", "enabled": true}')
+    (d / "data/config.json").write_text('{"title": "box-test"}')
+    (d / "data/extra.db").write_bytes(b"rows")
+    (d / "releases/1.0.0/venv/bin").mkdir(parents=True)
+    (d / "releases/1.0.0/plugin.whl").write_bytes(b"wheel")
+    (d / "releases/1.0.0/venv/bin/python").symlink_to("/usr/bin/python3")
+    (d / "current").symlink_to("releases/1.0.0")
+    (d / "logs").mkdir()
+    (d / "logs/plugin.log").write_text("log")
+
+
+def test_an_openhop_plugin_keeps_its_settings_not_its_program(tmp_path):
+    a = _root(tmp_path, "a")
+    svc = _seed(a, pki=False)
+    rel = "state/r1/openhop/plugins/waev.outpost"
+    _plugin(a, rel)
+    _backup(svc, tmp_path / "b.tar")
+    names = [n for n in _names(tmp_path / "b.tar") if n.startswith(rel + "/")]
+    assert names == [f"{rel}/data", f"{rel}/data/config.json", f"{rel}/data/extra.db", f"{rel}/state.json"]
+    b = _root(tmp_path, "b")
+    (b / "config/secrets").rmdir()
+    plan = _svc(b).secrets_restore(str(tmp_path / "b.tar"))
+    assert ("  openHop plugins waev.outpost: reinstall each from the catalogue (dashboard → Plugins); their "
+            "settings and on/off come back.") in plan.details
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="yes").ok
+    for f in ("state.json", "data/config.json", "data/extra.db"):
+        assert (b / rel / f).read_bytes() == (a / rel / f).read_bytes()
+    (a / "state/openhop").mkdir()
+    (a / "state/openhop/current").symlink_to("plugins")         # a link outside a plugin's folder
+    r = svc.secrets_backup(str(tmp_path / "c.tar"))
+    assert (r.ok, r.summary) == (False, "Backup refused: state/openhop/current is a symlink or a special file; the "
+                                 "backup takes directories and regular files only. No backup file was written.")
+
+
+def test_settings_never_changed_follow_the_restoring_lhpcs_defaults(tmp_path):
+    # Regression guard (no red-before): a stack file holds only the values a user set, and the restore copies it
+    # byte for byte, so every other value follows the restoring LHPC's default.
+    a = _root(tmp_path, "a")
+    svc = _seed(a, pki=False)
+    radios_fixture.write(a, (radios_fixture.R2_868,))
+    assert svc.save_config_bundle("meshcore", values={"file_rf_log": "off"}).ok
+    stacks = {p.name: p.read_bytes() for p in (a / "config/stacks").iterdir()}
+    _backup(svc, tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    (b / "config/secrets").rmdir()
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="yes").ok
+    assert {p.name: p.read_bytes() for p in (b / "config/stacks").iterdir()} == stacks
+    c = _root(tmp_path, "c")
+    radios_fixture.write(c, (radios_fixture.R2_868,))
+    assert _svc(b).file_config_values("meshcore") == {**_svc(c).file_config_values("meshcore"), "rf_log": "off"}
 
 # ---- a held lock: the result says why ---------------------------------------------------------
 

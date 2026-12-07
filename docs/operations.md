@@ -216,6 +216,37 @@ unprovable jobs or any UNKNOWN component, stops clients before the shared daemon
 they stopped; if it cannot prove that, it removes the guard and deletes nothing. It stops and
 removes only canonical units of the same root (this version's or another release's).
 
+**Whole box** (`lhpc secrets`, [synopsis](cli.md#secrets)): one plain tar of the webserver PKI
+(`config/tls/`), the secrets (`config/secrets/`, `config/secrets.toml`), the settings
+(`config/local.toml`, `config/stacks/`, `config/radios.toml`) and each stack's declared state folder,
+a radio's own (`state/<rid>/<name>`) included; a restore onto a box without that radio makes its
+`state/<rid>/`. Of an openHop plugin it holds the settings, not the program: after a restore
+reinstall each plugin from the catalogue (dashboard → Plugins) and its settings and on/off come
+back. A setting you never changed is not stored, so after a restore on a newer LHPC it follows that
+LHPC's default.
+
+- `backup` writes it mode `0600`, in clear, to `~/lhpc-secrets-<host>-<UTC time>.tar` or `<file>` —
+  never over an existing file, never inside the runtime root — and refuses while a stack that
+  keeps its state there runs. Encrypt it before it leaves the box (e.g. `gpg -c <file>`).
+- The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
+  a new certificate with `lhpc webserver cert reissue <label>`.
+- `restore` needs the console stopped (`systemctl --user stop lhpc-web`, start it afterwards) and,
+  for a full restore, every stack stopped, the daemon too. It checks the whole file, names the
+  LHPC that made it and prints what it would overwrite, create and leave; without a flag it
+  changes nothing. `--yes` applies only when no target exists; `--overwrite` replaces them (on a
+  terminal you type `overwrite`). A file from LHPC 0.15.x or older is refused; one from an older
+  LHPC than this one needs the CHANGELOG's "Upgrading from" steps since its version.
+- A restore that fails part-way leaves a mixed state with no undo: back up this box first.
+- `--only pki` restores just the two CAs (`config/tls/server-ca`, `config/tls/client-ca`), to
+  share them with another box (then `lhpc webserver tls-renew` and `lhpc webserver apply`); a full
+  restore on another box would give two boxes the same node identities.
+
+A new or reflashed box from the file: install LHPC (the same or a newer version), stop the console,
+`lhpc secrets restore <file>` (the plan; another hostname brings its other-box warning, expected
+here), `lhpc secrets restore <file> --overwrite` (bootstrap already wrote `local.toml` and
+`secrets.toml`), `lhpc webserver apply`, start the console, `lhpc install <stack>` for each stack
+whose source is missing, start the stacks.
+
 **Full backup.** With every stack stopped (`lhpc stack stop <stack>@<rid>` for each running
 instance), as the LHPC user; `-p` keeps the `0600` modes, and missing app-data directories are
 skipped:
@@ -244,24 +275,6 @@ systemctl --user start lhpc-web.service lhpc-nginx.service
 
 Sources are not in the backup: re-adopt them with `lhpc install` (or `lhpc auto-install`); the
 restored `config/` drives the rebuild.
-
-**Secrets only** (`lhpc secrets`, [synopsis](cli.md#secrets)): one plain tar of `config/tls/`,
-`config/secrets/`, `config/secrets.toml` and each stack's declared state folder, a radio's own
-(`state/<rid>/<name>`) included; a restore onto a box without that radio makes its `state/<rid>/`.
-
-- `backup` writes it mode `0600`, in clear, to `~/lhpc-secrets-<host>-<UTC time>.tar` or `<file>` —
-  never over an existing file, never inside the runtime root — and refuses while a stack that
-  keeps its state there runs. Encrypt it before it leaves the box (e.g. `gpg -c <file>`).
-- The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
-  a new certificate with `lhpc webserver cert reissue <label>`.
-- `restore` needs the console stopped (`systemctl --user stop lhpc-web`, start it afterwards). It
-  checks the whole file and prints what it would overwrite, create and leave; without a flag it
-  changes nothing. `--yes` applies only when no target exists; `--overwrite` replaces them (on a
-  terminal you type `overwrite`).
-- A restore that fails part-way leaves a mixed state with no undo: back up this box first.
-- `--only pki` restores just the two CAs, to share them with another box (then
-  `lhpc webserver tls-renew` and `lhpc webserver apply`); a full restore on another box would give
-  two boxes the same node identities.
 
 ## Operating the console
 
@@ -294,7 +307,7 @@ exposure: [webserver.md](webserver.md).
   keys; an unsupported file structure refuses the save and leaves the file byte-for-byte.
 - **Controller row** (*Apps › LoRaHAM Pi Control*) — **Install** (**LHPC-Update**, **Install Stacks**,
   **Dependencies**), **Doctor** (the checks of [`lhpc doctor`](cli.md#doctor)), **Global operator callsign**,
-  [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, **Backup secrets**,
+  [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, **Backup**,
   **Logs**.
 - **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
   dashboard radio card and the daemon row's **Hardware** level.

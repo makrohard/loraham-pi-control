@@ -1,13 +1,14 @@
-"""`lhpc secrets backup` / `restore`: ONE plain tar of the box's certificates, secrets and stack
-identities, and its restore (A5). The service layer (`service_secrets.py`) holds the locks and
-knows the stacks; this module reads and checks the files, writes the backup file and, on a restore,
-the targets.
+"""`lhpc secrets backup` / `restore`: ONE plain tar of the box's certificates, secrets, stack
+identities and settings, and its restore (A5). The service layer (`service_secrets.py`) holds the
+locks and knows the stacks; this module reads and checks the files, writes the backup file and, on a
+restore, the targets.
 
-The file: every member but `MANIFEST.json` is a directory or a regular file under `config/tls/`,
-`config/secrets/`, `config/secrets.toml`, a declared `state/<name>/` or a radio's `state/<rid>/<name>/`,
-with its runtime-relative name and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST
-member and lists every other member (type, mode, size, sha256) and the absent targets. Nothing here is encrypted: the file is written 0600
-and the operator is told to encrypt it before it leaves the box.
+The file: every member but `MANIFEST.json` is a directory or a regular file under a `CONFIG_TARGETS`
+entry, a declared `state/<name>/` or a radio's `state/<rid>/<name>/`, with its runtime-relative name
+and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST member and names the file format
+(`READERS`) and the LHPC that wrote it, and lists every other member (type, mode, size, sha256) and
+the absent targets. Nothing here is encrypted: the file is written 0600 and the operator is told to
+encrypt it before it leaves the box.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import io
 import json
 import os
 import posixpath
+import re
 import shutil
 import stat
 import tarfile
@@ -24,16 +26,24 @@ from pathlib import Path
 
 from .commands import _RID_RE
 
-FORMAT = "lhpc-secrets-backup"
-FORMAT_VERSION = 1
+FORMAT = "lhpc-backup"
+FORMAT_VERSION = 2
+_OLD_FORMAT = "lhpc-secrets-backup"         # LHPC 0.15.x and older: refused, never read
 MANIFEST = "MANIFEST.json"
 TLS, SECRETS, SECRETS_TOML = "config/tls", "config/secrets", "config/secrets.toml"
+# The fixed config targets, in the order they are written: (name, kind, category). Every one but
+# config/secrets is optional: carried when it exists, else listed absent in the manifest.
+CONFIG_TARGETS = ((TLS, "folder", "pki"), (SECRETS, "folder", "secrets"), (SECRETS_TOML, "file", "secrets"),
+                  ("config/local.toml", "file", "settings"), ("config/stacks", "folder", "settings"),
+                  ("config/radios.toml", "file", "settings"))
+_OPTIONAL = tuple(t for t, _k, _c in CONFIG_TARGETS if t != SECRETS)
 PKI_ONLY = ("config/tls/server-ca", "config/tls/client-ca")
 _INDEX = "config/tls/client-ca/client-index.json"
 _MARKER = "config/tls/unverified-clock"
 _CHUNK = 1 << 20
 
-CLEAR_TEXT_LINE = ("This file holds the box's secrets and node identities in clear, readable only by you. "
+CLEAR_TEXT_LINE = ("This file holds the box's secrets, node identities and settings in clear, readable only "
+                   "by you. "
                    "Keep it on this box or copy it off with care (for example encrypt it first: gpg -c <file>).")
 BUNDLE_LINE = ("the bundles' one-time passphrases are not in this file; a device whose passphrase is lost "
                    "gets a new certificate with lhpc webserver cert reissue <label>")
@@ -79,6 +89,13 @@ class Archive:
 
 # ---- backup ---------------------------------------------------------------------------------
 
+# An openHop plugin's folder: only its settings are taken (openHop's `state.json`, the plugin's own
+# `data/`); its program (`releases/`, the `current` link, a venv) and its log are left out: a
+# reinstall from the catalogue puts back a program that fits the box and keeps both.
+_PLUGIN = re.compile(rf"state/(?:{_RID_RE.pattern}/)?openhop/plugins/[^/]+")
+_PLUGIN_KEEP = ("data", "state.json")
+
+
 def _walk(root: Path, rel: str, out: list) -> None:
     """Append `rel` and everything below it (directories first, then their entries, sorted);
     anything but a directory or a regular file is a refusal. Never follows a symlink."""
@@ -87,6 +104,8 @@ def _walk(root: Path, rel: str, out: list) -> None:
         out.append(Member(rel, "dir", stat.S_IMODE(st.st_mode)))
         with os.scandir(root / rel) as it:
             names = sorted(e.name for e in it)
+        if _PLUGIN.fullmatch(rel):
+            names = [n for n in names if n in _PLUGIN_KEEP]
         for n in names:
             _walk(root, f"{rel}/{n}", out)
     elif stat.S_ISREG(st.st_mode):
@@ -105,17 +124,14 @@ def inventory(root: Path, state_roots) -> tuple[list, list]:
         ok = stat.S_ISDIR(st.st_mode) if want == "folder" else stat.S_ISREG(st.st_mode)
         if not ok:
             raise SecretsError(f"{rel} is not a {want}; a restore would refuse this backup")
-    if os.path.lexists(root / TLS):
-        _kind(TLS, "folder")
-        _walk(root, TLS, members)
-    else:
-        absent.append(TLS)                      # a root where `webserver init` never ran
     if not os.path.isdir(root / SECRETS) or os.path.islink(root / SECRETS):
         raise SecretsError("the runtime root is not bootstrapped (config/secrets is missing)")
-    _walk(root, SECRETS, members)
-    if os.path.lexists(root / SECRETS_TOML):
-        _kind(SECRETS_TOML, "file")
-        _walk(root, SECRETS_TOML, members)
+    for t, kind, _cat in CONFIG_TARGETS:
+        if os.path.lexists(root / t):
+            _kind(t, kind)
+            _walk(root, t, members)
+        else:
+            absent.append(t)                    # e.g. config/tls on a root where `webserver init` never ran
     for r in sorted(state_roots):
         if os.path.lexists(root / r):
             _kind(r, "folder")
@@ -270,10 +286,8 @@ def state_target(name: str, bases) -> str | None:
 def _top_target(name: str, bases: set) -> str | None:
     """The restore target a member belongs to (`config/tls`, `config/secrets`,
     `config/secrets.toml`, a state target), or None outside them."""
-    if name == SECRETS_TOML:
-        return SECRETS_TOML
-    for t in (TLS, SECRETS):
-        if name == t or name.startswith(t + "/"):
+    for t, kind, _cat in CONFIG_TARGETS:
+        if name == t or (kind == "folder" and name.startswith(t + "/")):
             return t
     return state_target(name, bases)
 
@@ -294,22 +308,40 @@ def _hash_stream(src) -> str:
 
 def read_archive(snapfd: int, bases) -> Archive:
     """Pass 1 on the private snapshot: the archive is the backup's own uncompressed tar and
-    complete, or `SecretsError`. Reads every file member once to compare it with the manifest."""
+    complete, or `SecretsError`. The manifest (the last member) is read first and names the file
+    format, whose reader in `READERS` checks the rest; every file member is read once to compare
+    it with the manifest."""
     head = os.pread(snapfd, 512, 0)
     if len(head) < 512 or head[257:262] != b"ustar":
         raise SecretsError("not an uncompressed LHPC secrets backup")
     with _reader(snapfd) as f:
         try:
             with tarfile.open(fileobj=f, mode="r:") as tar:      # "r:": never decompress
-                return _check(tar, set(bases))
+                infos = tar.getmembers()
+                if not infos or infos[-1].name != MANIFEST or not infos[-1].isfile():
+                    raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not the last member)")
+                try:
+                    manifest = json.loads(tar.extractfile(infos[-1]).read().decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is unreadable)") from None
+                fmt, version = (manifest.get("format"), manifest.get("version")) \
+                    if isinstance(manifest, dict) else (None, None)
+                if fmt == _OLD_FORMAT:
+                    raise SecretsError("this backup was made by an older LHPC (0.15.x or older); this LHPC "
+                                       "restores only files from LHPC 0.16.0 or newer")
+                if fmt == FORMAT and isinstance(version, int) and version > FORMAT_VERSION:
+                    raise SecretsError(f"this backup was made by a newer LHPC (file format {version}); "
+                                       "update LHPC first")
+                reader = READERS.get(version) if fmt == FORMAT and isinstance(version, int) else None
+                if reader is None:
+                    raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not an LHPC backup manifest)")
+                return reader(tar, infos, manifest, set(bases))
         except (tarfile.TarError, OSError, EOFError):
             raise SecretsError(f"{NOT_COMPLETE} (unreadable tar)") from None
 
 
-def _check(tar, bases: set) -> Archive:
-    infos = tar.getmembers()
-    if not infos or infos[-1].name != MANIFEST or not infos[-1].isfile():
-        raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not the last member)")
+def _check_v2(tar, infos: list, manifest: dict, bases: set) -> Archive:
+    """Format 2 (LHPC 0.16.0 on): the whole file against its manifest."""
     seen = set()
     for i in infos:
         if i.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE):
@@ -322,27 +354,23 @@ def _check(tar, bases: set) -> Archive:
         if i.name != MANIFEST and _top_target(i.name, bases) is None:
             raise SecretsError(f"{NOT_COMPLETE} ({i.name!r} is outside the backup's folders)")
     members = infos[:-1]
-    try:
-        manifest = json.loads(tar.extractfile(infos[-1]).read().decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is unreadable)") from None
-    if not (isinstance(manifest, dict) and manifest.get("format") == FORMAT
-            and manifest.get("version") == FORMAT_VERSION
-            and isinstance(manifest.get("members"), list) and isinstance(manifest.get("absent"), list)):
-        raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not an LHPC secrets manifest)")
+    if not (isinstance(manifest.get("members"), list) and isinstance(manifest.get("absent"), list)
+            and isinstance(manifest.get("lhpc_version"), str) and manifest["lhpc_version"]):
+        raise SecretsError(f"{NOT_COMPLETE} ({MANIFEST} is not an LHPC backup manifest)")
     absent = manifest["absent"]
     if (not all(isinstance(a, str) for a in absent) or len(set(absent)) != len(absent)
-            or any(a != TLS and state_target(a, bases) != a for a in absent)):
+            or any(a not in _OPTIONAL and state_target(a, bases) != a for a in absent)):
         raise SecretsError(f"{NOT_COMPLETE} (an absent target is not one of this box's)")
     absent = set(absent)
     by_name = {i.name: i for i in members}
-    sec, tls, toml = by_name.get(SECRETS), by_name.get(TLS), by_name.get(SECRETS_TOML)
+    sec = by_name.get(SECRETS)
     if sec is None or not sec.isdir():
         raise SecretsError(f"{NOT_COMPLETE} (config/secrets is missing)")
-    if (tls is None) == (TLS not in absent) or (tls is not None and not tls.isdir()):
-        raise SecretsError(f"{NOT_COMPLETE} (config/tls is neither a folder nor listed absent)")
-    if toml is not None and not toml.isfile():
-        raise SecretsError(f"{NOT_COMPLETE} (config/secrets.toml is not a file)")
+    for t, kind, _cat in CONFIG_TARGETS:
+        m = by_name.get(t)
+        if t != SECRETS and ((m is None) == (t not in absent)
+                             or (m is not None and not (m.isdir() if kind == "folder" else m.isfile()))):
+            raise SecretsError(f"{NOT_COMPLETE} ({t} is neither a {kind} nor listed absent)")
     for i in members:
         top = _top_target(i.name, bases)
         if i.name == top:                      # a top-level target: exempt from the parent rule
@@ -370,6 +398,17 @@ def _check(tar, bases: set) -> Archive:
     return Archive(infos=members, manifest=manifest, absent=absent, bases=bases)
 
 
+READERS = {2: _check_v2}
+"""The reader of each file format this LHPC restores. The manifest's `lhpc_version` names the LHPC
+that wrote the file. Two kinds of change, and what each needs:
+1. The archive's structure changes (a member, target or manifest field is added, moved or read
+   differently; also a new optional target an older reader would reject): raise `FORMAT_VERSION`
+   and, in the same change, add a reader for the previous version here that turns its file into
+   today's `Archive`; a golden file of each version stays in the tests.
+2. A settings file's content changes between LHPC versions: nothing here. A restored file is read
+   by the same loaders an upgraded box uses; the CHANGELOG's "Upgrading from" steps apply."""
+
+
 def member_bytes(snapfd: int, name: str) -> bytes | None:
     """One small member's bytes from the snapshot (the client index for the revocation warning)."""
     with _reader(snapfd) as f, tarfile.open(fileobj=f, mode="r:") as tar:
@@ -386,7 +425,7 @@ def targets(archive: Archive, only_pki: bool) -> list:
     """The restore targets the archive carries, in the order they are written."""
     if only_pki:
         return [t for t in PKI_ONLY if archive.carries(t)]
-    return [t for t in (TLS, SECRETS, SECRETS_TOML) if archive.carries(t)] + sorted(
+    return [t for t, _k, _c in CONFIG_TARGETS if archive.carries(t)] + sorted(
         i.name for i in archive.infos if state_target(i.name, archive.bases) == i.name)
 
 
@@ -398,11 +437,13 @@ def classify(root: Path, archive: Archive, declared, only_pki: bool) -> dict:
     left = []
     if not only_pki:
         left = [r for r in sorted(declared) if r not in carried and os.path.lexists(root / r)]
-        if TLS in archive.absent and os.path.lexists(root / TLS):
-            left.append(TLS)
-        if not archive.carries(SECRETS_TOML) and os.path.lexists(root / SECRETS_TOML):
-            left.append(SECRETS_TOML)
+        left += [t for t in _OPTIONAL if t in archive.absent and os.path.lexists(root / t)]
     return {"overwritten": over, "created": created, "left": left}
+
+
+def plugin_ids(archive: Archive) -> list:
+    """The openHop plugins the archive carries (their settings; the program is reinstalled)."""
+    return sorted({i.name.rsplit("/", 1)[1] for i in archive.infos if _PLUGIN.fullmatch(i.name)})
 
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC

@@ -983,8 +983,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_sc.add_argument("target", nargs="?", default="", help="Limit to one stack/component")
     p_sc.add_argument("--json", action="store_true", help="Print the result as JSON (incl. the stacks behind)")
 
-    p_sec = sub.add_parser("secrets", help="Back up or restore the box's certificates, secrets and "
-                                           "stack identities (one plain file)")
+    p_sec = sub.add_parser("secrets", help="Back up or restore the box's certificates, secrets, "
+                                           "identities and settings (one plain file)")
     sec_sub = p_sec.add_subparsers(dest="secrets_cmd")
     p_sec_b = sec_sub.add_parser("backup", help="Write one 0600 file (in clear) to your home folder, or <file>")
     p_sec_b.add_argument("file", nargs="?", default=None,

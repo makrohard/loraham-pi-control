@@ -57,9 +57,11 @@ class SecretsOpsMixin:
         from .instances import instance_rels
         return sorted({r for s in self.stacks() for r in instance_rels(self._paths, s, [c.state_root for c in s.components if c.state_root], 1)})
 
-    def _secrets_running(self) -> list:
-        """The stacks with a state root that are running (they write their state and secrets)."""
-        return sorted(s.id for s in self.stacks() if any(c.state_root for c in s.components) and self.stack_running(s.id))
+    def _secrets_running(self, every: bool = False) -> list:
+        """The running stacks with a state root (they write their state and secrets); `every`: all running
+        stacks (a full restore replaces the settings, which every stack reads, the daemon too)."""
+        return sorted(s.id for s in self.stacks() if (every or any(c.state_root for c in s.components))
+                      and self.stack_running(s.id))
 
     def _secrets_locked(self, op: str, *, console: bool):
         """The locks in the product's fixed order, entered into one ExitStack: the task admission
@@ -192,6 +194,8 @@ class SecretsOpsMixin:
                    f"  config/tls: {_n(_files(sb.TLS))}" if sb.TLS not in absent else "  config/tls: absent",
                    f"  config/secrets: {_n(_files(sb.SECRETS))}",
                    f"  config/secrets.toml: {'1 file' if any(m.name == sb.SECRETS_TOML for m in members) else 'none'}",
+                   "  settings: " + (", ".join(t for t, _k, c in sb.CONFIG_TARGETS if c == "settings" and t not in absent)
+                                     or "none"),
                    f"  stack state folders: {len(present)}"
                    + (f" ({', '.join(r.split('/', 1)[1] for r in present)})" if present else "")]
         if absent:
@@ -214,8 +218,10 @@ class SecretsOpsMixin:
 
     def _secrets_plan(self, root, snapfd, archive, only_pki: bool) -> tuple[dict, list]:
         """The plan (the classification and the warnings) and its printed lines."""
+        from ..version import __version__
         from . import pki as _pki
         from . import secrets_backup as sb
+        from .service_maintenance import _version_key
         roots = self._secrets_state_roots()
         cls = sb.classify(root, archive, roots, only_pki)
         warnings = []
@@ -248,8 +254,16 @@ class SecretsOpsMixin:
             lines.append("  LEFT AS IT IS: everything else on this box")
         else:
             lines.append(f"  LEFT AS IT IS ({len(cls['left'])}): {_list(cls['left'])}")
-        lines += [f"  the backup is from {theirs or '(unknown)'}; this box is {mine}",
-                  *[f"  WARNING: {w}" for w in warnings],
+        made = str(archive.manifest.get("lhpc_version", ""))
+        lines += [f"  made by LHPC {made} on {theirs or '(unknown)'} at {archive.manifest.get('created_utc', '?')}; "
+                  f"this box is {mine}"]
+        if _version_key(made) < _version_key(__version__):
+            lines.append(f"  Made by an older LHPC: after the restore, follow the CHANGELOG \"Upgrading from\" "
+                         f"steps since {made}.")
+        if plugins := sb.plugin_ids(archive):
+            lines.append(f"  openHop plugins {', '.join(plugins)}: reinstall each from the catalogue (dashboard → "
+                         "Plugins); their settings and on/off come back.")
+        lines += [*[f"  WARNING: {w}" for w in warnings],
                   "  Make a backup of this box first: lhpc secrets backup",
                   f"  Note: {sb.BUNDLE_LINE}."]
         return plan, lines
@@ -340,7 +354,7 @@ class SecretsOpsMixin:
                                 data={"plan": plan})
         try:
             with self._secrets_locked("secrets-restore", console=True):
-                running = self._secrets_running()
+                running = self._secrets_running(every=not only_pki)
                 if running:
                     return ActionResult(False, f"A stack is running: {', '.join(running)}. Stop it "
                                         "first; no target was changed.", details=head,
@@ -390,10 +404,13 @@ class SecretsOpsMixin:
             if ca_changed:                   # the box had another client CA: its certificates end
                 details.append("  Client certificates signed by this box's previous client CA stop "
                                "working; issue new ones or install the restored ones.")
-        elif sb.TLS in done:
-            if other_box:
+        else:
+            if sb.TLS in done and other_box:
                 nxt += ["lhpc webserver configure --dns … --ip …", "lhpc webserver tls-renew"]
-            nxt.append("lhpc webserver apply")
+            if sb.TLS in done or "config/local.toml" in done:     # nginx + firewall from the restored settings
+                nxt.append("lhpc webserver apply")
+            details.append("  Start your stacks; each start writes its files from the restored settings. "
+                           "Missing sources: lhpc install <stack>.")
         nxt.append(_CONSOLE_START)
         return ActionResult(True, "Secrets restored.", details=details, next_commands=nxt,
                             data={"restored": done})

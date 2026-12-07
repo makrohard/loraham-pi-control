@@ -1,4 +1,4 @@
-"""A5: the console's "Backup secrets" block on the LHPC row shows exactly two copy commands and
+"""A5: the console's "Backup" block on the LHPC row shows exactly two copy commands and
 does nothing itself: no form, no link to a file, no input."""
 from htmlq import parse
 
