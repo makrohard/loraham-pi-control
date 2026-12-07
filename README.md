@@ -164,11 +164,11 @@ A default install starts the WebGUI at boot, and the stacks running before a reb
 | Symptom | Cause | What to do |
 |---|---|---|
 | `lhpc: command not found` after install | you are on your own machine, not on the Pi — `lhpc` only exists on the box | `ssh <user>@<host>` first, then run it there |
-| `lhpc: command not found` on the Pi | PATH not applied | reboot (step 6), or open a new login shell |
+| `lhpc: command not found` on the Pi | PATH not applied | reboot ([step 6](docs/install-pi.md#6-reboot)), or open a new login shell |
 | a build looks stalled, is OOM-killed, or the board drops off the network | RAM and Wi-Fi pressure on a small board | [Running on a Pi](docs/maintenance.md#running-on-a-pi) |
 | "optional deps missing" on a headless box | GUI components skipped by design | ignore, or `--with-gui` |
 | WebGUI unreachable from another machine | not exposed / firewalled | [step 8](docs/install-pi.md#8-the-webgui--and-reaching-it-from-another-machine); [firewall](docs/firewall.md) |
-| SSH dropped **during install**, run stopped | the run got SIGHUP; detached build steps may continue | re-run `lhpc auto-install` (it resumes); use tmux (step 2) or a USB-LAN adapter. Running stacks survive a drop |
+| SSH dropped **during install**, run stopped | the run got SIGHUP; detached build steps may continue | re-run `lhpc auto-install` (it resumes); use tmux ([step 2](docs/install-pi.md#2-first-ssh-login--with-tmux-on-wi-fiheadless-boxes)) or a USB-LAN adapter. Running stacks survive a drop |
 | a source install reports "GitHub clone failed" | the clone or the checkout of the pinned commit gave up | reason at the end of `logs/adopt-<component>.log` (`[fail] <step>: …`); re-run the install |
 | `auto-install` refuses to start after an interrupted run | leftover run markers | recover it: [auto-install](docs/cli.md#auto-install) |
 | a binary-installed stack fails to start; `lhpc logs <stack>` shows `error while loading shared libraries` | a runtime library the binary links was removed after install | `lhpc install <stack> --source binary --yes` (it names the missing packages of the binary it would install) |
