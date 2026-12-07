@@ -1,17 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.15.2
+
+Breaking release!
+
+What breaks
+
+- Meshtastic follows develop 2.8.3 (web client 2.8.2): the published binary runs the daemon backend, no compile;
+  an SPI radio moves to the daemon at its next start.
+- Reticulum 1.6.2, LXMF 1.3.2, NomadNet 1.5.2, Sideband 2.3.2: peers on Reticulum 1.6.0 or older cannot talk to it.
+
+How to fix
+
+- Keep a Meshtastic radio on SPI: `lhpc config meshtastic@<rid> backend spi`.
+- Update every Reticulum peer that runs 1.6.0 or older to 1.6.1 or newer.
+
+Main features
 
 - The LoRaHAM daemon is v1.7.4, built with a newer RadioLib (8.0.0-94-g8b0625a2); protocol and settings are
   unchanged.
 - meshcore-cli 1.6.15, MeshCom firmware 4.41a and openHop core + repeater at their current dev lines.
 - Reticulum's direct SPI driver logs a frame with a bad CRC with a running count (was dropped silently).
-- Reticulum 1.6.2, LXMF 1.3.2, NomadNet 1.5.2, Sideband 2.3.2. Breaks: peers on Reticulum 1.6.0 or older need 1.6.1+.
-- Meshtastic follows develop 2.8.3 (web client 2.8.2): the published binary runs the daemon backend, no compile.
-  Breaks: SPI radios run through the daemon; keep SPI with `lhpc config meshtastic@<rid> backend spi`.
-- Installing or updating Meshtastic from the binary also builds its bridge; no hand step before the first start.
 - Auto-install on the binary channel no longer asks GitHub's release API, so a rate-limited box still installs; a
   refused stable check names the API's answer, and a `~/.netrc` entry for `api.github.com` lifts its hourly limit.
+- Installing or updating Meshtastic from the binary also builds its bridge; no hand step before the first start.
 
 ## 0.15.1
 
