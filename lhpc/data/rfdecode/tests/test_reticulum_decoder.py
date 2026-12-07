@@ -83,6 +83,16 @@ def test_the_recorded_meshchat_announce_decodes_to_its_display_name(tmp_path):
     assert "Anonymous Peer" in r["decoded"] and r["peer"] == "32ee17caaf2b"   # a transported announce
 
 
+def test_an_unstamped_announce_reads_by_its_signature_alone(tmp_path):
+    # The recorded announce carries no stamp. Under stamp enforcement (RNS's default since 1.6.2) it
+    # read "bad signature" though it was signed; one changed app-data byte must still read bad.
+    decode = dec.make_decoder(_config(tmp_path), _meshchat(tmp_path))
+    assert decode("k", _line(MESHCHAT_ANNOUNCE, "TX"))["status"] == "ok"
+    tampered = MESHCHAT_ANNOUNCE[:-2] + format(int(MESHCHAT_ANNOUNCE[-2:], 16) ^ 0x01, "02x")
+    r = decode("k", _line(tampered, "TX"))
+    assert r["status"] == "malformed" and r["decoded"].endswith("(bad signature)")
+
+
 def test_a_single_packet_to_our_lxmf_destination_opens_plain_and_with_a_ratchet(tmp_path):
     me = RNS.Identity()
     dest = RNS.Destination.hash_from_name_and_identity("lxmf.delivery", me)

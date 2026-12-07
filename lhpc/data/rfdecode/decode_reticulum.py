@@ -35,6 +35,11 @@ try:
 except ImportError:          # LXMF is optional: without it a message shows as opaque bytes
     LXMF = None
 
+# The decoder reads the air and is no node: it checks an announce's signature only. RNS enforces
+# announce stamps by default (Transport.STAMPS_ENFORCED), and validate_announce then refuses an
+# unstamped announce before its signature is checked, so enforcement is off in this process.
+RNS.Transport.STAMPS_ENFORCED = False
+
 IFAC_FLAG = 0x80
 DEFAULT_IFAC_SIZE = 8          # LoRaSPIInterface.DEFAULT_IFAC_SIZE (loraham-rns-interface)
 
