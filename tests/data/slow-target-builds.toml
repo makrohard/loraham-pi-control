@@ -610,7 +610,7 @@ lhpc = "v0.12.9 (eb9673a)"
 date = 2026-10-16
 evidence = "row A 2026-10-16 08:23Z: meshtastic-web-assets.sh (byte-identical in C3) v2.7.2 into /tmp, rc 0; wall 1.6 s, longest quiet 1.1 s from per-line timestamps"
 
-# meshtastic-bridge: the binary install adopts it at its pin (clone + checkout), then `lhpc build meshtastic-bridge`
+# meshtastic-bridge: the binary install adopts it at its pin (clone + checkout), then builds it (its `lhpc build`)
 [[measured]]
 component = "meshtastic-bridge"
 op = "clone"

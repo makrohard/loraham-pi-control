@@ -2,7 +2,8 @@
 
 A stack's artifact covers some of its components; a component another one names by `backend_depends` and the
 artifact does not cover is installed from source at its manifest pin, and builds like any source. The one definition
-(`components`) serves install, update, build and their remedies; `adopt` is the install's own step;
+(`components`) serves install, update, build and their remedies; `adopt` is the install's own step (it also builds
+them, outside auto-install, which builds them as its own rows);
 `build_block_reason` is the one build gate of `lhpc build` and the console's build job.
 """
 from __future__ import annotations
@@ -41,7 +42,11 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
     its manifest pin, one at another commit is moved to the pin, one at the pin is kept — the source channel's own
     plan, reconcile and adoption. `locked`: under the caller's held source locks (auto-install, whose plan locks every
     sourced path of the stack); else the adoption takes its own. A failure leaves the artifact installed and names the
-    same install again, never a source install of the stack."""
+    same install again, never a source install of the stack.
+
+    Then, outside auto-install (not `locked`: its rows build them), each extra this run adopted or moved, or not built,
+    is built here, as `lhpc build <id> --yes` builds it; a dry run names it. A failed build keeps the binary and the
+    checkout installed and names that build as the retry."""
     extras = components(svc, stack_id) if res.ok else ()
     if not extras:
         return res
@@ -76,4 +81,18 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
         return ActionResult(False, f"{res.summary} — but its source part(s) for the backends did not install",
                             details=[*res.details, *lines, *failed, f"  the binary stays installed; retry: {again}"],
                             next_commands=[again], data={**data, "binary_extras_failed": True})
+    moved = {comp.id for comp, *_ in todo}
+    for comp in () if locked else extras:
+        if comp.id not in moved and svc.is_built(comp):
+            continue
+        if not apply:
+            lines.append(f"  build {comp.id}")
+            continue
+        b = svc.build(comp.id, apply=True)
+        lines += [f"  build {comp.id}: {b.summary}", *b.details]
+        if not b.ok:
+            again = f"lhpc build {comp.id} --yes"
+            return ActionResult(False, f"{res.summary} — but {comp.id} did not build",
+                                details=[*res.details, *lines, f"  the binary stays installed; retry: {again}"],
+                                next_commands=[again], data=data)
     return dataclasses.replace(res, details=[*res.details, *lines], data=data)

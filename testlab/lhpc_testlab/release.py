@@ -446,8 +446,9 @@ def install_build(env, svc, stack: str, *, build: bool = True,
                   timeout: float = 1800.0) -> None:
     """Install on the DEFAULT channel (binary where published, else the pin) and build.
 
-    A binary install has no source tree, so `lhpc build` is deliberately not run there —
-    the binary channel refuses it, and a refusal is not evidence of anything.
+    A binary install builds no stack, so `lhpc build` is deliberately not run there —
+    the binary channel refuses it, and a refusal is not evidence of anything; the sources it
+    adopts (meshtastic's bridge) the install builds itself.
 
     **What is marked here, and the rule.** A nonzero exit is NOT by itself this stack's
     regression, and a marker freezes the stack's pins until someone lifts it. So the only marked

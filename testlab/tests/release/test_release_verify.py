@@ -518,7 +518,8 @@ def test_release_reticulum_nomadnet(env, svc):
 
 def test_release_meshtastic(env, svc):
     """The published artifact, started against the simulated radio; the node answers its own
-    CLI. A binary install has no source tree, so it is never `lhpc build`."""
+    CLI. A binary install builds no stack, so it is never `lhpc build`; the install itself
+    builds the bridge it adopts."""
     install_build(env, svc, "meshtastic", timeout=2400)
     _artifact_intact(svc, "meshtastic")
     _start(env, "meshtastic", timeout=900)

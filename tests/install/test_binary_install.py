@@ -1953,12 +1953,15 @@ def test_update_without_a_published_binary_names_the_source_channel(
 # --- binary_extras.components: the sources a binary install adopts for the backends (meshtastic's bridge) ---------------------
 
 
-def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at="", fail=""):
+def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at="", fail="", is_built=False,
+                    build_fail=""):
     """meshtastic installed from the published binary and intact (the Zero, Z-A2: `lhpc install meshtastic` = the
     "already installed" result); the bridge's checkout absent, or present, proven ours, at `present_at`. The
     adoption is the one seam stubbed (a real clone needs a remote): it records `(id, selector, force, locked,
     expected)` and, unless `fail`, lays the checkout + its record down at the expected commit. The web client's
-    follow-up (its own tests) passes the result through."""
+    follow-up (its own tests) passes the result through. The bridge's build is the other seam (a real one is a pip
+    venv): `is_built` answers for the bridge, and `build` (the real signature) records its target, failing with
+    `build_fail`. Returns (svc, the bridge, adoptions, builds)."""
     from lhpc.core import source_registry, web_client
     from lhpc.core.install import DirtyReport
     svc = _svc(tmp_path, monkeypatch)
@@ -1982,6 +1985,17 @@ def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, presen
         _record(reached)
         return type("_Done", (), {"status": "done", "detail": "cloned", "provenance": ""})()
     monkeypatch.setattr(ControllerService, "_adopt_dev_fallback", _adopt)
+    built = []
+    real_is_built = ControllerService.is_built
+    monkeypatch.setattr(ControllerService, "is_built",
+                        lambda self, c: is_built if c.id == comp.id else real_is_built(self, c))
+
+    def _build(self, target, apply=False, auto_install_ctx=None, on_component_log=None, log_base_override="",
+               redactor=None, should_cancel=None, on_admit=None):
+        built.append((target, apply))
+        return ActionResult(not build_fail, build_fail or f"Build succeeded for '{target}'.",
+                            details=[f"  [log] {target} -> tail -f build-{target}.log"])
+    monkeypatch.setattr(ControllerService, "build", _build)
     if present_at:
         _record(present_at)
 
@@ -1989,14 +2003,14 @@ def _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, presen
             resolved_commit = present_at
         monkeypatch.setattr(source_registry, "verify_identity", lambda *a, **k: (_Rec(), ""))
         monkeypatch.setattr(type(svc._installer()), "dirty_report", lambda self, d, path: DirtyReport())
-    return svc, comp, seen
+    return svc, comp, seen, built
 
 
 def test_a_binary_install_adopts_the_bridge_at_its_pin(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
     """Z-A2: on a binary meshtastic the bridge's blocker said "run: lhpc install meshtastic" and that install said
     "Nothing to do" — a loop. The install now adopts the bridge (backend_depends daemon, not covered by the artifact)
     at its manifest pin; the dry run says so first; the blocker then names the bridge's own build."""
-    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    svc, comp, seen, _built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
     pin = comp.source.pin_commit
     plan = svc.install("meshtastic", source="binary", apply=False)
     assert plan.ok and f"  adopt meshtastic-bridge (pinned {pin[:9]})" in plan.details, plan.details
@@ -2014,7 +2028,7 @@ def test_a_binary_update_moves_the_bridge_to_a_new_pin(tmp_path, monkeypatch, bi
     the adopted checkout to it, by the same forced adoption a source update uses; at the pin it is kept."""
     pin = next(c for c in _svc(tmp_path, monkeypatch).stack("meshtastic").components
                if c.id == "meshtastic-bridge").source.pin_commit
-    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+    svc, comp, seen, _built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
                                       present_at="1" * 40 if at == "an older pin" else pin)
     res = svc.update("meshtastic", apply=True, source="binary")
     assert res.ok, (res.summary, res.details)
@@ -2024,11 +2038,65 @@ def test_a_binary_update_moves_the_bridge_to_a_new_pin(tmp_path, monkeypatch, bi
 def test_a_failed_bridge_adoption_names_the_install_again(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
     """The clone fails: the result is not ok, the artifact stays installed, and the way out is the same install —
     never a source install of meshtasticd (hours on a Zero). The auto-install row shows only that command."""
-    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, fail="clone failed")
+    svc, _comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                              fail="clone failed")
     res = svc.install("meshtastic", source="binary", apply=True)
     assert not res.ok and res.data["binary_extras_failed"] is True
     assert res.next_commands == ["lhpc install meshtastic --yes"]
     assert "  meshtastic-bridge: clone failed" in res.details
+    assert svc.on_binary_channel("meshtastic")                               # the binary stays installed
+    assert built == []                                                       # a failed adoption builds nothing
+
+
+_BRIDGE = "meshtastic-bridge"
+_BRIDGE_BUILT_LINE = f"  build {_BRIDGE}: Build succeeded for '{_BRIDGE}'."
+
+
+@pytest.mark.parametrize("verb,at,is_built", [("install", "absent", False), ("update", "an older pin", True)])
+def test_a_binary_install_or_update_builds_the_bridge(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                                      verb, at, is_built):
+    """The pc_verify start failure "meshtastic-bridge: not built": the binary install adopted the bridge and nobody
+    built it. Install and update now build what they adopt or move, as `lhpc build meshtastic-bridge --yes` does —
+    also over an old build marker, which says nothing about the moved checkout."""
+    svc, comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                             present_at="1" * 40 if at == "an older pin" else "", is_built=is_built)
+    run = svc.install if verb == "install" else svc.update
+    plan = run("meshtastic", source="binary", apply=False)
+    assert plan.ok and f"  build {_BRIDGE}" in plan.details, plan.details
+    assert built == []                                                       # a plan builds nothing
+    res = run("meshtastic", source="binary", apply=True)
+    assert res.ok and _BRIDGE_BUILT_LINE in res.details, (res.summary, res.details)
+    assert [s[0] for s in seen] == [_BRIDGE] and built == [(_BRIDGE, True)]
+
+
+@pytest.mark.parametrize("is_built", [True, False], ids=["built", "not built"])
+def test_a_bridge_at_its_pin_builds_only_when_not_built(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                                        is_built):
+    """The 0.15.1 -> 0.15.2 upgrade keeps the bridge's pin: nothing is adopted, and the install builds the bridge
+    only when it is not built (a built one, maybe running, is left alone). The pair differs in `is_built` only."""
+    pin = next(c for c in _svc(tmp_path, monkeypatch).stack("meshtastic").components
+               if c.id == _BRIDGE).source.pin_commit
+    svc, _comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at=pin,
+                                              is_built=is_built)
+    plan = svc.install("meshtastic", source="binary", apply=False)
+    assert plan.ok and (f"  build {_BRIDGE}" in plan.details) is (not is_built), plan.details
+    res = svc.install("meshtastic", source="binary", apply=True)
+    assert res.ok, (res.summary, res.details)
+    assert seen == []                                                        # at its pin: no adoption
+    assert built == ([] if is_built else [(_BRIDGE, True)])
+    assert (_BRIDGE_BUILT_LINE in res.details) is (not is_built), res.details
+
+
+def test_a_failed_bridge_build_names_its_own_build(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
+    """The bridge's build fails: not ok, the binary and the checkout stay, and the retry is the bridge's own build
+    (as auto-install's row says), never a source install of meshtasticd."""
+    svc, _comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline,
+                                              build_fail="pip failed")
+    res = svc.install("meshtastic", source="binary", apply=True)
+    assert not res.ok and res.summary.endswith(f"— but {_BRIDGE} did not build"), res.summary
+    assert res.next_commands == [f"lhpc build {_BRIDGE} --yes"]
+    assert f"  build {_BRIDGE}: pip failed" in res.details
+    assert built == [(_BRIDGE, True)] and [s[0] for s in seen] == [_BRIDGE]
     assert svc.on_binary_channel("meshtastic")                               # the binary stays installed
 
 
@@ -2037,13 +2105,14 @@ def test_under_the_auto_install_locks_the_bridge_is_adopted_in_place(tmp_path, m
     """Auto-install calls binary_install(locked=True) with its boundary held; its plan locks every sourced path of
     the stack (StackWork.of), the bridge's included. The adoption runs under those locks (locked=True), not
     blocked on them."""
-    svc, _comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    svc, _comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
     srcs = sorted({c.source.path for c in svc.stack("meshtastic").components if c.source})
     with (svc._admission_guard("auto-install"), svc._config_stable(exclusive=True),
           svc._source_operation_guard(srcs, op="auto-install")):
         res = svc.binary_install("meshtastic", apply=True, locked=True)
     assert res.ok, (res.summary, res.details)
     assert [(s[0], s[3]) for s in seen] == [("meshtastic-bridge", True)]
+    assert built == []                              # auto-install builds it as its own row (test_auto_install)
 
 
 def test_a_binary_install_without_extras_is_unchanged(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
@@ -2072,7 +2141,7 @@ def test_an_unpinned_backend_source_is_not_adopted(tmp_path, monkeypatch, binary
     """An extra without a manifest pin has no commit to adopt at: the install leaves it out, rather than re-adopting
     it with force on every install (its wanted commit would be empty)."""
     import dataclasses
-    svc, comp, seen = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
+    svc, comp, seen, _built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline)
     pinned = svc.install("meshtastic", source="binary", apply=False)     # the anchor: pinned, the plan adopts it
     assert f"  adopt meshtastic-bridge (pinned {comp.source.pin_commit[:9]})" in pinned.details, pinned.details
     st, real = svc.stack("meshtastic"), ControllerService.stack
