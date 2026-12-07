@@ -2087,6 +2087,26 @@ def test_a_bridge_at_its_pin_builds_only_when_not_built(tmp_path, monkeypatch, b
     assert (_BRIDGE_BUILT_LINE in res.details) is (not is_built), res.details
 
 
+@pytest.mark.parametrize("is_built", [True, False], ids=["built", "not built"])
+def test_the_cli_update_builds_an_unbuilt_bridge_at_its_pin(tmp_path, monkeypatch, capsys, binary_receipt,
+                                                            stub_pipeline, is_built):
+    """`lhpc update meshtastic --yes` applies only a plan that counts a change (the CLI's `_apply_flow`). At the pin
+    with the binary current, the bridge's build is the one change: it must be counted, or the CLI says "Nothing to
+    do." and the bridge stays unbuilt (the 0.15.1 -> 0.15.2 upgrade). A built bridge is still nothing to do."""
+    from lhpc.adapters.cli.main import _apply_flow
+    pin = next(c for c in _svc(tmp_path, monkeypatch).stack("meshtastic").components
+               if c.id == _BRIDGE).source.pin_commit
+    svc, _comp, seen, built = _bridge_fixture(tmp_path, monkeypatch, binary_receipt, stub_pipeline, present_at=pin,
+                                              is_built=is_built)
+    lane = svc.stack_lane("meshtastic")                                      # what the CLI's bare update takes
+    assert lane == svc.BINARY_CHANNEL
+    rc = _apply_flow(lambda a: svc.update("meshtastic", apply=a, source=lane), yes=True)
+    out = capsys.readouterr().out
+    assert rc == 0 and seen == []
+    assert built == ([] if is_built else [(_BRIDGE, True)]), out
+    assert ("Nothing to do." in out) is is_built, out
+
+
 def test_a_failed_bridge_build_names_its_own_build(tmp_path, monkeypatch, binary_receipt, stub_pipeline):
     """The bridge's build fails: not ok, the binary and the checkout stay, and the retry is the bridge's own build
     (as auto-install's row says), never a source install of meshtasticd."""
@@ -2154,7 +2174,7 @@ def test_an_unpinned_backend_source_is_not_adopted(tmp_path, monkeypatch, binary
     # the same response's present siblings (E5): the binary's own result, unchanged but for the bridge's line + change
     assert (plan.summary, plan.details, plan.data, plan.next_commands) == (
         pinned.summary, [ln for ln in pinned.details if "meshtastic-bridge" not in ln],
-        {**pinned.data, "changes": pinned.data["changes"] - 1}, pinned.next_commands), plan
+        {**pinned.data, "changes": pinned.data["changes"] - 2}, pinned.next_commands), plan   # its adopt + build
     assert seen == []
 
 

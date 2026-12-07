@@ -44,9 +44,9 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
     sourced path of the stack); else the adoption takes its own. A failure leaves the artifact installed and names the
     same install again, never a source install of the stack.
 
-    Then, outside auto-install (not `locked`: its rows build them), each extra this run adopted or moved, or not built,
-    is built here, as `lhpc build <id> --yes` builds it; a dry run names it. A failed build keeps the binary and the
-    checkout installed and names that build as the retry."""
+    Then, outside auto-install (not `locked`: its rows build them), each extra this run adopted or moved, or not
+    built, is built here, as `lhpc build <id> --yes` builds it; a dry run names it, and each counts as a change. A
+    failed build keeps the binary and the checkout installed and names that build as the retry."""
     extras = components(svc, stack_id) if res.ok else ()
     if not extras:
         return res
@@ -82,9 +82,10 @@ def adopt(svc, stack_id: str, res: ActionResult, apply: bool, locked: bool) -> A
                             details=[*res.details, *lines, *failed, f"  the binary stays installed; retry: {again}"],
                             next_commands=[again], data={**data, "binary_extras_failed": True})
     moved = {comp.id for comp, *_ in todo}
-    for comp in () if locked else extras:
-        if comp.id not in moved and svc.is_built(comp):
-            continue
+    builds = [] if locked else [c for c in extras if c.id in moved or not svc.is_built(c)]
+    # A build is a change: the CLI applies a plan only when it counts one (adapters/cli/main.py `_apply_flow`).
+    data = {**data, "changes": data["changes"] + len(builds)}
+    for comp in builds:
         if not apply:
             lines.append(f"  build {comp.id}")
             continue
