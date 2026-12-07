@@ -1,22 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
-- Home: a box with no radio shows its "No radio configured yet" card, without the banners that repeated it.
+0.15.1 is a patch release; nothing breaks.
+
+Main features
+
+- Home: a box with no radio shows its "No radio configured yet" card alone; a USB radio's card shows a USB mark,
+  green when its stick is plugged in, red when a start would be refused; each running stack's heading links its RF log.
 - Auto-install: the Abort button goes away once the run has ended.
-- Home: a USB radio's card shows a USB mark, green when its stick is plugged in (its port on hover), red when a start
-  would be refused for its stick (the reason on hover); each running stack's heading links its own RF log.
-
-Fixed
-
 - `lhpc webserver expose`: the question to replace the server certificate no longer shows as an `ERR` line.
 - Client certificates: a newly created client CA carries the box's name and the docs label each certificate
   per box (`lhpc-laptop-<hostname>`), so a browser that knows two boxes tells them apart.
 - GPS `auto` with no receiver: the stacks show `no receiver` with the hint `lhpc gps --source fixed|off`
   instead of degraded; a receiver that stops delivering still shows degraded.
-
-Main features
-
 - The manual Raspberry Pi install moved from the README to docs/install-pi.md.
 
 ## 0.15.0
