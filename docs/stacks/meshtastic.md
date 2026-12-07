@@ -7,7 +7,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | | |
 |---|---|
 | Components | `meshtastic` (main) · `meshtastic-bridge` (backend `daemon`'s link to the daemon) · `meshtastic-gps` (feed, admitted by the global GPS plan) · `meshtastic-web` (the browser UI, [its own selectors](../provenance.md#the-web-client)) · `meshtastic-cli` (on-demand, `lhpc meshtastic …`) |
-| Source / pin | `src/meshtastic-firmware` ← `meshtastic/firmware`, a managed git source: pinned builds the manifest pin, stable follows `master`'s release tags, `dev` builds the `develop` tip |
+| Source / pin | `src/meshtastic-firmware` ← `meshtastic/firmware`, a managed git source: pinned builds the manifest pin (a `develop` pre-release, also published as the binary), stable builds upstream's latest release, `dev` builds the `develop` tip |
 | Run | `build/tools/meshtasticd/meshtasticd -c <runtime>/config/files/<rid>/meshtasticd.yaml -d <runtime>/state/<rid>/meshtasticd` |
 | Endpoints | TCP API `:4403` · web UI `:9443` on r1, each + 133 per further radio (r2: 4536 / 9576), written into the instance's config (`General.APIPort`, `Webserver.Port`) (HTTPS; rootless cannot bind 443) — both bind all interfaces with no auth; containment: [firewall](../firewall.md#what-actually-listens) |
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
@@ -35,16 +35,16 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | `backend` | `daemon` (an unsaved SPI radio: `spi`) | how meshtasticd reaches the radio: [Backends](#backends); takes effect at the next start |
 | `max_power` | `17` | backend `spi`: TX power cap in dBm (1–20), written to the YAML (`Lora.RF95_MAX_POWER`), so it holds from the first frame; the node's own `lora.tx_power` never exceeds it. 20 dBm: `lhpc config meshtastic@<rid> max_power 20`, then restart |
 | `use_gps` | `on` | use the global position source |
-| `rf_log` | `on` | `logs/<rid>/rf-meshtastic.log` — meshtasticd's own trace file (`Logging.TraceFile`): one JSON line per packet; a build of `develop` (the dev lane) also writes the node's other trace-level lines there (at each start its file list), which the log page shows as raw lines. Decrypt ([maintenance](../maintenance.md#rf-logs)) reads the peers' keys from `prefs/nodes.proto`, which meshtasticd saves with a delay (a key learned within a minute of the last save waits for the next), so a direct message can show `no-key` while `lhpc meshtastic --nodes` already lists the key |
+| `rf_log` | `on` | `logs/<rid>/rf-meshtastic.log` — meshtasticd's own trace file (`Logging.TraceFile`): one JSON line per packet; a build of `develop` (the binary, the pinned build, the dev lane) also writes the node's other trace-level lines there (at each start its file list), which the log page shows as raw lines. Decrypt ([maintenance](../maintenance.md#rf-logs)) reads the peers' keys from `prefs/nodes.proto`, which meshtasticd saves with a delay (a key learned within a minute of the last save waits for the next), so a direct message can show `no-key` while `lhpc meshtastic --nodes` already lists the key |
 | `loglevel`, `max_nodes`, `ble`, `mqtt`, `cs`, `irq`, `reset`, `busy`, `ssl_key`, `ssl_cert`, `web_root` | advanced | YAML keys (`cs`, `irq`, `reset`, `busy`: backend `spi` only). `cs`/`irq` default 7/16 (868) and 8/25 (433); `reset`/`busy` are omitted when empty — the Uputronics RF95 boards have neither line, and BCM 6/13 are the daemon's LEDs |
 | `data_socket` / `conf_socket` | `/tmp/loraf-<rid>.sock` / `/tmp/loraconf-<rid>.sock` | advanced, backend `daemon`: the bridge's link to the instance's radio daemon |
 
 Region, GPS mode and fixed position are device settings applied through the managed CLI after start;
 the node identity goes last, through LHPC's script on the same managed Meshtastic library, which waits
 for the node's replies (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
-The web port is derived, not settable: 9443 on r1, + 133 per further radio; it serves HTTPS only. Upstream meshtastic/web #1464, merged after the
-pinned v2.7.2, makes the Add Connection dialog default a local address to HTTP in Chromium-based
-browsers; if it shows HTTP, switch it to HTTPS for this box.
+The web port is derived, not settable: 9443 on r1, + 133 per further radio; it serves HTTPS only. Upstream meshtastic/web #1464 makes the Add
+Connection dialog default a local address to HTTP in Chromium-based browsers; if it shows HTTP, switch it to HTTPS
+for this box.
 
 A hand edit of the generated YAML is lost at the next start; change a setting with
 `lhpc config meshtastic@<rid> <param> <value>` or the stack's Settings (effective at the next start).
@@ -56,24 +56,17 @@ A hand edit of the generated YAML is lost at the next start; change a setting wi
   sends and receives through that radio's LoRaHAM daemon; the bridge's TX power ceiling is the POWER of the stack's
   **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), whose radio rows the bridge sets.
   LHPC sets the region and that ceiling, meshtasticd its modem preset; the bridge applies both to the radio.
-  It needs a meshtasticd build with transparent radio — today the dev lane; on another build the start is refused,
-  naming that. From a binary or without Meshtastic, the switch is two commands, the install takes the dev source and
-  the build builds it:
+  It needs a meshtasticd build with transparent radio: the binary, the pinned build or the dev lane; on Latest stable
+  the start is refused, naming that. From Latest stable, the switch to the binary is one command:
 
   ```
-  lhpc install meshtastic --source dev --yes
-  lhpc build meshtastic --yes
-  ```
-  A box that builds Meshtastic from source switches with one command, which builds too:
-
-  ```
-  lhpc update meshtastic --source dev --yes
+  lhpc update meshtastic --source binary --yes
   ```
 - **`spi`** (SPI radios only): meshtasticd drives the RF95 itself (`Module: RF95`, the pins, `RF95_MAX_POWER`), as
   before; on a USB radio the save and the start are refused.
 
 A USB radio runs `daemon`, its only backend. An unsaved SPI radio's backend is decided at its first start on a build
-with transparent radio while it is stopped (a restart of the running instance keeps `spi`): it is then saved `daemon`.
+with transparent radio (the binary has it) while it is stopped (a restart of the running instance keeps `spi`): it is then saved `daemon`.
 Until then it runs `spi` (what earlier versions ran). `lhpc config meshtastic@<rid> backend spi` keeps `spi`, before or
 after the first start; the web form keeps a choice made after the first start (before it, the shown `spi` saves
 nothing). A running instance's backend is not changed: stop it, save, start it (here to `spi`; `daemon` the other way):
@@ -99,8 +92,6 @@ lhpc update meshtastic --yes
 lhpc build meshtastic-bridge --yes
 ```
 
-The daemon backend still needs a meshtasticd with transparent radio (the dev lane in this release).
-
 ## Native build
 
 `meshtasticd` is built with upstream's **`native`** PlatformIO environment — not `native-tft`
@@ -109,7 +100,7 @@ native` → the **link gate** (`meshtastic-link-gate.sh`: `readelf -d` + `ldd` m
 Wayland, Mesa/GL, LLVM, PulseAudio, ALSA, libinput, xkbcommon or GTK; fail-closed) → the CLI venv.
 The stack's build then installs the **web client** as its own component on its recorded line
 ([the web client](../provenance.md#the-web-client)) — by default the meshtastic/web release LHPC pins by
-version and sha256 (`meshtastic-web-assets.sh`, verified on every install — v2.7.2,
+version and sha256 (`meshtastic-web-assets.sh`, verified on every install,
 independent of the firmware's `bin/web.version`, which is upstream's ESP32 last-known-good). The completion marker lives in the checkout and
 is written after the last step, so an updated checkout reads *Build required to start* until rebuilt. A
 native build takes about 2¾ h on a Pi Zero 2W.
@@ -167,8 +158,8 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
   `MACAddress`); on a host without a Bluetooth adapter (a VM, a PC without Bluetooth) r1's comes from the machine-id
   like the further radios. Each further radio's YAML sets `General.MACAddress` to a MAC derived from the box's
   `/etc/machine-id` and the radio id, so two radios of one box are two nodes. The node number: the
-  pinned build keeps the one in its state and, when it has none, picks one from the MAC; the dev lane sets it from the
-  node's key at every start, so a node moved from the pinned build to the dev lane gets a new number once.
+  binary, the pinned build and the dev lane set it from the node's key at every start; Latest stable keeps the one in
+  its state and, when it has none, picks one from the MAC, so a node moved from Latest stable gets a new number once.
 - A new image, `lhpc clean meshtastic --purge` or a deleted `state/<rid>/meshtasticd` gives the node a
   new key. After a purge or a deleted state the node keeps its MAC and picks its node number again; a new image keeps
   r1's MAC on a host with Bluetooth and, with its new machine-id, gives the others new MACs.

@@ -1227,7 +1227,7 @@ main = "meshtastic"
   backend_depends = { daemon = ["loraham-daemon", "meshtastic-bridge"] }
   backend_marker = { daemon = "TransparentDevice" }
   marker_path = "build/tools/meshtasticd/meshtasticd"
-  marker_note = "a meshtasticd build with transparent radio (the dev lane); use backend spi on an SPI radio or switch Meshtastic to the dev lane"
+  marker_note = "a meshtasticd build with transparent radio (the binary, the pinned build or the dev lane); use backend spi on an SPI radio or switch Meshtastic to the binary (lhpc update meshtastic --source binary --yes)"
   # The GPS feed must exist BEFORE meshtasticd opens it — the device is its `GPS: SerialPath:`.
   # The feed is optional, so this edge is inert unless the global GPS plan admits it (see
   # `_gps_components_for`); it exists to fix the ORDER, not to force the component.
@@ -1386,18 +1386,18 @@ main = "meshtastic"
 
     # A NORMAL managed Git source, so Meshtastic gets the ordinary pinned / stable / dev selectors
     # and the existing Check / Update / Build flows — no bespoke update path. `pinned` (the
-    # known-working line) builds the manifest pin, a STABLE release tag of master (v2.8.x are
-    # prereleases); `stable` follows master's release tags (`branch`); `dev` clones and builds
-    # the develop tip (`dev_branch`, upstream's tip of tree). The pinned line is proven on the Zero 2W by
-    # the release test matrix (native build, uputronics dual HAT, 868 up + region applied).
+    # known-working line) is the manifest pin, a dev pre-release on `develop` (`branch`), published
+    # as the binary (it has the transparent radio); `stable` builds upstream's newest stable release
+    # (v2.7.x) on the box, without the transparent radio; `dev` clones and builds the develop tip
+    # (`dev_branch`, upstream's tip of tree).
     # The config template still ships WITH lhpc (config_file.base = {asset}/…), so nothing is
     # cloned merely to read a yaml.
     [stack.component.source]
     path = "src/meshtastic-firmware"
-    pin_commit = "54e0d8d0ab2ff56b3a9ce967e53f79e49af560fb"
-    pin_tag = "v2.7.26.54e0d8d"
+    pin_commit = "65961e2cd524f1746e855357c1991a9d3f639892"
+    pin_tag = "v2.8.3.65961e2"
     remote = "https://github.com/meshtastic/firmware.git"
-    branch = "master"
+    branch = "develop"
     dev_branch = "develop"
     local_dir = "meshtastic-firmware"
 
@@ -1425,9 +1425,9 @@ main = "meshtastic"
     # Its JSON packet serializer (src/serialization, on `develop`) builds against jsoncpp: its own check, so a box
     # that has the set above is still told.
     check_file = "/usr/include/jsoncpp/json/json.h"
-    # `develop` builds against jsoncpp; `stable` installs upstream's newest release, so it is listed too; a pin
-    # bump onto such a firmware adds "pinned".
-    sources = ["stable", "dev"]
+    # `develop` (the pin and `dev`) builds against jsoncpp; `stable` installs upstream's newest release, so it is
+    # listed too. The binary carries its runtime library (its runtime packages are derived from the build).
+    sources = ["pinned", "stable", "dev"]
     install = "sudo apt install -y libjsoncpp-dev"
     note = "jsoncpp headers + library for meshtasticd's JSON packet serializer."
     [[stack.component.require]]
@@ -1538,7 +1538,7 @@ main = "meshtastic"
       advanced = true
       [[stack.component.config_file.param]]
       # DEC-W384cs, controller-owned: each instance's web port is its endpoint's ({port:9443}: r1 9443, r2 9576);
-      # meshtasticd reads Webserver.Port (PortduinoGlue.cpp :1007, v2.7.26). Not operator-settable.
+      # meshtasticd reads Webserver.Port (PortduinoGlue.cpp :1510, v2.8.3). Not operator-settable.
       name = "web_port"
       key = "Port"
       section = "Webserver"
@@ -1547,17 +1547,17 @@ main = "meshtastic"
       default = "{port:9443}"
       [[stack.component.config_file.param]]
       # DEC-W384cs, controller-owned: each instance's API port is its endpoint's ({port:4403}: r1 4403, r2 4536);
-      # meshtasticd reads General.APIPort when no -p is given (PortduinoGlue.cpp :1056-1059, v2.7.26).
+      # meshtasticd reads General.APIPort when no -p is given (PortduinoGlue.cpp :1652, v2.8.3).
       name = "api_port"
       key = "APIPort"
       section = "General"
       kind = "int"
       hidden = true
       default = "{port:4403}"
-      # Each further radio's node gets its own node number: meshtasticd derives it from General.MACAddress
-      # (PortduinoGlue); on a host with Bluetooth r1 keeps the base's line as it is (the shipped base has none active:
-      # the adapter's MAC), without Bluetooth r1 gets its own too; rN a stable locally administered MAC
-      # (commands.instance_mac: from the box's machine-id and the radio; the rule: instances.instance_mac).
+      # Each further radio's node gets its own General.MACAddress: on a host with Bluetooth r1 keeps the base's line as
+      # it is (the shipped base has none active: the adapter's MAC), without Bluetooth r1 gets its own too; rN a stable
+      # locally administered MAC (commands.instance_mac: from the box's machine-id and the radio; the rule:
+      # instances.instance_mac). The node number follows the node's key (meshtasticd v2.8.3, NodeDB.cpp:674-678).
       [[stack.component.config_file.param]]
       name = "mac_address"
       key = "MACAddress"

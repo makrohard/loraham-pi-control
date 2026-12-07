@@ -580,6 +580,20 @@ def _no_host_gpsd(monkeypatch):
 
 
 @pytest.fixture
+def lane_split_manifest(tmp_path):
+    """The shipped manifest with meshtastic's jsoncpp require held on `stable` + `dev` only, written beside the test:
+    a requirement whose lanes differ, so a test tells which lane a gate judged (the shipped requires hold on every
+    source lane). Returns its path, for `ControllerService(manifest_path=...)`."""
+    from lhpc.core.manifest import default_manifest_path
+    tail = '\n    install = "sudo apt install -y libjsoncpp-dev"'
+    text = default_manifest_path().read_text()
+    assert text.count('sources = ["pinned", "stable", "dev"]' + tail) == 1
+    path = tmp_path / "manifest-lane-split.toml"
+    path.write_text(text.replace('sources = ["pinned", "stable", "dev"]' + tail, 'sources = ["stable", "dev"]' + tail))
+    return path
+
+
+@pytest.fixture
 def manifest_with_moved_input():
     """The shipped manifest's text with one `build_inputs` entry moved — the way a bump does it:
     the recorded `value` and the token the consuming step renders move together

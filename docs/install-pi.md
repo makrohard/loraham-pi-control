@@ -102,7 +102,7 @@ sudo apt install -y --no-install-recommends libcodec2-dev libasound2-dev        
 sudo apt install -y --no-install-recommends socat                                       # kiss
 sudo apt install -y --no-install-recommends python3-libgpiod python3-spidev            # reticulum (direct-SPI radio, no compiler needed)
 sudo apt install -y --no-install-recommends libssl-dev libslirp0 meson ninja-build libglib2.0-dev libpixman-1-dev libslirp-dev zlib1g-dev libgcrypt20-dev   # meshcom (bridge + QEMU built headless from source)
-sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (built from source; libjsoncpp-dev: stable and dev lanes)
+sudo apt install -y --no-install-recommends libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev libbluetooth-dev libjsoncpp-dev pkg-config   # meshtastic (built from source)
 sudo apt install -y --no-install-recommends libgtk-3-dev libx11-dev python3-dev        # only with --with-gui (Voice GTK app, Sideband)
 
 sudo systemctl disable --now nginx.service               # keep the package, disable the ROOT service
@@ -260,7 +260,7 @@ lhpc build kiss
 lhpc install graywolf
 lhpc build graywolf
 
-# meshtastic — binary by default (no build step); source: ≈ 2¾ h Zero 2W (measured)
+# meshtastic — binary by default (no build step); source: ≈ 2¾ h Zero 2W (measured on v2.7.26)
 lhpc install meshtastic
 #   from source instead:  lhpc install meshtastic --source pinned && lhpc build meshtastic
 

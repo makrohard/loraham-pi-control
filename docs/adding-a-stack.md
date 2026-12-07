@@ -223,7 +223,7 @@ key = every source). The install gate, the start gate, the stack page's System d
 judge each row on the source the stack is installed from, or is about to be installed or updated from. Build tools,
 and the -dev header and library-file probes of a component a binary covers, hold on the source lanes only
 (`["pinned", "stable", "dev"]`): a binary install checks the artifact's own runtime packages for its target instead. A
-row only a newer firmware needs names the lanes whose firmware has it (Meshtastic's jsoncpp: `["stable", "dev"]`).
+row only a newer firmware needs names the lanes whose firmware has it.
 
 ## The lifecycle
 

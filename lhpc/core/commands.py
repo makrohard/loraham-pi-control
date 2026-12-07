@@ -102,7 +102,8 @@ def instance_index(rid: str) -> int:
 def instance_mac(machine_id: str, rid: str) -> str:
     """Radio `rid`'s own MAC for `{instance_mac}`: locally administered unicast, `02:` + the first five bytes of
     sha256(machine-id + rid), stable per box and radio. "" for the TEMPLATE and without a machine-id: the base's line is
-    kept as it is. Which radios get one is instances.instance_mac's rule (Meshtastic's node number follows the MAC)."""
+    kept as it is. Which radios get one is instances.instance_mac's rule (the node number follows the node's key:
+    meshtasticd v2.8.3, NodeDB.cpp:674-678)."""
     if not rid or not machine_id:
         return ""
     return "02:" + ":".join(f"{b:02X}" for b in hashlib.sha256((machine_id + rid).encode()).digest()[:5])

@@ -103,9 +103,9 @@ markers only: `SEEN <nonce> <time>` (the app gives no RSSI), and for row 3 `LIST
 Rows 14 and 15 run Meshtastic through the daemon, row 3 on SPI. Each Meshtastic row reads the backend its radio's start
 would run (the start's plan, unanswered: it writes nothing; row 3 `spi`, row 14 `daemon`, row 15 `daemon` on box H and
 `spi` on the Zero), else STOP; the kit sets nothing. A USB radio starts on the daemon, so the Meshstick needs nothing. A
-board with no saved `backend` starts on the daemon once its meshtasticd has the transparent radio (the binary from LHPC
-0.15.2 on), else on `spi` ([Backends](../../docs/stacks/meshtastic.md#backends)). The prerequisites (operator steps
-before the run, once): box H's board 433, with a meshtasticd that has the transparent radio:
+board with no saved `backend` starts on the daemon once its meshtasticd has the transparent radio, else on `spi`
+([Backends](../../docs/stacks/meshtastic.md#backends)). The prerequisites (operator steps before the run, once): box
+H's board 433, with a meshtasticd that has the transparent radio:
 
 ```
 lhpc config meshtastic@<rid> backend daemon

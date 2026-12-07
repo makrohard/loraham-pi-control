@@ -28,10 +28,10 @@ from lhpc.adapters.web.app import create_app
 from lhpc.adapters.cli import main as cli
 
 
-def _svc(tmp_path, paths=(), groups=("spi", "gpio")):
+def _svc(tmp_path, paths=(), groups=("spi", "gpio"), manifest=None):
     fake = FakeSystem(effective_group_names=frozenset(groups), configured_group_names=frozenset(groups),
                       paths=set(paths))
-    return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    return ControllerService(manifest_path=manifest, system=fake.system, paths=Paths(runtime_root=tmp_path))
 
 
 @pytest.fixture
@@ -144,10 +144,10 @@ def test_cli_install_warns_on_optional_but_proceeds(tmp_path, monkeypatch, capsy
 
 # --- web per-stack confirm page ------------------------------------------------------------------
 
-def _real_app(tmp_path, paths=()):
+def _real_app(tmp_path, paths=(), manifest=None):
     svc_holder = {}
     def factory():
-        svc = _svc(tmp_path, paths=paths)
+        svc = _svc(tmp_path, paths=paths, manifest=manifest)
         svc_holder["svc"] = svc
         return svc
     app = create_app(service_factory=factory)
@@ -321,7 +321,7 @@ def test_managed_qemu_satisfied_by_in_root_artifact(tmp_path):
 _LANES = json.loads((Path(__file__).resolve().parent.parent / "data" / "require_lanes.json").read_text())
 
 
-def _lane_box(tmp_path, monkeypatch, stack, lane, paths=(), absent_cmds=None):
+def _lane_box(tmp_path, monkeypatch, stack, lane, paths=(), absent_cmds=None, manifest=None):
     """A box whose every source of `stack` is recorded on `lane` (the lane each requirement is judged on). Default:
     every census row missing — headers and library files absent (bare FakeSystem `exists`), every command absent
     (`shutil.which`); no radio in the hardware list (its tests opt out of the baseline LoRaHAM pair, both SPI
@@ -329,7 +329,7 @@ def _lane_box(tmp_path, monkeypatch, stack, lane, paths=(), absent_cmds=None):
     no local gpsd."""
     monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if absent_cmds is None or n in absent_cmds
                         else "/usr/bin/" + n)
-    svc = _svc(tmp_path, paths=paths)
+    svc = _svc(tmp_path, paths=paths, manifest=manifest)
     assert radios.load(svc._paths).radios == ()           # no SPI radio: the backend default stays "daemon"
     by_path = {}
     for c in svc.stack(stack).components if lane else ():         # lane None: a fresh box, no record (reads "pinned")
@@ -356,13 +356,14 @@ def test_install_gate_holds_each_requirement_on_its_lanes(tmp_path, monkeypatch,
 
 @pytest.mark.no_default_hardware
 @pytest.mark.parametrize("lane, blocked", [
-    ("pinned", ["sudo apt install -y ca-certificates curl"]),
+    ("pinned", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
     ("stable", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
     ("dev", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
 ])
 def test_meshtastic_install_gate_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, blocked):
-    # The pinned firmware ships its own JSON code; develop (and stable, which follows upstream's newest release)
-    # builds against the system jsoncpp. The yaml-cpp set is present, so only curl and jsoncpp can be missing.
+    # Every source lane asks for jsoncpp: develop (the pin's branch, and dev) builds against the system jsoncpp, stable
+    # installs upstream's newest release; a binary install is not gated. The yaml-cpp set is present, so only curl
+    # and jsoncpp can be missing.
     svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=("/usr/include/yaml-cpp/yaml.h",),
                     absent_cmds={"curl"})
     assert [d["install"] for d in svc.install_dep_gate("meshtastic")["block"]] == blocked
@@ -397,15 +398,16 @@ run_argv = ["./c"]
 
 
 # --- each lane site passes its own lane (S1-S10: the twin call on the same box differs only in the lane) ---------
+# On the lane-split manifest (conftest lane_split_manifest: jsoncpp on stable + dev only), so the lanes' rows differ.
 
 _CURL, _JSONCPP = "sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"
 _YAML = ("/usr/include/yaml-cpp/yaml.h",)
 
 
-def _mesh_cli(tmp_path, monkeypatch, lane):
+def _mesh_cli(tmp_path, monkeypatch, lane, manifest):
     """The CLI on a box with meshtastic recorded on `lane` (None = fresh), only curl and the jsoncpp header absent: the
     REAL gate runs; install and update only record the source they were called with."""
-    svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=_YAML, absent_cmds={"curl"})
+    svc = _lane_box(tmp_path, monkeypatch, "meshtastic", lane, paths=_YAML, absent_cmds={"curl"}, manifest=manifest)
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
     ran = []
     for name in ("install", "update"):
@@ -423,9 +425,9 @@ def _retry_cmds(out):
 
 @pytest.mark.no_default_hardware
 @pytest.mark.parametrize("check", [True, False], ids=["check", "apply"])
-def test_cli_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys, check):
+def test_cli_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys, check, lane_split_manifest):
     # A dev-recorded box installing `--source pinned` is judged on pinned (no jsoncpp), not on its recorded lane.
-    _, ran = _mesh_cli(tmp_path, monkeypatch, "dev")
+    _, ran = _mesh_cli(tmp_path, monkeypatch, "dev", lane_split_manifest)
     rc = cli.main(["install", "meshtastic", "--source", "pinned", *(["--check"] if check else [])])
     out = capsys.readouterr().out
     assert rc == 1 and _retry_cmds(out) == [_CURL], out
@@ -433,9 +435,9 @@ def test_cli_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch,
 
 
 @pytest.mark.no_default_hardware
-def test_cli_web_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys):
+def test_cli_web_install_gates_on_the_source_it_installs_from(tmp_path, monkeypatch, capsys, lane_split_manifest):
     # The web job's CLI path (--web-result): the same refusal, judged on the requested lane.
-    svc, ran = _mesh_cli(tmp_path, monkeypatch, "dev")
+    svc, ran = _mesh_cli(tmp_path, monkeypatch, "dev", lane_split_manifest)
     aid, web = "c" * 32, "install-meshtastic.log"
     assert jobs.write_job_marker(svc._paths, web, os.getpid(), "meshtastic", "install",
                                  ident=procident.proc_identity(os.getpid()), attempt_id=aid)
@@ -447,9 +449,9 @@ def test_cli_web_install_gates_on_the_source_it_installs_from(tmp_path, monkeypa
 
 
 @pytest.mark.no_default_hardware
-def test_cli_update_gates_on_the_source_it_updates_from(tmp_path, monkeypatch, capsys):
+def test_cli_update_gates_on_the_source_it_updates_from(tmp_path, monkeypatch, capsys, lane_split_manifest):
     # A pinned-recorded box updating `--source dev` is judged on dev (jsoncpp too), not on its recorded lane.
-    _, ran = _mesh_cli(tmp_path, monkeypatch, "pinned")
+    _, ran = _mesh_cli(tmp_path, monkeypatch, "pinned", lane_split_manifest)
     rc = cli.main(["update", "meshtastic", "--source", "dev", "--yes"])
     out = capsys.readouterr().out
     assert rc == 1 and ran == [] and _retry_cmds(out) == [_CURL, _JSONCPP], out
@@ -461,12 +463,12 @@ def _fresh_mesh(monkeypatch):
 
 
 @pytest.mark.no_default_hardware
-def test_web_install_confirm_and_apply_gate_on_the_chosen_source(tmp_path, monkeypatch):
+def test_web_install_confirm_and_apply_gate_on_the_chosen_source(tmp_path, monkeypatch, lane_split_manifest):
     # The confirm page lists, and the apply POST refuses on, the rows of the source the operator chose (dev).
     _fresh_mesh(monkeypatch)
     spawned = []
     monkeypatch.setattr(ControllerService, "spawn_web_job", lambda self, *a, **k: spawned.append(1))
-    c = _real_app(tmp_path, paths=_YAML)
+    c = _real_app(tmp_path, paths=_YAML, manifest=lane_split_manifest)
     form = {"_csrf": _csrf(c), "op": "install", "target": "meshtastic", "source": "dev"}
     page = c.post("/action", data=form).get_data(as_text=True)
     assert [html.unescape(t) for t in re.findall(r'<pre class="next" id="dep-\d+">(.*?)</pre>', page)] == \
@@ -477,10 +479,10 @@ def test_web_install_confirm_and_apply_gate_on_the_chosen_source(tmp_path, monke
 
 
 @pytest.mark.no_default_hardware
-def test_auto_install_preflight_and_plan_gate_on_the_run_source(tmp_path, monkeypatch):
+def test_auto_install_preflight_and_plan_gate_on_the_run_source(tmp_path, monkeypatch, lane_split_manifest):
     # An auto-install run on dev: the page's preflight and the plan's [blocked] line judge meshtastic on dev.
     _fresh_mesh(monkeypatch)
-    svc = _svc(tmp_path, paths=_YAML)
+    svc = _svc(tmp_path, paths=_YAML, manifest=lane_split_manifest)
     pf = svc.auto_install_dep_preflight(source="dev")
     assert [[d["install"] for d in s["deps"]] for s in pf["block"] if s["stack"] == "meshtastic"] == \
         [[_CURL, _JSONCPP]], pf
@@ -491,7 +493,7 @@ def test_auto_install_preflight_and_plan_gate_on_the_run_source(tmp_path, monkey
 
 @pytest.mark.no_default_hardware
 @pytest.mark.needs_session
-def test_auto_install_per_stack_gate_blocks_on_the_selected_version(tmp_path, monkeypatch):
+def test_auto_install_per_stack_gate_blocks_on_the_selected_version(tmp_path, monkeypatch, lane_split_manifest):
     # A run whose selection puts meshtastic on dev (its daemon dependency on pinned) blocks it on dev's rows before
     # any source work (the run-wide source stays pinned; the per-stack version decides). Source work is stubbed, the
     # REAL gate stays.
@@ -506,7 +508,7 @@ def test_auto_install_per_stack_gate_blocks_on_the_selected_version(tmp_path, mo
     monkeypatch.setattr(ControllerService, "test",
                         lambda self, t, tx=False, apply=False, auto_install_ctx=None, **k: ActionResult(True, "tested"))
     _fresh_mesh(monkeypatch)
-    svc, lines = _svc(tmp_path, paths=_YAML), []
+    svc, lines = _svc(tmp_path, paths=_YAML, manifest=lane_split_manifest), []
     pick = {"daemon": "pinned", "meshtastic": "dev"}
     sel = {st.id: {"install": st.id in pick, "version": pick.get(st.id, "pinned"), "tests": False, "tx": False}
            for st, _ in svc._auto_install_scope()}

@@ -1,7 +1,7 @@
 """DEC-W384cs: meshtastic@rN's meshtasticd listens on its own instance's ports, the ones every LHPC part already
 expects (endpoints, claims, firewall rows, the proxy upstream, `lhpc meshtastic@rN`: {port:4403}/{port:9443}). The
-rendered meshtasticd.yaml carries General.APIPort and Webserver.Port of the instance (meshtasticd v2.7.26 reads them:
-PortduinoGlue.cpp :1056-1059 APIPort without -p, :1007 Webserver.Port); both are derived, never operator-settable.
+rendered meshtasticd.yaml carries General.APIPort and Webserver.Port of the instance (meshtasticd v2.8.3 reads them:
+PortduinoGlue.cpp :1652 APIPort without -p, :1510 Webserver.Port); both are derived, never operator-settable.
 Before, every instance's file said 9443 and no APIPort (4403), so meshtastic@r2 bound r1's ports."""
 import re
 

@@ -109,8 +109,8 @@ Open it in the browser on the PC. From another machine: [Pi install step 8](inst
 Plug the stick in and add it on the console's *Add Hardware* page ([Adding a stick](usb-radios.md#adding-a-stick));
 step 3 did the USB setup. [Which stacks a stick runs](usb-radios.md#which-stacks-a-stick-runs) lists the stacks per
 stick.
-Meshtastic runs on a stick from its dev lane, built from source as on a Pi with a stick (the start is proven on
-Debian 13): [Backends](stacks/meshtastic.md#backends).
+Meshtastic runs on a stick from its published binary, as on a Pi (the start is proven on Debian 13):
+[Backends](stacks/meshtastic.md#backends).
 
 ## Firewall
 

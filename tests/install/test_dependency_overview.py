@@ -267,6 +267,7 @@ def test_optional_dependency_note_is_dismissable_and_returns_when_it_grows(tmp_p
 
 # ---- one dependency source: a stack's section (the stack panel) and the overview read the same rows ----
 _PC = "unsupported on x86_64 (needs SPI)"
+_MT_JSON_LIB = "sudo apt install -y libjsoncpp-dev"
 _SPI_REMEDY = "printf 'dtparam=spi=on\\ndtoverlay=spi0-0cs\\n' | sudo tee -a /boot/firmware/config.txt"
 _MT_LIBS = ("sudo apt install -y libyaml-cpp-dev libuv1-dev libgpiod-dev libi2c-dev libusb-1.0-0-dev libulfius-dev "
             "libssl-dev libbluetooth-dev pkg-config")
@@ -352,10 +353,10 @@ def test_the_overview_and_a_stacks_section_are_one_source(tmp_path):
 
 # The install gate before the one source (recorded at its parent): per row (the support reason, command, mandatory).
 GATE = {
-    ("x86_64", "meshtastic"): [("", _MT_LIBS, True), (_PC + _switch("meshtastic"), "", False)],
+    ("x86_64", "meshtastic"): [("", _MT_JSON_LIB, True), ("", _MT_LIBS, True), (_PC + _switch("meshtastic"), "", False)],
     ("x86_64", "reticulum"): [("", "sudo apt install -y libx11-dev", False), ("", _RNS[0], True), ("", _RNS[1], True),
                               (_PC + _switch("reticulum"), "", False)],
-    ("aarch64", "meshtastic"): [("", _SPI_REMEDY, True), ("", _MT_LIBS, True)],
+    ("aarch64", "meshtastic"): [("", _SPI_REMEDY, True), ("", _MT_JSON_LIB, True), ("", _MT_LIBS, True)],
     ("aarch64", "reticulum"): [("", _SPI_REMEDY, True), ("", "sudo apt install -y libx11-dev", False),
                                ("", _RNS[0], True), ("", _RNS[1], True)],
 }

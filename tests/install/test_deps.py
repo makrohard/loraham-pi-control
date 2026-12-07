@@ -342,13 +342,13 @@ def test_meshtastic_blocks_its_install_on_jsoncpp_on_a_box_with_its_other_build_
 
 @pytest.mark.no_default_hardware
 @pytest.mark.parametrize("lane, missing", [
-    ("pinned", ["sudo apt install -y ca-certificates curl"]),
+    ("pinned", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
     ("dev", ["sudo apt install -y ca-certificates curl", "sudo apt install -y libjsoncpp-dev"]),
 ])
 def test_meshtastic_deps_report_asks_jsoncpp_only_on_its_lanes(tmp_path, monkeypatch, lane, missing):
     # The dependency report (deps_report, the stack page's System dependencies section and `lhpc doctor`) judges each
-    # row on the recorded lane: the pinned firmware ships its own JSON code. Only curl and jsoncpp are absent (the
-    # yaml-cpp set, every other command and the managed CLI are present); no radio in the hardware list, so no
+    # row on the recorded lane: every source lane builds against the system jsoncpp. Only curl and jsoncpp are absent
+    # (the yaml-cpp set, every other command and the managed CLI are present); no radio in the hardware list, so no
     # backend=spi row.
     import shutil
     monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)

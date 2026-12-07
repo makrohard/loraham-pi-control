@@ -361,6 +361,15 @@
       "provisioned": false,
       "gui": false,
       "mandatory": true
+     },
+     {
+      "what": "jsoncpp headers + library for meshtasticd's JSON packet serializer.",
+      "install": "sudo apt install -y libjsoncpp-dev",
+      "satisfied": false,
+      "runtime": false,
+      "provisioned": false,
+      "gui": false,
+      "mandatory": true
      }
     ],
     "warn": []
@@ -933,7 +942,8 @@
   "meshtastic": {
    "pinned": [
     "curl",
-    "/usr/include/yaml-cpp/yaml.h"
+    "/usr/include/yaml-cpp/yaml.h",
+    "/usr/include/jsoncpp/json/json.h"
    ],
    "stable": [
     "curl",

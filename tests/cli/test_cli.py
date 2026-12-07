@@ -1216,7 +1216,7 @@ def test_daemon_unreachable_hint_names_a_real_target(capsys):
 
 
 @pytest.mark.no_default_hardware
-def test_install_source_fallback_is_gated_and_confirmed(tmp_path, monkeypatch, capsys):
+def test_install_source_fallback_is_gated_and_confirmed(tmp_path, monkeypatch, capsys, lane_split_manifest):
     """The 'Build from source instead?' fallback after a failed binary install goes through the
     same gates as any source install: the system-dependency gate and the plan confirmation —
     and it is offered for a NAMED stack only (the all-stacks form has no binary channel)."""
@@ -1249,14 +1249,15 @@ def test_install_source_fallback_is_gated_and_confirmed(tmp_path, monkeypatch, c
     assert m.main(["install", "--source", "binary"]) != 0
     assert not asked
     # (iv) the REAL gate judges the fallback on pinned, the lane it builds from: a dev-recorded meshtastic box
-    # without curl and the jsoncpp header (the yaml-cpp set present, no radio) is asked for curl only
+    # without curl and the jsoncpp header (the yaml-cpp set present, no radio) is asked for curl only (on the
+    # lane-split manifest: jsoncpp on stable + dev only)
     import shutil
     from lhpc.core import source_registry
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "curl" else "/usr/bin/" + n)
-    svc = ControllerService(system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h"}).system,
-                            paths=Paths(runtime_root=tmp_path))
+    svc = ControllerService(manifest_path=lane_split_manifest, paths=Paths(runtime_root=tmp_path),
+                            system=FakeSystem(paths={"/usr/include/yaml-cpp/yaml.h"}).system)
     for c in svc.stack("meshtastic").components:
         if c.source:
             assert source_registry.write_record(svc._paths, source_registry.RegistryRecord(

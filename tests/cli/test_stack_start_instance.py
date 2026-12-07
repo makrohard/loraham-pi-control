@@ -255,8 +255,8 @@ def test_a_meshtastic_start_whose_trace_directory_is_a_file_launches_nothing(box
 
 CAPABLE, OLDER = b"\x7fELF meshtasticd ... TransparentDevice ...", b"\x7fELF meshtasticd ... RF95 ..."
 PORTS = (24513, 4536, 9576, 24646, 4669, 9709)       # r2's and r3's bridge, API and web ports (base + 133 x (n - 1))
-REFUSED = ("backend daemon needs a meshtasticd build with transparent radio (the dev lane); use backend spi on an SPI "
-           "radio or switch Meshtastic to the dev lane")
+REFUSED = ("backend daemon needs a meshtasticd build with transparent radio (the binary, the pinned build or the dev lane); "
+           "use backend spi on an SPI radio or switch Meshtastic to the binary (lhpc update meshtastic --source binary --yes)")
 
 
 def _meshtastic_box(box, tmp_path, monkeypatch, binary=None, procs=None):
@@ -398,7 +398,9 @@ def test_the_unanswered_start_of_an_unsaved_spi_radio_shows_its_daemon_plan_and_
         self, stack, comp, *a, **kw))
     rc = cli.main(["stack", "start", "meshtastic@r2"])
     out = capsys.readouterr().out
-    assert rc == 0 and "  [start] meshtastic-bridge (band 868)" in out and "Aborted." in out, out
+    lines = out.splitlines()
+    assert rc == 0 and "Aborted." in out and "OK    Run plan for 'meshtastic@r2': 3 component(s) in order." in lines, out
+    assert {"  [start] meshtastic-bridge (band 868)", "  [start] meshtastic (band 868)"} <= set(lines), out
     assert (started, _saved_backend(tmp_path, "r2")) == ([], None)
 
 
