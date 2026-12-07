@@ -190,8 +190,8 @@ main = "loraham-daemon"
 
     [stack.component.source]
     path = "src/loraham-daemon"
-    pin_commit = "20678a5cdaf32a7d51abb0e0ec58d20bc3d68c25"
-    pin_tag = "v1.7.4"
+    pin_commit = "052b7f70f91dda51a7a3c1a05c2562a4f45ddb74"
+    pin_tag = "v1.7.5"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "loraham-daemon-hardening"
@@ -350,8 +350,8 @@ main = "loraham-chat"
 
     [stack.component.source]
     path = "src/LoRaHAM_Daemon"
-    pin_commit = "20678a5cdaf32a7d51abb0e0ec58d20bc3d68c25"
-    pin_tag = "v1.7.4"
+    pin_commit = "052b7f70f91dda51a7a3c1a05c2562a4f45ddb74"
+    pin_tag = "v1.7.5"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "LoRaHAM_Daemon"

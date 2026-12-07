@@ -8,6 +8,7 @@
   (`sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`) before a reboot.
 - `lhpc backup` / `lhpc restore` carry settings and radio logs too, so one file restores a whole box; optional
   password; console download and restore. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
+- The LoRaHAM daemon is v1.7.5: at a stop it frees its GPIO lines before it releases its pin and instance locks.
 
 ## 0.15.2
 

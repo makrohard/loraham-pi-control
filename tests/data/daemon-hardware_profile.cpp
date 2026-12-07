@@ -1,4 +1,4 @@
-// fixture: LoRaHAM_Daemon loraham_daemon/hardware_profile.cpp at 20678a5cdaf32a7d51abb0e0ec58d20bc3d68c25 (v1.7.4), verbatim below this line; refreshed with every daemon pin move
+// fixture: LoRaHAM_Daemon loraham_daemon/hardware_profile.cpp at 052b7f70f91dda51a7a3c1a05c2562a4f45ddb74 (v1.7.5), verbatim below this line; refreshed with every daemon pin move
 #include "hardware_profile.h"
 
 #include <string.h>
