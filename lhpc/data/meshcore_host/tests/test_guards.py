@@ -12,7 +12,7 @@ KEY = "11" * 32
 def _conf():
     return {"radio_type": "external",
             "radio": {"frequency": 869618000, "bandwidth": 62500, "spreading_factor": 8,
-                      "coding_rate": 8, "tx_power": 14},
+                      "coding_rate": 8, "preamble_length": 16, "tx_power": 14},
             "http": {"enabled": True, "host": "127.0.0.1", "port": 8000},
             "storage": {"storage_dir": "/rt/state/openhop"},
             "glass": {"enabled": False, "cert_store_dir": "/rt/state/openhop/glass"},
@@ -67,6 +67,8 @@ def test_the_cli_refuses_only_its_listed_commands(command, refused):
     ({"frequency": "869618000", "bandwidth": "62500.0", "tx_power": 14, "rx_delay_base": 2}, False),
     ({"frequency": 869618000.0, "spreading_factor": "8", "coding_rate": 8}, False),
     ({"frequency": 868100000}, True), ({"tx_power": 20}, True), ({"radio_id": "r2"}, True),
+    ({"frequency": "869618000.4", "preamble_length": "16.0"}, False),   # stored as round() / int()
+    ({"preamble_length": 32}, True), ({"preamble_length": "long"}, True),
     ({"node_name": "Relay 2", "latitude": 50.1}, False),
     ({"frequency": "not a number"}, True),           # fail closed
     ({"frequency": "x", "tx_power": 14}, True),       # one bad value never hides the others

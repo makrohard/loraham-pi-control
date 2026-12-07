@@ -44,9 +44,10 @@ CLI_REFUSED = {
 # (first 16 hex) of its dedented source at the pin, and a host test fails on any other source, so
 # a repin that changes the route at all is re-classified (reads through variables included) before
 # the digest is updated. A second test checks the direct reads against the classification.
-RADIO_ROUTE_SOURCE = "6fe07c866eae40ec"        # openhop_repeater 85fc14a6, update_radio_config
-RADIO_FIELDS = {"frequency": float, "tx_power": int, "bandwidth": lambda v: int(float(v)),
-                "spreading_factor": int, "coding_rate": int}
+RADIO_ROUTE_SOURCE = "2196790eea3fd0f3"        # openhop_repeater b544ddd5, update_radio_config
+RADIO_FIELDS = {"frequency": lambda v: round(float(v)), "tx_power": int,
+                "bandwidth": lambda v: int(float(v)), "spreading_factor": int, "coding_rate": int,
+                "preamble_length": lambda v: int(float(v))}
 RADIO_ROUTE_REMOVED = ("kiss_port", "kiss_baud_rate")
 RADIO_ROUTE_USER = ("tx_delay_factor", "direct_tx_delay_factor", "rx_delay_base", "node_name",
                     "owner_info", "latitude", "longitude", "max_flood_hops",
