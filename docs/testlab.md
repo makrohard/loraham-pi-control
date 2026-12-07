@@ -113,7 +113,7 @@ so).
 python -m pytest -q testlab/tests                # unit and hardware lanes; the opt-in lanes skip
 LHPC_ACCEPTANCE=1 python -m pytest testlab/tests/acceptance -q   # real server + real executable
 LHPC_BROWSER=1 python -m pytest testlab/tests/browser -q     # headless Chromium (pip install -e ./testlab[browser])
-LHPC_RELEASE_VERIFY=1 python -m pytest testlab/tests/release -q -x  # release lane: every stack installed, built, started
+LHPC_RELEASE_VERIFY=1 python -m pytest testlab/tests/release -q  # release lane: every stack installed, built, started
 LHPC_SLOW_BUILD=1 SLOW_CPUS=0.25 SLOW_MEM=416m SLOW_WRITE_IOPS=120 SLOW_READ_IOPS=1200 \
   python -m pytest testlab/tests/slowbuild -q   # slow-build lane: only inside the throttled container
 ```
@@ -219,7 +219,9 @@ about half an hour.
   measured as the overlay upperdir a container from the lab image reports for its root (a root
   that is not an overlay stops the job), on the disk behind Docker's storage, which holds the
   `/tmp` volume, each of which must resolve or the job stops before measuring, and on each
-  resolvable swap disk; the numbers and their measured rationale are the job's `env`). Under the production limits it times
+  resolvable swap disk; the memory and disk numbers and their measured rationale are the job's `env`, and
+  `SLOW_CPUS` is sized per run from the runner by `testlab/slowbuild/cpu_quota.py`, at most 0.25). Under the
+  production limits it times
   each lane stack's install (clone, checkout, the Meshtastic CLI venv), every component's build
   (wall time and longest quiet gap), the graywolf upstream fetch and a self-update from the
   previous release tag, then checks them with `lhpc.core.slow_target` against
@@ -244,7 +246,8 @@ about half an hour.
     part (cpu, io, mem) of the same workload (then tighten that part's throttle; a throttle never
     loosens). `test_slow_build_budget` names every
     operation over budget or without evidence.
-  - The job fails unless those three cases, every stack case and the self-update case PASSED
+  - The job fails unless those three cases, every stack case and both self-update cases
+    (`test_slow_build_selfupdate`, `test_slow_build_selfupdate_cut_from_0138`) PASSED
     (a skip is not a pass; the one exception is the
     [bootstrap state](maintenance.md#branches-and-releases)) and uploads
     `slow-build-evidence`: `slow-target-builds.toml` (`source = "throttled-ci"`), the JUnit and the
