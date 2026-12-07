@@ -422,8 +422,8 @@ class MaintenanceOpsMixin:
                                  "remote) — resolve before installing/updating")
                 continue
             st, comp, sel, _, resolved = members[0]
-            # A stable group is resolved here also unfrozen (U1): install and update take the lane's one target.
-            if (freeze or sel == "stable") and not resolved[0] and (sel != "pinned" or comp.source.artifact):
+            # A stable group is resolved here also unfrozen (U1); a binary row installs its artifact, never this commit.
+            if (freeze or sel == "stable") and sel != self.BINARY_CHANNEL and not resolved[0] and (sel != "pinned" or comp.source.artifact):
                 # FROZEN here (adoption never looks again): an ARTIFACT its default-branch HEAD for every selector,
                 # keyed by path; a path the gate read ITS target; any other stable path its remote and branch's ONE.
                 once = (("stable", self._effective_remote(comp), comp.source.branch) if sel == "stable"

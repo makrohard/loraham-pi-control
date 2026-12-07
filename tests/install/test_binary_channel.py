@@ -11,9 +11,10 @@ import json
 import os
 from pathlib import Path
 
-from lhpc.core import binary_receipt as brx, instances, radios, runtime_fs, source_registry
+from lhpc.core import binary_receipt as brx, instances, radios, runtime_fs, source_registry, stable_lane
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import CommandResult, FakeSystem
+from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 from lhpc.core.model import SourceState
 
@@ -818,6 +819,42 @@ def test_auto_install_installed_predicate_ignores_covered_clones(tmp_path, monke
     assert svc._auto_install_stack_installed(st) is False
     binary_receipt(svc)
     assert svc._auto_install_stack_installed(st) is True
+
+
+@pytest.mark.needs_session
+def test_a_default_auto_install_asks_the_releases_api_nothing(tmp_path, monkeypatch):
+    """The default auto-install (binary where published, else pinned) installs a binary stack's published artifact,
+    never a commit of its sources: it asks GitHub's releases API nothing, so a rate-limited box (the API answers 429)
+    still reaches the binary install. Red before: every binary source froze the stable target first, and the run was
+    refused at the plan ("exact binary resolution failed — releases could not be checked")."""
+    api: list = []
+    fake_run = FakeSystem.run
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        if argv[0] == "curl" and any("api.github.com" in a for a in argv):
+            api.append(argv)
+            return CommandResult(0, '{"message": "API rate limit exceeded"}\n429', "")
+        if argv[0] == "git" and "for-each-ref" in argv and "refs/tags" in argv:
+            return CommandResult(0, "", "")
+        return fake_run(self, argv, timeout, cwd=cwd, env=env)
+    monkeypatch.setattr(FakeSystem, "run", run)
+    monkeypatch.setattr(stable_lane, "fetch_history", lambda run, remote, branch, paths: (tmp_path / "mirror", ""))
+    installed: list = []                                     # the binary install itself is not under test here
+    monkeypatch.setattr(ControllerService, "binary_install",
+                        lambda self, sid, **kw: installed.append(sid) or ActionResult(False, "not under test"))
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    assert svc.default_channel("daemon") == svc.BINARY_CHANNEL, svc.binary_available("daemon")
+    out: list = []
+    r = svc.auto_install(source="", apply=True, tests=False, emit=out.append)        # the CLI's bare form
+    text = "\n".join([r.summary, *r.details, *out])
+    assert "==== daemon: binary channel ====" in out and "daemon" in installed, text    # the anchor: the binary row ran
+    assert "resolution failed" not in text and "releases could not be checked" not in text, text
+    assert api == []
+    # control: the stable lane still reads the releases, and refuses while they cannot be read
+    r = _svc(tmp_path, monkeypatch=monkeypatch).auto_install(apply=True, tests=False, source="stable",
+                                                            emit=lambda s: None)
+    assert not r.ok and stable_lane.TRY_LATER in " ".join([r.summary, *r.details]), r
+    assert api
 
 
 def test_predicates_revert_when_receipt_retired(tmp_path, monkeypatch, binary_receipt):
