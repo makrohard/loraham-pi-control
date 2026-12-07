@@ -1,5 +1,5 @@
 """A Home radio card collapses like Webserver / System. div#radio-<rid> keeps its id and data attributes;
-inside it details#radiobox-<rid> (open by default) > summary (title + daemon pill) + body. The operator's choice is stored
+inside it details#radiobox-<rid> (open by default) > summary (title + USB pin + daemon pill) + body. The operator's choice is stored
 (lhpc:radiobox-<rid>, "0" and "1" both restored) across ordinary reloads; the signature reload's id-keyed snapshot wins
 over the stored choice; a collapsed card still polls, its pill stays live. Real browser, r3's poll answered by the test."""
 _READY = b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"
@@ -24,7 +24,7 @@ def test_the_card_is_a_collapsible_box_open_by_default(flask_page):
       return {parent: box.parentElement === card, rid: card.dataset.radioRid, band: card.dataset.radioBand, open: box.open,
               summary: [...box.querySelector(':scope > summary').children].map(e => e.id || e.tagName),
               body: !!box.querySelector(':scope > div.body #monitor-r3')}; }""")
-    assert s == {"parent": True, "rid": "r3", "band": "868", "open": True, "summary": ["H2", "rd-badge-r3"], "body": True}, s
+    assert s == {"parent": True, "rid": "r3", "band": "868", "open": True, "summary": ["H2", "rd-usb-r3", "rd-badge-r3"], "body": True}, s
     page.context.close()
 
 
