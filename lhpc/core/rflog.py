@@ -375,6 +375,13 @@ def radio_jobs(paths) -> tuple:
     return jobs, unreadable
 
 
+def all_jobs(entries, paths) -> tuple:
+    """(jobs, unreadable): the registered jobs of `entries` (the ones the manifest installs) and every radio's own
+    `<rid>/<file>` on disk (`radio_jobs`): what Clear all empties and the backup carries (DEC-W384bo)."""
+    radio, unreadable = radio_jobs(paths)
+    return [job for e in entries for _band, job in e.jobs] + radio, unreadable
+
+
 def switcher(svc, job: str, rid: str = "") -> dict:
     """W4 (DEC-W384bh): the RF log page's two rows for registered `job`: every enabled radio, and the RF logs of the
     shown radio, its daemon's `<rid>/rf-daemon.log` and every registered stack's `<rid>/<file>` (a stack whose declared

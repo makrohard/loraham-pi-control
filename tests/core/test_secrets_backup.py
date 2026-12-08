@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 import radios_fixture
 
-from lhpc.core import config, reslock, selfupdate
+from lhpc.core import config, reslock, rflog, selfupdate
 from lhpc.version import __version__
 from lhpc.core import secrets_backup as sb
 from lhpc.core import service_secrets
@@ -1294,3 +1294,94 @@ def test_a_backup_refused_by_a_held_lock_says_why(tmp_path, monkeypatch, held):
         assert (r.ok, r.summary) == (False, f"{lead} (held by another save).")
     else:
         assert (r.ok, r.summary) == (False, f"{lead}. Try again shortly.")
+
+
+def _logs(root: Path, seed=None) -> dict:
+    """{name: (kind, mode, bytes)} of logs/ and below; `seed` {name: bytes} writes those files first (0640)."""
+    for n, data in (seed or {}).items():
+        (root / n).parent.mkdir(parents=True, exist_ok=True)
+        (root / n).write_bytes(data)
+        os.chmod(root / n, 0o640)
+    return {str(p.relative_to(root)): ("dir", stat.S_IMODE(p.lstat().st_mode), b"") if p.is_dir()
+            else ("file", stat.S_IMODE(p.lstat().st_mode), p.read_bytes())
+            for p in [root / "logs", *sorted((root / "logs").rglob("*"))]}
+
+
+_RADIO_LOGS = {"logs/rf-meshcom.log": b"meshcom\n", "logs/r1/rf-daemon.log": b"now\n",
+               "logs/r1/rf-daemon.log.1": b"before\n"}
+
+
+def test_the_radio_logs_come_back_onto_a_box_without_a_logs_folder(tmp_path):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    _logs(a, {**_RADIO_LOGS, "logs/rf-made-up.log": b"not an RF log\n"})
+    r = _backup(svc, tmp_path / "b.tar")
+    assert "  radio logs: 3 files" in r.details, r.details
+    held = [n for n in _names(tmp_path / "b.tar") if n.split("/")[0] == "logs"]
+    assert sorted(held) == sorted(_RADIO_LOGS)
+    b = _root(tmp_path, "b")                                  # a new box: no logs/, no logs/r1/
+    r = _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
+    assert r.ok, r.summary
+    assert _logs(b) == {"logs": ("dir", 0o700, b""), "logs/r1": ("dir", 0o700, b""),
+                        **{n: ("file", 0o640, d) for n, d in _RADIO_LOGS.items()}}
+
+
+def test_a_radio_log_replaces_the_boxs_own_and_one_not_in_the_backup_is_left(tmp_path):
+    a = _root(tmp_path, "a")
+    _logs(a, _RADIO_LOGS)
+    _backup(_seed(a), tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    _seed(b)
+    _logs(b, {"logs/rf-meshcom.log": b"b's own\n", "logs/rf-kiss.log": b"kiss\n"})
+    r = _svc(b).secrets_restore(str(tmp_path / "b.tar"))
+    assert "  LEFT AS IT IS (1): logs/rf-kiss.log" in r.details, r.details
+    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite").ok
+    after = _logs(b)
+    assert after["logs/rf-meshcom.log"] == ("file", 0o640, b"meshcom\n")
+    assert after["logs/rf-kiss.log"] == ("file", 0o640, b"kiss\n")
+
+
+def test_a_backup_needs_every_stack_stopped(tmp_path, monkeypatch):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    monkeypatch.setattr(type(svc), "stack_running", lambda self, s: s == "daemon")     # no state root
+    r = svc.secrets_backup(str(tmp_path / "b.tar"))
+    assert (r.ok, r.summary) == (False, "A stack is running: daemon. Stop it first; no backup file was written.")
+    assert not (tmp_path / "b.tar").exists()
+
+
+def test_an_unreadable_radio_log_folder_refuses_the_backup(tmp_path, monkeypatch):
+    a = _root(tmp_path, "a")
+    svc = _seed(a)
+    monkeypatch.setattr(rflog, "radio_jobs", lambda paths: (["r1/rf-daemon.log"], ["r2 (permission denied)"]))
+    r = svc.secrets_backup(str(tmp_path / "b.tar"))
+    assert (r.ok, r.summary) == (False, "Backup refused: radio log folder r2 is not readable (permission denied). "
+                                        "No backup file was written.")
+    assert not (tmp_path / "b.tar").exists()
+
+
+def test_a_logs_folder_that_is_a_symlink_on_the_box_is_refused(tmp_path):
+    a = _root(tmp_path, "a")
+    _logs(a, _RADIO_LOGS)
+    _backup(_seed(a), tmp_path / "b.tar")
+    b = _root(tmp_path, "b")
+    (tmp_path / "elsewhere").mkdir()
+    (b / "logs").symlink_to(tmp_path / "elsewhere")
+    r = _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
+    assert (r.ok, r.summary) == (False, "Restore refused: logs is a symlink or not a folder; a restore writes only "
+                                        "through real folders. No target was changed.")
+    assert list((tmp_path / "elsewhere").iterdir()) == []
+
+
+@pytest.mark.parametrize("name, kind, why", [
+    ("logs/other.txt", "file", "'logs/other.txt' is outside the backup's folders"),
+    ("logs/r1/notes.log", "file", "'logs/r1/notes.log' is outside the backup's folders"),
+    ("logs/rf-kiss.log.2", "file", "'logs/rf-kiss.log.2' is outside the backup's folders"),
+    ("logs/rf-kiss.log", "dir", "logs/rf-kiss.log is not a file")])
+def test_a_member_under_logs_that_is_no_radio_log_is_refused(tmp_path, name, kind, why):
+    p = tmp_path / "x.tar"
+    _craft(p, [*_OK, (name, kind, 0o750, b"x" if kind == "file" else b"")])
+    b = _root(tmp_path, "b")
+    r = _svc(b).secrets_restore(str(p), choice="yes")
+    assert (r.ok, r.summary) == (False, f"Restore refused: not a complete LHPC secrets backup ({why}). No target was "
+                                        "changed.")

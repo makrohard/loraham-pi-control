@@ -518,7 +518,7 @@ lhpc webserver cert discard-export <label>
 
 ### secrets
 `lhpc secrets backup [<file>]` · `lhpc secrets restore <file> [--only pki] [--yes | --overwrite]` —
-one file with the box's certificates, secrets, stack identities and settings. What it holds and how a
+one file with the box's certificates, secrets, stack identities, settings and radio logs. What it holds and how a
 restore behaves: [operations → backup](operations.md#backup--restore).
 
 - `backup` — default file `~/lhpc-secrets-<host>-<UTC time>.tar`.

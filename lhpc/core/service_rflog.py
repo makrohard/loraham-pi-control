@@ -220,9 +220,8 @@ class RflogOpsMixin:
     def rflog_clear_all(self) -> ActionResult:
         """Clear every registered RF log the manifest installs and every radio's own `<rid>/<file>` on disk (DEC-W384bo),
         one job at a time through `rflog_clear` (the same lock and the same refusals). Run logs are never in the loop."""
-        jobs = [(e.writer, job) for e in self._rflog_entries() for _band, job in e.jobs]
-        radio, unreadable = _rflog.radio_jobs(self._paths)
-        jobs += [(b[0].writer, j) for j in radio if (b := _rflog.by_job(j))]
+        all_jobs, unreadable = _rflog.all_jobs(self._rflog_entries(), self._paths)
+        jobs = [(b[0].writer, j) for j in all_jobs if (b := _rflog.by_job(j))]
         results = [(job, self.rflog_clear(writer, job)) for writer, job in jobs]
         missed = [f"not cleared: {u}" for u in unreadable]                 # DEC-W384bs: named, never a silent success
         ok = all(r.ok for _j, r in results) and not missed

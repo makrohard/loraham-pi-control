@@ -1,11 +1,11 @@
 """`lhpc secrets backup` / `restore`: ONE plain tar of the box's certificates, secrets, stack
-identities and settings, and its restore (A5). The service layer (`service_secrets.py`) holds the
-locks and knows the stacks; this module reads and checks the files, writes the backup file and, on a
-restore, the targets.
+identities, settings and radio logs, and its restore (A5). The service layer (`service_secrets.py`)
+holds the locks and knows the stacks; this module reads and checks the files, writes the backup file
+and, on a restore, the targets.
 
 The file: every member but `MANIFEST.json` is a directory or a regular file under a `CONFIG_TARGETS`
-entry, a declared `state/<name>/` or a radio's `state/<rid>/<name>/`, with its runtime-relative name
-and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST member and names the file format
+entry, a declared `state/<name>/`, a radio's `state/<rid>/<name>/` or a radio log (`rflog_target`),
+with its runtime-relative name and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST member and names the file format
 (`READERS`) and the LHPC that wrote it, and lists every other member (type, mode, size, sha256) and
 the absent targets. Nothing here is encrypted: the file is written 0600 and the operator is told to
 encrypt it before it leaves the box.
@@ -24,6 +24,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import rflog as _rflog
 from .commands import _RID_RE
 
 FORMAT = "lhpc-backup"
@@ -94,6 +95,7 @@ class Archive:
 # reinstall from the catalogue puts back a program that fits the box and keeps both.
 _PLUGIN = re.compile(rf"state/(?:{_RID_RE.pattern}/)?openhop/plugins/[^/]+")
 _PLUGIN_KEEP = ("data", "state.json")
+_RFLOG_JOBS = frozenset(j for e in _rflog.REGISTRY for _band, j in e.jobs)
 
 
 def _walk(root: Path, rel: str, out: list) -> None:
@@ -115,9 +117,12 @@ def _walk(root: Path, rel: str, out: list) -> None:
                            "and regular files only")
 
 
-def inventory(root: Path, state_roots) -> tuple[list, list]:
-    """(members, absent targets) of a runtime root, in the order they are written."""
+def inventory(root: Path, state_roots, rflog_jobs=(), unreadable=()) -> tuple[list, list]:
+    """(members, absent targets) of a runtime root, in the order they are written; `rflog_jobs` and
+    `unreadable` as the service's `_rflog_all_jobs()` names them (an unreadable radio log folder refuses)."""
     members, absent = [], []
+    if unreadable:
+        raise SecretsError("; ".join(f"radio log folder {u.replace(' (', ' is not readable (', 1)}" for u in unreadable))
 
     def _kind(rel, want):            # the restore's type rule for a top-level target (pass 1)
         st = os.lstat(root / rel)
@@ -138,7 +143,24 @@ def inventory(root: Path, state_roots) -> tuple[list, list]:
             _walk(root, r, members)
         else:
             absent.append(r)
+    for r in rflog_files(root, rflog_jobs):
+        _kind(r, "file")
+        _walk(root, r, members)
     return members, absent
+
+
+def rflog_target(name: str) -> str | None:
+    """A radio log is its own target: `logs/<job>` or its previous segment `logs/<job>.1`, `<job>` a
+    registered RF-log job or a radio's own `<rid>/rf-<stack>.log` (rflog.RADIO_JOB); the same rule at
+    backup and restore, whatever the box has."""
+    job = name.removeprefix("logs/").removesuffix(_rflog.PREVIOUS_SUFFIX)
+    return name if name.startswith("logs/") and (job in _RFLOG_JOBS or _rflog.RADIO_JOB.fullmatch(job)) else None
+
+
+def rflog_files(root: Path, jobs) -> list:
+    """The radio-log files of `jobs` on this box: each job's file and its previous segment, when present."""
+    return [n for j in jobs for n in (f"logs/{j}", f"logs/{j}{_rflog.PREVIOUS_SUFFIX}")
+            if rflog_target(n) and os.path.lexists(root / n)]
 
 
 def estimated_size(members) -> int:
@@ -289,7 +311,7 @@ def _top_target(name: str, bases: set) -> str | None:
     for t, kind, _cat in CONFIG_TARGETS:
         if name == t or (kind == "folder" and name.startswith(t + "/")):
             return t
-    return state_target(name, bases)
+    return state_target(name, bases) or rflog_target(name)
 
 
 def _reader(snapfd: int):
@@ -376,6 +398,8 @@ def _check_v2(tar, infos: list, manifest: dict, bases: set) -> Archive:
         if i.name == top:                      # a top-level target: exempt from the parent rule
             if top.startswith("state/") and (not i.isdir() or top in absent):
                 raise SecretsError(f"{NOT_COMPLETE} ({top} is not a folder, or is also listed absent)")
+            if top.startswith("logs/") and not i.isfile():
+                raise SecretsError(f"{NOT_COMPLETE} ({top} is not a file)")
             continue
         parent = by_name.get(posixpath.dirname(i.name))
         if parent is None or not parent.isdir():
@@ -426,7 +450,7 @@ def targets(archive: Archive, only_pki: bool) -> list:
     if only_pki:
         return [t for t in PKI_ONLY if archive.carries(t)]
     return [t for t, _k, _c in CONFIG_TARGETS if archive.carries(t)] + sorted(
-        i.name for i in archive.infos if state_target(i.name, archive.bases) == i.name)
+        i.name for i in archive.infos if state_target(i.name, archive.bases) == i.name or rflog_target(i.name))
 
 
 def classify(root: Path, archive: Archive, declared, only_pki: bool) -> dict:
@@ -482,24 +506,26 @@ def _write_all(fd: int, b: bytes) -> None:
         view = view[n:]
 
 
-def _instance_parent(target: str) -> str | None:
-    """`state/<rid>` for a radio's state target `state/<rid>/<n>`, else None."""
+def _made_parents(target: str) -> list:
+    """The folders a CREATED target may miss above it, which `apply` makes (a new box): `state/<rid>`
+    above a radio's `state/<rid>/<n>`; `logs` and `logs/<rid>` above a radio log."""
     parts = target.split("/")
-    return f"state/{parts[1]}" if len(parts) == 3 and parts[0] == "state" and _RID_RE.fullmatch(parts[1]) \
-        else None
+    if len(parts) == 3 and parts[0] == "state" and _RID_RE.fullmatch(parts[1]):
+        return [f"state/{parts[1]}"]
+    return ["/".join(parts[:i]) for i in range(1, len(parts))] if rflog_target(target) else []
 
 
 def check_ancestors(root: Path, target: str) -> None:
     """Every folder between the runtime root and `target` is a real folder, not a symlink
     (`lstat`): a restore never removes or writes through a link that leads out of the root. Only
-    a radio's folder above `state/<rid>/<n>` may be missing (a new box): `apply` makes it."""
+    the folders `_made_parents` names may be missing (a new box): `apply` makes them."""
     parts = target.split("/")
     for i in range(1, len(parts)):
         rel = "/".join(parts[:i])
         try:
             st = os.lstat(root / rel)
         except FileNotFoundError:
-            if _instance_parent(target) == rel:
+            if rel in _made_parents(target):
                 continue
             raise SecretsError(f"{rel} is missing") from None
         if not stat.S_ISDIR(st.st_mode):
@@ -521,18 +547,18 @@ def apply(root: Path, snapfd: int, archive: Archive, plan: dict, only_pki: bool)
             mine = [i for i in archive.infos if i.name == t or i.name.startswith(t + "/")]
             try:
                 check_ancestors(root, t)             # again, right before the removal
-                if t in plan["created"] and _instance_parent(t):
-                    sfd = _open_dirs(root, "state")
-                    rid = parent.split("/")[1]
+                for d in _made_parents(t) if t in plan["created"] else ():
+                    up, _, n = d.rpartition("/")
+                    ufd = _open_dirs(root, up)
                     try:
-                        os.mkdir(rid, 0o700, dir_fd=sfd)
-                        rfd = _open_dirs(sfd, rid)
-                        os.fchmod(rfd, 0o700)        # whatever the umask
-                        os.close(rfd)
-                    except FileExistsError:          # an earlier target made it; checked below
+                        os.mkdir(n, 0o700, dir_fd=ufd)
+                        nfd = _open_dirs(ufd, n)
+                        os.fchmod(nfd, 0o700)        # whatever the umask
+                        os.close(nfd)
+                    except FileExistsError:          # the box's, or an earlier target made it; checked below
                         pass
                     finally:
-                        os.close(sfd)
+                        os.close(ufd)
                 pfd = _open_dirs(root, parent)
             except (SecretsError, OSError) as exc:
                 raise ApplyFailed(f"{parent} cannot be opened as a real folder ({exc})",

@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from . import instances
+from . import rflog as _rflog
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -54,12 +55,10 @@ class SecretsOpsMixin:
 
     def _secrets_state_roots(self) -> list:
         """Every declared `state_root`, and each listed instance's (7d): the set `clean --purge` collects, all stacks."""
-        from .instances import instance_rels
-        return sorted({r for s in self.stacks() for r in instance_rels(self._paths, s, [c.state_root for c in s.components if c.state_root], 1)})
+        return sorted({r for s in self.stacks() for r in instances.instance_rels(self._paths, s, [c.state_root for c in s.components if c.state_root], 1)})
 
     def _secrets_running(self, every: bool = False) -> list:
-        """The running stacks with a state root (they write their state and secrets); `every`: all running
-        stacks (a full restore replaces the settings, which every stack reads, the daemon too)."""
+        """The running stacks: all (`every`: a backup, a full restore) or those with a state root (--only pki)."""
         return sorted(s.id for s in self.stacks() if (every or any(c.state_root for c in s.components))
                       and self.stack_running(s.id))
 
@@ -150,13 +149,13 @@ class SecretsOpsMixin:
 
     def _secrets_backup_locked(self, root, dirfd, name, out, host, version) -> ActionResult:
         from . import secrets_backup as sb
-        if running := self._secrets_running():
-            return ActionResult(False, "A stack that keeps its state in the backup is running: "
-                                f"{', '.join(running)}. Stop it first; no backup file was written.",
+        if running := self._secrets_running(every=True):         # radio logs grow while any stack runs
+            return ActionResult(False, f"A stack is running: {', '.join(running)}. Stop it first; no backup "
+                                "file was written.",
                                 next_commands=[f"lhpc stack stop {k}" for s in running for k in instances.stop_keys(self, s)])
         roots = self._secrets_state_roots()
         try:
-            members, absent = sb.inventory(root, roots)
+            members, absent = sb.inventory(root, roots, *_rflog.all_jobs(self._rflog_entries(), self._paths))
         except (sb.SecretsError, OSError) as exc:
             return ActionResult(False, f"Backup refused: {exc}. No backup file was written.")
         st = os.fstatvfs(dirfd)
@@ -196,6 +195,7 @@ class SecretsOpsMixin:
                    f"  config/secrets.toml: {'1 file' if any(m.name == sb.SECRETS_TOML for m in members) else 'none'}",
                    "  settings: " + (", ".join(t for t, _k, c in sb.CONFIG_TARGETS if c == "settings" and t not in absent)
                                      or "none"),
+                   f"  radio logs: {_n(sum(1 for m in members if sb.rflog_target(m.name)))}",
                    f"  stack state folders: {len(present)}"
                    + (f" ({', '.join(r.split('/', 1)[1] for r in present)})" if present else "")]
         if absent:
@@ -223,7 +223,7 @@ class SecretsOpsMixin:
         from . import secrets_backup as sb
         from .service_maintenance import _version_key
         roots = self._secrets_state_roots()
-        cls = sb.classify(root, archive, roots, only_pki)
+        cls = sb.classify(root, archive, roots + sb.rflog_files(root, _rflog.all_jobs(self._rflog_entries(), self._paths)[0]), only_pki)
         warnings = []
         theirs, mine = str(archive.manifest.get("hostname", "")), socket.gethostname()
         if not only_pki and theirs != mine:
