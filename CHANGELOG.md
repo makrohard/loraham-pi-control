@@ -12,6 +12,11 @@
 - Meshtastic: `lhpc stack start` now waits out the node's reboot that LHPC's settings order, so a client right
   after the start no longer hits the reboot gap.
 
+## 0.15.3
+
+- openhop-core: 1fb73054d -> 95fd8f0aa (v1.1.4-1-g95fd8f0), used by meshcore-node
+- openhop-repeater: b544ddd59 -> 12e3569b8 (1.1.5-2-g12e3569), used by openhop-repeater-src
+
 ## 0.15.2
 
 Breaking release!
