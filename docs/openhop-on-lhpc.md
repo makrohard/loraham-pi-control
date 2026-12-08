@@ -153,7 +153,7 @@ Back to https:
 lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr 192.168.1.0/24 --scheme https \
      --access-mode local-open-remote-auth --confirm-phrase enable-remote
 lhpc webserver apply
-lhpc firewall open-port off Waev
+lhpc firewall open-port remove Waev
 sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 ```
 
