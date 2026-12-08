@@ -1,4 +1,4 @@
-"""`lhpc secrets backup` / `restore`: the locks, the stacks and the texts (A5). The files are read,
+"""`lhpc backup` / `lhpc restore`: the locks, the stacks and the texts (A5). The files are read,
 checked and written by `secrets_backup`."""
 from __future__ import annotations
 
@@ -121,7 +121,7 @@ class SecretsOpsMixin:
         else:
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
             safe = re.sub(r"[^A-Za-z0-9._-]", "-", host) or "box"
-            target = Path.home() / f"lhpc-secrets-{safe}-{stamp}.tar"
+            target = Path.home() / f"lhpc-backup-{safe}-{stamp}.tar"
         name = target.name
         if name in ("", ".", ".."):
             return ActionResult(False, f"{dest!r} names no file.")
@@ -137,7 +137,7 @@ class SecretsOpsMixin:
                                     f"({folder}); choose a folder outside it, for example your home.")
             out = f"{folder.rstrip('/')}/{name}"
             try:
-                with self._secrets_locked("secrets-backup", console=False):
+                with self._secrets_locked("backup", console=False):
                     return self._secrets_backup_locked(root, dirfd, name, out, host, __version__)
             except Exception as exc:
                 busy = self._secrets_busy(exc)
@@ -201,7 +201,7 @@ class SecretsOpsMixin:
         if absent:
             details.append(f"  absent here (listed as absent in the file): {', '.join(absent)}")
         details += ["", sb.CLEAR_TEXT_LINE, f"Note: {sb.BUNDLE_LINE}."]
-        return ActionResult(True, "Secrets backup written.", details=details,
+        return ActionResult(True, "Backup written.", details=details,
                             data={"path": out, "size": size, "sha256": digest})
 
     # ---- restore ---------------------------------------------------------------------------
@@ -264,7 +264,7 @@ class SecretsOpsMixin:
             lines.append(f"  openHop plugins {', '.join(plugins)}: reinstall each from the catalogue (dashboard → "
                          "Plugins); their settings and on/off come back.")
         lines += [*[f"  WARNING: {w}" for w in warnings],
-                  "  Make a backup of this box first: lhpc secrets backup",
+                  "  Make a backup of this box first: lhpc backup",
                   f"  Note: {sb.BUNDLE_LINE}."]
         return plan, lines
 
@@ -353,7 +353,7 @@ class SecretsOpsMixin:
                                 "creates. To replace them: --overwrite.", details=head,
                                 data={"plan": plan})
         try:
-            with self._secrets_locked("secrets-restore", console=True):
+            with self._secrets_locked("restore", console=True):
                 running = self._secrets_running(every=not only_pki)
                 if running:
                     return ActionResult(False, f"A stack is running: {', '.join(running)}. Stop it "

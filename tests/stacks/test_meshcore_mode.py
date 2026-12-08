@@ -270,7 +270,7 @@ def test_generation_renders_the_repeater_table_from_one_file(tmp_path):
 
 def test_the_dashboard_login_secret_survives_every_regeneration(tmp_path):
     # Upstream mints a new JWT signing secret at every start unless it is given one, which signs every
-    # dashboard login out; LHPC mints it once under config/secrets/ (so purge and the secrets backup
+    # dashboard login out; LHPC mints it once under config/secrets/ (so purge and the backup
     # take it, like the password) and passes the same value on every generation.
     import tomllib
     svc = _svc(tmp_path)

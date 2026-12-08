@@ -1,4 +1,4 @@
-"""`lhpc secrets backup` / `restore`: ONE plain tar of the box's certificates, secrets, stack
+"""`lhpc backup` / `lhpc restore`: ONE plain tar of the box's certificates, secrets, stack
 identities, settings and radio logs, and its restore (A5). The service layer (`service_secrets.py`)
 holds the locks and knows the stacks; this module reads and checks the files, writes the backup file
 and, on a restore, the targets.
@@ -48,7 +48,7 @@ CLEAR_TEXT_LINE = ("This file holds the box's secrets, node identities and setti
                    "Keep it on this box or copy it off with care (for example encrypt it first: gpg -c <file>).")
 BUNDLE_LINE = ("the bundles' one-time passphrases are not in this file; a device whose passphrase is lost "
                    "gets a new certificate with lhpc webserver cert reissue <label>")
-NOT_COMPLETE = "not a complete LHPC secrets backup"
+NOT_COMPLETE = "not a complete LHPC backup"
 
 
 class SecretsError(Exception):
@@ -335,7 +335,7 @@ def read_archive(snapfd: int, bases) -> Archive:
     it with the manifest."""
     head = os.pread(snapfd, 512, 0)
     if len(head) < 512 or head[257:262] != b"ustar":
-        raise SecretsError("not an uncompressed LHPC secrets backup")
+        raise SecretsError("not an uncompressed LHPC backup")
     with _reader(snapfd) as f:
         try:
             with tarfile.open(fileobj=f, mode="r:") as tar:      # "r:": never decompress

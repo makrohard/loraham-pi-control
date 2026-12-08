@@ -6,8 +6,8 @@
   does not follow a later sshd port move: change the row.
 - After updating, check the SSH row's port(s) under Firewall › Open ports, then run the firewall apply command once
   (`sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`) before a reboot.
-- `lhpc secrets backup` also carries the settings and radio logs: one file restores a whole box; a radio's own stack
-  folders restore again. Breaks: older backup files are refused (make a new one); a backup needs every stack stopped.
+- `lhpc backup` / `lhpc restore` carry settings and radio logs too, so one file restores a whole box; a radio's own
+  stack folders restore again. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
 
 ## 0.15.2
 

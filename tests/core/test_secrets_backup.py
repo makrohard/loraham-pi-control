@@ -1,4 +1,4 @@
-"""A5: `lhpc secrets backup` / `restore` — one plain tar of config/tls, config/secrets,
+"""A5: `lhpc backup` / `lhpc restore` — one plain tar of config/tls, config/secrets,
 config/secrets.toml and every declared state root; the restore checks the whole file on a private
 snapshot, prints OVERWRITTEN / CREATED / LEFT AS IT IS, and applies with --yes (nothing exists)
 or --overwrite, under the locks, after classifying the box again."""
@@ -461,7 +461,7 @@ def test_a_malformed_archive_is_refused_with_nothing_written(tmp_path, case):
     r = _svc(b).secrets_restore(str(p), choice="overwrite")
     assert not r.ok and "No target was changed" in r.summary, r.summary
     if case == "gzip":
-        assert "not an uncompressed LHPC secrets backup" in r.summary
+        assert "not an uncompressed LHPC backup" in r.summary
     assert _tree(b) == before
 
 
@@ -1191,8 +1191,8 @@ def test_the_frozen_format_2_file_restores_onto_a_fresh_box(tmp_path):
     ("format 1", "this backup was made by an older LHPC (0.15.x or older); this LHPC restores only files from LHPC "
                  "0.16.0 or newer"),
     ("format 3", "this backup was made by a newer LHPC (file format 3); update LHPC first"),
-    ("no lhpc_version", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)"),
-    ("another tool's format", "not a complete LHPC secrets backup (MANIFEST.json is not an LHPC backup manifest)")])
+    ("no lhpc_version", "not a complete LHPC backup (MANIFEST.json is not an LHPC backup manifest)"),
+    ("another tool's format", "not a complete LHPC backup (MANIFEST.json is not an LHPC backup manifest)")])
 def test_a_file_of_another_format_is_refused_by_name(tmp_path, case, literal):
     p = tmp_path / "x.tar"
     edit = {"format 1": lambda m: m.update(format="lhpc-secrets-backup", version=1),
@@ -1383,5 +1383,5 @@ def test_a_member_under_logs_that_is_no_radio_log_is_refused(tmp_path, name, kin
     _craft(p, [*_OK, (name, kind, 0o750, b"x" if kind == "file" else b"")])
     b = _root(tmp_path, "b")
     r = _svc(b).secrets_restore(str(p), choice="yes")
-    assert (r.ok, r.summary) == (False, f"Restore refused: not a complete LHPC secrets backup ({why}). No target was "
+    assert (r.ok, r.summary) == (False, f"Restore refused: not a complete LHPC backup ({why}). No target was "
                                         "changed.")

@@ -216,16 +216,17 @@ unprovable jobs or any UNKNOWN component, stops clients before the shared daemon
 they stopped; if it cannot prove that, it removes the guard and deletes nothing. It stops and
 removes only canonical units of the same root (this version's or another release's).
 
-**Whole box** (`lhpc secrets`, [synopsis](cli.md#secrets)): one plain tar of the webserver PKI
+**Whole box** (`lhpc backup` / `lhpc restore`, [synopsis](cli.md#backup)): one plain tar of the webserver PKI
 (`config/tls/`), the secrets (`config/secrets/`, `config/secrets.toml`), the settings
 (`config/local.toml`, `config/stacks/`, `config/radios.toml`), the radio logs (each RF log and its
 previous segment under `logs/`) and each stack's declared state folder, a radio's own
 (`state/<rid>/<name>`) included; a restore onto a box without that radio makes its `state/<rid>/` and
-`logs/<rid>/`, and leaves an RF log that is not in the file as it is. Of an openHop plugin it holds the settings, not the program
-([reinstall after a restore](openhop-on-lhpc.md#backup-restore-purge)). A setting you never changed
-is not stored, so after a restore on a newer LHPC it follows that LHPC's default.
+`logs/<rid>/`, and leaves an RF log that is not in the file as it is. Of an openHop plugin it holds
+the settings, not the program ([reinstall after a restore](openhop-on-lhpc.md#backup-restore-purge)).
+A setting you never changed is not stored, so after a restore on a newer LHPC it follows that LHPC's
+default.
 
-- `backup` writes it mode `0600`, in clear, to `~/lhpc-secrets-<host>-<UTC time>.tar` or `<file>` —
+- `backup` writes it mode `0600`, in clear, to `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` —
   never over an existing file, never inside the runtime root — and refuses while any stack runs,
   the daemon too (its radio logs grow). Encrypt it before it leaves the box (e.g. `gpg -c <file>`).
 - The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
@@ -242,8 +243,8 @@ is not stored, so after a restore on a newer LHPC it follows that LHPC's default
   restore on another box would give two boxes the same node identities.
 
 A new or reflashed box from the file: install LHPC (the same or a newer version), stop the console,
-`lhpc secrets restore <file>` (the plan; another hostname brings its other-box warning, expected
-here), `lhpc secrets restore <file> --overwrite` (bootstrap already wrote `local.toml` and
+`lhpc restore <file>` (the plan; another hostname brings its other-box warning, expected
+here), `lhpc restore <file> --overwrite` (bootstrap already wrote `local.toml` and
 `secrets.toml`), `lhpc webserver apply`, start the console, `lhpc install <stack>` for each stack
 whose source is missing, start the stacks.
 

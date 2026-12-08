@@ -19,7 +19,8 @@ def test_the_block_shows_exactly_the_two_commands_and_nothing_to_click(web, monk
     assert block is not None
     seg = doc.within(block)
     boxes = [p.text.strip() for p in seg.find("pre")]
-    assert boxes == ["lhpc secrets backup",
-                     "lhpc secrets restore $HOME/lhpc-secrets-HOSTNAME-YYYYMMDDTHHMMSSZ.tar"]
+    assert [s.text.strip() for s in seg.find("summary")] == ["Backup"]
+    assert boxes == ["lhpc backup",
+                     "lhpc restore $HOME/lhpc-backup-HOSTNAME-YYYYMMDDTHHMMSSZ.tar"]
     assert "not executed by LHPC" in seg.text
     assert not seg.find("form") and not seg.find("input") and not seg.find("a")

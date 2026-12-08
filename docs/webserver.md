@@ -186,16 +186,15 @@ individual exceptions; a later bulk Apply overwrites the shared fields again.
 
 ## Certificates and the two-CA PKI
 
-Two independent CAs (private keys under `config/tls/`, 0600; `lhpc secrets backup` copies them
-into its file):
+Two independent CAs (private keys under `config/tls/`, 0600; `lhpc backup` copies them into its file):
 
 - **Server TLS CA** signs the HTTPS server certificate (DNS + IP SANs; `0.0.0.0` is never a
   SAN). `tls-renew` stays under the same CA.
 - **Client-auth CA** signs device certificates and the CRL. A client CA created on the box carries
   the box's name (`LHPC Client Auth CA <hostname>`); an existing one keeps its name.
 
-Same CAs on a second box (one device certificate for both): `lhpc secrets backup` on the first,
-`lhpc secrets restore <file> --only pki` on the second ([cli](cli.md#secrets)).
+Same CAs on a second box (one device certificate for both): `lhpc backup` on the first,
+`lhpc restore <file> --only pki` on the second ([cli](cli.md#restore)).
 
 ```
 lhpc webserver init --dns pi.local --ip 192.168.0.10     # once; --confirm-recreate to redo

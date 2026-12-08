@@ -1,10 +1,14 @@
-"""`lhpc secrets restore` on a terminal: `--overwrite` asks for the typed word, and anything else
-aborts with nothing written. The restore itself is owned by tests/core/test_secrets_backup.py."""
+"""`lhpc backup` / `lhpc restore` on the command line: the default file name, the old
+`lhpc secrets …` verbs are gone, and on a terminal `--overwrite` asks for the typed word (anything
+else aborts with nothing written). The restore itself is owned by tests/core/test_secrets_backup.py."""
 from __future__ import annotations
 
 import os
+import re
 import stat
 from pathlib import Path
+
+import pytest
 
 from lhpc.adapters.cli import main as cli
 from lhpc.core.paths import Paths
@@ -58,7 +62,7 @@ def test_on_a_terminal_overwrite_without_the_typed_word_writes_nothing(tmp_path,
     monkeypatch.setattr(cli, "ControllerService", lambda: _svc(b))
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "yes")
-    assert cli.main(["secrets", "restore", str(tmp_path / "b.tar"), "--overwrite"]) == 0
+    assert cli.main(["restore", str(tmp_path / "b.tar"), "--overwrite"]) == 0
     assert "Aborted; no target was changed." in capsys.readouterr().out and _tree(b) == before
 
 
@@ -69,5 +73,23 @@ def test_on_a_terminal_overwrite_with_the_typed_word_applies(tmp_path, monkeypat
     monkeypatch.setattr(cli, "ControllerService", lambda: _svc(b))
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt="": "overwrite")
-    assert cli.main(["secrets", "restore", str(tmp_path / "b.tar"), "--overwrite"]) == 0
+    assert cli.main(["restore", str(tmp_path / "b.tar"), "--overwrite"]) == 0
     assert _tree(b) == _tree(a)
+
+
+def test_lhpc_backup_writes_the_default_file_and_the_old_secrets_verbs_are_gone(tmp_path, monkeypatch):
+    a = _root(tmp_path, "a")
+    _seed(a)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr("socket.gethostname", lambda: "box1")
+    monkeypatch.setattr(cli, "ControllerService", lambda: _svc(a))
+    assert cli.main(["backup"]) == 0
+    made = [p.name for p in home.iterdir()]
+    assert len(made) == 1 and re.fullmatch(r"lhpc-backup-box1-\d{8}T\d{6}Z\.tar", made[0]), made
+    for verb in ("backup", "restore"):
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["secrets", verb, str(home / made[0])])
+        assert exc.value.code == 2
+    assert [p.name for p in home.iterdir()] == made

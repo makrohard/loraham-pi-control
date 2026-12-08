@@ -28,7 +28,7 @@ the same service layer ([architecture](architecture.md#package-layout)).
 - [stack](#stack) · [kill](#kill) · [build](#build) · [test](#test) · [update](#update) · [uninstall](#uninstall) · [clean](#clean)
 - [daemon](#daemon) · [logs](#logs) · [rflog](#rflog)
 - [web](#web) · [webserver](#webserver)
-- [secrets](#secrets) · [self-update](#self-update) · [help](#help)
+- [backup](#backup) · [restore](#restore) · [self-update](#self-update) · [help](#help)
 
 ---
 
@@ -516,14 +516,15 @@ lhpc webserver cert discard-export <label>
 
 ---
 
-### secrets
-`lhpc secrets backup [<file>]` · `lhpc secrets restore <file> [--only pki] [--yes | --overwrite]` —
-one file with the box's certificates, secrets, stack identities, settings and radio logs. What it holds and how a
-restore behaves: [operations → backup](operations.md#backup--restore).
+### backup
+`lhpc backup [<file>]` — one file with the box's certificates, secrets, stack identities, settings and radio
+logs; default file `~/lhpc-backup-<host>-<UTC time>.tar`. What it holds and how a restore behaves:
+[operations → backup](operations.md#backup--restore).
 
-- `backup` — default file `~/lhpc-secrets-<host>-<UTC time>.tar`.
-- `restore` without a flag prints the plan and changes nothing; `--yes` applies when no target
-  exists; `--overwrite` replaces existing targets; `--only pki` restores just the two CAs.
+### restore
+`lhpc restore <file> [--only pki] [--yes | --overwrite]` — without a flag prints the plan and changes nothing;
+`--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki` restores just the
+two CAs.
 
 ### self-update
 `lhpc self-update [--apply] [--overwrite] [--repair-integration] [--recover-request] [--yes]` —

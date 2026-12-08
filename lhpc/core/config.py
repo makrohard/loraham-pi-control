@@ -1089,7 +1089,7 @@ def web_session_secret(paths: Paths) -> bytes:
     # Persist ONLY on an existing (bootstrapped) runtime root. Never create the runtime root
     # just to store a secret — so constructing the web app against an absent/unbootstrapped
     # root mutates nothing (the console never serves there). Ephemeral fallback otherwise.
-    # The write takes the config lock, bounded (a secrets backup or restore holds it): busy, the
+    # The write takes the config lock, bounded (a backup or restore holds it): busy, the
     # console keeps this run's key and writes nothing; the key is persisted at the next start.
     if paths.runtime_root.exists():
         try:
