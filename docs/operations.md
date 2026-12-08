@@ -245,8 +245,8 @@ default.
   console keeps running; restart it afterwards, and the browser then needs a client certificate of
   the restored box (your old one) where the console's access mode asks for one. The upload waits in
   `state/backup-upload` (mode `0600`) until Restore, Cancel, a new upload or a console restart; while
-  it arrives, the console's web server buffers it in unnamed files in `state/` as well, never in
-  `/tmp`, so it needs free space on the runtime disk, not in memory.
+  it arrives, the managed console (`lhpc web --socket`) buffers it in unnamed files in `state/` as
+  well, not in `/tmp`, so it needs free space on the runtime disk, not in memory.
 - The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
   a new certificate with `lhpc webserver cert reissue <label>`.
 - `restore` on the command line needs the console stopped (`systemctl --user stop lhpc-web`, start it
