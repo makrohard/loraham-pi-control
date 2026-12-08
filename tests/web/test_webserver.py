@@ -2062,6 +2062,25 @@ def test_socket_mode_fail_closed_without_waitress(monkeypatch, tmp_path: Path):
     assert sorted(tmp_path.rglob("*")) == files
 
 
+def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, tmp_path: Path):
+    # A backup upload (up to 1 GB) passes waitress's request buffer and werkzeug's upload part, both
+    # unnamed files in Python's temp dir: in socket mode that is <root>/state, not /tmp (a small tmpfs).
+    import tempfile
+    import types
+    seen = []
+    fake = types.ModuleType("waitress")
+    fake.serve = lambda app, **kw: seen.append((tempfile.gettempdir(), kw["unix_socket"]))
+    monkeypatch.setitem(sys.modules, "waitress", fake)
+    monkeypatch.setattr(tempfile, "tempdir", None)            # restored after the test
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)   # no watch loops
+    monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile", lambda self: [])
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "state" / "locks").mkdir(parents=True)
+    assert run_server(socket=True) == 0
+    assert seen == [(str(tmp_path / "state"), str(tmp_path / "state" / "run" / "lhpc-web.sock"))]
+
+
 def _svc_webserver_service(tmp_path: Path, fake: FakeSystem | None = None) -> ControllerService:
     return ControllerService(system=(fake or FakeSystem()).system,
                              paths=Paths(runtime_root=tmp_path))

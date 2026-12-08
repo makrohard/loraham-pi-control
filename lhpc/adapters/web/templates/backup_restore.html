@@ -14,7 +14,7 @@
 {% endfor %}</pre>
         {% if 'config/tls' in done.data.restored %}
           <p class="depnote depnote-warn">After the restart, the browser needs a client certificate of the
-            restored box's certificates (your old one).</p>
+            restored box (your old one) where the console's access mode asks for one.</p>
         {% endif %}
         <a class="btnlink" href="{{ url_for('stacks_overview') }}#controller-backup-secrets">Back</a>
       </div>

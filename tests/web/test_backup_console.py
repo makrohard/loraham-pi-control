@@ -203,7 +203,8 @@ def test_an_upload_shows_the_plan_and_overwrite_restores_the_backup_under_the_ru
     page = parse(r.get_data(as_text=True))
     shown = page.within(page.by_id("backup-restore")).text
     assert "Backup restored." in shown and "systemctl --user restart lhpc-web" in shown, shown
-    assert "the browser needs a client certificate of the restored box's certificates (your old one)" in shown
+    assert ("the browser needs a client certificate of the restored box (your old one) where the console's access "
+            "mode asks for one") in shown
     assert not staged_file.exists()
     assert _tree(root) == want
 
@@ -284,3 +285,32 @@ def test_an_upload_with_a_password_asks_for_it_and_shows_the_plan_with_it(box):
     assert _names(root) == before
     plan, _restore = _planned(c, token, body, "correct horse")
     assert "LEFT AS IT IS" in plan and "made by LHPC" in plan, plan
+
+
+def test_a_new_upload_after_a_plan_left_open_replaces_the_staged_file(box):
+    """An operator who leaves a plan page and uploads again gets a new plan, not a refusal of the staging."""
+    c, token, root = box
+    body = c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data()
+    plan, first = _planned(c, token, body)
+    again, second = _planned(c, token, body)
+    assert again == plan and second != first
+    assert (root / "state" / sb.UPLOAD).read_bytes() == body
+
+
+def test_a_console_start_removes_an_upload_left_staged(box, web):
+    """A staged upload (a plain backup: every secret in clear) does not outlive the console."""
+    c, token, root = box
+    _planned(c, token, c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data())
+    assert (root / "state" / sb.UPLOAD).is_file()
+    web()                                                     # a console start on the same root
+    assert not (root / "state" / sb.UPLOAD).exists()
+
+
+def test_an_upload_of_several_copy_chunks_is_staged_whole(box):
+    """A real backup with radio logs is bigger than one copy chunk; the staged file is the whole upload."""
+    c, token, root = box
+    (root / "state/graywolf/graywolf.db").write_bytes(bytes(range(256)) * (3 * 4096))      # 3 MiB
+    body = c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data()
+    assert len(body) > 3 * 2**20
+    _planned(c, token, body)
+    assert (root / "state" / sb.UPLOAD).read_bytes() == body

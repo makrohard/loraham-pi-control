@@ -3955,6 +3955,10 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
             from lhpc.core.webserver import WAITRESS_SOCK as _SOCK
             paths = _resolve_paths()
             _rfs.mkdir(paths, "state", "run")
+            # waitress's request buffers and werkzeug's upload parts (a backup upload: up to 1 GB, twice)
+            # go to unnamed files on the runtime disk, not to /tmp (a small tmpfs on a Pi Zero).
+            import tempfile as _tempfile
+            _tempfile.tempdir = str(paths.under("state"))
             sock_path = str(paths.under(*_SOCK))
             # Clear a stale socket leaf (no-follow, contained) so bind() cannot fail on leftovers.
             try:
