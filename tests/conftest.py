@@ -70,7 +70,7 @@ def pytest_runtest_setup(item):
         if shutil.which("gpg") is None:
             if ci_env.under_ci():
                 pytest.fail("no gpg on this CI host (needs_gpg)", pytrace=False)
-            pytest.skip("gpg is not installed (needs_gpg; sudo apt install gpg)")
+            pytest.skip("gpg is not installed (needs_gpg; sudo apt install gpg gpg-agent)")
 
 
 from lhpc.core.services import ControllerService

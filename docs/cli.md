@@ -523,8 +523,9 @@ password: asked twice, or the first line of `F`). What it holds and how a restor
 [operations → backup](operations.md#backup--restore).
 
 ### restore
-`lhpc restore <file> [--password-file F] [--only pki] [--yes | --overwrite]` — without a flag prints the plan and
-changes nothing; `--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki`
+`lhpc restore <file> [--password-file F] [--only pki] [--yes | --overwrite]` — without a flag prints the plan (what
+is overwritten, created or left as it is, by category: pki, secrets, identities, settings, Radio logs) and changes
+nothing; `--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki`
 restores just the two CAs. A file with a password asks for it once (or takes the first line of `F`).
 
 ### self-update

@@ -197,9 +197,11 @@ class SelfUpdateOpsMixin:
                  "purpose": "AP client detection — the automatic preferred-Wi-Fi retry runs "
                             "only while no client is connected to the box's AP"},
                 {"what": "gpg", "required": False,
-                 "satisfied": have_cmd("gpg", "/usr/bin/gpg", "/bin/gpg"),
-                 "install": "sudo apt install -y gpg",
-                 # OPTIONAL: only a backup or restore with a password runs gpg.
+                 "satisfied": (have_cmd("gpg", "/usr/bin/gpg", "/bin/gpg")
+                               and have_cmd("gpg-agent", "/usr/bin/gpg-agent", "/bin/gpg-agent")),
+                 "install": "sudo apt install -y gpg gpg-agent",
+                 # OPTIONAL: only a backup or restore with a password runs gpg. gpg-agent is only a
+                 # Recommends of gpg, and without it gpg refuses the password (exit 2).
                  "purpose": "a backup with a password (lhpc backup --password)"},
                 {"what": "systemd (systemctl, loginctl)", "required": False,
                  "satisfied": (have_cmd("systemctl", "/usr/bin/systemctl", "/bin/systemctl")

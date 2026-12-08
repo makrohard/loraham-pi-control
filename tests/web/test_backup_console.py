@@ -190,7 +190,8 @@ def test_an_upload_shows_the_plan_and_overwrite_restores_the_backup_under_the_ru
     the backup's tree (config/tls too) while the console holds its lock shared, and leaves no staged file."""
     from lhpc.core import selfupdate
     c, token, root, want, plan, restore = staged
-    assert "OVERWRITTEN (4): config/tls, config/secrets," in plan and "CREATED (1): config/secrets.toml" in plan, plan
+    assert ("OVERWRITTEN (4): pki: config/tls secrets: config/secrets identities: state/graywolf "   # by category
+            "settings: config/local.toml CREATED (1): secrets: config/secrets.toml") in plan, plan
     assert "made by LHPC" in plan
     assert "The console must be stopped first" not in plan
     staged_file = root / "state" / sb.UPLOAD

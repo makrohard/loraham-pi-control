@@ -345,9 +345,10 @@ def test_the_plan_lists_the_three_groups_and_left_ones_stay(tmp_path):
     before = _tree(b)
     r = _svc(b).secrets_restore(str(tmp_path / "b.tar"))
     text = "\n".join(r.details)
-    assert r.ok and "OVERWRITTEN (1): config/secrets" in text
-    assert "CREATED (4): config/tls, config/local.toml, state/graywolf, state/meshtasticd" in text
-    assert "LEFT AS IT IS (2): state/reticulum, config/secrets.toml" in text
+    assert r.ok and "  OVERWRITTEN (1):\n    secrets: config/secrets\n" in text          # by category (C11)
+    assert ("  CREATED (4):\n    pki: config/tls\n    identities: state/graywolf, state/meshtasticd\n"
+            "    settings: config/local.toml\n") in text
+    assert "  LEFT AS IT IS (2):\n    secrets: config/secrets.toml\n    identities: state/reticulum\n" in text
     assert "passphrases are not in this file" in text  # no passphrase in the backup
     assert "lhpc webserver cert reissue" in text
     assert _tree(b) == before                                          # no flag: nothing changed
@@ -682,6 +683,8 @@ def test_only_pki_changes_exactly_the_two_authorities(tmp_path):
     _seed(b)
     others = {p: (p.stat().st_ino, p.read_bytes()) for p in b.rglob("*") if p.is_file()
               and not str(p.relative_to(b)).startswith(("config/tls/server-ca", "config/tls/client-ca"))}
+    plan = _svc(b).secrets_restore(str(tmp_path / "b.tar"), only_pki=True)
+    assert "    pki: config/tls/server-ca, config/tls/client-ca" in plan.details, plan.details
     r = _svc(b).secrets_restore(str(tmp_path / "b.tar"), only_pki=True, choice="overwrite")
     assert r.ok, r.summary
     assert sb.PKI_ONLY
@@ -1154,7 +1157,7 @@ def test_a_settings_target_missing_at_the_backup_is_left_as_it_is(tmp_path, targ
     before = _tree(b)
     r = _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite")
     assert r.ok, r.summary
-    assert target in "\n".join(r.details).split("LEFT AS IT IS")[1].splitlines()[0]
+    assert f"    settings: {target}" in "\n".join(r.details).split("LEFT AS IT IS")[1].splitlines()
     assert {k: v for k, v in _tree(b).items() if k.startswith(target)} == \
         {k: v for k, v in before.items() if k.startswith(target)}      # rule-10: a filter over the tree's paths
 
@@ -1337,7 +1340,8 @@ def test_a_radio_log_replaces_the_boxs_own_and_one_not_in_the_backup_is_left(tmp
     _seed(b)
     _logs(b, {"logs/rf-meshcom.log": b"b's own\n", "logs/rf-kiss.log": b"kiss\n"})
     r = _svc(b).secrets_restore(str(tmp_path / "b.tar"))
-    assert "  LEFT AS IT IS (1): logs/rf-kiss.log" in r.details, r.details
+    at = r.details.index("  LEFT AS IT IS (1):")
+    assert r.details[at + 1] == "    Radio logs: logs/rf-kiss.log", r.details
     assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="overwrite").ok
     after = _logs(b)
     assert after["logs/rf-meshcom.log"] == ("file", 0o640, b"meshcom\n")

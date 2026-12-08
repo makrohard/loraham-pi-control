@@ -153,6 +153,18 @@ def test_doctor_names_the_missing_user_bus_package_with_its_apt_line(tmp_path):
     assert present.ok
 
 
+def test_a_password_backup_needs_gpg_agent_beside_gpg(tmp_path, monkeypatch):
+    # gpg-agent is only a Recommends of Debian's gpg; without it gpg refuses the password (exit 2).
+    monkeypatch.setattr("shutil.which", lambda cmd, *a, **k: None)     # only the fallback paths count
+    def entry(paths):
+        svc = ControllerService(system=FakeSystem(paths=paths).system, paths=Paths(runtime_root=tmp_path))
+        return next(d for grp in svc.controller_system_deps() for d in grp["deps"] if d["what"] == "gpg")
+    assert entry({"/usr/bin/gpg"})["satisfied"] is False
+    both = entry({"/usr/bin/gpg", "/usr/bin/gpg-agent"})
+    assert both["satisfied"] is True
+    assert both["install"] == "sudo apt install -y gpg gpg-agent"
+
+
 def test_build_requires_manifest_validation():
     base = {
         "stack": [{

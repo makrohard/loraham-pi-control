@@ -230,10 +230,20 @@ default.
   `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` — never over an existing file, never inside the
   runtime root — and refuses while any stack runs, the daemon too (its radio logs grow).
 - With a password (`--password`, asked twice, or `--password-file F`, its first line; at most 1024
-  bytes) the file is encrypted by `gpg` (AES256; `sudo apt install gpg`) and the default name ends in
-  `.tar.gpg`; it needs twice the free space while it is written. `restore` asks for the password, or
-  takes `--password-file`. Any computer opens it with `gpg -d <file> > backup.tar`. A lost password
-  cannot be recovered.
+  bytes) the file is encrypted by `gpg` (AES256) and the default name ends in `.tar.gpg`; it needs
+  twice the free space while it is written. `restore` asks for the password, or takes
+  `--password-file`. A lost password cannot be recovered. The install brings `gpg` and `gpg-agent`
+  (gpg refuses a password without its agent); an older install adds them with:
+
+  ```bash
+  sudo apt install gpg gpg-agent
+  ```
+
+  Any computer opens the file with:
+
+  ```bash
+  gpg -d <file> > backup.tar
+  ```
 - On the **Apps** page, the controller row's **Backup** panel sends the same file to the browser
   (**Download backup**; a password is typed twice), refused like `backup`. It is written first into
   the runtime root's `state/` as a file without a name, so no copy stays on the box. The download holds
@@ -260,11 +270,18 @@ default.
   share them with another box (then `lhpc webserver tls-renew` and `lhpc webserver apply`); a full
   restore on another box would give two boxes the same node identities.
 
-A new or reflashed box from the file: install LHPC (the same or a newer version), stop the console,
-`lhpc restore <file>` (the plan; another hostname brings its other-box warning, expected
-here), `lhpc restore <file> --overwrite` (bootstrap already wrote `local.toml` and
-`secrets.toml`), `lhpc webserver apply`, start the console, `lhpc install <stack>` for each stack
-whose source is missing, start the stacks.
+A new or reflashed box from the file: install LHPC (the same or a newer version), then, as the LHPC
+user:
+
+```bash
+systemctl --user stop lhpc-web
+lhpc restore <file>               # the plan; another hostname brings its other-box warning, expected here
+lhpc restore <file> --overwrite   # bootstrap already wrote local.toml and secrets.toml
+lhpc webserver apply
+systemctl --user start lhpc-web
+lhpc install <stack>              # for each stack whose source is missing
+lhpc stack start <stack>@<rid>    # for each stack to run
+```
 
 **Full backup.** With every stack stopped (`lhpc stack stop <stack>@<rid>` for each running
 instance), as the LHPC user; `-p` keeps the `0600` modes, and missing app-data directories are

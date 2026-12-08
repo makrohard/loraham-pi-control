@@ -410,7 +410,7 @@ def gpg_run(args, src_fd: int, dst_fd: int, password: str, root: Path) -> bool:
                                    "loopback", "--no-symkey-cache", "--passphrase-fd", str(r), *args],
                                   stdin=src_fd, stdout=dst_fd, stderr=subprocess.DEVNULL, pass_fds=(r,), check=False)
         except FileNotFoundError:
-            raise SecretsError("gpg is not installed (sudo apt install gpg)") from None
+            raise SecretsError("gpg is not installed (sudo apt install gpg gpg-agent)") from None
         return done.returncode == 0
     finally:
         os.close(r)
@@ -608,6 +608,25 @@ def targets(archive: Archive, only_pki: bool) -> list:
         return [t for t in PKI_ONLY if archive.carries(t)]
     return [t for t, _k, _c in CONFIG_TARGETS if archive.carries(t)] + sorted(
         i.name for i in archive.infos if state_target(i.name, archive.bases) == i.name or rflog_target(i.name))
+
+
+CATEGORIES = ("pki", "secrets", "identities", "settings", "Radio logs")    # the names the restore plan lists
+
+
+def category(target: str) -> str:
+    """A restore target's category: a config target's own, a radio log, else a stack's state folder."""
+    for t, _k, c in CONFIG_TARGETS:
+        if target == t or target.startswith(t + "/"):
+            return c
+    return "Radio logs" if rflog_target(target) else "identities"
+
+
+def plan_lines(title: str, ts: list) -> list:
+    """`title (n):` then one line per category with its targets, in CATEGORIES order."""
+    if not ts:
+        return [f"  {title} (0): (none)"]
+    return [f"  {title} ({len(ts)}):"] + [f"    {c}: {', '.join(t for t in ts if category(t) == c)}"
+                                          for c in CATEGORIES if any(category(t) == c for t in ts)]
 
 
 def classify(root: Path, archive: Archive, declared, only_pki: bool) -> dict:

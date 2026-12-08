@@ -234,14 +234,11 @@ class SecretsOpsMixin:
         digest = hashlib.sha256(json.dumps(archive.manifest, sort_keys=True).encode()).hexdigest()
         plan = {**cls, "warnings": warnings, "hostname": theirs, "archive": digest}
 
-        def _list(ts):
-            return ", ".join(ts) if ts else "(none)"
-        lines = [f"  OVERWRITTEN ({len(cls['overwritten'])}): {_list(cls['overwritten'])}",
-                 f"  CREATED ({len(cls['created'])}): {_list(cls['created'])}"]
+        lines = [*sb.plan_lines("OVERWRITTEN", cls["overwritten"]), *sb.plan_lines("CREATED", cls["created"])]
         if only_pki:
             lines.append("  LEFT AS IT IS: everything else on this box")
         else:
-            lines.append(f"  LEFT AS IT IS ({len(cls['left'])}): {_list(cls['left'])}")
+            lines += sb.plan_lines("LEFT AS IT IS", cls["left"])
         made = str(archive.manifest.get("lhpc_version", ""))
         lines += [f"  made by LHPC {made} on {theirs or '(unknown)'} at {archive.manifest.get('created_utc', '?')}; "
                   f"this box is {mine}"]
