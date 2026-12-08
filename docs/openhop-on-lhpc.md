@@ -125,7 +125,11 @@ frontend (Settings → Web). It calls the same routes as the dashboard, so the s
 notices apply. Its chat with LHPC's chat node uses the companion slot (below). Its guest door (a
 port you choose, 8010 unless changed, off until you turn it on) is closed by LHPC's firewall in
 secure-default mode until you add an [open port](firewall.md#open-ports) for it:
-`lhpc firewall open-port add Outpost 8010`.
+
+```
+lhpc firewall open-port add Outpost 8010
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+```
 
 ## Waev companion
 
@@ -143,9 +147,15 @@ lhpc firewall open-port add Waev 8792
 sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 ```
 
-Back to https: the same `webserver proxy` line with `--scheme https --access-mode
-local-open-remote-auth --confirm-phrase enable-remote`, then `lhpc firewall open-port off Waev`,
-then the two apply commands above.
+Back to https:
+
+```
+lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr 192.168.1.0/24 --scheme https \
+     --access-mode local-open-remote-auth --confirm-phrase enable-remote
+lhpc webserver apply
+lhpc firewall open-port off Waev
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+```
 
 ## Glass
 

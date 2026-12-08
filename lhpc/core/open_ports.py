@@ -63,7 +63,7 @@ def normalize(row) -> dict:
         raise OpenPortError("a row must be a table")
     name = str(row.get("name", "")).strip()
     if not _NAME_RE.match(name):
-        raise OpenPortError(f"name {name!r}: 1-32 letters, digits, space . _ -")
+        raise OpenPortError(f"name {name!r}: 1-32 letters, digits, space . _ -, the first a letter or digit")
     lo, hi = parse_port(row.get("port", ""))
     proto = str(row.get("proto", "tcp")).strip().lower()
     if proto not in _PROTOS:
