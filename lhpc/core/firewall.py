@@ -3,7 +3,7 @@
 TWO-HASH TRUTH MODEL. Three states exist and one hash cannot represent them:
 the operator's firewall-relevant INTENT (derived from lhpc config, unprivileged), the
 root-resolved ACCEPTED MODEL of the `inet lhpc` table (adds the persisted installation
-ownership ID, authoritative SSH scopes and transition-preservation scopes — root side), and
+ownership ID and transition-preservation scopes — root side), and
 the LIVE table in the kernel. This module owns the UNPRIVILEGED half: the strict, versioned
 CANDIDATE the controller renders and the root helper consumes as *data only*, plus its
 canonical `intent_hash`. The candidate deliberately CANNOT express nftables structure —
@@ -22,7 +22,7 @@ import os
 import re
 
 # Version of the CANDIDATE data schema (what the controller writes and the helper parses).
-CANDIDATE_SCHEMA = 1
+CANDIDATE_SCHEMA = 2
 # Version of the controller<->helper protocol (candidate schema + receipt + snapshot shapes).
 # A controller/helper mismatch is surfaced as "setup/update required" and fails closed.
 
@@ -50,8 +50,7 @@ from .firewall_helper import (  # noqa: E402,F401
 # Bounded collections: the helper treats the candidate as untrusted data, so every list the
 # unprivileged side controls has a hard cap (schema-rejected above it, never truncated).
 MAX_CIDRS = 32
-MAX_SSH_PORTS = 16
-MAX_EXTRA_ALLOW = 64
+MAX_EXTRA_ALLOW = 128
 
 _MODES = ("secure-default", "compatibility")
 _PROTOS = ("tcp", "udp")
@@ -60,13 +59,13 @@ _FAMILIES = ("ipv4", "ipv6", "dual")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
-_TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ssh_ports", "ap", "extra_allow")
+_TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ap", "extra_allow")
 # `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band). It lets two
 # genuinely-diverging per-band scopes of the SAME stable endpoint id coexist without merging.
 _EP_KEYS = ("id", "proto", "family", "addr", "port", "allow_cidrs", "selected", "deny_default",
             "auth", "band")
 _INGRESS_KEYS = ("proto", "family", "addr", "port", "allow_cidrs")
-_EXTRA_KEYS = ("proto", "family", "addr", "port", "cidr")
+_EXTRA_KEYS = ("proto", "family", "addr", "port", "port_end", "cidr")
 _AP_KEYS = ("enabled", "interface", "cidr")
 
 
@@ -151,6 +150,11 @@ def _cidr_list_errors(cidrs, fam: str, path: str, errors: list) -> None:
             errors.append(f"{path}[{i}]: CIDR family does not match '{fam}'")
 
 
+def _ports(s: dict) -> tuple:
+    """(first, last) port of a scope; only an open-port entry carries `port_end` (a range)."""
+    return s.get("port"), s.get("port_end", s.get("port"))
+
+
 def _scopes_overlap(a: dict, b: dict) -> bool:
     """Full-scope overlap (proto + family + address + port) — NEVER the bare port number.
     Wildcard addresses overlap anything in an overlapping family; 'dual' overlaps both.
@@ -158,7 +162,8 @@ def _scopes_overlap(a: dict, b: dict) -> bool:
     SYMMETRIC, and deliberately permissive: it answers "could these two touch?", which is the
     right question when REFUSING an extra_allow that grazes a deny scope. It is the WRONG
     question for proving protection — see `scope_covers` below."""
-    if a.get("proto") != b.get("proto") or a.get("port") != b.get("port"):
+    (alo, ahi), (blo, bhi) = _ports(a), _ports(b)
+    if a.get("proto") != b.get("proto") or alo > bhi or blo > ahi:
         return False
     fa, fb = a.get("family"), b.get("family")
     if fa != fb and "dual" not in (fa, fb):
@@ -175,9 +180,10 @@ def scope_covers(protector: dict, listener: dict) -> bool:
     a rule for one address would "prove" a wildcard listener safe. Both are false negatives for
     reachability, i.e. a green badge on a port that is still reachable.
 
-    Coverage requires: same proto, same port, the protector's family to CONTAIN the listener's,
-    and the protector's address to contain the listener's (a wildcard protector covers a concrete
-    listener; a concrete protector never covers a wildcard one).
+    Coverage requires: same proto, the listener's port inside the protector's port(s), the
+    protector's family to CONTAIN the listener's, and the protector's address to contain the
+    listener's (a wildcard protector covers a concrete listener; a concrete protector never covers
+    a wildcard one).
 
     IPv6 wildcard caveat: `tcp_listeners()` reads /proc/net/tcp and /proc/net/tcp6 and tags each
     record ipv4 or ipv6 — never dual. A socket bound `::` with the default bindv6only=0 also
@@ -185,7 +191,8 @@ def scope_covers(protector: dict, listener: dict) -> bool:
     cover it. A wildcard IPv6 listener therefore demands a DUAL protector."""
     if protector.get("proto") != listener.get("proto"):
         return False
-    if protector.get("port") != listener.get("port"):
+    lo, hi = _ports(protector)
+    if not (_is_int(listener.get("port")) and lo <= listener["port"] <= hi):
         return False
     pf, lf = protector.get("family"), listener.get("family")
     la = listener.get("addr") or "*"
@@ -276,15 +283,6 @@ def validate_candidate(cand) -> list[str]:
             _cidr_list_errors(e.get("allow_cidrs"), e.get("family"),
                               f"{path}.allow_cidrs", errors)
 
-    ssh = cand.get("ssh_ports")
-    if type(ssh) is not list:
-        errors.append("ssh_ports: must be a list")
-    elif len(ssh) > MAX_SSH_PORTS:
-        errors.append(f"ssh_ports: too many entries (max {MAX_SSH_PORTS})")
-    else:
-        for i, p in enumerate(ssh):
-            if not _port_ok(p):
-                errors.append(f"ssh_ports[{i}]: must be an integer 1..65535")
 
     ap = cand.get("ap")
     if type(ap) is not dict:
@@ -315,6 +313,9 @@ def validate_candidate(cand) -> list[str]:
                 continue
             _keys_errors(e, _EXTRA_KEYS, path, errors)
             _scope_errors(e, path, errors)
+            end = e.get("port_end")
+            if not _port_ok(end) or (_port_ok(e.get("port")) and end < e["port"]):
+                errors.append(f"{path}: port_end must be an integer port >= port")
             c = e.get("cidr")
             if not _is_str(c) or (cf := _family_of_cidr(c)) is None:
                 errors.append(f"{path}: invalid cidr")
@@ -346,10 +347,9 @@ def canonical_intent(cand: dict) -> str:
         c["proxy_ingress"], key=lambda e: (e["proto"], e["family"], e["addr"], e["port"]))
     for e in c["proxy_ingress"]:
         e["allow_cidrs"] = sorted(e["allow_cidrs"])
-    c["ssh_ports"] = sorted(set(c["ssh_ports"]))
     c["extra_allow"] = sorted(
         c["extra_allow"],
-        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["cidr"]))
+        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["port_end"], e["cidr"]))
     return json.dumps(c, sort_keys=True, separators=(",", ":"))
 
 

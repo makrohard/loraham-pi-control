@@ -67,8 +67,6 @@ def test_bool_typing_is_strict_and_ints_are_not_bools():
 
 
 def test_bounds_ports_cidrs_and_collection_caps():
-    assert fw.validate_candidate(_candidate(ssh_ports=[0]))
-    assert fw.validate_candidate(_candidate(ssh_ports=[65536]))
     c = _candidate()
     c["endpoints"][0]["allow_cidrs"] = ["not-a-cidr"]
     assert fw.validate_candidate(c)
@@ -101,11 +99,11 @@ def test_extra_allow_cannot_cover_a_deny_default_scope():
     # extra_allow entries matching a deny-default endpoint's FULL scope are refused. The
     # comparison is protocol+family+addr+port, never the bare port number.
     c = _candidate(extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0",
-                                 "port": 4403, "cidr": "0.0.0.0/0"}])
+                                 "port": 4403, "port_end": 4403, "cidr": "0.0.0.0/0"}])
     assert any("deny" in e and "checkbox" in e for e in fw.validate_candidate(c))
     # Same numeric port under a DIFFERENT protocol is a different scope — allowed.
     udp = _candidate(extra_allow=[{"proto": "udp", "family": "ipv4", "addr": "0.0.0.0",
-                                   "port": 4403, "cidr": "0.0.0.0/0"}])
+                                   "port": 4403, "port_end": 4403, "cidr": "0.0.0.0/0"}])
     assert fw.validate_candidate(udp) == []
 
 
@@ -187,7 +185,7 @@ def test_helper_validator_agrees_with_controller_validator():
     b2 = _candidate()
     b2["endpoints"][0]["policy"] = "accept"
     b3 = _candidate(extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0",
-                                  "port": 4403, "cidr": "0.0.0.0/0"}])
+                                  "port": 4403, "port_end": 4403, "cidr": "0.0.0.0/0"}])
     bad += [b1, b2, b3]
     for c in corpus:
         assert fw.validate_candidate(c) == [] and fh.validate_candidate(c) == []
@@ -198,7 +196,6 @@ def test_helper_validator_agrees_with_controller_validator():
 def _resolve(cand=None, **kw):
     from lhpc.core import firewall_helper as fh
     kw.setdefault("ownership_id", "abc123")
-    kw.setdefault("ssh_scopes", [{"proto": "tcp", "family": "dual", "addr": "*", "port": 22}])
     return fh.resolve_model(cand or _candidate(), **kw)
 
 
@@ -296,15 +293,31 @@ def _roundtrip_model():
     cand = _candidate(ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})
     return fh.resolve_model(
         cand, ownership_id="tid",
-        ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*", "port": 22}],
         transition_drop=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 9001}],
         transition_allow=[{"proto": "tcp", "family": "ipv4", "addr": "*", "port": 8446,
                            "allow_cidrs": ["192.168.178.0/24"]}])
 
 
+_CAPTURED_SSH_RULE = [{"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}},
+                                  "right": 22}}, {"accept": None}]
+
+
+def _roundtrip_live() -> str:
+    """The capture without the fixed `tcp dport 22 accept` rule the helper added for SSH before 0.16.0:
+    SSH is now an open-port row (an extra_allow entry), which this model has none of. Every other
+    rule is the capture as taken."""
+    import json as _json
+    live = _json.loads((repo_paths.DATA / "nft_live_roundtrip.json").read_text())
+    rules = live["nftables"]
+    ssh = [e for e in rules if "rule" in e and e["rule"]["expr"] == _CAPTURED_SSH_RULE]
+    assert len(ssh) == 1
+    rules.remove(ssh[0])
+    return _json.dumps(live)
+
+
 def test_expected_listing_matches_live_roundtrip_fixture():
     from lhpc.core import firewall_helper as fh
-    live = (repo_paths.DATA / "nft_live_roundtrip.json").read_text()
+    live = _roundtrip_live()
     verdict, detail = fh.compare_live(live, _roundtrip_model())
     assert (verdict, detail) == ("verified", "")
 
@@ -313,7 +326,7 @@ def test_compare_live_verdict_matrix():
     import json as _json
     from lhpc.core import firewall_helper as fh
     m = _roundtrip_model()
-    live = _json.loads((repo_paths.DATA / "nft_live_roundtrip.json").read_text())
+    live = _json.loads(_roundtrip_live())
 
     extra = _json.loads(_json.dumps(live))               # a foreign rule appended -> mismatch
     extra["nftables"].append({"rule": {"family": "inet", "table": "lhpc", "chain": "input",
@@ -461,29 +474,28 @@ def test_apply_refuses_invalid_candidate_and_not_owned_table(tmp_path):
     assert not (tmp_path / "etc" / "firewall.snapshot.json").exists()
 
 
-def test_secure_default_aborts_on_unresolvable_ssh_compat_proceeds(tmp_path):
+def test_secure_default_apply_never_depends_on_sshd(tmp_path):
+    # SSH is an open-port row like any other: an apply with sshd unknown proceeds, and the helper
+    # never asks sshd or ss.
     import json as _json
     from lhpc.core import firewall_helper as fh
+
+    class _NoSshd(_FakeSys):
+        def run(self, argv, timeout=30.0, stdin_text=None):
+            if argv[0] in ("sshd", "ss"):
+                self.calls.append(argv)
+                return 1, "", "no sshd"
+            return super().run(argv, timeout, stdin_text)
+
     etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
     _seed_meta(etc)
-    sysx = _FakeSys()
-    sysx.sshd_t = ""                                       # sshd -T unavailable
+    sysx = _NoSshd()
     cand = _candidate()
+    sysx.listing = _expected_live_json(cand)
     p = tmp_path / "c.json"
     p.write_text(_json.dumps(cand))
-    assert fh.op_apply(sysx, str(p), etc_dir=etc, run_dir=run) == fh.EXIT_CANDIDATE
-
-    compat = _candidate(mode="compatibility")
-    from lhpc.core import firewall_helper as fh2
-    m = fh2.resolve_model(compat, ownership_id="fixedid01", ssh_scopes=[])
-    listing = fh2.expected_listing(m)
-    for i, e in enumerate(listing):
-        for body in e.values():
-            body["handle"] = i + 1
-    sysx.listing = _json.dumps({"nftables": [{"metainfo": {}}, *listing]})
-    p2 = tmp_path / "c2.json"
-    p2.write_text(_json.dumps(compat))
-    assert fh.op_apply(sysx, str(p2), etc_dir=etc, run_dir=run) == fh.EXIT_OK
+    assert fh.op_apply(sysx, str(p), etc_dir=etc, run_dir=run) == fh.EXIT_OK
+    assert [a for a in sysx.calls if a[0] in ("sshd", "ss")] == []
 
 
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
@@ -677,21 +689,6 @@ def test_reset_removes_only_when_owned(tmp_path):
     for leaf in ("firewall.snapshot.json", "firewall.meta.json", "firewall.transition.json"):
         assert not (tmp_path / "etc" / leaf).exists()
     assert not (tmp_path / "run" / "check.json").exists()
-
-
-def test_ssh_parsers():
-    from lhpc.core import firewall_helper as fh
-    ports, scopes = fh.parse_sshd_t("port 22\nport 2222\nlistenaddress 192.168.178.5:2200\n")
-    assert ports == [22, 2222]
-    assert scopes == [{"proto": "tcp", "family": "ipv4", "addr": "192.168.178.5",
-                       "port": 2200}]
-    assert fh.parse_unit_cmdline("/usr/sbin/sshd -D -p 2022 -o Port=2023 -f /etc/ssh/alt") \
-        == ([2022, 2023], "/etc/ssh/alt")
-    assert fh.parse_socket_listen("[::]:2222 0.0.0.0:22") == [22, 2222]
-    scopes, confident = fh.resolve_ssh_scopes(_FakeSys(), [2222])
-    ports = {s["port"] for s in scopes}
-    # override 2222 is honored AND the effective sshd -T port 22 is still unioned (no lockout)
-    assert confident and {22, 2222} <= ports
 
 
 # --- FW-3: root artifact renderers -----------------------------------------------------------
@@ -1781,19 +1778,31 @@ def test_configure_writes_scripts_atomically(tmp_path):
         assert _os.access(_os.path.join(base, n), _os.X_OK)   # executable
 
 
-def test_recommended_preset_clears_advanced_exceptions(tmp_path):
-    # P2-4: "Use recommended settings" must clear the advanced escape hatches (manual SSH ports
-    # and extra_allow), never silently retain arbitrary inbound allowances.
-    from lhpc.core import config as _cfg
+_SSH_ROW = {"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True}
+_WAEV_ROW = {"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True}
+
+
+def _seed_open_ports(tmp_path, rows, mode="compatibility"):
+    import json as _json
+    (tmp_path / "config" / "local.toml").write_text(
+        f"[firewall]\nmode = \"{mode}\"\nopen_ports = '{_json.dumps(rows)}'\n")
+
+
+def _saved_open_ports(tmp_path):
+    import json as _json
+    import tomllib
+    fw_table = tomllib.loads((tmp_path / "config" / "local.toml").read_text()).get("firewall", {})
+    return _json.loads(fw_table.get("open_ports", "null"))
+
+
+def test_recommended_preset_keeps_only_the_switched_on_ssh_rows(tmp_path):
+    # "Use recommended settings" drops every other open port (never silently keeps an inbound
+    # allowance) but keeps the switched-on SSH rows: the preset never closes SSH.
     svc = _svc(tmp_path)
-    _cfg.save_firewall_config(svc._paths, mode="compatibility", ssh_ports=[2222],
-                              extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0",
-                                            "port": 1234, "cidr": "10.0.0.0/8"}])
-    svc._invalidate_config()
-    assert svc.config().firewall.ssh_ports and svc.config().firewall.extra_allow
+    _seed_open_ports(tmp_path, [_SSH_ROW, dict(_SSH_ROW, name="SSH 2222", port="2222", on=False), _WAEV_ROW])
     assert svc.firewall_configure(recommended=True).ok
-    fw = svc.config().firewall
-    assert fw.mode == "secure-default" and fw.ssh_ports == () and fw.extra_allow == ()
+    assert svc.config().firewall.mode == "secure-default"
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW]
 
 
 def test_ap_enabled_strict_boolean_parse(tmp_path):
@@ -2030,9 +2039,7 @@ def test_dhcp_directions_are_distinct_client_vs_ap_server():
     # AP enabled: baseline CLIENT reply 67->68 AND AP-server DISCOVER 68->67 both present,
     # and they are different rules (never conflated).
     cand = _candidate(ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})
-    m = fh.resolve_model(cand, ownership_id="x",
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*",
-                                      "port": 22}])
+    m = fh.resolve_model(cand, ownership_id="x")
     texts = [fh._rule_spec(r)[0] for r in m["rules"]]
     assert "meta nfproto ipv4 udp sport 67 udp dport 68 accept" in texts   # client reply (v4)
     assert any("sport 68 udp dport 67" in t for t in texts)       # AP DISCOVER (server)
@@ -2052,8 +2059,7 @@ def test_endpoint_family_scoping_v4_v6_dual(tmp_path):
             deny_default=False, selected=True, allow_cidrs=[]),
     ]
     cand = _candidate(endpoints=eps)
-    m = fh.resolve_model(cand, ownership_id="x",
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*", "port": 22}])
+    m = fh.resolve_model(cand, ownership_id="x")
     texts = [fh._rule_spec(r)[0] for r in m["rules"]]
     assert "meta nfproto ipv4 tcp dport 1000 accept" in texts     # v4-only
     assert "meta nfproto ipv6 tcp dport 1001 accept" in texts     # v6-only, never v4
@@ -2251,8 +2257,7 @@ def test_bind_param_listener_on_all_v6_addresses_is_dual(tmp_path):
     cand = svc.firewall_candidate()
     ep = next(e for e in cand["endpoints"] if e["id"] == "loraham-kiss-tnc-r1.tcp-8001")
     assert (ep["family"], ep["addr"]) == ("dual", "*")
-    m = fh.resolve_model(cand, ownership_id="x",
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*", "port": 22}])
+    m = fh.resolve_model(cand, ownership_id="x")
     kiss = [fh._rule_spec(r)[0] for r in m["rules"] if "dport 9001" in fh._rule_spec(r)[0]]
     assert kiss and not any("nfproto" in r for r in kiss), kiss
 
@@ -2267,74 +2272,7 @@ def test_proxy_ingress_family_follows_bind_not_dual(tmp_path):
     assert ing and ing[0]["family"] == "ipv4"                       # IPv4 bind -> not dual
 
 
-# --- FW-R2: SSH union + boot-gate fail-closed ------------------------------------------------
-
-def test_ssh_override_still_unions_active_listeners():
-    # P1-4: an override must NOT drop the live recovery connection — active sshd ports are
-    # ALWAYS unioned in even when [firewall] ssh_ports is set.
-    from lhpc.core import firewall_helper as fh
-
-    class _S(_FakeSys):
-        def __init__(self):
-            super().__init__()
-            self.ss_out = 'LISTEN 0 128 0.0.0.0:2222 users:(("sshd",pid=1,fd=6))'
-    scopes, confident = fh.resolve_ssh_scopes(_S(), [22])   # override says 22
-    ports = {s["port"] for s in scopes}
-    assert 22 in ports and 2222 in ports and confident      # active 2222 preserved
-
-
-def test_ssh_precise_listenaddress_not_widened():
-    # P1-4: a precise ListenAddress scope must not also emit a dual-wildcard for that port.
-    from lhpc.core import firewall_helper as fh
-
-    class _S(_FakeSys):
-        def __init__(self):
-            super().__init__()
-            self.sshd_t = "port 2200\nlistenaddress 192.168.1.5:2200\n"
-    scopes, _ = fh.resolve_ssh_scopes(_S(), [])
-    p2200 = [s for s in scopes if s["port"] == 2200]
-    assert any(s["addr"] == "192.168.1.5" for s in p2200)   # precise present
-    assert not any(s["addr"] == "*" for s in p2200)         # wildcard NOT added
-
-
-def test_ssh_live_wildcard_socket_kept_beside_a_new_listenaddress():
-    # ListenAddress edited, sshd not yet restarted: the precise scope must not take away the
-    # still-listening wildcard socket (new sessions via the AP address or IPv6 were dropped).
-    from lhpc.core import firewall_helper as fh
-
-    class _S(_FakeSys):
-        def __init__(self):
-            super().__init__()
-            self.sshd_t = "port 22\nlistenaddress 192.0.2.5:22\n"
-            self.ss_out = ('LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))\n'
-                           'LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=1,fd=4))\n'
-                           'LISTEN 0 128 192.0.2.9%eth0:22 0.0.0.0:* users:(("sshd",pid=1,fd=5))')
-    scopes, confident = fh.resolve_ssh_scopes(_S(), [])
-    p22 = [s for s in scopes if s["port"] == 22]
-    assert {"proto": "tcp", "family": "ipv4", "addr": "192.0.2.5", "port": 22} in p22  # config
-    assert {"proto": "tcp", "family": "dual", "addr": "*", "port": 22} in p22          # live *
-    assert {"proto": "tcp", "family": "ipv4", "addr": "192.0.2.9", "port": 22} in p22  # live addr
-    assert {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 22} in p22    # live v4 *
-    assert len(p22) == 4 and confident
-
-
-def test_ssh_live_ipv4_wildcard_socket_never_opens_ipv6():
-    # An sshd listening only on 0.0.0.0:22 accepts no IPv6: keeping that live socket beside a
-    # new ListenAddress must open IPv4 :22 only, never IPv6 :22 (only `[::]` is dual-stack).
-    from lhpc.core import firewall_helper as fh
-
-    class _S(_FakeSys):
-        def __init__(self):
-            super().__init__()
-            self.sshd_t = "port 22\nlistenaddress 192.0.2.5:22\n"
-            self.ss_out = 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))'
-    scopes, confident = fh.resolve_ssh_scopes(_S(), [])
-    p22 = [s for s in scopes if s["port"] == 22]
-    assert {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 22} in p22
-    assert all(s["family"] == "ipv4" for s in p22) and confident     # no dual / IPv6 :22
-    text, _ = fh._scope_atoms({"family": "ipv4", "addr": "0.0.0.0"})
-    assert text == ["meta nfproto ipv4"]                              # IPv4 :22 on any address
-
+# --- FW-R2: boot-gate fail-closed ------------------------------------------------------------
 
 def test_boot_gate_fails_closed_when_fallback_cannot_stage(tmp_path, monkeypatch):
     # P1-1: if the loopback fallback can't be staged, refuse to start nginx (ok=False → CLI
@@ -2537,9 +2475,7 @@ def test_units_enabled_reads_symlinks_not_systemctl(tmp_path, monkeypatch):
 
 def test_dhcp_rules_are_family_scoped():
     from lhpc.core import firewall_helper as fh
-    m = fh.resolve_model(_candidate(), ownership_id="x",
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*",
-                                      "port": 22}])
+    m = fh.resolve_model(_candidate(), ownership_id="x")
     texts = [fh._rule_spec(r)[0] for r in m["rules"]]
     assert "meta nfproto ipv4 udp sport 67 udp dport 68 accept" in texts
     assert "meta nfproto ipv6 udp sport 547 udp dport 546 accept" in texts
@@ -2802,9 +2738,7 @@ def test_ap_enabled_without_interface_or_cidr_is_rejected(tmp_path):
 def test_ap_dhcp_server_rule_is_family_scoped():
     from lhpc.core import firewall_helper as fh
     cand = _candidate(ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})
-    m = fh.resolve_model(cand, ownership_id="x",
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*",
-                                      "port": 22}])
+    m = fh.resolve_model(cand, ownership_id="x")
     disc = next(fh._rule_spec(r)[0] for r in m["rules"] if r.get("match") == "ap-dhcp-server")
     assert "meta nfproto ipv4" in disc and 'iifname "wlan0"' in disc
 
@@ -3420,3 +3354,142 @@ def test_the_firewall_listener_list_needs_no_status_snapshot(tmp_path, monkeypat
     mapped2, unmapped2 = svc._fw_listener_endpoints()
     assert [(s.id, c.id, e.address) for s, c, e in mapped2 + unmapped2] == ids and ids
     assert assessed == []
+
+
+# --- open ports (docs/firewall.md "Open ports") --------------------------------------------------
+
+def _range_entry(port, port_end, cidr="192.168.1.0/24", proto="tcp", family="ipv4"):
+    return {"proto": proto, "family": family, "addr": "*", "port": port, "port_end": port_end, "cidr": cidr}
+
+
+def _apply(tmp_path, cand):
+    """op_apply of `cand` on a fake box whose live table matches; (exit code, loaded nft text, applied model)."""
+    import json as _json
+    from lhpc.core import firewall_helper as fh
+    etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
+    _seed_meta(etc)
+    sysx = _FakeSys()
+    sysx.listing = _expected_live_json(cand)
+    p = tmp_path / "c.json"
+    p.write_text(_json.dumps(cand))
+    rc = fh.op_apply(sysx, str(p), etc_dir=etc, run_dir=run)
+    snap = tmp_path / "etc" / "firewall.snapshot.json"
+    model = _json.loads(snap.read_text())["model"] if snap.exists() else None
+    return rc, sysx.loaded_text or "", model
+
+
+def test_a_port_range_renders_one_rule_with_the_whole_range(tmp_path):
+    from lhpc.core import firewall_helper as fh
+    rc, text, model = _apply(tmp_path, _candidate(extra_allow=[_range_entry(8000, 8010)]))
+    assert rc == fh.EXIT_OK
+    assert "\t\tip saddr 192.168.1.0/24 tcp dport 8000-8010 accept" in text.splitlines()
+    dports = [x["match"]["right"] for e in fh.expected_listing(model) if "rule" in e
+              for x in e["rule"]["expr"] if "match" in x and x["match"]["left"].get("payload", {}).get("field") == "dport"
+              and x["match"]["right"] == {"range": [8000, 8010]}]
+    assert dports == [{"range": [8000, 8010]}]
+
+
+@pytest.mark.parametrize("port_end", [7999, 65536, "8010", True], ids=["below-port", "over-65535", "text", "bool"])
+def test_both_validators_refuse_a_bad_range_end(port_end):
+    from lhpc.core import firewall_helper as fh
+    ok = _candidate(extra_allow=[_range_entry(8000, 8010)])
+    assert fw.validate_candidate(ok) == [] and fh.validate_candidate(ok) == []       # anchor
+    bad = _candidate(extra_allow=[_range_entry(8000, port_end)])
+    assert fw.validate_candidate(bad) and fh.validate_candidate(bad)
+
+
+def test_a_range_over_a_deny_default_port_is_refused():
+    from lhpc.core import firewall_helper as fh
+    wide = _candidate(extra_allow=[_range_entry(4400, 4410, cidr="0.0.0.0/0")])
+    assert any("deny" in e and "checkbox" in e for e in fw.validate_candidate(wide))
+    assert fh.validate_candidate(wide)
+    beside = _candidate(extra_allow=[_range_entry(4404, 4410, cidr="0.0.0.0/0")])
+    assert fw.validate_candidate(beside) == [] and fh.validate_candidate(beside) == []   # anchor: next to it
+
+
+def test_ssh_is_open_only_while_its_row_is_on(tmp_path):
+    # The helper adds no SSH rule of its own: port 22 is open only through its open-port entries.
+    from lhpc.core import firewall_helper as fh
+    waev = [_range_entry(8792, 8792)]
+    ssh = [_range_entry(22, 22, cidr="0.0.0.0/0"), _range_entry(22, 22, cidr="::/0", family="ipv6")]
+    rc, text, _m = _apply(tmp_path / "off", _candidate(extra_allow=waev))
+    assert rc == fh.EXIT_OK and "\t\tip saddr 192.168.1.0/24 tcp dport 8792 accept" in text.splitlines()
+    assert "dport 22 " not in text
+    rc, text, _m = _apply(tmp_path / "on", _candidate(extra_allow=waev + ssh))
+    assert rc == fh.EXIT_OK
+    assert [ln.strip() for ln in text.splitlines() if "dport 22 " in ln] == [
+        "meta nfproto ipv4 tcp dport 22 accept", "meta nfproto ipv6 tcp dport 22 accept"]
+
+
+def test_closing_ssh_unconfirmed_saves_and_renders_nothing(tmp_path):
+    svc = _svc(tmp_path)
+    assert svc.firewall_configure(mode="secure-default", open_ports=[_SSH_ROW, _WAEV_ROW]).ok
+    script = tmp_path / "config" / "files" / "firewall" / "firewall-apply.sh"
+    before = script.read_bytes()
+    r = svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), _WAEV_ROW])
+    assert not r.ok and "This closes SSH" in r.summary and "Nothing else is open" not in r.summary
+    assert script.read_bytes() == before
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW, _WAEV_ROW]
+    r = svc.firewall_configure(open_ports=[])
+    assert not r.ok and "Nothing else is open" in r.summary
+    assert svc.firewall_configure(open_ports=[], confirm_close_ssh=True).ok
+    assert _saved_open_ports(tmp_path) == [] and script.read_bytes() != before
+
+
+def test_compatibility_mode_closes_ssh_without_a_confirm(tmp_path):
+    svc = _svc(tmp_path)
+    _seed_open_ports(tmp_path, [_SSH_ROW, _WAEV_ROW])
+    assert svc.firewall_configure(open_ports=[_WAEV_ROW]).ok
+    assert _saved_open_ports(tmp_path) == [_WAEV_ROW]
+
+
+def test_the_post_update_reconcile_writes_the_first_rows_once(tmp_path, monkeypatch):
+    import os as _os
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text('[firewall]\nmode = "secure-default"\nssh_ports = "2222"\n')
+    svc = _svc(tmp_path)
+    _os.makedirs(svc._paths.under("state"), exist_ok=True)
+    monkeypatch.setattr(svc, "firewall_render", lambda: ActionResult(True, "ok"))
+    monkeypatch.setattr(svc, "firewall_update_after_advance", lambda: [])
+    ssh_2222 = dict(_SSH_ROW, name="SSH 2222", port="2222")
+    svc._fw_mark_post_update()
+    svc.firewall_post_update_reconcile()
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW, ssh_2222]
+    assert svc.firewall_configure(open_ports=[_SSH_ROW, dict(ssh_2222, on=False)]).ok
+    svc._fw_mark_post_update()
+    svc.firewall_post_update_reconcile()
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW, dict(ssh_2222, on=False)]
+
+
+def test_a_port_range_covers_the_listeners_inside_it_only():
+    protector = _range_entry(8000, 8010, cidr="0.0.0.0/0")
+    inside = {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8005}
+    assert fw.scope_covers(protector, inside)
+    assert not fw.scope_covers(protector, dict(inside, port=8011))
+    assert not fw.scope_covers(protector, dict(inside, port=7999))
+
+
+def _active_line(tmp_path, monkeypatch, rows):
+    """The status line of an applied, verified secure-default firewall with `rows` saved."""
+    import time as _t
+    tmp_path.mkdir()
+    svc = _svc(tmp_path)
+    _seed_open_ports(tmp_path, rows, mode="secure-default")
+    rp = tmp_path / "check.json"
+    monkeypatch.setattr(svc, "_fw_read_receipt", lambda path=None: _read_plain(rp))
+    monkeypatch.setattr(svc, "_fw_integration_present", lambda: True)
+    monkeypatch.setattr(svc, "_fw_units_enabled", lambda: True)
+    monkeypatch.setattr(svc, "_fw_boot_id", lambda: "boot-x")
+    _write_receipt(str(rp), intent_hash=fw.intent_hash(svc.firewall_candidate()),
+                   boottime=_t.clock_gettime(_t.CLOCK_BOOTTIME), boot_id="boot-x")
+    st = svc.firewall_status()
+    return st["level"], st["line"]
+
+
+def test_the_status_line_names_the_open_ports(tmp_path, monkeypatch):
+    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": "anywhere", "on": True}
+    level, line = _active_line(tmp_path / "a", monkeypatch, [_SSH_ROW, _WAEV_ROW])
+    assert level == "ok" and " · open: Waev 8792 (home network) · " in line and "SSH" not in line
+    level, line = _active_line(tmp_path / "b", monkeypatch, [dict(_SSH_ROW, on=False), _WAEV_ROW, outpost])
+    assert level == "warn"
+    assert " · open: Waev 8792 (home network), Outpost 8010 (anywhere) · SSH off · " in line

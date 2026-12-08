@@ -36,6 +36,21 @@ def test_deeply_nested_extra_allow_is_ignored(tmp_path):
     assert load_config(_paths(tmp_path)).firewall.extra_allow == ()
 
 
+def test_firewall_open_ports_round_trip_and_retire_the_old_keys(tmp_path):
+    from lhpc.core.config import save_firewall_config
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "local.toml").write_text(
+        '[firewall]\nssh_ports = "2222"\nextra_allow = \'[{"proto": "tcp", "family": "ipv4", "addr": "*", '
+        '"port": 8792, "cidr": "0.0.0.0/0"}]\'\n')
+    assert load_config(_paths(tmp_path)).firewall.open_ports is None       # not written yet
+    rows = [{"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True},
+            {"name": "Outpost", "port": "8000-8010", "proto": "udp", "from": "home", "on": False}]
+    save_firewall_config(_paths(tmp_path), open_ports=rows)
+    fw = load_config(_paths(tmp_path)).firewall
+    assert fw.open_ports == tuple(rows)
+    assert (fw.ssh_ports, fw.extra_allow) == ((), ())
+
+
 def test_deeply_nested_config_journal_blocks(tmp_path):
     from lhpc.core import config as cfgmod
     paths = _paths(tmp_path)

@@ -365,7 +365,7 @@ to loopback, so from an operator shell reset then restarts `lhpc-nginx`; from th
 cannot restart services) it says so, and Apply completes it. `verify` then proves the remote
 listener is gone. A box
 that came up loopback-only (firewall gate at boot): recover over an [SSH tunnel](ssh-tunnel.md)
-and re-apply.
+(the [SSH open port](firewall.md#open-ports) must be on) and re-apply.
 
 ## Local dependencies
 

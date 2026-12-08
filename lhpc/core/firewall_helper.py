@@ -9,8 +9,8 @@ import-hygiene test enforces it) and re-validates the unprivileged candidate ind
 (the schema duplication with lhpc.core.firewall is deliberate and drift-tested).
 
 The candidate is DATA. It cannot name tables, chains, hooks, priorities, policies, rule
-order or the installation ownership ID — this helper injects all fixed structure, derives
-authoritative SSH scopes at apply time, merges transition-preservation scopes, and only then
+order or the installation ownership ID — this helper injects all fixed structure, merges
+transition-preservation scopes, and only then
 computes `model_hash` over the complete canonical expected table. Live verification
 normalizes `nft -j list table inet lhpc` into the SAME canonical model (handles/counters are
 the only tolerated volatility; anything unknown is a mismatch).
@@ -26,7 +26,7 @@ import re
 # Bumped 1->2 when the persisted receipt/snapshot contract changed (integration_rev added, band
 # scope-key dimension). An old-protocol snapshot/receipt is rejected -> forces a fresh apply.
 PROTOCOL_VERSION = 2
-CANDIDATE_SCHEMA = 1
+CANDIDATE_SCHEMA = 2
 
 
 def integration_rev():
@@ -54,8 +54,7 @@ CHAIN_PRIORITY = 0            # "filter" priority
 MAX_ENDPOINTS = 512
 MAX_PROXY_INGRESS = 512
 MAX_CIDRS = 32
-MAX_SSH_PORTS = 16
-MAX_EXTRA_ALLOW = 64
+MAX_EXTRA_ALLOW = 128
 
 _MODES = ("secure-default", "compatibility")
 _PROTOS = ("tcp", "udp")
@@ -63,13 +62,13 @@ _FAMILIES = ("ipv4", "ipv6", "dual")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
-_TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ssh_ports", "ap", "extra_allow")
+_TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ap", "extra_allow")
 # `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band) — the
 # drift-tested twin of the controller's schema; keep both in lock-step.
 _EP_KEYS = ("id", "proto", "family", "addr", "port", "allow_cidrs", "selected", "deny_default",
             "auth", "band")
 _INGRESS_KEYS = ("proto", "family", "addr", "port", "allow_cidrs")
-_EXTRA_KEYS = ("proto", "family", "addr", "port", "cidr")
+_EXTRA_KEYS = ("proto", "family", "addr", "port", "port_end", "cidr")
 _AP_KEYS = ("enabled", "interface", "cidr")
 
 
@@ -147,8 +146,14 @@ def _cidrs(cidrs, fam, path, errors):
             errors.append(f"{path}[{i}]: CIDR family mismatch")
 
 
+def _ports(s):
+    """(first, last) port of a scope; only an open-port entry carries `port_end` (a range)."""
+    return s.get("port"), s.get("port_end", s.get("port"))
+
+
 def _overlap(a, b):
-    if a.get("proto") != b.get("proto") or a.get("port") != b.get("port"):
+    (alo, ahi), (blo, bhi) = _ports(a), _ports(b)
+    if a.get("proto") != b.get("proto") or alo > bhi or blo > ahi:
         return False
     fa, fb = a.get("family"), b.get("family")
     if fa != fb and "dual" not in (fa, fb):
@@ -218,15 +223,6 @@ def validate_candidate(cand):
             _scope(e, path, errors)
             _cidrs(e.get("allow_cidrs"), e.get("family"), f"{path}.allow_cidrs", errors)
 
-    ssh = cand.get("ssh_ports")
-    if type(ssh) is not list:
-        errors.append("ssh_ports: must be a list")
-    elif len(ssh) > MAX_SSH_PORTS:
-        errors.append("ssh_ports: too many entries")
-    else:
-        for i, p in enumerate(ssh):
-            if not _port_ok(p):
-                errors.append(f"ssh_ports[{i}]: bad port")
 
     ap = cand.get("ap")
     if type(ap) is not dict:
@@ -256,6 +252,9 @@ def validate_candidate(cand):
                 continue
             _keys(e, _EXTRA_KEYS, path, errors)
             _scope(e, path, errors)
+            end = e.get("port_end")
+            if not _port_ok(end) or (_port_ok(e.get("port")) and end < e["port"]):
+                errors.append(f"{path}: port_end must be an integer port >= port")
             c = e.get("cidr")
             cf = _cidr_family(c) if _is_str(c) else None
             if cf is None:
@@ -269,7 +268,7 @@ def validate_candidate(cand):
     return errors
 
 
-# --- model resolution (pure; ownership + SSH + transitions injected HERE, never accepted) ----
+# --- model resolution (pure; ownership + transitions injected HERE, never accepted) ----
 
 def _allow_rules(scope, cidrs):
     """Expand one allow scope into ordered rule dicts, one per CIDR (or one unrestricted
@@ -288,12 +287,10 @@ def _allow_rules(scope, cidrs):
     return rules
 
 
-def resolve_model(candidate, *, ownership_id, ssh_scopes, transition_allow=(),
-                  transition_drop=()):
+def resolve_model(candidate, *, ownership_id, transition_allow=(), transition_drop=()):
     """Build the complete expected `inet lhpc` table model from a VALIDATED candidate plus
     root-side facts: the persisted installation ownership ID (embedded as the table
-    comment), the AUTHORITATIVELY resolved SSH scopes (sshd -T + unit cmdline + active
-    listeners — computed by the caller in root context), and transition-preservation scopes.
+    comment) and transition-preservation scopes. SSH is an ordinary open port (extra_allow).
     The candidate has no influence over structure: table/chain identity, hook, priority,
     policy and rule ORDER are fixed here."""
     mode = candidate["mode"]
@@ -337,9 +334,6 @@ def resolve_model(candidate, *, ownership_id, ssh_scopes, transition_allow=(),
         # 6. mDNS scoped to its multicast destinations only.
         add({"action": "accept", "match": "mdns-v4"})
         add({"action": "accept", "match": "mdns-v6"})
-        # 7. SSH — authoritative scopes resolved by the caller; never lock the operator out.
-        for scope in sorted(ssh_scopes, key=_scope_key):
-            rules.extend(_allow_rules(scope, scope.get("allow_cidrs") or ()))
         # 8. AP server rules (strictly opt-in, interface-scoped; DISCOVER arrives from
         #    0.0.0.0 so the DHCP rule carries NO source-CIDR condition).
         ap = candidate["ap"]
@@ -363,10 +357,16 @@ def resolve_model(candidate, *, ownership_id, ssh_scopes, transition_allow=(),
             rules.extend(_allow_rules(ing, ing["allow_cidrs"]))
         for scope in sorted(transition_allow, key=_scope_key):
             rules.extend(_allow_rules(scope, scope.get("allow_cidrs") or ()))
+        # Open ports (SSH included), scoped to their source CIDR's family. A /0 source restricts
+        # nothing: it becomes the plain family rule (no saddr atom).
         for e in sorted(candidate["extra_allow"],
                         key=lambda x: (x["proto"], x["family"], x["addr"], x["port"],
-                                       x["cidr"])):
-            rules.extend(_allow_rules(e, [e["cidr"]]))
+                                       x["port_end"], x["cidr"])):
+            scope = dict(e, family=_cidr_family(e["cidr"]))
+            for r in _allow_rules(scope, [] if e["cidr"].endswith("/0") else [e["cidr"]]):
+                if e["port_end"] != e["port"]:
+                    r["port_end"] = e["port_end"]
+                rules.append(r)
         policy = "drop"
     else:
         # Compatibility: no default drop — the drops above are the entire effect.
@@ -521,8 +521,10 @@ def _rule_spec(rule):
                  _m_payload(proto, "dport", 53), *verdict], None)
     # Scoped allow/drop on a concrete port.
     scope_text, scope_exprs = _scope_atoms(rule)
-    text = " ".join([*scope_text, f"{rule['proto']} dport {rule['port']}", act])
-    exprs = [*scope_exprs, _m_payload(rule["proto"], "dport", rule["port"]), *verdict]
+    lo, hi = _ports(rule)
+    port_text, port_right = (lo, lo) if hi == lo else (f"{lo}-{hi}", {"range": [lo, hi]})
+    text = " ".join([*scope_text, f"{rule['proto']} dport {port_text}", act])
+    exprs = [*scope_exprs, _m_payload(rule["proto"], "dport", port_right), *verdict]
     comment = None
     if rule.get("endpoint"):
         comment = f"lhpc-deny:{rule['endpoint']}" if act == "drop" else None
@@ -642,7 +644,7 @@ LOCK_WAIT_S = 10.0
 
 
 class Sys:
-    """Thin, injectable system seam. The real one shells out to nft/systemctl/sshd and reads
+    """Thin, injectable system seam. The real one shells out to nft/systemctl and reads
     /proc; tests replace it wholesale. No behavior lives here beyond bounded execution."""
 
     def run(self, argv, timeout=30.0, stdin_text=None):
@@ -904,135 +906,6 @@ def live_table_state(sysx, model_comment):
     except ValueError:
         return "error", "unparseable listing"
     return "error", "no table object in listing"
-
-
-# --- authoritative SSH resolution (parsers pure; orchestration via Sys) ----------------------
-
-def parse_sshd_t(output):
-    """Effective ports from `sshd -T`: every `port N` line (Port is repeatable) plus
-    port-qualified `listenaddress host:port` entries with full scope."""
-    ports = set()
-    scopes = []
-    for line in output.splitlines():
-        parts = line.strip().split()
-        if len(parts) >= 2 and parts[0] == "port":
-            try:
-                ports.add(int(parts[1]))
-            except ValueError:
-                pass
-        elif len(parts) >= 2 and parts[0] == "listenaddress":
-            host, _, port = parts[1].rpartition(":")
-            if host and port.isdigit():
-                host = host.strip("[]")
-                fam = _ip_family(host)
-                if fam:
-                    scopes.append({"proto": "tcp", "family": fam, "addr": host,
-                                   "port": int(port)})
-    return sorted(ports), scopes
-
-
-def parse_unit_cmdline(execstart):
-    """`-p PORT`, `-o Port=..` and `-f CONFIG` from the sshd unit command line."""
-    ports = set()
-    conf = None
-    toks = (execstart or "").split()
-    for i, t in enumerate(toks):
-        if t == "-p" and i + 1 < len(toks) and toks[i + 1].isdigit():
-            ports.add(int(toks[i + 1]))
-        elif t.startswith("-p") and t[2:].isdigit():
-            ports.add(int(t[2:]))
-        elif t == "-o" and i + 1 < len(toks):
-            k, _, v = toks[i + 1].partition("=")
-            if k.lower() == "port" and v.isdigit():
-                ports.add(int(v))
-        elif t == "-f" and i + 1 < len(toks):
-            conf = toks[i + 1]
-    return sorted(ports), conf
-
-
-def parse_socket_listen(listen_value):
-    """Ports from ssh.socket ListenStream declarations ('[::]:2222', '0.0.0.0:22', '22')."""
-    ports = set()
-    for item in (listen_value or "").split():
-        val = item.rsplit(":", 1)[-1] if ":" in item else item
-        if val.isdigit():
-            ports.add(int(val))
-    return sorted(ports)
-
-
-def resolve_ssh_scopes(sysx, override_ports):
-    """(scopes, confident). Union of: explicit override (wildcard intent, authoritative),
-    `sshd -T` effective config (honoring the unit's -f), unit -p/-o ports, socket-activation
-    listeners, and root-observed ACTIVE sshd listen sockets (each with its own address) — a
-    config transition can never cut recovery access. Port 22 is used ONLY when stock default
-    behavior is positively established. `confident=False` → secure-default must abort (caller
-    enforces)."""
-    # A configured override is AUTHORITATIVE for intent, but the currently ACTIVE sshd listen
-    # ports are ALWAYS unioned in — a config transition (e.g. override 22 while sshd still
-    # listens on 2222) must never drop the live recovery connection.
-    ports = set(override_ports or [])
-    scopes = []
-    confident = bool(override_ports)
-    covered = set()                                        # ports with a PRECISE ListenAddress
-    conf_file = None
-    for unit in ("ssh.service", "sshd.service"):
-        rc, out, _ = sysx.run(["systemctl", "show", unit, "-p", "ExecStart", "--value"])
-        if rc == 0 and out.strip():
-            uports, conf = parse_unit_cmdline(out)
-            ports.update(uports)
-            conf_file = conf_file or conf
-    argv = ["sshd", "-T"] if not conf_file else ["sshd", "-T", "-f", conf_file]
-    rc, out, _ = sysx.run(argv)
-    if rc == 0 and out:
-        tports, tscopes = parse_sshd_t(out)
-        ports.update(tports)
-        scopes.extend(tscopes)                             # precise ListenAddress scopes
-        covered.update(s["port"] for s in tscopes)
-        confident = True
-    for unit in ("ssh.socket", "sshd.socket"):
-        rc, out, _ = sysx.run(["systemctl", "show", unit, "-p", "Listen", "--value"])
-        if rc == 0:
-            sports = parse_socket_listen(out)
-            if sports:
-                ports.update(sports)
-                confident = True
-    active = active_sshd_scopes(sysx)
-    ports.update(s["port"] for s in active)
-    if active:
-        confident = True
-    # Emit a dual-wildcard rule ONLY for ports WITHOUT a precise ListenAddress scope — a
-    # precise scope must not be widened to every address by also emitting the wildcard. A LIVE
-    # socket on such a port (sshd not yet restarted after a ListenAddress edit) is kept with its
-    # own address, so the running listener is never cut.
-    live = [s for s in active if s["port"] in covered and s not in scopes]
-    scopes = [{"proto": "tcp", "family": "dual", "addr": "*", "port": p}
-              for p in sorted(ports) if p not in covered] + scopes + live
-    return scopes, confident
-
-
-def active_sshd_scopes(sysx):
-    """Root-observed listen sockets of live sshd processes as scopes: `*`, `[::]` or an
-    unparsable address → dual `*`, `0.0.0.0` → IPv4 only (it never accepts IPv6), a concrete one
-    → its own family and address (ss is present on the target OS; output parsed defensively —
-    an absent/odd ss yields no scope, never a crash)."""
-    rc, out, _ = sysx.run(["ss", "-tlnp"])
-    if rc != 0:
-        return []
-    scopes = []
-    for line in out.splitlines():
-        if "sshd" in line:
-            for tok in line.split():
-                if ":" in tok:
-                    host, _, p = tok.rpartition(":")
-                    if p.isdigit():
-                        host = host.split("%", 1)[0].strip("[]")       # `[addr]%iface` -> addr
-                        fam = "" if host in ("*", "::") else _ip_family(host)
-                        s = ({"proto": "tcp", "family": fam, "addr": host, "port": int(p)} if fam
-                             else {"proto": "tcp", "family": "dual", "addr": "*", "port": int(p)})
-                        if s not in scopes:
-                            scopes.append(s)
-                        break
-    return scopes
 
 
 # --- journal + operations --------------------------------------------------------------------
@@ -1330,7 +1203,7 @@ def _transition_sets(old_cand, new_cand):
 
 def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     """Full apply: validate candidate (data only) -> ownership/collision checks -> resolve
-    SSH -> resolve model (with transition preservation unless --cleanup) -> journaled
+    resolve model (with transition preservation unless --cleanup) -> journaled
     snapshot commit -> atomic live transaction -> readback -> receipt. Every durable step is
     fsynced; an interruption at any point is finished or rolled back by `recover()`."""
     p = _paths(etc_dir, run_dir)
@@ -1385,12 +1258,6 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
                   "remove or rename it yourself if it is yours")
             return EXIT_NOT_OWNED
 
-        override = cand.get("ssh_ports") or []
-        ssh_scopes, confident = resolve_ssh_scopes(sysx, override)
-        if cand["mode"] == "secure-default" and not confident:
-            print("effective SSH access could not be resolved confidently — aborting "
-                  "before changing the live table. Set [firewall] ssh_ports explicitly.")
-            return EXIT_CANDIDATE
 
         sstate, old_snap = _read_json_state(p["snapshot"])
         if sstate == "present-invalid":
@@ -1411,7 +1278,6 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             (old_snap or {}).get("candidate"), cand)
         transitional = bool(t_allow or t_drop)
         model = resolve_model(cand, ownership_id=meta["ownership_id"],
-                              ssh_scopes=ssh_scopes,
                               transition_allow=t_allow, transition_drop=t_drop)
         nft_text = render_nft_text(model)
         rc, _out, err = sysx.run(["nft", "-c", "-f", "-"], stdin_text=nft_text)
@@ -1508,10 +1374,9 @@ def _intent_hash_of(cand):
         c["proxy_ingress"], key=lambda e: (e["proto"], e["family"], e["addr"], e["port"]))
     for e in c["proxy_ingress"]:
         e["allow_cidrs"] = sorted(e["allow_cidrs"])
-    c["ssh_ports"] = sorted(set(c["ssh_ports"]))
     c["extra_allow"] = sorted(
         c["extra_allow"],
-        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["cidr"]))
+        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["port_end"], e["cidr"]))
     return hashlib.sha256(
         json.dumps(c, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

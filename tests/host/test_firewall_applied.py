@@ -285,14 +285,14 @@ def test_a_loopback_listener_bound_to_the_network_is_refused_until_its_apply(tmp
 
 
 def _firewall_extra(lab):
-    cfgmod.save_firewall_config(Paths(runtime_root=lab.root), extra_allow=[
-        {"proto": "tcp", "family": "ipv4", "addr": "*", "port": 5555, "cidr": "10.0.0.0/8"}])
+    cfgmod.save_firewall_config(Paths(runtime_root=lab.root), open_ports=[
+        {"name": "Test", "port": "5555", "proto": "tcp", "from": "10.0.0.0/8", "on": True}])
 
 
 @pytest.mark.parametrize("change", ["mode", "extra_allow", "invalid"])
 def test_a_policy_the_applied_firewall_does_not_carry_waits_for_its_apply(tmp_path, monkeypatch, change):
     # mode: compatibility is never credited as secure-default; extra_allow takes effect with its apply; an invalid
-    # saved candidate refuses as before (here 17 SSH ports, over MAX_SSH_PORTS: no key of any row changes)
+    # saved candidate refuses as before (here 150 open-port entries, over MAX_EXTRA_ALLOW: no key of any row changes)
     lab = _box(tmp_path, monkeypatch)
     svc = lab.svc()
     applied = _nginx_stubs(monkeypatch, svc)
@@ -302,7 +302,9 @@ def test_a_policy_the_applied_firewall_does_not_carry_waits_for_its_apply(tmp_pa
     elif change == "extra_allow":
         _firewall_extra(lab)
     else:
-        cfgmod.save_firewall_config(svc._paths, ssh_ports=list(range(2201, 2218)))
+        cfgmod.save_firewall_config(svc._paths, open_ports=[
+            {"name": f"Wide {i}", "port": str(6000 + i), "proto": "tcp", "on": True,
+             "from": ",".join(f"10.{i}.{n}.0/24" for n in range(30))} for i in range(5)])
     svc._invalidate_config()
     ok, msg, _cmds = _gate(svc, "meshtastic", "r1")
     assert not ok and msg == ("Firewall changes pending — the listener was NOT started. Apply the firewall first, then "
@@ -320,7 +322,7 @@ def decide(tmp_path, monkeypatch):
 
     def cand(rows):
         return {"schema": fw.CANDIDATE_SCHEMA, "mode": "secure-default", "endpoints": rows, "proxy_ingress": [],
-                "ssh_ports": [], "ap": {"enabled": False, "interface": "", "cidr": ""}, "extra_allow": []}
+                "ap": {"enabled": False, "interface": "", "cidr": ""}, "extra_allow": []}
 
     def run(sc, applied, saved):
         monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: cand(applied))
@@ -1177,3 +1179,17 @@ def test_the_bounds_and_the_model_hash_have_one_definition():
     assert (fw.MAX_ENDPOINTS, fw.MAX_PROXY_INGRESS, fw.MAX_SNAPSHOT_BYTES) == \
         (fh.MAX_ENDPOINTS, fh.MAX_PROXY_INGRESS, fh.MAX_SNAPSHOT_BYTES)
     assert fw.model_hash is fh.model_hash
+
+
+def test_applied_evidence_from_before_open_ports_reads_pending(tmp_path, monkeypatch):
+    # An apply of an older LHPC (candidate schema 1: `ssh_ports`, entries without `port_end`) never
+    # credits the saved open ports: the change waits for its apply, no crash.
+    (tmp_path / "config").mkdir(exist_ok=True)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    saved = svc.firewall_candidate()
+    old = dict(saved, schema=1, ssh_ports=[22], extra_allow=[
+        {k: v for k, v in e.items() if k != "port_end"} for e in saved["extra_allow"]])
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: old)
+    assert saved["extra_allow"]                                           # anchor: the SSH row's entries
+    assert svc._fw_gate_decision(listeners=[], st={"candidate": saved, "config_ok": True,
+                                                   "live_ok": True}) == "pending"

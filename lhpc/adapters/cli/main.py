@@ -884,9 +884,6 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Access-Point DHCP/DNS server rules (needs --ap-interface + --ap-cidr)")
     p_fw.add_argument("--ap-interface", help="AP interface, e.g. wlan0")
     p_fw.add_argument("--ap-cidr", help="AP IPv4 subnet, e.g. 10.42.0.0/24")
-    p_fw.add_argument("--ssh-ports",
-                      help="SSH ports to keep reachable, comma/space separated; \"\" = clear "
-                           "(back to automatic detection)")
     p_fw.add_argument("--allow-endpoints",
                       help="Endpoint ids allowed DIRECT access, comma/space separated; \"\" = none")
     p_fw.add_argument("--recommended", action="store_true",
@@ -1666,7 +1663,7 @@ def _run(argv: list[str] | None = None) -> int:
         # an empty string clears it (the panel's blank field). `firewall_configure` validates,
         # re-renders the scripts and persists under one lock; it never runs anything privileged.
         _fw_set = {k: getattr(args, k, None) for k in
-                   ("mode", "ap", "ap_interface", "ap_cidr", "ssh_ports", "allow_endpoints")}
+                   ("mode", "ap", "ap_interface", "ap_cidr", "allow_endpoints")}
         if args.recommended or any(v is not None for v in _fw_set.values()):
             if args.recommended and any(v is not None for v in _fw_set.values()):
                 print("--recommended resets every firewall setting — do not combine it with the "
@@ -1678,7 +1675,6 @@ def _run(argv: list[str] | None = None) -> int:
                 recommended=args.recommended,
                 mode=args.mode,
                 allow_endpoints=_split(args.allow_endpoints),
-                ssh_ports=_split(args.ssh_ports),
                 ap_enabled=(None if args.ap is None else args.ap == "on"),
                 ap_interface=args.ap_interface,
                 ap_cidr=args.ap_cidr)

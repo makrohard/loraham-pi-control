@@ -15,6 +15,7 @@ import os
 import stat
 
 from . import firewall as _fw
+from . import open_ports as _op
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
@@ -130,14 +131,12 @@ class FirewallOpsMixin:
 
         proxy = self._fw_proxy_ingress(cfg,
                                        ap_managed=bool(getattr(fwcfg, "ap_enabled", False)))
-        ssh_ports = list(getattr(fwcfg, "ssh_ports", ()) or ())
         ap = {"enabled": bool(getattr(fwcfg, "ap_enabled", False)),
               "interface": getattr(fwcfg, "ap_interface", "") or "",
               "cidr": getattr(fwcfg, "ap_cidr", "") or ""}
-        extra = [dict(e) for e in getattr(fwcfg, "extra_allow", ()) or ()]
+        extra = _op.to_extra_allow(_op.rows_of(fwcfg, self._system.etc_root))
         return {"schema": _fw.CANDIDATE_SCHEMA, "mode": mode, "endpoints": endpoints,
-                "proxy_ingress": proxy, "ssh_ports": ssh_ports, "ap": ap,
-                "extra_allow": extra}
+                "proxy_ingress": proxy, "ap": ap, "extra_allow": extra}
 
     def _fw_proxy_ingress(self, cfg, ap_managed: bool = False, preopen: bool = True):
         """External nginx ingress the firewall must ALLOW: the console when remote-exposed,
@@ -267,6 +266,8 @@ class FirewallOpsMixin:
         elif st["config_ok"] and st["boot_ok"] and st["live_ok"]:
             extra = " · unwanted stack ports blocked" if mode == "compatibility" else ""
             unauth = _fw_allowed_unauth_ports(candidate)
+            opened, anywhere = _op.status_part(self.config(), mode, self._system.etc_root)
+            extra += opened
             if unauth:
                 # The firewall IS applied and verified (Config/Boot/Live all true) — but the operator
                 # allowed direct access to one or more UNAUTHENTICATED ports, so the policy opens an
@@ -276,7 +277,7 @@ class FirewallOpsMixin:
                           line=f"Firewall: Active — {_mode_label(mode)}{extra} · allows "
                                f"unauthenticated {', '.join(unauth)} · Config ✓ · Boot ✓ · Live ✓")
             else:
-                st.update(level="ok", reason="active",
+                st.update(level="warn" if anywhere else "ok", reason="active",
                           line=f"Firewall: Active — {_mode_label(mode)}{extra} · "
                                f"Config ✓ · Boot ✓ · Live ✓")
         elif not st["config_ok"]:
@@ -1024,6 +1025,8 @@ class FirewallOpsMixin:
         from . import runtime_fs
         if not self._marker_present(_FW_POSTUPDATE_MARKER):
             return []
+        if _op.write_once(self._paths, self.config(), self._system.etc_root):   # the open ports' first write
+            self._invalidate_config()
         try:
             rendered = self.firewall_render()              # (B) scripts match the updated helper
         except Exception as exc:
@@ -1180,7 +1183,7 @@ class FirewallOpsMixin:
             "proxy_ingress": cand["proxy_ingress"],           # locked/informational
             "port_conflicts": ([f"{why} — no page port is pre-opened until that file reads"]
                                if (why := self._owners_unknown()) else []) + list(self._fw_page_port_conflicts().values()),
-            "ssh_ports": list(getattr(fwcfg, "ssh_ports", ()) or ()),
+            "open_ports": _op.rows_of(fwcfg, self._system.etc_root),
             "ap": cand["ap"],
             "status": st,
             "recommend_compatibility": recommend_compat,
@@ -1199,20 +1202,16 @@ class FirewallOpsMixin:
         }
 
     @invalidates_snapshot
-    def firewall_configure(self, *, mode=None, allow_endpoints=None, ssh_ports=None,
+    def firewall_configure(self, *, mode=None, allow_endpoints=None, open_ports=None,
                            ap_enabled=None, ap_interface=None, ap_cidr=None,
-                           recommended=False) -> ActionResult:
+                           recommended=False, confirm_close_ssh=False) -> ActionResult:
         """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
         applies the safe preset: secure-default, no direct-access exceptions, AP off — the
-        one-click 'Use recommended settings'. Never runs a privileged command."""
+        one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
+        the rows; closing the last SSH row needs `confirm_close_ssh`. Never runs a privileged command."""
         from . import config as _cfg
-        # The recommended preset is a COMPLETE safe reset: secure-default, no direct-access
-        # exceptions, AP off, AND the advanced escape hatches (manual SSH ports + extra_allow)
-        # CLEARED — otherwise "Use recommended settings" could silently retain arbitrary inbound
-        # allowances the operator forgot about.
-        extra_allow = [] if recommended else None
         if recommended:
-            mode, allow_endpoints, ap_enabled, ssh_ports = "secure-default", [], False, []
+            mode, allow_endpoints, ap_enabled = "secure-default", [], False
         # FAIL CLOSED BEFORE saving: a checked AP without an explicit interface AND CIDR is
         # REJECTED (never silently downgraded to disabled). Validate inputs before any write.
         if ap_enabled and (not (ap_interface or "").strip() or not (ap_cidr or "").strip()):
@@ -1230,33 +1229,34 @@ class FirewallOpsMixin:
                 try:
                     if mode is not None and mode not in _cfg.FIREWALL_MODES:
                         raise validators.ValidationError(f"invalid firewall mode {mode!r}")
-                    p_ssh = (tuple(int(validators.port(x, field="firewall.ssh_ports"))
-                                   for x in ssh_ports)
-                             if ssh_ports is not None else cur.ssh_ports)
+                    before = _op.rows_of(cur, self._system.etc_root)
+                    rows = (_op.recommended_rows(before) if recommended else
+                            _op.check(open_ports) if open_ports is not None else before)
                     if ap_cidr is None:
                         p_cidr = cur.ap_cidr
                     elif str(ap_cidr).strip():
                         p_cidr = validators.cidr(ap_cidr, field="firewall.ap_cidr")
                     else:
                         p_cidr = ""
-                except validators.ValidationError as exc:
+                except (validators.ValidationError, _op.OpenPortError) as exc:
                     return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
                 prospective = FirewallConfig(
                     mode=mode if mode is not None else cur.mode,
                     allow_endpoints=(tuple(dict.fromkeys(str(e).strip() for e in allow_endpoints
                                                          if str(e).strip()))
                                      if allow_endpoints is not None else cur.allow_endpoints),
-                    ssh_ports=p_ssh,
+                    open_ports=tuple(rows),
                     ap_enabled=bool(ap_enabled) if ap_enabled is not None else cur.ap_enabled,
                     ap_interface=(str(ap_interface).strip() if ap_interface is not None
                                   else cur.ap_interface),
-                    ap_cidr=p_cidr,
-                    extra_allow=tuple(extra_allow) if extra_allow is not None else cur.extra_allow)
+                    ap_cidr=p_cidr)
                 cand = self.firewall_candidate(fwcfg=prospective)
                 errs = _fw.validate_candidate(cand)
                 if errs:
                     return ActionResult(False, "firewall settings invalid (not saved): "
                                         + "; ".join(errs[:5]))
+                if warn := _op.guard(prospective.mode, confirm_close_ssh, before, rows, bool(cand["proxy_ingress"])):
+                    return ActionResult(False, warn)               # warn + confirm, BEFORE any write
                 try:
                     self.firewall_scripts(candidate=cand)
                 except OSError as exc:
@@ -1266,8 +1266,8 @@ class FirewallOpsMixin:
                 try:
                     _cfg.save_firewall_config(
                         self._paths, mode=mode, allow_endpoints=allow_endpoints,
-                        ssh_ports=ssh_ports, ap_enabled=ap_enabled, ap_interface=ap_interface,
-                        ap_cidr=ap_cidr, extra_allow=extra_allow, hold_lock=False)
+                        open_ports=rows, ap_enabled=ap_enabled, ap_interface=ap_interface,
+                        ap_cidr=ap_cidr, hold_lock=False)
                 except (_cfg.ConfigError, OSError) as exc:
                     # The scripts already hold the PROSPECTIVE candidate: put back the ones of
                     # the SAVED config, so the shown apply command never applies an unsaved intent.

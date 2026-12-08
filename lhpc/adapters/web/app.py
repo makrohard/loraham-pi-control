@@ -3484,15 +3484,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         else:
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]
-            ssh = [p.strip() for p in f.get("ssh_ports", "").replace(",", " ").split()
-                   if p.strip()]
-            # The firewall form ALWAYS submits ssh_ports; a blank field means "clear the
-            # override back to automatic detection" (an empty list saves as ""), so pass the
-            # list whenever the field is present — never coerce blank to None (unchanged).
             r = service.firewall_configure(
                 mode=(f.get("mode") or None),
                 allow_endpoints=allow,
-                ssh_ports=ssh if "ssh_ports" in f else None,
                 ap_enabled=(f.get("ap_enabled") in ("on", "yes", "1")),
                 ap_interface=(f.get("ap_interface") or ""),
                 ap_cidr=(f.get("ap_cidr") or ""))

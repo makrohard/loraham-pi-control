@@ -569,8 +569,9 @@ class FirewallConfig:
     the live/persistent truth lives in the root-written receipt, never here. `mode` picks the
     strategy; `allow_endpoints` are the stable endpoint IDs the operator ticked
     "Allow direct access"; AP is strictly opt-in with an explicit interface + CIDR;
-    `extra_allow`/`ssh_ports` are advanced escape hatches. Persisted as flat scalars
-    (comma-joined lists) like the other sections."""
+    `open_ports` are the operator's open-port rows (lhpc.core.open_ports; SSH is one), None
+    while the box has not written them yet: then the old `ssh_ports`/`extra_allow` keys seed
+    them once. Persisted as flat scalars (comma-joined lists, JSON rows) like the other sections."""
 
     mode: str = "secure-default"
     allow_endpoints: tuple = ()
@@ -578,7 +579,8 @@ class FirewallConfig:
     ap_enabled: bool = False
     ap_interface: str = ""
     ap_cidr: str = ""
-    extra_allow: tuple = ()          # tuple of dicts: {proto,family,addr,port,cidr}
+    extra_allow: tuple = ()          # OLD hand-edited rows {proto,family,addr,port,cidr}: seed only
+    open_ports: tuple | None = None  # tuple of open-port row dicts; None = not written yet
 
 
 @dataclass(frozen=True)
@@ -834,10 +836,30 @@ def _parse_firewall(merged: dict, diagnostics: list) -> FirewallConfig:
         except ValueError:
             extra = ()
     extra = tuple(e for e in extra if isinstance(e, dict)) if isinstance(extra, (list, tuple)) else ()
+    rows = None
+    if "open_ports" in raw:
+        from . import open_ports as _op
+        from .runtime_fs import loads_json
+        try:
+            got = loads_json(raw["open_ports"]) if isinstance(raw["open_ports"], str) else raw["open_ports"]
+        except ValueError:
+            got = []
+            diagnostics.append("ignored unreadable [firewall] open_ports")
+        rows, names = [], set()
+        for r in got if isinstance(got, list) else []:
+            try:
+                n = _op.normalize(r)
+            except _op.OpenPortError as exc:
+                diagnostics.append(f"ignored [firewall] open_ports row: {exc}")
+                continue
+            if n["name"].lower() not in names:
+                names.add(n["name"].lower())
+                rows.append(n)
+        rows = tuple(rows)
     return FirewallConfig(mode=mode, allow_endpoints=_csv("allow_endpoints"),
                           ssh_ports=tuple(ssh), ap_enabled=ap_en,
                           ap_interface=str(raw.get("ap_interface", "")),
-                          ap_cidr=str(raw.get("ap_cidr", "")), extra_allow=extra)
+                          ap_cidr=str(raw.get("ap_cidr", "")), extra_allow=extra, open_ports=rows)
 
 
 def _parse_stackweb(merged: dict, diagnostics: list) -> dict:
@@ -1631,9 +1653,8 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
         return _write()
 
 
-def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, ssh_ports=None,
-                         ap_enabled=None, ap_interface=None, ap_cidr=None,
-                         extra_allow=None, hold_lock=True) -> Path:
+def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, open_ports=None,
+                         ap_enabled=None, ap_interface=None, ap_cidr=None, hold_lock=True) -> Path:
     """Persist `[firewall]` intent to local.toml (flat scalars; lists comma-joined). AP is
     only meaningfully enabled when interface + cidr are both present (the parser re-checks).
     `hold_lock=False` skips the internal config_lock — the CALLER already holds it (so
@@ -1647,11 +1668,16 @@ def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, ssh_p
     if allow_endpoints is not None:
         patch["allow_endpoints"] = ",".join(dict.fromkeys(
             str(e).strip() for e in allow_endpoints if str(e).strip()))
-    if ssh_ports is not None:
-        ports = []
-        for p in ssh_ports:
-            ports.append(str(int(validators.port(p, field="firewall.ssh_ports"))))
-        patch["ssh_ports"] = ",".join(dict.fromkeys(ports))
+    if open_ports is not None:
+        # The rows as JSON in a flat scalar; writing them retires the old seed keys for good.
+        import json as _json
+
+        from .open_ports import OpenPortError, check
+        try:
+            patch["open_ports"] = _json.dumps(check(open_ports))
+        except OpenPortError as exc:
+            raise ConfigError(f"firewall open ports: {exc}") from None
+        patch["ssh_ports"], patch["extra_allow"] = "", "[]"
     if ap_enabled is not None:
         patch["ap_enabled"] = bool(ap_enabled)
     if ap_interface is not None:
@@ -1659,11 +1685,6 @@ def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, ssh_p
     if ap_cidr is not None:
         patch["ap_cidr"] = (validators.cidr(ap_cidr, field="firewall.ap_cidr")
                             if str(ap_cidr).strip() else "")
-    if extra_allow is not None:
-        # Stored as a JSON string in a flat scalar (local.toml is flat); the parser tolerates a
-        # non-list and the candidate validator re-checks each entry's full scope.
-        import json as _json
-        patch["extra_allow"] = _json.dumps(list(extra_allow))
     path = paths.runtime_root / "config" / "local.toml"
     if not hold_lock:                                    # caller already holds the config lock
         return _write_local_tables(paths, path, {"firewall": patch})

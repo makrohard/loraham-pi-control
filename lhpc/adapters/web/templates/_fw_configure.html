@@ -14,7 +14,7 @@
               <label><input type="radio" name="mode" value="compatibility" {{ 'checked' if firewall_view.mode == 'compatibility' }}> Compatibility — only block unwanted stack ports (no default-drop)</label>
             </fieldset>
             <table class="paramgrid dptab">
-              <tr><th>Auto-allowed</th><td class="muted">actual SSH ports, and the external Webserver/proxy ingress you exposed</td></tr>
+              <tr><th>Auto-allowed</th><td class="muted">the external Webserver/proxy ingress you exposed</td></tr>
               {% for e in firewall_view.endpoints %}
               <tr>
                 <th>{{ e.id }}</th>
@@ -25,7 +25,6 @@
                 </td>
               </tr>
               {% endfor %}
-              <tr><th>SSH ports</th><td><input type="text" name="ssh_ports" value="{{ firewall_view.ssh_ports | join(', ') }}" placeholder="auto (leave blank)"><span class="dphelp muted"> blank = detect; a value means wildcard binding on those ports</span></td></tr>
               <tr><th>Access-Point</th><td>
                 <label><input type="checkbox" name="ap_enabled" {{ 'checked' if firewall_view.ap.enabled }}> Enable AP DHCP/DNS server rules</label>
                 iface <input type="text" name="ap_interface" value="{{ firewall_view.ap.interface }}" placeholder="wlan0" size="7">

@@ -43,7 +43,7 @@ def _applied(tmp_path) -> list[str]:
     candidate = json.loads(re.search(r"<<'LHPC_EOF_CANDIDATE'\n(.*?)\nLHPC_EOF_CANDIDATE\n",
                                      text, re.S).group(1))
     assert fh.validate_candidate(candidate) == []
-    nft = fh.render_nft_text(fh.resolve_model(candidate, ownership_id="x", ssh_scopes=SSH))
+    nft = fh.render_nft_text(fh.resolve_model(candidate, ownership_id="x"))
     return sorted((line.strip() for line in nft.splitlines()
                    if re.search(r"dport (4403|9443|4536|9576) ", line)), key=lambda r: int(r.split()[2]))
 
@@ -56,14 +56,14 @@ def _applied(tmp_path) -> list[str]:
 def test_an_allowed_route_is_accepted_and_every_other_is_dropped(tmp_path, web, csrf,
                                                                 allowed, rules):
     client = web()
-    _configure(client, csrf, mode="secure-default", ssh_ports="",
+    _configure(client, csrf, mode="secure-default",
                **{f"allow_{route}": "on" for route in allowed})
     assert _applied(tmp_path) == rules
 
 
 def test_the_recommended_preset_drops_every_route(tmp_path, web, csrf):
     client = web()
-    _configure(client, csrf, mode="secure-default", ssh_ports="",
+    _configure(client, csrf, mode="secure-default",
                **{"allow_meshtastic.tcp-4403": "on"})
     _configure(client, csrf, recommended="yes")
     assert _applied(tmp_path) == _rules(DROP[4403], DROP[9443])
@@ -71,10 +71,10 @@ def test_the_recommended_preset_drops_every_route(tmp_path, web, csrf):
 
 def test_a_refused_submission_leaves_the_applied_ruleset_as_it_was(tmp_path, web, csrf):
     client = web()
-    _configure(client, csrf, mode="secure-default", ssh_ports="",
+    _configure(client, csrf, mode="secure-default",
                **{"allow_meshtastic.tcp-4403": "on"})
     before = (tmp_path / SCRIPT).read_bytes()
-    _configure(client, csrf, mode="secure-default", ssh_ports="", ap_enabled="on",
+    _configure(client, csrf, mode="secure-default", ap_enabled="on",
                **{"allow_meshtastic.tcp-9443": "on"})        # an AP without interface/CIDR
     assert (tmp_path / SCRIPT).read_bytes() == before
     assert _applied(tmp_path) == _rules(ACCEPT[4403], DROP[9443])

@@ -27,7 +27,6 @@ def _candidate(**over):
             {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8443,
              "allow_cidrs": ["192.168.178.0/24"]},
         ],
-        "ssh_ports": [],
         "ap": {"enabled": False, "interface": "", "cidr": ""},
         "extra_allow": [],
     }
@@ -37,8 +36,8 @@ def _candidate(**over):
 
 class _FakeSys:
     """Programmable Sys seam. `nft -j list table` serves a listing the TEST precomputes for
-    the exact model the operation will resolve (ownership id is pre-seeded, SSH responses are
-    fixed), so live verification runs the REAL comparison code end to end."""
+    the exact model the operation will resolve (ownership id is pre-seeded),
+    so live verification runs the REAL comparison code end to end."""
 
     def __init__(self):
         self.calls = []
@@ -51,8 +50,6 @@ class _FakeSys:
         self.preexisting = False
         self._loaded = False
         self.tables_listing = {"nftables": [{"table": {"family": "inet", "name": "lhpc"}}]}
-        self.sshd_t = "port 22\n"
-        self.ss_out = ""
 
     def run(self, argv, timeout=30.0, stdin_text=None):
         self.calls.append(argv)
@@ -78,12 +75,8 @@ class _FakeSys:
             self.listing = None
             self._loaded = False
             return 0, "", ""
-        if argv[0] == "sshd":
-            return (0, self.sshd_t, "") if self.sshd_t else (1, "", "no sshd")
         if argv[0] == "systemctl":
             return 0, "", ""
-        if argv[0] == "ss":
-            return 0, self.ss_out, ""
         return 0, "", ""
 
     def boot_id(self):
@@ -109,9 +102,7 @@ def _seed_meta(etc, ownership="fixedid01"):
 def _expected_live_json(cand, ownership="fixedid01", **kw):
     import json as _json
     from lhpc.core import firewall_helper as fh
-    m = fh.resolve_model(cand, ownership_id=ownership,
-                         ssh_scopes=[{"proto": "tcp", "family": "dual", "addr": "*",
-                                      "port": 22}], **kw)
+    m = fh.resolve_model(cand, ownership_id=ownership, **kw)
     listing = fh.expected_listing(m)
     for i, e in enumerate(listing):                       # simulate kernel handles
         for body in e.values():

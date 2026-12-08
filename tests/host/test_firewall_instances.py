@@ -58,7 +58,7 @@ def test_t_f6_a_tick_on_the_base_id_selects_every_instance(tmp_path):
 def test_co16_the_ap_rules_render_the_same_whatever_the_radios(tmp_path):
     def ap_rules(svc):
         fwcfg = dataclasses.replace(svc.config().firewall, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
-        rules = fh.resolve_model(svc.firewall_candidate(fwcfg), ownership_id="t", ssh_scopes=[])["rules"]
+        rules = fh.resolve_model(svc.firewall_candidate(fwcfg), ownership_id="t")["rules"]
         return [r for r in rules if str(r.get("match", "")).startswith("ap-")]
     svc = _svc(tmp_path)
     before = ap_rules(svc)

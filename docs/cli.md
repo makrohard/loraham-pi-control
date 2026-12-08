@@ -320,7 +320,6 @@ lhpc firewall --reset-script  # print the reset script (removes only lhpc-owned 
 # policy (omitted flag = unchanged)
 lhpc firewall --mode secure-default|compatibility
 lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24   # AP DHCP/DNS rules
-lhpc firewall --ssh-ports "22,2222"        # "" = back to automatic detection
 lhpc firewall --allow-endpoints "id1,id2"  # "" = no direct-access exceptions
 lhpc firewall --recommended                # safe preset; not combinable with the flags above
 ```

@@ -1478,7 +1478,7 @@ def test_the_saved_ap_rules_render_dhcp_and_dns_for_the_profile(tmp_path, monkey
     svc.network_ap_now(apply=True)
     cand = svc.firewall_candidate()
     assert cand["ap"] == {"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"}
-    rules = fh.resolve_model(cand, ownership_id="t", ssh_scopes=[])["rules"]
+    rules = fh.resolve_model(cand, ownership_id="t")["rules"]
     dhcp = [r for r in rules if r.get("match") == "ap-dhcp-server"]
     dns = [r for r in rules if r.get("match") == "ap-dns"]
     assert dhcp and all(r["iif"] == "wlan0" and "saddr" not in r for r in dhcp)

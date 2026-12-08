@@ -44,8 +44,7 @@ def _candidate(allow, ingress=()):
     return {"schema": fw.CANDIDATE_SCHEMA, "mode": "secure-default", "endpoints": [ep],
             "proxy_ingress": [{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": port,
                                "allow_cidrs": [allow]} for port in ingress],
-            "ssh_ports": [], "ap": {"enabled": False, "interface": "",
-                                                          "cidr": ""}, "extra_allow": []}
+            "ap": {"enabled": False, "interface": "", "cidr": ""}, "extra_allow": []}
 
 
 # v2 narrows the endpoint and drops v1's proxy ingress, so the apply is transitional (the ingress
@@ -83,8 +82,6 @@ class _Nft:
         if argv[:2] == ["nft", "destroy"]:
             self.loaded = None
             return 0, "", ""
-        if argv[0] == "sshd":
-            return 0, "port 22\n", ""
         return 0, "", ""
 
     def boot_id(self):

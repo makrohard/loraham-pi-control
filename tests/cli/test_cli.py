@@ -1054,17 +1054,15 @@ def test_firewall_cli_leaves_untouched_fields_alone(tmp_path, monkeypatch, capsy
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     assert main(["bootstrap", "--yes"]) == 0
     assert main(["firewall", "--ap", "on", "--ap-interface", "wlan0",
-                 "--ap-cidr", "10.42.0.0/24", "--ssh-ports", "22, 2222"]) == 0
+                 "--ap-cidr", "10.42.0.0/24"]) == 0
     assert main(["firewall", "--mode", "compatibility"]) == 0
     cfg = _fw_cfg(tmp_path)
     assert cfg.mode == "compatibility"
     assert (cfg.ap_enabled, cfg.ap_interface) == (True, "wlan0")   # untouched
-    assert cfg.ssh_ports == (22, 2222)                             # untouched
     capsys.readouterr()
-
-    assert main(["firewall", "--ssh-ports", ""]) == 0              # blank clears, as in the panel
-    assert _fw_cfg(tmp_path).ssh_ports == ()
-    assert _fw_cfg(tmp_path).ap_enabled is True
+    from lhpc.adapters.cli.main import build_parser
+    with pytest.raises(SystemExit):                                # SSH is an open-port row now
+        build_parser().parse_args(["firewall", "--ssh-ports", "22"])
 
 
 @pytest.mark.contract
@@ -1082,7 +1080,7 @@ def test_firewall_cli_recommended_is_exclusive_and_resets(tmp_path, monkeypatch,
 
     assert main(["firewall", "--recommended"]) == 0
     cfg = _fw_cfg(tmp_path)
-    assert (cfg.mode, cfg.ap_enabled, cfg.ssh_ports) == ("secure-default", False, ())
+    assert (cfg.mode, cfg.ap_enabled) == ("secure-default", False)
 
 
 @pytest.mark.contract

@@ -13,6 +13,7 @@ Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
 - [The managed firewall: one command](#the-managed-firewall-one-command)
 - [How it protects your existing configuration](#how-it-protects-your-existing-configuration)
 - [Modes](#modes)
+- [Open ports](#open-ports)
 - [The three status dimensions (and why green is strict)](#the-three-status-dimensions-and-why-green-is-strict)
 - [Scenarios](#scenarios)
 - [Reset / undo](#reset--undo)
@@ -107,8 +108,8 @@ foreign drop.
 
 ## Modes
 
-- **Secure-default** (a dedicated box): `policy drop` input chain. Allows the actual SSH ports,
-  the console/proxy ingress you exposed, the endpoints you ticked, and the baseline (loopback,
+- **Secure-default** (a dedicated box): `policy drop` input chain. Allows the switched-on
+  [open ports](#open-ports) (SSH is one), the console/proxy ingress you exposed, the endpoints you ticked, and the baseline (loopback,
   conntrack, ICMP/ICMPv6, DHCPv4 `67→68` and, with IPv6, DHCPv6 `547→546` client replies on any
   interface, mDNS). Everything else is dropped.
 - **Compatibility** (a foreign firewall exists): no default drop; only lhpc-owned non-loopback
@@ -116,6 +117,32 @@ foreign drop.
 
 **Access-point** server rules (DHCP `68→67` on the AP interface, DNS on UDP+TCP 53) are opt-in and
 need an explicit interface and CIDR.
+
+## Open ports
+
+`[firewall] open_ports` in `config/local.toml` is the one list of ports the secure-default firewall
+lets in beyond the console, the pages and the ticked endpoints (compatibility mode drops nothing
+else, so the rows change nothing there). A row has a name, a port or a range (`8000-8010`), `tcp`
+or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
+
+| Source | Lets in |
+|---|---|
+| `home` | the home network: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10` |
+| `anywhere` | every IPv4 and IPv6 address |
+| CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
+
+**SSH is a row**: `SSH`, tcp 22 from anywhere, on. The firewall never reads sshd: after you move
+sshd to another port, change the row. A box without the list gets it at its first firewall save
+or the first console start after the update: one `SSH` row per port of the old
+`[firewall] ssh_ports` and of every `Port` line in `/etc/ssh/sshd_config` and
+`sshd_config.d/*.conf` (22 when none), plus one row per port of the old `[firewall] extra_allow`.
+
+A secure-default save that switches off (or removes) the last switched-on row whose name starts
+with `SSH` is not saved until you confirm it; when nothing else is open the warning says that only
+the box's screen and keyboard reach it after the apply. **Use recommended settings** keeps the
+switched-on SSH rows and removes every other row. The status line names the switched-on rows
+other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row open from anywhere turns
+it to a warning.
 
 ## The three status dimensions (and why green is strict)
 
@@ -137,7 +164,7 @@ expose something the firewall has not applied is refused with *Firewall changes 
 command to run; that refused Apply completes automatically once Config and Live are verified (a
 later edit needs its own Apply). At boot, nginx binds a remote port only once the firewall is
 verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel](ssh-tunnel.md)
-and re-apply.
+(the SSH open port must be on) and re-apply.
 
 **Port colours.** On the dashboard's webserver card, a live port that answers without
 authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
@@ -152,7 +179,8 @@ reads *blocked by firewall*; a LAN limit is not proven until the cleanup ends.
 Each is a choice in the Firewall panel that regenerates the ruleset. Exposing the console itself
 is the [remote exposure runbook](webserver.md#remote-exposure-runbook).
 
-**Local only** (default): nothing exposed; use an [SSH tunnel](ssh-tunnel.md).
+**Local only** (default): nothing exposed; use an [SSH tunnel](ssh-tunnel.md) (the SSH open port
+must be on).
 
 **Your LAN**: expose the console to a CIDR, then apply the firewall. The rule mirrors the CIDR
 (`ip saddr 192.168.0.0/24 tcp dport 8443 accept`); with the AP rules enabled it is unscoped
@@ -199,7 +227,8 @@ table inet lhpc {
         meta nfproto ipv6 udp sport 547 udp dport 546 accept # DHCPv6 client
         ip daddr 224.0.0.251 udp dport 5353 accept # mDNS (v4)
         ip6 daddr ff02::fb udp dport 5353 accept   # mDNS (v6)
-        tcp dport 22 accept                        # SSH (or your configured ports)
+        meta nfproto ipv4 tcp dport 22 accept      # the SSH open port (anywhere)
+        meta nfproto ipv6 tcp dport 22 accept
         # ... your exposed console/proxy/endpoint allows ...
     }
 }
@@ -216,7 +245,7 @@ radios' stacks still start and the console stays remote over a reboot. Source CI
 direct-access tick follow the applied firewall: a narrowing, widening, tick or untick takes effect
 with the next apply, and the dashboard says *Changes pending* until then. Refused until the apply:
 
-- a mode change, an `extra_allow` edit or an invalid saved configuration: *"Firewall changes
+- a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
   pending — the listener was NOT started. Apply the firewall first, then start '<target>' again."*
 - a listener with no applied row (a newly added radio's, a changed bind address, family or port, a
   loopback listener bound to the network): *"The saved listener is not covered by the applied
@@ -251,11 +280,8 @@ stops first and directs you to `lhpc self-update --repair-integration`.
 
 Out of scope:
 
-- **SSH scope is widened, not narrowed.** SSH ports without an explicit `ListenAddress` (unit
-  `-p`, `ssh.socket`, live sshd sockets, `[firewall] ssh_ports`) get a wildcard allow; an
-  `sshd -T` `ListenAddress` keeps its address and family, and a socket sshd is still listening
-  on keeps its own, so a `ListenAddress` edit cuts nothing before sshd restarts. Pin ports with
-  `[firewall] ssh_ports`.
+- **Open ports are not bound to an address**: a row lets its sources in on every address of the
+  box, and SSH follows its row, not sshd's `Port` or `ListenAddress`.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"
