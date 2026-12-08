@@ -42,6 +42,8 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 Region, GPS mode and fixed position are device settings applied through the managed CLI after start;
 the node identity goes last, through LHPC's script on the same managed Meshtastic library, which waits
 for the node's replies (post-start steps, re-runnable with `lhpc stack poststart meshtastic@<rid>`).
+meshtasticd reboots about 7 s after the GPS mode and node identity writes; the script returns once that reboot is
+over and the API port accepts again, so start reports ready after it.
 The web port is derived, not settable: 9443 on r1, + 133 per further radio; it serves HTTPS only. Upstream meshtastic/web #1464 makes the Add
 Connection dialog default a local address to HTTP in Chromium-based browsers; if it shows HTTP, switch it to HTTPS
 for this box.

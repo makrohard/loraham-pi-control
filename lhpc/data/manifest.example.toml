@@ -1300,7 +1300,9 @@ main = "meshtastic"
   # its outcome is recorded in the post-start sidecar and shown by `lhpc status`. The first three
   # invoke the MANAGED CLI by absolute path via `paths` — never whatever `meshtastic` happens to be on
   # PATH. The node identity runs LHPC's script under that CLI's venv python, also by absolute path:
-  # it waits for the node's replies before it closes, so none is left for the next client.
+  # it waits for the node's replies before it closes, so none is left for the next client, and then
+  # waits out the reboot meshtasticd orders ~7 s after the owner and GPS-mode writes, so the start
+  # reports ready only once the API port accepts again.
   post_steps = [
     { kind = "delay", seconds = 12 },
     # A station that does not move needs no GPS at all: meshtasticd has native fixed-position

@@ -9,6 +9,8 @@
 - `lhpc backup` / `lhpc restore` carry settings and radio logs too, so one file restores a whole box; optional
   password; console download and restore. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
 - The LoRaHAM daemon is v1.7.5: at a stop it frees its GPIO lines before it releases its pin and instance locks.
+- Meshtastic: `lhpc stack start` now waits out the node's reboot that LHPC's settings order, so a client right
+  after the start no longer hits the reboot gap.
 
 ## 0.15.2
 
