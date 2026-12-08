@@ -1,13 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
+Breaking release!
+
+What breaks
+
+- `lhpc secrets …` is gone: the commands are `lhpc backup` and `lhpc restore`; backup files made before 0.16.0 are
+  refused, and a backup needs every stack stopped.
 - SSH is now the "SSH" row of Firewall › Open ports (`lhpc firewall open-port`); `--ssh-ports` is gone and the row
   does not follow a later sshd port move: change the row.
+
+How to fix
+
+- After updating, stop every stack (`lhpc stack stop <stack>@<rid>`) and make a new backup with `lhpc backup`.
 - After updating, check the SSH row's port(s) under Firewall › Open ports, then run the firewall apply command once
   (`sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`) before a reboot.
+
+Main features
+
+- Firewall › Open ports: one list of rows with port ranges, in the console and with `lhpc firewall open-port`.
 - `lhpc backup` / `lhpc restore` carry settings and radio logs too, so one file restores a whole box; optional
-  password; console download and restore. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
+  password; console download and restore.
 - The LoRaHAM daemon is v1.7.5: at a stop it frees its GPIO lines before it releases its pin and instance locks.
 - Meshtastic: `lhpc stack start` now waits out the node's reboot that LHPC's settings order, so a client right
   after the start no longer hits the reboot gap.
