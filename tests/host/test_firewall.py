@@ -1799,10 +1799,12 @@ def test_recommended_preset_keeps_only_the_switched_on_ssh_rows(tmp_path):
     # "Use recommended settings" drops every other open port (never silently keeps an inbound
     # allowance) but keeps the switched-on SSH rows: the preset never closes SSH.
     svc = _svc(tmp_path)
-    _seed_open_ports(tmp_path, [_SSH_ROW, dict(_SSH_ROW, name="SSH 2222", port="2222", on=False), _WAEV_ROW])
+    ssh2222 = dict(_SSH_ROW, name="SSH 2222", port="2222")
+    _seed_open_ports(tmp_path, [_SSH_ROW, ssh2222, dict(_SSH_ROW, name="SSH 2223", port="2223", on=False),
+                                _WAEV_ROW])
     assert svc.firewall_configure(recommended=True).ok
     assert svc.config().firewall.mode == "secure-default"
-    assert _saved_open_ports(tmp_path) == [_SSH_ROW]
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW, ssh2222]
 
 
 def test_ap_enabled_strict_boolean_parse(tmp_path):
@@ -3434,6 +3436,14 @@ def test_closing_ssh_unconfirmed_saves_and_renders_nothing(tmp_path):
     assert not r.ok and "Nothing else is open" in r.summary
     assert svc.firewall_configure(open_ports=[], confirm_close_ssh=True).ok
     assert _saved_open_ports(tmp_path) == [] and script.read_bytes() != before
+    assert svc.firewall_configure(open_ports=[_WAEV_ROW]).ok     # SSH already off: no confirm again
+
+
+def test_switching_off_ssh_while_another_ssh_row_stays_on_needs_no_confirm(tmp_path):
+    svc = _svc(tmp_path)
+    ssh2222 = dict(_SSH_ROW, name="SSH 2222", port="2222")
+    assert svc.firewall_configure(mode="secure-default", open_ports=[_SSH_ROW, ssh2222]).ok
+    assert svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), ssh2222]).ok
 
 
 def test_compatibility_mode_closes_ssh_without_a_confirm(tmp_path):

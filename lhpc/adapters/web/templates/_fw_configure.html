@@ -39,7 +39,7 @@
               <tr{% if new %} class="fw-add-port"{% endif %}>
                 <td><input type="text" name="op_name_{{ i }}" value="{{ r.name }}" size="12" maxlength="32"{% if new %} placeholder="add: e.g. Waev"{% endif %}></td>
                 <td><input type="text" name="op_port_{{ i }}" value="{{ r.port }}" size="10"{% if new %} placeholder="8792 or 8000-8010"{% endif %}></td>
-                <td><select name="op_proto_{{ i }}">{% for p in ('tcp', 'udp') %}<option{{ ' selected' if r.proto == p }}>{{ p }}</option>{% endfor %}</select></td>
+                <td><select name="op_proto_{{ i }}" aria-label="Protocol">{% for p in ('tcp', 'udp') %}<option{{ ' selected' if r.proto == p }}>{{ p }}</option>{% endfor %}</select></td>
                 <td><input type="text" name="op_from_{{ i }}" value="{{ r['from'] }}" size="16" list="fw-from">
                   {% if r.on and r['from'] == 'anywhere' and r is not ssh_row %}<span class="ver ver-red fw-anywhere" title="Every network may connect, the internet included when this box is reachable from it">open to anywhere</span>{% endif %}</td>
                 <td><input type="checkbox" name="op_on_{{ i }}"{{ ' checked' if r.on }}></td>

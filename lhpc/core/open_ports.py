@@ -114,9 +114,9 @@ def sshd_config_ports(etc_root) -> set[int]:
             continue
         for line in lines:
             words = line.split()
-            if len(words) >= 2 and words[0].lower() == "port" and words[1].isdigit():
-                if 1 <= int(words[1]) <= 65535:
-                    ports.add(int(words[1]))
+            if (len(words) >= 2 and words[0].lower() == "port" and words[1].isdigit()
+                    and 1 <= int(words[1]) <= 65535):
+                ports.add(int(words[1]))
     return ports
 
 

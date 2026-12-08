@@ -31,12 +31,14 @@ def test_switched_on_rows_become_one_entry_per_source_and_off_rows_none(tmp_path
     svc = _svc(tmp_path, toml=_rows_toml([
         SSH,
         {"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True},
-        {"name": "Outpost", "port": "8000-8010", "proto": "tcp", "from": "anywhere", "on": False}]))
+        {"name": "Outpost", "port": "8000-8010", "proto": "tcp", "from": "anywhere", "on": True},
+        {"name": "Old", "port": "9000", "proto": "tcp", "from": "anywhere", "on": False}]))
     assert _entries(svc, 22) == [("ipv4", "0.0.0.0/0", 22, 22), ("ipv6", "::/0", 22, 22)]
     assert _entries(svc, 8792) == [("ipv4", "10.0.0.0/8", 8792, 8792), ("ipv4", "172.16.0.0/12", 8792, 8792),
                                    ("ipv4", "192.168.0.0/16", 8792, 8792), ("ipv6", "fc00::/7", 8792, 8792),
                                    ("ipv6", "fe80::/10", 8792, 8792)]
-    assert _entries(svc, 8000) == []                     # off: absent, beside the on rows above
+    assert _entries(svc, 8000) == [("ipv4", "0.0.0.0/0", 8000, 8010), ("ipv6", "::/0", 8000, 8010)]
+    assert _entries(svc, 9000) == []                     # off: absent, beside the on rows above
 
 
 def _etc(tmp_path, main="", drop_in=None):

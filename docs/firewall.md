@@ -131,9 +131,9 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 | `anywhere` | every IPv4 and IPv6 address |
 | CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
 
-**SSH is a row**: `SSH`, tcp 22 from anywhere, on. The firewall never reads sshd: after you move
-sshd to another port, change the row. A box without the list gets it at its first firewall save
-or the first console start after the update: one `SSH` row per port of the old
+**SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the firewall no longer
+reads sshd: after you move sshd to another port, change the row. A box without the list gets it at
+its first firewall save or the first console start after the update: one `SSH` row per port of the old
 `[firewall] ssh_ports` and of every `Port` line in `/etc/ssh/sshd_config` and
 `sshd_config.d/*.conf` (22 when none), plus one row per port of the old `[firewall] extra_allow`.
 
@@ -141,8 +141,8 @@ A secure-default save that switches off (or removes) the last switched-on row wh
 with `SSH` is not saved until you confirm it; when nothing else is open the warning says that only
 the box's screen and keyboard reach it after the apply. **Use recommended settings** keeps the
 switched-on SSH rows and removes every other row. The status line names the switched-on rows
-other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row open from anywhere turns
-it to a warning.
+other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
+anywhere turns it to a warning.
 
 Web: **Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
 row at **Save firewall settings**, and **Yes, close SSH** is the confirm. A switched-on row other
@@ -232,9 +232,9 @@ table inet lhpc {
         meta nfproto ipv6 udp sport 547 udp dport 546 accept # DHCPv6 client
         ip daddr 224.0.0.251 udp dport 5353 accept # mDNS (v4)
         ip6 daddr ff02::fb udp dport 5353 accept   # mDNS (v6)
+        # ... your exposed console/proxy/endpoint allows ...
         meta nfproto ipv4 tcp dport 22 accept      # the SSH open port (anywhere)
         meta nfproto ipv6 tcp dport 22 accept
-        # ... your exposed console/proxy/endpoint allows ...
     }
 }
 ```

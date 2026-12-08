@@ -579,6 +579,18 @@ def _no_host_gpsd(monkeypatch):
     monkeypatch.setattr(gps_mod, "local_gpsd_listening", lambda: False)
 
 
+@pytest.fixture(autouse=True)
+def _no_host_sshd(monkeypatch):
+    """HERMETIC: until a box's open ports are written, a service built without an injected System
+    (every CLI `main()` call) seeds its first rows from the HOST's /etc/ssh: a developer's sshd with
+    `Port 2222` then changes the rows a test sees. Pin that host read (etc_root "/") to an sshd that
+    names no port; a test that needs sshd ports injects a `FakeSystem(etc_root=...)`."""
+    from lhpc.core import open_ports
+    real = open_ports.sshd_config_ports
+    monkeypatch.setattr(open_ports, "sshd_config_ports",
+                        lambda etc_root: set() if str(etc_root) == "/" else real(etc_root))
+
+
 @pytest.fixture
 def lane_split_manifest(tmp_path):
     """The shipped manifest with meshtastic's jsoncpp require held on `stable` + `dev` only, written beside the test:

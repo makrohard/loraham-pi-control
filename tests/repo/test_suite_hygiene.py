@@ -92,6 +92,23 @@ def test_a_process_running_on_the_host_is_invisible_to_the_suite(monkeypatch, tm
         host.wait(5)
 
 
+def test_the_hosts_sshd_config_is_invisible_to_the_suite(monkeypatch, tmp_path, capsys):
+    """tests/README rule 4: a box without saved open ports seeds its SSH rows from sshd's `Port` lines.
+    Through a CLI `main()` that read went to the developer's own /etc/ssh, so a host sshd on 2222
+    changed the rows a test saw. Any host read now fails this test (the conftest pin answers for "/")."""
+    from lhpc.adapters.cli.main import main
+    from lhpc.core import open_ports
+
+    def no_host_files(*_a):
+        raise AssertionError("the suite read the host's /etc/ssh")
+    monkeypatch.setattr(open_ports, "Path", no_host_files)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    capsys.readouterr()
+    assert main(["firewall", "open-port", "list"]) == 0
+    assert "SSH" in capsys.readouterr().out
+
+
 # Written with a character class so this module does not cite them itself.
 _ABSENT_PLAN_CITATION = re.compile(rb"plans/PLAN[-]")
 

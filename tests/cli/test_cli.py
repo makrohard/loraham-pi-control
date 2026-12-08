@@ -1085,7 +1085,8 @@ def test_firewall_cli_open_port_add_switch_remove_list(tmp_path, monkeypatch, ca
     capsys.readouterr()
 
     assert main(["firewall", "open-port", "add", "waev", "9000"]) == 1        # names are unique, case ignored
-    assert "used twice" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "used twice" in out and "close-ssh" not in out                     # the SSH confirm hint only on SSH
     assert main(["firewall", "open-port", "off", "waev"]) == 0
     assert _rows(tmp_path)["Waev"]["on"] is False
     assert main(["firewall", "open-port", "on", "Waev"]) == 0
