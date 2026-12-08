@@ -5,7 +5,7 @@ from htmlq import parse
 from lhpc.core import secrets_backup, service_secrets
 
 
-def test_the_block_shows_exactly_the_two_commands_and_the_download_form(web, monkeypatch):
+def test_the_block_shows_exactly_the_two_commands_the_download_and_the_upload_form(web, monkeypatch):
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
         AssertionError("rendering the block runs no command")))
@@ -23,8 +23,12 @@ def test_the_block_shows_exactly_the_two_commands_and_the_download_form(web, mon
     assert boxes == ["lhpc backup",
                      "lhpc restore $HOME/lhpc-backup-HOSTNAME-YYYYMMDDTHHMMSSZ.tar"]
     assert "not executed by LHPC" in seg.text
-    (form,) = seg.find("form")
-    assert form.attrs["method"] == "post" and form.attrs["action"] == "/backup/download"
+    down, up = seg.find("form")
+    assert [(f.attrs["method"], f.attrs["action"], f.attrs.get("enctype")) for f in (down, up)] == [
+        ("post", "/backup/download", None), ("post", "/backup/upload", "multipart/form-data")]
     assert [(i.attrs.get("type"), i.attrs["name"]) for i in seg.find("input")] == [
-        ("hidden", "_csrf"), ("password", "password"), ("password", "password_again")]
-    assert [b.text.strip() for b in seg.within(form).find("button")] == ["Download backup"] and not seg.find("a")
+        ("hidden", "_csrf"), ("password", "password"), ("password", "password_again"),
+        ("hidden", "_csrf"), ("file", "file"), ("password", "password")]
+    assert [b.text.strip() for b in seg.within(down).find("button")] == ["Download backup"] and not seg.find("a")
+    assert [b.text.strip() for b in seg.within(up).find("button")] == ["Show restore plan"]
+    assert "(up to 1 GB; bigger: lhpc restore on the box)" in seg.text

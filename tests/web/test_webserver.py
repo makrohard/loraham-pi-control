@@ -1886,8 +1886,8 @@ def test_only_the_server_ca_certificate_skips_the_client_cert_gate(tmp_path, kw)
     assert [name for name, _ in ungated] == ["= /webserver/ca.crt"]
     ca_body, root_body = ungated[0][1], dict(locs)["/"]
     assert ca_body[0] == "proxy_pass http://lhpc_waitress/webserver/ca.crt;"     # fixed upstream URI
-    assert root_body[:2] == [_GATE, "proxy_pass http://lhpc_waitress;"]
-    assert ca_body[1:] == root_body[2:]                                           # same Host + evidence headers
+    assert root_body[:3] == [_GATE, "client_max_body_size 1g;", "proxy_pass http://lhpc_waitress;"]  # backup upload
+    assert ca_body[1:] == root_body[3:]                                           # same Host + evidence headers
 
 
 def test_not_exposed_forces_loopback_listen_even_with_stale_bind(tmp_path):

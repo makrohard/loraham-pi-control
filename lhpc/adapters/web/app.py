@@ -30,6 +30,7 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from html.parser import HTMLParser
+from pathlib import Path as _Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from flask import (
@@ -69,6 +70,7 @@ from lhpc.core import meshcore_mode as _meshcore_mode
 from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
+from lhpc.core import secrets_backup as _sb
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
 from lhpc.core.doctor_findings import GROUPS as _DOCTOR_GROUP_IDS
 from lhpc.core.services import ControllerService
@@ -434,6 +436,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                       SESSION_COOKIE_SECURE=False)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
     _passphrases = app.extensions["lhpc_passphrases"] = OneShot()
+    # The backup restore's plan, digest and password between its two steps (30 min); the staged
+    # upload of an earlier console run is removed at start.
+    _restores = app.extensions["lhpc_restores"] = OneShot(ttl_s=1800.0)
+    _sb.drop_upload(_Path(service.runtime_root) / "state")
 
     def _csrf_token() -> str:
         if "_csrf" not in session:
@@ -3472,6 +3478,73 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                          mimetype="application/octet-stream")              # the response closes the file
         resp.content_length = _os.fstat(fd).st_size        # not set for a file object; no-store: _SECURITY_HEADERS
         return resp
+
+    def _backup_back():
+        return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+
+    @app.post("/backup/upload")
+    def backup_upload():
+        """A5 restore, step 1: the uploaded file is staged as it is (state/backup-upload, 0600) and
+        checked like `lhpc restore` without --overwrite; the plan page. Nothing on the box changes."""
+        if not _csrf_ok():
+            abort(400)
+        state = _Path(service.runtime_root) / "state"
+        _restores.clear()
+        up, password = request.files.get("file"), request.form.get("password", "")
+        if up is None or not up.filename:
+            _sb.drop_upload(state)
+            flash("Choose a backup file. Nothing was changed.", "err")
+            return _backup_back()
+        try:
+            digest, encrypted = _sb.stage_upload(state, up.stream)
+        except OSError as exc:
+            flash(f"The upload could not be stored ({exc.strerror or exc}); nothing was changed.", "err")
+            return _backup_back()
+        if encrypted and not password:
+            _sb.drop_upload(state)
+            flash("This file has a password: choose it again and type its password. Nothing was changed.", "err")
+            return _backup_back()
+        r = service.secrets_restore(str(state / _sb.UPLOAD), password=password or None, from_console=True)
+        if not r.ok:
+            _sb.drop_upload(state)
+            flash(r.summary, "err")
+            return _backup_back()
+        token = _restores.put({"plan": r.data["plan"], "digest": digest, "password": password or None})
+        stops = [f"lhpc stack stop {k}" for s in service.stacks() if service.stack_running(s.id)
+                 for k in _instances.stop_keys(service, s.id)]
+        return render_template("backup_restore.html", details=r.details, stops=stops, token=token, done=None)
+
+    @app.post("/backup/restore")
+    def backup_restore():
+        """A5 restore, step 2: with the word `overwrite` the plan shown is applied (`lhpc restore
+        --overwrite`) unless the staged file or the box changed since; Cancel applies nothing. The
+        staged file and the kept plan are gone afterwards either way."""
+        if not _csrf_ok():
+            abort(400)
+        state = _Path(service.runtime_root) / "state"
+        kept = _restores.take(request.form.get("token", ""))
+        try:
+            if request.form.get("cancel"):
+                flash("Restore cancelled; nothing was changed.", "ok")
+                return _backup_back()
+            if kept is None:
+                flash("The restore plan expired or was replaced: upload the file again. Nothing was changed.", "err")
+                return _backup_back()
+            if request.form.get("word", "") != "overwrite":
+                flash("Type the word overwrite to restore. Nothing was changed.", "err")
+                return _backup_back()
+            if _sb.upload_digest(state) != kept["digest"]:
+                flash("The uploaded file changed after the plan was shown: upload it again. Nothing was changed.",
+                      "err")
+                return _backup_back()
+            r = service.secrets_restore(str(state / _sb.UPLOAD), choice="overwrite", password=kept["password"],
+                                        expected_plan=kept["plan"], from_console=True)
+        finally:
+            _sb.drop_upload(state)
+        if not r.ok:
+            flash(" ".join([r.summary, *r.next_commands]), "err")
+            return _backup_back()
+        return render_template("backup_restore.html", details=r.details, stops=[], token=None, done=r)
 
     @app.post("/operator/callsign")
     def operator_callsign_save():

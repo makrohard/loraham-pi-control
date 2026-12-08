@@ -7,7 +7,7 @@
 - After updating, check the SSH row's port(s) under Firewall › Open ports, then run the firewall apply command once
   (`sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`) before a reboot.
 - `lhpc backup` / `lhpc restore` carry settings and radio logs too, so one file restores a whole box; optional
-  password; console download. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
+  password; console download and restore. Breaks: `lhpc secrets …` removed, old backups refused; make a new one.
 
 ## 0.15.2
 

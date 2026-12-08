@@ -258,11 +258,13 @@ class SecretsOpsMixin:
 
     @invalidates_snapshot
     def secrets_restore(self, file: str, *, only_pki: bool = False, choice: str = "",
-                        expected_plan: dict | None = None, password: str | None = None) -> ActionResult:
+                        expected_plan: dict | None = None, password: str | None = None,
+                        from_console: bool = False) -> ActionResult:
         """Check the backup (pass 1, on a private snapshot), print the plan; with `choice` "yes"
         (no target exists) or "overwrite", apply it (pass 2) under the locks, after classifying
         the box AGAIN and refusing if it differs from the plan shown (`expected_plan`, or the one
-        computed here before the locks). An encrypted file is decrypted with `password` into the snapshot."""
+        computed here before the locks). An encrypted file is decrypted with `password` into the snapshot.
+        `from_console`: the console's own restore (it holds the controller lock shared, so not exclusive)."""
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
         state = root / "state"
@@ -307,12 +309,12 @@ class SecretsOpsMixin:
                                     f"({exc.strerror or exc}); no target was changed.")
             finally:
                 os.close(fd)
-            return self._secrets_restore_snap(root, snap, only_pki, choice, expected_plan)
+            return self._secrets_restore_snap(root, snap, only_pki, choice, expected_plan, from_console)
         finally:
             if snap >= 0:
                 os.close(snap)
 
-    def _secrets_restore_snap(self, root, snap, only_pki, choice, expected_plan) -> ActionResult:
+    def _secrets_restore_snap(self, root, snap, only_pki, choice, expected_plan, from_console) -> ActionResult:
         from . import secrets_backup as sb
         bases = {c.state_root for s in self.stacks() for c in s.components if c.state_root}
         try:
@@ -339,7 +341,7 @@ class SecretsOpsMixin:
         plan, lines = self._secrets_plan(root, snap, archive, only_pki)
         shown = expected_plan if expected_plan is not None else plan
         head = [*lines]
-        if self._secrets_console_running():
+        if not from_console and self._secrets_console_running():
             head.append(f"  The console must be stopped first: {_CONSOLE_STOP}; start it again "
                         f"afterwards: {_CONSOLE_START}")
         if choice not in ("yes", "overwrite"):
@@ -351,7 +353,7 @@ class SecretsOpsMixin:
                                 "creates. To replace them: --overwrite.", details=head,
                                 data={"plan": plan})
         try:
-            with self._secrets_locked("restore", console=True):
+            with self._secrets_locked("restore", console=not from_console):
                 running = self._secrets_running(every=not only_pki)
                 if running:
                     return ActionResult(False, f"A stack is running: {', '.join(running)}. Stop it "
@@ -391,9 +393,9 @@ class SecretsOpsMixin:
             busy.details = head + busy.details
             return busy
         ca_changed = old_ca is not None and _cert_der(old_ca) != _cert_der(sb.member_bytes(snap, _CLIENT_CA))
-        return self._secrets_restored(done, now, only_pki, head, ca_changed)
+        return self._secrets_restored(done, now, only_pki, head, ca_changed, from_console)
 
-    def _secrets_restored(self, done, plan, only_pki, head, ca_changed) -> ActionResult:
+    def _secrets_restored(self, done, plan, only_pki, head, ca_changed, from_console) -> ActionResult:
         from . import secrets_backup as sb
         nxt, details = [], [*head, "", f"  restored: {', '.join(done) or '(nothing)'}"]
         other_box = plan["hostname"] != socket.gethostname()
@@ -409,6 +411,6 @@ class SecretsOpsMixin:
                 nxt.append("lhpc webserver apply")
             details.append("  Start your stacks; each start writes its files from the restored settings. "
                            "Missing sources: lhpc install <stack>.")
-        nxt.append(_CONSOLE_START)
+        nxt.append(_CONSOLE_START.replace("start", "restart") if from_console else _CONSOLE_START)
         return ActionResult(True, "Backup restored.", details=details, next_commands=nxt,
                             data={"restored": done})

@@ -239,11 +239,17 @@ default.
   the runtime root's `state/` as a file without a name, so no copy stays on the box. The download holds
   every key and secret of this box and is open to whoever can open the console in its access mode (see
   [webserver](webserver.md)).
+- The same panel restores such a file (**Show restore plan**: the file, and its password if it has
+  one; up to 1 GB, bigger files: `lhpc restore` on the box). The page shows the plan of `restore`;
+  **Restore** with the word `overwrite` applies it, refused like `restore --overwrite`, while the
+  console keeps running; restart it afterwards, and the browser then needs a client certificate of
+  the restored box (your old one). The upload waits in `state/backup-upload` (mode `0600`) until
+  Restore or Cancel.
 - The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
   a new certificate with `lhpc webserver cert reissue <label>`.
-- `restore` needs the console stopped (`systemctl --user stop lhpc-web`, start it afterwards) and,
-  for a full restore, every stack stopped, the daemon too. It checks the whole file, names the
-  LHPC that made it and prints what it would overwrite, create and leave; without a flag it
+- `restore` on the command line needs the console stopped (`systemctl --user stop lhpc-web`, start it
+  afterwards) and, for a full restore, every stack stopped, the daemon too. It checks the whole file,
+  names the LHPC that made it and prints what it would overwrite, create and leave; without a flag it
   changes nothing. `--yes` applies only when no target exists; `--overwrite` replaces them (on a
   terminal you type `overwrite`). A file from LHPC 0.15.x or older is refused; one from an older
   LHPC than this one needs the CHANGELOG's "Upgrading from" steps since its version.

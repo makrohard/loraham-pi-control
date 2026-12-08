@@ -308,6 +308,50 @@ def file_digest(fd: int) -> tuple[int, str]:
         os.lseek(fd, 0, os.SEEK_SET)
 
 
+UPLOAD = "backup-upload"     # in state/: the console's ONE staged upload (Restore), removed after use
+
+
+def stage_upload(state: Path, stream) -> tuple[str, bool]:
+    """Write the uploaded `stream` as it is (encrypted stays encrypted) to state/backup-upload, mode
+    0600, after removing an older one; returns (its sha256, encrypted). Nothing is left on an error."""
+    dirfd = os.open(state, _DIR_FLAGS)
+    try:
+        drop_upload(state)
+        fd = create_file(dirfd, UPLOAD)
+        try:
+            while b := stream.read(_CHUNK):
+                _write_all(fd, b)
+            os.fsync(fd)
+            staged = (file_digest(fd)[1], is_encrypted(fd))
+        except BaseException:
+            discard(fd, dirfd, UPLOAD)
+            raise
+        os.close(fd)
+        return staged
+    finally:
+        os.close(dirfd)
+
+
+def upload_digest(state: Path) -> str | None:
+    """sha256 of the staged upload; None when there is none."""
+    try:
+        fd = os.open(state / UPLOAD, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        return file_digest(fd)[1]
+    finally:
+        os.close(fd)
+
+
+def drop_upload(state: Path) -> None:
+    """Remove the staged upload, if any."""
+    try:
+        os.unlink(state / UPLOAD)
+    except FileNotFoundError:
+        pass
+
+
 def backup_details(out: str, size: int, digest: str, members: list, roots: list, absent: list,
                    encrypted: bool) -> list:
     """The lines a written backup prints: where, how big, what is in it, and how to keep it."""

@@ -942,6 +942,7 @@ http {{
         location / {{
             # Access-mode enforcement (revoked client cert => FAILED => rejected here).
             if ($lhpc_need_auth) {{ return 403; }}
+            client_max_body_size 1g;
 
             proxy_pass http://lhpc_waitress;
 {_PROXY_TO_APP}        }}

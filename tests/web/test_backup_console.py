@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import tarfile
 from pathlib import Path
@@ -146,3 +147,140 @@ def test_a_download_with_a_password_opens_with_gpg_d(box, tmp_path):
     subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], capture_output=True, check=False)
     assert out.returncode == 0, out.stderr
     assert "config/secrets/xr_pw" in _archive(out.stdout)
+
+
+def _tree(root: Path) -> dict:
+    """Every file under config/ and state/ but the lock files, with its bytes."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and p.parent != root / "state/locks"}
+
+
+def _upload(client, token, body: bytes, password: str = ""):
+    """Step 1: the upload form of the Backup panel."""
+    return client.post("/backup/upload", data={"_csrf": token, "password": password, "_slot": "slot-restore",
+                                               "file": (io.BytesIO(body), "lhpc-backup.tar")},
+                       content_type="multipart/form-data")
+
+
+def _planned(client, token, body: bytes, password: str = ""):
+    """Step 1 to the plan page: (its text, the restore token in its form)."""
+    r = _upload(client, token, body, password)
+    assert r.status_code == 200, r.status_code
+    page = parse(r.get_data(as_text=True))
+    return page.within(page.by_id("backup-restore")).text, page.find("input", name="token")[0]["value"]
+
+
+@pytest.fixture
+def staged(box):
+    """(client, csrf, root, tree of the backup) with a plain backup of the box uploaded and its plan shown;
+    the box's secret was changed and secrets.toml removed after the backup."""
+    c, token, root = box
+    body = c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data()
+    want = _tree(root)
+    (root / "config/secrets/xr_pw").write_bytes(b"CHANGED")
+    (root / "config/secrets.toml").unlink()
+    from lhpc.core import selfupdate
+    with selfupdate.controller_runtime_lock(Paths(runtime_root=root), exclusive=False):     # the running console
+        plan, restore = _planned(c, token, body)
+    return c, token, root, want, plan, restore
+
+
+def test_an_upload_shows_the_plan_and_overwrite_restores_the_backup_under_the_running_console(staged):
+    """T20: step 1 writes nothing but the staged file (0600) and shows the plan; `overwrite` restores
+    the backup's tree (config/tls too) while the console holds its lock shared, and leaves no staged file."""
+    from lhpc.core import selfupdate
+    c, token, root, want, plan, restore = staged
+    assert "OVERWRITTEN (4): config/tls, config/secrets," in plan and "CREATED (1): config/secrets.toml" in plan, plan
+    assert "made by LHPC" in plan
+    assert "The console must be stopped first" not in plan
+    staged_file = root / "state" / sb.UPLOAD
+    assert stat.S_IMODE(staged_file.stat().st_mode) == 0o600
+    assert (root / "config/secrets/xr_pw").read_bytes() == b"CHANGED"
+    with selfupdate.controller_runtime_lock(Paths(runtime_root=root), exclusive=False):     # the running console
+        r = c.post("/backup/restore", data={"_csrf": token, "token": restore, "word": "overwrite",
+                                            "_slot": "slot-restore"})
+    assert r.status_code == 200, r.status_code
+    page = parse(r.get_data(as_text=True))
+    shown = page.within(page.by_id("backup-restore")).text
+    assert "Backup restored." in shown and "systemctl --user restart lhpc-web" in shown, shown
+    assert "the browser needs a client certificate of the restored box's certificates (your old one)" in shown
+    assert not staged_file.exists()
+    assert _tree(root) == want
+
+
+@pytest.mark.parametrize("case", ["no word", "wrong word", "cancel", "staged file changed", "box changed",
+                                  "stack running", "token used twice"])
+def test_a_restore_step_two_that_is_refused_writes_nothing_and_removes_the_staged_file(staged, monkeypatch, case):
+    """T20: a missing or wrong word, Cancel, a staged file or a box changed after the plan, a running
+    stack and a used token change no target; the staged file is gone afterwards."""
+    c, token, root, _want, _plan, restore = staged
+    form = {"_csrf": token, "token": restore, "word": "overwrite", "_slot": "slot-restore"}
+    said = {"no word": "Type the word overwrite to restore. Nothing was changed.",
+            "wrong word": "Type the word overwrite to restore. Nothing was changed.",
+            "cancel": "Restore cancelled; nothing was changed.",
+            "staged file changed": "The uploaded file changed after the plan was shown: upload it again.",
+            "box changed": "state changed; run restore again. No target was changed.",
+            "stack running": "A stack is running: graywolf. Stop it first; no target was changed.",
+            "token used twice": "The restore plan expired or was replaced: upload the file again."}[case]
+    if case == "no word":
+        del form["word"]
+    elif case == "wrong word":
+        form["word"] = "yes"
+    elif case == "cancel":
+        form["cancel"] = "1"
+    elif case == "staged file changed":
+        with open(root / "state" / sb.UPLOAD, "ab") as f:
+            f.write(b"\0" * 512)
+    elif case == "box changed":
+        (root / "config/secrets.toml").write_text("[y]\n")                       # CREATED -> OVERWRITTEN
+    elif case == "stack running":
+        monkeypatch.setattr("lhpc.core.instances.running_keys", lambda svc, sid: {"graywolf": ["graywolf@r1"]}.get(sid, []))
+        monkeypatch.setattr(ControllerService, "stack_running", lambda self, s: s == "graywolf")
+    elif case == "token used twice":
+        assert c.post("/backup/restore", data={**form, "cancel": "1"}).status_code == 302
+    before = _tree(root)
+    before.pop("state/" + sb.UPLOAD, None)                                   # staged by step 1 (not after a Cancel)
+    r = c.post("/backup/restore", data=form)
+    _refused_on_the_page(c, r, said)
+    assert _tree(root) == before and not (root / "state" / sb.UPLOAD).exists()
+
+
+def test_the_plan_page_names_the_stop_command_of_a_running_stack(box, monkeypatch):
+    c, token, root = box
+    body = c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data()
+    monkeypatch.setattr("lhpc.core.instances.running_keys", lambda svc, sid: {"graywolf": ["graywolf@r1"]}.get(sid, []))
+    monkeypatch.setattr("lhpc.core.instances.stop_keys", lambda svc, sid: ["graywolf@r1"] if sid == "graywolf" else [])
+    monkeypatch.setattr(ControllerService, "stack_running", lambda self, s: s == "graywolf")
+    plan, _restore = _planned(c, token, body)
+    assert "A stack is running; stop every stack before Restore: lhpc stack stop graywolf@r1" in plan, plan
+
+
+def test_the_upload_needs_the_pages_csrf_token_and_a_file(box):
+    c, token, root = box
+    before = _names(root)
+    assert c.post("/backup/upload", data={"_csrf": "forged", "file": (io.BytesIO(b"x"), "f.tar")},
+                  content_type="multipart/form-data").status_code == 400
+    assert c.post("/backup/restore", data={"_csrf": "forged"}).status_code == 400
+    r = c.post("/backup/upload", data={"_csrf": token, "_slot": "slot-restore"}, content_type="multipart/form-data")
+    _refused_on_the_page(c, r, "Choose a backup file. Nothing was changed.")
+    assert _names(root) == before
+
+
+def test_a_file_that_is_no_backup_is_refused_at_the_upload_and_not_kept(box):
+    c, token, root = box
+    before = _names(root)
+    _refused_on_the_page(c, _upload(c, token, b"not a tar" * 100), "Restore refused: ")
+    assert _names(root) == before
+
+
+@pytest.mark.needs_gpg
+def test_an_upload_with_a_password_asks_for_it_and_shows_the_plan_with_it(box):
+    c, token, root = box
+    body = c.post(URL, data={"_csrf": token, "password": "correct horse", "password_again": "correct horse",
+                             "_slot": "slot-backup"}).get_data()
+    before = _names(root)
+    _refused_on_the_page(c, _upload(c, token, body), "This file has a password: choose it again and type its "
+                                                      "password. Nothing was changed.")
+    assert _names(root) == before
+    plan, _restore = _planned(c, token, body, "correct horse")
+    assert "LEFT AS IT IS" in plan and "made by LHPC" in plan, plan

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
+{% block title %}Restore backup — LoRaHAM Pi Control{% endblock %}
+{% block content %}
+  {# The console restore (A5): step 1 shows the plan of `lhpc restore`, step 2 its result. #}
+  <div class="card" id="backup-restore">
+    {% if done %}
+      <header><h2>{{ done.summary }}</h2></header>
+      <div class="body">
+        <pre class="next">{% for d in details %}{{ d }}
+{% endfor %}</pre>
+        <p>Next, in a shell on this box:</p>
+        <pre class="next">{% for c in done.next_commands %}{{ c }}
+{% endfor %}</pre>
+        {% if 'config/tls' in done.data.restored %}
+          <p class="depnote depnote-warn">After the restart, the browser needs a client certificate of the
+            restored box's certificates (your old one).</p>
+        {% endif %}
+        <a class="btnlink" href="{{ url_for('stacks_overview') }}#controller-backup-secrets">Back</a>
+      </div>
+    {% else %}
+      <header><h2>Restore this backup?</h2></header>
+      <div class="body">
+        <p>Restore plan (no target was changed):</p>
+        <pre class="next">{% for d in details %}{{ d }}
+{% endfor %}</pre>
+        {% if stops %}
+          <p class="depnote depnote-warn">A stack is running; stop every stack before Restore:</p>
+          <pre class="next">{% for c in stops %}{{ c }}
+{% endfor %}</pre>
+        {% endif %}
+        <form method="post" action="{{ url_for('backup_restore') }}" class="act">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+          <input type="hidden" name="token" value="{{ token }}">
+          <input type="hidden" name="_slot" value="slot-restore">{# the result shows in the Backup panel #}
+          <label>Type <code>overwrite</code> to restore: <input type="text" name="word" autocomplete="off"></label>
+          <button type="submit" class="warnbtn">Restore</button>
+          <button type="submit" name="cancel" value="1">Cancel</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

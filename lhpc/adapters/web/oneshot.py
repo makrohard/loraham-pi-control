@@ -1,4 +1,5 @@
-"""A process-local one-shot slot for a secret the console shows exactly once (the p12 passphrase).
+"""A process-local one-shot slot for a secret the console shows exactly once (the p12 passphrase),
+or keeps for one next step (the backup restore's plan and password).
 
 The secret never enters the session cookie (Flask's cookie is signed, not encrypted): the POST stores
 it here under a random nonce and redirects with the nonce only; the next GET takes it and renders it.
@@ -17,7 +18,7 @@ class OneShot:
         self.ttl_s = ttl_s
         self.clock = clock
         self._lock = threading.Lock()
-        self._entries: dict[str, tuple[str, float]] = {}
+        self._entries: dict[str, tuple[object, float]] = {}
 
     def __len__(self) -> int:
         with self._lock:
@@ -27,7 +28,7 @@ class OneShot:
         for nonce in [n for n, (_v, until) in self._entries.items() if until <= now]:
             del self._entries[nonce]
 
-    def put(self, value: str) -> str:
+    def put(self, value: object) -> str:
         """Store `value`; returns the nonce that takes it once."""
         nonce = secrets.token_hex(16)
         with self._lock:
@@ -36,9 +37,14 @@ class OneShot:
             self._entries[nonce] = (value, now + self.ttl_s)
         return nonce
 
-    def take(self, nonce: str) -> str | None:
+    def take(self, nonce: str) -> object | None:
         """The value once, then never again; None for an unknown or expired nonce."""
         with self._lock:
             self._prune(self.clock())
             entry = self._entries.pop(nonce, None)
         return entry[0] if entry else None
+
+    def clear(self) -> None:
+        """Forget every entry (a new upload replaces the pending restore)."""
+        with self._lock:
+            self._entries.clear()

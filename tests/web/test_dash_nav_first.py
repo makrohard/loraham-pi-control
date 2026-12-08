@@ -95,7 +95,8 @@ def test_exactly_the_pages_with_no_place_use_the_default_nav():
     tdir = pathlib.Path(webpkg.__file__).parent / "templates"
     default = {p.name for p in tdir.glob("*.html") if '{% extends "base.html" %}' in p.read_text() and "block nav" not in p.read_text()}
     assert default == {"confirm.html", "confirm_radio.html", "kill_confirm.html", "power_confirm.html", "network_confirm.html",
-                       "webserver_replace_confirm.html", "auto_install_confirm.html", "error.html", "updating.html", "hmac_apply.html"}
+                       "webserver_replace_confirm.html", "auto_install_confirm.html", "error.html", "updating.html", "hmac_apply.html",
+                       "backup_restore.html"}
 
 
 @pytest.mark.parametrize("query", ["", "?radio=r1"])
