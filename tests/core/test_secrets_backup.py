@@ -1385,3 +1385,36 @@ def test_a_member_under_logs_that_is_no_radio_log_is_refused(tmp_path, name, kin
     r = _svc(b).secrets_restore(str(p), choice="yes")
     assert (r.ok, r.summary) == (False, f"Restore refused: not a complete LHPC backup ({why}). No target was "
                                         "changed.")
+
+
+@pytest.mark.needs_gpg
+def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_compression(tmp_path, monkeypatch):
+    """T14: a backup and a restore with a password through the CLI: the password is in no argv and no
+    environment of any process started; gpg reads it from a pipe, keeps no symmetric-key cache, does
+    not compress, runs in <root>/state/gnupg, and its agent is stopped after each run."""
+    from lhpc.adapters.cli import main as cli
+    a, b = _root(tmp_path, "a"), _root(tmp_path, "b")
+    _seed(a)
+    secret = "PW-PROBE-51c9"
+    pw = tmp_path / "pw"
+    pw.write_text(secret + "\n")
+    calls, real = [], sb.subprocess.run
+
+    def record(argv, *args, **kw):
+        calls.append((list(argv), dict(kw.get("env") or os.environ)))
+        return real(argv, *args, **kw)
+    monkeypatch.setattr(sb.subprocess, "run", record)
+    for svc, argv in ((_svc(a), ["backup", str(tmp_path / "f.gpg"), "--password-file", str(pw)]),
+                      (_svc(b), ["restore", str(tmp_path / "f.gpg"), "--password-file", str(pw)])):
+        monkeypatch.setattr(cli, "ControllerService", lambda svc=svc: svc)
+        assert cli.main(argv) == 0
+    for argv, env in calls:
+        assert not any(secret in x for x in argv) and not any(secret in v for v in env.values()), argv
+    runs = [" ".join(argv) for argv, _env in calls]
+    gpg = [r for r in runs if r.startswith("gpg ")]
+    assert len(gpg) == 2 and "--symmetric" in gpg[0] and "--decrypt" in gpg[1], runs
+    for r, root in zip(gpg, (a, b)):
+        home = f"--homedir {root / 'state/gnupg'} "
+        assert r.startswith("gpg " + home) and "--passphrase-fd " in r and "--no-symkey-cache" in r, r
+        assert runs[runs.index(r) + 1] == f"gpgconf {home}--kill gpg-agent", runs
+    assert "--compress-algo none" in gpg[0]

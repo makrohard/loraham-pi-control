@@ -97,6 +97,7 @@ markers = [
   "no_default_hardware: opt OUT of the test-baseline hardware setup so the test sees the true fresh-install default (no radio hardware configured).",
   "no_default_display: opt OUT of the test-baseline graphical session, so the test sees the real compositor-socket detection (headless).",
   "no_default_user_bus: opt OUT of the test-baseline user D-Bus package (dbus-user-session), so the test sees the real socket-unit probe.",
+  "needs_gpg: runs the host `gpg` (a backup with a password). Skipped, with the reason, without it; FAILS under CI (`CI` is 1 or true), where it is declared. Applied per test by tests/conftest.py's pytest_runtest_setup.",
   "needs_git_checkout: needs the repository's own `.git` (it clones the checkout or reads its history). Skipped, with the reason, in a source export (`git archive`, a tarball); FAILS under CI (`CI` is 1 or true), which must run from a git checkout. Applied per test by tests/conftest.py's pytest_runtest_setup.",
 ]
 

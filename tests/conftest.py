@@ -62,6 +62,15 @@ def pytest_runtest_setup(item):
                 pytest.fail("no .git in this checkout — CI must run from a git checkout "
                             "(needs_git_checkout)", pytrace=False)
             pytest.skip("not a git checkout (needs_git_checkout)")
+    # A backup with a password runs the host `gpg` (an optional dependency): the same rule.
+    if item.get_closest_marker("needs_gpg"):
+        import shutil
+
+        import ci_env
+        if shutil.which("gpg") is None:
+            if ci_env.under_ci():
+                pytest.fail("no gpg on this CI host (needs_gpg)", pytrace=False)
+            pytest.skip("gpg is not installed (needs_gpg; sudo apt install gpg)")
 
 
 from lhpc.core.services import ControllerService

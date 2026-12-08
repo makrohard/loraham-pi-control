@@ -196,6 +196,11 @@ class SelfUpdateOpsMixin:
                  # automatic retry stays deferred; the console's Retry still works.
                  "purpose": "AP client detection — the automatic preferred-Wi-Fi retry runs "
                             "only while no client is connected to the box's AP"},
+                {"what": "gpg", "required": False,
+                 "satisfied": have_cmd("gpg", "/usr/bin/gpg", "/bin/gpg"),
+                 "install": "sudo apt install -y gpg",
+                 # OPTIONAL: only a backup or restore with a password runs gpg.
+                 "purpose": "a backup with a password (lhpc backup --password)"},
                 {"what": "systemd (systemctl, loginctl)", "required": False,
                  "satisfied": (have_cmd("systemctl", "/usr/bin/systemctl", "/bin/systemctl")
                                and have_cmd("loginctl", "/usr/bin/loginctl", "/bin/loginctl")),

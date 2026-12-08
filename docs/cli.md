@@ -517,14 +517,15 @@ lhpc webserver cert discard-export <label>
 ---
 
 ### backup
-`lhpc backup [<file>]` — one file with the box's certificates, secrets, stack identities, settings and radio
-logs; default file `~/lhpc-backup-<host>-<UTC time>.tar`. What it holds and how a restore behaves:
+`lhpc backup [<file>] [--password | --password-file F]` — one file with the box's certificates, secrets, stack
+identities, settings and radio logs; default file `~/lhpc-backup-<host>-<UTC time>.tar` (`.tar.gpg` with a
+password: asked twice, or the first line of `F`). What it holds and how a restore behaves:
 [operations → backup](operations.md#backup--restore).
 
 ### restore
-`lhpc restore <file> [--only pki] [--yes | --overwrite]` — without a flag prints the plan and changes nothing;
-`--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki` restores just the
-two CAs.
+`lhpc restore <file> [--password-file F] [--only pki] [--yes | --overwrite]` — without a flag prints the plan and
+changes nothing; `--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki`
+restores just the two CAs. A file with a password asks for it once (or takes the first line of `F`).
 
 ### self-update
 `lhpc self-update [--apply] [--overwrite] [--repair-integration] [--recover-request] [--yes]` —

@@ -228,7 +228,11 @@ default.
 
 - `backup` writes it mode `0600`, in clear, to `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` —
   never over an existing file, never inside the runtime root — and refuses while any stack runs,
-  the daemon too (its radio logs grow). Encrypt it before it leaves the box (e.g. `gpg -c <file>`).
+  the daemon too (its radio logs grow).
+- With a password (`--password`, asked twice, or `--password-file F`, its first line; at most 1024
+  bytes) the file is `.tar.gpg`, encrypted by `gpg` (AES256; `sudo apt install gpg`); it needs twice the
+  free space while it is written. `restore` asks for the password, or takes `--password-file`. Any
+  computer opens it with `gpg -d <file> > backup.tar`. A lost password cannot be recovered.
 - The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
   a new certificate with `lhpc webserver cert reissue <label>`.
 - `restore` needs the console stopped (`systemctl --user stop lhpc-web`, start it afterwards) and,

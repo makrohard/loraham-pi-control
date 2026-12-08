@@ -249,6 +249,45 @@ def _render_daemon(view, channel: dict[str, str] | None = None, *, start: str) -
     return 0
 
 
+def _restore_asks(file: str) -> bool:
+    """An encrypted backup asks for its password on the terminal (an unreadable file: the restore says why)."""
+    from lhpc.core import secrets_backup as sb
+    try:
+        fd = os.open(os.path.expanduser(file), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        return sb.is_encrypted(fd)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _backup_password(ask: bool, file: str | None, *, twice: bool):
+    """The backup password: the first line of `file`, or asked on the terminal (twice for a new file);
+    None = no password; False = refused (said here)."""
+    import getpass
+    if file:
+        try:
+            with open(os.path.expanduser(file), encoding="utf-8") as f:
+                return f.readline().rstrip("\r\n")     # an empty one is refused by the service
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"The password file {file} cannot be read ({getattr(exc, 'strerror', None) or exc}).")
+            return False
+    if not ask:
+        return None
+    try:
+        password = getpass.getpass("Password: ")
+        if twice and getpass.getpass("Password again: ") != password:
+            print("The two passwords differ; nothing was written.")
+            return False
+    except (EOFError, KeyboardInterrupt):
+        print("\nAborted; nothing was written.")
+        return False
+    return password
+
+
 def _render(result: ActionResult) -> int:
     status = "OK   " if result.ok else "ERR  "
     print(f"{status} {result.summary}")
@@ -983,14 +1022,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_sc.add_argument("target", nargs="?", default="", help="Limit to one stack/component")
     p_sc.add_argument("--json", action="store_true", help="Print the result as JSON (incl. the stacks behind)")
 
-    p_bk = sub.add_parser("backup", help="Write one 0600 file (in clear) with the box's certificates, secrets, "
-                                          "identities, settings and radio logs")
+    p_bk = sub.add_parser("backup", help="Write one 0600 file (in clear, or with a password) with the box's "
+                                          "certificates, secrets, identities, settings and radio logs")
     p_bk.add_argument("file", nargs="?", default=None,
                       help="The file to create (never over an existing one); default: "
-                           "$HOME/lhpc-backup-<host>-<UTC time>.tar")
+                           "$HOME/lhpc-backup-<host>-<UTC time>.tar (.tar.gpg with a password)")
+    _bk_pw = p_bk.add_mutually_exclusive_group()
+    _bk_pw.add_argument("--password", action="store_true",
+                        help="Encrypt the file with a password, asked twice on the terminal (gpg)")
+    _bk_pw.add_argument("--password-file", metavar="F", help="Encrypt with the first line of F as the password")
     p_rs = sub.add_parser("restore", help="Check a backup and print what it would change; "
                                           "--yes creates, --overwrite overwrites")
     p_rs.add_argument("file", help="A file written by lhpc backup")
+    p_rs.add_argument("--password-file", metavar="F",
+                      help="The password of an encrypted file: the first line of F (else asked on the terminal)")
     p_rs.add_argument("--only", choices=("pki",), default="",
                       help="pki: only the two certificate authorities (to share them with another box)")
     _rs_mode = p_rs.add_mutually_exclusive_group()
@@ -1396,11 +1441,17 @@ def _run(argv: list[str] | None = None) -> int:
             return 0
         return _render(_run_apply(source=args.source, tests=tests, tx=args.tx))
     if args.command == "backup":
-        return _render(svc.secrets_backup(args.file))
+        password = _backup_password(args.password, args.password_file, twice=True)
+        if password is False:
+            return 1
+        return _render(svc.secrets_backup(args.file, password=password))
     if args.command == "restore":
+        password = _backup_password(_restore_asks(args.file), args.password_file, twice=False)
+        if password is False:
+            return 1
         only = args.only == "pki"
         if args.overwrite and sys.stdin.isatty():
-            plan = svc.secrets_restore(args.file, only_pki=only)       # the plan, no target changed
+            plan = svc.secrets_restore(args.file, only_pki=only, password=password)   # the plan only
             if _render(plan) != 0:
                 return 1
             try:
@@ -1411,9 +1462,9 @@ def _run(argv: list[str] | None = None) -> int:
                 print("Aborted; no target was changed.")
                 return 0
             return _render(svc.secrets_restore(args.file, only_pki=only, choice="overwrite",
-                                               expected_plan=plan.data["plan"]))
+                                               expected_plan=plan.data["plan"], password=password))
         choice = "overwrite" if args.overwrite else ("yes" if args.yes else "")
-        return _render(svc.secrets_restore(args.file, only_pki=only, choice=choice))
+        return _render(svc.secrets_restore(args.file, only_pki=only, choice=choice, password=password))
     if args.command == "hmac":
         sid = args.stack or svc.hmac_default_stack()
         if not sid or not svc.hmac_applies(sid):

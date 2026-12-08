@@ -7,8 +7,9 @@ The file: every member but `MANIFEST.json` is a directory or a regular file unde
 entry, a declared `state/<name>/`, a radio's `state/<rid>/<name>/` or a radio log (`rflog_target`),
 with its runtime-relative name and mode (no timestamps, no ownership); `MANIFEST.json` is the LAST member and names the file format
 (`READERS`) and the LHPC that wrote it, and lists every other member (type, mode, size, sha256) and
-the absent targets. Nothing here is encrypted: the file is written 0600 and the operator is told to
-encrypt it before it leaves the box.
+the absent targets. The file is written 0600; with a password it is that tar encrypted by `gpg`
+(`gpg_run`; the plain tar only ever lives in an unnamed file), else the operator is told to encrypt it
+before it leaves the box.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import posixpath
 import re
 import shutil
 import stat
+import subprocess
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,10 +47,17 @@ _CHUNK = 1 << 20
 
 CLEAR_TEXT_LINE = ("This file holds the box's secrets, node identities and settings in clear, readable only "
                    "by you. "
-                   "Keep it on this box or copy it off with care (for example encrypt it first: gpg -c <file>).")
+                   "Keep it on this box or copy it off with care (or make it with a password: lhpc backup --password).")
+ENCRYPTED_LINE = ("This file is encrypted with your password (gpg, AES256); a lost password cannot be recovered. "
+                 "Any computer opens it with: gpg -d <file> > backup.tar")
 BUNDLE_LINE = ("the bundles' one-time passphrases are not in this file; a device whose passphrase is lost "
                    "gets a new certificate with lhpc webserver cert reissue <label>")
 NOT_COMPLETE = "not a complete LHPC backup"
+NOT_DECRYPTED = ("Restore refused: the file could not be decrypted (wrong password, a damaged file, or no free "
+                 "space). No target was changed.")
+PASSWORD_MAX = 1024                    # bytes; far below the pipe buffer, so writing it never blocks
+GPG_ENCRYPT = ("--symmetric", "--cipher-algo", "AES256", "--compress-algo", "none")
+GPG_DECRYPT = ("--decrypt",)
 
 
 class SecretsError(Exception):
@@ -283,6 +292,96 @@ def file_digest(dirfd: int, name: str) -> tuple[int, str]:
         return _sha256_of(fd)
     finally:
         os.close(fd)
+
+
+def backup_details(out: str, size: int, digest: str, members: list, roots: list, absent: list,
+                   encrypted: bool) -> list:
+    """The lines a written backup prints: where, how big, what is in it, and how to keep it."""
+    def _n(k):
+        return f"{k} file" + ("" if k == 1 else "s")
+
+    def _files(t):
+        return sum(1 for m in members if m.kind == "file" and m.name.startswith(t + "/"))
+    present = [r for r in roots if r not in absent]
+    details = [f"  file: {out}", "  mode: 0600", f"  size: {size} bytes", f"  sha256: {digest}",
+               "  password: " + ("yes (gpg, AES256)" if encrypted else "none"),
+               f"  config/tls: {_n(_files(TLS))}" if TLS not in absent else "  config/tls: absent",
+               f"  config/secrets: {_n(_files(SECRETS))}",
+               f"  config/secrets.toml: {'1 file' if any(m.name == SECRETS_TOML for m in members) else 'none'}",
+               "  settings: " + (", ".join(t for t, _k, c in CONFIG_TARGETS if c == "settings" and t not in absent)
+                                 or "none"),
+               f"  radio logs: {_n(sum(1 for m in members if rflog_target(m.name)))}",
+               f"  stack state folders: {len(present)}"
+               + (f" ({', '.join(r.split('/', 1)[1] for r in present)})" if present else "")]
+    if absent:
+        details.append(f"  absent here (listed as absent in the file): {', '.join(absent)}")
+    return [*details, "", ENCRYPTED_LINE if encrypted else CLEAR_TEXT_LINE, f"Note: {BUNDLE_LINE}."]
+
+
+# ---- password (gpg) ---------------------------------------------------------------------------
+
+def password_problem(password: str) -> str | None:
+    """Why `password` cannot be used, or None. Checked before any file or gpg run."""
+    if not password:
+        return "The password is empty."
+    if len(password.encode("utf-8")) > PASSWORD_MAX:
+        return f"Password too long (more than {PASSWORD_MAX} bytes)."
+    return None
+
+
+def is_encrypted(fd: int) -> bool:
+    """The file starts with an OpenPGP symmetric-key packet (old format 0x8c, as gpg 2.4 writes it,
+    or new format 0xc3); a plain tar starts with a member name."""
+    return os.pread(fd, 1, 0) in (b"\x8c", b"\xc3")
+
+
+def gpg_run(args, src_fd: int, dst_fd: int, password: str, root: Path) -> bool:
+    """`gpg <args>` from `src_fd` (read from its current offset) into `dst_fd`; True when gpg exits 0.
+    The password goes through a pipe (`--passphrase-fd`), never argv or env; the gpg home is
+    `<root>/state/gnupg` (the console cannot write ~), and its agent is stopped afterwards."""
+    home = root / "state" / "gnupg"
+    home.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(home, 0o700)
+    r, w = os.pipe()
+    try:
+        _write_all(w, password.encode("utf-8") + b"\n")   # <= PASSWORD_MAX + 1 bytes: fits the pipe
+        os.close(w)
+        w = -1
+        try:
+            done = subprocess.run(["gpg", "--homedir", str(home), "--batch", "--quiet", "--pinentry-mode",
+                                   "loopback", "--no-symkey-cache", "--passphrase-fd", str(r), *args],
+                                  stdin=src_fd, stdout=dst_fd, stderr=subprocess.DEVNULL, pass_fds=(r,), check=False)
+        except FileNotFoundError:
+            raise SecretsError("gpg is not installed (sudo apt install gpg)") from None
+        return done.returncode == 0
+    finally:
+        os.close(r)
+        if w >= 0:
+            os.close(w)
+        try:
+            subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        except OSError:
+            pass
+
+
+def write_encrypted(fd: int, dirfd: int, root: Path, members: list, meta: dict, absent: list,
+                    password: str) -> None:
+    """`write_backup` into an UNNAMED 0600 file in state/, then gpg from it into the created file
+    `fd`; fsync it and its folder. Closes `fd`; the caller unlinks the file on any error."""
+    try:
+        tmp = os.open(root / "state", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
+        try:
+            write_backup(os.dup(tmp), dirfd, root, members, meta, absent)   # it closes the fd it gets
+            os.lseek(tmp, 0, os.SEEK_SET)
+            if not gpg_run(GPG_ENCRYPT, tmp, fd, password, root):
+                raise SecretsError("gpg could not encrypt the file")
+            os.fsync(fd)
+        finally:
+            os.close(tmp)
+    finally:
+        os.close(fd)
+    os.fsync(dirfd)
 
 
 # ---- restore: pass 1 ------------------------------------------------------------------------

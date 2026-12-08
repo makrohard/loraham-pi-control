@@ -105,23 +105,25 @@ class SecretsOpsMixin:
     # ---- backup ----------------------------------------------------------------------------
 
     @invalidates_snapshot
-    def secrets_backup(self, dest: str | None = None) -> ActionResult:
-        """Write ONE plain tar of config/tls, config/secrets, config/secrets.toml and every declared
+    def secrets_backup(self, dest: str | None = None, password: str | None = None) -> ActionResult:
+        """Write ONE tar of config/tls, config/secrets, config/secrets.toml and every declared
         state root (their modes, no timestamps or ownership) to `dest` or to $HOME, never over an
-        existing file and never inside the runtime root."""
+        existing file and never inside the runtime root; with `password` encrypted by gpg."""
         from ..version import __version__
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
         if not self._paths.runtime_root_exists or not (root / sb.SECRETS).is_dir():
             return ActionResult(False, "The runtime root is not bootstrapped yet; there is nothing to back up.",
                                 next_commands=["lhpc bootstrap"])
+        if password is not None and (why := sb.password_problem(password)):
+            return ActionResult(False, f"{why} No backup file was written.")
         host = socket.gethostname()
         if dest:
             target = Path(dest).expanduser()
         else:
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
             safe = re.sub(r"[^A-Za-z0-9._-]", "-", host) or "box"
-            target = Path.home() / f"lhpc-backup-{safe}-{stamp}.tar"
+            target = Path.home() / f"lhpc-backup-{safe}-{stamp}.tar{'' if password is None else '.gpg'}"
         name = target.name
         if name in ("", ".", ".."):
             return ActionResult(False, f"{dest!r} names no file.")
@@ -138,7 +140,7 @@ class SecretsOpsMixin:
             out = f"{folder.rstrip('/')}/{name}"
             try:
                 with self._secrets_locked("backup", console=False):
-                    return self._secrets_backup_locked(root, dirfd, name, out, host, __version__)
+                    return self._secrets_backup_locked(root, dirfd, name, out, host, __version__, password)
             except Exception as exc:
                 busy = self._secrets_busy(exc)
                 if busy is None:
@@ -147,7 +149,7 @@ class SecretsOpsMixin:
         finally:
             os.close(dirfd)
 
-    def _secrets_backup_locked(self, root, dirfd, name, out, host, version) -> ActionResult:
+    def _secrets_backup_locked(self, root, dirfd, name, out, host, version, password) -> ActionResult:
         from . import secrets_backup as sb
         if running := self._secrets_running(every=True):         # radio logs grow while any stack runs
             return ActionResult(False, f"A stack is running: {', '.join(running)}. Stop it first; no backup "
@@ -159,7 +161,7 @@ class SecretsOpsMixin:
         except (sb.SecretsError, OSError) as exc:
             return ActionResult(False, f"Backup refused: {exc}. No backup file was written.")
         st = os.fstatvfs(dirfd)
-        need = sb.estimated_size(members)
+        need = sb.estimated_size(members) * (1 if password is None else 2)   # plain + encrypted
         if st.f_bavail * st.f_frsize < need * 1.1:
             return ActionResult(False, f"Not enough free space for the backup (about {need // 1024} KiB "
                                 "plus 10 % needed). No backup file was written.")
@@ -173,7 +175,10 @@ class SecretsOpsMixin:
         except OSError as exc:
             return ActionResult(False, f"{out} cannot be created ({exc.strerror or exc}).")
         try:                                   # from here on the file is ours: remove it on failure
-            sb.write_backup(fd, dirfd, root, members, meta, absent)
+            if password is None:
+                sb.write_backup(fd, dirfd, root, members, meta, absent)
+            else:
+                sb.write_encrypted(fd, dirfd, root, members, meta, absent, password)
             sb.recheck(root, members)
             size, digest = sb.file_digest(dirfd, name)
         except (sb.SecretsError, OSError) as exc:
@@ -183,24 +188,7 @@ class SecretsOpsMixin:
                 pass
             reason = str(exc) if isinstance(exc, sb.SecretsError) else (exc.strerror or str(exc))
             return ActionResult(False, f"Backup refused: {reason}. No file was left behind.")
-        def _n(k):
-            return f"{k} file" + ("" if k == 1 else "s")
-
-        def _files(t):
-            return sum(1 for m in members if m.kind == "file" and m.name.startswith(t + "/"))
-        present = [r for r in roots if r not in absent]
-        details = [f"  file: {out}", "  mode: 0600", f"  size: {size} bytes", f"  sha256: {digest}",
-                   f"  config/tls: {_n(_files(sb.TLS))}" if sb.TLS not in absent else "  config/tls: absent",
-                   f"  config/secrets: {_n(_files(sb.SECRETS))}",
-                   f"  config/secrets.toml: {'1 file' if any(m.name == sb.SECRETS_TOML for m in members) else 'none'}",
-                   "  settings: " + (", ".join(t for t, _k, c in sb.CONFIG_TARGETS if c == "settings" and t not in absent)
-                                     or "none"),
-                   f"  radio logs: {_n(sum(1 for m in members if sb.rflog_target(m.name)))}",
-                   f"  stack state folders: {len(present)}"
-                   + (f" ({', '.join(r.split('/', 1)[1] for r in present)})" if present else "")]
-        if absent:
-            details.append(f"  absent here (listed as absent in the file): {', '.join(absent)}")
-        details += ["", sb.CLEAR_TEXT_LINE, f"Note: {sb.BUNDLE_LINE}."]
+        details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)
         return ActionResult(True, "Backup written.", details=details,
                             data={"path": out, "size": size, "sha256": digest})
 
@@ -270,11 +258,11 @@ class SecretsOpsMixin:
 
     @invalidates_snapshot
     def secrets_restore(self, file: str, *, only_pki: bool = False, choice: str = "",
-                        expected_plan: dict | None = None) -> ActionResult:
+                        expected_plan: dict | None = None, password: str | None = None) -> ActionResult:
         """Check the backup (pass 1, on a private snapshot), print the plan; with `choice` "yes"
         (no target exists) or "overwrite", apply it (pass 2) under the locks, after classifying
         the box AGAIN and refusing if it differs from the plan shown (`expected_plan`, or the one
-        computed here before the locks)."""
+        computed here before the locks). An encrypted file is decrypted with `password` into the snapshot."""
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
         state = root / "state"
@@ -302,8 +290,18 @@ class SecretsOpsMixin:
                     os.fchmod(snap, 0o600)     # the mode is not left to the umask
                 finally:
                     os.close(sdir)
-                while b := os.read(fd, 1 << 20):
-                    sb._write_all(snap, b)
+                if not sb.is_encrypted(fd):
+                    while b := os.read(fd, 1 << 20):
+                        sb._write_all(snap, b)
+                elif password is None:
+                    return ActionResult(False, f"{file} has a password; give it (lhpc restore --password-file "
+                                        "<file>, or on a terminal). No target was changed.")
+                elif why := sb.password_problem(password):
+                    return ActionResult(False, f"{why} No target was changed.")
+                elif not sb.gpg_run(sb.GPG_DECRYPT, fd, snap, password, root):
+                    return ActionResult(False, sb.NOT_DECRYPTED)
+            except sb.SecretsError as exc:
+                return ActionResult(False, f"Restore refused: {exc}. No target was changed.")
             except OSError as exc:
                 return ActionResult(False, f"The backup could not be copied for checking "
                                     f"({exc.strerror or exc}); no target was changed.")
@@ -412,5 +410,5 @@ class SecretsOpsMixin:
             details.append("  Start your stacks; each start writes its files from the restored settings. "
                            "Missing sources: lhpc install <stack>.")
         nxt.append(_CONSOLE_START)
-        return ActionResult(True, "Secrets restored.", details=details, next_commands=nxt,
+        return ActionResult(True, "Backup restored.", details=details, next_commands=nxt,
                             data={"restored": done})

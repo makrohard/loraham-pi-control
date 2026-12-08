@@ -150,9 +150,9 @@ All markers are declared in `pyproject.toml`; `--strict-markers` rejects a typo.
   `conftest.py`. The checker refuses an unmarked one; a line outside any test carries `# wallclock: <reason>`.
 - `slow` marks the real-venv builds, the timed loops and the timed waits (a test that spends less than half its
   wall time on CPU and runs at least 1.0 s on a serial run).
-- `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware`,
+- `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `needs_gpg`, `no_default_hardware`,
   `no_default_display` and `no_default_user_bus` state an environmental requirement or opt-out; `needs_git_checkout` skips in a
-  source export and fails under CI (`CI` is 1 or true).
+  source export and fails under CI (`CI` is 1 or true); `needs_gpg` skips without `gpg` and fails without it under CI.
 
 ## How to run
 
@@ -273,8 +273,8 @@ in full, the line links to it. The mark after a rule says what enforces it:
   that must be there).
 - **E6** No test is weakened (fewer rows, extra stubs, a narrowed setup), deleted or skipped to go green; a
   narrowing that is needed is listed with its reason.
-- **E7** `needs_git_checkout` skips in a source export and fails under CI; the browser lane skips without
-  Chromium and fails without it under CI. **test** for the browser lane
+- **E7** `needs_git_checkout` skips in a source export and fails under CI; `needs_gpg` and the browser lane
+  skip without `gpg` or Chromium and fail without it under CI. **test** for the browser lane
 
 ### F. Markers
 
@@ -283,7 +283,7 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **F3** `slow` marks a test whose CPU share is below 0.5 and whose serial wall time is at least 1.0 s;
   `-m 'not slow'` excludes it.
   **CI WARN** for a new test that builds a venv, runs `pip install` or loops on `monotonic` without it
-- **F4** `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `no_default_hardware`,
+- **F4** `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `needs_gpg`, `no_default_hardware`,
   `no_default_display` and `no_default_user_bus` state an environment need or an opt-out.
 
 ### G. Lanes and how to run
