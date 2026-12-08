@@ -1248,6 +1248,8 @@ def test_an_openhop_plugin_keeps_its_settings_not_its_program(tmp_path):
     svc = _seed(a, pki=False)
     rel = "state/r1/openhop/plugins/waev.outpost"
     _plugin(a, rel)
+    (a / "state/r1/openhop/plugins/.download").mkdir()          # openHop's own download folder: no plugin
+    (a / "state/r1/openhop/plugins/.download/next.whl.part").write_bytes(b"half")
     _backup(svc, tmp_path / "b.tar")
     names = [n for n in _names(tmp_path / "b.tar") if n.startswith(rel + "/")]
     assert names == [f"{rel}/data", f"{rel}/data/config.json", f"{rel}/data/extra.db", f"{rel}/state.json"]

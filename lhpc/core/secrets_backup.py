@@ -642,8 +642,10 @@ def classify(root: Path, archive: Archive, declared, only_pki: bool) -> dict:
 
 
 def plugin_ids(archive: Archive) -> list:
-    """The openHop plugins the archive carries (their settings; the program is reinstalled)."""
-    return sorted({i.name.rsplit("/", 1)[1] for i in archive.infos if _PLUGIN.fullmatch(i.name)})
+    """The openHop plugins the archive carries (their settings; the program is reinstalled); a dot
+    folder (openHop's own `.download`) is none."""
+    ids = {i.name.rsplit("/", 1)[1] for i in archive.infos if _PLUGIN.fullmatch(i.name)}
+    return sorted(i for i in ids if not i.startswith("."))
 
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
