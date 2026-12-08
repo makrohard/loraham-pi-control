@@ -2905,8 +2905,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "1fb73054de86a8a7d98c955894685d9b3fda1628"
-    pin_tag = "v1.0.10-498-g1fb7305"
+    pin_commit = "95fd8f0aa719a648e5ad13fe009313530b8d6748"
+    pin_tag = "v1.1.4-1-g95fd8f0"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
@@ -3239,8 +3239,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "b544ddd590a73dc07fda2e2684f7af7d68601acf"
-    pin_tag = "1.1.4-282-gb544ddd"
+    pin_commit = "12e3569b8e0a8c7ba93cb290feabbe9f2aa40038"
+    pin_tag = "1.1.5-2-g12e3569"
 
 [[stack]]
 id = "reticulum"
