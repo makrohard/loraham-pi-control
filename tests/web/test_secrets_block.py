@@ -1,11 +1,11 @@
-"""A5: the console's "Backup" block on the LHPC row shows exactly two copy commands and
-does nothing itself: no form, no link to a file, no input."""
+"""A5: the console's "Backup" block on the LHPC row shows exactly two copy commands and one
+download form; rendering it reads no secret and runs no command."""
 from htmlq import parse
 
 from lhpc.core import secrets_backup, service_secrets
 
 
-def test_the_block_shows_exactly_the_two_commands_and_nothing_to_click(web, monkeypatch):
+def test_the_block_shows_exactly_the_two_commands_and_the_download_form(web, monkeypatch):
     import subprocess
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
         AssertionError("rendering the block runs no command")))
@@ -23,4 +23,8 @@ def test_the_block_shows_exactly_the_two_commands_and_nothing_to_click(web, monk
     assert boxes == ["lhpc backup",
                      "lhpc restore $HOME/lhpc-backup-HOSTNAME-YYYYMMDDTHHMMSSZ.tar"]
     assert "not executed by LHPC" in seg.text
-    assert not seg.find("form") and not seg.find("input") and not seg.find("a")
+    (form,) = seg.find("form")
+    assert form.attrs["method"] == "post" and form.attrs["action"] == "/backup/download"
+    assert [(i.attrs.get("type"), i.attrs["name"]) for i in seg.find("input")] == [
+        ("hidden", "_csrf"), ("password", "password"), ("password", "password_again")]
+    assert [b.text.strip() for b in seg.within(form).find("button")] == ["Download backup"] and not seg.find("a")

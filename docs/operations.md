@@ -233,6 +233,11 @@ default.
   bytes) the file is `.tar.gpg`, encrypted by `gpg` (AES256; `sudo apt install gpg`); it needs twice the
   free space while it is written. `restore` asks for the password, or takes `--password-file`. Any
   computer opens it with `gpg -d <file> > backup.tar`. A lost password cannot be recovered.
+- On the **Apps** page, the controller row's **Backup** panel sends the same file to the browser
+  (**Download backup**; a password is typed twice), refused like `backup`. It is written first into
+  the runtime root's `state/` as a file without a name, so no copy stays on the box. The download holds
+  every key and secret of this box and is open to whoever can open the console in its access mode (see
+  [webserver](webserver.md)).
 - The `.p12` bundles' one-time passphrases are not in it; a device whose passphrase is lost gets
   a new certificate with `lhpc webserver cert reissue <label>`.
 - `restore` needs the console stopped (`systemctl --user stop lhpc-web`, start it afterwards) and,

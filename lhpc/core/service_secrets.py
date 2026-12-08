@@ -105,10 +105,12 @@ class SecretsOpsMixin:
     # ---- backup ----------------------------------------------------------------------------
 
     @invalidates_snapshot
-    def secrets_backup(self, dest: str | None = None, password: str | None = None) -> ActionResult:
+    def secrets_backup(self, dest: str | None = None, password: str | None = None, *,
+                       download: bool = False) -> ActionResult:
         """Write ONE tar of config/tls, config/secrets, config/secrets.toml and every declared
         state root (their modes, no timestamps or ownership) to `dest` or to $HOME, never over an
-        existing file and never inside the runtime root; with `password` encrypted by gpg."""
+        existing file and never inside the runtime root; with `password` encrypted by gpg.
+        `download`: into an UNNAMED file in state/, left open as `data["fd"]` (the caller closes it)."""
         from ..version import __version__
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
@@ -118,12 +120,10 @@ class SecretsOpsMixin:
         if password is not None and (why := sb.password_problem(password)):
             return ActionResult(False, f"{why} No backup file was written.")
         host = socket.gethostname()
-        if dest:
-            target = Path(dest).expanduser()
-        else:
-            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-            safe = re.sub(r"[^A-Za-z0-9._-]", "-", host) or "box"
-            target = Path.home() / f"lhpc-backup-{safe}-{stamp}.tar{'' if password is None else '.gpg'}"
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        safe = re.sub(r"[^A-Za-z0-9._-]", "-", host) or "box"
+        name = f"lhpc-backup-{safe}-{stamp}.tar{'' if password is None else '.gpg'}"
+        target = root / "state" / name if download else Path(dest).expanduser() if dest else Path.home() / name
         name = target.name
         if name in ("", ".", ".."):
             return ActionResult(False, f"{dest!r} names no file.")
@@ -134,13 +134,14 @@ class SecretsOpsMixin:
         try:
             folder = os.readlink(f"/proc/self/fd/{dirfd}")
             real_root = os.path.realpath(root)
-            if folder == real_root or folder.startswith(real_root.rstrip("/") + "/"):
+            if not download and (folder == real_root or folder.startswith(real_root.rstrip("/") + "/")):
                 return ActionResult(False, "The backup file must not be inside the runtime root "
                                     f"({folder}); choose a folder outside it, for example your home.")
             out = f"{folder.rstrip('/')}/{name}"
             try:
                 with self._secrets_locked("backup", console=False):
-                    return self._secrets_backup_locked(root, dirfd, name, out, host, __version__, password)
+                    return self._secrets_backup_locked(root, dirfd, None if download else name, out, host,
+                                                       __version__, password)
             except Exception as exc:
                 busy = self._secrets_busy(exc)
                 if busy is None:
@@ -176,21 +177,20 @@ class SecretsOpsMixin:
             return ActionResult(False, f"{out} cannot be created ({exc.strerror or exc}).")
         try:                                   # from here on the file is ours: remove it on failure
             if password is None:
-                sb.write_backup(fd, dirfd, root, members, meta, absent)
+                sb.write_backup(os.dup(fd), dirfd, root, members, meta, absent)   # each writer closes its fd
             else:
-                sb.write_encrypted(fd, dirfd, root, members, meta, absent, password)
+                sb.write_encrypted(os.dup(fd), dirfd, root, members, meta, absent, password)
             sb.recheck(root, members)
-            size, digest = sb.file_digest(dirfd, name)
+            size, digest = sb.file_digest(fd)
         except (sb.SecretsError, OSError) as exc:
-            try:
-                os.unlink(name, dir_fd=dirfd)
-            except OSError:
-                pass
+            sb.discard(fd, dirfd, name)
             reason = str(exc) if isinstance(exc, sb.SecretsError) else (exc.strerror or str(exc))
             return ActionResult(False, f"Backup refused: {reason}. No file was left behind.")
+        if name is not None:
+            os.close(fd)
         details = sb.backup_details(out, size, digest, members, roots, absent, password is not None)
         return ActionResult(True, "Backup written.", details=details,
-                            data={"path": out, "size": size, "sha256": digest})
+                            data={"path": out, "size": size, "sha256": digest, **({"fd": fd} if name is None else {})})
 
     # ---- restore ---------------------------------------------------------------------------
 

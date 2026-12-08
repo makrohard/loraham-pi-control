@@ -21,6 +21,7 @@ import hashlib as _hashlib
 import ipaddress as _ipaddress
 import json as _json
 import logging as _logging
+import os as _os
 import re as _re
 import secrets as _secrets
 import sys
@@ -42,6 +43,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     session,
     url_for,
 )
@@ -3449,6 +3451,27 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         r = service.webserver_reset_defaults()
         flash(r.summary, "ok" if r.ok else "err")
         return _ws_back()
+
+    @app.post("/backup/download")
+    def backup_download():
+        """A5: the whole-box backup (`lhpc backup`) as a browser download, with an optional password typed
+        twice. Written under the locks into an unnamed file in state/, sent after they are released; every
+        refusal is a normal page before the first byte, and nothing named stays on the box."""
+        if not _csrf_ok():
+            abort(400)
+        password = request.form.get("password", "")
+        if password != request.form.get("password_again", ""):
+            flash("The two passwords differ. No backup file was written.", "err")
+            return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+        r = service.secrets_backup(password=password or None, download=True)
+        if not r.ok:
+            flash(r.summary, "err")
+            return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+        fd = r.data["fd"]
+        resp = send_file(_os.fdopen(fd, "rb"), as_attachment=True, download_name=r.data["path"].rpartition("/")[2],
+                         mimetype="application/octet-stream")              # the response closes the file
+        resp.content_length = _os.fstat(fd).st_size        # not set for a file object; no-store: _SECURITY_HEADERS
+        return resp
 
     @app.post("/operator/callsign")
     def operator_callsign_save():

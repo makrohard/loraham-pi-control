@@ -202,18 +202,31 @@ def _tarinfo(name: str, kind: str, mode: int, size: int = 0) -> tarfile.TarInfo:
     return ti
 
 
-def create_file(dirfd: int, name: str) -> int:
-    """The backup file, created in the open folder `dirfd`: never over an existing name or a
-    symlink (O_EXCL, O_NOFOLLOW), mode 0600."""
-    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                 0o600, dir_fd=dirfd)
+def create_file(dirfd: int, name: str | None) -> int:
+    """The backup file, created in the open folder `dirfd`, read-write, mode 0600: never over an
+    existing name or a symlink (O_EXCL, O_NOFOLLOW); `name` None = an UNNAMED file (O_TMPFILE),
+    gone when its last fd is closed."""
+    if name is None:
+        fd = os.open(".", os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600, dir_fd=dirfd)
+    else:
+        fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=dirfd)
     try:
         os.fchmod(fd, 0o600)
     except OSError:
-        os.close(fd)                 # the file is ours (O_EXCL): leave nothing behind
-        os.unlink(name, dir_fd=dirfd)
+        discard(fd, dirfd, name)     # the file is ours (O_EXCL): leave nothing behind
         raise
     return fd
+
+
+def discard(fd: int, dirfd: int, name: str | None) -> None:
+    """Close the created file `fd` and remove its name (an unnamed one is gone with its fd)."""
+    os.close(fd)
+    if name is not None:
+        try:
+            os.unlink(name, dir_fd=dirfd)
+        except OSError:
+            pass
 
 
 def write_backup(fd: int, dirfd: int, root: Path, members: list, meta: dict, absent: list) -> dict:
@@ -286,12 +299,13 @@ def recheck(root: Path, members: list) -> None:
             raise SecretsError(f"{m.name} changed during the backup")
 
 
-def file_digest(dirfd: int, name: str) -> tuple[int, str]:
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dirfd)
+def file_digest(fd: int) -> tuple[int, str]:
+    """(size, sha256) of the whole created file `fd`; leaves it at offset 0 (ready to be sent)."""
+    os.lseek(fd, 0, os.SEEK_SET)
     try:
         return _sha256_of(fd)
     finally:
-        os.close(fd)
+        os.lseek(fd, 0, os.SEEK_SET)
 
 
 def backup_details(out: str, size: int, digest: str, members: list, roots: list, absent: list,
