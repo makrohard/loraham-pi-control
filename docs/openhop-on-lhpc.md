@@ -13,6 +13,7 @@ the clock and its own chat node. Everything else is set in openHop, the upstream
 - [Position (GPS)](#position-gps)
 - [MQTT](#mqtt)
 - [Waev Outpost](#waev-outpost)
+- [Waev companion](#waev-companion)
 - [Glass](#glass)
 - [Room servers and further companions](#room-servers-and-further-companions)
 - [Restart](#restart)
@@ -121,7 +122,29 @@ LHPC's firewall.
 A plugin from openHop's catalogue (dashboard → Plugins), served by the repeater under
 `/plugins/waev.outpost/` and reachable through the same LHPC proxy page. It can be made the main
 frontend (Settings → Web). It calls the same routes as the dashboard, so the same refusals and
-notices apply. Its chat with LHPC's chat node uses the companion slot (below).
+notices apply. Its chat with LHPC's chat node uses the companion slot (below). Its guest door (a
+port you choose, 8010 unless changed, off until you turn it on) is closed by LHPC's firewall in
+secure-default mode until you add an [open port](firewall.md#open-ports) for it:
+`lhpc firewall open-port add Outpost 8010`.
+
+## Waev companion
+
+The Waev web companion (dashboard → Plugins) connects its page to the Waev engine on port 8792 over
+plain `ws://`. A browser refuses that from an https page, so behind LHPC's https proxy it does not
+connect. Only on a network you trust: serve the openHop page over plain http and open port 8792
+from the home network. openHop's login and the companion's token then cross that network
+unencrypted.
+
+```
+lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr 192.168.1.0/24 --scheme http \
+     --access-mode no-auth --confirm-phrase enable-remote-danger
+lhpc webserver apply
+lhpc firewall open-port add Waev 8792
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+```
+
+Back to https: the same `webserver proxy` line with `--scheme https --access-mode
+local-open-remote-auth --confirm-phrase enable-remote`, then `lhpc firewall open-port off Waev`.
 
 ## Glass
 
