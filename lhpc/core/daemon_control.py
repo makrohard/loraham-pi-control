@@ -270,8 +270,9 @@ def read_socket_line(system: System, band: str, command: bytes = b"GET STATUS\n"
     return "".join(c for c in line if 32 <= ord(c) < 127).strip()   # printable ASCII only
 
 
-def read_view(system: System, band: str) -> DaemonView:
+def read_view(system: System, band: str, *, stats: bool = True) -> DaemonView:
     """Read STATUS + STATS for a band — PASSIVE BY CONSTRUCTION, never touches the radio.
+    `stats=False` reads STATUS only (a poll that needs `.ready` alone).
 
     `view.channel` is left empty here on purpose. It used to be filled from `GET CHANNEL`, which
     runs a CAD scan; because this is the generic status read (15 of its callers want only
@@ -293,7 +294,8 @@ def read_view(system: System, band: str) -> DaemonView:
             view.error = "no STATUS response"
             return view
         view.reachable = True
-        view.stats = _query(system, band, b"GET STATS\n", "STATS")
+        if stats:
+            view.stats = _query(system, band, b"GET STATS\n", "STATS")
     except OSError as exc:
         view.error = f"CONF socket unreachable: {exc}"
     return view

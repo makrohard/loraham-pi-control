@@ -2613,7 +2613,7 @@ class LifecycleOpsMixin:
                          if st.run_state in up)
         # D: = bands with a USABLE radio (RADIO=READY), NOT merely reachable — a FAILED or
         # UNINITIALIZED daemon must never appear "served".
-        usable = [b for b in known_bands.ALL if self.daemon_view(b).ready]
+        usable = [b for b in known_bands.ALL if self.daemon_view(b, stats=False).ready]
         from . import runtime_fs
         from .paths import PathContainmentError
         idir = self._paths.runtime_root / "state" / "interactive"
@@ -3193,11 +3193,11 @@ class LifecycleOpsMixin:
 
     # ---- daemon monitoring + live settings -------------------------------
 
-    def daemon_view(self, band: str, rid: str = "") -> daemon_control.DaemonView:
+    def daemon_view(self, band: str, rid: str = "", *, stats: bool = True) -> daemon_control.DaemonView:
         """Read-only STATUS/STATS for a band — passive, never touches the radio.
 
         `.channel` is empty by design; ask for channel data explicitly (see below)."""
-        return daemon_control.read_view(self._system, radio_start.daemon_key(self, rid or band))
+        return daemon_control.read_view(self._system, radio_start.daemon_key(self, rid or band), stats=stats)
 
     def daemon_channel(self, band: str, rid: str = "") -> dict[str, str]:
         """CHANNEL fields WITHOUT a CAD scan — safe to call on a timer."""

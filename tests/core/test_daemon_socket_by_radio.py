@@ -29,9 +29,11 @@ class RidDaemon(FakeSystem):
     serve: dict = dataclasses.field(default_factory=dict)       # conf path -> STATUS fields
     asked: list = dataclasses.field(default_factory=list)
     txok: dict = dataclasses.field(default_factory=dict)        # conf path -> TXOK count
+    lines: list = dataclasses.field(default_factory=list)       # (conf path, request line) of every request
 
     def request(self, path, payload, timeout, max_bytes):
         self.asked.append(path)
+        self.lines.append((path, payload.decode("ascii").strip()))
         if path not in self.serve:
             raise ConnectionRefusedError(f"no daemon on {path}")
         st = self.serve[path]
@@ -101,6 +103,16 @@ def test_the_daemon_view_of_a_band_reads_its_radios_socket(tmp_path, band):
     assert view.stats.get("TXOK") == "0"                                   # GET STATS on the same socket
     assert f"/tmp/loraconf-{RID[band]}.sock" in fake.asked
     _no_band_socket(fake)
+
+
+def test_the_dash_signature_reads_only_status_on_each_radios_socket(tmp_path):
+    """The dashboard's signature poll needs only `.ready`: one GET STATUS per radio, no GET STATS."""
+    svc, fake = _svc(tmp_path)
+    sig = svc.dash_signature()
+    conf = [x for x in fake.lines if "/loraconf-" in x[0]]
+    assert ("/tmp/loraconf-r1.sock", "GET STATUS") in conf and ("/tmp/loraconf-r2.sock", "GET STATUS") in conf
+    assert not [x for x in conf if x[1] == "GET STATS"], conf
+    assert ";D:433,868;" in sig, sig
 
 
 @pytest.mark.parametrize("call", ["daemon_channel", "daemon_channel_scan"])
