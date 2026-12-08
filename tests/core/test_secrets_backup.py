@@ -81,6 +81,8 @@ def _tree(root: Path) -> dict:
 def _backup(svc, out: Path):
     r = svc.secrets_backup(str(out))
     assert r.ok, r.summary
+    d = out.read_bytes()                                  # the reported size and sha256 are the whole file's
+    assert (r.data["size"], r.data["sha256"]) == (len(d), hashlib.sha256(d).hexdigest())
     return r
 
 
@@ -1389,7 +1391,8 @@ def test_a_member_under_logs_that_is_no_radio_log_is_refused(tmp_path, name, kin
 
 
 @pytest.mark.needs_gpg
-def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_compression(tmp_path, monkeypatch):
+def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_compression(tmp_path, monkeypatch,
+                                                                                          capsys):
     """T14: a backup and a restore with a password through the CLI: the password is in no argv and no
     environment of any process started; gpg reads it from a pipe, keeps no symmetric-key cache, does
     not compress, runs in <root>/state/gnupg, and its agent is stopped after each run."""
@@ -1409,6 +1412,10 @@ def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_co
                       (_svc(b), ["restore", str(tmp_path / "f.gpg"), "--password-file", str(pw)])):
         monkeypatch.setattr(cli, "ControllerService", lambda svc=svc: svc)
         assert cli.main(argv) == 0
+        if argv[0] == "backup":                           # it prints the whole encrypted file's size and sha256
+            d = (tmp_path / "f.gpg").read_bytes()
+            out = capsys.readouterr().out
+            assert f"  size: {len(d)} bytes\n  sha256: {hashlib.sha256(d).hexdigest()}\n" in out, out
     for argv, env in calls:
         assert not any(secret in x for x in argv) and not any(secret in v for v in env.values()), argv
     runs = [argv for argv, _env in calls]
