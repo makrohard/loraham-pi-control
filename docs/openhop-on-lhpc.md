@@ -144,7 +144,8 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 ```
 
 Back to https: the same `webserver proxy` line with `--scheme https --access-mode
-local-open-remote-auth --confirm-phrase enable-remote`, then `lhpc firewall open-port off Waev`.
+local-open-remote-auth --confirm-phrase enable-remote`, then `lhpc firewall open-port off Waev`,
+then the two apply commands above.
 
 ## Glass
 

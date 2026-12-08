@@ -146,8 +146,9 @@ anywhere turns it to a warning.
 
 Web: **Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
 row at **Save firewall settings**, and **Yes, close SSH** is the confirm. A switched-on row other
-than SSH that is open from anywhere is marked red (`open to anywhere`) in the table, the Policy
-view and next to the status. CLI: `lhpc firewall open-port` ([cli](cli.md#firewall)).
+than SSH that is open from anywhere is marked red (`open to anywhere`) in the table and the Policy
+view, and in secure-default mode next to the status. CLI: `lhpc firewall open-port`
+([cli](cli.md#firewall)).
 
 ## The three status dimensions (and why green is strict)
 
