@@ -64,6 +64,7 @@ from lhpc.core import hotplug as _hotplug
 from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
 from lhpc.core import meshcore_mode as _meshcore_mode
+from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
 from lhpc.core.ap_network import AP_CIDR_CONFIRM as _AP_CIDR_CONFIRM
@@ -447,6 +448,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return bool(sent) and _secrets.compare_digest(sent, session.get("_csrf", ""))
 
     app.jinja_env.globals["csrf_token"] = _csrf_token
+    app.jinja_env.tests["ssh_row"] = _open_ports.is_ssh       # one rule: the row is an SSH row
 
     # K4: an action result may name the panel it belongs to, `flash(text, "<severity> @<panel id>")`. The
     # flashes are read once per request into (severity, destination, text); a panel takes its own with
@@ -3472,6 +3474,20 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _fw_back():
         return redirect(url_for("stacks_overview") + "#firewall-row")
 
+    def _fw_open_port_rows(f):
+        """The Open ports table's rows (op_*_<i>; the last index is the add row): a ticked Remove and a row without
+        name and port are left out. None when the form has no table (the rows stay as saved)."""
+        if "op_name_0" not in f:
+            return None
+        rows, i = [], 0
+        while f"op_name_{i}" in f:
+            name, port = f.get(f"op_name_{i}", "").strip(), f.get(f"op_port_{i}", "").strip()
+            if (name or port) and f.get(f"op_remove_{i}") not in ("on", "yes", "1"):
+                rows.append({"name": name, "port": port, "proto": f.get(f"op_proto_{i}", "tcp"),
+                             "from": f.get(f"op_from_{i}", ""), "on": f.get(f"op_on_{i}") in ("on", "yes", "1")})
+            i += 1
+        return rows
+
     @app.route("/firewall/configure", methods=["GET", "POST"])
     def firewall_configure():
         if request.method == "GET":
@@ -3487,6 +3503,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             r = service.firewall_configure(
                 mode=(f.get("mode") or None),
                 allow_endpoints=allow,
+                open_ports=_fw_open_port_rows(f),
+                confirm_close_ssh=(f.get("confirm_close_ssh") in ("on", "yes", "1")),
                 ap_enabled=(f.get("ap_enabled") in ("on", "yes", "1")),
                 ap_interface=(f.get("ap_interface") or ""),
                 ap_cidr=(f.get("ap_cidr") or ""))

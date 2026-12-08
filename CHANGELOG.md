@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- SSH is now the "SSH" row of Firewall › Open ports (`lhpc firewall open-port`); `--ssh-ports` is gone and the row
+  does not follow a later sshd port move: change the row.
+- After updating, check the SSH row's port(s) under Firewall › Open ports, then run the firewall apply command once
+  (`sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh`) before a reboot.
+
 ## 0.15.2
 
 Breaking release!

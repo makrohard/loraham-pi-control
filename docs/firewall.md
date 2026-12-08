@@ -144,6 +144,11 @@ switched-on SSH rows and removes every other row. The status line names the swit
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row open from anywhere turns
 it to a warning.
 
+Web: **Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
+row at **Save firewall settings**, and **Yes, close SSH** is the confirm. A switched-on row other
+than SSH that is open from anywhere is marked red (`open to anywhere`) in the table, the Policy
+view and next to the status. CLI: `lhpc firewall open-port` ([cli](cli.md#firewall)).
+
 ## The three status dimensions (and why green is strict)
 
 `lhpc` runs unprivileged and cannot read the live ruleset. A root-owned checker (a 60 s timer,

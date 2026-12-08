@@ -7,7 +7,9 @@
 {% if firewall_view %}
   <details class="advcfg" id="firewall-row"{% if request.args.get('open') == 'firewall' %} open data-force-open="1"{% endif %}>
     <summary>Firewall{% if firewall_view.status %}
-      <span class="pill pill-{{ firewall_view.status.level }}">{{ firewall_view.status.line | replace('Firewall: ', '') }}</span>{% endif %}</summary>
+      <span class="pill pill-{{ firewall_view.status.level }}">{{ firewall_view.status.line | replace('Firewall: ', '') }}</span>{% endif %}
+      {%- if firewall_view.mode == 'secure-default' %}{% for r in firewall_view.open_ports if r.on and r['from'] == 'anywhere' and r is not ssh_row %}
+      <span class="pill pill-bad fw-anywhere">{{ r.name }} open to anywhere</span>{% endfor %}{% endif %}</summary>
     <div class="body">
       <p class="muted">lhpc renders the ruleset; you apply it with one sudo command (the console
         never runs privileged commands). It never edits your own firewall configuration, and an

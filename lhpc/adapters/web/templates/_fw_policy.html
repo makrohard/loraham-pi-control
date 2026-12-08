@@ -20,7 +20,7 @@
             {% set blocked = firewall_view.endpoints | rejectattr('selected') | list %}
             {% if blocked %}{% for e in blocked %}<span class="pill">{{ e.proto }}/{{ e.port }}</span> {% endfor %}
             {% else %}<span class="muted">—</span>{% endif %}</td></tr>
-          <tr><th>Open ports</th><td>{% for r in firewall_view.open_ports if r.on %}<span class="pill">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none (SSH closed)</span>{% endfor %}</td></tr>
+          <tr><th>Open ports</th><td>{% for r in firewall_view.open_ports if r.on %}<span class="pill{{ ' pill-bad' if r['from'] == 'anywhere' and r is not ssh_row }}">{{ r.name }} {{ r.proto }}/{{ r.port }} ({{ r['from'] }})</span> {% else %}<span class="muted">none (SSH closed)</span>{% endfor %}</td></tr>
           <tr><th>Proxy ingress (nginx)</th><td>
             {% if firewall_view.proxy_ingress %}{% for p in firewall_view.proxy_ingress %}<span class="pill">{{ p.proto }}/{{ p.port }} @ {{ p.addr }}</span> {% endfor %}
             {% else %}<span class="muted">none exposed</span>{% endif %}

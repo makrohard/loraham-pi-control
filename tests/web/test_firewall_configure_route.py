@@ -78,3 +78,77 @@ def test_a_refused_submission_leaves_the_applied_ruleset_as_it_was(tmp_path, web
                **{"allow_meshtastic.tcp-9443": "on"})        # an AP without interface/CIDR
     assert (tmp_path / SCRIPT).read_bytes() == before
     assert _applied(tmp_path) == _rules(ACCEPT[4403], DROP[9443])
+
+
+# --- Open ports table: the posted rows are the saved rows; closing the last SSH row needs the confirm box -----------
+
+SSH_ROW = {"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True}
+WAEV = {"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True}
+
+
+def _table(*rows):
+    """The table's form fields: each row at its index, then the empty add row."""
+    form = {}
+    for i, r in enumerate([*rows, {"name": "", "port": "", "proto": "tcp", "from": "home", "on": True}]):
+        form.update({f"op_name_{i}": r["name"], f"op_port_{i}": r["port"], f"op_proto_{i}": r["proto"],
+                     f"op_from_{i}": r["from"], **({f"op_on_{i}": "on"} if r["on"] else {}),
+                     **({f"op_remove_{i}": "on"} if r.get("remove") else {})})
+    return form
+
+
+def _saved_rows(tmp_path):
+    from lhpc.core import config
+    from lhpc.core.paths import Paths
+    return list(config.load_config(Paths(runtime_root=tmp_path)).firewall.open_ports or ())
+
+
+def _candidate_ports(tmp_path):
+    text = (tmp_path / SCRIPT).read_text()
+    cand = json.loads(re.search(r"<<'LHPC_EOF_CANDIDATE'\n(.*?)\nLHPC_EOF_CANDIDATE\n", text, re.S).group(1))
+    return sorted({(e["proto"], e["port"], e["port_end"]) for e in cand["extra_allow"]})
+
+
+def test_the_posted_open_port_rows_are_saved_and_rendered(tmp_path, web, csrf):
+    client = web()
+    outpost = {"name": "Outpost", "port": "8000-8010", "proto": "udp", "from": "anywhere", "on": True}
+    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost))
+    assert _saved_rows(tmp_path) == [SSH_ROW, WAEV, outpost]
+    assert _candidate_ports(tmp_path) == [("tcp", 22, 22), ("tcp", 8792, 8792), ("udp", 8000, 8010)]
+    _configure(client, csrf, mode="secure-default",
+               **_table(SSH_ROW, {**WAEV, "on": False}, {**outpost, "remove": True}))
+    assert _saved_rows(tmp_path) == [SSH_ROW, {**WAEV, "on": False}]          # off row kept, removed row gone
+    assert _candidate_ports(tmp_path) == [("tcp", 22, 22)]
+
+
+def test_switching_off_ssh_needs_the_confirm_box(tmp_path, web, csrf):
+    client = web()
+    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV))
+    before = (tmp_path / SCRIPT).read_bytes()
+    _configure(client, csrf, mode="secure-default", **_table({**SSH_ROW, "on": False}, WAEV))
+    assert (tmp_path / SCRIPT).read_bytes() == before                            # not saved, not rendered
+    assert _saved_rows(tmp_path) == [SSH_ROW, WAEV]
+    _configure(client, csrf, mode="secure-default", confirm_close_ssh="on", **_table({**SSH_ROW, "on": False}, WAEV))
+    assert _saved_rows(tmp_path) == [{**SSH_ROW, "on": False}, WAEV]
+    assert _candidate_ports(tmp_path) == [("tcp", 8792, 8792)]
+
+
+def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path, web, csrf):
+    from htmlq import parse
+    client = web()
+    outpost = {"name": "Outpost", "port": "8010", "proto": "tcp", "from": "anywhere", "on": True}
+    _configure(client, csrf, mode="secure-default", **_table(SSH_ROW, WAEV, outpost))
+    r = client.get("/stacks")
+    assert r.status_code == 200
+    doc = parse(r.get_data(as_text=True))
+    table = doc.within(doc.by_id("fw-open-ports"))
+    names = [el["value"] for el in table.find("input", type="text") if el["name"].startswith("op_name_")]
+    assert names == ["SSH", "Waev", "Outpost", ""]                                # the rows, then the add row
+    flagged = []
+    for tr in table.find("tr"):
+        row = table.within(tr)
+        if row.find("span", class_="fw-anywhere"):
+            flagged.append(row.find("input", type="text")[0]["value"])
+    assert flagged == ["Outpost"]                                                # not SSH, open to anywhere too
+    red = [el.text for el in doc.find("span", class_="pill-bad") if el.text.startswith(("SSH", "Waev", "Outpost"))]
+    assert red == ["Outpost open to anywhere", "Outpost tcp/8010 (anywhere)"]     # status chip + Policy pill; SSH not
+    assert doc.find("input", type="checkbox", name="confirm_close_ssh")

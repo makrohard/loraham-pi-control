@@ -31,6 +31,27 @@
                 cidr <input type="text" name="ap_cidr" value="{{ firewall_view.ap.cidr }}" placeholder="10.42.0.0/24" size="14">
               </td></tr>
             </table>
+            {# Open ports: one row per port or range the box accepts (SSH is a row); the last row adds one. #}
+            <table class="paramgrid dptab" id="fw-open-ports">
+              <tr><th>Open port</th><th>Port</th><th>Protocol</th><th>From</th><th>On</th><th>Remove</th></tr>
+              {% for r in firewall_view.open_ports + [{'name': '', 'port': '', 'proto': 'tcp', 'from': 'home', 'on': True}] %}
+              {% set i = loop.index0 %}{% set new = loop.last %}
+              <tr{% if new %} class="fw-add-port"{% endif %}>
+                <td><input type="text" name="op_name_{{ i }}" value="{{ r.name }}" size="12" maxlength="32"{% if new %} placeholder="add: e.g. Waev"{% endif %}></td>
+                <td><input type="text" name="op_port_{{ i }}" value="{{ r.port }}" size="10"{% if new %} placeholder="8792 or 8000-8010"{% endif %}></td>
+                <td><select name="op_proto_{{ i }}">{% for p in ('tcp', 'udp') %}<option{{ ' selected' if r.proto == p }}>{{ p }}</option>{% endfor %}</select></td>
+                <td><input type="text" name="op_from_{{ i }}" value="{{ r['from'] }}" size="16" list="fw-from">
+                  {% if r.on and r['from'] == 'anywhere' and r is not ssh_row %}<span class="ver ver-red fw-anywhere" title="Every network may connect, the internet included when this box is reachable from it">open to anywhere</span>{% endif %}</td>
+                <td><input type="checkbox" name="op_on_{{ i }}"{{ ' checked' if r.on }}></td>
+                <td>{% if not new %}<input type="checkbox" name="op_remove_{{ i }}">{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </table>
+            <datalist id="fw-from"><option value="home"><option value="anywhere"></datalist>
+            <p class="muted">From: <code>home</code> = private networks (LAN, access point, VPN), <code>anywhere</code> = every
+              network, or CIDRs like <code>192.168.1.0/24</code>, comma separated.</p>
+            <p><label><input type="checkbox" name="confirm_close_ssh"> Yes, close SSH</label>
+              <span class="muted">— needed only when this save switches off or removes the last SSH row</span></p>
             <button type="submit" name="_slot" value="slot-fw-save">Save firewall settings</button>
           </form>
           {{ result_slot('slot-fw-save') }}
