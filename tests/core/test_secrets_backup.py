@@ -237,6 +237,9 @@ def test_low_disk_is_refused_and_a_failure_part_way_leaves_no_file(tmp_path, mon
     monkeypatch.setattr(sb, "recheck", boom)
     r = svc.secrets_backup(str(tmp_path / "b.tar"))
     assert not r.ok and "No file was left behind" in r.summary and not (tmp_path / "b.tar").exists()
+    monkeypatch.setattr(sb, "gpg_run", lambda *args: False)        # gpg exits non-zero (e.g. no gpg-agent)
+    r = svc.secrets_backup(str(tmp_path / "b.gpg"), password="pw-123456789012")
+    assert not r.ok and "sudo apt install -y gpg gpg-agent" in r.summary and not (tmp_path / "b.gpg").exists()
 
 
 def test_a_member_changed_after_it_was_streamed_is_caught_by_the_recheck(tmp_path, monkeypatch):

@@ -410,7 +410,7 @@ def gpg_run(args, src_fd: int, dst_fd: int, password: str, root: Path) -> bool:
                                    "loopback", "--no-symkey-cache", "--passphrase-fd", str(r), *args],
                                   stdin=src_fd, stdout=dst_fd, stderr=subprocess.DEVNULL, pass_fds=(r,), check=False)
         except FileNotFoundError:
-            raise SecretsError("gpg is not installed (sudo apt install gpg gpg-agent)") from None
+            raise SecretsError("gpg is not installed (sudo apt install -y gpg gpg-agent)") from None
         return done.returncode == 0
     finally:
         os.close(r)
@@ -433,7 +433,7 @@ def write_encrypted(fd: int, dirfd: int, root: Path, members: list, meta: dict, 
             write_backup(os.dup(tmp), dirfd, root, members, meta, absent)   # it closes the fd it gets
             os.lseek(tmp, 0, os.SEEK_SET)
             if not gpg_run(GPG_ENCRYPT, tmp, fd, password, root):
-                raise SecretsError("gpg could not encrypt the file")
+                raise SecretsError("gpg could not encrypt the file (needs gpg-agent too: sudo apt install -y gpg gpg-agent)")
             os.fsync(fd)
         finally:
             os.close(tmp)
