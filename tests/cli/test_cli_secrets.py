@@ -113,9 +113,10 @@ def _pwfile(tmp_path: Path, name: str, text: str) -> str:
 
 
 @pytest.mark.needs_gpg
-def test_a_backup_with_a_password_is_encrypted_and_restores_with_it(tmp_path, monkeypatch, capsys):
+def test_a_backup_with_a_password_is_encrypted_and_restores_with_it(short_tmp_path, monkeypatch, capsys):
     """T11: `lhpc backup --password-file` writes `<default>.tar.gpg`, an OpenPGP file with nothing in
     clear; `lhpc restore --password-file --overwrite` brings the box back."""
+    tmp_path = short_tmp_path                      # gpg's home (and agent socket) is under the root (C9)
     a, b = _root(tmp_path, "a"), _root(tmp_path, "b")
     _seed(a)
     home = _home(tmp_path, monkeypatch)
@@ -134,7 +135,8 @@ def test_a_backup_with_a_password_is_encrypted_and_restores_with_it(tmp_path, mo
 
 
 @pytest.fixture
-def _encrypted(tmp_path, monkeypatch):
+def _encrypted(short_tmp_path, monkeypatch):
+    tmp_path = short_tmp_path                      # gpg's home (and agent socket) is under the root (C9)
     a = _root(tmp_path, "a")
     _seed(a)
     monkeypatch.setattr(cli, "ControllerService", lambda: _svc(a))
@@ -156,8 +158,9 @@ def test_a_wrong_password_asked_on_the_terminal_changes_nothing(_encrypted, monk
 
 @pytest.mark.needs_gpg
 @pytest.mark.parametrize("damage", ["cut at half", "one byte changed"])
-def test_a_damaged_encrypted_file_changes_nothing(_encrypted, tmp_path, damage, capsys):
+def test_a_damaged_encrypted_file_changes_nothing(_encrypted, short_tmp_path, damage, capsys):
     """T13: a cut or altered encrypted file is refused (gpg fails) and no target is changed."""
+    tmp_path = short_tmp_path
     f, b = _encrypted
     raw = bytearray(f.read_bytes())
     if damage == "cut at half":
@@ -172,9 +175,10 @@ def test_a_damaged_encrypted_file_changes_nothing(_encrypted, tmp_path, damage, 
 
 
 @pytest.mark.needs_gpg
-def test_only_the_first_line_of_a_password_file_is_the_password(_encrypted, tmp_path, monkeypatch):
+def test_only_the_first_line_of_a_password_file_is_the_password(_encrypted, short_tmp_path, monkeypatch):
     """T15: the backup was made from a file whose first line is `right`; a file with that line and
     another one after it restores it."""
+    tmp_path = short_tmp_path
     f, b = _encrypted
     a = tmp_path / "a"
     pw = _pwfile(tmp_path, "pw3", "right\nsomething else\n")

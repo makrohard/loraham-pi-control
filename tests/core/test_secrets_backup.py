@@ -17,8 +17,9 @@ from pathlib import Path
 
 import pytest
 import radios_fixture
+import repo_paths
 
-from lhpc.core import config, reslock, rflog, selfupdate
+from lhpc.core import config, instances, reslock, rflog, selfupdate
 from lhpc.version import __version__
 from lhpc.core import secrets_backup as sb
 from lhpc.core import service_secrets
@@ -1267,20 +1268,29 @@ def test_an_openhop_plugin_keeps_its_settings_not_its_program(tmp_path):
 
 def test_settings_never_changed_follow_the_restoring_lhpcs_defaults(tmp_path):
     # Regression guard (no red-before): a stack file holds only the values a user set, and the restore copies it
-    # byte for byte, so every other value follows the restoring LHPC's default.
+    # byte for byte, so every other value follows the restoring LHPC's default, also one that LHPC changed.
     a = _root(tmp_path, "a")
     svc = _seed(a, pki=False)
     radios_fixture.write(a, (radios_fixture.R2_868,))
     assert svc.save_config_bundle("meshcore", values={"file_rf_log": "off"}).ok
     stacks = {p.name: p.read_bytes() for p in (a / "config/stacks").iterdir()}
+    assert stacks and not any(b"airtime" in v for v in stacks.values())
     _backup(svc, tmp_path / "b.tar")
     b = _root(tmp_path, "b")
     (b / "config/secrets").rmdir()
-    assert _svc(b).secrets_restore(str(tmp_path / "b.tar"), choice="yes").ok
+    src = (repo_paths.REPO / "lhpc/data/manifest.example.toml").read_text()
+    anchor = ('      name = "airtime"\n      key = "airtime"\n      section = "radio"\n      kind = "int"\n'
+              '      default = "10"\n')
+    assert src.count(anchor) == 1
+    manifest = tmp_path / "newer-manifest.toml"                  # the restoring LHPC changed meshcore's airtime default
+    manifest.write_text(src.replace(anchor, anchor.replace('default = "10"', 'default = "25"')))
+    newer = ControllerService(manifest_path=manifest, system=FakeSystem().system, paths=Paths(runtime_root=b))
+    assert newer.secrets_restore(str(tmp_path / "b.tar"), choice="yes").ok
     assert {p.name: p.read_bytes() for p in (b / "config/stacks").iterdir()} == stacks
     c = _root(tmp_path, "c")
     radios_fixture.write(c, (radios_fixture.R2_868,))
-    assert _svc(b).file_config_values("meshcore") == {**_svc(c).file_config_values("meshcore"), "rf_log": "off"}
+    assert newer.file_config_values("meshcore") == {**_svc(c).file_config_values("meshcore"), "rf_log": "off",
+                                                    "airtime": "25"}
 
 # ---- a held lock: the result says why ---------------------------------------------------------
 
@@ -1355,8 +1365,10 @@ def test_a_backup_needs_every_stack_stopped(tmp_path, monkeypatch):
     a = _root(tmp_path, "a")
     svc = _seed(a)
     monkeypatch.setattr(type(svc), "stack_running", lambda self, s: s == "daemon")     # no state root
+    monkeypatch.setattr(instances, "running_keys", lambda svc, sid: [f"{sid}@r2"])
     r = svc.secrets_backup(str(tmp_path / "b.tar"))
     assert (r.ok, r.summary) == (False, "A stack is running: daemon. Stop it first; no backup file was written.")
+    assert r.next_commands == ["lhpc stack stop daemon@r2"]
     assert not (tmp_path / "b.tar").exists()
 
 
@@ -1398,11 +1410,12 @@ def test_a_member_under_logs_that_is_no_radio_log_is_refused(tmp_path, name, kin
 
 
 @pytest.mark.needs_gpg
-def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_compression(tmp_path, monkeypatch,
-                                                                                          capsys):
+def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_compression(short_tmp_path,
+                                                                                          monkeypatch, capsys):
     """T14: a backup and a restore with a password through the CLI: the password is in no argv and no
     environment of any process started; gpg reads it from a pipe, keeps no symmetric-key cache, does
     not compress, runs in <root>/state/gnupg, and its agent is stopped after each run."""
+    tmp_path = short_tmp_path                      # gpg's home (and agent socket) is under the root (C9)
     from lhpc.adapters.cli import main as cli
     a, b = _root(tmp_path, "a"), _root(tmp_path, "b")
     _seed(a)

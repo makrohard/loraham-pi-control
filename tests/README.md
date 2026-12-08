@@ -152,7 +152,8 @@ All markers are declared in `pyproject.toml`; `--strict-markers` rejects a typo.
   wall time on CPU and runs at least 1.0 s on a serial run).
 - `requires_zstd`, `needs_session`, `needs_nonroot`, `needs_git_checkout`, `needs_gpg`, `no_default_hardware`,
   `no_default_display` and `no_default_user_bus` state an environmental requirement or opt-out; `needs_git_checkout` skips in a
-  source export and fails under CI (`CI` is 1 or true); `needs_gpg` skips without `gpg` and fails without it under CI.
+  source export and fails under CI (`CI` is 1 or true); `needs_gpg` skips without `gpg`, `gpg-agent` or
+  `gpgconf`, fails without them under CI and fails in a test without `short_tmp_path` (its agent socket, C9).
 
 ## How to run
 
@@ -233,7 +234,8 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **C8** An unhandled exception in a test's thread fails the test (`pyproject.toml`). **test**
 - **C9** A test-owned AF_UNIX socket at an absolute filesystem path comes from `short_tmp_path` or the suite's
   short socket dir (a fake's own), never from under `tmp_path`; a relative name after a chdir and an abstract
-  name are short whatever the basetemp and outside this rule; the suite also passes with a long basetemp.
+  name are short whatever the basetemp and outside this rule; the suite also passes with a long basetemp. gpg's
+  home holds its agent socket where `/run/user` is missing, so a `needs_gpg` test roots it at `short_tmp_path`.
   **test**
 - **C10** A flake is fixed at its mechanism, never with a longer timeout.
 - **C11** A changed wait bound never reaches a product timer that gets to a state its assert accepts by time

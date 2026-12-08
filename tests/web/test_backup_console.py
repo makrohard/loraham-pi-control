@@ -60,12 +60,13 @@ def _refused_on_the_page(client, r, literal: str) -> None:
 
 
 @pytest.fixture
-def box(tmp_path, web, csrf, monkeypatch):
-    """(client, token, root) for a bootstrapped box at the client's runtime root."""
+def box(short_tmp_path, web, csrf, monkeypatch):
+    """(client, token, root) for a bootstrapped box at the client's runtime root; a short root, as
+    gpg's home (and agent socket) is under it (C9)."""
     monkeypatch.setattr("socket.gethostname", lambda: "box1")
-    _box(tmp_path)
-    c = web()
-    return c, csrf(c), tmp_path
+    _box(short_tmp_path)
+    c = web(paths=Paths(runtime_root=short_tmp_path))
+    return c, csrf(c), short_tmp_path
 
 
 def test_the_download_needs_the_pages_csrf_token(box, monkeypatch):
@@ -129,7 +130,7 @@ def test_a_member_changed_during_the_write_refuses_the_download_with_a_page(box,
 
 
 @pytest.mark.needs_gpg
-def test_a_download_with_a_password_opens_with_gpg_d(box, tmp_path):
+def test_a_download_with_a_password_opens_with_gpg_d(box):
     c, token, root = box
     r = c.post(URL, data={"_csrf": token, "password": "correct horse", "password_again": "correct horse",
                           "_slot": "slot-backup"})
@@ -138,11 +139,11 @@ def test_a_download_with_a_password_opens_with_gpg_d(box, tmp_path):
                         r.headers["Content-Disposition"])
     body = r.get_data()
     assert body[:1] in (b"\x8c", b"\xc3") and b"SECRET-PROBE" not in body
-    (tmp_path / "f.gpg").write_bytes(body)
-    home = tmp_path / "gnupg-test"
+    (root / "f.gpg").write_bytes(body)
+    home = root / "gnupg-test"
     home.mkdir(mode=0o700)
     out = subprocess.run(["gpg", "--homedir", str(home), "--batch", "--quiet", "--pinentry-mode", "loopback",
-                          "--passphrase-fd", "0", "-d", str(tmp_path / "f.gpg")],
+                          "--passphrase-fd", "0", "-d", str(root / "f.gpg")],
                          input=b"correct horse\n", capture_output=True, check=False)
     subprocess.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], capture_output=True, check=False)
     assert out.returncode == 0, out.stderr
@@ -303,7 +304,7 @@ def test_a_console_start_removes_an_upload_left_staged(box, web):
     c, token, root = box
     _planned(c, token, c.post(URL, data={"_csrf": token, "_slot": "slot-backup"}).get_data())
     assert (root / "state" / sb.UPLOAD).is_file()
-    web()                                                     # a console start on the same root
+    web(paths=Paths(runtime_root=root))                       # a console start on the same root
     assert not (root / "state" / sb.UPLOAD).exists()
 
 

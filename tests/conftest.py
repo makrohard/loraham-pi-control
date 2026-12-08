@@ -62,15 +62,19 @@ def pytest_runtest_setup(item):
                 pytest.fail("no .git in this checkout — CI must run from a git checkout "
                             "(needs_git_checkout)", pytrace=False)
             pytest.skip("not a git checkout (needs_git_checkout)")
-    # A backup with a password runs the host `gpg` (an optional dependency): the same rule.
+    # A backup with a password runs the host `gpg`, its agent and `gpgconf` (optional dependencies):
+    # the same rule. gpg's home, and so its agent socket, is under the test's root: short_tmp_path (C9).
     if item.get_closest_marker("needs_gpg"):
         import shutil
 
         import ci_env
-        if shutil.which("gpg") is None:
+        if "short_tmp_path" not in item.fixturenames:
+            pytest.fail("a needs_gpg test roots gpg's home at short_tmp_path (C9)", pytrace=False)
+        missing = " ".join(c for c in ("gpg", "gpg-agent", "gpgconf") if shutil.which(c) is None)
+        if missing:
             if ci_env.under_ci():
-                pytest.fail("no gpg on this CI host (needs_gpg)", pytrace=False)
-            pytest.skip("gpg is not installed (needs_gpg; sudo apt install gpg gpg-agent)")
+                pytest.fail(f"no {missing} on this CI host (needs_gpg)", pytrace=False)
+            pytest.skip(f"not installed: {missing} (needs_gpg; sudo apt install -y gpg gpg-agent)")
 
 
 from lhpc.core.services import ControllerService
