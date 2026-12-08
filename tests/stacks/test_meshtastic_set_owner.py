@@ -45,26 +45,28 @@ class _Api:
     """The API port as the script's plain connections meet it, one outcome per connection (the last one repeats):
     "eof" = connected, the node closes it (its reboot); "silent" = connected, nothing comes; "refused"; "accept"."""
 
-    def __init__(self, log, outcomes):
-        self.log, self.outcomes = log, list(outcomes)
+    def __init__(self, log, outcomes, clock):
+        self.log, self.outcomes, self.clock = log, list(outcomes), clock
 
     def create_connection(self, address, timeout=None):
         outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
         self.log.append(("api", outcome))
         if outcome == "refused":
             raise ConnectionRefusedError(111, "Connection refused")
-        return _Conn(outcome)
+        return _Conn(outcome, self.clock)
 
 
 class _Conn:
-    def __init__(self, outcome):
-        self.outcome = outcome
+    def __init__(self, outcome, clock):
+        self.outcome, self.clock, self.timeout = outcome, clock, None
 
     def settimeout(self, timeout):
-        pass
+        self.timeout = timeout
 
     def recv(self, size):
-        if self.outcome == "silent":
+        if self.outcome == "silent":                  # nothing comes: the watch's own bound runs out
+            assert self.timeout is not None, "the watch waits without a bound"
+            self.clock.advance(self.timeout)
             raise TimeoutError("timed out")
         return b""
 
@@ -138,7 +140,7 @@ def _run(monkeypatch, capsys, clock, on_connect=(), in_set_owner=(), on_wait=(),
     monkeypatch.setattr(script, "monotonic", clock.monotonic, raising=False)
     monkeypatch.setattr(script, "sleep", clock.sleep, raising=False)
     if api is not None:
-        monkeypatch.setattr(script, "create_connection", _Api(log, api).create_connection, raising=False)
+        monkeypatch.setattr(script, "create_connection", _Api(log, api, clock).create_connection, raising=False)
     rc = script.main(argv)
     return rc, capsys.readouterr(), log
 
@@ -227,7 +229,7 @@ def test_the_step_returns_after_the_node_closed_the_watch_and_listens_again(monk
         rc, cap, _ = _run(monkeypatch, capsys, fake_clock, on_wait=[ADMIN, ACK], api=None, argv=argv)
         node.join(10)
     assert rc == 0
-    assert "; node rebooted, API back after" in cap.err
+    assert cap.err.strip() == "owner set and acknowledged (admin packets before/after set_owner: 0/1)" + BACK
     assert seen == ["watch", "back"]
 
 
@@ -245,6 +247,7 @@ def test_no_reboot_within_the_bound_passes_and_says_so(monkeypatch, capsys, fake
     assert cap.err.strip() == ("owner set and acknowledged (admin packets before/after set_owner: 0/1); "
                                "no reboot within 20 s")
     assert [e for e in log if e[0] == "api"] == [("api", "silent")]      # no back poll
+    assert fake_clock.monotonic() == 1020.0           # the 20 s bound ran out on the fake clock
 
 
 def test_the_watch_opens_only_after_the_interface_closed(monkeypatch, capsys, fake_clock):
