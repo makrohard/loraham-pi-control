@@ -7,12 +7,12 @@ from __future__ import annotations
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import secrets_backup as sb
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -90,7 +90,7 @@ def test_lhpc_backup_writes_the_default_file_and_the_old_secrets_verbs_are_gone(
     monkeypatch.setattr("socket.gethostname", lambda: "box1")
     monkeypatch.setattr(cli, "ControllerService", lambda: _svc(a))
     assert cli.main(["backup"]) == 0
-    assert capsys.readouterr().out.startswith("OK    Backup written.\n")
+    assert capsys.readouterr().out.splitlines()[0] == "OK    Backup written."
     made = [p.name for p in home.iterdir()]
     assert len(made) == 1 and re.fullmatch(r"lhpc-backup-box1-\d{8}T\d{6}Z\.tar", made[0]), made
     for verb in ("backup", "restore"):
@@ -194,7 +194,7 @@ def test_a_refused_password_writes_no_file_and_runs_no_gpg(tmp_path, monkeypatch
     out.mkdir()
     monkeypatch.setattr(cli, "ControllerService", lambda: _svc(a))
     runs = []
-    monkeypatch.setattr(sb.subprocess, "run", lambda argv, *x, **k: runs.append(argv))
+    monkeypatch.setattr(subprocess, "run", lambda argv, *x, **k: runs.append(argv))
     if case == "typed twice differently":
         answers = iter(["one", "two"])
         monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))

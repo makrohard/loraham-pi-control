@@ -226,13 +226,14 @@ the settings, not the program ([reinstall after a restore](openhop-on-lhpc.md#ba
 A setting you never changed is not stored, so after a restore on a newer LHPC it follows that LHPC's
 default.
 
-- `backup` writes it mode `0600`, in clear, to `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` —
-  never over an existing file, never inside the runtime root — and refuses while any stack runs,
-  the daemon too (its radio logs grow).
+- `backup` writes it mode `0600`, in clear unless a password is given, to
+  `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` — never over an existing file, never inside the
+  runtime root — and refuses while any stack runs, the daemon too (its radio logs grow).
 - With a password (`--password`, asked twice, or `--password-file F`, its first line; at most 1024
-  bytes) the file is `.tar.gpg`, encrypted by `gpg` (AES256; `sudo apt install gpg`); it needs twice the
-  free space while it is written. `restore` asks for the password, or takes `--password-file`. Any
-  computer opens it with `gpg -d <file> > backup.tar`. A lost password cannot be recovered.
+  bytes) the file is encrypted by `gpg` (AES256; `sudo apt install gpg`) and the default name ends in
+  `.tar.gpg`; it needs twice the free space while it is written. `restore` asks for the password, or
+  takes `--password-file`. Any computer opens it with `gpg -d <file> > backup.tar`. A lost password
+  cannot be recovered.
 - On the **Apps** page, the controller row's **Backup** panel sends the same file to the browser
   (**Download backup**; a password is typed twice), refused like `backup`. It is written first into
   the runtime root's `state/` as a file without a name, so no copy stays on the box. The download holds

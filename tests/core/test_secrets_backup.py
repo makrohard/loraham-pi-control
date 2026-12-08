@@ -11,6 +11,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -1398,23 +1399,25 @@ def test_the_password_never_reaches_argv_or_env_and_gpg_keeps_no_cache_and_no_co
     secret = "PW-PROBE-51c9"
     pw = tmp_path / "pw"
     pw.write_text(secret + "\n")
-    calls, real = [], sb.subprocess.run
+    calls, real = [], subprocess.run
 
     def record(argv, *args, **kw):
         calls.append((list(argv), dict(kw.get("env") or os.environ)))
         return real(argv, *args, **kw)
-    monkeypatch.setattr(sb.subprocess, "run", record)
+    monkeypatch.setattr(subprocess, "run", record)
     for svc, argv in ((_svc(a), ["backup", str(tmp_path / "f.gpg"), "--password-file", str(pw)]),
                       (_svc(b), ["restore", str(tmp_path / "f.gpg"), "--password-file", str(pw)])):
         monkeypatch.setattr(cli, "ControllerService", lambda svc=svc: svc)
         assert cli.main(argv) == 0
     for argv, env in calls:
         assert not any(secret in x for x in argv) and not any(secret in v for v in env.values()), argv
-    runs = [" ".join(argv) for argv, _env in calls]
-    gpg = [r for r in runs if r.startswith("gpg ")]
-    assert len(gpg) == 2 and "--symmetric" in gpg[0] and "--decrypt" in gpg[1], runs
-    for r, root in zip(gpg, (a, b)):
-        home = f"--homedir {root / 'state/gnupg'} "
-        assert r.startswith("gpg " + home) and "--passphrase-fd " in r and "--no-symkey-cache" in r, r
-        assert runs[runs.index(r) + 1] == f"gpgconf {home}--kill gpg-agent", runs
-    assert "--compress-algo none" in gpg[0]
+    runs = [argv for argv, _env in calls]
+    at = [i for i, argv in enumerate(runs) if argv[0] == "gpg"]
+    assert len(at) == 2, runs
+    tails = (["--symmetric", "--cipher-algo", "AES256", "--compress-algo", "none"], ["--decrypt"])
+    for i, root, tail in zip(at, (a, b), tails):
+        home = str(root / "state/gnupg")
+        fd = runs[i][9]                                  # the password pipe's number varies per run
+        assert fd.isdigit() and runs[i] == ["gpg", "--homedir", home, "--batch", "--quiet", "--pinentry-mode",
+                                            "loopback", "--no-symkey-cache", "--passphrase-fd", fd, *tail], runs[i]
+        assert runs[i + 1] == ["gpgconf", "--homedir", home, "--kill", "gpg-agent"], runs
