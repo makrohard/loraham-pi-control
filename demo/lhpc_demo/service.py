@@ -423,14 +423,15 @@ class DemoService(ControllerService):
         if v is not None:
             self._radio_sets.setdefault(rid, {})[key] = v
 
-    def daemon_view(self, band: str, rid: str = ""):          # the core's signatures: the console passes the rid
+    def daemon_view(self, band: str, rid: str = "", *, stats: bool = True):  # the core's signature
         from lhpc.core.daemon_control import DaemonView
         if not self._up(band, rid):
             return DaemonView(band=band, reachable=False)
         from . import daemon_sim
         v = DaemonView(band=band, reachable=True)
-        v.status, v.stats, v.channel = (self._sim_status(band, rid), daemon_sim.stats(band),
-                                        daemon_sim.channel(band))
+        v.status, v.channel = self._sim_status(band, rid), daemon_sim.channel(band)
+        if stats:                                             # stats=False: STATUS only, as the core's poll
+            v.stats = daemon_sim.stats(band)
         return v
 
     def daemon_channel(self, band: str, rid: str = "") -> dict:
