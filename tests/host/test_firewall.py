@@ -3385,10 +3385,14 @@ def test_a_port_range_renders_one_rule_with_the_whole_range(tmp_path):
     rc, text, model = _apply(tmp_path, _candidate(extra_allow=[_range_entry(8000, 8010)]))
     assert rc == fh.EXIT_OK
     assert "\t\tip saddr 192.168.1.0/24 tcp dport 8000-8010 accept" in text.splitlines()
-    dports = [x["match"]["right"] for e in fh.expected_listing(model) if "rule" in e
-              for x in e["rule"]["expr"] if "match" in x and x["match"]["left"].get("payload", {}).get("field") == "dport"
-              and x["match"]["right"] == {"range": [8000, 8010]}]
-    assert dports == [{"range": [8000, 8010]}]
+    ranged = [e["rule"]["expr"] for e in fh.expected_listing(model) if "rule" in e
+              and any(x.get("match", {}).get("right") == {"range": [8000, 8010]} for x in e["rule"]["expr"])]
+    assert ranged == [[
+        {"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "saddr"}},
+                   "right": {"prefix": {"addr": "192.168.1.0", "len": 24}}}},
+        {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}},
+                   "right": {"range": [8000, 8010]}}},
+        {"accept": None}]]
 
 
 @pytest.mark.parametrize("port_end", [7999, 65536, "8010", True], ids=["below-port", "over-65535", "text", "bool"])
@@ -3491,7 +3495,8 @@ def _active_line(tmp_path, monkeypatch, rows):
     monkeypatch.setattr(svc, "_fw_units_enabled", lambda: True)
     monkeypatch.setattr(svc, "_fw_boot_id", lambda: "boot-x")
     _write_receipt(str(rp), intent_hash=fw.intent_hash(svc.firewall_candidate()),
-                   boottime=_t.clock_gettime(_t.CLOCK_BOOTTIME), boot_id="boot-x")
+                   boottime=_t.clock_gettime(_t.CLOCK_BOOTTIME),  # wallclock: the receipt is of this boot
+                   boot_id="boot-x")
     st = svc.firewall_status()
     return st["level"], st["line"]
 

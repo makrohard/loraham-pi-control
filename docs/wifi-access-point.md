@@ -45,7 +45,7 @@ command when it is missing.
   then completes it; with the AP rules on it completes at once. A join whose console would be
   blocked by an unverified firewall is refused *before* the AP drops. With the checkbox off the
   console is not allowed from there; SSH and the other switched-on
-  [open ports](firewall.md#open-ports) still are.
+  [open ports](firewall.md#open-ports) still are, as far as their From allows.
 - **AP fallback.** Client profiles are created `autoconnect no`, so after a reboot the box is
   its AP again; a lost WLAN brings the AP back within seconds, a failed join (wrong password,
   network gone) within about a minute. The console is `https://<hostname>.local:8443` on a
