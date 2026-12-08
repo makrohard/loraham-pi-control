@@ -292,6 +292,38 @@ def _config_list(svc, stack: str, inst=None) -> int:
     return 0
 
 
+def _cmd_open_port(svc, args) -> int:
+    """`lhpc firewall open-port`: the console's Open ports table. A change saves the whole row list through
+    `firewall_configure` (row checks, the SSH guard, the scripts), as the console's Save does."""
+    from lhpc.core import open_ports as _op
+    rows = svc.firewall_settings_view()["open_ports"]
+    act, name = args.op_action, (args.op_name or "").strip()
+    if act == "list":
+        for r in rows:
+            print(f"{'on ' if r['on'] else 'off'}  {r['name']:<20} {r['port']}/{r['proto']}  from {r['from']}")
+        if not rows:
+            print("no open ports")
+        return 0
+    if not name or (act == "add") != bool(args.op_port):
+        print("usage: lhpc firewall open-port add NAME PORT[-PORT] | on|off|remove NAME")
+        return 2
+    hit = [i for i, r in enumerate(rows) if r["name"].lower() == name.lower()]
+    if act == "add":
+        rows.append({"name": name, "port": args.op_port, "proto": args.proto, "from": args.source, "on": True})
+    elif not hit:
+        print(f"ERR   no open port named {name!r} (lhpc firewall open-port list)")
+        return 1
+    elif act == "remove":
+        del rows[hit[0]]
+    else:
+        rows[hit[0]] = {**rows[hit[0]], "on": act == "on"}
+    r = svc.firewall_configure(open_ports=rows, confirm_close_ssh=args.confirm_phrase == _op.SSH_CLOSE_CONFIRM)
+    if not r.ok and _op.SSH_CLOSE_CONFIRM in r.summary:
+        r = ActionResult(False, r.summary, next_commands=[
+            f'lhpc firewall open-port {act} "{name}" --confirm-phrase {_op.SSH_CLOSE_CONFIRM}'])
+    return _render(r)
+
+
 def _cmd_config(svc, args) -> int:
     """Dispatch `lhpc config` — operator identity, or per-stack settings/daemon params.
     Enforces: operator is a reserved subcommand; modes are mutually exclusive; no ambiguous set."""
@@ -888,6 +920,18 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Endpoint ids allowed DIRECT access, comma/space separated; \"\" = none")
     p_fw.add_argument("--recommended", action="store_true",
                       help="Safe preset: secure-default, no direct access, AP off, overrides cleared")
+    # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
+    from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
+    p_op = p_fw.add_subparsers(dest="fw_cmd").add_parser(
+        "open-port", help="List, add, switch on/off or remove an open port (SSH is one)")
+    p_op.add_argument("op_action", choices=("list", "add", "on", "off", "remove"), metavar="list|add|on|off|remove")
+    p_op.add_argument("op_name", nargs="?", metavar="NAME", help='the row\'s name, e.g. Waev or "SSH 2222"')
+    p_op.add_argument("op_port", nargs="?", metavar="PORT[-PORT]", help="add: a port or a range, e.g. 8000-8010")
+    p_op.add_argument("--proto", choices=("tcp", "udp"), default="tcp", help="add: tcp (default) or udp")
+    p_op.add_argument("--from", dest="source", default="home", metavar="home|anywhere|CIDR,..",
+                      help="add: who may connect; home (default) = private networks")
+    p_op.add_argument("--confirm-phrase", default="",
+                      help=f"Type '{SSH_CLOSE_CONFIRM}' to switch off or remove the last SSH row")
 
     # NA: the AP subnet setting, the console's Network panel field; the recovery path when a subnet change leaves
     # the console unreachable. The one apply (network_set_ap_cidr) checks the phrase first, then the value.
@@ -1664,6 +1708,11 @@ def _run(argv: list[str] | None = None) -> int:
         # re-renders the scripts and persists under one lock; it never runs anything privileged.
         _fw_set = {k: getattr(args, k, None) for k in
                    ("mode", "ap", "ap_interface", "ap_cidr", "allow_endpoints")}
+        if args.fw_cmd == "open-port":
+            if args.recommended or args.script or args.reset_script or any(v is not None for v in _fw_set.values()):
+                print("open-port takes no other firewall flag — run them one after the other.")
+                return 2
+            return _cmd_open_port(svc, args)
         if args.recommended or any(v is not None for v in _fw_set.values()):
             if args.recommended and any(v is not None for v in _fw_set.values()):
                 print("--recommended resets every firewall setting — do not combine it with the "

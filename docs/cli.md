@@ -322,7 +322,15 @@ lhpc firewall --mode secure-default|compatibility
 lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24   # AP DHCP/DNS rules
 lhpc firewall --allow-endpoints "id1,id2"  # "" = no direct-access exceptions
 lhpc firewall --recommended                # safe preset; not combinable with the flags above
+
+# open ports (SSH is a row too); each change saves, then apply the firewall
+lhpc firewall open-port list
+lhpc firewall open-port add Waev 8792                    # tcp, from home (private networks)
+lhpc firewall open-port add Outpost 8000-8010 --proto udp --from anywhere   # or --from 192.168.1.0/24
+lhpc firewall open-port on|off|remove Waev
+lhpc firewall open-port off SSH --confirm-phrase close-ssh   # the last SSH row needs the phrase
 ```
+Rows, the home network and the SSH row: [open ports](firewall.md#open-ports).
 
 ---
 

@@ -1065,6 +1065,59 @@ def test_firewall_cli_leaves_untouched_fields_alone(tmp_path, monkeypatch, capsy
         build_parser().parse_args(["firewall", "--ssh-ports", "22"])
 
 
+def _rows(rt):                       # the saved rows, else the seeded ones (no etc root here: SSH 22)
+    from lhpc.core.open_ports import rows_of
+    return {r["name"]: r for r in rows_of(_fw_cfg(rt), None)}
+
+
+@pytest.mark.contract
+def test_firewall_cli_open_port_add_switch_remove_list(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    capsys.readouterr()
+    assert main(["firewall", "open-port", "add", "Waev", "8792"]) == 0
+    assert main(["firewall", "open-port", "add", "Outpost", "8000-8010", "--proto", "udp",
+                 "--from", "anywhere"]) == 0
+    assert _rows(tmp_path) == {
+        "SSH": {"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True},
+        "Waev": {"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True},
+        "Outpost": {"name": "Outpost", "port": "8000-8010", "proto": "udp", "from": "anywhere", "on": True}}
+    capsys.readouterr()
+
+    assert main(["firewall", "open-port", "add", "waev", "9000"]) == 1        # names are unique, case ignored
+    assert "used twice" in capsys.readouterr().out
+    assert main(["firewall", "open-port", "off", "waev"]) == 0
+    assert _rows(tmp_path)["Waev"]["on"] is False
+    assert main(["firewall", "open-port", "on", "Waev"]) == 0
+    assert _rows(tmp_path)["Waev"]["on"] is True
+    assert main(["firewall", "open-port", "remove", "Outpost"]) == 0
+    assert set(_rows(tmp_path)) == {"SSH", "Waev"}
+    capsys.readouterr()
+
+    assert main(["firewall", "open-port", "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"on   {'SSH':<20} 22/tcp  from anywhere", f"on   {'Waev':<20} 8792/tcp  from home"]
+    assert main(["firewall", "open-port", "off", "Nope"]) == 1                # unknown name: nothing saved
+    assert main(["firewall", "open-port", "add", "Bare"]) == 2                # add needs a port
+    assert main(["firewall", "--mode", "compatibility", "open-port", "off", "Waev"]) == 2
+    assert _fw_cfg(tmp_path).mode == "secure-default" and _rows(tmp_path)["Waev"]["on"] is True
+
+
+@pytest.mark.contract
+def test_firewall_cli_open_port_ssh_off_needs_the_confirm_phrase(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    capsys.readouterr()
+    for extra in ([], ["--confirm-phrase", "yes"]):
+        assert main(["firewall", "open-port", "off", "SSH", *extra]) == 1
+        out = capsys.readouterr().out
+        assert "This closes SSH" in out
+        assert 'lhpc firewall open-port off "SSH" --confirm-phrase close-ssh' in out
+        assert _rows(tmp_path)["SSH"]["on"] is True
+    assert main(["firewall", "open-port", "off", "SSH", "--confirm-phrase", "close-ssh"]) == 0
+    assert _rows(tmp_path)["SSH"]["on"] is False
+
+
 @pytest.mark.contract
 def test_firewall_cli_recommended_is_exclusive_and_resets(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
