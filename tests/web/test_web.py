@@ -210,7 +210,7 @@ def test_get_routes_make_no_network_calls(tmp_path, web):
 
 
 def test_radio_dashboard_has_two_band_columns(web):
-    body = web(guard=ReadOnlyGuard).get("/").get_data(as_text=True)
+    body = web(guard=ReadOnlyGuard, installed=("kiss",)).get("/").get_data(as_text=True)
     doc = parse(body)
     assert doc.by_id("dashcards")
     assert doc.find("div", **{"data-radio-band": "433"}) and doc.find("div", **{"data-radio-band": "868"})
@@ -945,8 +945,9 @@ def _overview_433(tmp_path):
     from lhpc.core.services import ControllerService
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
-    sysm = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock":
-                                    b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system
+    from seams import seed_installed
+    sysm = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"},
+                      paths=seed_installed(tmp_path, "chat")).system
     svc = ControllerService(system=sysm, paths=Paths(runtime_root=tmp_path))
     return svc
 

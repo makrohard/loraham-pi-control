@@ -701,6 +701,7 @@ import re  # noqa: E402
 from lhpc.adapters.web.app import create_app  # noqa: E402
 from lhpc.core.paths import Paths  # noqa: E402
 from lhpc.core.probes.backends import FakeSystem  # noqa: E402
+from seams import seed_installed  # noqa: E402
 
 
 @pytest.fixture
@@ -708,7 +709,8 @@ def web(tmp_path, monkeypatch):
     """A factory: `web()` → a Flask test client over `ControllerService(FakeSystem(...))` rooted
     at `tmp_path`. Keyword arguments: `cmdlines` (FakeSystem's `cmdlines_data`), `commands`
     (FakeSystem's exact-argv results), `manifest` (a manifest path), `paths` (a `Paths`),
-    `system` (a ready System), `guard` (a callable wrapping the built service — e.g. a read-only
+    `system` (a ready System), `installed` (stack ids seeded installed, seams.seed_installed),
+    `guard` (a callable wrapping the built service — e.g. a read-only
     guard that fails the test on a mutating call), `service_factory` (bring your own — the other
     arguments are then ignored). The app is reachable as `client.application` for the rare test
     that flips a Flask config flag. The one-click update's deferred marker write (`app._defer`)
@@ -716,11 +718,11 @@ def web(tmp_path, monkeypatch):
     from lhpc.adapters.web import app as _app_mod
     monkeypatch.setattr(_app_mod, "_defer", lambda delay, fn: None, raising=False)
     def _make(*, cmdlines=None, commands=None, manifest=None, paths=None, system=None,
-              guard=None, service_factory=None):
+              guard=None, service_factory=None, installed=()):
         if service_factory is None:
             p = paths or Paths(runtime_root=tmp_path)
-            sys_ = system or FakeSystem(cmdlines_data=cmdlines or {},
-                                        commands=commands or {}).system
+            sys_ = system or FakeSystem(cmdlines_data=cmdlines or {}, commands=commands or {},
+                                        paths=seed_installed(p.runtime_root, *installed)).system
 
             def service_factory():
                 kw = {"system": sys_, "paths": p}

@@ -193,7 +193,8 @@ def test_every_home_form_posts_its_instance(tmp_path, monkeypatch, web):
 
     from htmlq import parse
     _box(tmp_path, monkeypatch)
-    c = web(cmdlines={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["loraham-kiss-tnc"]})
+    c = web(cmdlines={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["loraham-kiss-tnc"]},
+            installed=("chat", "voice", "reticulum"))
     doc = parse(c.get("/").get_data(as_text=True))
     targets = []
     for f in doc.find("form", action="/action"):

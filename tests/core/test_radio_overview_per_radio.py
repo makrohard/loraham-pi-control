@@ -7,6 +7,7 @@ from lhpc.core import instances, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
+from seams import seed_installed
 
 TWO_433 = (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"), radios.Radio("r3", "b", "uputronics", "433", ce="ce1"))
 READY = b"STATUS RADIO=READY ID=%s BOUND=- TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90\n"
@@ -59,7 +60,7 @@ def test_a_stray_band_daemon_is_listed_by_stray_daemons_only(tmp_path, monkeypat
 
 def _band_row(**kw):
     row = {"band": "433", "stray": False, "radios": [{"rid": "r1"}, {"rid": "r3"}], "running": [], "startable": [],
-           "interactive": [], "rflogs": [], "entries": {},
+           "interactive": [], "rflogs": [], "entries": {}, "installed_any": True,
            "daemon": {"process": "running", "process_up": True, "installed": True}}
     row.update(kw)
     return row
@@ -96,3 +97,49 @@ def test_g1_k8d3_n2_the_dashboard_builds_its_band_rows_once(tmp_path, monkeypatc
     monkeypatch.setattr(ControllerService, "_band_entries", lambda self: calls.append(1) or real(self))
     assert web().get("/").status_code == 200
     assert len(calls) == 1, calls
+
+
+# P2 (his word 12-09): a radio card's Start dropdown offers only the stacks installed on the box
+def _installed(tmp_path, *sids, rows=(radios_fixture.R1,), git=False):
+    radios_fixture.write(tmp_path, rows)
+    fake = FakeSystem(paths=seed_installed(tmp_path, *sids, git=git))
+    return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+
+
+def _offered(svc, rid="r1"):
+    return {x["id"] for x in next(e for e in svc.radio_overview() if e["rid"] == rid)["startable"]}
+
+
+def test_a_radio_card_offers_only_installed_stacks(tmp_path):
+    # red before P2: r1 offered chat, graywolf, kiss, meshcom, meshtastic and voice on an empty box
+    assert _offered(_installed(tmp_path, "chat", "graywolf")) == {"chat", "graywolf"}   # graywolf: its fetched build root
+
+
+def test_a_binary_installed_stack_is_offered(tmp_path, monkeypatch, binary_receipt):
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    svc = _installed(tmp_path)
+    binary_receipt(svc, "meshcom")                                   # installed from its artifact, no checkout
+    assert svc.build_snapshot().stack("meshcom").components["meshcom-qemu"].source_state.value == "binary"
+    assert _offered(svc) == {"meshcom"}
+
+
+def test_a_stack_whose_probe_failed_is_offered(tmp_path):
+    # a checkout whose git status does not read is `unknown`: shown, never hidden on a failed probe
+    svc = _installed(tmp_path, "kiss", git=True)
+    assert svc.build_snapshot().stack("kiss").components["loraham-kiss-tnc"].source_state.value == "unknown"
+    assert _offered(svc) == {"kiss"}
+
+
+def test_installed_any_tells_none_installed_from_none_startable(tmp_path):
+    assert [e["installed_any"] for e in _installed(tmp_path / "empty").radio_overview()] == [False]
+    assert [e["installed_any"] for e in _installed(tmp_path / "chat", "chat").radio_overview()] == [True]
+
+
+def test_the_installed_check_reads_a_fetched_stack_once_per_overview(tmp_path, monkeypatch):
+    # his "should not consume much runtime": the disk check of a fetched stack runs once per render, not per band
+    svc = _installed(tmp_path, "graywolf", rows=radios_fixture.RADIOS)          # r1 on 433, r2 on 868: graywolf takes both
+    calls, real = [], svc.fetched_artifacts_present
+    monkeypatch.setattr(svc, "fetched_artifacts_present", lambda sid: calls.append(sid) or real(sid))
+    assert [("graywolf" in {x["id"] for x in e["startable"]}) for e in svc.radio_overview()] == [True, True]
+    assert calls.count("graywolf") == 1, calls
+

@@ -14,7 +14,9 @@ from htmlq import parse
 from lhpc.core import radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.model import RunState
 from lhpc.core.services import ControllerService
+from seams import seed_installed
 
 TWO_433 = (radios.Radio("r1", "left", "uputronics", "433", ce="ce0"), radios.Radio("r2", "right", "uputronics", "433", ce="ce1"))
 READY = b"STATUS ID={} BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90\n"
@@ -126,3 +128,22 @@ def test_the_entry_names_its_own_radio(web, tmp_path, monkeypatch, rid):
     doc = _home(web, tmp_path, monkeypatch)
     opts, _form = _start_options(_card(doc, rid))
     assert opts[0][0] == f"daemon@{rid}"
+
+
+@pytest.mark.parametrize(("how", "installed"), [("nothing", False), ("binary", True), ("checkout", True),
+                                                ("running", True), ("degraded", True)])
+def test_the_daemon_entry_judges_installed_unpatched(tmp_path, monkeypatch, binary_receipt, how, installed):
+    # P2: the card's daemon entry reads the same installed rule as the stacks (`_daemon_installed` not patched here):
+    # its checkout, its binary channel (no checkout) or a running daemon (no source) is installed; nothing is not
+    radios_fixture.write(tmp_path, TWO_433)
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    fake = FakeSystem(paths=seed_installed(tmp_path, *(("daemon",) if how == "checkout" else ())))
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    if how == "binary":
+        binary_receipt(svc, "daemon")
+    if how in ("running", "degraded"):
+        snap = svc.build_snapshot()
+        snap.stack("daemon").components["loraham-daemon"].run_state = RunState[how.upper()]
+        monkeypatch.setattr(svc, "build_snapshot", lambda *a, **k: snap)
+    assert next(e for e in svc.radio_overview() if e["rid"] == "r1")["daemon"]["installed"] is installed
+

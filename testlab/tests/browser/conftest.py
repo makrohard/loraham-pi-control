@@ -58,11 +58,39 @@ def pytest_runtest_setup(item):
         pytest.fail(f"browser lane under CI: {reason}; CI must provide Chromium (test rule E7)", pytrace=False)
 
 
+# The stacks the browser files address by their Apps row (`stackrow-<sid>`): installed once on the shared lab, so
+# the Apps page lists them (it lists only installed stacks). daemon: the lab's reset adopts it already.
+LAB_INSTALLED = ("daemon", "kiss", "meshcom", "meshcore")
+
+
+def seed_installed(root, *sids, git=False) -> set:
+    """Copy of tests/seams.py's seed_installed (tests/ is not on this suite's path): stacks `sids` installed under the
+    runtime root `root` as the service reads them: a sourced main's source directory (the service's own Paths resolve
+    it) in the returned set, a FakeSystem's `paths` (with `git`, also its `.git`); a source-less main's `build_root`
+    made on the real disk."""
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    paths = Paths(runtime_root=root)
+    svc, out = ControllerService(system=FakeSystem().system, paths=paths), set()
+    for sid in sids:
+        main = svc.stack(sid).main_component
+        if main.source:
+            src = str(paths.resolve_source(main.source.path))
+            out |= {src, f"{src}/.git"} if git else {src}
+        else:
+            paths.under(*main.build_root.split("/")).mkdir(parents=True, exist_ok=True)
+    return out
+
+
 @pytest.fixture(scope="session")
 def lab(tmp_path_factory):
+    from pathlib import Path
     root = tmp_path_factory.mktemp("browserlab") / "runtime"
     server = LabServer(root)
-    server.init_and_reset()
+    server.init_and_reset()                    # init refuses a non-empty root: seed after it, before the start
+    for d in seed_installed(root, *LAB_INSTALLED):
+        Path(d).mkdir(parents=True, exist_ok=True)
     server.start()
     yield server
     server.stop()
@@ -131,13 +159,13 @@ def flask_page(browser, tmp_path, monkeypatch):
     contexts = []                                     # closed at teardown, also when the test failed before its close
 
     def make(*, choices=True, activity=False, path="/hardware/radio/r3", unix_replies=None, api=None, cmdlines=None,
-             listeners=(), allowed_errors=(), context_options=None, clock=False, run_posts=False):
+             listeners=(), allowed_errors=(), context_options=None, clock=False, run_posts=False, installed=()):
         """A real Chromium page over the console app (no lab): every request of the page is answered by a Flask test
         client on a runtime with a USB radio r3. `unix_replies`: the fake daemon sockets' replies (a radio whose daemon
         answers is up); `api`: {path: JSON} answered in place of the app (a live poll's reply); `cmdlines` and
         `listeners`: the fake processes and TCP listeners (a running stack). `context_options`: extra browser context
         options (a touch device: has_touch, is_mobile, viewport); `clock`: the page's clock installed before it loads
-        (the test then pauses and moves it). Returns (page, posts): `posts` collects each POST the page sends;
+        (the test then pauses and moves it); `installed`: stack ids seeded installed (seed_installed). Returns (page, posts): `posts` collects each POST the page sends;
         `run_posts` hands each POST to the app too (its answer or redirect is served), else it is captured, not run."""
         import json
         from urllib.parse import urlsplit
@@ -160,7 +188,7 @@ def flask_page(browser, tmp_path, monkeypatch):
             monkeypatch.setattr(radio_start, "radio_detail", lambda svc, rid: {**real(svc, rid), "activity": ["daemon"],
                                                                                "stop_first": "stop its daemon"})
         system = FakeSystem(unix_replies=unix_replies or {}, cmdlines_data=cmdlines or {},
-                            listeners=list(listeners)).system
+                            listeners=list(listeners), paths=seed_installed(tmp_path, *installed)).system
         client = create_app(service_factory=lambda: ControllerService(system=system,
                                                                       paths=Paths(runtime_root=tmp_path))).test_client()
         posts = []

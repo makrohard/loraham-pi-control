@@ -11,13 +11,15 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 from htmlq import parse
+from seams import seed_installed
 
 READY = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"
 
 
 def _svc(tmp_path):
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))          # r1 and r2, both on 433
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY, "/tmp/loraconf-r2.sock": READY})
+    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY, "/tmp/loraconf-r2.sock": READY},
+                      paths=seed_installed(tmp_path, "chat", "voice", "meshtastic"))        # the apps these cards list
     return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
 
 

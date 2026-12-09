@@ -2907,10 +2907,8 @@ class LifecycleOpsMixin:
         return lines + radio_start.ceiling_outcomes(self, comp_id)
 
     def _daemon_installed(self, dstat) -> bool:
-        """`dstat` (the daemon's ComponentStatus) is installed: a source tree, the binary channel (source-less), or anything
-        RUNNING, which is installed by definition (source_state alone read a binary-installed running daemon as absent)."""
-        return bool(dstat) and (dstat.source_state.value in ("match", "dirty", "differs", "unknown", "not-a-repo")
-                                or self.binary_covers(self.DAEMON_ID) or dstat.run_state in (RunState.RUNNING, RunState.DEGRADED))
+        """`dstat` (the daemon's ComponentStatus) is installed: radio_start.stack_installed (source, binary or RUNNING)."""
+        return bool(dstat) and radio_start.stack_installed(self, self.stack(self.stack_of(self.DAEMON_ID)), {self.DAEMON_ID: dstat})
 
     def radio_overview(self, strays: list | None = None) -> list[dict]:
         """DEC-W384bu: the radio dashboard, ONE entry per enabled radio in rid order (radio_start.overview_entry; every
@@ -2948,12 +2946,13 @@ class LifecycleOpsMixin:
         usable_bands = [b for b, v in dvs.items() if v.ready]
         out = []
         _procs = instances.instance_processes(self, self._system.procfs.cmdlines())   # ONE read (G1-C51)
+        stacks = radio_start.installed_stacks(self, live)       # the Start dropdowns offer only installed stacks
         for band in self.radio_bands():                  # only the list's bands get a normal column
             dv = dvs[band]
             other_served = [b for b in usable_bands if b != band]
             running, startable, interactive, entries, band_rows = [], [], [], {}, radio_start.band_radios(self, band)
             band_rids = [x["rid"] for x in band_rows]     # the cards of this column: each shows its own command
-            for s in self.stacks():
+            for s in stacks:
                 sbands = self._declared_bands(s)
                 if band not in sbands:
                     continue
@@ -3040,6 +3039,7 @@ class LifecycleOpsMixin:
             out.append({
                 "band": band,
                 "stray": False, "shared_with": [], "radios": band_rows,   # W6-3
+                "installed_any": any(band in self._declared_bands(s) for s in stacks),   # none: "No stacks installed"
                 "daemon": {
                     "reachable": dv.reachable,     # CONF socket answered (daemon live)
                     # OCCUPIED: reachable — the daemon may physically hold the radio/SPI even

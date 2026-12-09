@@ -21,6 +21,7 @@ from lhpc.core import commands, instances, manifest, radio_models, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ActionResult, ControllerService
+from seams import seed_installed
 
 BOX_H = radios_fixture.BOX_H
 USB_ONLY = BOX_H[2:]                                            # r3, r4: no SPI radio at all
@@ -43,10 +44,11 @@ def _spi_backend(tmp_path, rows):
         radios_fixture.reticulum_backend(tmp_path, [r.id for r in rows], sid=sid)
 
 
-def _svc(tmp_path, rows=BOX_H):
+def _svc(tmp_path, rows=BOX_H, installed=()):
     radios_fixture.write(tmp_path, rows)
     _spi_backend(tmp_path, rows)
-    return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    return ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system,
+                             paths=Paths(runtime_root=tmp_path))
 
 
 @contextlib.contextmanager
@@ -248,7 +250,7 @@ def _page(web, svc, url):
 
 def test_t3_home_offers_the_spi_stacks_on_the_spi_rows_only(tmp_path, web):
     # red-before (aa4a88c8, measured): r3 and r4 offered meshtastic@ and reticulum@
-    svc = _svc(tmp_path)
+    svc = _svc(tmp_path, installed=("meshtastic", "reticulum", "kiss"))
     sel = _selects(_page(web, svc, "/"), "Stack to start on")
     for rid in ("r1", "r2"):
         assert f"meshtastic@{rid}" in sel[f"Stack to start on {rid}"]

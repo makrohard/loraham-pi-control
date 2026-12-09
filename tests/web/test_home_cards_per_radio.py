@@ -13,22 +13,23 @@ from lhpc.core import radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
+from seams import seed_installed
 
 TWO_433 = (radios.Radio("r1", "left", "uputronics", "433", ce="ce0"), radios.Radio("r2", "right", "uputronics", "433", ce="ce1"))
 STATUS = "STATUS ID={} BOUND=- RADIO=READY TX=0 TXMODE={} CADWAIT=1500 CADRSSI=-90\n"
 
 
-def _page(web, tmp_path, rows=TWO_433, replies=None, sys_root=None):
+def _page(web, tmp_path, rows=TWO_433, replies=None, sys_root=None, installed=()):
     if rows is not None:
         radios_fixture.write(tmp_path, rows)
-    fake = FakeSystem(unix_replies=replies or {}, sys_root=sys_root)
+    fake = FakeSystem(unix_replies=replies or {}, sys_root=sys_root, paths=seed_installed(tmp_path, *installed))
     r = web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))).get("/")
     return r, parse(r.get_data(as_text=True))
 
 
 def test_each_radio_of_one_band_has_its_own_labelled_card_and_daemon_view(web, tmp_path):
     replies = {f"/tmp/loraconf-{rid}.sock": STATUS.format(rid, mode).encode() for rid, mode in (("r1", "MANAGED"), ("r2", "DIRECT"))}
-    r, doc = _page(web, tmp_path, replies=replies)
+    r, doc = _page(web, tmp_path, replies=replies, installed=("kiss",))
     assert r.status_code == 200
     cards = doc.find("div", class_="radio-col")
     assert [doc.within(c).find("h2")[0].text.strip() for c in cards] == ["left (r1, 433 MHz)", "right (r2, 433 MHz)"]

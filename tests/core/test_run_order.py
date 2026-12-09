@@ -13,6 +13,7 @@ from lhpc.core import instances
 from lhpc.core import jobs as jobs_mod
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ActionResult, ControllerService
+from seams import seed_installed
 
 
 _STAND_IN = ("src", "loraham-daemon", "loraham_daemon", "loraham_daemon")     # the tests' `#!/bin/sh` daemon
@@ -77,8 +78,9 @@ _KISS_LISTENER = Listener(family="ipv4", ip="127.0.0.1", port=8001, inode=1)
 
 
 
-def _svc(tmp_path):
-    return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+def _svc(tmp_path, *installed):
+    return ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system,
+                             paths=Paths(runtime_root=tmp_path))
 
 
 def test_run_order_puts_daemon_before_app(tmp_path):
@@ -123,7 +125,7 @@ def test_optional_component_soft_unless_autostart(tmp_path):
 
 
 def test_radio_overview_maps_stacks_to_bands(tmp_path):
-    radios = _svc(tmp_path).radio_overview()
+    radios = _svc(tmp_path, "kiss", "meshcom", "meshtastic", "meshcore", "chat", "voice").radio_overview()
     by_band = {r["band"]: r for r in radios}
     assert set(by_band) == {"433", "868"}
     s433 = {s["id"] for s in by_band["433"]["startable"]}
@@ -143,7 +145,7 @@ def test_a_stack_running_on_one_band_is_not_offered_on_the_other(tmp_path, monke
     while it is up — so that other column must not offer it in its start dropdown. Stopped, it
     is offered on every band it may use."""
     from lhpc.core.model import RunState
-    svc = _svc(tmp_path)
+    svc = _svc(tmp_path, "graywolf")
     stopped = {r["band"]: r for r in svc.radio_overview()}
     assert all("graywolf" in {s["id"] for s in stopped[b]["startable"]} for b in ("433", "868"))
     snap = svc.build_snapshot()
@@ -159,7 +161,7 @@ def test_interactive_run_shows_block_then_dismiss(tmp_path):
     # Chat's box shows only while its daemon band is USABLE (see the daemon-down test below), so fake a
     # READY daemon on 433 for the marked interactive app to show its command block.
     reply = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply})
+    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply}, paths=seed_installed(tmp_path, "chat"))
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     marker_fixture.mark(svc, "chat", "433")                  # chat is 433-only
     ro = {r["band"]: r for r in svc.radio_overview()}
@@ -175,7 +177,7 @@ def test_interactive_box_closes_when_daemon_not_usable(tmp_path):
     # BUG FIX: chat "started" (marker set) but not actually running; with NO usable daemon on its band
     # the dashboard box must CLOSE — chat returns to the startable dropdown, not the interactive column.
     # (Reproduces "start chat, then stop the daemon" — the daemon is no longer usable on 433.)
-    svc = _svc(tmp_path)                                  # no daemon reachable/usable
+    svc = _svc(tmp_path, "chat")                          # no daemon reachable/usable
     marker_fixture.mark(svc, "chat", "433")
     ro = {r["band"]: r for r in svc.radio_overview()}
     assert ro["433"]["interactive"] == []                                # box closed

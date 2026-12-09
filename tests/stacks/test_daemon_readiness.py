@@ -231,15 +231,15 @@ def test_radio_overview_occupied_vs_usable(tmp_path):
     assert not d["occupied"] and not d["usable"] and d["state_label"] == "offline"
 
 
-def test_radio_overview_reports_binary_installed_daemon_as_installed(tmp_path, monkeypatch):
+def test_radio_overview_reports_binary_installed_daemon_as_installed(tmp_path, monkeypatch, binary_receipt):
     # Operator report: a daemon installed from the BINARY channel (source-LESS) and running fine
     # rendered "Daemon not installed" on the dashboard, because `installed` was derived from
-    # source_state alone. `binary_covers` is the canonical "provided by a binary artifact"
-    # primitive; a binary-covered daemon must read as installed even with no source tree.
-    monkeypatch.setattr(ControllerService, "binary_covers",
-                        lambda self, cid: cid == self.DAEMON_ID)
-    ov = ControllerService(system=FakeSystem().system,
-                           paths=Paths(runtime_root=tmp_path)).radio_overview()
+    # source_state alone. A daemon installed from its artifact (a valid receipt, no source tree)
+    # must read as installed.
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    binary_receipt(svc, "daemon")
+    ov = svc.radio_overview()
     assert ov and all(r["daemon"]["installed"] is True for r in ov)
 
 

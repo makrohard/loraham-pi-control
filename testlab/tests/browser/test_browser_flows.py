@@ -680,9 +680,9 @@ def test_an_identity_refusal_lands_on_visibly_marked_name_rows(page):
 def test_the_install_confirm_offers_no_pin_override(page):
     """The normal install confirmation of a stack carries no `accept_pin_mismatch` control (the
     override is removed; a page an older console served must not bring it back)."""
-    page.goto(page.lab_base + "/stacks?open=kiss&inst=kiss", wait_until="networkidle")
+    page.goto(page.lab_base + "/stacks?open=chat&inst=chat", wait_until="networkidle")   # chat: not installed on the lab
     with page.expect_navigation(wait_until="networkidle"):    # the confirm page, not the one already loaded
-        page.locator('#stack-install-kiss form:has(input[name="op"][value="install"]) button').first.click()
+        page.locator('#stack-install-chat form:has(input[name="op"][value="install"]) button').first.click()
     assert page.url.endswith("/action"), "the Install button did not reach the confirm page"
     assert page.locator('input[name="confirmed"][value="yes"]').count() >= 1, "no confirm form"
     assert page.locator('input[name="accept_pin_mismatch"]').count() == 0

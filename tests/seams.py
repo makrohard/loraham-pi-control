@@ -1,7 +1,8 @@
 """Shared start-path probes for the ordinary tests (core/ and stacks/), beside `htmlq` and
 `repo_paths`: importable as a plain module because pytest puts this directory on `sys.path`.
 
-    from seams import LifecycleSeam, entry_args, exe, outcomes, readable_heads, seed_built, write_own_rev
+    from seams import LifecycleSeam, entry_args, exe, outcomes, readable_heads, seed_built, seed_installed,
+        write_own_rev
 """
 
 
@@ -28,6 +29,26 @@ def seed_built(tmp_path, *rels):
     for rel in rels:
         (tmp_path / "src" / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / "src" / rel).write_text("#!bin")
+
+
+def seed_installed(root, *sids, git=False) -> set:
+    """Stacks `sids` installed under the runtime root `root`, as the service reads them: a sourced main's source
+    directory (the service's own Paths resolve it) goes into the returned set, a FakeSystem's `paths` (its source
+    probe reads `not-a-repo` = on the box; with `git`, also its `.git`: a checkout whose git status the FakeSystem
+    does not answer reads `unknown`); a source-less main's `build_root` is made on the real disk."""
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+    from lhpc.core.services import ControllerService
+    paths = Paths(runtime_root=root)
+    svc, out = ControllerService(system=FakeSystem().system, paths=paths), set()
+    for sid in sids:
+        main = svc.stack(sid).main_component
+        if main.source:
+            src = str(paths.resolve_source(main.source.path))
+            out |= {src, f"{src}/.git"} if git else {src}
+        else:
+            paths.under(*main.build_root.split("/")).mkdir(parents=True, exist_ok=True)
+    return out
 
 
 def seed_framing_driver(root):

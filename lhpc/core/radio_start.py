@@ -10,6 +10,7 @@ import time
 
 from . import config as cfgmod
 from . import known_bands, radio_daemon, radio_models, radios, rflog
+from .model import RunState
 from .paths import PathContainmentError
 
 
@@ -1650,6 +1651,26 @@ def client_instance(svc, comp, band: str, inst=None, out=None) -> tuple:
     return commands.Instance(t.rid), ""
 
 
+ON_BOX = ("match", "dirty", "differs", "unknown", "not-a-repo", "binary")    # a main's source_state: on the box
+
+
+def stack_installed(svc, stack, statuses) -> bool:
+    """`stack` is installed (the Apps page rows, a radio card's Start dropdown): a component runs, its main's source or
+    binary is on the box (`unknown`, a failed probe, counts), or a source-less main's fetched artifact is on disk.
+    `statuses` = {component id: ComponentStatus}; a sourced main without a status is not installed."""
+    if any(statuses[c.id].run_state in (RunState.RUNNING, RunState.DEGRADED) for c in stack.components if c.id in statuses):
+        return True
+    main = stack.main_component
+    if main is None or not main.source:
+        return main is not None and svc.fetched_artifacts_present(stack.id)
+    return main.id in statuses and statuses[main.id].source_state.value in ON_BOX
+
+
+def installed_stacks(svc, statuses) -> list:
+    """The manifest's stacks that are installed (stack_installed), in manifest order."""
+    return [s for s in svc.stacks() if stack_installed(svc, s, statuses)]
+
+
 def overview_entry(svc, row, e: dict) -> dict:
     """DEC-W384bu: radio `row`'s dashboard entry from its band's rows `e` (service._band_entries): its own daemon view,
     the stacks running on it (and, fail-safe, the band's processes no instance claims: rid ""), the stacks startable
@@ -1678,6 +1699,7 @@ def overview_entry(svc, row, e: dict) -> dict:
                        "liverssi": ch.get("LIVERSSI") if up else None,
                        "high_power": svc.high_power_state(band, dv, rid)},
             "running": running, "startable": startable, "interactive": interactive, "usb": usb_pin(svc, row),
+            "installed_any": e["installed_any"],
             "rflogs": [x for x in e["rflogs"] if not ("/" in (x.get("job") or "") and not x["job"].startswith(rid + "/"))],
             "conflict": svc._radio_competitors(running + [x for x in interactive if x.get("running")])}
 

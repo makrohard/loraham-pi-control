@@ -42,7 +42,8 @@ def test_stack_and_box_states_are_remembered_across_a_reload(flask_page, tmp_pat
 def test_running_on_and_start_a_stack_folds_persist_independently(flask_page, tmp_path):
     # both boxes fold; Running on is open by default, Start a stack collapsed; each keeps the viewer's last
     # choice across a reload, and a fresh browser shows the defaults again
-    page, _posts = flask_page(path="/", cmdlines=_meshcore_r3(tmp_path), listeners=[Listener("ipv4", "127.0.0.1", 5399, 1)])
+    page, _posts = flask_page(path="/", cmdlines=_meshcore_r3(tmp_path), listeners=[Listener("ipv4", "127.0.0.1", 5399, 1)],
+                              installed=("meshtastic",))
     run, start = page.locator("details#runon-r3"), page.locator("details#starton-r3")
     assert run.evaluate("d => d.open") and not start.evaluate("d => d.open")              # the defaults
     start.locator("> summary").click(position={"x": 6, "y": 8})                          # open Start a stack
@@ -71,7 +72,8 @@ def test_a_tabs_older_snapshot_never_overwrites_a_newer_choice_from_another_tab(
     # tab B shows "Start a stack" away from its rendered default; tab A then sets it back to the default (the newer
     # choice); B's signature reload restores B's older snapshot (it wins in B), and that restore's toggle event never
     # stores it: B's next ordinary reload shows A's newer choice. Holds for either rendered default.
-    a, _posts = flask_page(path="/", cmdlines=_meshcore_r3(tmp_path), listeners=[Listener("ipv4", "127.0.0.1", 5399, 1)])
+    a, _posts = flask_page(path="/", cmdlines=_meshcore_r3(tmp_path), listeners=[Listener("ipv4", "127.0.0.1", 5399, 1)],
+                              installed=("meshtastic",))
     box, key = "details#starton-r3", "lhpc:starton-r3"
     default = a.locator(box).evaluate("d => d.open")
     old, new = ("0", "1") if default else ("1", "0")

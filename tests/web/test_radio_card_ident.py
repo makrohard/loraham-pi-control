@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import radios_fixture
 from htmlq import parse
-from seams import entry_args, exe
+from seams import entry_args, exe, seed_installed
 
 from lhpc.core import instances, manifest
 from lhpc.core.manifest import ManifestError
@@ -26,7 +26,7 @@ LOCAL = {"X-LHPC-Peer": "loopback", "Host": "127.0.0.1:8443"}
 README = Path(__file__).resolve().parents[2] / "README.md"
 
 
-def _running(tmp_path, stack, comp, rids, radios=radios_fixture.RADIOS, saved=None, ports=()):
+def _running(tmp_path, stack, comp, rids, radios=radios_fixture.RADIOS, saved=None, ports=(), installed=()):
     """`stack`'s component `comp` running as an instance on each radio of `rids`; `saved` {rid: values} saved first."""
     radios_fixture.write(tmp_path, radios)
     paths = Paths(runtime_root=tmp_path)
@@ -42,7 +42,7 @@ def _running(tmp_path, stack, comp, rids, radios=radios_fixture.RADIOS, saved=No
         table[900 + n] = [exe(c.process, c.process.exec_name), *entry_args(c.process),
                           *[a for a in c.process.all_args if a != opt], opt, val]
     return ControllerService(system=FakeSystem(cmdlines_data=table, listeners=[
-        Listener("ipv4", "127.0.0.1", p, p) for p in ports]).system, paths=paths)
+        Listener("ipv4", "127.0.0.1", p, p) for p in ports], paths=seed_installed(tmp_path, *installed)).system, paths=paths)
 
 
 def _title(web, svc, stack_key):
@@ -111,7 +111,7 @@ def test_no_name_no_sident_and_a_failing_read_keeps_home_usable(tmp_path, web, m
 
 def test_running_on_folds_open_start_a_stack_folds_collapsed_and_hardware_stays_last(tmp_path, web):
     # "Start a stack on rX" is collapsed by default (dash.js remembers the viewer's last choice)
-    svc = _running(tmp_path, "chat", "loraham-chat", ("r1",))
+    svc = _running(tmp_path, "chat", "loraham-chat", ("r1",), installed=("voice", "kiss", "meshtastic"))
     doc = parse(web(service_factory=lambda: svc).get("/", headers=LOCAL).get_data(as_text=True))
     run, start = doc.by_id("runon-r1"), doc.by_id("starton-r1")
     assert run.has_attr("open") and not start.has_attr("open")
@@ -124,6 +124,27 @@ def test_running_on_folds_open_start_a_stack_folds_collapsed_and_hardware_stays_
     assert any(o.startswith("📜 ") for o in opts) and any(o.startswith("✅ ") for o in opts)
     assert any(o.startswith("LoRaHAM KISS") for o in opts)                         # kiss: no mark
 
+
+
+def test_start_box_says_no_stacks_installed(tmp_path, web):
+    # P2: on an empty box the card's Start box holds one disabled entry "No stacks installed" and a disabled Start
+    radios_fixture.write(tmp_path)
+    doc = parse(web().get("/", headers=LOCAL).get_data(as_text=True))
+    start = doc.within(doc.by_id("starton-r1"))
+    [sel] = start.find("select", name="target")
+    assert sel.has_attr("disabled")
+    assert [o.text.strip() for o in start.within(sel).find("option")] == ["No stacks installed"]
+    [btn] = start.find("button")
+    assert btn.has_attr("disabled") and btn.text.strip() == "Start"
+
+
+def test_no_hint_when_installed_stacks_are_all_running(tmp_path, web):
+    # the only installed stack runs on r1: nothing left to start, and no "No stacks installed" either
+    svc = _running(tmp_path, "chat", "loraham-chat", ("r1",), installed=("chat",))
+    doc = parse(web(service_factory=lambda: svc).get("/", headers=LOCAL).get_data(as_text=True))
+    card = doc.within(doc.by_id("radio-r1"))
+    assert "chat" in " ".join(doc.within(doc.by_id("runon-r1")).text.split()).lower()
+    assert "No stacks installed" not in card.text
 
 def test_the_signature_poll_reads_no_name(tmp_path, web, monkeypatch):
     svc = _running(tmp_path, "chat", "loraham-chat", ("r1",), saved={"r1": {"file_call": "XX0XXA-10"}})

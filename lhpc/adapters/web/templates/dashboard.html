@@ -426,6 +426,13 @@
               <button type="submit">Start</button>
             </form>
             </details>
+          {% elif r.rid and not r.installed_any %}{# no installed stack declares this band: say so (Install › Install Stacks installs them) #}
+            <details class="runon" id="starton-{{ key }}"><summary class="ronsum"><h3>Start a stack on {{ r.rid }}</h3></summary>
+            <div class="startform">
+              <select name="target" aria-label="Stack to start on {{ key }}" disabled><option>No stacks installed</option></select>
+              <button type="button" disabled>Start</button>
+            </div>
+            </details>
           {% endif %}
 
           {% endif %}{# /r.stray else #}
