@@ -1,7 +1,9 @@
 """U4 (W423) in a real browser: "page ›" sits at the very right of each level's header, after
 "logs", clear of the header's own text, at phone and desktop width; it opens the level's page in
-the same tab; a level page and the tree work with JS off and fit a phone. Layout facts only: no
-screenshots, no pixel constants beyond "right of" and "does not overlap"."""
+the same tab; the header and each overlay link are tap targets of at least 24 x 24 px, and a link
+covers no other target; a level page and the tree work with JS off and fit a phone. Layout facts
+only: no screenshots, no pixel constants beyond "right of", "does not overlap" and the 24 px
+minimum target size (WCAG 2.5.8)."""
 from __future__ import annotations
 
 import pytest
@@ -20,7 +22,12 @@ _GEOMETRY = """(mid) => {
   const text = [...range.getClientRects()].filter(r => r.width > 0).map(r => ({l: r.left, r: r.right, t: r.top, b: r.bottom}));
   const logs = actions.querySelector('a.logslink');
   return {link: box(link), logs: logs ? box(logs) : null, text: text,
-          last: actions.lastElementChild === link, summary: box(summary)};
+          last: actions.lastElementChild === link, summary: box(summary),
+          targets: [...actions.querySelectorAll(':scope > a')].map(box),
+          // every other visible tap target on the page, but the level's own header (the overlay sits on it)
+          others: [...document.querySelectorAll('a, button, summary, input, select')]
+            .filter(el => el !== summary && !actions.contains(el) && el.getClientRects().length > 0)
+            .map(el => ({...box(el), what: el.tagName + (el.id ? '#' + el.id : '')}))};
 }"""
 
 # Each level is shown through its own anchor: the Stacks page opens it with its ancestors.
@@ -51,6 +58,14 @@ def test_page_link_is_rightmost_after_logs_and_clear_of_the_heading(page, width,
     assert g["link"]["r"] <= g["summary"]["r"] + 1, f"{mid}@{width}: 'page ›' sticks out of its header"
     covered = [t for t in g["text"] if _overlaps(g["link"], t)]
     assert not covered, f"{mid}@{width}: 'page ›' covers the header text {covered}"
+    # Tap targets (WCAG 2.5.8): the header and each overlay link are >= 24 px, and a link covers no other target
+    # (the next level's header, a control of the open body) but the header it sits on.
+    assert g["summary"]["b"] - g["summary"]["t"] >= 24, f"{mid}@{width}: header below 24 px {g['summary']}"
+    assert g["targets"], f"{mid}@{width}: no overlay link measured"
+    for t in g["targets"]:
+        assert t["r"] - t["l"] >= 24 and t["b"] - t["t"] >= 24, f"{mid}@{width}: tap target below 24 px {t}"
+        hit = [o for o in g["others"] if _overlaps(t, o)]
+        assert not hit, f"{mid}@{width}: tap target {t} covers {hit}"
 
 
 def test_page_link_opens_the_level_in_the_same_tab(page):

@@ -47,3 +47,14 @@ def test_the_rf_log_page_polls_every_3_s(flask_page, tmp_path):
     page.clock.run_for(3000)
     _settle(page)
     assert len(seen) == n + 1, seen                                       # every 3 s (was 5 s)
+
+
+def test_the_log_page_tabs_are_24_px_tap_targets(flask_page):
+    """The log source tabs in the page header are tap targets of at least 24 x 24 px (WCAG 2.5.8), on a phone too."""
+    page, _posts = flask_page(path="/controller/logs")
+    page.set_viewport_size({"width": 390, "height": 900})
+    tabs = page.evaluate("() => [...document.querySelectorAll('.tabs > a.pill')].map(a => {"
+                         " const r = a.getBoundingClientRect(); return {w: r.width, h: r.height}; })")
+    assert len(tabs) >= 2, tabs
+    small = [t for t in tabs if t["w"] < 24 or t["h"] < 24]
+    assert not small, f"log tabs below 24 px: {small}"

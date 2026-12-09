@@ -197,6 +197,8 @@ tr:last-child td { border-bottom: none; }
 .badge-kind { background: transparent; color: var(--badge-idle-ink); border-color: var(--badge-idle-border); }   /* a library / firmware row's neutral label */
 
 .pill { display: inline-block; padding: .05rem .45rem; border-radius: 6px; background: var(--pill-bg); color: var(--pill-ink); font-size: .78rem; border: 1px solid var(--line); }
+/* The log page's source tabs are tap targets (WCAG 2.5.8): at least 24 px high. */
+.tabs > a.pill { display: inline-flex; align-items: center; min-height: 24px; }
 /* Semantic pill colours (webserver security + running posture), theme-aware via the badge tokens. */
 .pill-ok { background: var(--badge-ok-bg); border-color: var(--badge-ok-border); color: var(--ok); }
 .pill-bad { background: var(--badge-bad-bg); border-color: var(--badge-bad-border); color: var(--bad); }
@@ -414,8 +416,10 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
    in its empty area fall through to the summary (row still toggles); the links keep pointer-events. */
 .stackrow-wrap { position: relative; }
 .row-actions { position: absolute; top: 0; right: .8rem; display: flex; align-items: center; gap: .8rem;
-               padding: .6rem 0; pointer-events: none; }
+               padding: .4rem 0; pointer-events: none; }
 .row-actions > * { pointer-events: auto; }
+/* Tap targets (WCAG 2.5.8): each overlay link is at least 24 x 24 px. */
+.row-actions > a { display: inline-flex; align-items: center; min-height: 24px; min-width: 24px; }
 .row-actions .update-link { font-size: .82rem; white-space: nowrap; }
 
 /* TOP-LEVEL row headers (controller + each stack) lay out as fixed columns so the SAME field lines up
@@ -951,7 +955,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 /* U4 (W423): "page ›" opens a Stacks level on its own page. It sits in the level's .row-actions
    overlay (after "logs"), so every summary carrying one keeps the room free on its right. The top
    rows keep their wider padding (.stacklist .stackrow > summary above). */
-.stackrow-wrap > details > summary, .ws-sub-wrap > details > summary { padding-right: 7.5rem; }
+.stackrow-wrap > details > summary, .ws-sub-wrap > details > summary { padding-right: 7.5rem; min-height: 24px; }
 .pagelink { font-size: .82rem; white-space: nowrap; }
 .pagebar { font-size: .9rem; margin: 0 0 .8rem; }
 .pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .8rem; }
