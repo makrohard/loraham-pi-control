@@ -107,9 +107,6 @@ via `packageCacheDir`; acquisition steps in CI, testlab and Pages are retried.) 
   gate is not retried, so a failure stays visible; the deployed demo uses the same CDN at run time.
 - **The testlab acceptance clones.** The chain fixture's kiss and the graywolf, meshcore and
   meshcom cases clone from live remotes; the product's `_clone` has no transport retry.
-- **The deploy-script full-install tests.** The six `slow` tests in
-  `tests/host/test_deploy_scripts.py` run `install.sh` as shipped, about eighteen cold PyPI
-  installs per CI run (the test overrides `HOME`, so the runner's pip cache is unused).
 
 How each would be closed: [backlog](backlog.md#gates-that-still-fetch-at-test-time).
 

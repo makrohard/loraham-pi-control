@@ -75,7 +75,7 @@ Live daemon tuning is the whitelisted CONF-socket path ([stacks/daemon.md](stack
 
 ## Gates that still fetch at test time
 
-Three test gates reach the network while they run
+Two test gates reach the network while they run
 ([maintenance](maintenance.md#gates-that-still-fetch-at-test-time)). Closing them:
 
 - **The demo's dependency closure:** vendoring about a dozen wheels, several the exact
@@ -83,6 +83,3 @@ Three test gates reach the network while they run
 - **The testlab acceptance clones:** baking the checkouts into the devcontainer image and serving
   them through the lab's `adopt_search_root`, not faking sources (`test_kiss_rx_and_tx_round_trip`
   asserts real AX.25 bytes off a real TNC): an image plus a lab change.
-- **The deploy-script full-install tests:** a wheelhouse built once per test run plus
-  `PIP_NO_INDEX`/`PIP_FIND_LINKS` in the test's environment with `install.sh` unchanged;
-  `--system-site-packages` would let the identity assertion resolve `lhpc` from the outer CI install.
