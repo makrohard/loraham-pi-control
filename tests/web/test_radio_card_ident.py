@@ -127,7 +127,7 @@ def test_running_on_folds_open_start_a_stack_folds_collapsed_and_hardware_stays_
 
 
 def test_start_box_says_no_stacks_installed(tmp_path, web):
-    # P2: on an empty box the card's Start box holds one disabled entry "No stacks installed" and a disabled Start
+    # on an empty box the card's Start box holds one disabled entry "No stacks installed" and a disabled Start
     radios_fixture.write(tmp_path)
     doc = parse(web().get("/", headers=LOCAL).get_data(as_text=True))
     start = doc.within(doc.by_id("starton-r1"))

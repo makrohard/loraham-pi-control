@@ -400,7 +400,7 @@ def test_the_tree_page_lists_every_level_nested_without_script(tmp_path, web):
 
 
 def test_all_menus_lists_only_installed_stacks(tmp_path, web):
-    # P2: the tree page renders the Apps page's rows, so it lists the controller and the installed stacks only
+    # the tree page renders the Apps page's rows, so it lists the controller and the installed stacks only
     c, _svc = _client(web, tmp_path, installed=("chat",))
     assert set(_tree(c)) == {"controller", "chat"}
 

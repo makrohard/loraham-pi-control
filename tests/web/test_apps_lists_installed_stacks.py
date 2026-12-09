@@ -1,4 +1,4 @@
-"""P2 (his word 12-09): the Apps page lists only the installed stacks, the controller row always (its Auto-install
+"""The Apps page lists only the installed stacks, the controller row always (its Auto-install
 installs the others). A running stack, a stack with a running job and a row the request names stay listed; a stack's
 own body and pages still render when it is not installed."""
 from htmlq import parse
@@ -18,7 +18,7 @@ def _rows(client, path="/stacks"):
 
 
 def test_apps_lists_only_installed_stacks(web):
-    # red before P2: every stack of the manifest had its row
+    # red-before: every stack of the manifest had its row
     assert _rows(web(installed=("chat", "graywolf"))) == ["controller-row", "stackrow-chat", "stackrow-graywolf"]
 
 

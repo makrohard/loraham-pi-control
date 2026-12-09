@@ -133,7 +133,7 @@ def test_the_entry_names_its_own_radio(web, tmp_path, monkeypatch, rid):
 @pytest.mark.parametrize(("how", "installed"), [("nothing", False), ("binary", True), ("checkout", True),
                                                 ("running", True), ("degraded", True)])
 def test_the_daemon_entry_judges_installed_unpatched(tmp_path, monkeypatch, binary_receipt, how, installed):
-    # P2: the card's daemon entry reads the same installed rule as the stacks (`_daemon_installed` not patched here):
+    # the card's daemon entry reads the same installed rule as the stacks (`_daemon_installed` not patched here):
     # its checkout, its binary channel (no checkout) or a running daemon (no source) is installed; nothing is not
     radios_fixture.write(tmp_path, TWO_433)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")

@@ -701,7 +701,6 @@ import re  # noqa: E402
 from lhpc.adapters.web.app import create_app  # noqa: E402
 from lhpc.core.paths import Paths  # noqa: E402
 from lhpc.core.probes.backends import FakeSystem  # noqa: E402
-from seams import seed_installed  # noqa: E402
 
 
 @pytest.fixture
@@ -720,6 +719,7 @@ def web(tmp_path, monkeypatch):
     def _make(*, cmdlines=None, commands=None, manifest=None, paths=None, system=None,
               guard=None, service_factory=None, installed=()):
         if service_factory is None:
+            from seams import seed_installed     # here, not at import: a source export copies this file alone
             p = paths or Paths(runtime_root=tmp_path)
             sys_ = system or FakeSystem(cmdlines_data=cmdlines or {}, commands=commands or {},
                                         paths=seed_installed(p.runtime_root, *installed)).system

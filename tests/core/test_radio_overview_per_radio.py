@@ -99,7 +99,7 @@ def test_g1_k8d3_n2_the_dashboard_builds_its_band_rows_once(tmp_path, monkeypatc
     assert len(calls) == 1, calls
 
 
-# P2 (his word 12-09): a radio card's Start dropdown offers only the stacks installed on the box
+# A radio card's Start dropdown offers only the stacks installed on the box
 def _installed(tmp_path, *sids, rows=(radios_fixture.R1,), git=False):
     radios_fixture.write(tmp_path, rows)
     fake = FakeSystem(paths=seed_installed(tmp_path, *sids, git=git))
@@ -111,7 +111,7 @@ def _offered(svc, rid="r1"):
 
 
 def test_a_radio_card_offers_only_installed_stacks(tmp_path):
-    # red before P2: r1 offered chat, graywolf, kiss, meshcom, meshtastic and voice on an empty box
+    # red-before: r1 offered chat, graywolf, kiss, meshcom, meshtastic and voice on an empty box
     assert _offered(_installed(tmp_path, "chat", "graywolf")) == {"chat", "graywolf"}   # graywolf: its fetched build root
 
 
