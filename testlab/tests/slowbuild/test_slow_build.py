@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 from lhpc_testlab import upgrade_0138
 from lhpc_testlab.release import external_unavailable, on_binary
-from lhpc_testlab.testing import LabServer, lab_env, run_lhpc
+from lhpc_testlab.testing import LabServer, lab_env, lab_logs, run_lhpc
 
 from lhpc.core import slow_target as stt
 from lhpc.core.manifest import default_manifest_path, load_manifest, parse_controller
@@ -546,9 +546,14 @@ def test_slow_build_selfupdate(tmp_path):
 
 
 def _box_at(tmp_path: Path, prev: str, cand: str) -> tuple[Path, dict, Path, Path]:
-    """A box on release `prev` whose origin serves `cand`: (runtime root, env, checkout, venv)."""
+    """A box on release `prev` whose origin serves `cand`: (runtime root, env, checkout, venv). The lab reset's
+    job-log timeline goes to the evidence as `reset-logs-<prev>.txt` (one per call), so a reset that runs out of
+    time can be compared job by job with a green one."""
     root = tmp_path / "runtime"
+    start = time.time()  # wallclock: the timeline is on the job logs' clock (mtime), as run_lab's
     LabServer(root).init_and_reset()
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"reset-logs-{prev}.txt").write_text(lab_logs(lab_env(root), start, tails=0) + "\n")
     env = _box_env(root, tmp_path / "home")
     remote = tmp_path / "remote.git"
     co, venv = root / "src" / "loraham-pi-control", root / "venv" / "lhpc"
