@@ -4,6 +4,7 @@ in docs/maintenance.md / the milestone commands.)"""
 
 import subprocess
 import tomllib
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -59,6 +60,22 @@ def test_every_shipped_asset_tree_is_in_the_package_data_allow_list():
         assert f"data/{cons.name}" in patterns, (
             f"{cons.name} is not in package-data; a wheel install would build against "
             f"unpinned versions instead of the measured ones")
+
+
+def test_every_web_template_and_static_file_is_in_the_package_data_allow_list():
+    """The console's templates and static files ship by glob, so a file of a new kind (an icon) works
+    in a source checkout and is missing from a built wheel: the page then asks for a file the
+    install does not have."""
+    root = repo_paths.REPO
+    patterns = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["setuptools"][
+        "package-data"]["lhpc.adapters.web"]
+    web = root / "lhpc" / "adapters" / "web"
+    files = sorted(p.relative_to(web).as_posix() for sub in ("templates", "static")
+                   for p in (web / sub).rglob("*") if p.is_file())
+    assert "templates/base.html" in files and "static/style.css" in files     # something is checked
+    missing = [f for f in files if not any(PurePosixPath(f).match(pat) for pat in patterns)]
+    assert not missing, ("web files a built wheel would not carry — add a glob to "
+                         "[tool.setuptools.package-data] 'lhpc.adapters.web':\n" + "\n".join(missing))
 
 
 def test_the_meshchat_frontend_is_present_and_looks_built():

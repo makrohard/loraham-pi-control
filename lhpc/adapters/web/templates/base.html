@@ -6,6 +6,7 @@
   <meta name="description" content="LoRaHAM Pi Control — local operator console for the LoRa ham-radio stacks.">
   <title>{% block title %}LoRaHAM Pi Control{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
   {# Head-blocking (no defer) so data-theme is set before first paint — avoids a flash of the wrong theme. #}
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
 </head>

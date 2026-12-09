@@ -73,7 +73,7 @@ packages = [
           "data/openhop-repeater-constraints.txt",
           "data/meshchat-constraints.txt",
           "data/meshtastic-bridge-constraints.txt"]
-"lhpc.adapters.web" = ["templates/*.html", "static/*.css", "static/*.js"]
+"lhpc.adapters.web" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
