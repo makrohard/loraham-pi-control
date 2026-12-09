@@ -2137,6 +2137,17 @@ def test_webserver_panel_renders_both_webgui_subpanels(tmp_path, web):
         assert _controls(bulk, field), field
 
 
+@pytest.mark.no_default_hardware
+def test_the_bulk_form_without_a_stack_web_says_no_enabled_radio_can_run_one(tmp_path, web):
+    # the list is every stack with a web UI on the hardware list's enabled radios, not the installed stacks
+    c, _svc_ = _app(web, tmp_path)
+    doc = parse(c.get("/stacks").get_data(as_text=True))
+    bulk = doc.within(doc.by_id("ws-stackwebs"))
+    assert bulk.find("p", class_="muted")[-1].text == (
+        "No enabled radio in the hardware list can run a stack with a web UI.")
+    assert not bulk.find("form")
+
+
 def test_a_refused_bulk_policy_is_one_banner_at_its_form_one_line_per_page(tmp_path, web, csrf):
     c, svc = _app(web, tmp_path)
     pages = sorted(svc.stack_web_eligible())
