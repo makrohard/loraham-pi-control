@@ -1,19 +1,20 @@
 # meshcore-cli dependency constraints — the RESOLVED closure of `pip install .` for meshcore-cli
-# f666fd0 (v1.6.15, needs meshcore >= 2.3.23), frozen (`pip freeze`, minus pip/setuptools and
-# meshcore-cli itself) from a clean venv on 2026-12-07 (Python 3.11 and 3.13, aarch64 and x86_64;
+# bde74dc (v1.6.16, needs meshcore >= 2.3.24), frozen (`pip freeze`, minus pip/setuptools and
+# meshcore-cli itself) from a clean venv on 2026-12-09 (Python 3.11 and 3.13, aarch64 and x86_64;
 # typing_extensions is the 3.11-only extra). Pins EVERY package so a new upstream release cannot
 # change what the build installs, complementing the source pin_commit. dbus-fast is held at the same
 # version as meshcore-webui-constraints.txt (the freeze had 5.2.0), so one cached wheel serves both
 # venvs; a second clean install against this file resolved exactly this set. Release-minimal:
-# pycryptodome stays at 3.24.0 (the freeze had 4.7.0, a new major nothing requires). zeroconf needs
-# Python >= 3.11 (LHPC's floor). Regenerate deliberately when the pinned meshcore-cli SHA moves.
+# pycryptodome stays at 3.24.0 (the freeze had 4.7.0, a new major nothing requires) and zeroconf at
+# 0.154.0 (the freeze had 0.154.1); zeroconf needs Python >= 3.11 (LHPC's floor). Regenerate
+# deliberately when the pinned meshcore-cli SHA moves.
 bleak==3.1.0
 certifi==2026.11.20
 charset-normalizer==3.5.3
 dbus-fast==5.0.22
 idna==3.21
 ifaddr==0.2.0
-meshcore==2.3.23
+meshcore==2.3.24
 prompt_toolkit==3.0.53
 pycayennelpp==2.4.0
 pycryptodome==3.24.0

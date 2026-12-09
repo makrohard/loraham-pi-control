@@ -7,6 +7,10 @@ How to fix
 - An install from before 0.16.0 needs gpg and gpg-agent for password backups and restores: run
   `sudo apt install gpg gpg-agent` once (a new install has them).
 
+Main features
+
+- meshcore-cli 1.6.16 with meshcore 2.3.24.
+
 ## 0.16.0
 
 Breaking release!
