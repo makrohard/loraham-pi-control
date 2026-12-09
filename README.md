@@ -103,7 +103,7 @@ Other boards with those chips: choose the preset whose wiring matches
 | <img src="docs/img/readme/logo-graywolf.png" height="48" alt="graywolf"> | `graywolf` | 📜🛜 | Graywolf APRS station (web UI, digipeater, iGate) | [graywolf](docs/stacks/graywolf.md) |
 | | `kiss` | | KISS TNC over TCP (graywolf, xastir, YAAC …) | [kiss](docs/stacks/kiss.md) |
 | <img src="docs/img/readme/logo-loraham.png" height="32" alt="LoRaHAM"> | `chat` | 📜🛜 | APRS/chat TUI (local or over SSH) | [chat](docs/stacks/chat.md) |
-| <img src="docs/img/readme/logo-loraham.png" height="32" alt="LoRaHAM"> | `voice` | 📜🛜 | LoRa voice — GTK app on desktop, ncurses terminal on Lite | [voice](docs/stacks/voice.md) |
+| <img src="docs/img/readme/logo-loraham.png" height="32" alt="LoRaHAM"> | `voice` | 📜🛜 | LoRa voice — GTK app on desktop, ncurses terminal headless | [voice](docs/stacks/voice.md) |
 
 ✅ no licence needed, within the ISM limits (frequency, power, duty cycle)\
 📜🛜 amateur-radio licence needed, no encryption
