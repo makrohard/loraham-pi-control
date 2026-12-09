@@ -1067,7 +1067,10 @@ def test_check_does_not_take_a_reused_pid_for_the_fake_gpsd(tmp_path, monkeypatc
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     (tmp_path / "state" / "testlab" / "gpsd.pid").write_text(f"{unrelated_pid.pid}\n")
     svc = ControllerService(paths=paths)
-    assert ops.check(svc).data["gpsd"] is False          # a live pid, but not the fake gpsd
+    r = ops.check(svc)
+    assert r.data["gpsd"] is False                       # a live pid, but not the fake gpsd
+    # ... and the hint names the verb that starts it without a reset (a reset rebuilds every stack)
+    assert "  PROBLEM: fake gpsd is not running (run `lhpc-testlab fakes`)" in r.details, r.details
     # ... while a process spawned the way reset spawns the fake (`<python> -m lhpc_testlab _gpsd`;
     # here a sleeper carrying that argv tail) is recognised
     fake = _fake_running(tmp_path / "state" / "testlab" / "gpsd.pid", "-m", "lhpc_testlab", "_gpsd")
@@ -1080,7 +1083,7 @@ def test_check_does_not_take_a_reused_pid_for_the_fake_gpsd(tmp_path, monkeypatc
 
 def test_check_fails_when_the_aprs_is_sink_is_down(tmp_path, monkeypatch, unrelated_pid):
     """Graywolf's forced iGate needs the fake APRS-IS sink; a check that ignored it passed with
-    the sink dead (start.sh does not respawn the fakes after a Codespace restart)."""
+    the sink dead (a Codespace start runs `lhpc-testlab fakes` for that)."""
     paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     svc = ControllerService(paths=paths)
@@ -1089,6 +1092,7 @@ def test_check_fails_when_the_aprs_is_sink_is_down(tmp_path, monkeypatch, unrela
         r = ops.check(svc)
         assert r.data["gpsd"] is True and r.data["not_ready"] == []
         assert not r.ok and r.data["aprs_sink"] is False                # never started
+        assert "  PROBLEM: fake APRS-IS sink is not running (run `lhpc-testlab fakes`)" in r.details, r.details
         pid_file = tmp_path / "state" / "testlab" / "aprs-sink.pid"
         pid_file.write_text(f"{unrelated_pid.pid}\n")
         r = ops.check(svc)
@@ -1103,6 +1107,56 @@ def test_check_fails_when_the_aprs_is_sink_is_down(tmp_path, monkeypatch, unrela
     finally:
         gpsd.kill()
         gpsd.wait()
+
+
+# --- `lhpc-testlab fakes`: a Codespace start brings the fakes up, keeping the built stacks ----------------------
+
+@pytest.mark.parametrize("gpsd_up,sink_up", [(False, False), (True, False), (False, True), (True, True)])
+def test_fakes_starts_only_the_fakes_that_are_down_and_keeps_the_built_stacks(tmp_path, monkeypatch, gpsd_up,
+                                                                                sink_up):
+    """A Codespace start ends the fakes while the prebuilt stacks stay: `lhpc-testlab fakes` starts each fake that is
+    down and only that one (a re-attach must not restart a fake under its clients), and never touches the populate
+    marker or progress (a reset clears both and rebuilds every stack)."""
+    from lhpc_testlab import cli
+    make_lab_root(tmp_path, monkeypatch, overlay=True)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    lab = tmp_path / "state" / "testlab"
+    (lab / "populated").write_text("done\n")
+    (lab / "populate.json").write_text('{"ready": ["kiss"]}\n')
+    before = {f: (lab / f).read_bytes() for f in ("populated", "populate.json")}
+    started: list[str] = []                    # spawn = a real process: recorded instead in a unit test
+    monkeypatch.setattr(ops, "_respawn_gpsd", lambda svc, details: started.append("gpsd"))
+    monkeypatch.setattr(ops, "_prepare_aprs_sink", lambda svc, details: started.append("sink"))
+    monkeypatch.setattr(ControllerService, "stop", lambda *a, **k: pytest.fail("fakes stopped a stack"))
+    running = []
+    if gpsd_up:
+        running.append(_fake_running(lab / "gpsd.pid", "-m", "lhpc_testlab", "_gpsd"))
+    if sink_up:
+        running.append(_fake_running(lab / "aprs-sink.pid", "aprs_sink.py"))
+    try:
+        rc = cli.main(["fakes"])
+    finally:
+        for proc in running:
+            proc.kill()
+            proc.wait()
+    assert rc == 0
+    assert started == [name for name, up in (("gpsd", gpsd_up), ("sink", sink_up)) if not up]
+    assert {f: (lab / f).read_bytes() for f in before} == before
+
+
+def test_fakes_refuses_an_inactive_lab_and_starts_nothing(tmp_path, monkeypatch, capsys):
+    """Like every lab verb, `fakes` refuses without an active lab: it must never start a fake on a real host."""
+    from lhpc_testlab import cli
+    monkeypatch.delenv("LHPC_TESTLAB", raising=False)
+    (tmp_path / "config" / "stacks").mkdir(parents=True)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    started: list[str] = []
+    monkeypatch.setattr(ops, "_respawn_gpsd", lambda svc, details: started.append("gpsd"))
+    monkeypatch.setattr(ops, "_prepare_aprs_sink", lambda svc, details: started.append("sink"))
+    assert cli.main(["fakes"]) == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "Test lab is not active: it needs LHPC_TESTLAB=1 AND a lab root (create one with `lhpc-testlab init`)")
+    assert started == []
 
 
 # --- an active lab without a manifest overlay fails closed ----------------------------------

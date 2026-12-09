@@ -10,6 +10,8 @@ Main features
   dropdown offers only installed stacks, else it says "No stacks installed".
 - A failed boot restore names the working restart command, `lhpc stack start <stack>@<rid>` (CLI and dashboard); the
   empty Web Proxies All Stacks form says "No enabled radio in the hardware list can run a stack with a web UI."
+- Test lab in Codespaces: every start brings the simulated gpsd and the local APRS-IS sink up again (before, only
+  `lhpc-testlab reset` did, which also rebuilt every stack); `lhpc-testlab fakes` does it by hand.
 
 ## 0.16.1
 

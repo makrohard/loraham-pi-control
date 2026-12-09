@@ -56,7 +56,8 @@ voice's terminal variant are interactive TUIs LHPC never auto-spawns.
 
 **Codespace:** the badge above builds from `.devcontainer/Dockerfile`, onCreate installs and
 builds every stack, and the console starts on **8770** (forwarded privately); a restart re-runs
-the idempotent start script. Stack UIs: graywolf **8080**, meshcom **18083**, meshcore (it runs as meshcore@r2, the lab list's
+the idempotent start script, which also starts the fake gpsd and the APRS-IS sink again
+(`lhpc-testlab fakes`). Stack UIs: graywolf **8080**, meshcom **18083**, meshcore (it runs as meshcore@r2, the lab list's
 868 radio) Web UI **8921** (Companion TCP **5133**), meshtastic **9080** (a plain-HTTP socat bridge to
 meshtasticd's self-signed `:9443`, which the Codespace proxy 502s on). **8444, 8445, 8447, 8577, 8579,
 8580, 8581, 8582** are forwarded for stack proxy pages (the lab list's r1 and r2), which you create on the Webserver page.
@@ -99,7 +100,8 @@ after 60 s). Running fakes poll the scenario file and follow within a second.
   how two emulated MeshCom nodes talk to each other without a radio.
 - `lhpc-testlab reset` returns to the deterministic healthy baseline.
 - `lhpc-testlab check` reports the fakes (gpsd, the APRS-IS sink; a fake that is down fails it)
-  and per-stack readiness through the production gates;
+  and per-stack readiness through the production gates; `lhpc-testlab fakes` starts a fake that
+  is down, without a reset;
   `lhpc-testlab status` shows scenario, simulated boot and recent lab events.
 
 The dashboard's **Reboot** is simulated: owned process groups are killed (their ownership records

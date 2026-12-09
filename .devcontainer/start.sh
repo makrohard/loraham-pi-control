@@ -56,6 +56,14 @@ else
     echo "console did not come up — see $LOG" >&2
 fi
 
+# Lab fakes (gpsd, APRS-IS sink): a Codespace start ends every process, a prebuild keeps none,
+# so start the ones that are down (never a reset: the built stacks stay). Own flock: postStart
+# and postAttach must not both find gpsd down and spawn two; bounded, so a stuck holder never
+# keeps this script from the steps below (exit 75 = lock busy).
+rc=0; flock -w 30 -E 75 "$HOME/.lhpc-fakes.lock" lhpc-testlab fakes || rc=$?
+case $rc in 0) ;; 75) echo "lab fakes: lock busy for 30 s, not started" >&2 ;;
+    *) echo "lab fakes did not start (exit $rc)" >&2 ;; esac
+
 # Meshtastic web bridge (lab only): meshtasticd serves its UI on :9443 over HTTPS with a
 # SELF-SIGNED cert, which a Codespace's forwarding proxy 502s on (it validates the upstream
 # cert and has no -k). Bridge a PLAIN HTTP port :9080 to it with socat, re-wrapping to TLS

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test-lab fake APRS-IS server: 127.0.0.1:14580, accepts the APRS-IS login, sends a
 server banner, and drains everything sent. Nothing leaves the box. Run detached by
-`lhpc-testlab reset`, which passes the pid file it writes once it serves (`lhpc-testlab check`
+`lhpc-testlab reset` or `lhpc-testlab fakes`, which pass the pid file it writes once it serves (`lhpc-testlab check`
 reads it)."""
 import os
 import socket

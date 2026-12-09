@@ -41,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("band", choices=known_bands.ALL)
     pi.add_argument("preset")
     sub.add_parser("check", help="lab health gate")
+    sub.add_parser("fakes", help="start the fake gpsd and the APRS-IS sink if down")
     pw = sub.add_parser("web", help="serve the console with the lab web panel")
     pw.add_argument("--port", type=int, default=8770)
     # hidden helpers spawned detached by the lab
@@ -64,7 +65,7 @@ def main(argv=None) -> int:
         from .labweb import serve
         return serve(port=args.port)
     dispatch = {"init": ops.init, "status": ops.status, "reset": ops.reset,
-                "check": ops.check, "_populate": ops.populate}
+                "check": ops.check, "fakes": ops.start_fakes, "_populate": ops.populate}
     if args.cmd in dispatch:
         return _render(dispatch[args.cmd](_svc()))
     if args.cmd == "scenario":

@@ -106,9 +106,9 @@ def check(svc) -> ActionResult:
             "not_installed": [], "not_ready": []}
     details = [f"  scenario: {scenarios.effective_state(svc._paths)['_name']}"]
     if not data["gpsd"]:
-        problems.append("fake gpsd is not running (run `lhpc-testlab reset`)")
+        problems.append("fake gpsd is not running (run `lhpc-testlab fakes`)")
     if not data["aprs_sink"]:          # graywolf's forced iGate needs it
-        problems.append("fake APRS-IS sink is not running (run `lhpc-testlab reset`)")
+        problems.append("fake APRS-IS sink is not running (run `lhpc-testlab fakes`)")
     no_overlay = _no_overlay(svc)
     if no_overlay:
         problems.append(_NO_OVERLAY)
@@ -660,6 +660,24 @@ def _respawn_gpsd(svc, details: list) -> None:
         pass
     details.append(f"  fake gpsd: {'respawned' if pid else 'SPAWN FAILED'}")
 
+
+
+def start_fakes(svc) -> ActionResult:
+    """Start the fake gpsd and the APRS-IS sink if they are down, and nothing else: a
+    Codespace start ends them (a prebuild keeps files, never processes) while the built
+    stacks stay. Down-only, so a re-attach never restarts a fake under its clients."""
+    if not is_active(svc):
+        return _refusal(svc)
+    details: list[str] = []
+    if _gpsd_pid(svc):
+        details.append("  fake gpsd: running")
+    else:
+        _respawn_gpsd(svc, details)
+    if _aprs_sink_pid(svc):
+        details.append("  aprs-is sink: running")
+    else:
+        _prepare_aprs_sink(svc, details)
+    return ActionResult(True, "Lab fakes checked.", details=details)
 
 
 def _prepare_pyshims(svc, details: list) -> None:
