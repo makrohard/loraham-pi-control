@@ -1505,6 +1505,13 @@ def _populate_stub(paths, *, installed=(), binary=(), fail_install=()):
     return Stub(), seen
 
 
+def test_populate_names_only_stacks_of_the_packaged_manifest(tmp_path, monkeypatch):
+    """populate skips an id that is no stack without a word, so a component listed as a stack (sideband is
+    reticulum's) was a dead entry nobody saw: every id it names is a stack of the manifest."""
+    svc = ControllerService(paths=make_lab_root(tmp_path, monkeypatch, overlay=True))
+    assert [sid for sid in ops._POPULATE_STACKS if svc.stack(sid) is None] == []
+
+
 def test_populate_installs_headless_stacks(tmp_path, monkeypatch):
     """populate(): pre-installed source stack is still BUILT (readiness needs a build);
     binary-backed stack is installed from binary and NOT built (lhpc refuses that); a

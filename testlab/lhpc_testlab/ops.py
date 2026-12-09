@@ -711,10 +711,10 @@ def _prepare_aprs_sink(svc, details: list) -> None:
 # Headless stacks that `populate` installs+builds so every non-desktop-GUI stack is
 # startable out of the box. meshcom & meshtastic are included: where our binaries cover the
 # host, reset already binary-installed them (populate then skips; it prefers the binary
-# itself too); elsewhere populate SOURCE-builds them. voice & sideband run headless under Xvfb. Interactive/desktop pieces (nomadnet,
-# lxmd TUIs) are intentionally excluded.
+# itself too); elsewhere populate SOURCE-builds them. voice runs headless under Xvfb (and reticulum's sideband component).
+# Interactive/desktop pieces (nomadnet, lxmd TUIs) are intentionally excluded.
 _POPULATE_STACKS = ("kiss", "graywolf", "meshcore", "reticulum",
-                    "voice", "sideband", "meshcom", "meshtastic")
+                    "voice", "meshcom", "meshtastic")
 
 
 def populate_marker_path(paths):
