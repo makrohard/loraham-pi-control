@@ -3468,11 +3468,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         password = request.form.get("password", "")
         if password != request.form.get("password_again", ""):
             flash("The two passwords differ. No backup file was written.", "err")
-            return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+            return redirect(url_for("stacks_overview") + "#controller-backup")
         r = service.secrets_backup(password=password or None, download=True)
         if not r.ok:
             flash(r.summary, "err")
-            return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+            return redirect(url_for("stacks_overview") + "#controller-backup")
         fd = r.data["fd"]
         resp = send_file(_os.fdopen(fd, "rb"), as_attachment=True, download_name=r.data["path"].rpartition("/")[2],
                          mimetype="application/octet-stream")              # the response closes the file
@@ -3480,7 +3480,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return resp
 
     def _backup_back():
-        return redirect(url_for("stacks_overview") + "#controller-backup-secrets")
+        return redirect(url_for("stacks_overview") + "#controller-backup")
 
     @app.post("/backup/upload")
     def backup_upload():

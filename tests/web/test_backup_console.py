@@ -53,10 +53,10 @@ def _archive(body: bytes) -> list:
 
 def _refused_on_the_page(client, r, literal: str) -> None:
     """A refusal is a redirect to the block, before any file; the page then shows the literal in it."""
-    assert r.status_code == 302 and r.headers["Location"].endswith("#controller-backup-secrets"), r.status_code
+    assert r.status_code == 302 and r.headers["Location"].endswith("#controller-backup"), r.status_code
     assert "Content-Disposition" not in r.headers
     block = parse(client.get("/stacks").get_data(as_text=True))
-    assert literal in block.within(block.by_id("controller-backup-secrets")).text
+    assert literal in block.within(block.by_id("controller-backup")).text
 
 
 @pytest.fixture

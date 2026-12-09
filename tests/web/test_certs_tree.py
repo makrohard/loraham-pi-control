@@ -72,8 +72,8 @@ def test_the_controller_order(web):
     doc = _doc(web(), "/stacks/controller/menu/controller-row")
     top = [i for i in _children(doc, doc.by_id("controller-row")) if i in (
         "controller-install", "controller-doctor", "operator-callsign", "controller-network", "webserver-row",
-        "firewall-row", "gps-row", "controller-backup-secrets", "controller-logs")]
-    assert top.index("operator-callsign") < top.index("controller-backup-secrets") == len(top) - 2, top
+        "firewall-row", "gps-row", "controller-backup", "controller-logs")]
+    assert top.index("operator-callsign") < top.index("controller-backup") == len(top) - 2, top
     assert top[-1] == "controller-logs", top
     assert top[:3] == ["controller-install", "controller-doctor", "operator-callsign"], top
     install = ["controller-update", "controller-install-stacks", "controller-system-deps"]
@@ -82,7 +82,7 @@ def test_the_controller_order(web):
     assert _children(apps, apps.by_id("controller-install")) == install
     tree = web().get("/stacks/menus").get_data(as_text=True)
     order = [m for m in re.findall(r'/stacks/controller/menu/([a-z-]+)"', tree) if m in top]
-    assert order[-1] == "controller-backup-secrets", order          # (Logs links its own page, /controller/logs)
+    assert order[-1] == "controller-backup", order          # (Logs links its own page, /controller/logs)
 
 
 def test_the_controllers_update_and_system_dependencies_sit_under_install(web):

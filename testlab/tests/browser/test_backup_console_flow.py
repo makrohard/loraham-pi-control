@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import tarfile
 
-PANEL = "#controller-backup-secrets"
+PANEL = "#controller-backup"
 
 
 def test_the_backup_downloads_and_its_upload_shows_the_plan_that_cancel_leaves(page, lab, tmp_path):

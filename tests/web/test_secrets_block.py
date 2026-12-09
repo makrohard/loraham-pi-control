@@ -15,7 +15,7 @@ def test_the_block_shows_exactly_the_two_commands_the_download_and_the_upload_fo
         monkeypatch.setattr(mod, name, lambda *a, **k: (_ for _ in ()).throw(
             AssertionError("rendering the block reads no secret")))
     doc = parse(web().get("/stacks").get_data(as_text=True))
-    block = doc.by_id("controller-backup-secrets")
+    block = doc.by_id("controller-backup")
     assert block is not None
     seg = doc.within(block)
     boxes = [p.text.strip() for p in seg.find("pre")]

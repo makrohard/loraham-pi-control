@@ -239,7 +239,7 @@ def controller_menus(ctx: dict) -> list[Submenu]:
     if ctx.get("firewall_view"):
         add("firewall-row--log", "firewall-row", "Log", "_log_panel.html", lp=LOG_PANELS["firewall-row--log"])
     # UI-REORG s7: Backup just before the controller's Logs
-    add("controller-backup-secrets", "controller-row", "Backup", "_ctl_secrets.html")
+    add("controller-backup", "controller-row", "Backup", "_ctl_secrets.html")
     add("controller-logs", "controller-row", "Logs", "_log_panel.html", lp=LOG_PANELS["controller-logs"])
     return out
 
