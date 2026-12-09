@@ -1,4 +1,5 @@
-"""The AF_UNIX path guard (rule C9): no socket path of the test process under the pytest basetemp.
+"""The socket guard: no AF_UNIX path of the test process under the pytest basetemp (rule C9), and no real network
+connection (rule D6).
 
 A socket path is capped at 107 bytes, and `tmp_path` grows with `--basetemp`, xdist and the test's name, so a
 test whose socket sits under it fails for the path, not the behaviour, under a long basetemp - or passes for
@@ -16,9 +17,15 @@ guard), and an address given to sendto/sendmsg (no test or product code here sen
 Each test tree carries its own copy (tests/, testlab/tests/, lhpc/data/meshcore_host/tests/); its fixtures
 have the same names in every copy, so a process that collects two trees runs one of them: only each tree's
 own run proves its copy. Canaries: the tree's test_af_unix_path_guard* / test_socket_paths module.
+
+D6 (this tree's copy only): `.connect` and `.connect_ex` of a TCP socket (AF_INET/AF_INET6, SOCK_STREAM) refuse any
+host but `localhost` or a loopback literal, judged by its text and never resolved, and record it like a C9
+refusal. A UDP connect sends nothing and passes; `bind` is not judged. Not covered: UDP `sendto`, DNS lookups and
+a subprocess's own sockets. Canaries: tests/repo/test_network_guard_canaries.py.
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import pathlib
 import socket
@@ -40,6 +47,23 @@ def _refuse_under(base):
     return check
 
 
+def _refuse_network(sock, address):
+    """D6: an in-process TCP connect to anything but loopback is refused; a host name is judged by its text. A UDP
+    connect sends nothing (it only picks a route, as the webserver's own-address lookup does) and passes."""
+    if (sock.family not in (socket.AF_INET, socket.AF_INET6) or sock.type != socket.SOCK_STREAM
+            or not isinstance(address, tuple)):
+        return
+    host = address[0]
+    try:
+        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = False
+    if not local:
+        why = f"D6: test attempted a real network connection to {host}:{address[1]} - fake it"
+        _HITS.append(why)
+        raise AssertionError(why)
+
+
 @pytest.fixture(autouse=True)
 def af_unix_path_guard(tmp_path_factory):
     check = _refuse_under(tmp_path_factory.getbasetemp())
@@ -48,8 +72,10 @@ def af_unix_path_guard(tmp_path_factory):
         for name in ("bind", "connect", "connect_ex"):
             real = getattr(socket.socket, name)
 
-            def guarded(self, address, _real=real):
+            def guarded(self, address, _real=real, _name=name):
                 check(self, address)
+                if _name != "bind":
+                    _refuse_network(self, address)
                 return _real(self, address)
             mp.setattr(socket.socket, name, guarded)
         yield

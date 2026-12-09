@@ -99,8 +99,9 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
    suites (`lhpc/data/meshcore_host/tests`, `lhpc/data/rfdecode/tests`) run under a stack's own
    interpreter, so their `conftest.py` inserts their package on `sys.path` — that insert only.
 8. **Autouse fixtures isolate the host, and say so.** They give the test a temporary runtime root,
-   HOME, firewall state and an empty host process/socket table, refuse real binary-channel downloads and
-   real `pip install`, and reap spawned helpers. The three that supply a product baseline — radio hardware,
+   HOME, firewall state and an empty host process/socket table, refuse real binary-channel downloads,
+   real `pip install` and non-loopback TCP/IP connect and connect_ex calls in-process (D6), and reap
+   spawned helpers. The three that supply a product baseline — radio hardware,
    a graphical session and the user D-Bus package — are opt-out by marker (`no_default_hardware`,
    `no_default_display`, `no_default_user_bus`).
    Two sanctioned gaps, both in `host/test_deploy_scripts.py` and stated there: the `slow`
@@ -257,7 +258,10 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **D5** No sibling-test imports, no `sys.path` edits, no browser import in `tests/` ([rule 7](#the-rules)).
   **test** for an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`,
   `selenium` or `pyppeteer`, in a `tests/` module other than `conftest.py`
-- **D6** No network in a test. **CI WARN** for `requests.`, `urllib.request` or `socket.create_connection`
+- **D6** No network in a test: the socket guard (`tests/af_unix_path_guard.py`) refuses a non-loopback TCP
+  connect in-process, the CI test step's environment refuses pip and proxied HTTP in subprocesses; not covered:
+  UDP `sendto`, DNS lookups, a subprocess's own sockets. A real transfer belongs to a workflow acquire step.
+  **CI WARN** for `requests.`, `urllib.request` or `socket.create_connection`
 - **D7** A suite that uses git never runs under `git rebase --exec` or with an inherited `GIT_*` environment.
 
 ### E. A test must be able to fail
@@ -319,6 +323,7 @@ What a machine enforces today. The checker's other rows (changelog, docs, attrib
 | `repo/test_suite_hygiene.py` | in a `tests/` module other than `conftest.py`: an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`, `selenium` or `pyppeteer` (D5) | test |
 | `tests/conftest.py`, `pyproject.toml` | a fake called in a way the real signature refuses (D4); an unknown marker (F1); an unhandled exception in a test's thread (C8) | test |
 | `tests/af_unix_path_guard.py` (+ its copies in `testlab/tests/`, `lhpc/data/meshcore_host/tests/`) | a literal absolute AF_UNIX path under the basetemp in a bind/connect/connect_ex of the test process, also when the code under test catches the refusal (C9) | test |
+| `tests/af_unix_path_guard.py` (this tree only) | a TCP connect/connect_ex of the test process to a host other than `localhost` or a loopback literal, also when caught (D6) | test |
 | ruff | `ruff check lhpc testlab`; `ruff check tests --select F,E9` | CI |
 
 CI runs the checker from the floor commit in `.github/workflows/ci.yml` (`HR_FLOOR`) over the pushed range. The floor moves, in a
