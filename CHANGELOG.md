@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.16.2
+
+0.16.2 is a patch release; nothing breaks.
 
 Main features
 
 - Apps › LoRaHAM Pi Control › Backup: the button is "Create Backup" and a banner says "Creating backup..." and then
   "Backup successful"; the panel no longer shows the `lhpc backup` / `lhpc restore` commands.
-- The Apps page lists only the installed stacks (Auto-install installs the others); a radio card's Start a stack
+- Apps: the page lists only the installed stacks (Auto-install installs the others); a radio card's Start a stack
   dropdown offers only installed stacks, else it says "No stacks installed".
 - A failed boot restore names the working restart command, `lhpc stack start <stack>@<rid>` (CLI and dashboard); the
   empty Web Proxies All Stacks form says "No enabled radio in the hardware list can run a stack with a web UI."
