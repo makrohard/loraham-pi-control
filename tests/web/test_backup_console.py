@@ -222,6 +222,8 @@ def test_an_upload_shows_the_plan_and_overwrite_restores_the_backup_under_the_ru
     assert "Backup restored." in shown and "systemctl --user restart lhpc-web" in shown, shown
     assert ("the browser needs a client certificate of the restored box (your old one) where the console's access "
             "mode asks for one") in shown
+    back = page.within(page.by_id("backup-restore")).find("a", class_="btnlink")
+    assert [(a.text, a["href"]) for a in back] == [("Back", "/stacks#controller-backup")]
     assert not staged_file.exists()
     assert _tree(root) == want
 

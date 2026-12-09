@@ -18,6 +18,7 @@ def test_the_block_shows_the_text_the_create_form_and_the_upload_form(web, monke
     doc = parse(web().get("/stacks").get_data(as_text=True))
     block = doc.by_id("controller-backup")
     assert block is not None
+    assert "/stacks/controller/menu/controller-backup" in [a["href"] for a in doc.find("a")]    # its page ›
     seg = doc.within(block)
     assert [s.text.strip() for s in seg.find("summary")] == ["Backup"]
     assert not seg.find("pre") and "not executed by LHPC" not in seg.text
