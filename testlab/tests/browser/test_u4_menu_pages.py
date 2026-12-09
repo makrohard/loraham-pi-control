@@ -24,9 +24,10 @@ _GEOMETRY = """(mid) => {
   return {link: box(link), logs: logs ? box(logs) : null, text: text,
           last: actions.lastElementChild === link, summary: box(summary),
           targets: [...actions.querySelectorAll(':scope > a')].map(box),
-          // every other visible tap target on the page, but the level's own header (the overlay sits on it)
+          // every other visible tap target on the page, but the level's own header (the overlay sits on it);
+          // checkVisibility(), not getClientRects(): rows in a closed <details> still report boxes
           others: [...document.querySelectorAll('a, button, summary, input, select')]
-            .filter(el => el !== summary && !actions.contains(el) && el.getClientRects().length > 0)
+            .filter(el => el !== summary && !actions.contains(el) && el.checkVisibility())
             .map(el => ({...box(el), what: el.tagName + (el.id ? '#' + el.id : '')}))};
 }"""
 
