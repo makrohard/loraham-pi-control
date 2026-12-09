@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+How to fix
+
+- An install from before 0.16.0 needs gpg and gpg-agent for password backups and restores: run
+  `sudo apt install gpg gpg-agent` once (a new install has them).
+
 ## 0.16.0
 
 Breaking release!
