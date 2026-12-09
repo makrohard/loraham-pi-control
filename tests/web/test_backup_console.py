@@ -94,6 +94,7 @@ def test_a_plain_download_is_the_whole_box_file_sent_after_the_locks_and_leaves_
     assert r.headers["Content-Length"] == str(len(body))
     assert re.fullmatch(r'attachment; filename=lhpc-backup-box1-\d{8}T\d{6}Z\.tar', r.headers["Content-Disposition"])
     assert r.headers["Cache-Control"] == "no-store" and r.mimetype == "application/octet-stream"
+    assert not [h for h in r.headers.getlist("Set-Cookie") if "lhpc_backup" in h]    # no click marker: no cookie
     assert _names(root) == before
 
 
