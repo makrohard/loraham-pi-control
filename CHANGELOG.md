@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.1
+
+0.16.1 is a patch release; nothing breaks.
 
 How to fix
 
@@ -9,7 +11,7 @@ How to fix
 
 Main features
 
-- meshcore-cli 1.6.16 with meshcore 2.3.24.
+- MeshCore: meshcore-cli 1.6.16 with meshcore 2.3.24.
 
 ## 0.16.0
 
