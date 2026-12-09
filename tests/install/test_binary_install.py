@@ -1687,7 +1687,7 @@ def test_the_rollback_moves_a_stable_checkout_back_on_the_stable_lane(tmp_path, 
 def test_a_clean_clone_at_an_older_pin_is_moved_to_the_pin(tmp_path, monkeypatch, stub_pipeline):
     """Upgrading 0.9.2 -> 0.10.0 left src/meshcom-qemu-raspi at the old pin, and
     `lhpc update meshcom --source binary` refused ("is at 74a3a081f, the pin is 209afe986") until
-    the operator ran `lhpc update meshcom-qemu --source pinned` by hand (found on e293). A CLEAN
+    the operator ran `lhpc update meshcom-qemu --source pinned` by hand (found on zero2w-ref). A CLEAN
     checkout of ours is now moved under the install's own locks, by the adoption a missing checkout gets."""
     svc, comp, state = _stale_clone_fixture(tmp_path, monkeypatch, dirty=False)
     stub_pipeline(svc)                                         # the swap stops at DOWNLOAD-REACHED
@@ -1744,7 +1744,7 @@ def test_a_dirty_clone_at_an_older_pin_is_still_refused_not_moved(tmp_path, monk
 
 def test_inside_an_auto_install_run_a_clean_clone_at_an_older_pin_is_moved_to_the_pin(
         tmp_path, monkeypatch, stub_pipeline):
-    """The e293 field case (0.12.9): an auto-install run (`locked=True`, its own locks held)
+    """The zero2w-ref field case (0.12.9): an auto-install run (`locked=True`, its own locks held)
     refused MeshCom's binary because src/meshcom-qemu-raspi sat at the previous install's pin, and
     the row sent the operator to a source build. Under the held locks the clean checkout of ours
     is now moved to the manifest pin by the same adoption a missing checkout gets."""

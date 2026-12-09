@@ -167,8 +167,8 @@ def test_scan_empty_in_ap_mode_explains_and_manual_form_renders(web, tmp_path, m
     from unittest.mock import patch
     svc = _svc(tmp_path)
     _fake_nmcli(svc, {**_std_replies(),
-                      "802-11-wireless.ssid connection show": (0, "lhpc-e293\n", ""),
-                      "device wifi list": (0, "lhpc-e293:0:WPA2\n", "")})
+                      "802-11-wireless.ssid connection show": (0, "zero2w-ref\n", ""),
+                      "device wifi list": (0, "zero2w-ref:0:WPA2\n", "")})
     res = svc.network_scan()
     assert res.ok and "scanning is limited" in res.summary
     c = web(service_factory=lambda: svc)
@@ -799,7 +799,7 @@ def test_service_construction_spawns_no_threads(tmp_path):
 VIEW = {"supported": True, "authorized": True, "mode": "ap", "active": {},
         "stored": [{"uuid": "U1", "name": "HomeNet", "type": "802-11-wireless",
                     "autoconnect": False, "priority": "0", "preferred": False}],
-        "preferred": {}, "hostname": "lhpc-e293", "outcome": {},
+        "preferred": {}, "hostname": "zero2w-ref", "outcome": {},
         "scan": [{"ssid": "Other", "signal": 60, "security": "WPA2"}], "pending": False}
 
 
@@ -824,7 +824,7 @@ def test_web_panel_confirm_and_apply(web, csrf, tmp_path, monkeypatch):
          patch.object(ControllerService, "network_supported", lambda self: True):
         body = c.get("/stacks").get_data(as_text=True)
         for probe in ("controller-network", "HomeNet", "Reconnect",
-                      "allow console from that network", "lhpc-e293.local"):
+                      "allow console from that network", "zero2w-ref.local"):
             assert probe in body, probe
         # unknown op 404s even when supported
         assert c.post("/network/nope", data={"_csrf": tok}).status_code == 404
@@ -1271,9 +1271,9 @@ def test_network_view_reports_the_wired_link_and_the_ap_ssid(tmp_path):
     svc = _svc(tmp_path)
     _fake_nmcli(svc, {**_std_replies(active="AP-UUID-1:lhpc-ap:802-11-wireless:wlan0\n"
                                             "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n"),
-                      "802-11-wireless.ssid connection show lhpc-ap": (0, "lhpc-e293\n", "")})
+                      "802-11-wireless.ssid connection show lhpc-ap": (0, "zero2w-ref\n", "")})
     nv = svc.network_view()
-    assert nv["mode"] == "ap" and nv["ap_ssid"] == "lhpc-e293"
+    assert nv["mode"] == "ap" and nv["ap_ssid"] == "zero2w-ref"
     assert nv["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
                               "address": "10.42.0.1/24"}      # the fake answers one address
 

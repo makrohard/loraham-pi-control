@@ -68,7 +68,7 @@ def test_pin_follows_live_listener_not_saved_bind_during_pending_restart(tmp_pat
 
 @pytest.mark.parametrize("raw,expected", [
     ("192.168.178.95:8443", "192.168.178.95"),
-    ("lhpc-e293.local:8443", "lhpc-e293.local"),
+    ("zero2w-ref.local:8443", "zero2w-ref.local"),
     ("[fe80::1]:8443", "[fe80::1]"),
     ("[::1]", "[::1]"),
 ])

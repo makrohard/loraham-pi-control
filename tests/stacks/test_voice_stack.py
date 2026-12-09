@@ -238,7 +238,7 @@ def test_plan_omits_the_terminal_command_where_the_gtk_app_runs(tmp_path, monkey
 
 
 def test_lite_plan_does_not_claim_to_start_the_gtk_app(tmp_path, monkeypatch, set_call, real_spawn):
-    # e293 (Lite, 0.10.0 candidate): the voice plan printed `[start] loraham-voice (band 433)` and
+    # zero2w-ref (Lite, 0.10.0 candidate): the voice plan printed `[start] loraham-voice (band 433)` and
     # the apply then skipped it (no GUI toolkit / display). The plan says what the apply does.
     lite = _voice_svc(real_spawn, tmp_path, monkeypatch, desktop=False)
     set_call(lite)

@@ -821,9 +821,9 @@ _CLIENT = {"name": "Suche...", "address": "192.168.178.106/24", "device": "wlan0
      "Eth", "pill pill-ok", "Wired (192.168.1.9/24)"),
     ({"supported": True, "mode": "client", "active": _CLIENT, "ethernet": {}},
      "Wi-Fi", "pill", "Suche... (192.168.178.106/24)"),
-    ({"supported": True, "mode": "ap", "ap_ssid": "lhpc-e293", "ethernet": {},
+    ({"supported": True, "mode": "ap", "ap_ssid": "zero2w-ref", "ethernet": {},
       "active": {"name": "lhpc-ap", "address": "10.42.0.1/24", "device": "wlan0"}},
-     "AP", "pill pill-ok", "lhpc-e293 (10.42.0.1/24)"),
+     "AP", "pill pill-ok", "zero2w-ref (10.42.0.1/24)"),
     ({"supported": True, "mode": "off", "active": {}, "ethernet": {}},
      "none", "pill", "no active network"),
 ])

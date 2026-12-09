@@ -195,7 +195,7 @@ _HINT_RESTORED = "the time was restored, not synchronised — enable a time daem
 _HINT_WAITING = "a time daemon is running and has not synced since it started — no action"
 # A chronyd started later than this after boot is treated as restarted (in LHPC only bootstrap-deps.sh
 # restarts it, at install or repair, run by an operator): its RMS offset says nothing about the sync
-# before. At boot it starts ~25 s in (e293, 2026-09-27). Known corner, decided (maintainer,
+# before. At boot it starts ~25 s in (zero2w-ref, 2026-09-27). Known corner, decided (maintainer,
 # 2026-09-27): a restart within these 300 s, then no time source, reads "fake" until the next sync.
 _CHRONY_BOOT_START_MAX_S = 300.0
 # With a daemon ALREADY running, "enable/install one" is wrong advice whatever else is off: the

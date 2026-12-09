@@ -212,7 +212,7 @@ def _result_files(tmp_path, names):
 
 def test_post_result_sidecars_are_pruned_but_live_ones_kept(tmp_path):
     """state/post/*.result.json grew without bound: only the .py launchers were pruned (finding:
-    92 helpers + result sidecars, 1.3 MB on e293). A finished launch's sidecar is never read
+    92 helpers + result sidecars, 1.3 MB on zero2w-ref). A finished launch's sidecar is never read
     again; a LIVE launch's is, so it survives even when it is among the oldest."""
     paths = Paths(runtime_root=tmp_path)
     d = _result_files(tmp_path, ["required-live.result.json", "old1.result.json",

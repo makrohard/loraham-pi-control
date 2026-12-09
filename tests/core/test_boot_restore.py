@@ -1710,7 +1710,7 @@ def test_round2_scoping_regressions(tmp_path, monkeypatch):
 
 
 def test_a_failed_item_keeps_each_components_reason(tmp_path, monkeypatch):
-    # e293 (P12 reboot row): the restore of meshcore failed with "meshcore-node, meshcore-webui did
+    # zero2w-ref (P12 reboot row): the restore of meshcore failed with "meshcore-node, meshcore-webui did
     # not start/verify" and nothing else. The reason ("not built — build it first") was in the
     # per-component results, which the journal dropped. Now the journal keeps it (additive: ok and
     # summary unchanged) and the restore's own result prints it, so the log carries it.

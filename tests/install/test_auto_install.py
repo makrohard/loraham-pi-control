@@ -2338,7 +2338,7 @@ def test_a_refused_binary_row_names_the_real_source_command(tmp_path, monkeypatc
 
 
 def test_a_refused_binary_row_names_the_refusals_own_command_first(tmp_path, monkeypatch):
-    # e293 (0.12.9): the refusal named a checkout move (`lhpc update meshcom-qemu --source pinned`),
+    # zero2w-ref (0.12.9): the refusal named a checkout move (`lhpc update meshcom-qemu --source pinned`),
     # the row only "install from source with: …", and the operator compiled MeshCom by hand.
     _happy_ops(monkeypatch)
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")

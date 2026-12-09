@@ -16,7 +16,7 @@ def _net(uuid, name):
 
 def _view(stored):
     return {"supported": True, "authorized": True, "mode": "ap", "active": {}, "stored": list(stored),
-            "preferred": {}, "hostname": "lhpc-e293", "outcome": {}, "scan": [], "pending": False}
+            "preferred": {}, "hostname": "zero2w-ref", "outcome": {}, "scan": [], "pending": False}
 
 
 def _row(body, name):

@@ -473,7 +473,7 @@ def test_a_dead_main_beside_a_degraded_helper_is_failed(tmp_path):
 
 
 def test_rollup_is_failed_when_the_main_is_down_but_sidecars_run(tmp_path):
-    # e293 (0.10.0 candidate): after `kill -9` of meshcore-node the stack still read "(running)" —
+    # zero2w-ref (0.10.0 candidate): after `kill -9` of meshcore-node the stack still read "(running)" —
     # its gps bridge and web UI were up. Finding 78 (meshtasticd's assertion abort): "degraded"
     # did not tell a dead main process from a main whose endpoint is not ready. A stack whose
     # MAIN component is stopped while another component runs is failed; degraded stays the

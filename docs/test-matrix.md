@@ -26,7 +26,7 @@ info, an HTTP answer, `rnstatus` counters), never a log grep.
 
 | | |
 |---|---|
-| Box | `lhpc-e293`, Raspberry Pi Zero 2 W (512 MB, 415 MB usable after zram), Lite image, LAN |
+| Box | `zero2w-ref`, Raspberry Pi Zero 2 W (512 MB, 415 MB usable after zram), Lite image, LAN |
 | Second box | a Raspberry Pi 5 on the same OS release (aarch64): only the heavy from-source rows 9 and 12. The Zero 2 W never compiles a heavy stack; it runs the binary rows 8 and 11 and builds row 10 (daemon) itself |
 | Radio | LoRaHAM daemon serving 433 and 868; record `lhpc hardware` at the start of the run |
 | Channels | `binary` (daemon, meshtastic, meshcom), `pinned` and `dev` ([selections](provenance.md#selections)); see [Coverage](#coverage) |
@@ -94,7 +94,7 @@ Rows 9, 10 and 12: console stopped, `vmstat` running, `dmesg` checked after.
 Row A of the [slow-target build row](maintenance.md#branches-and-releases): rows 6, 7 and 8, a
 one-click self-update and `calibrate.sh` record their numbers as entries of
 `tests/data/slow-target-builds.toml` (schema in its header; `source = "zero2w"`,
-`host = "lhpc-e293"`), committed before the tag. Any other entry
+`host = "zero2w-ref"`), committed before the tag. Any other entry
 `tests/install/test_slow_target_budget.py` names as missing is recorded the same way from the row
 that runs it on the Zero.
 
