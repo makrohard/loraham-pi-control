@@ -101,7 +101,7 @@ It cannot be set for a single start, and neither it nor the source can change wh
 them runs ([refusals](#refusals-you-may-hit)).
 
 GPS follows what a start **actually brings up**. Naming a component (`lhpc config meshcom-qemu
-use_gps on`, `lhpc stack start meshcom-qemu`) resolves to the stack's switch and the feed its plan
+use_gps on`, `lhpc stack start meshcom-qemu@<rid>`) resolves to the stack's switch and the feed its plan
 needs. Components that read no position (the MeshCom bridge and firmware, Reticulum without
 Sideband) bring up no feed, claim no receiver and are never refused over GPS. `lhpc stack start
 meshcom-gps` is refused unless the current plan uses that feed.

@@ -43,7 +43,7 @@ a `kill` hint instead ([safety model](architecture.md#safety-model)).
   "auto-start with the stack" tick) is started again after its stack; one that was stopped stays
   stopped.
 - A failed restore is not retried: the dashboard banner and `lhpc autostart` give the number of
-  failed stacks and the command `lhpc stack start <id>`. Log: `logs/lhpc-boot-restore.log` (web: **Apps → LoRaHAM Pi Control → Logs**, boot-restore).
+  failed stacks and the command `lhpc stack start <stack>@<rid>`. Log: `logs/lhpc-boot-restore.log` (web: **Apps → LoRaHAM Pi Control → Logs**, boot-restore).
 
 ## Install channels
 
@@ -94,7 +94,7 @@ What to run in each situation and what you will see. The channels themselves:
 | binary where published | once: `lhpc install <stack> --source binary --yes`; afterwards `lhpc update <stack> --yes` stays on the binary | the newest published binary, offered only when newer than the installed one; none that covers this lhpc is refused, and `Next:` offers `lhpc self-update --apply` and the source install |
 | a fetched release (graywolf) | `lhpc update graywolf --source stable --yes` for the newest release; `lhpc update graywolf --source binary --yes` for the pinned one, which its build fetches (also a bare update; the newest release needs `--source stable` every time); `pinned`/`dev` are refused (no compiled lane) | the release fetched and checked against its checksums, then a restart if the stack was running |
 | back to known-working after a failed update | [what happens when an update fails](#what-happens-when-an-update-fails) | *Update INCOMPLETE* with the failed source's line |
-| an update was refused | the commands under `Next:`, or, where there is none, a *nothing to run here* line naming what has to be fixed on the box. That holds for every refusal `lhpc update`, `lhpc update graywolf --source stable`, `lhpc build`, `lhpc self-update` and `lhpc install` give straight away (a repository test reads each one); where the step depends on a cause lhpc cannot tell apart, the line names each cause with its step. The same holds for a task refused because an uninstall, a self-update or a reboot is pending or the update state cannot be read (every command), a failed build, a graywolf update whose restart failed, and the MeshCore plugin-manager refusal (`sudo reboot`). An *Update INCOMPLETE* result is not a refusal: its per-source lines say what failed | the cause on the first line. A running stack: `lhpc stack stop <stack> --yes`. A left-over `src/.<name>.prev`: move it out of `src/`, then retry. A busy lock: wait for the operation it names, then run the same command again |
+| an update was refused | the commands under `Next:`, or, where there is none, a *nothing to run here* line naming what has to be fixed on the box. That holds for every refusal `lhpc update`, `lhpc update graywolf --source stable`, `lhpc build`, `lhpc self-update` and `lhpc install` give straight away (a repository test reads each one); where the step depends on a cause lhpc cannot tell apart, the line names each cause with its step. The same holds for a task refused because an uninstall, a self-update or a reboot is pending or the update state cannot be read (every command), a failed build, a graywolf update whose restart failed, and the MeshCore plugin-manager refusal (`sudo reboot`). An *Update INCOMPLETE* result is not a refusal: its per-source lines say what failed | the cause on the first line. A running stack: `lhpc stack stop <stack>@<rid> --yes`. A left-over `src/.<name>.prev`: move it out of `src/`, then retry. A busy lock: wait for the operation it names, then run the same command again |
 | the first start after a source update | nothing: the update built the stack. Only if that build failed or could not start (*needs-rebuild*): `lhpc build <stack> --yes` | while a build is due, `lhpc status --versions` marks the component *needs-rebuild* and `lhpc stack start` refuses it as *not built* or *sources changed since the last build*, naming `lhpc build <stack>` |
 
 ### What happens when an update fails
@@ -367,7 +367,7 @@ GPS, radio mode, firewall exposure, resource conflicts, identity), and then:
 - **a missing or unusable identity** → nothing runs; the stack's Settings open with the offending
   row highlighted.
 
-`lhpc stack start <id>` (its plan, then the start) refuses exactly what the web refuses, printing the
+`lhpc stack start <stack>@<rid>` (its plan, then the start) refuses exactly what the web refuses, printing the
 `lhpc config` remedy. Where the console shows *Stop owner(s) & start*, the CLI asks the same
 question (`--yes` answers yes); either stops the apps first, then the daemon on the held band only.
 

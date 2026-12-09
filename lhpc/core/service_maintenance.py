@@ -1173,7 +1173,7 @@ class MaintenanceOpsMixin:
             elif _state == "failed" and _base["run_id"] not in dismissed:
                 out.append({**_base, "state": "failed",
                             "hint": f"{_c.get('failed', 0)} stack(s) failed — evidence consumed; "
-                                    "restart them with lhpc stack start <id>",
+                                    "restart them with lhpc stack start <stack>@<rid>",
                             **_failed_extra_epoch(brs.get("finished_at"))})
             elif _state in ("done", "disabled", "no-plan"):
                 fin = _done_within_epoch(brs.get("finished_at"))

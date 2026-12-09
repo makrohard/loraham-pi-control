@@ -1688,7 +1688,7 @@ def _run(argv: list[str] | None = None) -> int:
             if st["state"] == "truncated":
                 print("  remainder restorable:  systemctl --user restart lhpc-boot-restore")
             if c.get("failed"):
-                print("  failed stacks are NOT retried — restart them with:  lhpc stack start <id>")
+                print("  failed stacks are NOT retried — restart them with:  lhpc stack start <stack>@<rid>")
         return 0
     if args.command == "hardware":
         if args.setup in ("remove", "detect") or args.rid:

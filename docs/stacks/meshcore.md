@@ -189,7 +189,7 @@ node log is the truth.
   force it; move the checkout aside once (a move keeps your edits and gitignored files):
 
   ```bash
-  lhpc stack stop meshcore --yes
+  lhpc stack stop meshcore@<rid> --yes
   mv ~/loraham-pi-control/src/openhop-core ~/openhop-core.before-pristine
   lhpc install meshcore --source pinned --yes     # clones pristine at the pin
   lhpc build meshcore --yes                       # ~8 min on a Zero 2 W

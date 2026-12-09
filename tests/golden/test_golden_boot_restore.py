@@ -161,7 +161,7 @@ def test_failed_after_the_hook_consumes_the_evidence(kiss_box, prior_boot, run_o
     box.endpoint_never_up()
     run = run_op(box.root, box.svc.boot_restore_run)
     assert run.fields == _fields("Boot restore: 0 restored, 1 failed (evidence consumed — lhpc "
-                                 "stack start <id>).", ok=False, heads=())
+                                 "stack start <stack>@<rid>).", ok=False, heads=())
     assert run.res.details == [
         "kiss@r1: loraham-kiss-tnc unverified — ready endpoint(s) never came up (127.0.0.1:8001: "
         "absent (family=ipv4)); cleanup: stopped"]

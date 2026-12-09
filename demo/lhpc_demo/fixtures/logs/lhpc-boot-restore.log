@@ -1,7 +1,7 @@
 OK    Boot restore: nothing to restore.
 [log] meshcom-bridge -> tail -f /home/user/loraham-pi-control/logs/start-meshcom-bridge.log
 [log] meshcom-gps -> tail -f /home/user/loraham-pi-control/logs/start-meshcom-gps.log
-ERR   Boot restore: 0 restored, 1 failed (evidence consumed — lhpc stack start <id>), 1 skipped.
+ERR   Boot restore: 0 restored, 1 failed (evidence consumed — lhpc stack start <stack>@<rid>), 1 skipped.
 meshcom: meshcom-qemu blocked — installed binary artifact is behind the manifest (built from 3e3c877e2, the manifest pins b99e6ee33) — update it first (lhpc update meshcom, or lhpc install meshcom --source pinned)
 OK    Boot restore: nothing to restore.
 [log] loraham-kiss-tnc -> tail -f /home/user/loraham-pi-control/logs/start-loraham-kiss-tnc-433.log

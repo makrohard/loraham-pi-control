@@ -269,7 +269,7 @@ Firewall panel names the file. Where the applied firewall holds pre-opened rows 
 reads changes pending, and an apply in that state closes those ports (an exposed page keeps its row).
 
 A restart refused by the gate says *restart was not performed; the running stack was left up* with
-the same reason; the dry run (`lhpc stack start <id>` / `lhpc stack restart <id>` without `--yes`)
+the same reason; the dry run (`lhpc stack start <stack>@<rid>` / `lhpc stack restart <stack>@<rid>` without `--yes`)
 shows the same refusal.
 
 A non-loopback TCP listener with no firewall metadata is treated as exposed and gated.

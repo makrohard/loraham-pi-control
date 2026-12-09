@@ -894,7 +894,7 @@ def test_banner_states(tmp_path, monkeypatch, fake_clock):
     j["finished_at"] = fake_clock.time()
     assert br.write_journal(svc._paths, j)
     (entry,) = _banner(svc)
-    assert entry["state"] == "failed" and "lhpc stack start" in entry["hint"]
+    assert entry["state"] == "failed" and "lhpc stack start <stack>@<rid>" in entry["hint"]
 
     # done -> green within the 60s epoch, absent after
     j["state"] = "done"
@@ -939,6 +939,21 @@ def test_cli_autostart_show_and_toggle(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert main(["autostart"]) == 0
     assert "Boot auto-restore: OFF" in capsys.readouterr().out
+
+
+def test_cli_autostart_names_the_whole_restart_command_after_a_failed_restore(tmp_path, monkeypatch, capsys):
+    # a bare stack id is refused by `lhpc stack start`: the hint names the <stack>@<rid> form
+    from lhpc.adapters.cli.main import main
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    j = br.new_journal(boot_id="B", pid=999999, process_start_time=1,
+                       items=[br.new_item("i1", "stack", target="kiss", evidence_ids=("e",))])
+    j["state"] = "failed"
+    j["items"][0]["state"] = "failed"
+    j["finished_at"] = 1.0
+    assert br.write_journal(_svc(tmp_path)._paths, j)
+    assert main(["autostart"]) == 0
+    assert ("  failed stacks are NOT retried — restart them with:  lhpc stack start <stack>@<rid>"
+            in capsys.readouterr().out.splitlines())
 
 
 def test_cli_autostart_run_service_rejects_switch(tmp_path, monkeypatch, capsys):

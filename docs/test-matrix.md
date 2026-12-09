@@ -45,9 +45,9 @@ t() { local s=$(date +%s); "$@"; echo "[timer] $* -> $(( $(date +%s) - s )) s"; 
 t lhpc clean <stack> --purge --yes            # 1. purge: sources, config, state, identities, logs
 t lhpc install <stack> --source <chan> --yes  # 2. install on the channel under test
 t lhpc build <stack> --yes                    # 3. build (refused on the binary channel; graywolf's fetches its .deb)
-t lhpc stack start <stack> --yes              # 4. start on the band the radio budget allows
+t lhpc stack start <stack>@<rid> --yes        # 4. start on the band the radio budget allows
 lhpc status <stack>                           # 5. verify: the row's evidence column
-t lhpc stack stop <stack> --yes               # 6. stop; `lhpc status` shows nothing left running
+t lhpc stack stop <stack>@<rid> --yes         # 6. stop; `lhpc status` shows nothing left running
 ```
 
 - **Set the node identity after step 2.** `clean --purge` removes `node_name` / `node_short`
@@ -113,7 +113,7 @@ that runs it on the Zero.
 `python3 -c 'from lhpc.core import slow_target as s; print(s.deps_key(open("pyproject.toml").read()))'`.
 Only a run that exited 0 with no `[stalled]`, `[timeout]` or `[fail]` line counts.
 
-Row 7's client commands are typed in the client whose command `lhpc stack start meshcore-cli`
+Row 7's client commands are typed in the client whose command `lhpc stack start meshcore-cli@<rid>`
 prints ([one connection at a time](stacks/meshcore.md#command-line-client)); the web UI keeps
 running. "no_event_received" means no reply within the client's timeout (15 s in meshcore
 2.3.24), not that the frame was unsent: read `logs/<rid>/rf-meshcore.log`.
@@ -176,7 +176,7 @@ Wi-Fi can drop under a long compile):
 | 5. identity, then the rest | `lhpc config operator --callsign <CALL>`, then the remaining stacks' first start with the saved defaults | every stack starts; Meshtastic / MeshCore still need their own node names, as documented |
 | 6. passwords | after each stack's first start, its Password section on the stack page | the stored value is shown and equals the file (graywolf admin, MeshCore repeater dashboard, MeshCom HMAC via Renew) |
 | 7. auto-install from the web console | Apps › LoRaHAM Pi Control › Install › Install Stacks with All ticked, the other defaults kept (binary where published, else `pinned`; no tests, no TX) | every mandatory stack installed and built; the run's total time; **no GTK / X11 / Wayland package installed** (`dpkg -l` count before and after) |
-| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack> --yes` → verify → `lhpc stack stop <stack> --yes`, one stack at a time, then the conflicting pairs | every stack starts and stops with the typed outcomes; a band or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
+| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs | every stack starts and stops with the typed outcomes; a band or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
 
 Remote exposure with mTLS and the managed firewall needs the operator's printed `sudo` line
 ([firewall](firewall.md), [webserver](webserver.md)); it is the last from-zero step when the

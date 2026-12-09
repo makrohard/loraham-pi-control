@@ -123,13 +123,13 @@ and `libx11-dev` (the `--with-gui` marker; Kivy vendors its own SDL2); without `
 skipped, never a build error.
 
 **MeshChat** is an optional browser client for the same node, selected to start by default:
-`lhpc stack start reticulum` selects the node and MeshChat unless MeshChat is unticked on the
+`lhpc stack start reticulum@<rid>` selects the node and MeshChat unless MeshChat is unticked on the
 stack's Settings (per radio; the tick is saved only where it differs from the default). After an
 update a radio keeps its saved choice; one with none takes the new default. A radio that joins
 another radio's node starts no MeshChat. Selected is not started: a MeshChat whose build is missing
 or older than its sources is `[blocked]` with the remedy LHPC prints on that line (e.g. `rebuild
 first (lhpc build reticulum)`), and the stack start reports failure although the node is up — run
-the printed remedy, or untick MeshChat. Start it on its own with `lhpc stack start meshchat` or its
+the printed remedy, or untick MeshChat. Start it on its own with `lhpc stack start meshchat@<rid>` or its
 console row. An aiohttp
 backend on `127.0.0.1:8790` plus a prebuilt frontend, with no authentication of its own, published
 through the LHPC proxy ([webserver](../webserver.md#stack-web-ui-proxies)). Its venv is built
@@ -142,7 +142,7 @@ discoverable on the air without anyone pressing it; a failed announce is logged 
 MeshChat: its own auto-announce setting stays yours.
 
 MeshChat reads the interface list **once, at startup**: after an interface change, restart it
-(`lhpc stack restart meshchat`), or its Interfaces page shows the old list next to live counters
+(`lhpc stack restart meshchat@<rid>`), or its Interfaces page shows the old list next to live counters
 (e.g. `Disabled` with `Connected`).
 
 A member radio (connected live to the node) shows `Disabled` next to `Connected` in MeshChat: it is
@@ -193,13 +193,13 @@ From the CLI ([config](../cli.md#config)) set the endpoint before enabling it:
 lhpc config reticulum internet_host <host>
 lhpc config reticulum internet_port <port>
 lhpc config reticulum internet_enabled yes
-lhpc stack restart reticulum --yes
+lhpc stack restart reticulum@<rid> --yes
 ```
 
 The stack restart restarts the node and a MeshChat that was running or is selected, so MeshChat
 shows the new state after its own restart. It does not bring MeshChat up where it is unticked (and
 was not running), on a radio that joins another radio's node, or when it is `[blocked]` (not built);
-then start it with `lhpc stack start meshchat` or its card, after the printed remedy if blocked.
+then start it with `lhpc stack start meshchat@<rid>` or its card, after the printed remedy if blocked.
 
 Enabling it without a complete endpoint is refused on save (an unreachable target is tolerated,
 `panic_on_interface_error = No`). Once connected, your announces reach the internet-side mesh and

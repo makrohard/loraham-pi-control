@@ -370,7 +370,7 @@ class BootRestoreOpsMixin:
         cancelled = [i for i in journal["items"] if i["state"] == "cancelled"]
         bits = [f"{len(done)} restored"]
         if failed:
-            bits.append(f"{len(failed)} failed (evidence consumed — lhpc stack start <id>)")
+            bits.append(f"{len(failed)} failed (evidence consumed — lhpc stack start <stack>@<rid>)")
         if cancelled:
             bits.append(f"{len(cancelled)} cancelled by current state")
         if pending:
