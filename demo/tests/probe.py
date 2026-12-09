@@ -19,6 +19,12 @@ try:
     # S1: the real routes render under Pyodide
     for p in ("/", "/stacks", "/healthz"):
         R[p] = c.get(p).status_code
+    # The empty box's stack pages: the Apps page lists no row here, yet a visitor reaches these after an
+    # Uninstall (/stacks?open=<id>), so they are scanned by the service's ids.
+    _empty = [p for s in svc.stacks() for p in (f"/stacks/{s.id}", f"/stacks/{s.id}/body")]
+    _bad = {p: st for p in _empty if (st := c.get(p, follow_redirects=True).status_code) != 200}
+    assert _empty and not _bad, _bad
+    R["empty_pages"] = f"{len(_empty)} not-installed stack pages render"
     # apply gating: dry run does not mutate, apply commits (real ControllerService contract)
     assert svc.is_installed("kiss") is False
     assert svc.install("kiss", apply=False).ok and svc.is_installed("kiss") is False
