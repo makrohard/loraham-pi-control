@@ -165,8 +165,11 @@ def test_the_cli_names_the_daemon_panel_for_a_radio_value(tmp_path, monkeypatch,
 def test_the_owners_panel_save_is_checked_first_and_marks_the_node_restart_required(tmp_path, monkeypatch):
     from lhpc.core import reticulum_members
     svc, seen = _svc(tmp_path), []
-    monkeypatch.setattr(reticulum_members, "check",
-                        lambda s, rid, block: seen.append(block) or ("txpower: above the band cap" if "13" in block else ""))
+
+    def check(s, rid, block):            # refuses the POWER 13 line only: the block also holds tmp paths
+        seen.append(block)
+        return "txpower: above the band cap" if re.search(r"^\s*txpower\s*=\s*13\s*$", block, re.MULTILINE) else ""
+    monkeypatch.setattr(reticulum_members, "check", check)
     assert svc.save_daemon_params("reticulum", {"POWER": "13"}, rid="r2").ok       # the node is down: its start checks
     assert seen == [] and svc.restart_required("reticulum@r2") is None
     monkeypatch.setattr(reticulum_members, "owner_record", lambda s: {"rid": "r2", "node_owner": True})
