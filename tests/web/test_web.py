@@ -9,6 +9,7 @@ import marker_fixture
 import pytest
 
 from htmlq import parse
+from seams import every_stack
 from lhpc.adapters.web.app import _LOOPBACK_HOSTS, run_server
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -261,7 +262,7 @@ def test_inst_query_forces_and_scrolls_to_install_panel(web):
 
 def test_inst_non_matching_value_forces_nothing(web):
     # A value that is not a stack id must open/scroll nothing (cf. the ?dp=1 regression).
-    body = web(guard=ReadOnlyGuard).get("/stacks?inst=1").get_data(as_text=True)
+    body = web(guard=ReadOnlyGuard, installed=every_stack()).get("/stacks?inst=1").get_data(as_text=True)
     assert "data-force-scroll" not in body and "data-force-open" not in body
 
 
@@ -1404,7 +1405,7 @@ def test_stacks_first_load_all_main_headers_collapsed(tmp_path, web):
                                 "branch": "main"},
                      {"ok": True, "upstream_head": "b" * 40, "upstream_head_short": "bbbbbbbbb",
                       "upstream_version": "9.9.9"})
-    body = web().get("/stacks").get_data(as_text=True)
+    body = web(installed=every_stack()).get("/stacks").get_data(as_text=True)
     doc = parse(body)
     # still signalled — now as the col-update link (same column as the stack rows)
     assert doc.find("a", **{"class": "update-link"}) and ">Update</a>" in body
@@ -1417,7 +1418,7 @@ def test_stacks_first_load_all_main_headers_collapsed(tmp_path, web):
 def test_stacks_default_closed_install_and_webserver_not_auto_open(web):
     # "install and webserver section shall not auto-open anymore": a plain GET force-opens nothing.
     import re
-    c = web(guard=ReadOnlyGuard)
+    c = web(guard=ReadOnlyGuard, installed=every_stack())
     body = c.get("/stacks").get_data(as_text=True)
     assert "data-force-open" not in body and "data-force-scroll" not in body
     # A lazily-fetched body renders its Install panel collapsed (id immediately followed by '>', no ' open').

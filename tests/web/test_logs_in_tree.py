@@ -309,7 +309,7 @@ def test_the_firewall_log_has_no_back_link(tmp_path, web):
 def test_the_apps_page_has_no_logs_link_not_even_on_a_dependencies_row(tmp_path, web):
     # UI-REORG c13 (his OPEN-20 "link be removed" + OPEN-UX2-2 = A): old (c7) -> new: the Dependencies rows' "logs"
     # links whose log was under no Logs (radiolib, ...) go too; those logs are under Install › Build logs now
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     pages = ["/stacks", "/stacks/controller/menu/controller-row", "/stacks/meshcore/menu/stack-install-meshcore"]
     pages += [f"/stacks/{s.id}/body" for s in svc.stacks()]
     for url in pages:
