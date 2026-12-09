@@ -34,3 +34,22 @@ def test_the_backup_downloads_and_its_upload_shows_the_plan_that_cancel_leaves(p
     page.wait_for_url("**/stacks**")
     assert "Restore cancelled; nothing was changed." in page.locator(PANEL).inner_text()
     assert not (lab.root / "state" / "backup-upload").exists()
+
+
+# Records each change of what #backup-progress shows (the texts of its unhidden banners), as it happens.
+_WATCH = """() => { const box = document.getElementById('backup-progress'); window.lhpcShown = [];
+  new MutationObserver(() => {
+    const now = Array.from(box.children).filter(w => !w.hidden).map(w => w.textContent.trim()).join(' | ');
+    if (window.lhpcShown[window.lhpcShown.length - 1] !== now) window.lhpcShown.push(now); })
+    .observe(box, {attributes: true, attributeFilter: ['hidden'], subtree: true}); }"""
+
+
+def test_create_backup_shows_creating_then_successful(page, lab):
+    page.goto(page.lab_base + "/stacks" + PANEL)
+    page.wait_for_selector(PANEL + "[open]", state="attached")
+    page.evaluate(_WATCH)
+    with page.expect_download():
+        page.locator(PANEL + " form[action$='/backup/download'] button[type=submit]").click()
+    page.wait_for_selector("#backup-progress >> text=Backup successful", state="visible")
+    assert page.evaluate("window.lhpcShown") == ["Creating backup...", "Backup successful"]
+    assert not page.locator("#backup-progress >> text=Creating backup...").is_visible()

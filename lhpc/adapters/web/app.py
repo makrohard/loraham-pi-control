@@ -3477,6 +3477,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         resp = send_file(_os.fdopen(fd, "rb"), as_attachment=True, download_name=r.data["path"].rpartition("/")[2],
                          mimetype="application/octet-stream")              # the response closes the file
         resp.content_length = _os.fstat(fd).st_size        # not set for a file object; no-store: _SECURITY_HEADERS
+        # the file is written: static/backup.js reads this (not HttpOnly) and shows "Backup successful"
+        resp.set_cookie("lhpc_backup", "done", max_age=60, path="/", samesite="Strict",
+                        secure=app.config["SESSION_COOKIE_SECURE"])
         return resp
 
     def _backup_back():

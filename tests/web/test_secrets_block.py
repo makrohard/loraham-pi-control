@@ -1,5 +1,6 @@
 """A5: the console's "Backup" block on the LHPC row shows its text, the create form and the
 upload form, and no copy commands; rendering it reads no secret and runs no command."""
+import pytest
 from htmlq import parse
 
 from lhpc.core import secrets_backup, service_secrets
@@ -32,3 +33,23 @@ def test_the_block_shows_the_text_the_create_form_and_the_upload_form(web, monke
     assert [b.text.strip() for b in seg.within(down).find("button")] == ["Create Backup"] and not seg.find("a")
     assert [b.text.strip() for b in seg.within(up).find("button")] == ["Show restore plan"]
     assert "(up to 1 GB; bigger: lhpc restore on the box)" in seg.text
+
+
+@pytest.mark.parametrize("url", ["/stacks", "/stacks/controller/menu/controller-backup"])
+def test_the_progress_banners_are_rendered_hidden_below_the_box(web, url):
+    """The create progress sits directly below the box (static/backup.js shows one banner at a time): two banners
+    with his texts, info then ok, each in a hidden wrapper with its ✕; on the Apps page and on the level's own page."""
+    r = web().get(url)
+    assert r.status_code == 200, r.status_code
+    doc = parse(r.get_data(as_text=True))
+    box, progress = doc.by_id("controller-backup"), doc.by_id("backup-progress")
+    assert box is not None and progress is not None
+    assert progress.index == box.end + 1 and progress["role"] == "status"
+    seg = doc.within(progress)
+    notes = seg.find("div", class_="depnote")
+    assert [(n.text, n.classes & {"depnote-info", "depnote-ok"}) for n in notes] == [
+        ("Creating backup...", {"depnote-info"}), ("Backup successful", {"depnote-ok"})]
+    wraps = [w for w in seg.find("div") if w is not progress and "depnote" not in w.classes]
+    assert len(wraps) == 2 and all(w.has_attr("hidden") for w in wraps)
+    assert [doc.within(w).find("div", class_="depnote") for w in wraps] == [[n] for n in notes]
+    assert len(seg.find("button", class_="bnrclose")) == 2

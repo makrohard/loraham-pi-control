@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Main features
+
+- Apps › LoRaHAM Pi Control › Backup: the button is "Create Backup" and a banner says "Creating backup..." and then
+  "Backup successful"; the panel no longer shows the `lhpc backup` / `lhpc restore` commands.
+
 ## 0.16.1
 
 0.16.1 is a patch release; nothing breaks.

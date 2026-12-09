@@ -55,6 +55,7 @@ def _refused_on_the_page(client, r, literal: str) -> None:
     """A refusal is a redirect to the block, before any file; the page then shows the literal in it."""
     assert r.status_code == 302 and r.headers["Location"].endswith("#controller-backup"), r.status_code
     assert "Content-Disposition" not in r.headers
+    assert "lhpc_backup" not in [h.split("=")[0] for h in r.headers.getlist("Set-Cookie")]    # no "successful"
     block = parse(client.get("/stacks").get_data(as_text=True))
     assert literal in block.within(block.by_id("controller-backup")).text
 
@@ -93,6 +94,20 @@ def test_a_plain_download_is_the_whole_box_file_sent_after_the_locks_and_leaves_
     assert re.fullmatch(r'attachment; filename=lhpc-backup-box1-\d{8}T\d{6}Z\.tar', r.headers["Content-Disposition"])
     assert r.headers["Cache-Control"] == "no-store" and r.mimetype == "application/octet-stream"
     assert _names(root) == before
+
+
+@pytest.mark.parametrize("secure", [False, True])
+def test_a_finished_download_sets_the_done_cookie(box, secure):
+    """The page's "Backup successful" banner (static/backup.js) waits for this cookie: it comes with the written
+    file, readable by the page (no HttpOnly), Secure by the app's SESSION_COOKIE_SECURE."""
+    c, token, _root = box
+    c.application.config["SESSION_COOKIE_SECURE"] = secure
+    r = c.post(URL, data={"_csrf": token, "password": "", "password_again": "", "_slot": "slot-backup"})
+    assert r.status_code == 200
+    (done,) = [h for h in r.headers.getlist("Set-Cookie") if h.split("=")[0] == "lhpc_backup"]
+    parts = [p.strip() for p in done.split(";")]
+    assert parts[0] == "lhpc_backup=done" and {"Max-Age=60", "Path=/", "SameSite=Strict"} <= set(parts), done
+    assert "HttpOnly" not in parts and ("Secure" in parts) == secure, done
 
 
 def test_two_different_passwords_are_refused_on_the_page(box, monkeypatch):

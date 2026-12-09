@@ -245,7 +245,8 @@ default.
   gpg -d <file> > backup.tar
   ```
 - On the **Apps** page, the controller row's **Backup** panel sends the same file to the browser
-  (**Create Backup**; a password is typed twice), refused like `backup`. It is written first into
+  (**Create Backup**; a password is typed twice), refused like `backup`; below the panel a banner says
+  "Creating backup..." and then "Backup successful" when the file is written. It is written first into
   the runtime root's `state/` as a file without a name, so no copy stays on the box. The download holds
   every key and secret of this box and is open to whoever can open the console in its access mode (see
   [webserver](webserver.md)).
