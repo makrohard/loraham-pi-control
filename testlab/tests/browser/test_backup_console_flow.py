@@ -3,6 +3,7 @@ root: its download form sends a whole-box backup file the browser saves, and its
 (multipart) to the restore plan page, whose Cancel goes back to the panel with nothing changed and nothing staged."""
 from __future__ import annotations
 
+import re
 import tarfile
 
 PANEL = "#controller-backup"
@@ -53,3 +54,32 @@ def test_create_backup_shows_creating_then_successful(page, lab):
     page.wait_for_selector("#backup-progress >> text=Backup successful", state="visible")
     assert page.evaluate("window.lhpcShown") == ["Creating backup...", "Backup successful"]
     assert not page.locator("#backup-progress >> text=Creating backup...").is_visible()
+
+
+def test_only_this_clicks_done_cookie_shows_successful(page, lab):
+    """Another click's done cookie (another tab's backup) leaves "Creating backup..."; this click's own one (its
+    `progress` marker) shows "Backup successful". The download is answered 204 (no file, no cookie) and the page's
+    clock is paused: its poll runs only in clock.run_for."""
+    now = page.evaluate("() => Date.now()") / 1000      # the real time, in seconds
+    page.clock.install(time=now - 60)
+    page.clock.pause_at(now + 1)
+    page.goto(page.lab_base + "/stacks" + PANEL)
+    page.wait_for_selector(PANEL + "[open]", state="attached")
+    page.evaluate(_WATCH)
+    page.route("**/backup/download", lambda route: route.fulfill(status=204, body=""))
+    form = page.locator(PANEL + " form[action$='/backup/download']")
+    with page.expect_response("**/backup/download"):
+        form.locator("button[type=submit]").click()
+    mark = form.locator("input[name=progress]").input_value()
+    assert re.fullmatch(r"[0-9a-f]{16}", mark), mark
+    other = "0123456789abcdef" if mark != "0123456789abcdef" else "fedcba9876543210"
+
+    def done(marker):
+        page.context.add_cookies([{"name": "lhpc_backup_" + marker, "value": "done", "url": page.lab_base}])
+        page.clock.run_for(1000)
+
+    done(other)
+    assert page.evaluate("window.lhpcShown") == ["Creating backup..."]
+    assert page.locator("#backup-progress >> text=Creating backup...").is_visible()
+    done(mark)
+    assert page.evaluate("window.lhpcShown") == ["Creating backup...", "Backup successful"]
