@@ -114,8 +114,8 @@ Position (GPS) is one global source with a per-stack switch: [GPS](docs/gps.md).
 
 ## Install
 
-- Raspberry Pi, ready-made image: [Get a ready-made image](https://github.com/makrohard/loraham-images)
-- Raspberry Pi, by hand: [Manual install](docs/install-pi.md)
+- Raspberry Pi, ready-made image: [Raspberry Pi Image](https://github.com/makrohard/loraham-images)
+- Raspberry Pi, by hand: [Pi Install](docs/install-pi.md)
 - Linux PC (x86): [PC image](https://github.com/makrohard/loraham-images/blob/main/docs/install-pc-image.md) ·
   [install on a PC](docs/install-pc.md)
 
