@@ -19,23 +19,6 @@ try:
     # S1: the real routes render under Pyodide
     for p in ("/", "/stacks", "/healthz"):
         R[p] = c.get(p).status_code
-    # Every page of the built demo renders: the fixed pages, each stack row's page and lazy body, and every menu page
-    # the Apps page links. A 500 is a page a visitor cannot open (0.14.0: a missing `grp` broke nine of them).
-    import re as _re
-    _apps = c.get("/stacks").get_data(as_text=True)
-    _sids = sorted(set(_re.findall(r'id="stackrow-([A-Za-z0-9_.-]+)"', _apps)))
-    _menus = sorted(set(_re.findall(r'href="(/stacks/[^"/]+/menu/[^"#?]+)', _apps)))
-    assert len(_sids) == len(svc.stacks()) and _menus, (_sids, _menus)     # floor: an empty scan cannot pass
-    _pages = ["/", "/stacks", "/healthz", "/stacks/menus", "/stacks/controller/menu/controller-system-deps",
-              "/hardware", "/hardware/add",
-              "/hardware/radio/r1", "/hardware/radio/r2", "/logs/daemon", "/controller/logs", "/webserver/logs",
-              "/firewall/logs"] + [p for s in _sids for p in (f"/stacks/{s}", f"/stacks/{s}/body")] + _menus
-    _bad = {p: st for p in _pages if (st := c.get(p, follow_redirects=True).status_code) != 200}   # as the bridge
-    assert not _bad, _bad
-    R["pages"] = f"{len(_pages)} pages render"
-    _names = _re.findall(r'id="boxname"[^>]*>([^<]*)</span>', c.get("/").get_data(as_text=True))
-    assert [n.replace("&nbsp;", " ").strip(" ·") for n in _names] == ["loraham-demo"], _names   # the demo box, not Pyodide's host
-    R["boxname"] = "header shows box loraham-demo"
     # apply gating: dry run does not mutate, apply commits (real ControllerService contract)
     assert svc.is_installed("kiss") is False
     assert svc.install("kiss", apply=False).ok and svc.is_installed("kiss") is False
@@ -70,6 +53,25 @@ try:
     from lhpc_demo.bridge import _seed_identities
     _seed_identities(svc)                                # the boot seed's identities (bridge._seed)
     R["identity_gate"] = "meshtastic refused without a node name"
+    # Every page of the built demo renders: the fixed pages, each stack row's page and lazy body, and every menu page
+    # the Apps page links. A 500 is a page a visitor cannot open (0.14.0: a missing `grp` broke nine of them).
+    # Scanned in the state a visitor lands in (bridge: _seed, then seed_all_installed): the Apps page lists only
+    # installed stacks, so the empty box above would list none.
+    import re as _re
+    _apps = c.get("/stacks").get_data(as_text=True)
+    _sids = sorted(set(_re.findall(r'id="stackrow-([A-Za-z0-9_.-]+)"', _apps)))
+    _menus = sorted(set(_re.findall(r'href="(/stacks/[^"/]+/menu/[^"#?]+)', _apps)))
+    assert len(_sids) == len(svc.stacks()) and _menus, (_sids, _menus)     # floor: an empty scan cannot pass
+    _pages = ["/", "/stacks", "/healthz", "/stacks/menus", "/stacks/controller/menu/controller-system-deps",
+              "/hardware", "/hardware/add",
+              "/hardware/radio/r1", "/hardware/radio/r2", "/logs/daemon", "/controller/logs", "/webserver/logs",
+              "/firewall/logs"] + [p for s in _sids for p in (f"/stacks/{s}", f"/stacks/{s}/body")] + _menus
+    _bad = {p: st for p in _pages if (st := c.get(p, follow_redirects=True).status_code) != 200}   # as the bridge
+    assert not _bad, _bad
+    R["pages"] = f"{len(_pages)} pages render"
+    _names = _re.findall(r'id="boxname"[^>]*>([^<]*)</span>', c.get("/").get_data(as_text=True))
+    assert [n.replace("&nbsp;", " ").strip(" ·") for n in _names] == ["loraham-demo"], _names   # the demo box, not Pyodide's host
+    R["boxname"] = "header shows box loraham-demo"
     # An optional component is refused for RESTART exactly as for start/stop — never a
     # "Restarted meshcore" that runs the stack while the part asked for stays stopped.
     assert svc.restart("meshcore-webui", apply=True).ok is False
