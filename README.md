@@ -12,7 +12,7 @@ from a web interface, also on your phone, or from the command line.
   Raspberry Pi OS with LHPC and every stack installed and built; its first boot configures the box
   and reads an optional `lhpc-config.txt` from the boot partition. Proven on a Pi Zero 2W and a Pi 5.
 
-  > ### → [Get a ready-made image](https://github.com/makrohard/loraham-images) · [Manual install](docs/install-pi.md)
+  > ### → [Raspberry Pi Image](https://github.com/makrohard/loraham-images) · [Pi Install](docs/install-pi.md)
 
 - **A Linux PC (x86) with a [USB stick](#hardware)?** Take the PC image: boot it in a VM and pass a
   [USB radio](docs/usb-radios.md) through to it.
@@ -27,6 +27,8 @@ from a web interface, also on your phone, or from the command line.
   > [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control)
   > — the test lab: real stack processes against simulated hardware. **Needs a (free) GitHub
   > account.** See [`docs/testlab.md`](docs/testlab.md).
+  >
+  > Or build your own radio: [DIY USB LoRa stick](docs/usb-lora-diy-build.md).
 
 <br>
 
