@@ -29,7 +29,7 @@ def test_the_block_shows_the_text_the_create_form_and_the_upload_form(web, monke
     assert [(f.attrs["method"], f.attrs["action"], f.attrs.get("enctype")) for f in (down, up)] == [
         ("post", "/backup/download", None), ("post", "/backup/upload", "multipart/form-data")]
     assert [(i.attrs.get("type"), i.attrs["name"]) for i in seg.find("input")] == [
-        ("hidden", "_csrf"), ("password", "password"), ("password", "password_again"),
+        ("hidden", "_csrf"), ("hidden", "progress"), ("password", "password"), ("password", "password_again"),
         ("hidden", "_csrf"), ("file", "file"), ("password", "password")]
     assert [b.text.strip() for b in seg.within(down).find("button")] == ["Create Backup"] and not seg.find("a")
     assert [b.text.strip() for b in seg.within(up).find("button")] == ["Show restore plan"]
