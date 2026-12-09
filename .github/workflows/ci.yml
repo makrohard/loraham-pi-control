@@ -108,9 +108,9 @@ jobs:
           if [ -n "$range" ]; then python tools/check_houserules.py "$range"; fi
 
       - name: Tests (with branch coverage)
-        # `-rs` NAMES every skip. A skip is a test that did not run, and the count alone hides
-        # which: this runner skips one more than the Pi does, and nothing in the log said which
-        # or why. Cheap to print, and it turns a silent coverage hole into a visible line.
+        # `-rfEs` names every failure, error and skip in the short summary. `-r` REPLACES pytest's
+        # default `fE`, so a bare `-rs` printed no FAILED line in a red run. A skip is a test that
+        # did not run, and the count alone hides which: this runner skips one more than the Pi does.
         # Coverage is MEASURED and published (terminal summary, XML artifact, job summary), not
         # gated: no --cov-fail-under on purpose — a drop is judged in review, not by a threshold.
         # `python -m pytest`, NOT the console script: the package is installed non-editable
@@ -119,7 +119,7 @@ jobs:
         # nobody executes and reports ~0% however many tests pass. `-m` puts the working directory
         # first, so the imported and the measured tree are the same one. The install above still
         # proves the package builds and installs.
-        run: python -m pytest -q -rs -n auto --dist loadfile --cov=lhpc --cov-branch --cov-report=term:skip-covered --cov-report=xml:coverage.xml
+        run: python -m pytest -q -rfEs -n auto --dist loadfile --cov=lhpc --cov-branch --cov-report=term:skip-covered --cov-report=xml:coverage.xml
 
       - name: Coverage summary
         if: ${{ !cancelled() }}

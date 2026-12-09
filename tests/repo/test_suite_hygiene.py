@@ -145,3 +145,13 @@ def test_no_browser_test_rewrites_the_radio_list_under_an_open_page():
     browser = repo_paths.REPO / "testlab" / "tests" / "browser"
     hits = [h for p in sorted(browser.glob("test_*.py")) for h in _rewrites_under_an_open_page(p)]
     assert len(sorted(browser.glob("test_*.py"))) > 20 and hits == [], hits
+
+
+def test_the_ci_test_step_names_its_failed_and_errored_tests():
+    """CI's `Tests` step reports failures (`f`) and errors (`E`) in the short summary, so a red run names its test ids.
+    pytest's `-r` replaces the default `fE`: a bare `-rs` prints the skips and no FAILED line at all."""
+    lines = (repo_paths.REPO / ".github" / "workflows" / "ci.yml").read_text().splitlines()
+    at = next(i for i, line in enumerate(lines) if line.strip() == "- name: Tests (with branch coverage)")
+    run = next(line.strip() for line in lines[at + 1:] if line.strip().startswith("run: "))
+    flags = [a[2:] for a in run.split() if a.startswith("-r") and len(a) > 2]
+    assert len(flags) == 1 and "f" in flags[0] and "E" in flags[0], run

@@ -28,7 +28,7 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
     `pip check`, the web app import and `lhpc --version`
   - `ruff check lhpc testlab` (the frozen ruleset) and `ruff check tests --select F,E9`
   - on the 3.11 leg only: the house-rules check over the pushed range ([Policy](#policy))
-  - `python -m pytest -q -rs -n auto --dist loadfile --cov=lhpc --cov-branch`: the whole suite in
+  - `python -m pytest -q -rfEs -n auto --dist loadfile --cov=lhpc --cov-branch`: the whole suite in
     parallel processes, no `-m` lane; branch
     coverage in the log, a `coverage.xml` artifact per Python version and the total in the job
     summary
