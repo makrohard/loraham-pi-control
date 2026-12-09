@@ -135,6 +135,14 @@ jobs:
         # nobody executes and reports ~0% however many tests pass. `-m` puts the working directory
         # first, so the imported and the measured tree are the same one. The install above still
         # proves the package builds and installs.
+        # The env keeps subprocesses off the network: pip has no index (the deploy tests use the wheelhouse above)
+        # and proxy-honouring HTTP clients meet a dead proxy. In-process TCP is the socket guard's (tests/README.md D6).
+        env:
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1,::1
+          PIP_NO_INDEX: "1"
         run: python -m pytest -q -rfEs -n auto --dist loadfile --cov=lhpc --cov-branch --cov-report=term:skip-covered --cov-report=xml:coverage.xml
 
       - name: Coverage summary
