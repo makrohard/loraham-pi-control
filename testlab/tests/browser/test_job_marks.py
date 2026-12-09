@@ -18,7 +18,7 @@ _ROW = "#stackrow-kiss > summary .col-status"
 
 
 def _open(flask_page, feed):
-    page, _posts = flask_page(path="/stacks")
+    page, _posts = flask_page(path="/stacks", installed=("kiss",))       # the faked task feed marks kiss's row
     now = page.evaluate("() => Date.now()") / 1000      # the real time, in SECONDS (Python Playwright's unit)
     page.clock.install(time=now - 60)    # a minute back: a busy runner's stall cannot put the pause below in the past
     page.clock.pause_at(now + 1)          # paused: only the test moves the page's time
@@ -130,7 +130,7 @@ def _flowing(flask_page, feed, hold):
             held.append((route, body))
         else:
             route.fulfill(status=200, content_type="application/json", body=body)
-    page, _posts = flask_page(path="/stacks")
+    page, _posts = flask_page(path="/stacks", installed=("kiss",))
     page.clock.install()
     page.route("**/api/tasks", answer)
     page.route("**/api/tasks/dismiss", lambda route: (feed["tasks"].remove(feed["dismiss"]), route.fulfill(

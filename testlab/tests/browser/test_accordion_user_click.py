@@ -11,8 +11,8 @@ _ZERO_TIMER_FIRST = """(() => { const st = window.setTimeout;
 _SHOWN = "() => window.lhpcShown(document.getElementById('gps-monitor'))"
 
 
-def _open(flask_page):
-    page, _posts = flask_page(path="/stacks?open=gps")             # the controller row, GPS panel + Monitor open
+def _open(flask_page, installed=()):
+    page, _posts = flask_page(path="/stacks?open=gps", installed=installed)             # the controller row, GPS panel + Monitor open
     page.add_init_script(_ZERO_TIMER_FIRST)
     page.reload()
     page.wait_for_function(_SHOWN, timeout=15000)
@@ -45,7 +45,7 @@ def test_a_link_to_a_nested_panel_leaves_it_open_when_the_zero_timer_runs_first(
 
 
 def test_a_user_click_or_key_still_drives_both_accordions_and_a_click_that_toggles_nothing_leaves_no_mark(flask_page):
-    page = _open(flask_page)                                        # F1: Install is gps-row's sibling (was Update)
+    page = _open(flask_page, installed=("kiss",))                   # F1: Install is gps-row's sibling (was Update)
     page.click("#controller-install > summary")                      # sub accordion, mouse: the sibling closes
     _wait_open(page, "controller-install", True)
     _wait_open(page, "gps-row", False)

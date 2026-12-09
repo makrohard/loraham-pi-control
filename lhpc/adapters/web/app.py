@@ -260,6 +260,13 @@ def _row_inline(sid: str, jobs, restored_open, args) -> bool:
                 or sid in (args.get("open"), args.get("cfg"), args.get("dp"), args.get("inst")))
 
 
+def _row_listed(sid: str, installed: bool, jobs, args) -> bool:
+    """Whether the whole Apps page lists `sid`'s row: the stack is installed (radio_start.stack_installed), a job of it
+    runs (an install in progress stays listed until it ends), or `open`/`cfg`/`dp`/`inst` names it (a deep link, an
+    action's redirect). Auto-install in the controller row installs the others."""
+    return bool(installed or jobs or sid in (args.get("open"), args.get("cfg"), args.get("dp"), args.get("inst")))
+
+
 _DETAILS_TAG = _re.compile(r"<details\b[^>]*>")
 
 
@@ -1241,6 +1248,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         for ss in snapshot.stacks:
             if only_sid is not None and ss.stack.id != only_sid:
                 continue                              # lazy-body partial: build only the requested row
+            if only_sid is None and not _row_listed(ss.stack.id, _radio_start.stack_installed(service, ss.stack, ss.components),
+                                                    jobs_by_stack.get(ss.stack.id), request.args):
+                continue                              # the whole page lists only the installed stacks (+ named, + a job)
             stack = ss.stack
             _page_rid = _page_radio()[0]                           # G1-W2-RE F2: every stack's view on the page radio,
             _inst = _instances.copy_of(service, stack.id, _page_rid)[0] if _page_rid else None   # also one it may not start
@@ -1265,8 +1275,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # SOURCE-LESS ONLY: a sourced stack must be installed (cloned) before Build makes
             # sense, and offering it earlier would just fail.
             buildable = bool(main and not main.source and main.build_steps)
-            installed = bool(has_source and main_status and main_status.source_state.value
-                             in ("match", "dirty", "differs", "unknown", "not-a-repo", "binary"))
+            installed = bool(has_source and main_status and main_status.source_state.value in _radio_start.ON_BOX)
             # A fetched-binary stack has no clone, so the source-gated Uninstall/Clean line never
             # rendered for it — yet `lhpc uninstall graywolf` works and DOES remove the fetched
             # artifact. The console has to offer the removal the CLI already accepts, otherwise a

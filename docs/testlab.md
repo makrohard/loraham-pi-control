@@ -26,8 +26,9 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 The other stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) then
 install and build in the background (the binary channel wherever our binaries cover the host:
 meshcom + meshtastic on aarch64 and x86_64; else source; log: `~/lhpc-populate.log`). To run
-one: **Apps** → the stack → **Start** (**Install → Build → Start** if its background install has
-not finished). Fault scenarios and traffic injection: the **Test Lab** panel (top banner link).
+one: **Apps** → the stack → **Start** (a stack is listed once its background install has fetched
+it; **Build → Start** if its build has not finished). Fault scenarios and traffic injection: the
+**Test Lab** panel (top banner link).
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control)
 

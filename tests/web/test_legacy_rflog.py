@@ -15,6 +15,7 @@ from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1 "
@@ -22,7 +23,7 @@ _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXR
 _BAND = ("rf-daemon-433.log", "rf-daemon-433.log.1", "rf-daemon-868.log")
 
 
-def _client(web, tmp_path, radios=True):
+def _client(web, tmp_path, radios=True, installed=()):
     """A box with the 0.13.x band files in logs/ (and, with `radios`, a two-radio list with live daemons)."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "logs" / "r1").mkdir(parents=True, exist_ok=True)
@@ -30,11 +31,11 @@ def _client(web, tmp_path, radios=True):
         (tmp_path / "logs" / name).write_text("2026-01-01T00:00:00Z RX rssi=-90 snr=5 len=3 hex=414243\n")
     (tmp_path / "logs" / "r1" / "rf-daemon.log").write_text("")
     p = Paths(runtime_root=tmp_path)
-    fs = FakeSystem()
+    fs = FakeSystem(paths=seed_installed(tmp_path, *installed))
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
-        fs = FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
+        fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc
 
@@ -79,12 +80,12 @@ def _tree_rf_log(c, where):
 @pytest.mark.no_default_hardware        # no hardware list at all: the daemon has no radio
 def test_without_a_radio_the_daemons_tree_rf_log_opens_r1s_file(tmp_path, web):
     # was the 433 band file (app._own_page's fallback)
-    c, _svc = _client(web, tmp_path, radios=False)
+    c, _svc = _client(web, tmp_path, radios=False, installed=every_stack())
     assert _tree_rf_log(c, "no radio") == "/logs/loraham-daemon?job=r1/rf-daemon.log"
 
 
 def test_with_radios_the_daemons_tree_rf_log_opens_a_radios_file(tmp_path, web):
-    c, _svc = _client(web, tmp_path)
+    c, _svc = _client(web, tmp_path, installed=every_stack())
     assert "job=r1/rf-daemon.log" in _tree_rf_log(c, "radios")
 
 

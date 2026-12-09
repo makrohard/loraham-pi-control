@@ -1,8 +1,8 @@
 """Shared start-path probes for the ordinary tests (core/ and stacks/), beside `htmlq` and
 `repo_paths`: importable as a plain module because pytest puts this directory on `sys.path`.
 
-    from seams import LifecycleSeam, entry_args, exe, outcomes, readable_heads, seed_built, seed_installed,
-        write_own_rev
+    from seams import LifecycleSeam, entry_args, exe, outcomes, every_stack, readable_heads, seed_built,
+        seed_installed, write_own_rev
 """
 
 
@@ -29,6 +29,12 @@ def seed_built(tmp_path, *rels):
     for rel in rels:
         (tmp_path / "src" / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / "src" / rel).write_text("#!bin")
+
+
+def every_stack() -> tuple:
+    """Every stack id of the shipped manifest: a test that walks every Apps row installs them all (seed_installed)."""
+    from lhpc.core.manifest import load_manifest
+    return tuple(s.id for s in load_manifest())
 
 
 def seed_installed(root, *sids, git=False) -> set:

@@ -17,6 +17,7 @@ from lhpc.core import config as cfgmod
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 # N4: an INDEPENDENT inventory of the shipped manifest, by hand: each stack -> its programs that write a log (Home's
@@ -39,14 +40,14 @@ _INVENTORY = {
 _CTL = "LoRaHAM Pi Control"
 
 
-def _client(web, tmp_path, radios=False):
+def _client(web, tmp_path, radios=False, installed=()):
     """A fake box; `radios`: the two-radio hardware list (r1, r2)."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     p = Paths(runtime_root=tmp_path)
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
-    svc = ControllerService(system=FakeSystem().system, paths=p)
+    svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system, paths=p)
     return web(service_factory=lambda: svc), svc
 
 
@@ -109,7 +110,7 @@ def _q(href):
 # ---- the tree (plan §1, test 1, N4) ---------------------------------------------------------------------------
 
 def test_every_app_ends_with_its_logs_its_programs_then_its_rf_log(tmp_path, web):
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     tree = _tree(c)
     for sid, (programs, rf) in _INVENTORY.items():
         st = svc.stack(sid)
@@ -238,7 +239,7 @@ def test_any_other_preview_source_is_404(tmp_path, web, source):
 # ---- one URL rule keeps the radio (v4 B3) -------------------------------------------------------------------------
 
 def test_with_r2_selected_the_tree_and_page_links_open_r2s_logs(tmp_path, web):
-    c, svc = _client(web, tmp_path, radios=True)
+    c, svc = _client(web, tmp_path, radios=True, installed=every_stack())
     name = svc.stack("daemon").name
     tree = _tree(c, "r2")
     assert _q(tree[(name, "Logs", "Per radio", svc.stack("daemon").component("loraham-daemon").name)]) == \
@@ -292,7 +293,7 @@ def test_a_log_pages_crumbs_follow_the_entrys_label(tmp_path, web, monkeypatch):
     real = submenus.stack_logs
     monkeypatch.setattr(submenus, "stack_logs", lambda stack: [dict(lp, label="Bridge log") if lp["id"] ==
                                                                "log-meshcom-bridge" else lp for lp in real(stack)])
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     doc = parse(_html(c, "/logs/meshcom-bridge"))
     assert doc.find("nav", class_="crumbs")[0].text.endswith(f"{svc.stack('meshcom').name} › Logs › Per radio › Bridge log")
     assert (svc.stack("meshcom").name, "Logs", "Per radio", "Bridge log") in _tree(c)
@@ -354,7 +355,7 @@ def test_a_stacks_logs_are_grouped_per_radio_and_single(tmp_path, web, sid, per,
 
 
 def test_single_logs_link_without_the_radio_and_per_radio_logs_with_it(tmp_path, web):
-    c, _svc = _client(web, tmp_path, radios=True)
+    c, _svc = _client(web, tmp_path, radios=True, installed=every_stack())
     tree = _tree(c, "r2")
     single = [h for p, h in tree.items() if p[:3] == ("LoRaHAM KISS TNC", "Logs", "Single") and len(p) == 4]
     per = [h for p, h in tree.items() if p[:3] == ("LoRaHAM KISS TNC", "Logs", "Per radio") and len(p) == 4]

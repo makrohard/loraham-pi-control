@@ -16,6 +16,7 @@ from lhpc.core import radio_start
 from lhpc.core.model import ResourceConflict
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1 "
@@ -23,16 +24,16 @@ _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXR
 _OPEN = re.compile(r"\sopen(?=[\s>]|$)")
 
 
-def _client(web, tmp_path, radios=False):
+def _client(web, tmp_path, radios=False, installed=()):
     """A fake box; `radios`: a two-radio hardware list with a live daemon on both radios (the
     per-radio Settings levels and the stacks' Webserver pages exist only then)."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     p = Paths(runtime_root=tmp_path)
-    fs = FakeSystem()
+    fs = FakeSystem(paths=seed_installed(tmp_path, *installed))
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
-        fs = FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
+        fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc
 
@@ -185,7 +186,7 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
     daemon's per-radio Settings, MeshCore's per-radio Webserver pages; the other stacks' are the
     same partials). U3 (K2): a stack's Webserver submenu shows the instance pages of the radio the
     view shows, so the levels are read from the stack's view on each radio (and with none)."""
-    c, svc = _client(web, tmp_path, radios)
+    c, svc = _client(web, tmp_path, radios, installed=every_stack())
     tree = _tree(c)
     # the levels of one radio: a stack's Webserver instance pages; the daemon's per-radio Settings levels (UI-REORG c4:
     # every radio's exist, the page shows the selected radio's)
@@ -231,7 +232,7 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
 def test_a_level_with_an_own_page_has_one_page(tmp_path, web):
     # U5 (rule 21): the daemon row's Hardware submenu has /hardware as its page: its "page ›" and its tree entry
     # link it, and its level URL answers 302 there (one block, one page).
-    c, _svc = _client(web, tmp_path)
+    c, _svc = _client(web, tmp_path, installed=every_stack())
     doc = parse(_html(c, "/stacks?open=daemon"))
     wrap = [d for d in doc.find("div", class_="stackrow-wrap") if doc.within(d).present("stack-hardware-daemon")]
     assert [a["href"] for a in doc.within(wrap[-1]).find("a", class_="pagelink")] == ["/hardware"]   # innermost
@@ -264,7 +265,7 @@ def test_the_page_bar_leads_back_to_the_stacks_row(tmp_path, web):
 # ---- the owner is part of the page's identity ----------------------------------------------------
 
 def test_the_same_level_under_two_stacks_shows_each_its_own_stack(tmp_path, web):
-    c, _svc = _client(web, tmp_path)
+    c, _svc = _client(web, tmp_path, installed=every_stack())
     for sid in ("meshcore", "meshcom"):
         assert "comp-loraham-daemon" in _menus(c, sid), sid
         doc = parse(_html(c, f"/stacks/{sid}/menu/comp-loraham-daemon"))
@@ -385,7 +386,7 @@ def test_deep_links_still_open_their_level(tmp_path, web, query, mid):
 
 
 def test_the_tree_page_lists_every_level_nested_without_script(tmp_path, web):
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     body = _html(c, "/stacks/menus")
     assert _crumbs(parse(body)).text == "Home › Apps › All menus"
     tree = _tree(c)
@@ -396,6 +397,12 @@ def test_the_tree_page_lists_every_level_nested_without_script(tmp_path, web):
     assert "<script" not in tree.split("</main>")[0] and "<details>" in tree
     assert parse(_html(c, "/stacks")).find("a", href="/stacks/menus")             # the crumbline's "All menus"
 
+
+
+def test_all_menus_lists_only_installed_stacks(tmp_path, web):
+    # P2: the tree page renders the Apps page's rows, so it lists the controller and the installed stacks only
+    c, _svc = _client(web, tmp_path, installed=("chat",))
+    assert set(_tree(c)) == {"controller", "chat"}
 
 _HEADERS_PAGES = ["/stacks", "/stacks/menus", "/stacks/meshcore/menu/stack-install-meshcore--dependencies",
                   "/stacks/controller/menu/firewall-apply--other-commands"]
@@ -784,7 +791,7 @@ def test_a_flash_pending_before_a_post_still_shows_after_it(tmp_path, web, csrf)
 
 
 def test_the_tree_and_its_links_keep_the_pages_radio(tmp_path, web):
-    c, _svc = _client(web, tmp_path, radios=True)
+    c, _svc = _client(web, tmp_path, radios=True, installed=every_stack())
     page = parse(_html(c, "/stacks/daemon/menu/stack-settings-daemon?radio=r2"))
     tree_link = page.find("a", class_="crumbs-all")[0]["href"]
     assert tree_link == "/stacks/menus?radio=r2"

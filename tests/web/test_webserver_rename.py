@@ -13,13 +13,14 @@ from htmlq import parse
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
+from seams import every_stack, seed_installed
 
 _RADIOS = (radios_fixture.R1, radios_fixture.R2_868, radios_fixture.R3)  # r1 on 433, r2 (SPI) + r3 (USB) on 868
 
 
-def _client(web, tmp_path):
+def _client(web, tmp_path, installed=()):
     radios_fixture.write(tmp_path, _RADIOS)
-    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system, paths=Paths(runtime_root=tmp_path))
     return web(service_factory=lambda: svc), svc
 
 
@@ -92,7 +93,7 @@ def test_every_stack_proxy_entry_names_its_web_ui_and_radio_in_the_tree_and_its_
     # Each page's entry is "Proxy · <its web UI> · rN" (no radio part for reticulum, whose one page serves whichever
     # radio it runs on); its panel heading reads the same, so two radios' pages no longer look alike. red on
     # c968c785: "<page> · <stack>@rN"
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     levels = _levels(c)
     got = {}
     for stk in svc.stacks():

@@ -322,11 +322,13 @@ def test_g1_w2_1_the_confirm_hashes_the_plan_it_shows(tmp_path, monkeypatch, web
     assert form.field_default("plan_hash") == instances.plan_hash(svc, "start", "daemon", inst, "868", shown)
 
 
-def _two_433_web(tmp_path, web, cmdlines=None):
+def _two_433_web(tmp_path, web, cmdlines=None, installed=()):
     _two_433(tmp_path)
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
-    return web(service_factory=lambda: ControllerService(system=FakeSystem(cmdlines_data=cmdlines or {}).system,
+    from seams import seed_installed
+    fake = FakeSystem(cmdlines_data=cmdlines or {}, paths=seed_installed(tmp_path, *installed))
+    return web(service_factory=lambda: ControllerService(system=fake.system,
                                                          paths=Paths(runtime_root=tmp_path)))
 
 
@@ -335,7 +337,8 @@ def test_g1_w2_2_the_pages_radio_is_picked_in_every_instance_selector(tmp_path, 
     # Two radios on 433: ?radio=r3 is not ?radio=r1. Every instance selector of the page picks that radio, and the lazy
     # bodies are fetched for it.
     from htmlq import parse
-    c = _two_433_web(tmp_path, web)
+    from seams import every_stack
+    c = _two_433_web(tmp_path, web, installed=every_stack())
     doc = parse(c.get(f"/stacks?radio={rid}&open=kiss").get_data(as_text=True))
     selects = [doc.within(s) for s in doc.find("select", name="target")]
     assert selects

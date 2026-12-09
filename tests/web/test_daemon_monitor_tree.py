@@ -16,6 +16,7 @@ from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1 "
@@ -24,13 +25,13 @@ _VIEWS = [("status", "STATUS"), ("radio", "RADIO"), ("stats", "STATS"), ("socket
 _MON = "stack-settings-daemon--monitor"
 
 
-def _client(web, tmp_path, live=("r1", "r2")):
+def _client(web, tmp_path, live=("r1", "r2"), installed=()):
     """A two-radio box whose daemon answers on the radios in `live`."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     p = Paths(runtime_root=tmp_path)
     assert radio_start.setup_radios(p, "uputronics")[0]
     cfgmod.save_hardware_setup(p, "uputronics")
-    svc = ControllerService(system=FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in live}).system, paths=p)
+    svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in live}).system, paths=p)
     return web(service_factory=lambda: svc), svc
 
 
@@ -53,7 +54,7 @@ def _monitor_page(c, query):
 
 
 def test_the_tree_lists_one_monitor_with_its_five_views_without_pages(tmp_path, web):
-    c, _svc = _client(web, tmp_path)
+    c, _svc = _client(web, tmp_path, installed=every_stack())
     for rid in ("r1", "r2"):                                  # the tree shows the levels of the radio it is opened on
         doc = parse(_html(c, f"/stacks/menus?radio={rid}"))
         card = doc.within(doc.find("div", class_="card")[0])

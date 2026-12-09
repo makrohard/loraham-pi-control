@@ -323,7 +323,8 @@ exposure: [webserver.md](webserver.md).
   (host metrics, Autostart, Reboot / Shut down). Drag a card by its header into any
   order and rows (on a phone: press and hold the header; by keyboard: the card's **Move** button, then the arrow
   keys); this browser keeps the layout, and **Reset layout** below the cards restores the default.
-- **Apps** (`/stacks`) — the controller row, then every stack with Install / Build / Start / Stop /
+- **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it
+  runs; **Auto-install** in the controller row installs the others) with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself
   ([adding-a-stack](adding-a-stack.md#run--readiness)). **Auto-install** installs (or updates),
   builds and optionally tests the ticked stacks in one run. While it runs, settings and hardware changes are refused

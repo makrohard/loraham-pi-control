@@ -148,7 +148,7 @@ def test_html_escaping(tmp_path, web):
         'name = "c"\n'
         'kind = "service"\n'
     )
-    resp = web(manifest=manifest, guard=ReadOnlyGuard).get("/stacks")
+    resp = web(manifest=manifest, guard=ReadOnlyGuard).get("/stacks?open=x")      # x is not installed: named, listed
     assert resp.status_code == 200
     assert b"<script>alert(1)</script>" not in resp.data
     assert b"&lt;script&gt;" in resp.data
@@ -2530,7 +2530,7 @@ def test_the_meshcore_mode_is_saved_in_settings_only(tmp_path, web, csrf):
     the first one, saved with the Settings form (refusals reported, never a start)."""
     from lhpc.core.paths import Paths
     from lhpc.core.services import ControllerService
-    c = web()
+    c = web(installed=("meshcore",))
     tok = csrf(c)
     assert c.post("/stacks/meshcore/mode", data={"_csrf": tok, "mode": "repeater"}).status_code in (404, 405)
     body = c.get("/stacks/meshcore/body").get_data(as_text=True)

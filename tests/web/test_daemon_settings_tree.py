@@ -15,6 +15,7 @@ from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=0 RXREADY=1 "
@@ -22,12 +23,12 @@ _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=0 RXREA
 _PER_RID = re.compile(r"stack-settings-daemon--(r\d)-[a-z]+")
 
 
-def _box(web, tmp_path, live=("r1", "r2"), setup="uputronics"):
+def _box(web, tmp_path, live=("r1", "r2"), setup="uputronics", installed=()):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     p = Paths(runtime_root=tmp_path)
     assert radio_start.setup_radios(p, setup)[0]
     cfgmod.save_hardware_setup(p, setup)
-    fs = FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in live})
+    fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in live})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc, fs
 
@@ -56,7 +57,7 @@ def _values(scope):
 
 @pytest.mark.parametrize("rid, other", [("r1", "r2"), ("r2", "r1")])
 def test_the_switch_shows_one_radio_and_every_radio_level_stays_addressable(web, tmp_path, rid, other):
-    c, _svc, _fs = _box(web, tmp_path)
+    c, _svc, _fs = _box(web, tmp_path, installed=every_stack())
     doc = _doc(c, f"/stacks/daemon/body?radio={rid}")
     s = doc.within(doc.by_id("stack-settings-daemon"))
     hp = doc.by_id("high-power-daemon")                                     # High-power: the selected radio's

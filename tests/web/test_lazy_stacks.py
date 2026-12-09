@@ -11,6 +11,7 @@ from htmlq import parse
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
+from seams import every_stack, seed_installed
 
 
 def _stack_bodies(doc):
@@ -19,14 +20,14 @@ def _stack_bodies(doc):
     return [d for d in doc.find("div", class_="lazy-body") if d["data-body-url"].startswith("/stacks/")]
 
 
-def _client(web, tmp_path):
+def _client(web, tmp_path, installed=()):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
-    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system, paths=Paths(runtime_root=tmp_path))
     return web(service_factory=lambda: svc), svc
 
 
 def test_closed_stack_bodies_are_deferred(tmp_path, web):
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     body = c.get("/stacks").get_data(as_text=True)
     n = len(svc.stacks())
     assert len(_stack_bodies(parse(body))) == n                    # every (closed) stack body is deferred
@@ -73,7 +74,7 @@ def test_remembered_open_row_renders_inline_and_open(tmp_path, web):
     """A row named in the lhpc_open cookie (stacks_state.js mirrors the open set there) renders
     already-open with its body inline — present at first paint, so re-opening it on reload does not
     shift the page (CLS). Every OTHER row stays deferred."""
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     c.set_cookie("lhpc_open", "kiss")
     doc = parse(c.get("/stacks").get_data(as_text=True))
     row = doc.by_id("stackrow-kiss")
@@ -83,7 +84,7 @@ def test_remembered_open_row_renders_inline_and_open(tmp_path, web):
 
 
 def test_closed_placeholder_has_noscript_fallback_link(tmp_path, web):
-    c, _svc = _client(web, tmp_path)
+    c, _svc = _client(web, tmp_path, installed=every_stack())
     body = c.get("/stacks").get_data(as_text=True)
     # A no-JS / fetch-failure fallback: a link that opens the stack server-side.
     assert "<noscript>" in body and "?open=" in body
@@ -148,7 +149,7 @@ def test_which_rows_render_their_body_inline(jobs, cookie, args, inline):
 def test_the_noscript_fallback_link_keeps_the_page_radio(tmp_path, web):
     """G2-RELP3d B1: the no-JS Open link of a deferred row carries the page's ?radio= like its body fetch does,
     so the server-side render shows the radio the operator picked, not the default one."""
-    c, svc = _client(web, tmp_path)
+    c, svc = _client(web, tmp_path, installed=every_stack())
     doc = parse(c.get("/stacks?radio=r1").get_data(as_text=True))
     rows = _stack_bodies(doc)
     assert len(rows) == len(svc.stacks())

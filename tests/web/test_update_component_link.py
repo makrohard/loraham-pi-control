@@ -12,6 +12,7 @@ import htmlq
 from lhpc.core import stackupdates as su
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult as CR, FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 DAEMON_REMOTE = "https://github.com/makrohard/LoRaHAM_Daemon.git"
@@ -32,9 +33,9 @@ def _ids(tmp_path):
     return d.main_component.id, dep
 
 
-def _faked_client(web, tmp_path, behind):
+def _faked_client(web, tmp_path, behind, installed=()):
     def factory():
-        svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+        svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system, paths=Paths(runtime_root=tmp_path))
         svc.source_check_view = lambda: {"components": {cid: {"k": st} for cid, st in behind.items()},
                                          "checked_at": 1_700_000_000}
         return svc
@@ -54,7 +55,7 @@ def _daemon_update_href(body):
 @pytest.mark.usefixtures("_fake_freshness")
 def test_behind_dependency_links_to_its_component_subsection(web, tmp_path):
     main_id, dep = _ids(tmp_path)
-    c = _faked_client(web, tmp_path, {dep: "behind"})
+    c = _faked_client(web, tmp_path, {dep: "behind"}, installed=every_stack())
     href = _daemon_update_href(c.get("/stacks").get_data(as_text=True))
     assert f"comp={dep}" in href and href.endswith(f"#comp-{dep}")   # deep link to the component
     assert "stack-install" not in href
@@ -66,7 +67,7 @@ def test_behind_dependency_links_to_its_component_subsection(web, tmp_path):
 @pytest.mark.usefixtures("_fake_freshness")
 def test_behind_main_links_to_stack_install_section(web, tmp_path):
     main_id, dep = _ids(tmp_path)
-    c = _faked_client(web, tmp_path, {main_id: "behind"})
+    c = _faked_client(web, tmp_path, {main_id: "behind"}, installed=every_stack())
     href = _daemon_update_href(c.get("/stacks").get_data(as_text=True))
     assert href.endswith("#stack-install-daemon--actions") and "comp=" not in href   # main -> Install section
     assert "open=daemon" in href and "inst=daemon" in href

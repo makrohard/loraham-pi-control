@@ -15,21 +15,22 @@ from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from seams import every_stack, seed_installed
 from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1 "
            b"HIGHPOWER=0 CHIPFAMILY=SX127x\n")
 
 
-def _client(web, tmp_path, radios=False):
+def _client(web, tmp_path, radios=False, installed=()):
     """A fake box; `radios`: two radios with a live daemon on both (the stacks' web proxy pages exist only then)."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     p = Paths(runtime_root=tmp_path)
-    fs = FakeSystem()
+    fs = FakeSystem(paths=seed_installed(tmp_path, *installed))
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
-        fs = FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
+        fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc
 
@@ -94,7 +95,7 @@ def test_every_web_proxy_has_an_info_page_and_no_monitor_page(tmp_path, web):
     """The proxies are the tree's own: every `stack-webserver-<page>` level the tree page lists (any stack, any
     radio) has an Info child, "Info · rN", and no Monitor child; its block's section, its page's crumbs, its
     Stacks-page body say Info; the old `--monitor` page is gone (404)."""
-    c, _svc = _client(web, tmp_path, radios=True)
+    c, _svc = _client(web, tmp_path, radios=True, installed=every_stack())
     levels = _tree_levels(c)
     pages = [(o, mid) for o, mid, _ in levels if re.fullmatch(r"stack-webserver-[^@]+@r\d", mid)]
     labels = {(o, mid): label for o, mid, label in levels}

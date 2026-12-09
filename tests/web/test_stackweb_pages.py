@@ -546,10 +546,12 @@ def test_denied_routes_answer_200_notice_on_a_flagged_page_else_404():
 # meshcom on r1 and r2 (both 433): one "Web Proxies" submenu with the Settings radio switcher; below it
 # the chosen radio's pages, each headed "Proxy · MeshCom UI · rN". Every instance page keeps its own page and tree entry.
 
-def _two_radio_web(tmp_path, web):
+def _two_radio_web(tmp_path, web, installed=()):
     import radios_fixture
+    from seams import seed_installed
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))
-    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    svc = ControllerService(system=FakeSystem(paths=seed_installed(tmp_path, *installed)).system,
+                            paths=Paths(runtime_root=tmp_path))
     return web(service_factory=lambda: svc)
 
 
@@ -578,7 +580,7 @@ def test_one_webserver_submenu_switches_radio_in_place_and_heads_each_page_by_it
 
 
 def test_every_instance_page_keeps_its_own_page_and_the_submenu_page_switches_radio(tmp_path, web):
-    c = _two_radio_web(tmp_path, web)
+    c = _two_radio_web(tmp_path, web, installed=("meshcom",))
     tree = c.get("/stacks/menus").get_data(as_text=True)
     for rid in ("r1", "r2"):
         assert f'href="/stacks/meshcom/menu/stack-webserver-meshcom@{rid}"' in tree

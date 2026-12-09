@@ -24,6 +24,7 @@ from lhpc.core.model import ControllerSpec
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem, RealSystem
 from lhpc.core.services import ControllerService, _canon_git_url
+from seams import seed_installed
 
 _CANON_REMOTE = "https://github.com/makrohard/loraham-pi-control.git"
 _GENERIC_VERBS = ("install", "update", "uninstall", "clean", "build", "test", "start", "stop")
@@ -640,12 +641,12 @@ def test_load_manifest_absent_controller_unchanged(tmp_path):
 _NO_CONTROLLER_MANIFEST = _GOOD_STACK           # a stack, no [controller] table
 
 
-def _app(tmp_path, manifest=None):
+def _app(tmp_path, manifest=None, installed=()):
     from lhpc.adapters.web.app import create_app
 
     def factory():
         return ControllerService(manifest_path=manifest,
-                                 system=FakeSystem(cmdlines_data={}).system,
+                                 system=FakeSystem(cmdlines_data={}, paths=seed_installed(tmp_path, *installed)).system,
                                  paths=Paths(runtime_root=tmp_path))
 
     return create_app(service_factory=factory).test_client()
@@ -664,7 +665,7 @@ def _seed_available_cache(tmp_path):
 
 def test_stacks_renders_controller_row_first_with_embedded_update(tmp_path):
     _seed_available_cache(tmp_path)
-    body = _app(tmp_path).get("/stacks").get_data(as_text=True)   # packaged manifest HAS a controller
+    body = _app(tmp_path, installed=("kiss",)).get("/stacks").get_data(as_text=True)   # packaged manifest HAS a controller
     assert 'id="controller-row"' in body and "LoRaHAM Pi Control" in body
     assert "/self-update/check" in body and "Self-Update" not in body   # embedded Update UI, renamed
     # it is the FIRST entry — before the first managed stack's row (its "logs" link went: LOGS-IN-TREE §2b)

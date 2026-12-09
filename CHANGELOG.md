@@ -6,6 +6,8 @@ Main features
 
 - Apps › LoRaHAM Pi Control › Backup: the button is "Create Backup" and a banner says "Creating backup..." and then
   "Backup successful"; the panel no longer shows the `lhpc backup` / `lhpc restore` commands.
+- The Apps page lists only the installed stacks (Auto-install installs the others); a radio card's Start a stack
+  dropdown offers only installed stacks, else it says "No stacks installed".
 
 ## 0.16.1
 
