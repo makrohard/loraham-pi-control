@@ -87,13 +87,38 @@ def _lab_at_timeout(keeper: int) -> str:
     return f"lab at the timeout: pid {pid} State: {state}; wchan: {read('wchan') or 'empty'}; stack: {stack}"
 
 
+def lab_logs(env: dict, since: float, tails: int = 3) -> str:
+    """The lab root's job logs (`<LHPC_RUNTIME_ROOT>/logs/*.log`) as a last-write timeline: one line per log, oldest
+    write first, `<seconds after since, signed> s  <name>  <size> B` (a log last written before `since`, such as the
+    `init` call's own, shows a negative offset), then the last 20 lines of the `tails` newest. A log's last write is
+    not the end of its step: the timeline names the candidate slow jobs. It never raises (it runs while a timeout
+    error is built): no lab root or no logs dir give "lab logs: none" (an empty logs dir gives the header line alone),
+    a read that fails "lab logs: unreadable (...)"."""
+    root = env.get("LHPC_RUNTIME_ROOT")
+    try:
+        logs_dir = Paths(runtime_root=Path(root)).under("logs") if root else None
+        if logs_dir is None or not logs_dir.is_dir():
+            return "lab logs: none"
+        logs = sorted((p.stat().st_mtime, p.name, p) for p in logs_dir.glob("*.log"))
+        lines = [f"lab logs ({logs_dir}), last-write timeline, seconds after the command start:"]
+        lines += [f"  {mtime - since:+.0f} s  {name}  {p.stat().st_size} B" for mtime, name, p in logs]
+        for _, name, p in logs[-tails:] if tails else ():
+            tail = _text(p.read_bytes()).splitlines()[-20:]
+            lines += [f"--- {name} (last {len(tail)} lines)", *(ln[:300] for ln in tail)]
+    except (OSError, ValueError) as exc:            # ValueError: PathContainmentError (a symlinked logs dir)
+        return f"lab logs: unreadable ({type(exc).__name__}: {exc})"
+    return "\n".join(lines)
+
+
 def run_lab(env: dict, *args: str, timeout: float = 300.0, check: bool = False):
     """Run `lhpc-testlab <args>`. A run past `timeout` is diagnosed, never only killed: the child
     runs with PYTHONFAULTHANDLER=1 and gets SIGABRT, and what it prints then (every thread's Python
     stack) is waited for up to 5 s and kept in the error with the rest of its output, after the line of
     `_lab_at_timeout` (where the lab waited in the kernel, read before the abort); then it and
-    all it had started are killed: a child holding the output or not, one started with setsid, a
-    grandchild whose parent has ended. The command runs under a keeper (`reaper`, a child subreaper)
+    all it had started are killed (a child holding the output or not, one started with setsid, a
+    grandchild whose parent has ended), and only after that the lab's job logs are read and end the
+    error (`lab_logs`: their last-write timeline and the newest tails). The command runs under a keeper
+    (`reaper`, a child subreaper)
     that keeps all of these its descendants while the command runs and kills them itself (after the
     abort: at the command's end, or on the SIGTERM sent 5 s after it), pass after pass until none is
     live, each pinned by a pidfd, so no recycled pid is signalled. The keeper stays in the caller's process group: an
@@ -107,6 +132,7 @@ def run_lab(env: dict, *args: str, timeout: float = 300.0, check: bool = False):
     its exec of the command)."""
     argv = [sys.executable, "-I", "-S", str(Path(reaper.__file__)), str(lab_bin()), *args]
     # Files, not pipes: a pipe's EOF waits for every holder, a child the command left running included.
+    start = time.time()                                 # the logs' timeline is on the files' clock (mtime)
     with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
         proc = subprocess.Popen(argv, env={**env, "PYTHONFAULTHANDLER": "1"}, stdout=out_f, stderr=err_f)
         try:
@@ -125,7 +151,8 @@ def run_lab(env: dict, *args: str, timeout: float = 300.0, check: bool = False):
                     proc.wait()
             out, err = _read_back(out_f), _read_back(err_f)
             raise RuntimeError(f"lhpc-testlab {' '.join(args)} timed out after {timeout:g} s\n{at}\n"
-                               f"stdout: {_text(out)[-2000:]}\nstderr: {_text(err)[-6000:]}") from None
+                               f"stdout: {_text(out)[-2000:]}\nstderr: {_text(err)[-6000:]}\n"
+                               f"{lab_logs(env, start)}") from None
         out, err = _read_back(out_f), _read_back(err_f)
     r = subprocess.CompletedProcess(argv, proc.returncode, _text(out), _text(err))
     if check and r.returncode != 0:

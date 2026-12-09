@@ -278,6 +278,45 @@ def test_a_command_that_ends_returns_its_status_and_output(tmp_path, monkeypatch
         testing.run_lab({}, "status", check=True)
 
 
+_LOGS_STAND_IN = """import os, pathlib, time
+logs = pathlib.Path(os.environ["LHPC_RUNTIME_ROOT"]) / "logs"
+logs.mkdir(parents=True)
+(logs / "a-build.log").write_text("configure\\ncompiling step 7\\n")      # created first, name first
+(logs / "z-adopt.log").write_text("cloned\\n")
+(logs / "old.log").write_text("from an earlier command\\n")
+t0 = time.time()
+os.utime(logs / "old.log", (t0 - 3600, t0 - 3600))                      # before the command start
+os.utime(logs / "z-adopt.log", (t0, t0))
+os.utime(logs / "a-build.log", (t0 + 2, t0 + 2))                          # the last write: the running job
+time.sleep(60)
+"""
+
+
+@pytest.mark.wallclock("a real child hangs past run_lab's timeout")
+def test_a_hang_names_the_lab_logs_by_their_last_write(tmp_path, monkeypatch):
+    _stand_in(tmp_path, monkeypatch, _LOGS_STAND_IN)
+    with pytest.raises(RuntimeError) as hang:
+        testing.run_lab({"LHPC_RUNTIME_ROOT": str(tmp_path / "root")}, "reset", timeout=1)
+    text = str(hang.value)
+    assert "lab logs (" in text and "last-write timeline" in text, text
+    rows = [re.search(rf"^  {sign}\d+ s  {re.escape(name)}  \d+ B$", text, re.MULTILINE)
+            for sign, name in (("-", "old.log"), (r"\+", "z-adopt.log"), (r"\+", "a-build.log"))]
+    assert all(rows), text                                    # one signed offset per log, its name and size
+    assert rows[0].start() < rows[1].start() < rows[2].start(), text   # by last write: not name, not creation
+    assert re.search(r"^--- a-build\.log \(last 2 lines\)\nconfigure\ncompiling step 7$", text, re.MULTILINE), text
+
+
+def test_lab_logs_without_a_lab_root_say_none_and_a_bad_logs_dir_says_unreadable(tmp_path):
+    env = {"LHPC_RUNTIME_ROOT": str(tmp_path / "root")}
+    (tmp_path / "root").mkdir()
+    assert testing.lab_logs({}, 0.0) == "lab logs: none"
+    assert testing.lab_logs(env, 0.0) == "lab logs: none"
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "root" / "logs").symlink_to(tmp_path / "elsewhere")   # a logs dir that leaves the root: never followed
+    text = testing.lab_logs(env, 0.0)
+    assert re.fullmatch(r"lab logs: unreadable \(PathContainmentError: .+\)", text, re.DOTALL), text
+
+
 # ---- G2-RELP4c B1: the keeper's kill repeats until no descendant is live -------------------------------------------------
 
 def _forker(tag: str) -> str:
