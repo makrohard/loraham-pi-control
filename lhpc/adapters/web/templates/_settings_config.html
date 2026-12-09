@@ -37,7 +37,7 @@
                   <th>{{ r.name }}{% if r.is_identity %} <span class="req" title="required to start">*</span>{% endif %}</th>
                   <td>
                     {% if r.kind == 'flag' %}
-                      <input type="checkbox" name="{{ r.field }}" value="1"{% if r.value in ('1','on','true','True') %} checked{% endif %}>
+                      <input aria-label="{{ r.name }}" type="checkbox" name="{{ r.field }}" value="1"{% if r.value in ('1','on','true','True') %} checked{% endif %}>
                     {% elif r.choices %}
                       <select name="{{ r.field }}" aria-label="{{ r.name }}">
                         {% for ch in r.choices %}
@@ -45,12 +45,12 @@
                         {% endfor %}
                       </select>
                     {% elif r.kind in ('int','float') %}
-                      <input type="number" name="{{ r.field }}" value="{{ r.value }}"
+                      <input aria-label="{{ r.name }}" type="number" name="{{ r.field }}" value="{{ r.value }}"
                              {% if r.min is not none %}min="{{ r.min }}"{% endif %}
                              {% if r.max is not none %}max="{{ r.max }}"{% endif %} step="any"
                              autocomplete="off" placeholder="{{ r.default }}">
                     {% else %}
-                      <input type="text" name="{{ r.field }}" value="{{ r.value }}" autocomplete="off"
+                      <input aria-label="{{ r.name }}" type="text" name="{{ r.field }}" value="{{ r.value }}" autocomplete="off"
                              placeholder="{{ r.identity_hint or r.default }}">
                     {% endif %}
                   </td>

@@ -50,7 +50,7 @@
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                 <input type="hidden" name="op" value="revoke">
                 <input type="hidden" name="label" value="{{ c.label }}">
-                <input name="confirm_phrase" placeholder="type '{{ c.label }}'" size="10" autocomplete="off">
+                <input aria-label="Confirm" name="confirm_phrase" placeholder="type '{{ c.label }}'" size="10" autocomplete="off">
                 {# Revocation rebuilds the CRL from this clock, so it is gated like issuance. The
                    typed label confirms the DESTRUCTION; this confirms the CLOCK. #}
                 <label class="muted" title="Only if this box's clock is not synchronised — the CRL

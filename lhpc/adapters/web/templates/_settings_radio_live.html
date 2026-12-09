@@ -24,11 +24,11 @@
                         {% endfor %}
                       </select>
                     {% elif spec.type == 'int' %}
-                      <input type="number" name="value" value="{{ cur if cur is not none else spec.min }}"
+                      <input aria-label="{{ key }}" type="number" name="value" value="{{ cur if cur is not none else spec.min }}"
                              min="{{ spec.min }}" max="{{ spec.max }}" required{{ _off }}>
                       <span class="muted">{{ spec.min }}..{{ spec.max }}</span>
                     {% else %}
-                      <input type="text" name="value" value="{{ cur if cur is not none else '' }}"
+                      <input aria-label="{{ key }}" type="text" name="value" value="{{ cur if cur is not none else '' }}"
                              autocomplete="off" required{{ _off }}>
                       <span class="muted">{{ spec.hint }}</span>
                     {% endif %}

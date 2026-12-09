@@ -53,12 +53,12 @@
                   {% endfor %}
                 </select>
               {% elif r.num %}
-                <input type="number" name="{{ dp_pref }}{{ r.name }}" value="{{ r.value }}"
+                <input aria-label="{{ r.name }}" type="number" name="{{ dp_pref }}{{ r.name }}" value="{{ r.value }}"
                        min="{{ r.num.min }}" max="{{ r.num.max }}" step="any"
                        placeholder="{{ r.default }}" autocomplete="off" class="dpin"
                        data-dpdefault="{{ r.default }}" data-config="{{ r.value }}">
               {% else %}
-                <input type="text" name="{{ dp_pref }}{{ r.name }}" value="{{ r.value }}"
+                <input aria-label="{{ r.name }}" type="text" name="{{ dp_pref }}{{ r.name }}" value="{{ r.value }}"
                        placeholder="{{ r.default }}" autocomplete="off" class="dpin"
                        data-dpdefault="{{ r.default }}" data-config="{{ r.value }}">
               {% endif %}

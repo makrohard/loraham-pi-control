@@ -80,7 +80,7 @@
           <tr><th>Stack</th><th>Installed</th><th>Install/Update</th><th>Version</th>
               <th>Run Tests</th><th>TX-Test</th></tr>
           <tr class="ai-allrow"><th>All</th><td class="muted">—</td>
-            <td><input type="checkbox" id="ai-all-install"{% if ai_form.all_install %} checked{% endif %}></td>
+            <td><input aria-label="Install/Update for all stacks" type="checkbox" id="ai-all-install"{% if ai_form.all_install %} checked{% endif %}></td>
             <td><select id="ai-all-version" aria-label="Version for all stacks">
               {# An ACTION, not a state: the rows' defaults differ (binary or pinned), so the master
                  rests on a placeholder and returns to it after setting the rows. #}
@@ -88,8 +88,8 @@
               <option value="default">Each stack's default</option>
               {% for key, label in src_labels %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
             </select></td>
-            <td><input type="checkbox" id="ai-all-tests"></td>
-            <td><input type="checkbox" id="ai-all-tx"></td></tr>
+            <td><input aria-label="Run Tests for all stacks" type="checkbox" id="ai-all-tests"></td>
+            <td><input aria-label="TX-Test for all stacks" type="checkbox" id="ai-all-tx"></td></tr>
           {% for r in rows %}
           {# data-testable / data-txcapable: the STACK's own capability, so the script can tell
              "disabled because this stack has no host test" from "disabled because you picked
@@ -101,15 +101,15 @@
               data-txcapable="{{ 1 if r.tx_capable else 0 }}">
             <td>{{ r.name }}</td>
             <td class="muted">{{ 'yes' if r.installed else 'no' }}</td>
-            <td><input type="checkbox" class="ai-install" name="install:{{ r.id }}" value="yes"{% if f and f.install %} checked{% endif %}></td>
+            <td><input aria-label="Install/Update for {{ r.name }}" type="checkbox" class="ai-install" name="install:{{ r.id }}" value="yes"{% if f and f.install %} checked{% endif %}></td>
             {# Only the channels THIS stack allows (binary appears where a signed-off artifact
                is published for this platform), preselected with the stack's default. #}
             <td><select class="ai-version" name="version:{{ r.id }}" aria-label="Version for {{ r.name }}"
                        {% if r.binary_available %}title="Binary = download a prebuilt, sha256-verified artifact (minutes instead of hours); host tests need a source channel"{% endif %}>
               {% for key, label in src_labels %}{% if key in r.channels %}<option value="{{ key }}"{% if key == (f.version if f else r.default_channel) %} selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
             </select></td>
-            <td><input type="checkbox" class="ai-tests" name="tests:{{ r.id }}" value="yes"{% if not r.testable %} disabled{% endif %}{% if f and f.tests %} checked{% endif %}></td>
-            <td><input type="checkbox" class="ai-tx" name="tx:{{ r.id }}" value="yes"{% if not r.tx_capable %} disabled{% endif %}{% if f and f.tx %} checked{% endif %}></td>
+            <td><input aria-label="Run Tests for {{ r.name }}" type="checkbox" class="ai-tests" name="tests:{{ r.id }}" value="yes"{% if not r.testable %} disabled{% endif %}{% if f and f.tests %} checked{% endif %}></td>
+            <td><input aria-label="TX-Test for {{ r.name }}" type="checkbox" class="ai-tx" name="tx:{{ r.id }}" value="yes"{% if not r.tx_capable %} disabled{% endif %}{% if f and f.tx %} checked{% endif %}></td>
           </tr>
           {% endfor %}
         </table>

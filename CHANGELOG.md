@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Main features
+
+- Console: browser tabs show an icon; the menu rows' links (logs, page ›) and the log page tabs are larger tap
+  targets; every form field has a name for screen readers.
+
 ## 0.16.2
 
 0.16.2 is a patch release; nothing breaks.

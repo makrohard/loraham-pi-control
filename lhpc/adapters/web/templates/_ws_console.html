@@ -13,10 +13,10 @@
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <table class="paramgrid dptab">
           <tr><th>Bind</th>
-            <td><input name="bind" value="{{ mon.desired.bind }}" autocomplete="off"></td>
+            <td><input aria-label="Bind" name="bind" value="{{ mon.desired.bind }}" autocomplete="off"></td>
             <td class="dphelp muted">127.0.0.1 (loopback) or 0.0.0.0 (remote/LAN)</td></tr>
           <tr><th>Port</th>
-            <td><input name="port" type="number" min="1" max="65535" value="{{ mon.desired.port }}" autocomplete="off"></td>
+            <td><input aria-label="Port" name="port" type="number" min="1" max="65535" value="{{ mon.desired.port }}" autocomplete="off"></td>
             <td class="dphelp muted">HTTPS port (default 8443)</td></tr>
           <tr><th>Scheme</th>
             <td><select name="scheme" class="schemesel" data-authsel="ws-authsel" aria-label="Scheme">
@@ -33,20 +33,20 @@
             </select></td>
             <td class="dphelp muted">Client-certificate (mTLS) policy — http requires no-auth</td></tr>
           <tr><th>Allowed CIDRs</th>
-            <td><input name="cidrs" value="{{ mon.desired.allowed_cidrs|join(',') }}" placeholder="192.168.0.0/24" autocomplete="off"></td>
+            <td><input aria-label="Allowed CIDRs" name="cidrs" value="{{ mon.desired.allowed_cidrs|join(',') }}" placeholder="192.168.0.0/24" autocomplete="off"></td>
             <td class="dphelp muted">Required when bind is 0.0.0.0 (remote)</td></tr>
           <tr><th>DNS SANs</th>
-            <td><input name="dns_sans" value="{{ mon.desired.dns_sans|join(',') }}" autocomplete="off"></td>
+            <td><input aria-label="DNS SANs" name="dns_sans" value="{{ mon.desired.dns_sans|join(',') }}" autocomplete="off"></td>
             <td class="dphelp muted">Hostnames for the server certificate</td></tr>
           <tr><th>IP SANs</th>
-            <td><input name="ip_sans" value="{{ mon.desired.ip_sans|join(',') }}" autocomplete="off"></td>
+            <td><input aria-label="IP SANs" name="ip_sans" value="{{ mon.desired.ip_sans|join(',') }}" autocomplete="off"></td>
             <td class="dphelp muted">LAN IPs for the server certificate (never 0.0.0.0)</td></tr>
           <tr><th>Confirm</th>
-            <td><input name="confirm_phrase" autocomplete="off"></td>
+            <td><input aria-label="Confirm" name="confirm_phrase" autocomplete="off"></td>
             <td class="dphelp muted">Remote (bind 0.0.0.0) needs <code>enable-remote</code> — or
               <code>enable-remote-danger</code> for public <code>0.0.0.0/0</code>, no-auth, or http remote</td></tr>
           <tr><th>Accept unverified clock</th>
-            <td><input type="checkbox" name="accept_unverified_clock" value="1"></td>
+            <td><input aria-label="Accept unverified clock" type="checkbox" name="accept_unverified_clock" value="1"></td>
             <td class="dphelp muted">Only if this box's clock is not synchronised. Exposure reissues
               the server certificate, which would be dated from it. Separate from the confirmation
               above — that one confirms exposure, this one accepts the clock</td></tr>
@@ -57,7 +57,7 @@
       {# Reset — distinct safety function (loopback defaults + disable every proxy + prove cessation). #}
       <form method="post" action="{{ url_for('webserver_reset') }}" class="cfgreset">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
-        <input name="confirm_phrase" placeholder="type 'reset'" autocomplete="off">
+        <input aria-label="Confirm reset" name="confirm_phrase" placeholder="type 'reset'" autocomplete="off">
         <button type="submit" name="_slot" value="slot-ws-reset">Reset to defaults</button>
       </form>
       {{ result_slot('slot-ws-reset') }}

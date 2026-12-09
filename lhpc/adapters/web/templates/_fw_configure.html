@@ -27,8 +27,8 @@
               {% endfor %}
               <tr><th>Access-Point</th><td>
                 <label><input type="checkbox" name="ap_enabled" {{ 'checked' if firewall_view.ap.enabled }}> Enable AP DHCP/DNS server rules</label>
-                iface <input type="text" name="ap_interface" value="{{ firewall_view.ap.interface }}" placeholder="wlan0" size="7">
-                cidr <input type="text" name="ap_cidr" value="{{ firewall_view.ap.cidr }}" placeholder="10.42.0.0/24" size="14">
+                iface <input aria-label="AP interface" type="text" name="ap_interface" value="{{ firewall_view.ap.interface }}" placeholder="wlan0" size="7">
+                cidr <input aria-label="AP CIDR" type="text" name="ap_cidr" value="{{ firewall_view.ap.cidr }}" placeholder="10.42.0.0/24" size="14">
               </td></tr>
             </table>
             {# Open ports: one row per port or range the box accepts (SSH is a row); the last row adds one. #}
@@ -37,13 +37,13 @@
               {% for r in firewall_view.open_ports + [{'name': '', 'port': '', 'proto': 'tcp', 'from': 'home', 'on': True}] %}
               {% set i = loop.index0 %}{% set new = loop.last %}
               <tr{% if new %} class="fw-add-port"{% endif %}>
-                <td><input type="text" name="op_name_{{ i }}" value="{{ r.name }}" size="12" maxlength="32"{% if new %} placeholder="add: e.g. Waev"{% endif %}></td>
-                <td><input type="text" name="op_port_{{ i }}" value="{{ r.port }}" size="10"{% if new %} placeholder="8792 or 8000-8010"{% endif %}></td>
+                <td><input aria-label="Open port" type="text" name="op_name_{{ i }}" value="{{ r.name }}" size="12" maxlength="32"{% if new %} placeholder="add: e.g. Waev"{% endif %}></td>
+                <td><input aria-label="Port" type="text" name="op_port_{{ i }}" value="{{ r.port }}" size="10"{% if new %} placeholder="8792 or 8000-8010"{% endif %}></td>
                 <td><select name="op_proto_{{ i }}" aria-label="Protocol">{% for p in ('tcp', 'udp') %}<option{{ ' selected' if r.proto == p }}>{{ p }}</option>{% endfor %}</select></td>
-                <td><input type="text" name="op_from_{{ i }}" value="{{ r['from'] }}" size="16" list="fw-from">
+                <td><input aria-label="From" type="text" name="op_from_{{ i }}" value="{{ r['from'] }}" size="16" list="fw-from">
                   {% if r.on and r['from'] == 'anywhere' and r is not ssh_row %}<span class="ver ver-red fw-anywhere" title="Every network may connect, the internet included when this box is reachable from it">open to anywhere</span>{% endif %}</td>
-                <td><input type="checkbox" name="op_on_{{ i }}"{{ ' checked' if r.on }}></td>
-                <td>{% if not new %}<input type="checkbox" name="op_remove_{{ i }}">{% endif %}</td>
+                <td><input aria-label="On" type="checkbox" name="op_on_{{ i }}"{{ ' checked' if r.on }}></td>
+                <td>{% if not new %}<input aria-label="Remove" type="checkbox" name="op_remove_{{ i }}">{% endif %}</td>
               </tr>
               {% endfor %}
             </table>

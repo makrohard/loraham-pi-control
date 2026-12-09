@@ -11,7 +11,7 @@
       <table class="paramgrid">
         {% for src in g.view.sources %}
           <tr><th>{{ src.name }}{% if src.overridden %} <span class="pill">override</span>{% endif %}</th>
-            <td><input type="text" name="remote_{{ src.id }}" value="{{ src.remote }}"
+            <td><input aria-label="Remote for {{ src.name }}" type="text" name="remote_{{ src.id }}" value="{{ src.remote }}"
                  placeholder="{{ src.default }}" autocomplete="off" class="wide"></td></tr>
         {% endfor %}
       </table>

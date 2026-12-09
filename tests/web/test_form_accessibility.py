@@ -1,4 +1,4 @@
-"""Accessibility invariant for form dropdowns.
+"""Accessibility invariants for form controls (dropdowns, fields, icon buttons).
 
 Every `<select>` a screen-reader user meets must have an accessible name — an `aria-label` /
 `aria-labelledby`, or a wrapping `<label>` — otherwise the control is announced only as
@@ -36,6 +36,31 @@ def test_every_select_dropdown_has_an_accessible_name():
                 continue
             offenders.append(f"{f.name}: {tag.strip()}")
     assert not offenders, "form dropdowns without an accessible name:\n" + "\n".join(offenders)
+
+
+def test_every_form_field_has_an_accessible_name():
+    """The same property for every visible `<input>`: an `aria-label` / `aria-labelledby`, a wrapping
+    `<label>`, or a `<label for>` that names its id. A placeholder or a `title` does not count (a
+    placeholder is gone once the user types; a title is not exposed on touch). Hidden inputs and
+    buttons (submit, button, reset, image) carry their own name or none is needed."""
+    offenders, checked = [], 0
+    for f in sorted(TEMPLATES.glob("*.html")):
+        text = f.read_text(encoding="utf-8")
+        label_for = set(re.findall(r'<label\b[^>]*\bfor="([^"]+)"', text))
+        for m in re.finditer(r"<input\b[^>]*>", text):
+            tag = m.group(0)
+            kind = re.search(r'\btype="([^"]+)"', tag)
+            if kind and kind.group(1) in ("hidden", "submit", "button", "reset", "image"):
+                continue
+            checked += 1
+            if "aria-label" in tag or _inside_open_label(text, m.start()):
+                continue
+            ident = re.search(r'\bid="([^"]+)"', tag)
+            if ident and ident.group(1) in label_for:
+                continue
+            offenders.append(f"{f.name}:{text.count(chr(10), 0, m.start()) + 1}: {tag.strip()[:80]}")
+    assert checked, "no form field found: the scan matched nothing"
+    assert not offenders, "form fields without an accessible name:\n" + "\n".join(offenders)
 
 
 def test_icon_only_buttons_have_an_accessible_name():

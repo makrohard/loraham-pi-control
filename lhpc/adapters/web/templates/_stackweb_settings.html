@@ -29,7 +29,7 @@
                 <th>Port</th>
                 {# Pre-filled with the stable default (graywolf 8444, meshcom 8445, meshcore 8446, meshtastic 8447, reticulum 8448) so enabling actually
                    writes a port — a BLANK port silently saves as 0 (not proxied). #}
-                <td><input name="port" type="number" min="0" max="65535"
+                <td><input aria-label="Port" name="port" type="number" min="0" max="65535"
                      value="{{ sw.cfg.port or sw.suggested_port }}" autocomplete="off"></td>
                 <td class="dphelp muted">{% if sw.suggested_port %}default {{ sw.suggested_port }}{% else %}{{ sw.suggested_note }}{% endif %}; 0 = not proxied; ≥ 1024</td>
               </tr>
@@ -54,13 +54,13 @@
               </tr>
               <tr>
                 <th>Allowed CIDRs</th>
-                <td><input name="cidrs" value="{{ sw.cfg.allowed_cidrs|join(',') }}"
+                <td><input aria-label="Allowed CIDRs" name="cidrs" value="{{ sw.cfg.allowed_cidrs|join(',') }}"
                      placeholder="192.168.0.0/24" autocomplete="off"></td>
                 <td class="dphelp muted">Required for LAN/public</td>
               </tr>
               <tr>
                 <th>Confirm</th>
-                <td><input name="confirm_phrase" autocomplete="off"></td>
+                <td><input aria-label="Confirm" name="confirm_phrase" autocomplete="off"></td>
                 <td class="dphelp muted">Remote needs <code>enable-remote</code> — or
                   <code>enable-remote-danger</code> for public <code>0.0.0.0/0</code>, no-auth remote,
                   or an unencrypted <code>http</code> remote listener</td>

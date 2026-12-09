@@ -44,10 +44,10 @@
               </select></td>
               <td class="dphelp muted">Client-certificate (mTLS) policy — http requires no-auth</td></tr>
             <tr><th>Allowed CIDRs</th>
-              <td><input name="cidrs" value="{{ ws_stackwebs.current.cidrs }}" placeholder="192.168.0.0/24" autocomplete="off"></td>
+              <td><input aria-label="Allowed CIDRs" name="cidrs" value="{{ ws_stackwebs.current.cidrs }}" placeholder="192.168.0.0/24" autocomplete="off"></td>
               <td class="dphelp muted">Required for LAN/public</td></tr>
             <tr><th>Confirm</th>
-              <td><input name="confirm_phrase" autocomplete="off"></td>
+              <td><input aria-label="Confirm" name="confirm_phrase" autocomplete="off"></td>
               <td class="dphelp muted">Remote needs <code>enable-remote</code> — or
                 <code>enable-remote-danger</code> for public <code>0.0.0.0/0</code>, no-auth remote,
                 or an unencrypted <code>http</code> remote listener</td></tr>

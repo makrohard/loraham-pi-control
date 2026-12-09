@@ -21,7 +21,7 @@
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
                 <table class="paramgrid dptab">
                   <tr><th>Base callsign</th>
-                    <td><input type="text" name="callsign" value="{{ operator_callsign }}"
+                    <td><input aria-label="Base callsign" type="text" name="callsign" value="{{ operator_callsign }}"
                                placeholder="your base callsign (empty = unset)" autocomplete="off"></td>
                     <td class="dphelp muted">digit-bearing base, 3–6 letters/digits;
                       empty clears it</td></tr>

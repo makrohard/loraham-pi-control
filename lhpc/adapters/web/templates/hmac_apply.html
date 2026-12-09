@@ -52,7 +52,7 @@
         {% if action == 'disable' %}
         <p class="depnote depnote-warn">Type <code>{{ disable_phrase }}</code> to confirm removing client
           authentication:</p>
-        <p><input type="text" name="confirm_phrase" placeholder="type: {{ disable_phrase }}"
+        <p><input aria-label="Confirm" type="text" name="confirm_phrase" placeholder="type: {{ disable_phrase }}"
                   autocomplete="off" spellcheck="false"></p>
         {% endif %}
         <p><button type="submit" class="{{ 'warnbtn' if action != 'enable' else '' }}">
