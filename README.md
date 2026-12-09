@@ -8,18 +8,21 @@ from a web interface, also on your phone, or from the command line.
 
 **Where to start:**
 
-- **A Raspberry Pi with a [LoRa HAT or USB stick](#hardware)?** Take the ready-made image:
-  Raspberry Pi OS with LHPC and every stack installed and built; its first boot configures the box
-  and reads an optional `lhpc-config.txt` from the boot partition. Proven on a Pi Zero 2W and a Pi 5.
+- **A Raspberry Pi with a [LoRa HAT or USB stick](#hardware)?**\
+  Take the Pi image: Raspberry Pi OS with LHPC and every stack installed and built; its first boot configures
+  the box and reads an optional `lhpc-config.txt` from the boot partition. Proven: desktop image on a Pi 5,
+  headless image on a Pi Zero 2W.
 
   > ### → [Raspberry Pi Image](https://github.com/makrohard/loraham-images) · [Pi Install](docs/install-pi.md)
 
-- **A Linux PC (x86) with a [USB stick](#hardware)?** Take the PC image: boot it in a VM and pass a
-  [USB radio](docs/usb-radios.md) through to it.
+- **A PC (x86) with a [USB stick](#hardware)?**\
+  Take the PC image: boot it in a VM and pass a [USB radio](docs/usb-radios.md) through to it. Debian 13,
+  headless: the WebGUI and the stacks are used through the browser.
 
   > ### → [PC image](https://github.com/makrohard/loraham-images/blob/main/docs/install-pc-image.md) · [Install on a PC](docs/install-pc.md)
 
-- **No hardware?** Try it in your browser or in the test lab:
+- **No hardware?**\
+  Try it in your browser or in the test lab:
 
   > [![Live demo](https://img.shields.io/badge/%E2%96%B6%20Live%20demo-in%20your%20browser-2ea44f)](https://makrohard.github.io/loraham-pi-control/)
   > — the real WebGUI in your browser, simulated via Pyodide. **No sign-in.**
