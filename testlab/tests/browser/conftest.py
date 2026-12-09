@@ -63,6 +63,13 @@ def pytest_runtest_setup(item):
 LAB_INSTALLED = ("daemon", "kiss", "meshcom", "meshcore")
 
 
+def every_stack() -> tuple:
+    """Copy of tests/seams.py's every_stack: every stack id of the shipped manifest; a test that walks every Apps row
+    seeds them all (`flask_page(installed=every_stack())`)."""
+    from lhpc.core.manifest import load_manifest
+    return tuple(s.id for s in load_manifest())
+
+
 def seed_installed(root, *sids, git=False) -> set:
     """Copy of tests/seams.py's seed_installed (tests/ is not on this suite's path): stacks `sids` installed under the
     runtime root `root` as the service reads them: a sourced main's source directory (the service's own Paths resolve
