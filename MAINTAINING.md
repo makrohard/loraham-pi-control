@@ -152,6 +152,8 @@ Before step 1 (each line was missed or found late in a real run):
    ([images](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md#routine-release)).
 10. Move the reference box to `main`, delete the release and merged topic branches, and rebase any
     open topic branch onto the new `dev`.
+11. Trigger the Codespaces prebuild of the new `main` and check it is green
+    ([testlab](docs/testlab.md#the-codespaces-prebuild)).
 
 ### Maintainer patch (`0.X.Y`)
 
@@ -162,7 +164,7 @@ Before step 1 (each line was missed or found late in a real run):
 3. Fast-forward `main` to it and tag it; no GitHub Release. If the bot has released in between, cut
    the patch on top of `main` instead ([branches and releases](docs/maintenance.md#branches-and-releases)).
 4. Before step 2: binaries for any moved pin, built from the tip step 3 tags. After step 3: the
-   image tag with the same version (steps 8 and 9 above).
+   image tag with the same version (steps 8, 9 and 11 above).
 
 ### Bot patch
 

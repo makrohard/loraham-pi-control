@@ -16,15 +16,17 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 ## Quick start (one click)
 
 1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control)**.
-   Codespaces are **x86-only**. Enable the **prebuild** (Settings → Codespaces, needs repo
-   admin) so the image is baked with every stack built; without one the first boot installs them
-   (meshcom and meshtastic from our x86 binaries).
-2. Wait while it sets itself up (install → `init` → `reset`).
+   This repository keeps a [prebuild](#the-codespaces-prebuild), so the lab opens with every
+   stack built. Codespaces are **x86-only**. (A fork without its own prebuild, Settings →
+   Codespaces, needs repo admin, installs them on the first start: meshcom and meshtastic from
+   our x86 binaries.)
+2. Wait while it starts (without a prebuild it sets itself up first: install → `init` → `reset`).
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
 
-The other stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) then
-install and build in the background (the binary channel wherever our binaries cover the host:
+The stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) come
+built from the prebuild; without a prebuild they install and build in the background after the
+console is up (the binary channel wherever our binaries cover the host:
 meshcom + meshtastic on aarch64 and x86_64; else source; log: `~/lhpc-populate.log`). To run
 one: **Apps** → the stack → **Start** (a stack is listed once its background install has fetched
 it; **Build → Start** if its build has not finished). Fault scenarios and traffic injection: the
@@ -61,6 +63,19 @@ the idempotent start script, which also starts the fake gpsd and the APRS-IS sin
 868 radio) Web UI **8921** (Companion TCP **5133**), meshtastic **9080** (a plain-HTTP socat bridge to
 meshtasticd's self-signed `:9443`, which the Codespace proxy 502s on). **8444, 8445, 8447, 8577, 8579,
 8580, 8581, 8582** are forwarded for stack proxy pages (the lab list's r1 and r2), which you create on the Webserver page.
+
+### The Codespaces prebuild
+
+The badge opens a Codespace from this repository's prebuild: its onCreate (`.devcontainer/oncreate.sh`) runs the
+lab setup and populate and fails unless every stack is ready, so a green prebuild is a fully provisioned lab.
+GitHub rebuilds it when it is triggered by hand: Settings → Codespaces → the prebuild configuration's **…** menu →
+**Manually trigger** (repo admin). Check the prebuild of a commit:
+
+```sh
+gh run list --workflow "Dev Environment Prebuilds" --branch main --json headSha,conclusion,databaseId
+```
+
+The run for the commit has conclusion `success`, and its log holds `onCreate: fully provisioned`.
 
 **Any container/box:**
 
@@ -295,6 +310,7 @@ meshtastic from their amd64 binaries.
 
 ## Codespaces costs
 
-Compute is billed per core-hour and storage (prebuilds included) per GB-month against your
-free tier. 4 cores build comfortably. Stop the codespace when done (auto-stop: 30 min idle by
+A Codespace is billed to the account that opens it: compute per core-hour and storage per
+GB-month, against that account's free tier. The prebuild (its build minutes and storage) is billed
+to the repository owner. 4 cores build comfortably. Stop the codespace when done (auto-stop: 30 min idle by
 default); delete it to stop storage billing.
