@@ -107,6 +107,22 @@ jobs:
           echo "house rules range: ${range:-none}"
           if [ -n "$range" ]; then python tools/check_houserules.py "$range"; fi
 
+      - name: Acquire the deploy tests' wheels (transfer backoff)
+        # The `slow` install tests in tests/host/test_deploy_scripts.py run install.sh as shipped, with PATH
+        # /usr/bin:/bin, so install.sh picks the runner's own python, not this matrix one. The loop below is
+        # install.sh's preflight pick (change both together); the wheels are the lock's, for that interpreter.
+        # The tests install from here with PIP_NO_INDEX: the download is this step's, never a test's.
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          PY=""
+          for cand in python3.13 python3.12 python3.11 python3; do
+            PY=$(PATH=/usr/bin:/bin command -v "$cand") && break
+          done
+          ver=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          backoff python -m pip download -q --require-hashes --no-deps --only-binary=:all: --python-version "$ver" \
+            -d "$RUNNER_TEMP/wheelhouse" -r requirements.lock
+          echo "LHPC_TEST_WHEELHOUSE=$RUNNER_TEMP/wheelhouse" >> "$GITHUB_ENV"
+
       - name: Tests (with branch coverage)
         # `-rfEs` names every failure, error and skip in the short summary. `-r` REPLACES pytest's
         # default `fE`, so a bare `-rs` printed no FAILED line in a red run. A skip is a test that

@@ -75,5 +75,5 @@ Live daemon tuning is the whitelisted CONF-socket path ([stacks/daemon.md](stack
 
 ## Gates that still fetch at test time
 
-Three test gates reach the network while they run:
+Two test gates reach the network while they run:
 [maintenance](maintenance.md#gates-that-still-fetch-at-test-time).

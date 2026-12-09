@@ -101,12 +101,6 @@ via `packageCacheDir`; acquisition steps in CI, testlab and Pages are retried.) 
   baking the checkouts into the devcontainer image and serving them through the lab's
   `adopt_search_root`, not faking sources (`test_kiss_rx_and_tx_round_trip` asserts real AX.25
   bytes off a real TNC): an image plus a lab change.
-- **The deploy-script full-install tests.** The six `slow` tests in
-  `tests/host/test_deploy_scripts.py` run `install.sh` as shipped, about eighteen cold PyPI
-  installs per CI run (the test overrides `HOME`, so the runner's pip cache is unused). The fix is a
-  session wheelhouse plus `PIP_NO_INDEX`/`PIP_FIND_LINKS` in the test's environment with
-  `install.sh` unchanged; `--system-site-packages` would let the identity assertion resolve `lhpc`
-  from the outer CI install.
 
 Findings in `loraham-images`, `lhpc-binaries` and `lhpc-release-bot` are recorded in those
 repositories.

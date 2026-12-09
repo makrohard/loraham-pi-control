@@ -104,8 +104,8 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
    a graphical session and the user D-Bus package — are opt-out by marker (`no_default_hardware`,
    `no_default_display`, `no_default_user_bus`).
    Two sanctioned gaps, both in `host/test_deploy_scripts.py` and stated there: the `slow`
-   full-install tests run `install.sh` as shipped, so pip reaches PyPI from a bash subprocess the
-   in-process guard cannot see ([the planned fix](../docs/maintenance.md#gates-that-still-fetch-at-test-time));
+   full-install tests run `install.sh` as shipped, so its pip runs in a bash subprocess the
+   in-process guard cannot see (it installs offline, from the wheelhouse CI's acquire step fills);
    and the module skips on a host with real LHPC firewall state under `/etc/lhpc`, because
    `uninstall.sh`'s preflight reads the canonical roots and would judge that host, not the script.
 9. **Prefer the injected `System` to patching a private method.** `FakeSystem(commands=…, files=…)` is

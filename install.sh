@@ -188,6 +188,7 @@ ROLLBACK_ARMED=1
 step "Preflight"
 command -v git >/dev/null 2>&1 || die "git is not installed (sudo apt install git)"
 PY=""
+# CI's "Acquire the deploy tests' wheels" step (.github/workflows/ci.yml) copies this pick: change both together.
 for cand in python3.13 python3.12 python3.11 python3; do
 	command -v "$cand" >/dev/null 2>&1 && { PY="$cand"; break; }
 done

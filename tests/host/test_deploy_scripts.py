@@ -5,12 +5,11 @@ and never the developer machine's live deployment. The `git clone` of the *canon
 served from a local clone of this very checkout, so the controller-identity check is real without
 reaching GitHub.
 
-The `slow` tests are NOT offline, and saying otherwise here was wrong. They run install.sh as
-shipped, which creates a real venv and `pip install -e`s the checkout into it: pip contacts PyPI
-for `setuptools` and for flask, werkzeug, waitress and cryptography. The fake PATH does not
-shadow the venv's own pip, and the autouse `_no_pip_install` guard patches an in-process runner a
-bash subprocess never traverses. That is a real test-time network dependency; making it hermetic
-needs a wheelhouse rather than a rewritten install.sh, and is recorded in docs/backlog.md.
+The `slow` tests run install.sh as shipped, which creates a real venv and pip-installs the lock and
+the checkout into it. The autouse `_no_pip_install` guard patches an in-process runner a bash
+subprocess never traverses, so these tests keep pip off the network through its environment:
+`_offline_pip_env` gives it the wheelhouse CI's acquire step fills (`LHPC_TEST_WHEELHOUSE`) and no
+index. Without a wheelhouse they skip locally and fail under CI.
 """
 
 from __future__ import annotations
@@ -23,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+import ci_env
 import repo_paths
 from lhpc.core import updater_units as _updater_units
 
@@ -124,10 +124,26 @@ pytestmark = pytest.mark.skipif(
     _HOST_FW_STATE, reason="this host carries real LHPC firewall state under /etc/lhpc")
 
 
-def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False):
+def _offline_pip_env(env):
+    """`env` for a real install.sh run: pip reads only the wheelhouse in `LHPC_TEST_WHEELHOUSE`, never an index, and
+    no inherited `PIP_*` setting. Without a wheelhouse a local run skips, CI fails (rule E7)."""
+    wheels = env.get("LHPC_TEST_WHEELHOUSE", "")
+    if not wheels:
+        why = ("no LHPC_TEST_WHEELHOUSE; make one with `python -m pip download --require-hashes --no-deps "
+               "--only-binary=:all: --python-version <X.Y of /usr/bin's python3> -d <dir> -r requirements.lock`")
+        if ci_env.under_ci():
+            pytest.fail(why)
+        pytest.skip(why)
+    return {**{k: v for k, v in env.items() if not k.startswith("PIP_")},
+            "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": wheels}
+
+
+def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False, offline_pip=False):
     path = f"{fakebin}:/usr/bin:/bin" if not real_first else f"/usr/bin:/bin:{fakebin}"
     env = {**os.environ, "HOME": str(home), "PATH": path}
     env.pop("VIRTUAL_ENV", None)
+    if offline_pip:                                 # a real install.sh run: its pip installs from the wheelhouse
+        env = _offline_pip_env(env)
     # The SHIPPED script, executed as shipped. Dangerous external commands are sandboxed by the
     # fake bin on PATH; the script itself is never rewritten, so these tests cannot pass against a
     # program the product does not have. uninstall.sh reads the canonical firewall roots
@@ -252,7 +268,7 @@ def test_install_allows_uninstall_remainder(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"; _remainder(root)
     fb = _fake_bin(tmp_path, git_src=REPO)
-    r = _run(INSTALL, ["--target", str(root)], home, fb)
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)
     assert r.returncode == 0, r.stdout + r.stderr        # reused the remainder, installed fresh
     assert (root / "src" / "loraham-pi-control" / ".git").is_dir()
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"
@@ -269,6 +285,23 @@ def test_install_refuses_foreign_state_entry(tmp_path, leftover):
     r = _run(INSTALL, ["--target", str(root)], home, fb)
     assert r.returncode != 0 and "not a managed stack's app data" in (r.stdout + r.stderr)
     assert not (root / "src").exists()
+
+
+def test_offline_pip_env_cuts_the_index():
+    """A real install.sh run's pip gets the wheelhouse and no index; an inherited index or `PIP_NO_INDEX=0` goes."""
+    env = _offline_pip_env({"LHPC_TEST_WHEELHOUSE": "/wh", "PIP_INDEX_URL": "x", "PIP_NO_INDEX": "0", "HOME": "/h"})
+    pip = {k: v for k, v in env.items() if k.startswith("PIP_")}
+    assert pip == {"PIP_NO_INDEX": "1", "PIP_FIND_LINKS": "/wh"}
+    assert env["HOME"] == "/h"
+
+
+@pytest.mark.parametrize("under_ci", [True, False])
+def test_offline_pip_env_without_a_wheelhouse_fails_under_ci(monkeypatch, under_ci):
+    """No wheelhouse: CI fails (a skipped install test would hide the gap), a local run skips with the command."""
+    monkeypatch.setattr(ci_env, "under_ci", lambda: under_ci)
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception), match="pip download") as outcome:
+        _offline_pip_env({"HOME": "/h"})
+    assert outcome.type is (pytest.fail.Exception if under_ci else pytest.skip.Exception)
 
 
 def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: str = "") -> None:
@@ -424,7 +457,7 @@ def test_install_full_creates_usable_layout_and_identity_ok(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path, git_src=REPO)      # clone + fake systemctl, all offline
-    r = _run(INSTALL, ["--target", str(root)], home, fb)   # default: also installs the service
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)   # default: also installs the service
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout + r.stderr
     assert "identity: ok" in out and "Install complete" in out
@@ -467,7 +500,7 @@ def test_template_and_generated_unit_have_equivalent_security_semantics(tmp_path
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path, git_src=REPO)
-    r = _run(INSTALL, ["--target", str(root)], home, fb)
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)
     assert r.returncode == 0, r.stdout + r.stderr
     generated = (home / ".config" / "systemd" / "user" / "lhpc-web.service").read_text()
     template = (REPO / "deploy" / "lhpc-web.service").read_text()
@@ -639,7 +672,7 @@ def test_install_generates_canonical_updater_units(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path, git_src=REPO)
-    r = _run(INSTALL, ["--target", str(root)], home, fb)
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)
     assert r.returncode == 0, r.stdout + r.stderr
     ud = home / ".config" / "systemd" / "user"
     assert not (ud / "lhpc-selfupdate-overwrite.service").exists()
@@ -663,7 +696,7 @@ def test_install_enables_boot_restore_without_starting_it(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path, git_src=REPO)
-    r = _run(INSTALL, ["--target", str(root)], home, fb)
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)
     assert r.returncode == 0, r.stdout + r.stderr
     unit = (home / ".config" / "systemd" / "user" / "lhpc-boot-restore.service").read_text()
     active = [ln.strip() for ln in unit.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
@@ -684,7 +717,7 @@ def test_install_boot_enable_failure_is_unmistakable(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
     fb = _fake_bin(tmp_path, git_src=REPO, systemctl="bootenablefail")
-    r = _run(INSTALL, ["--target", str(root)], home, fb)
+    r = _run(INSTALL, ["--target", str(root)], home, fb, offline_pip=True)
     assert r.returncode == 0, r.stdout + r.stderr          # installer stays fail-soft overall
     out = r.stdout + r.stderr
     assert "INCOMPLETE" in out and "NOT armed" in out
