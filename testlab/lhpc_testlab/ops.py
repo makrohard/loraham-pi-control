@@ -643,7 +643,8 @@ def stop_fakes(paths, grace_s: float = 5.0) -> list:
     return pgids
 
 
-def _respawn_gpsd(svc, details: list) -> None:
+def _respawn_gpsd(svc, details: list) -> bool:
+    """Restart the fake gpsd; returns whether the spawn worked."""
     from . import gpsd
     old = _gpsd_pid(svc)
     if old:
@@ -659,6 +660,7 @@ def _respawn_gpsd(svc, details: list) -> None:
     except Exception:
         pass
     details.append(f"  fake gpsd: {'respawned' if pid else 'SPAWN FAILED'}")
+    return bool(pid)
 
 
 
@@ -669,14 +671,17 @@ def start_fakes(svc) -> ActionResult:
     if not is_active(svc):
         return _refusal(svc)
     details: list[str] = []
+    ok = True
     if _gpsd_pid(svc):
         details.append("  fake gpsd: running")
     else:
-        _respawn_gpsd(svc, details)
+        ok = _respawn_gpsd(svc, details)
     if _aprs_sink_pid(svc):
         details.append("  aprs-is sink: running")
     else:
-        _prepare_aprs_sink(svc, details)
+        ok = _prepare_aprs_sink(svc, details) and ok      # the sink starts even when gpsd failed
+    if not ok:
+        return ActionResult(False, "A lab fake did not start.", details=details)
     return ActionResult(True, "Lab fakes checked.", details=details)
 
 
@@ -698,14 +703,16 @@ def _prepare_pyshims(svc, details: list) -> None:
         details.append(f"  meshtastic sim yaml: staging failed ({exc})")
 
 
-def _prepare_aprs_sink(svc, details: list) -> None:
+def _prepare_aprs_sink(svc, details: list) -> bool:
     """Start the local APRS-IS sink on 127.0.0.1:14580 — Graywolf's iGate is forced to it by
-    the manifest overlay, so the lab never reaches the live APRS network."""
+    the manifest overlay, so the lab never reaches the live APRS network. Returns whether the
+    spawn worked."""
     pid = svc._lifecycle()._spawn(
         [sys.executable, str(data_path("aprs_sink.py")), str(_aprs_sink_pid_path(svc._paths))],
         svc._paths.under("logs", "testlab-aprs-sink.log"), env=_fake_env(svc._paths))
     details.append(f"  aprs-is sink: {'up' if pid else 'SPAWN FAILED'} "
                    "(graywolf stays off the live network)")
+    return bool(pid)
 
 
 # Headless stacks that `populate` installs+builds so every non-desktop-GUI stack is

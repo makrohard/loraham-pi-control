@@ -1124,9 +1124,9 @@ def test_fakes_starts_only_the_fakes_that_are_down_and_keeps_the_built_stacks(tm
     (lab / "populated").write_text("done\n")
     (lab / "populate.json").write_text('{"ready": ["kiss"]}\n')
     before = {f: (lab / f).read_bytes() for f in ("populated", "populate.json")}
-    started: list[str] = []                    # spawn = a real process: recorded instead in a unit test
-    monkeypatch.setattr(ops, "_respawn_gpsd", lambda svc, details: started.append("gpsd"))
-    monkeypatch.setattr(ops, "_prepare_aprs_sink", lambda svc, details: started.append("sink"))
+    started: list[str] = []                    # spawn = a real process: recorded (and a success) in a unit test
+    monkeypatch.setattr(ops, "_respawn_gpsd", lambda svc, details: started.append("gpsd") or True)
+    monkeypatch.setattr(ops, "_prepare_aprs_sink", lambda svc, details: started.append("sink") or True)
     monkeypatch.setattr(ControllerService, "stop", lambda *a, **k: pytest.fail("fakes stopped a stack"))
     running = []
     if gpsd_up:
@@ -1157,6 +1157,40 @@ def test_fakes_refuses_an_inactive_lab_and_starts_nothing(tmp_path, monkeypatch,
     assert capsys.readouterr().out.splitlines()[0] == (
         "Test lab is not active: it needs LHPC_TESTLAB=1 AND a lab root (create one with `lhpc-testlab init`)")
     assert started == []
+
+
+@pytest.mark.parametrize("down,fails", [("gpsd", "gpsd"), ("sink", "sink"), ("gpsd sink", "gpsd")])
+def test_fakes_fails_when_a_fake_does_not_spawn_and_still_starts_the_other(tmp_path, monkeypatch, capsys, down, fails):
+    """A fake whose spawn fails makes `lhpc-testlab fakes` fail (start.sh reports a failed start on a non-zero exit),
+    and a failed gpsd spawn neither keeps the sink from starting nor is hidden by the sink's success."""
+    from lhpc_testlab import cli
+
+    from lhpc.core.lifecycle import Lifecycle
+    make_lab_root(tmp_path, monkeypatch, overlay=True)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    lab = tmp_path / "state" / "testlab"
+    tried: list[str] = []
+
+    def spawn(self, argv, log_path, cwd=None, env=None):     # the collaborator, the process spawn: no real fake
+        name = "gpsd" if "_gpsd" in argv else "sink"
+        tried.append(name)
+        return None if name == fails else os.getpid()      # a live pid stands for a spawned fake
+    monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
+    running = []
+    if "gpsd" not in down:
+        running.append(_fake_running(lab / "gpsd.pid", "-m", "lhpc_testlab", "_gpsd"))
+    if "sink" not in down:
+        running.append(_fake_running(lab / "aprs-sink.pid", "aprs_sink.py"))
+    try:
+        rc = cli.main(["fakes"])
+    finally:
+        for proc in running:
+            proc.kill()
+            proc.wait()
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert tried == down.split()
+    assert out.count("SPAWN FAILED") == 1, out
 
 
 # --- an active lab without a manifest overlay fails closed ----------------------------------
