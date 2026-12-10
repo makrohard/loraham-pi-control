@@ -373,7 +373,7 @@ def test_stack_rows_fold_in_detail_sections(web):
     # per-component actions live under Dependencies; the old detail URL redirects; the page is gone
     assert ">TX test</button>" in body or ">Build</button>" in body   # per-component actions present
     r = web(guard=ReadOnlyGuard).get("/stacks/daemon")
-    assert r.status_code == 302 and r.headers["Location"].endswith("#stackrow-daemon")
+    assert (r.status_code, r.headers["Location"]) == (302, "/stacks?open=daemon#stackrow-daemon")
     assert web(guard=ReadOnlyGuard).get("/stacks/nope").status_code == 404
     base = repo_paths.REPO / "lhpc" / "adapters" / "web"
     assert not (base / "templates" / "stack.html").exists()
@@ -382,13 +382,21 @@ def test_stack_rows_fold_in_detail_sections(web):
 def test_no_inline_style_or_script_on_pages(web):
     # CSP is default-src 'self'; inline styles/scripts would be blocked. External
     # same-origin <script src> is CSP-compliant, but inline scripts/styles are not.
-    import re
-    for path in ("/", "/stacks", "/stacks/meshcom", "/logs/meshtastic?job=rf-meshtastic.log"):
-        body = web(guard=ReadOnlyGuard).get(path).get_data(as_text=True)
+    docs = {}
+    for path in ("/", "/stacks", "/stacks?open=meshcom", "/logs/meshtastic?job=rf-meshtastic.log"):
+        r = web(guard=ReadOnlyGuard, installed=every_stack()).get(path)
+        assert r.status_code == 200, path                    # a real page, not a redirect stub
+        body = r.get_data(as_text=True)
         assert "style=" not in body.lower()
         assert "onclick=" not in body.lower()                # no inline handlers either
-        for tag in re.findall(r"<script[^>]*>", body.lower()):
-            assert "src=" in tag                 # no inline <script> blocks
+        doc = docs[path] = parse(body)
+        assert all(s["src"] for s in doc.find("script")), path   # no inline <script> blocks
+        assert not doc.find("style"), path                   # no <style> blocks
+    # each page rendered its own content: dashboard cards, every stack row, the open row, the log card
+    assert docs["/"].present("dashcards")
+    assert all(docs["/stacks"].present("stackrow-" + s) for s in every_stack())
+    assert docs["/stacks?open=meshcom"].by_id("stackrow-meshcom").has_attr("open")
+    assert docs["/logs/meshtastic?job=rf-meshtastic.log"].present("log-card")
 
 
 def _daemon_client(web, tmp_path, guard=False):
