@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Web UI: a refusal message (such as an unknown `radio` in a log page link) is sent as plain text, so a
+  crafted link can no longer put its own markup on that page.
+
 ## 0.16.3
 
 0.16.3 is a patch release; nothing breaks.

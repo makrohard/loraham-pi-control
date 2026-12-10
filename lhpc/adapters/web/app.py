@@ -248,6 +248,12 @@ _SECURITY_HEADERS = {
     ),
 }
 
+
+def _refuse(text: str, status: int):
+    """A refusal by name, sent as plain text: its text can hold what the request sent (a radio, a stack), and a
+    browser must never read that as markup."""
+    abort(Response(text, status=status, mimetype="text/plain"))
+
 ServiceFactory = Callable[[], ControllerService]
 
 
@@ -1474,10 +1480,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         (open item (c) of G1-W3-RE, DEC-W384bi: the band is a radio's attribute)."""
         if "lhpc.page_radio" not in request.environ:
             if "band" in request.args:
-                abort(make_response(_BAND_REFUSAL, 400))
+                _refuse(_BAND_REFUSAL, 400)
             rid = request.args.get("radio")
             if rid == "":
-                abort(make_response("?radio= is empty: name a radio (?radio=rN)", 400))
+                _refuse("?radio= is empty: name a radio (?radio=rN)", 400)
             request.environ["lhpc.page_radio"] = _radio_of(rid)
         return request.environ["lhpc.page_radio"]
 
@@ -2483,7 +2489,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         elif "rid" in request.form:                 # install, update, build, clean are stack-wide: no radio
             abort(400)
         elif "band" in request.form:                # G4-web: a stack-wide op names no band either (by name)
-            abort(make_response(_BAND_REFUSAL, 400))
+            _refuse(_BAND_REFUSAL, 400)
         # Source version selector (only meaningful for install/update). A MISSING selector defaults
         # to the CLI's `default_channel` — binary wherever it is published (a fresh Pi must not
         # silently start a four-hour compile because nobody touched the selector), "pinned"
@@ -2664,12 +2670,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         value is a 400 and a rid that is no radio of the hardware list a 404, both by name; a `band` is a 400 by name
         (G1-W5, DEC-W384bn). A mutating route reads it BEFORE it changes anything (G1-W5 B2)."""
         if "band" in request.values:
-            abort(make_response(_BAND_REFUSAL, 400))
+            _refuse(_BAND_REFUSAL, 400)
         rid = request.values.get("radio")
         if rid is None:
             return ""
         if not any(r.id == rid for r in _radios_mod.load(service._paths).radios):
-            abort(make_response(f"radio={rid!r} is not a radio of the hardware list", 404 if rid else 400))
+            _refuse(f"radio={rid!r} is not a radio of the hardware list", 404 if rid else 400)
         return rid
 
     @app.get("/logs/<target>")
@@ -2860,7 +2866,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         without a rid; a form naming a radio without an instance, or a disabled one, is a 404, a page shows its default."""
         copy, why = _instances.copy_of(service, stack_id, rid) if rid else (None, "")
         if why and refuse:
-            abort(make_response(why, 404))
+            _refuse(why, 404)
         return None if why else copy
 
     _BAND_REFUSAL = "band is a radio's attribute: use radio=<rid>"   # W3, G1-W3 B1/N3 (13.3, W312)
@@ -2869,10 +2875,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """W3 (13.2): the instance a Settings Save or Reset writes: its `radio`, required when the stack has one (no
         hardware list, or the daemon: the global settings); a `band` (form or query) is a 400 by name, never a radio's."""
         if "band" in request.values:
-            abort(make_response(_BAND_REFUSAL, 400))
+            _refuse(_BAND_REFUSAL, 400)
         rid = request.form.get("radio", "")
         if not rid and _instances.settings_choice(service, stack_id, "")["radio"]:
-            abort(make_response(f"{stack_id}'s settings are per radio: name the radio (radio=rN)", 400))
+            _refuse(f"{stack_id}'s settings are per radio: name the radio (radio=rN)", 400)
         return _settings_copy(stack_id, rid, refuse=True)
 
     def _daemon_param_form(stack_id):  # (rid, {PARAM: value}) from the submitted panel
