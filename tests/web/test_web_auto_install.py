@@ -760,7 +760,7 @@ def test_api_auto_install_200_with_symlinked_logs_dir(tmp_path, web):
     _register_log(paths, m, rid, "build-loraham-daemon", "LoRaHAM Daemon — Build log",
                   content=None)
     import tempfile
-    outside = Path(tempfile.mkdtemp())                            # genuinely OUTSIDE runtime root
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent))                            # genuinely OUTSIDE runtime root
     (outside / ai_mod.component_log_name(rid, "build-loraham-daemon")).write_text("SECRET\n")
     os.symlink(outside, tmp_path / "logs")                        # logs/ -> outside
     c, svc = _client(web, tmp_path)
@@ -778,7 +778,7 @@ def test_api_auto_install_200_with_unsafe_component_log_leaf(tmp_path, web):
     paths = Paths(runtime_root=tmp_path)
     import tempfile
     logs = tmp_path / "logs"; logs.mkdir()
-    secret = Path(tempfile.mkdtemp()) / "secret.txt"             # genuinely OUTSIDE runtime root
+    secret = Path(tempfile.mkdtemp(dir=tmp_path.parent)) / "secret.txt"             # genuinely OUTSIDE runtime root
     secret.write_text("TOP SECRET\n")
     rid = "c" * 32
     m = _seed_running_marker(paths, rid)
@@ -844,12 +844,12 @@ def test_full_run_id_binding_no_eight_hex_alias(tmp_path, web):
 
 # --- PRIMARY run-log GET path is fail-closed too (page + API), external target ------------
 
-def _external_logs_symlink(tmp_path, run_id, secret):
+def _external_logs_symlink(tmp_path, run_id, text):
     """Point tmp_path/logs at a directory genuinely OUTSIDE the runtime root that holds a
     primary run log with recognisable secret text. Returns the outside dir."""
     import os, tempfile
-    outside = Path(tempfile.mkdtemp())
-    (outside / (ai_mod.log_name_for(run_id) + ".log")).write_text(secret + "\n")
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent))
+    (outside / (ai_mod.log_name_for(run_id) + ".log")).write_text(text + "\n")
     os.symlink(outside, tmp_path / "logs")
     return outside
 
@@ -903,7 +903,7 @@ def test_prune_logs_fail_closed_escaping_symlink(tmp_path, web):
     # (the logs-root resolution was outside the guard and could 500 via build()/
     # spawn_web_job()); the external target is never read or deleted.
     import tempfile
-    outside = Path(tempfile.mkdtemp())
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent))
     victim = outside / "old-external.log"; victim.write_text("EXTERNAL-SECRET\n")
     os.symlink(outside, tmp_path / "logs")                       # logs/ -> outside
     c, svc = _client(web, tmp_path)
@@ -925,7 +925,7 @@ def test_build_reaching_prune_returns_typed_not_500(tmp_path, web):
     import tempfile
     from lhpc.core.services import ActionResult
     (tmp_path / "src" / "loraham-voice").mkdir(parents=True)
-    outside = Path(tempfile.mkdtemp()); (outside / "x.log").write_text("EXTERNAL-SECRET\n")
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent)); (outside / "x.log").write_text("EXTERNAL-SECRET\n")
     os.symlink(outside, tmp_path / "logs")
     c, svc = _client(web, tmp_path)
     res = svc.build("voice", apply=True)                         # reaches prune_logs()
@@ -939,7 +939,7 @@ def test_get_routes_200_with_escaping_logs_during_run(tmp_path, web):
     import tempfile
     rid = "c" * 32
     _seed_running_marker(Paths(runtime_root=tmp_path), rid)
-    outside = Path(tempfile.mkdtemp())
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent))
     (outside / (ai_mod.log_name_for(rid) + ".log")).write_text("EXTERNAL-SECRET\n")
     os.symlink(outside, tmp_path / "logs")
     c, _ = _client(web, tmp_path)
@@ -1035,8 +1035,8 @@ def test_prune_ephemeral_escaping_dirs_fail_closed(tmp_path, web):
     c, svc = _client(web, tmp_path)
     (tmp_path / "logs").mkdir()
     (tmp_path / "state").mkdir()
-    out_jobs = Path(tempfile.mkdtemp()); (out_jobs / "s.py").write_text("SENT-JOBS\n")
-    out_post = Path(tempfile.mkdtemp()); (out_post / "s.py").write_text("SENT-POST\n")
+    out_jobs = Path(tempfile.mkdtemp(dir=tmp_path.parent)); (out_jobs / "s.py").write_text("SENT-JOBS\n")
+    out_post = Path(tempfile.mkdtemp(dir=tmp_path.parent)); (out_post / "s.py").write_text("SENT-POST\n")
     os.symlink(out_jobs, tmp_path / "state" / "jobs")
     os.symlink(out_post, tmp_path / "state" / "post")
     assert svc.prune_logs() == 0                                 # no raise, nothing removed
@@ -1068,7 +1068,7 @@ def test_build_reaching_prune_typed_under_bad_log_dir(tmp_path, web):
     logs = tmp_path / "logs"; logs.mkdir()
     (logs / "bad.log").mkdir()
     (tmp_path / "state").mkdir()
-    out = Path(tempfile.mkdtemp()); (out / "s.py").write_text("EXT\n")
+    out = Path(tempfile.mkdtemp(dir=tmp_path.parent)); (out / "s.py").write_text("EXT\n")
     os.symlink(out, tmp_path / "state" / "jobs")
     c, svc = _client(web, tmp_path)
     res = svc.build("voice", apply=True)                        # reaches prune_logs()
@@ -1127,7 +1127,7 @@ def test_component_log_absent_vs_unsafe_distinguished(tmp_path, web):
     assert ai_mod.write_marker(paths, m)
     c, svc = _client(web, tmp_path)
     assert svc._read_named_log_chunk(absent, 0, 10)[0] == -2       # absent sentinel
-    outside = Path(tempfile.mkdtemp()) / "secret"; outside.write_text("S\n")
+    outside = Path(tempfile.mkdtemp(dir=tmp_path.parent)) / "secret"; outside.write_text("S\n")
     os.symlink(outside, logs / absent)                            # now a symlink -> unsafe
     assert svc._read_named_log_chunk(absent, 0, 10)[0] == -1       # unsafe sentinel
 

@@ -1175,17 +1175,15 @@ def test_stack_build_includes_buildable_libraries_dep_first(tmp_path):
     assert order.index("radiolib") < order.index("loraham-daemon")
 
 
-def test_build_launcher_never_bakes_secret_plaintext():
+def test_build_launcher_never_bakes_secret_plaintext(tmp_path):
     # Build-step @file secrets were resolved at RENDER time and baked cleartext
     # into the on-disk launcher .py (which is never pruned). The launcher must carry the
     # UNRESOLVED token and resolve on-host at exec time.
-    import tempfile
     from lhpc.core import commands
-    secret = tempfile.NamedTemporaryFile("w", delete=False, suffix="-xrpw")
-    secret.write("TOPSECRETpw\n")
-    secret.close()
+    secret = tmp_path / "pw-xrpw"
+    secret.write_text("TOPSECRETpw\n")
     steps = [{"argv": ["scripts/build.sh"],
-              "env": {"XR_PASSWORD": f"@file:{secret.name}", "XR_HOST": "10.0.2.2"}}]
+              "env": {"XR_PASSWORD": f"@file:{secret}", "XR_HOST": "10.0.2.2"}}]
     script = commands.render_build_launcher(steps, "/rt", "/rt/src/x")
     assert "TOPSECRETpw" not in script                    # secret NOT baked
     assert "@file:" in script                             # token carried instead

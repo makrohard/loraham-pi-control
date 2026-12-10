@@ -46,13 +46,12 @@ def _exclusive_held(paths) -> bool:
 
 
 @pytest.fixture()
-def cli(env, monkeypatch):
+def cli(env, monkeypatch, short_tmp_path):
     """`main` with the console ACTIVE, holding the controller-runtime lock SHARED until it is stopped: each
     systemctl call is recorded with the HEAD and the state/ + config/ files at that moment; the venv sync
     and the unit refresh are stubbed (not this behaviour) and record whether the lock is held EXCLUSIVE.
     A start brings the console up: it answers HTTP on its unix socket (a short path: a socket path is <= 107
     bytes)."""
-    import tempfile
     import threading
 
     from lhpc.adapters.cli.main import main
@@ -65,7 +64,7 @@ def cli(env, monkeypatch):
     calls.locked, calls.answer = [], {}
     console = calls.console = [selfupdate.controller_runtime_lock(env["paths"], exclusive=False)]
     console[0].__enter__()
-    sock_path, listeners, up = tempfile.mkdtemp(prefix="lhpc-web-") + "/lhpc-web.sock", [], threading.Event()
+    sock_path, listeners, up = str(short_tmp_path / "lhpc-web.sock"), [], threading.Event()
     threads = []
     calls.sock_path = sock_path
     monkeypatch.setattr(ControllerService, "_web_socket_path", lambda self: sock_path, raising=False)

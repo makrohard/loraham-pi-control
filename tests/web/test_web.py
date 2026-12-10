@@ -896,14 +896,12 @@ def test_loopback_set_is_exactly_localhost():
 
 # --- transient green start-note (meshcore-webui access hint) ---------------
 
-def test_start_note_for_started_component():
+def test_start_note_for_started_component(tmp_path):
     from lhpc.core.services import ControllerService, ActionResult
     from lhpc.core.outcomes import CompResult, Outcome
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
-    import tempfile, pathlib
-    svc = ControllerService(system=FakeSystem().system,
-                            paths=Paths(runtime_root=pathlib.Path(tempfile.mkdtemp())))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     verified = ActionResult(True, "ok", results=(
         CompResult(component="meshcore-webui", action="start", outcome=Outcome.VERIFIED),))
     assert svc.start_notes(verified) == ["Open the MeshCore Web UI via the LHPC Webserver page (enable its proxy for the meshcore stack)."]

@@ -10,6 +10,7 @@ SO_PEERCRED + AF_UNIX; skipped elsewhere.
 
 import contextlib
 import os
+import shutil
 import socket
 import tempfile
 import threading
@@ -57,6 +58,7 @@ def _echo_server():
     finally:
         srv.close()
         t.join(5)
+        shutil.rmtree(d, ignore_errors=True)
         assert not t.is_alive(), "echo-server thread did not terminate"
         if errs:
             raise errs[0]

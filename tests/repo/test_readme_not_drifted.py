@@ -39,11 +39,6 @@ _HW_START, _HW_END = "<!-- test:hw-table:start -->", "<!-- test:hw-table:end -->
 _BAND_PRESET_RE = re.compile(r"(\d+)\s*(?:→|->)\s*([A-Za-z0-9-]+)")
 
 
-def _svc():
-    return ControllerService(system=FakeSystem().system,
-                             paths=Paths(runtime_root=pathlib.Path(tempfile.mkdtemp())))
-
-
 def _apt_tokens(command_line: str) -> set:
     """Package tokens from one `sudo apt[-get] install ...` line — the generator's own rule:
     match the install command, then drop flag tokens (leading `-`). Trailing `# comments` are
@@ -66,7 +61,9 @@ def _between(text: str, start: str, end: str, path: pathlib.Path) -> str:
 
 def _generator_sets():
     # (core, gui, gps) — gpsd is a third, opt-in bucket (--with-gps).
-    core_cmds, gui_cmds, _gps_cmds = _svc()._declared_dep_scopes()
+    with tempfile.TemporaryDirectory() as d:       # removed again on exit
+        svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=pathlib.Path(d)))
+        core_cmds, gui_cmds, _gps_cmds = svc._declared_dep_scopes()
     core = set().union(*(_apt_tokens(c) for c in core_cmds)) if core_cmds else set()
     gui = set().union(*(_apt_tokens(c) for c in gui_cmds)) if gui_cmds else set()
     return core, gui

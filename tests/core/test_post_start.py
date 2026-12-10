@@ -538,14 +538,13 @@ def test_no_result_path_renders_inert_sidecar():
     assert "RESULT_REL = ()" in script
 
 
-def _meshcom_launcher(mc_callsign, saved=None):
-    import tempfile, pathlib
+def _meshcom_launcher(root, mc_callsign, saved=None):
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
     from lhpc.core import commands
     svc = ControllerService(system=FakeSystem().system,
-                            paths=Paths(runtime_root=pathlib.Path(tempfile.mkdtemp())))
+                            paths=Paths(runtime_root=root))
     qemu = svc.stack("meshcom").component("meshcom-qemu")
     cfg = dict(svc.stack_config("meshcom"))
     if saved is not None:
@@ -578,14 +577,14 @@ def test_an_operator_value_equal_to_a_template_marker_stays_literal(tmp_path, na
     assert owner[owner.index("--set-owner") + 1] == name
 
 
-def test_meshcom_n0call_refuses_to_render_the_required_setcall():
+def test_meshcom_n0call_refuses_to_render_the_required_setcall(tmp_path):
     """Same contract for the N0CALL placeholder: never silently satisfied, never sent."""
     from lhpc.core.commands import CommandError
     with pytest.raises(CommandError, match="would be skipped"):
-        _meshcom_launcher("N0CALL")
+        _meshcom_launcher(tmp_path, "N0CALL")
 
 
-def test_meshcom_empty_call_refuses_to_render_the_required_setcall():
+def test_meshcom_empty_call_refuses_to_render_the_required_setcall(tmp_path):
     """REVIEW-FOUND: `--setcall` is REQUIRED, so a skip guard that quietly drops it would make the
     launcher exit 0 and the run report "required post-start completed" without ever sending it.
     Identity enforcement refuses an empty callsign long before this, so it is unreachable in a
@@ -593,14 +592,14 @@ def test_meshcom_empty_call_refuses_to_render_the_required_setcall():
     not push an empty value at the node."""
     from lhpc.core.commands import CommandError
     with pytest.raises(CommandError, match="would be skipped"):
-        _meshcom_launcher("")
+        _meshcom_launcher(tmp_path, "")
 
 
-def test_meshcom_saved_call_schedules_retrying_setcall():
+def test_meshcom_saved_call_schedules_retrying_setcall(tmp_path):
     # The shipped step uses the STEPPED schedule [[8,8],[6,15],[26,30]] = 40 attempts over 904 s
     # (B2a: the documented worst Zero-2W boot + 60 s, so a guest reboot in the window's first minute
     # still gets its callsign; the old 168 s window expired with zero sends — live finding).
-    script, _ = _meshcom_launcher("XX0XXA")
+    script, _ = _meshcom_launcher(tmp_path, "XX0XXA")
     assert "setcall XX0XXA" in script and "'repeat': 40" in script
     assert "'label': 'callsign'" in script
     # The value form: the node's reported call is compared with ours, never a substring.
@@ -608,8 +607,8 @@ def test_meshcom_saved_call_schedules_retrying_setcall():
     assert step["probe_expect"] == "XX0XXA" and "probe_stop_on" not in step
 
 
-def test_meshcom_ephemeral_overrides_saved_and_leaves_config():
-    script, svc = _meshcom_launcher("XX0XXA-3", saved="XX0XXA")
+def test_meshcom_ephemeral_overrides_saved_and_leaves_config(tmp_path):
+    script, svc = _meshcom_launcher(tmp_path, "XX0XXA-3", saved="XX0XXA")
     assert "setcall XX0XXA-3" in script                       # ephemeral wins for this launch
     assert svc.stack_config("meshcom").get("mc_callsign") != "XX0XXA-3"   # saved not mutated
 
