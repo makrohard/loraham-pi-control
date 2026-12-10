@@ -664,7 +664,7 @@ def _op_inactive(op_svc, monkeypatch, apply_result, *, pip=None):
 
 
 def test_the_venv_sync_installs_the_locked_dependencies_hash_checked_then_lhpc_without_deps(op_svc, monkeypatch):
-    # A real advance syncs the venv in two steps: the runtime dependencies from requirements.lock with
+    # A real advance syncs the venv in two steps: the runtime dependencies from requirements.txt with
     # every file hash-checked, then LHPC itself with --no-deps, so pip takes nothing from the index
     # that the lock does not name.
     from lhpc.core.services import ActionResult
@@ -673,7 +673,7 @@ def test_the_venv_sync_installs_the_locked_dependencies_hash_checked_then_lhpc_w
     svc.self_update_apply_operator(force=True)
     pips = [c for c in fake.calls if c[1:4] == ["-m", "pip", "install"]]
     assert pips == [[sys.executable, "-m", "pip", "install", "--require-hashes", "--no-deps", "--force-reinstall", "-r",
-                     f"{root}/requirements.lock"],
+                     f"{root}/requirements.txt"],
                     [sys.executable, "-m", "pip", "install", "--no-deps", "--no-build-isolation", "-e",
                      str(root)]]
 

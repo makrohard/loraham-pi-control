@@ -6,6 +6,8 @@ Main features
 
 - Console: browser tabs show an icon; the menu rows' links (logs, page ›) and the log page tabs are larger tap
   targets; every form field has a name for screen readers.
+- The pinned dependency list is now `requirements.txt` (`requirements.lock` stays as a link to it), so GitHub's
+  dependency graph shows the exact versions a box installs.
 
 ## 0.16.2
 

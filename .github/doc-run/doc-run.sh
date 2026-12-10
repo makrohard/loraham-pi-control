@@ -156,10 +156,10 @@ stage_apt() {   # the tree's dependency script in the guest; the lists, its set,
 }
 stage_pip() {   # the tree's lock in the guest; its wheels downloaded by the guest's own Python
   local t0; t0=$(date +%s)
-  g 'mkdir -p doc-run/stage && cat > doc-run/stage/requirements.lock' < "$REPO/requirements.lock" \
+  g 'mkdir -p doc-run/stage && cat > doc-run/stage/requirements.txt' < "$REPO/requirements.txt" \
     || fail "stage=stage-pip (the lock was not written)"
   stage_fetch pip "timeout -k 10 $STAGE_T bash -c 'python3 -m venv doc-run/stage/pip && doc-run/stage/pip/bin/pip \
-download --require-hashes --no-deps -r doc-run/stage/requirements.lock -d doc-run/stage/wheels'"
+download --require-hashes --no-deps -r doc-run/stage/requirements.txt -d doc-run/stage/wheels'"
   say "stage pip rc 0 $(( $(date +%s) - t0 ))s"
 }
 apt_staged=0

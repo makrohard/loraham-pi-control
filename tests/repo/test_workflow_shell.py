@@ -210,7 +210,7 @@ def _retried_problem(line: str) -> str:
     ("retry 3 \\apt-get install -y x", "retries an install"),
     ('retry 3 "/usr/bin/apt-get" install -y x', "retries an install"),
     ('retry 3 "$VENV/bin/pytest" tests/', "retries a verdict"),
-    ('retry 3 "$RUNNER_TEMP/lockvenv/bin/python" -m pip install -q --require-hashes --no-deps -r requirements.lock',
+    ('retry 3 "$RUNNER_TEMP/lockvenv/bin/python" -m pip install -q --require-hashes --no-deps -r requirements.txt',
      ""),                                                                   # ci.yml's own retried acquisition
 ])
 def test_the_retry_guard_reads_the_program_sudo_runs(line, why):

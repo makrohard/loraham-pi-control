@@ -572,7 +572,7 @@ UPDATE = "sudo timeout -k 10 300 apt-get update -o APT::Update::Error-Mode=any"
 DRY = "bash doc-run/stage/bootstrap-deps.sh --dry-run"
 DOWNLOAD = "sudo timeout -k 10 300 apt-get install --download-only -y --no-install-recommends zstd nginx python3-venv"
 PIP_DL = ("timeout -k 10 300 bash -c 'python3 -m venv doc-run/stage/pip && doc-run/stage/pip/bin/pip download "
-          "--require-hashes --no-deps -r doc-run/stage/requirements.lock -d doc-run/stage/wheels'")
+          "--require-hashes --no-deps -r doc-run/stage/requirements.txt -d doc-run/stage/wheels'")
 BOUND = "/etc/apt/apt.conf.d/99doc-run-bound"
 BOUND_WRITE = f"sudo sh -c 'test ! -e {BOUND} && cat > {BOUND}.new && mv {BOUND}.new {BOUND}'"
 BOUND_RM = f"sudo rm -f {BOUND}"
@@ -670,7 +670,7 @@ def test_an_apt_stage_failure_that_is_no_transfer_is_a_failure(tmp_path, step, r
      DOWNLOAD.split(" -y ")[0]),                                            # any download call, whatever its set
     ({"fail_on": "cat > doc-run/stage/bootstrap-deps.sh"}, ("sudo apt-get update",),
      "stage=stage-apt (the script was not written)", UPDATE),
-    ({"fail_on": "cat > doc-run/stage/requirements.lock"}, (PIP_BLOCK,), "stage=stage-pip (the lock was not written)",
+    ({"fail_on": "cat > doc-run/stage/requirements.txt"}, (PIP_BLOCK,), "stage=stage-pip (the lock was not written)",
      PIP_DL),
 ])
 def test_a_stage_that_cannot_prepare_its_transfer_is_a_failure_and_the_block_does_not_run(tmp_path, kw, blocks,
@@ -692,11 +692,11 @@ def test_the_pip_stage_runs_right_before_the_pip_block_which_alone_reads_only_th
     prefix = f"PIP_NO_INDEX=1 PIP_FIND_LINKS={home}/doc-run/stage/wheels "
     cs = _cmds(g)
     at = _at(cs, PIP_DL)
-    assert cs[at - 1:at + 3] == ["mkdir -p doc-run/stage && cat > doc-run/stage/requirements.lock", PIP_DL,
+    assert cs[at - 1:at + 3] == ["mkdir -p doc-run/stage && cat > doc-run/stage/requirements.txt", PIP_DL,
                                  "mkdir -p doc-run && cat > doc-run/004.sh", prefix + _run_of("004")]
     assert [r.split("\t")[0] for r in runs(g)] == [
         _run_of("001"), _run_of("002"), _run_of("003"), prefix + _run_of("004"), _run_of("005")]
-    assert (home / "doc-run" / "stage" / "requirements.lock").read_bytes() == (REPO / "requirements.lock").read_bytes()
+    assert (home / "doc-run" / "stage" / "requirements.txt").read_bytes() == (REPO / "requirements.txt").read_bytes()
     # pip's own environment settings reach the block's processes
     assert f"pip {PIP_BLOCK[4:]} PIP_NO_INDEX=1 PIP_FIND_LINKS={home}/doc-run/stage/wheels" in (
         g / "tools.log").read_text().splitlines()

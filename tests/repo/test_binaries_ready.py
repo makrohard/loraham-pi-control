@@ -120,6 +120,6 @@ def test_the_page_step_runs_after_the_wait_in_a_venv_with_the_pinned_deps():
         "set -euo pipefail",
         ". .github/scripts/retry.sh",
         'python3 -m venv "$RUNNER_TEMP/binaries-ready"',
-        'retry 3 "$RUNNER_TEMP/binaries-ready/bin/pip" install -q --require-hashes --no-deps -r requirements.lock',
+        'retry 3 "$RUNNER_TEMP/binaries-ready/bin/pip" install -q --require-hashes --no-deps -r requirements.txt',
         '"$RUNNER_TEMP/binaries-ready/bin/python" .github/scripts/binaries_ready.py "$TARGET"',
     ]

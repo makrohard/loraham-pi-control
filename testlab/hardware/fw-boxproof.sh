@@ -277,7 +277,7 @@ if [ "$MODE" = live ]; then [ ! -e "$EVD/state" ] || stop "$EVD was used before"
   [ "$(cd "$REPO" && gh run view "$FWCI" --json headSha,conclusion -q '.headSha + " " + .conclusion')" = "$FWSHA success" ] || stop "FWCI is not a green run of FWSHA"; fi
 git -C "$REPO" fetch -q origin "$REF" || stop "fetch $REF"; git -C "$REPO" merge-base --is-ancestor "$FWSHA" FETCH_HEAD || stop "FWSHA is not on $REF"
 git -C "$REPO" merge-base --is-ancestor "$FROM" "$FWSHA" || { [ "$MODE" = dry ] && say "dry: FWSHA does not contain FROM (a live run STOPs here)" || stop "FWSHA does not contain $FROM (no fast-forward)"; }
-moved=$(git -C "$REPO" diff --name-only "$FROM" "$FWSHA" -- pyproject.toml requirements.lock deploy/ | tr '\n' ' '); [ -z "$moved" ] || stop "FROM..FWSHA moves $moved: the hand fast-forward is not enough (needs the documented update path)"
+moved=$(git -C "$REPO" diff --name-only "$FROM" "$FWSHA" -- pyproject.toml requirements.txt deploy/ | tr '\n' ' '); [ -z "$moved" ] || stop "FROM..FWSHA moves $moved: the hand fast-forward is not enough (needs the documented update path)"
 for l in "${LITS[@]}"; do [ "$(git -C "$REPO" grep -c -F -- "$l" "$FWSHA" -- lhpc | awk -F: '{n+=$NF} END{print n+0}')" -gt 0 ] || stop "literal '$l' is not in FWSHA's lhpc source"; done
 ok "prep: FWSHA on $REF, contains FROM, no dependency/unit move, ${#LITS[@]} literals present"
 

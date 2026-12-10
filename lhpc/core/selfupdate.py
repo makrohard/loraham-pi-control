@@ -842,7 +842,8 @@ APPLIED_RESTART_MESSAGE = "Update applied — restart the web console to load it
 # A proven divergence: apply_update's, and the operator's before it would stop the running console.
 DIVERGED_MESSAGE = "Update could not be applied — the local branch has diverged from upstream."
 
-LOCK_FILE = "requirements.lock"
+# The old name stays a tracked link to this file: a box updating from an older version syncs through it.
+LOCK_FILE = "requirements.txt"
 
 
 def venv_sync_argvs(python: str, root) -> list[list[str]]:
