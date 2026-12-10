@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Codespace starts from a lab image published at each release, every stack built; no prebuild.
+
 ## 0.16.5
 
 0.16.5 is a patch release; nothing breaks.

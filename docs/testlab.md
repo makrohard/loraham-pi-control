@@ -16,17 +16,16 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 ## Quick start (one click)
 
 1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control)**.
-   This repository keeps a [prebuild](#the-codespaces-prebuild), so the lab opens with every
-   stack built. Codespaces are **x86-only**. (A fork without its own prebuild, Settings →
-   Codespaces, needs repo admin, installs them on the first start: meshcom and meshtastic from
-   our x86 binaries.)
-2. Wait while it starts (without a prebuild it sets itself up first: install → `init` → `reset`).
+   The Codespace starts from the newest published [lab image](#the-lab-image), built at each
+   release with every stack built. Codespaces are **x86-only**. A Codespace on another branch
+   runs that branch's code with the release's stacks.
+2. Wait while it starts (it pulls the lab image first).
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
 
 The stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) come
-built from the prebuild; without a prebuild they install and build in the background after the
-console is up (the binary channel wherever our binaries cover the host:
+built in the image; in a lab without them (no `state/testlab/populated` marker) they install and
+build in the background after the console is up (the binary channel wherever our binaries cover the host:
 meshcom + meshtastic on aarch64 and x86_64; else source; log: `~/lhpc-populate.log`). To run
 one: **Apps** → the stack → **Start** (a stack is listed once its background install has fetched
 it; **Build → Start** if its build has not finished). Fault scenarios and traffic injection: the
@@ -56,26 +55,13 @@ voice's terminal variant are interactive TUIs LHPC never auto-spawns.
 
 ## Launch
 
-**Codespace:** the badge above builds from `.devcontainer/Dockerfile`, onCreate installs and
-builds every stack, and the console starts on **8770** (forwarded privately); a restart re-runs
+**Codespace:** the badge above starts from the [lab image](#the-lab-image), every stack built,
+and the console starts on **8770** (forwarded privately); a restart re-runs
 the idempotent start script, which also starts the fake gpsd and the APRS-IS sink again
 (`lhpc-testlab fakes`). Stack UIs: graywolf **8080**, meshcom **18083**, meshcore (it runs as meshcore@r2, the lab list's
 868 radio) Web UI **8921** (Companion TCP **5133**), meshtastic **9080** (a plain-HTTP socat bridge to
 meshtasticd's self-signed `:9443`, which the Codespace proxy 502s on). **8444, 8445, 8447, 8577, 8579,
 8580, 8581, 8582** are forwarded for stack proxy pages (the lab list's r1 and r2), which you create on the Webserver page.
-
-### The Codespaces prebuild
-
-The badge opens a Codespace from this repository's prebuild: its onCreate (`.devcontainer/oncreate.sh`) runs the
-lab setup and populate and fails unless every stack is ready, so a green prebuild is a fully provisioned lab.
-GitHub rebuilds it when it is triggered by hand: Settings → Codespaces → the prebuild configuration's **…** menu →
-**Manually trigger** (repo admin). Check the prebuild of a commit:
-
-```sh
-gh run list --workflow "Dev Environment Prebuilds" --branch main --json headSha,conclusion,databaseId
-```
-
-The run for the commit has conclusion `success`, and its log holds `onCreate: fully provisioned`.
 
 **Any container/box:**
 
@@ -100,6 +86,28 @@ the console's stack pages fail; run `lhpc-testlab reset`.
 Activation is a two-key latch: `LHPC_TESTLAB=1` in the environment AND the
 `state/testlab/enabled` marker from `init`; a production process lacks the env var and never
 activates. While active, every page carries the purple **TEST LAB — SIMULATED HARDWARE** banner.
+
+### The lab image
+
+The badge's Codespace starts from the public image `ghcr.io/makrohard/lhpc-testlab:latest`. The workflow
+`.github/workflows/lab-image.yml` builds it at each release tag `v*`: the base image of `.devcontainer/Dockerfile`,
+then `.devcontainer/lab.Dockerfile` runs `.devcontainer/oncreate.sh` in it (the lab setup and populate; it fails
+unless every stack is ready), then the image is started once and its console must answer. It pushes the tag's
+version, and `latest` when the tag is the newest release. A push to `dev` that touches `.devcontainer/`,
+`.dockerignore` or the workflow builds and checks the image and pushes nothing. In the Codespace, onCreate
+(`pip install -e . -e ./testlab`) installs the Codespace's own checkout over the image's. A red image run leaves
+the previous image in place until it is repaired (below). Check the runs:
+
+```sh
+gh run list --workflow lab-image.yml
+```
+
+Repair a release's image (the maintainer; needs write access): run the workflow on its tag. It pushes the
+version, and `latest` if the tag is the newest release; the git tag is never moved.
+
+```sh
+gh workflow run lab-image.yml --ref v0.X.Y
+```
 
 ## Scenarios and the Test Lab panel
 
@@ -311,6 +319,5 @@ meshtastic from their amd64 binaries.
 ## Codespaces costs
 
 A Codespace is billed to the account that opens it: compute per core-hour and storage per
-GB-month, against that account's free tier. The prebuild (its build minutes and storage) is billed
-to the repository owner. 4 cores build comfortably. Stop the codespace when done (auto-stop: 30 min idle by
+GB-month, against that account's free tier. Stop the codespace when done (auto-stop: 30 min idle by
 default); delete it to stop storage billing.

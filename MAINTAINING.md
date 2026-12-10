@@ -152,8 +152,7 @@ Before step 1 (each line was missed or found late in a real run):
    ([images](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md#routine-release)).
 10. Move the reference box to `main`, delete the release and merged topic branches, and rebase any
     open topic branch onto the new `dev`.
-11. Trigger the Codespaces prebuild of the new `main` and check it is green
-    ([testlab](docs/testlab.md#the-codespaces-prebuild)).
+11. Check the tag's `lab-image` run is green ([testlab](docs/testlab.md#the-lab-image)).
 
 ### Maintainer patch (`0.X.Y`)
 
