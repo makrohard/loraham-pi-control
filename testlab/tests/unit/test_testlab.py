@@ -1940,9 +1940,9 @@ def test_meshtastic_dashboard_link_forwards_to_bridge(monkeypatch):
                 '<a href="https://127.0.0.1:8080/">gw</a>'), 200, {"Content-Type": "text/html"}
     labweb.install(app)
     body = app.test_client().get("/x").get_data(as_text=True)
-    assert "https://demo-cs-9080.app.github.dev/" in body      # 9443 -> 9080 bridge
-    assert "demo-cs-9443" not in body                          # NOT the broken self-signed URL
-    assert "https://demo-cs-8080.app.github.dev/" in body      # other lab ports unchanged
+    # 9443 -> the 9080 bridge (never the broken self-signed URL); other lab ports to their own URL
+    assert body == ('<a href="https://demo-cs-9080.app.github.dev/">mesh</a>'
+                    '<a href="https://demo-cs-8080.app.github.dev/">gw</a>'), body
 
 
 # --- the reset's binary stacks: a failed download is the reset's failure, never hidden --------
