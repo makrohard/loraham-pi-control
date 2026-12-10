@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.16.6
 
-- The Codespace starts from a lab image published at each release, every stack built; no prebuild.
+0.16.6 is a patch release; nothing breaks.
+
+Main features
+
+- Test lab: the Codespace opens with every stack built, from a lab image published at each release.
 
 ## 0.16.5
 
