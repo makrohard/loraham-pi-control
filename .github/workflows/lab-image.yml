@@ -2,8 +2,8 @@
 # .devcontainer/Dockerfile plus .devcontainer/lab.Dockerfile, which runs oncreate.sh once, so every stack is built in
 # the image. A release tag `v*` builds it, checks that it starts, and pushes `<version>` and, when the tag is the
 # newest release, `latest`. A dev push that touches the image's files builds and checks it, and pushes nothing.
-# A red run pushes nothing: the previous `latest` stays. Repair a tag: `gh workflow run lab-image.yml --ref vX.Y.Z`
-# (docs/testlab.md "The lab image").
+# A run that fails before its push step pushes nothing: the previous `latest` stays. Repair a tag:
+# `gh workflow run lab-image.yml --ref vX.Y.Z` (docs/testlab.md "The lab image").
 name: lab-image
 
 on:

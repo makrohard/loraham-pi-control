@@ -95,8 +95,8 @@ then `.devcontainer/lab.Dockerfile` runs `.devcontainer/oncreate.sh` in it (the 
 unless every stack is ready), then the image is started once and its console must answer. It pushes the tag's
 version, and `latest` when the tag is the newest release. A push to `dev` that touches `.devcontainer/`,
 `.dockerignore` or the workflow builds and checks the image and pushes nothing. In the Codespace, onCreate
-(`pip install -e . -e ./testlab`) installs the Codespace's own checkout over the image's. A red image run leaves
-the previous image in place until it is repaired (below). Check the runs:
+(`pip install -e . -e ./testlab`) installs the Codespace's own checkout over the image's. A run that fails before
+its push leaves the previous image in place until it is repaired (below). Check the runs:
 
 ```sh
 gh run list --workflow lab-image.yml
