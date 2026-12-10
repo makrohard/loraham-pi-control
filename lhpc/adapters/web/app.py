@@ -31,6 +31,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path as _Path
+from typing import NoReturn
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from flask import (
@@ -249,10 +250,11 @@ _SECURITY_HEADERS = {
 }
 
 
-def _refuse(text: str, status: int):
+def _refuse(text: str, status: int) -> NoReturn:
     """A refusal by name, sent as plain text: its text can hold what the request sent (a radio, a stack), and a
     browser must never read that as markup."""
     abort(Response(text, status=status, mimetype="text/plain"))
+
 
 ServiceFactory = Callable[[], ControllerService]
 

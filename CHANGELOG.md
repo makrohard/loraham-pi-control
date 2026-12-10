@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Web UI: a refusal message (such as an unknown `radio` in a log page link) is sent as plain text, so a
-  crafted link can no longer put its own markup on that page.
+- Web UI: a refusal that names what the request sent (such as an unknown `radio` in a log page link) is sent as
+  plain text, so a crafted link can no longer put its own markup on that page.
 
 ## 0.16.3
 
