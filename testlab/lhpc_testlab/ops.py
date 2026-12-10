@@ -745,8 +745,8 @@ def _populate_state(svc) -> dict:
 def populate(svc) -> ActionResult:
     """Install + build the remaining headless stacks so they are STARTABLE out of the box,
     preferring OUR binary channel (lhpc-binaries) wherever a stack has one — no big builds
-    — and source otherwise. onCreate runs it once (a prebuild bakes the result); the
-    devcontainer's start.sh then RE-RUNS it detached, after the web console is already up,
+    — and source otherwise. The lab image bake runs it once (oncreate.sh in lab.Dockerfile);
+    the devcontainer's start.sh then RE-RUNS it detached, after the web console is up,
     until the `populated` marker lands — so first paint is instant, stacks light up as each
     finishes, and a build that failed on an earlier pass self-heals. Does NOT auto-start
     them (bands would collide).

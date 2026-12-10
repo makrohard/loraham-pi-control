@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# LHPC test-lab provisioning, split into two verbs so the PREBUILD path and the COLD path
+# LHPC test-lab provisioning, split into two verbs so the IMAGE BAKE path and the COLD path
 # share exactly one implementation:
 #   provision.sh setup      -> editable installs + Playwright + lab init + reset (idempotent)
 #   provision.sh populate   -> install + build every stack, RETRYING until the completion
 #                              marker lands, so a transient build failure self-heals
-# onCreate (prebuild-cached) runs BOTH end to end. start.sh runs `setup` only when a cold
-# Codespace never ran onCreate, then backgrounds `populate` so the web console is never
+# oncreate.sh (the lab image bake) runs BOTH end to end. start.sh runs `setup` only when a
+# cold container has no lab baseline, then backgrounds `populate` so the web console is never
 # blocked on multi-minute stack builds.
 #
 # NOTE: intentionally NOT `set -e`. Provisioning is best-effort and self-healing; a transient
@@ -41,8 +41,8 @@ populate() {
 }
 
 case "${1:-}" in
-    # setup is the PREREQUISITE (installs + baseline); a failure must be loud so onCreate
-    # fails the prebuild instead of baking a half-provisioned image. populate is best-effort.
+    # setup is the PREREQUISITE (installs + baseline); a failure must be loud so oncreate.sh
+    # fails the image bake instead of baking a half-provisioned image. populate is best-effort.
     setup) set -e; setup ;;
     populate) populate ;;
     *) echo "usage: provision.sh {setup|populate}" >&2; exit 2 ;;

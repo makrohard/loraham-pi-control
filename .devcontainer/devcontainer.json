@@ -1,8 +1,6 @@
 {
     "name": "LHPC Test Lab",
-    "build": {
-        "dockerfile": "Dockerfile"
-    },
+    "image": "ghcr.io/makrohard/lhpc-testlab:latest",
     "remoteUser": "lhpclab",
     "containerEnv": {
         "LHPC_SYSTEM_PROVIDER": "lhpc_testlab.provider:build",
@@ -14,7 +12,7 @@
         "DISPLAY": ":99",
         "LHPC_QEMU_MIN_FREE_INODES": "0"
     },
-    "onCreateCommand": "bash .devcontainer/oncreate.sh",
+    "onCreateCommand": "pip install -e . -e ./testlab",
     "postStartCommand": "bash .devcontainer/start.sh",
     "forwardPorts": [
         8770,

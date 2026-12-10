@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # postStart / postAttach: bring up the LHPC console FAST, then heal provisioning in the
-# background. A Codespaces prebuild has already run onCreate (setup + populate baked in), so
+# background. The lab image has already run oncreate.sh (setup + populate baked in), so
 # the guards below no-op and this just launches the server on :8770 (Codespaces forwards it
-# and opens a browser). Without a prebuild — or after a partial provision — it completes the
+# and opens a browser). Without the lab image — or after a partial provision — it completes the
 # `setup` prerequisite synchronously (the web server needs the lab package), serves the
 # console, then re-runs `populate` in the BACKGROUND until every stack is in — so first paint
 # is never blocked on multi-minute stack builds.
@@ -17,12 +17,12 @@ LOCK="$HOME/.lhpc-provision.lock"
 pgrep -x Xvfb >/dev/null 2>&1 || (setsid Xvfb :99 -screen 0 1280x800x24 \
     >/dev/null 2>&1 < /dev/null &)
 
-# Cold path — a Codespace created WITHOUT a prebuild never ran onCreate, so the lab package
+# Cold path — a container that is not the lab image never ran oncreate.sh, so the lab package
 # and baseline are missing. `setup` is a prerequisite for the web server, so it (only) runs
 # synchronously here. flock serializes it against a concurrent postAttach launching start.sh,
 # and the re-check inside the lock avoids a redundant second setup.
 if [ ! -e "$ROOT/state/testlab/enabled" ]; then
-    echo "no prebuild detected — running one-off setup (installs; slow)…"
+    echo "no baked lab detected — running one-off setup (installs; slow)…"
     ( exec 9>"$LOCK"; flock 9
       [ -e "$ROOT/state/testlab/enabled" ] || bash "$DIR/provision.sh" setup ) || true
 fi
@@ -56,7 +56,7 @@ else
     echo "console did not come up — see $LOG" >&2
 fi
 
-# Lab fakes (gpsd, APRS-IS sink): a Codespace start ends every process, a prebuild keeps none,
+# Lab fakes (gpsd, APRS-IS sink): a Codespace start ends every process, the image keeps none,
 # so start the ones that are down (never a reset: the built stacks stay). Own flock: postStart
 # and postAttach must not both find gpsd down and spawn two; bounded, so a stuck holder never
 # keeps this script from the steps below (exit 75 = lock busy).
@@ -76,7 +76,7 @@ if command -v socat >/dev/null 2>&1 && ! bridged; then
 fi
 
 # Heal populate in the BACKGROUND — stacks light up as each finishes, never blocking the
-# console. No-op when the `populated` marker is present (prebuild, or already healed). Because
+# console. No-op when the `populated` marker is present (the lab image, or already healed). Because
 # populate writes that marker ONLY when every stack is ready, a box with a failed stack has no
 # marker and re-populates. Gate on the CONTAINER-START id (PID 1's start time, stable across
 # attaches, new per Codespace stop/start) so a genuinely-unbuildable stack retries once per

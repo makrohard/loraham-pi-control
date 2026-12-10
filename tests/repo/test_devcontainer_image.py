@@ -4,8 +4,10 @@ import json
 import shlex
 
 import repo_paths
+import yaml
 
 DEVCONTAINER = repo_paths.REPO / ".devcontainer"
+WORKFLOW = repo_paths.REPO / ".github" / "workflows" / "lab-image.yml"
 
 
 def _env_of(dockerfile: str) -> dict:
@@ -23,3 +25,11 @@ def test_lab_image_bakes_the_codespace_env():
     env = _env_of((DEVCONTAINER / "lab.Dockerfile").read_text())
     assert {k: env.get(k) for k in container_env} == container_env
     assert "/home/lhpclab/.local/bin" in env["PATH"].split(":")
+
+
+def test_codespace_uses_the_published_lab_image():
+    """The Codespace pulls the image the workflow pushes (its `latest`), and never builds one itself."""
+    devcontainer = json.loads((DEVCONTAINER / "devcontainer.json").read_text())
+    pushed = yaml.safe_load(WORKFLOW.read_text())["env"]["IMAGE"]
+    assert "build" not in devcontainer
+    assert devcontainer["image"] == f"{pushed}:latest" == "ghcr.io/makrohard/lhpc-testlab:latest"
