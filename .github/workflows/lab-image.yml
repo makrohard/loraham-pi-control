@@ -1,0 +1,103 @@
+# The published lab image a Codespace starts from (.devcontainer/devcontainer.json `image`): the base image of
+# .devcontainer/Dockerfile plus .devcontainer/lab.Dockerfile, which runs oncreate.sh once, so every stack is built in
+# the image. A release tag `v*` builds it, checks that it starts, and pushes `<version>` and, when the tag is the
+# newest release, `latest`. A dev push that touches the image's files builds and checks it, and pushes nothing.
+# A red run pushes nothing: the previous `latest` stays. Repair a tag: `gh workflow run lab-image.yml --ref vX.Y.Z`
+# (docs/testlab.md "The lab image").
+name: lab-image
+
+on:
+  push:
+    tags: ['v*']
+    branches: [dev]
+    paths:                  # GitHub applies path filters to branch pushes only, never to tag pushes
+      - '.devcontainer/**'
+      - '.dockerignore'
+      - '.github/workflows/lab-image.yml'
+  workflow_dispatch:        # a repair: run it on the tag
+
+permissions:
+  contents: read
+  packages: write
+
+# Tag runs (push and repair) run one after the other, so `latest` moves in tag order; `queue: max` keeps every
+# pending tag run (the default keeps one, and a third run would cancel a waiting one). Dev runs have their own line.
+concurrency:
+  group: lab-image-${{ github.ref_type }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  IMAGE: ghcr.io/makrohard/lhpc-testlab
+
+jobs:
+  lab-image:
+    runs-on: ubuntu-24.04   # x86_64: Codespaces run x86_64 only
+    timeout-minutes: 90
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Check out (with tags, for the newest-tag check)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build the base image
+        run: |
+          . .github/scripts/retry.sh
+          backoff docker build -t lab-base -f .devcontainer/Dockerfile .devcontainer
+
+      - name: Bake the lab (oncreate.sh fails unless every stack is ready)
+        run: docker build --build-arg BASE=lab-base -t lab -f .devcontainer/lab.Dockerfile .
+
+      - name: Start check (console answers, every stack was ready at the bake)
+        run: |
+          . .github/scripts/containers.sh   # crun: the container of this step is removed when it ends
+          crun lab bash -c "bash .devcontainer/start.sh && curl -fsS --retry 120 --retry-delay 1 --retry-all-errors 127.0.0.1:8770/healthz && test -e /home/lhpclab/loraham-pi-control/state/testlab/populated"
+
+      - name: Image tags
+        run: |
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            echo "no push (not a tag): $GITHUB_REF"
+            exit 0
+          fi
+          tags=${GITHUB_REF_NAME#v}
+          newest=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          if [ "$GITHUB_REF_NAME" = "$newest" ]; then
+            tags="$tags latest"
+          fi
+          echo "tags: $tags (newest release tag: $newest)"
+          echo "TAGS=$tags" >> "$GITHUB_ENV"
+
+      - name: Push
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in $TAGS; do
+            docker tag lab "$IMAGE:$t"
+            docker push "$IMAGE:$t"
+          done
+          echo "pushed $IMAGE ($TAGS): $(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:${GITHUB_REF_NAME#v}")" >> "$GITHUB_STEP_SUMMARY"
+
+      # The job's last step, whatever came before: a create that landed after its step's cleanup (its client died
+      # mid-create) is removed here and fails the job. Inline, so it needs no checkout; bounded; this run's names only.
+      - name: Sweep this run's containers (fails on any left over)
+        if: always()
+        run: |
+          prefix="lhpc-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-"
+          rc=0
+          ids=$(timeout -k 5 "${LHPC_SWEEP_S:-60}" docker ps -aq --filter "name=^/?$prefix") || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::the container sweep could not list containers (docker ps rc $rc)"
+            exit 1
+          fi
+          [ -n "$ids" ] || exit 0
+          echo "::error::a step left containers, removed now: $(echo $ids)"
+          timeout -k 5 "${LHPC_SWEEP_S:-60}" docker rm -f $ids >/dev/null || echo "::error::the sweep's docker rm -f failed (rc $?)"
+          exit 1
