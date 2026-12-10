@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.16.4
 
-- Web UI: a refusal that names what the request sent (such as an unknown `radio` in a log page link) is sent as
-  plain text, so a crafted link can no longer put its own markup on that page.
+0.16.4 is a security patch release; nothing breaks.
+
+Main features
+
+- Web UI: refusal pages for invalid band or radio selections (such as an unknown `radio` in a log page link) are
+  sent as plain text, so a crafted link can no longer put its own markup on that page.
 
 ## 0.16.3
 
