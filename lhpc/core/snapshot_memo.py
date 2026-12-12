@@ -292,10 +292,10 @@ _RF_NATIVE_TRACE = ("state/locks/", "state/locks/rflog-rf-meshtastic.log.lock",
 _RF_INSTANCE_TRACE = ("state/locks/", "state/locks/rflog-rf-meshtastic.log.lock",
                       "logs/r*/rf-meshtastic.log", "logs/r*/rf-meshtastic.log.1")
 SNAPSHOT_NEUTRAL_WRITERS: dict[str, tuple[str, ...]] = {
-    # `_gps_direct_sample`: reslock.operation_lock on `claim.gps.<device>` (service_params.py:2274;
+    # `_gps_direct_sample`: reslock.operation_lock on `claim.gps.<device>` (service_gps.py;
     # the lock file stays, the owner record is removed on release), and `_gps_read_device`
-    # (:2315) -> gps_bridge._configure_port: termios.tcsetattr on the idle receiver (raw mode,
-    # the configured baud; gps_bridge.py:878). The tty mode is no snapshot input: termios is
+    # -> gps_bridge._configure_port: termios.tcsetattr on the idle receiver (raw mode,
+    # the configured baud). The tty mode is no snapshot input: termios is
     # used only in gps_bridge.py (the feed and this sample), never in status.py, probes/ or
     # services.py; the snapshot checks no GPS device at all.
     "gps_monitor": ("state/locks/", "state/locks/claim.gps.*.lock", "state/locks/claim.gps.*.owner",

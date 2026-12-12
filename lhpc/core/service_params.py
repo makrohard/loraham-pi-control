@@ -1,4 +1,4 @@
-"""Param & config resolution, saves, config-file generation, and daemon-parameter application.
+"""Param and config resolution, config saves and reset, file config values, boot restore, hardware setup, remotes.
 
 Mixin of ControllerService (state/constants on the facade). """
 from __future__ import annotations
