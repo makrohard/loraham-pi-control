@@ -446,8 +446,7 @@ class GpsOpsMixin:
         from . import reslock
         held = {"state": "held", "device": plan.device, "nmea_ok": False}
         deadline = time.monotonic() + self._MONITOR_HOLD_BUDGET_S
-        owned, detail = _gps.gpsd_owns_device(plan.device, _gps.AUTO_GPSD_HOST,
-                                              _gps.AUTO_GPSD_PORT, timeout=1.0)
+        owned, detail = _gps.local_gpsd_owns(plan.device, timeout=1.0)
         if owned is not False:
             held["note"] = ("cannot establish that the device is free" +
                             (f" ({detail})" if detail else "") +
@@ -540,7 +539,7 @@ class GpsOpsMixin:
         turn GPS on or off. With no fields it reports the current setting.
         """
         from . import config as _config
-        from .gps import gpsd_owns_device
+        from .gps import local_gpsd_owns
         if not fields:
             v = self.gps_settings()
             det = [f"  source:  {v['source']}"]
@@ -609,7 +608,7 @@ class GpsOpsMixin:
         # A direct device that gpsd already owns is the one combination that looks fine and
         # then fails intermittently — two readers on one receiver. Warn at set time.
         if v["source"] == "nmea" and v["device"]:
-            owned, detail = gpsd_owns_device(v["device"], v["host"], v["port"])
+            owned, detail = local_gpsd_owns(v["device"])
             if owned is True:
                 details.append(f"  WARNING: local gpsd already owns {detail} — starting a stack in "
                                "this mode will be refused; use --source gpsd instead")

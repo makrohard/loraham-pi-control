@@ -13,6 +13,8 @@
   other radio's service or drops its post-start warning.
 - CLI: a declined `lhpc stack start <stack>@<radio> --join` saves nothing, `lhpc test --tx` names a band that has
   no radio, `lhpc --help` hides internal commands, a busy `lhpc install` names a working retry.
+- GPS: `lhpc gps --source nmea` checks whether this box's gpsd holds the receiver, not a gpsd on another
+  box kept from an earlier `--source gpsd --host` setting.
 
 ## 0.16.7
 

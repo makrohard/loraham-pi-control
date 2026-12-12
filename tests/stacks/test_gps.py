@@ -619,8 +619,24 @@ def test_ownership_is_checked_against_the_LOCAL_gpsd_not_a_retained_remote_host(
 
     asked = []
     monkeypatch.setattr(gps_mod, "gpsd_owns_device",
-                        lambda dev, host, port: (asked.append((host, port)), (False, ""))[1])
+                        lambda dev, host, port, timeout=3.0: (asked.append((host, port)), (False, ""))[1])
     svc.gps_block("meshtastic")
+    assert asked == [("127.0.0.1", 2947)], f"must ask the LOCAL gpsd, asked {asked}"
+
+
+def test_set_gps_asks_the_local_gpsd_like_the_start_gate(tmp_path, monkeypatch):
+    """The set-time check of `lhpc gps --source nmea` (`set_gps`) asks the same endpoint as the start gate above:
+    a gpsd host kept from an earlier `--source gpsd --host` setting cannot hold this receiver."""
+    svc = _svc(tmp_path)
+    save_gps(svc._paths, source="gpsd", host="192.168.1.5", port=2948)   # another box, retained
+    svc._invalidate_config()
+
+    asked = []
+    monkeypatch.setattr(gps_mod, "gpsd_owns_device",
+                        lambda dev, host, port, timeout=3.0: (asked.append((host, port)), (False, ""))[1])
+    res = svc.set_gps(source="nmea", device="/dev/null")
+    assert res.ok, res.summary
+    assert svc.config().gps.host == "192.168.1.5", "the other box's host is still on disk"
     assert asked == [("127.0.0.1", 2947)], f"must ask the LOCAL gpsd, asked {asked}"
 
 

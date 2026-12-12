@@ -393,6 +393,12 @@ def gpsd_owns_device(device: str, host: str, port: int,
     return False, ""
 
 
+def local_gpsd_owns(device: str, timeout: float = 3.0) -> tuple[bool | None, str]:
+    """`gpsd_owns_device` asked of THIS box's gpsd. In direct-NMEA mode `[gps] host`/`port` are leftovers of an
+    earlier gpsd setting, maybe another box, which cannot hold this receiver."""
+    return gpsd_owns_device(device, AUTO_GPSD_HOST, AUTO_GPSD_PORT, timeout=timeout)
+
+
 # QEMU creates this inside the MeshCom source tree (`server=on,wait=off`) and the feed
 # CONNECTS to it. Kept in one place so the orientation cannot be re-guessed at a call site.
 MESHCOM_SOURCE_REL = ("src", "meshcom-qemu-raspi", ".run", "gps-uart1.sock")

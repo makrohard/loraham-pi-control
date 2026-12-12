@@ -501,7 +501,7 @@ class LifecycleOpsMixin:
         Empty for stacks with no GPS consumer, and for `off`/`fixed`/remote gpsd, which open
         no local device at all.
         """
-        from .gps import gpsd_owns_device
+        from .gps import local_gpsd_owns
         # A start may name a COMPONENT (sideband, meshcom-qemu). Normalizing to the owner
         # stack is what makes a direct component start obey the same gate as its stack.
         raw = target
@@ -549,11 +549,7 @@ class LifecycleOpsMixin:
             return "", []
         if not plan.claims_device:
             return "", []
-        # Ask the LOCAL gpsd, never the retained host. In direct-NMEA mode `host`/`port` are
-        # leftovers from whenever gpsd was last configured; if that was a remote box, querying
-        # it would ask a machine that cannot possibly hold THIS receiver and cheerfully report
-        # the device free while a local gpsd was holding it.
-        owned, detail = gpsd_owns_device(plan.device, "127.0.0.1", 2947)
+        owned, detail = local_gpsd_owns(plan.device)
         if owned is True:
             return (f"the position source reads {plan.device} directly, but the local gpsd already "
                     "owns that receiver — two readers on one device lose fixes intermittently; "
