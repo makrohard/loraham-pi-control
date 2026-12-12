@@ -293,12 +293,13 @@ def test_start_fails_when_ownership_record_cannot_persist(tmp_path, monkeypatch)
     # A start whose ownership record can't be written must NOT report success — the
     # just-spawned session is cleaned up and the launch fails.
     from lhpc.core.lifecycle import Lifecycle
+    import radios_fixture
     from lhpc.core import runtime_fs
     from lhpc.core.config import Config, OperatorConfig
     from lhpc.core.model import Component, ComponentKind, Stack
     cleaned = []
     life = Lifecycle(Paths(runtime_root=tmp_path), (), Config(operator=OperatorConfig()),
-                     FakeSystem().system, spawn=lambda argv, log, cwd=None, env=None: 4321)
+                     FakeSystem().system, spawn=lambda argv, log, cwd=None, env=None: radios_fixture.NO_PID)
     life.OBSERVE_TIMEOUT_S = 0.0
     monkeypatch.setattr(runtime_fs, "atomic_write",
                         lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))

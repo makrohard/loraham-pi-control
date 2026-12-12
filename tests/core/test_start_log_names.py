@@ -19,7 +19,7 @@ COMP = Component(id="c", name="c", kind=ComponentKind.SERVICE, run_argv=("true",
 def _life(tmp_path, monkeypatch, logs):
     def spawn(argv, log, cwd=None, env=None):
         logs.append(log.name)
-        return 4321
+        return radios_fixture.NO_PID
     life = Lifecycle(Paths(runtime_root=tmp_path), (), Config(operator=OperatorConfig()), FakeSystem().system,
                      spawn=spawn)
     life.OBSERVE_TIMEOUT_S = 0.0

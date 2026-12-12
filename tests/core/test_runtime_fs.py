@@ -8,6 +8,8 @@ import time
 import pytest
 import fcntl
 import tomllib
+
+import radios_fixture
 from lhpc.core import runtime_fs, jobs, wrapper_runtime, validators, manifest as manifest_mod
 from lhpc.core import jobs as jobs_mod
 from lhpc.core.paths import Paths, PathContainmentError
@@ -164,7 +166,7 @@ def test_concurrent_post_launchers_are_unique(tmp_path, monkeypatch):
     def fake_runner(argv, log):
         captured.append(argv[1])
         r, w = os.pipe(); os.close(r)
-        return 4321, w                                         # (pid, arm_write_fd)
+        return radios_fixture.NO_PID, w                        # (pid, arm_write_fd)
     monkeypatch.setattr(life, "_spawn_post_runner", fake_runner)
     comp = Component(id="c", name="c", kind=ComponentKind.SERVICE, readiness="process",
                      run_argv=("true",), post_steps=({"kind": "delay", "seconds": 0},))

@@ -79,7 +79,8 @@ def test_k8_the_started_tnc_of_kiss_at_r2_runs_on_r2s_band_and_sockets(tmp_path,
 
     def life(s):
         lc = Lifecycle(s._paths, s.stacks(), s.config(), s._system,
-                       spawn=lambda argv, log, cwd=None, env=None: spawned.append((log.name, list(argv))) or 4321)
+                       spawn=lambda argv, log, cwd=None, env=None: (
+                           spawned.append((log.name, list(argv))) or radios_fixture.NO_PID))
         lc.OBSERVE_TIMEOUT_S = 0.0
         monkeypatch.setattr(lc, "record_launch", lambda *a, **k: True)
         return lc
