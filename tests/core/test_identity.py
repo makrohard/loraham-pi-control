@@ -391,7 +391,6 @@ def test_global_change_marking_is_band_aware(tmp_path, monkeypatch):
     assert "lhpc stack restart chat@r1" in (r.next_commands or [])
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_global_change_is_atomic_and_lock_serialized(tmp_path, monkeypatch):
     # the [operator] patch and the restart markers are ONE all-or-recoverable
     # transaction inside ONE config-lock critical section.
@@ -414,7 +413,10 @@ def test_global_change_is_atomic_and_lock_serialized(tmp_path, monkeypatch):
     svc._invalidate_config()
     assert svc.config().operator.callsign == "XX0XXA"        # old value restored
     assert svc.restart_required("chat") is None              # no orphaned marker
-    # lock serialization: a held config lock refuses typed, mutating nothing
+    # lock serialization: a held config lock refuses typed, mutating nothing. The REAL lock, with a short wait
+    # (its default is bound at definition time, so the constant alone does not reach it).
+    real_lock = cfgmod2.config_lock
+    monkeypatch.setattr(cfgmod2, "config_lock", lambda paths, timeout=None: real_lock(paths, timeout=0.05))
     with cfgmod2.config_lock(Paths(runtime_root=tmp_path)):
         r3 = svc.set_operator_identity(callsign="XX0XXB")
     assert not r3.ok and "busy" in r3.summary
@@ -435,9 +437,12 @@ def test_a_busy_config_lock_reaches_the_identity_save_unchanged(tmp_path, monkey
     def busy(paths, timeout=0):
         raise cfgmod.ConfigLockBusy("held by another save")
         yield
+    before = svc.config().operator.callsign
     monkeypatch.setattr(cfgmod, "config_lock", busy)
     r = svc.set_operator_identity(callsign="XX0XXB")
     assert (r.ok, r.summary) == (False, "settings not saved — held by another save")
+    svc._invalidate_config()
+    assert svc.config().operator.callsign == before                 # nothing saved past the busy lock
 
 
 def test_poststart_refuses_bad_identity_before_any_runner_cancellation(tmp_path, monkeypatch):
