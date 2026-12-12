@@ -982,8 +982,11 @@ def test_uninstall_keeps_a_listed_instances_app_data(tmp_path):
 
 @pytest.mark.parametrize("leftover,kept", [("state/r3/meshcore", True), ("state/r100", False)])
 def test_install_takes_an_instances_app_data_as_remainder(tmp_path, leftover, kept):
+    # The run ends at the clone (a fake git with no source fails it): after the remainder decision, before the venv
+    # and pip step that would reach an index (D6).
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"; _remainder(root)
     (root / leftover).mkdir(parents=True)
-    r = _run(INSTALL, ["--target", str(root)], home, _fake_bin(tmp_path, git_src=REPO))
-    assert ("not a managed stack's app data" not in (r.stdout + r.stderr)) is kept, r.stdout + r.stderr
+    r = _run(INSTALL, ["--target", str(root)], home, _fake_bin(tmp_path, git_src=tmp_path / "no-source"))
+    out = r.stdout + r.stderr
+    assert ("not a managed stack's app data" not in out, "==> 1/4" in out, "==> 2/4" in out) == (kept, kept, False), out
