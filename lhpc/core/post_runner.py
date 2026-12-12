@@ -179,6 +179,13 @@ def _main_gone_stop(rest):
         _record(entry)
     sys.exit(1 if req else 0)
 
+def _main_gone(s, si):
+    # The bound main is gone at step s (STEPS[si]). A required step that never ran is not a success;
+    # an optional one ends the run by the steps left: no further side effects, a required rest fails.
+    if not s.get("optional", True):
+        sys.exit(1)
+    _main_gone_stop(STEPS[si + 1:])
+
 def _why_stop(end):
     # THE exit test of every wait: the bound main gone, else the step's deadline passed; None = go on.
     if not _main_ok():
@@ -293,9 +300,7 @@ for _si, s in enumerate(STEPS):
             if not _main_ok():
                 _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone",
                          "rc": None, "attempts": 0, "elapsed_s": 0.0})
-                if not s.get("optional", True):
-                    sys.exit(1)         # a required step that never ran is not a success
-                _main_gone_stop(STEPS[_si + 1:])   # no further side effects; a required rest fails
+                _main_gone(s, _si)   # no further side effects; a required rest fails
             rc, err, cut = None, "", None    # cut: (outcome, detail) of an exec that timed out or could not start
             try:
                 # stdout stays DEVNULL (the volume source); ONLY stderr is captured, re-emitted
@@ -314,9 +319,7 @@ for _si, s in enumerate(STEPS):
             if not _main_ok():          # every outcome of an exec that ran up to 120 s counts only for a main still running
                 _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone", "rc": rc,
                          "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1)})
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])
+                _main_gone(s, _si)
             if cut:
                 _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": cut[0],
                          "rc": None, "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1), "detail": cut[1]})
@@ -335,9 +338,7 @@ for _si, s in enumerate(STEPS):
             if not _main_ok():
                 _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
                          "outcome": "main-gone", "attempts": 0, "elapsed_s": 0.0})
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])   # bound main already gone -> do not even wait
+                _main_gone(s, _si)   # bound main already gone -> do not even wait
             end, tries = t0 + s["timeout"], 0
             while True:                 # the scan's exits: _why_stop before each try, sleep and the commit
                 oc = _why_stop(end)
@@ -361,9 +362,7 @@ for _si, s in enumerate(STEPS):
             _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
                      "outcome": oc, "attempts": tries, "elapsed_s": round(time.monotonic() - t0, 1)})
             if oc == "main-gone":
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])   # main lost mid-wait: no further step runs
+                _main_gone(s, _si)   # main lost mid-wait: no further step runs
             if oc != "ready" and not s.get("optional", True):
                 sys.exit(1)             # a required endpoint that never appears fails
         elif k == "log_wait":
@@ -372,9 +371,7 @@ for _si, s in enumerate(STEPS):
             if not _main_ok():
                 _record({"kind": "log_wait", "label": _lbl, "path": s["path"], "outcome": "main-gone",
                          "attempts": 0, "elapsed_s": 0.0})
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])
+                _main_gone(s, _si)
             # ONE clock per step (a reboot re-reads, never restarts it); a shares_clock group's waits all end by
             # the group's start + their timeout (the stored start is never later than this one's)
             end = (_CLOCKS.setdefault(s["clock"], t0) if s.get("clock") else t0) + s["timeout"]
@@ -388,9 +385,7 @@ for _si, s in enumerate(STEPS):
                                                                          "; scanned the first %d MiB of a larger log"
                                                                          % (_CAP >> 20) if big else ""))
             if oc == "main-gone":
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])   # main lost mid-wait: no further step runs
+                _main_gone(s, _si)   # main lost mid-wait: no further step runs
             if oc != "ready" and not s.get("optional", True):
                 sys.exit(1)                       # a required line that never appears fails the launcher
         elif k == "tcp_send":
@@ -468,9 +463,7 @@ for _si, s in enumerate(STEPS):
                     _done("main-gone", i)
                     # exit WITHOUT sending — never hit a restarted main; a required send failed,
                     # and so does an optional one with a required step still to come
-                    if not s.get("optional", True):
-                        sys.exit(1)
-                    _main_gone_stop(STEPS[_si + 1:])
+                    _main_gone(s, _si)
                 acked = False
                 try:
                     if probing:
@@ -568,9 +561,7 @@ for _si, s in enumerate(STEPS):
             if not _main_ok():           # a probe or ack read takes up to 30 s: no result counts for a main gone since
                 sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop\n" % (s["host"], s["port"]))
                 _done("main-gone", n)
-                if not s.get("optional", True):
-                    sys.exit(1)
-                _main_gone_stop(STEPS[_si + 1:])
+                _main_gone(s, _si)
             if skipped:
                 _done("probe-matched", n)
                 continue                 # desired state already present
