@@ -80,7 +80,7 @@ def test_w2_7_the_daemon_start_reads_no_band_setting():
     # the start plan and the start loop never read a band-keyed setting, which two radios of one band would share.
     rs = ast.parse((CORE / "radio_start.py").read_text())
     assert _names(rs) & BAND_READERS == set()
-    ops = ast.parse((CORE / "service_lifecycle_ops.py").read_text())
+    ops = ast.parse((CORE / "service_daemon.py").read_text())
     ensure = next(n for n in ast.walk(ops) if isinstance(n, ast.FunctionDef) and n.name == "_ensure_daemon")
     assert _names(ensure) & BAND_READERS == set()
 
