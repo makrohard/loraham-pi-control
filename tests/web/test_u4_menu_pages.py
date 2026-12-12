@@ -229,6 +229,27 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
             assert _comparable(page) == _comparable(here), (owner, mid)
 
 
+def test_a_page_that_shows_a_lazy_level_loads_what_fills_and_wires_it(tmp_path, web):
+    """A lazy level's body arrives on its first open (stacklazy.js); the Install Stacks level's form and run poller
+    are wired by auto_install.js. Every page that shows such a level, the Stacks page and each level's own page
+    (every link of the tree page), loads both, or the level opens empty there."""
+    c, _svc = _client(web, tmp_path, installed=every_stack())
+    pages = ["/stacks"] + sorted({a["href"].split("?")[0] for a in parse(_html(c, "/stacks/menus")).find("a")
+                                  if re.fullmatch(r"/stacks/[^/]+/menu/[^/]+", a["href"].split("?")[0])})
+    lazy_pages, misses = [], []
+    for path in pages:
+        doc = parse(_html(c, path))
+        urls = [d["data-body-url"] for d in doc.find("div", class_="lazy-body")]
+        if not urls:
+            continue
+        lazy_pages.append(path)
+        scripts = {s["src"].rsplit("/", 1)[-1].split("?")[0] for s in doc.find("script") if s["src"]}
+        needs = {"stacklazy.js"} | ({"auto_install.js"} if "/auto-install/body" in urls else set())
+        misses += [(path, js) for js in sorted(needs - scripts)]
+    assert [p for p in lazy_pages if p != "/stacks"], lazy_pages        # some level's own page shows a lazy level
+    assert misses == [], misses
+
+
 def test_a_level_with_an_own_page_has_one_page(tmp_path, web):
     # U5 (rule 21): the daemon row's Hardware submenu has /hardware as its page: its "page ›" and its tree entry
     # link it, and its level URL answers 302 there (one block, one page).

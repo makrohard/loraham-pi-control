@@ -70,3 +70,14 @@ def test_a_start_from_the_level_returns_to_it_open_with_its_message(tmp_path, mo
     assert [p for p, _ in posts] == ["/auto-install/start"] and "from=tree" in posts[0][1]
     page.wait_for_selector(f"{LEVEL}[open] #ai-form")            # the level reopened and its body landed
     assert "auto-install run started" in page.text_content(f".stackrow-wrap:has(> {LEVEL}) > .panel-result")
+
+
+def test_the_level_opens_with_its_wired_form_on_the_install_levels_own_page(flask_page):
+    """The same level on the Install level's own page (its "page ›"): a click fetches its body and the form is wired
+    there too, as on Apps."""
+    page, _posts = flask_page(path="/stacks/controller/menu/controller-install")
+    page.wait_for_load_state("networkidle")
+    _open_level(page)
+    page.check(f"{LEVEL} #ai-all-install")                       # initForm ran: the All row sets every row
+    assert page.eval_on_selector_all(f"{LEVEL} input.ai-install:not([disabled])",
+                                     "els => els.length > 0 && els.every(e => e.checked)")
