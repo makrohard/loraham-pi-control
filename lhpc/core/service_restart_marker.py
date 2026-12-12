@@ -106,6 +106,8 @@ class RestartMarkerMixin:
                 launched={_key(c, p): _pre_effective(k, c, p) for k, c, p in marked})
         return ("state", _rr.marker_path(self._paths, mkey), _render_marker, 0o600)
 
+    # ---- durable restart-required state (schema, read, merge, clear: restart_required.py) ------
+
     def active_config_consumer(self, stack_id: str, *, fresh: bool = False, inst=None) -> tuple[bool, str]:
         """Is this stack a LIVE consumer of its saved configuration, and on which band?
 

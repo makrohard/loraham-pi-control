@@ -4,7 +4,8 @@ NORMALIZE turns the submitted names into identified parameters and requested cha
 which stored keys they set or clear; it runs before the config lock and learns about the stacks
 only through the values and callables it is given. DECIDE for a store file (`overlay`) is called
 inside the transaction with the file read there. Reading the current state under the lock, the
-rechecks, the restart-marker decision and the journalled commit stay in `service_params.py`.
+rechecks and the journalled commit stay in `service_params.py`, the restart-marker decision in
+`service_restart_marker.py`.
 """
 from __future__ import annotations
 

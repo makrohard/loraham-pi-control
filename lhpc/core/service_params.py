@@ -1029,8 +1029,6 @@ class ParamsConfigMixin:
             hints.append("Runtime change — applied live.")
         return hints
 
-    # ---- durable restart-required state (schema, read, merge, clear: restart_required.py) ------
-
     @invalidates_snapshot
     def save_component_remote(self, component_id: str, url: str) -> ActionResult:
         """Override (or clear, if url is blank) a component's GitHub remote. A shared source
