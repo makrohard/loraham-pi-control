@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Reticulum build log names the Sideband install on the step that runs it, not on a later short step.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.
