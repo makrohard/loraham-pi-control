@@ -61,7 +61,8 @@ the idempotent start script, which also starts the fake gpsd and the APRS-IS sin
 (`lhpc-testlab fakes`). Stack UIs: graywolf **8080**, meshcom **18083**, meshcore (it runs as meshcore@r2, the lab list's
 868 radio) Web UI **8921** (Companion TCP **5133**), meshtastic **9080** (a plain-HTTP socat bridge to
 meshtasticd's self-signed `:9443`, which the Codespace proxy 502s on). **8444, 8445, 8447, 8577, 8579,
-8580, 8581, 8582** are forwarded for stack proxy pages (the lab list's r1 and r2), which you create on the Webserver page.
+8580, 8581, 8582** are forwarded for stack proxy pages (the lab list's r1 and r2), which you create on the Webserver page;
+**8446, 8448–8451** for a page saved on the old positional default.
 
 **Any container/box:**
 
@@ -297,8 +298,8 @@ meshtastic from their amd64 binaries.
 
 - It never runs in a release run (a push to `main` or a dispatch with `release_verify=true`): its
   `if:` is the exact negation of `release-verify`'s, so it cannot hold `slow-build` or keep a
-  release automation from re-running the arm jobs of that run. It runs on `dev` pushes, pull
-  requests and plain dispatches.
+  release automation from re-running the arm jobs of that run. It runs in every other run: `dev`
+  pushes, pull requests and dispatches, a `pc_verify=true` one too.
 - Its lab logs upload as `testlab-logs-testlab-x86`; the arm job's stay `testlab-logs-testlab`.
 - The PC check, the job `release-verify-x86`, runs `release-verify`'s own steps on the same x86_64
   runner, only in a dispatch with `pc_verify=true`. That run and its concurrency group are its own:
