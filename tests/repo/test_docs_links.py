@@ -137,13 +137,14 @@ def test_contents_opens_each_page_and_lists_every_section():
     for page in pages:
         sections = [(title, anchor) for level, title, anchor in _headings(page) if level == 2]
         if not sections:
+            wrong.append(f"{page}: no '## Contents' (no '## ' section at all)")
             continue
         if sections[0][0] != "Contents":
             wrong.append(f"{page}: first '## ' is {sections[0][0]!r}, not 'Contents'")
             continue
-        text = (ROOT / page).read_text()
-        toc = text.split("\n## Contents", 1)[1].split("\n## ", 1)[0]
-        listed = set(re.findall(r"\]\(#([^)]+)\)", toc))
+        h2 = [n for n, line in _lines(page) if (m := _HEADING.match(line)) and len(m.group(1)) == 2]
+        end = h2[1] if len(h2) > 1 else float("inf")
+        listed = {target[1:] for _, n, target in _links([page]) if h2[0] < n < end and target.startswith("#")}
         missing = [title for title, anchor in sections[1:] if anchor not in listed]
         if missing:
             wrong.append(f"{page}: '## Contents' does not list {missing}")
