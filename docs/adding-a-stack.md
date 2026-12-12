@@ -146,6 +146,11 @@ at most 600); `meshcore-node` uses `40.0`. A stop then gives the members of the 
 the main process a grace (`stop_group_grace`, 0 = the lifecycle default of 30 s, at most 600) and SIGKILLs only those still
 running; set it for a component whose children save state after the main process has ended.
 
+A post-start `log_wait` reads only a file that resolves, symlinks followed, inside the runtime or a source root (else
+it times out), and needs `/proc/self/fd`; a `tcp_wait`/`tcp_send` host is an IP address in canonical form (no names,
+no leading zeros); a `tcp_send` with a `schedule` or `interval` starts no new attempt after the schedule's end, its
+last slot plus that slot's own interval.
+
 ### Endpoints
 
 A `ready = true` endpoint gates start/stop verification (TCP ones must be loopback);
