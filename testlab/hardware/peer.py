@@ -35,7 +35,7 @@ The runner holds an exclusive flock around every call, so two peers never act at
                                        receipt: `DELIVERED <nonce-out> <time>`), and wait for an LXMF message carrying <nonce-in>;
                                        prints SEEN on it. The message, and right before it one more announce (`PC-ANNOUNCE
                                        again <UTC ms>`: the box's node now runs; only once the box's <n> LXMF announces of
-                                       this phase were heard and the box was quiet QUIET_S), go only once the runner
+                                       this phase were heard and the box was quiet BOX_QUIET_S), go only once the runner
                                        has written <go-file> (after its TX checks passed again), and exactly once (no retry);
                                        without it: `TX2-NOT-GATED`,
                                        NOT-SEEN. The client config carries the shared rnsd's RPC key (RFPROOF_RNS_CONFIG). `known`: no box announce is awaited; the box's path comes from
@@ -484,7 +484,7 @@ def rns_rpc_key(cfgdir):
 # audio call) and the PC hears the first at its end: the second follows at once, <= toa(255 B) 0.723 s at 868.5 SF8 + CAD
 # + TX result (0.69 s measured end to end), and the box cannot hear while it transmits (half duplex): an announce of the
 # PC inside it is lost. 3 s >= 4x that; it runs inside the exchange's own deadline.
-QUIET_S = 3.0
+BOX_QUIET_S = 3.0
 # The message waits this long after the PC's second announce: the shared rnsd re-sends a client's announce from its announce
 # table at its next check (RNS 1.5.4 Transport.py:254 announces_check_interval 1.0 s, :766) but forwards the message at once,
 # so the message went first and the announce after it, into the box's delivery proof (half duplex: a21's kit run 00:58Z).
@@ -557,12 +557,12 @@ def rns_run(d, instance, key, inn, box_dest, secs, dest_file, out, go_file, anno
         return None
     # once more, now that the box's node runs (its announce came): the launch announce went out before MeshChat's start
     # brought that node up, so it had no path to the PC for its own send. Only once the box is quiet: all `announces` LXMF
-    # announces of this phase heard (row 12: the start's and the call's), then QUIET_S after its last frame heard and
+    # announces of this phase heard (row 12: the start's and the call's), then BOX_QUIET_S after its last frame heard and
     # after the go file (it follows the box's last announce of the phase, even a frame not heard here)
     seen = time.monotonic()
 
     def quiet():
-        return len(anns) >= announces and time.monotonic() >= max(last[-1], seen) + QUIET_S
+        return len(anns) >= announces and time.monotonic() >= max(last[-1], seen) + BOX_QUIET_S
     while time.monotonic() < end and not quiet():
         time.sleep(0.5)
     if not quiet():
