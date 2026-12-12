@@ -17,6 +17,8 @@
   box kept from an earlier `--source gpsd --host` setting.
 - Console: Install Stacks opens with its form on the Install level's own page too, and in a stack row opened by
   a click, Scheme http offers only the no-auth access mode, as everywhere else.
+- Test lab: in a Codespace, the console's links to MeshCore's web UI and to the stack proxy pages now open
+  the Codespace's forwarded address instead of 127.0.0.1.
 
 ## 0.16.7
 

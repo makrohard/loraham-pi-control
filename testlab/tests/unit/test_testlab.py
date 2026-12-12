@@ -1945,6 +1945,47 @@ def test_meshtastic_dashboard_link_forwards_to_bridge(monkeypatch):
                     '<a href="https://demo-cs-8080.app.github.dev/">gw</a>'), body
 
 
+def _lab_page(monkeypatch, html):
+    """`html` as a console page in the Codespace demo-cs, through the lab layer's response hook."""
+    from flask import Flask
+    from lhpc_testlab import web as labweb
+    monkeypatch.setenv("CODESPACE_NAME", "demo-cs")
+    monkeypatch.setenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    app = Flask(__name__)
+
+    @app.get("/x")
+    def _x():
+        return html, 200, {"Content-Type": "text/html"}
+    labweb.install(app)
+    return app.test_client().get("/x").get_data(as_text=True)
+
+
+def _forwarded_ports():
+    """The ports the Codespace forwards (.devcontainer/devcontainer.json); tests/repo/test_devcontainer_ports.py ties
+    the product's lab ports (MeshCore at r2, every stack proxy page) to this list."""
+    import lhpc
+    repo = Path(lhpc.__file__).resolve().parent.parent
+    return sorted(json.loads((repo / ".devcontainer" / "devcontainer.json").read_text())["forwardPorts"])
+
+
+@pytest.mark.parametrize("port", _forwarded_ports())
+def test_every_forwarded_port_link_goes_to_its_forwarded_url(monkeypatch, port):
+    """In a Codespace a loopback link names the visitor's own machine: each link to a lab port the Codespace forwards
+    goes to its forwarded URL (meshtastic's self-signed :9443 to the :9080 bridge)."""
+    from lhpc_testlab import web as labweb
+    body = _lab_page(monkeypatch, f'<a href="http://127.0.0.1:{port}/">ui</a>')
+    want = labweb._PORT_FORWARD.get(port, port)
+    assert body == f'<a href="https://demo-cs-{want}.app.github.dev/">ui</a>', body
+
+
+def test_a_link_off_the_box_or_without_a_port_stays(monkeypatch):
+    """Only the box's own links that name a port are rewritten: another host (also one that only starts like this
+    Codespace's name), a loopback URL without a port and an already forwarded URL stay byte for byte."""
+    html = ('<a href="http://example.org:8921/">a</a><a href="http://demo-cs-other.example.org:8921/">b</a>'
+            '<a href="http://127.0.0.1/">c</a><a href="https://demo-cs-8770.app.github.dev/">d</a>')
+    assert _lab_page(monkeypatch, html) == html
+
+
 # --- the reset's binary stacks: a failed download is the reset's failure, never hidden --------
 
 def _binary_svc(*, available, outcomes, why=""):

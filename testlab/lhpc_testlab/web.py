@@ -68,7 +68,6 @@ def action(op: str):
     return redirect(url_for("testlab_bp.page"))
 
 
-_LAB_PORTS = {8770, 8080, 5000, 18083, 8443, 8444, 8445, 8446, 4403, 9443, 8001, 7000}
 # A lab port whose forwarded Codespace URL must point at a DIFFERENT port. meshtasticd's :9443
 # is self-signed HTTPS (a Codespace's forwarding proxy 502s on it), so its dashboard link is
 # sent to the plain-HTTP socat bridge on :9080 that start.sh runs.
@@ -107,6 +106,7 @@ def install(app):
     codespace = bool(os.environ.get("CODESPACE_NAME"))
 
     name = os.environ.get("CODESPACE_NAME", "")
+    domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
 
     @app.after_request
     def _decorate(resp):
@@ -118,10 +118,12 @@ def install(app):
             def repl(m):
                 host = m.group(1).decode("latin-1")
                 port = int(m.group(2)) if m.group(2) else None
-                # Only rewrite lhpc's OWN links — loopback, or this codespace's host —
-                # never an arbitrary external URL that happens to share a lab port.
-                own = host in ("127.0.0.1", "localhost") or host.startswith(name + "-")
-                if not (own and port in _LAB_PORTS):
+                # Rewrite every OWN link that names a port — loopback, or this codespace's forwarded
+                # host — (a loopback link in a Codespace is dead whatever its port); never an
+                # external URL, and never an own URL without a port.
+                own = host in ("127.0.0.1", "localhost") or (host.startswith(name + "-")
+                                                             and host.endswith("." + domain))
+                if not (own and port):
                     return m.group(0)
                 # meshtastic's :9443 is self-signed HTTPS, which a Codespace's proxy 502s on —
                 # forward the browser to the plain-HTTP socat bridge on :9080 instead (start.sh).
