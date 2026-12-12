@@ -28,7 +28,7 @@ BUSY lines sit on the CH341's INT# and SLCT status pins, not on the D0–D7 line
 
 **Power:** every stick starts at `POWER` 14 dBm; its range is its chip's: SX1262 0–20 (the Meshstick up to 22), the
 RFM98PW stick 2–17 (exactly 20 with its high-power switch); the Meshstick's 21–22 need the radio's high-power
-switch too. The PINE64 adapter's 15–20 need daemon 1.4.2 and have not yet been run on the adapter.
+switch too.
 
 ## Which stacks a stick runs
 
@@ -41,9 +41,9 @@ A stack runs on the radios of its band, so a stick's band decides its stacks:
   [Reticulum](stacks/reticulum.md), [Meshtastic](stacks/meshtastic.md), [KISS TNC](stacks/kiss.md),
   [Graywolf APRS](stacks/graywolf.md)
 
-The [daemon](stacks/daemon.md) has no band: it runs on every radio. Chat needs a 433 MHz radio, so on a PC it needs
-the self-built stick. Meshtastic and Reticulum with `backend = spi` drive an SPI radio themselves and refuse a USB
-stick; their default, `backend = daemon`, runs on one.
+The [daemon](stacks/daemon.md) has no band: it runs on every radio. Chat, Voice and MeshCom need a 433 MHz radio,
+so on a PC they need the self-built stick. Meshtastic and Reticulum with `backend = spi` drive an SPI radio themselves
+and refuse a USB stick; their default, `backend = daemon`, runs on one.
 
 ## One USB id for every stick
 
