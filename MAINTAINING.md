@@ -179,9 +179,10 @@ The bot never moves the daemon, the chat source (same repository) or RadioLib.
 1. In `LoRaHAM_Daemon`: land on `dev`, all four CI lanes green, bump
    `loraham_daemon/daemon_version.h` and its changelog, fast-forward `main`, tag `vX.Y.Z`
    ([daemon CONTRIBUTING](https://github.com/makrohard/LoRaHAM_Daemon/blob/main/CONTRIBUTING.md#branches)).
-   Its CI RadioLib (`.github/ci/radiolib.lock`) must be the RadioLib the controller pins.
+   Its CI RadioLib and libch341 (`.github/ci/radiolib.lock`, `.github/ci/libpinedio.lock`) must be
+   the ones the controller pins.
 2. In the controller: move `src/loraham-daemon` and `src/LoRaHAM_Daemon` to the same commit, and
-   RadioLib if it moved, in one commit ([maintenance](docs/maintenance.md#moving-a-pin)).
+   RadioLib or libch341 if it moved, in one commit ([maintenance](docs/maintenance.md#moving-a-pin)).
 3. Rebuild the daemon binary from that controller commit and prove it with the
    [release test matrix](docs/test-matrix.md) on the box (every daemon-backed stack runs on it).
 4. Release it as a patch or a minor by the usual rule, followed by the image.
