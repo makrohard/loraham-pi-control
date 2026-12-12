@@ -127,7 +127,7 @@ plugged in, its port on hover; red when a start would be refused for its stick, 
 state, Stop daemon, Radio config, Daemon log and its RF logs, each running stack's heading linking its RF log and each
 component with a working web UI linking to it; a daemon running without a listed radio gets its own card with Stop),
 the banners (*Needs attention* among them), the Webserver box and the System box; the radios' list is under
-*Apps › Daemon › Hardware*. *Apps* has one row per stack: Settings, Start/Stop, logs, Password. The console:
+*Apps › Daemon › Hardware*. *Apps* has one row per installed stack: Settings, Start/Stop, logs, Password. The console:
 [operations](docs/operations.md#operating-the-console).
 
 <details><summary><em>The same from the CLI</em></summary>
