@@ -36,7 +36,7 @@ persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
 | `preset` | `eu_uk_narrow` | RF preset (`eu_uk_long` / `eu_uk_medium` / `eu_uk_narrow`); narrow = 869.618 MHz, BW 62.5 kHz, SF8, CR8 — the T-Deck MeshCore firmware default |
 | `enable_tx` | on | off = RX only |
 | `node_name` | *(empty)* | max 31 bytes; the node's own name, never the operator callsign; the start is refused until set ([architecture](../architecture.md#identity-and-callsigns)) |
-| `meshcore_allow` | `127.0.0.1` | who may connect to TCP 5000 (no auth); drives the managed firewall |
+| `meshcore_allow` | `127.0.0.1` | who may connect to TCP 5000 (no auth); drives the managed firewall; only the managed firewall in secure-default enforces it: without it, or in compatibility mode, a non-loopback value opens the port to every network the box reaches |
 | `txpower` | 14 dBm | advanced (0–20) |
 | `frequency` | blank = the preset's | Hz; an explicit value overrides the preset frequency |
 | `airtime` | 10 % | duty-cycle limit of the repeater modes, enforced by openHop over a 60 s window. Kept in openHop's file (below) |
