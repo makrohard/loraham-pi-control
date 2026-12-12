@@ -85,6 +85,8 @@ fi
 case "$TARGET_DIR" in /*) ;; *) TARGET_DIR="${PWD}/${TARGET_DIR}" ;; esac
 # collapse a trailing slash (but keep "/")
 TARGET_DIR="${TARGET_DIR%/}"; [ -n "$TARGET_DIR" ] || TARGET_DIR="/"
+# every lhpc call below works on THIS root (bootstrap, identity, the HTTPS setup), never the default one
+export LHPC_RUNTIME_ROOT="$TARGET_DIR"
 
 HOME_ABS="$(cd "$HOME" && pwd -P)"
 readonly CHECKOUT="${TARGET_DIR}/src/loraham-pi-control"
@@ -241,7 +243,7 @@ note "venv ready: ${VENV}"
 
 # --------------------------------------------------------------------------- 3. bootstrap root
 step "3/4  Bootstrap the runtime root"
-LHPC_RUNTIME_ROOT="$TARGET_DIR" "${VENV}/bin/lhpc" bootstrap --yes
+"${VENV}/bin/lhpc" bootstrap --yes
 # Durable, root-bound deployment marker (owner-only). Repair/uninstall rely on it.
 printf '{"schema_version": 1, "root": "%s"}\n' "$TARGET_DIR" > "${TARGET_DIR}/.lhpc-root"
 chmod 600 "${TARGET_DIR}/.lhpc-root"
@@ -260,7 +262,7 @@ fi
 
 # --------------------------------------------------------------------------- 4. verify identity
 step "4/4  Verify controller identity"
-if ! LHPC_RUNTIME_ROOT="$TARGET_DIR" "${VENV}/bin/python" -I - <<'PYIDENT'
+if ! "${VENV}/bin/python" -I - <<'PYIDENT'
 import sys
 from lhpc.core.probes import RealSystem
 from lhpc.core.services import ControllerService

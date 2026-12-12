@@ -308,10 +308,12 @@ def test_install_refuses_a_real_docs_entry_in_a_remainder(tmp_path):
     assert not (root / "src").exists()
 
 
-def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: str = "") -> None:
+def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: str = "",
+                    lhpc_log: Path | None = None) -> None:
     """Fakes for a fast install.sh run with no venv and no network: `git clone` fails or makes an
     empty dir, and `python3.13` hands out a stub venv whose python/pip/lhpc succeed — except
-    `updater_units render <fail_render>`, which fails. Anything else goes to the real Python."""
+    `updater_units render <fail_render>`, which fails. Anything else goes to the real Python.
+    `lhpc_log`: the stub `lhpc` appends `<its LHPC_RUNTIME_ROOT or unset> <args>` there per call."""
     (fakebin / "git").write_text(
         "#!/usr/bin/env bash\n"
         'if [ "${1:-}" = "clone" ]; then '
@@ -330,11 +332,31 @@ def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: st
         '  d="${!#}"; mkdir -p "$d/bin"\n'                       # the venv dir is the last argument (after any flag)
         f"  cat > \"$d/bin/python\" <<'PY'\n{venv_py}PY\n"
         '  printf "#!/usr/bin/env bash\\nexit 0\\n" > "$d/bin/pip"\n'
-        '  cp "$d/bin/pip" "$d/bin/lhpc"; chmod 755 "$d/bin/"*; exit 0\n'
+        + ('  cp "$d/bin/pip" "$d/bin/lhpc"\n' if lhpc_log is None else
+           f"  cat > \"$d/bin/lhpc\" <<'LH'\n#!/usr/bin/env bash\n"
+           f'echo "${{LHPC_RUNTIME_ROOT:-unset}} $*" >> "{lhpc_log}"\nLH\n')
+        + '  chmod 755 "$d/bin/"*; exit 0\n'
         "fi\n"
         f'exec "{sys.executable}" "$@"\n')
     for f in ("git", "python3.13"):
         (fakebin / f).chmod(0o755)
+
+
+def test_install_target_runs_the_webserver_setup_for_the_target(tmp_path):
+    """`--target`: bootstrap AND the HTTPS setup (`webserver init`, `start-service`) run for that
+    root — the PKI and local.toml land there, never in the default ~/loraham-pi-control."""
+    home = tmp_path / "home"; home.mkdir()
+    target = home / "other"
+    log = tmp_path / "lhpc.log"
+    fb = _fake_bin(tmp_path)
+    _fake_toolchain(fb, lhpc_log=log)
+    (fb / "nginx").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (fb / "nginx").chmod(0o755)
+    r = _run(INSTALL, ["--target", str(target)], home, fb)
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = log.read_text().splitlines()
+    for cmd in ("bootstrap --yes", "webserver init", "webserver start-service"):
+        assert f"{target} {cmd}" in calls, calls
 
 
 def test_install_rollback_keeps_an_uninstall_remainder(tmp_path):
