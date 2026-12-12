@@ -7,6 +7,7 @@ a verified band-up, or a TX test. (The daemon reference states RADIO ∈
 
 import pytest
 
+from lhpc.adapters.cli import main as cli
 from lhpc.core.services import ControllerService
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -104,16 +105,23 @@ def test_tx_test_refuses_when_radio_not_ready(tmp_path):
 
 
 @pytest.mark.safety("RF-TX-opt-in")
-def test_tx_test_never_moves_a_client_to_another_band(tmp_path, set_call):
+def test_tx_test_never_moves_a_client_to_another_band(tmp_path, set_call, monkeypatch, capsys):
     # meshcom is a 433 stack; with only 868 served, its TX test refuses rather than transmitting on
-    # 868. Only the daemon itself (no band of its own) falls back to the bands it is serving.
+    # 868, naming the band that has no radio. Only the daemon itself (no band of its own) falls back to
+    # the bands it is serving.
     sys = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system  # r1 on 868
     from lhpc.core import radio_start
     assert radio_start.setup_radios(Paths(runtime_root=tmp_path), "uputronics-868")[0]   # S2: the list decides
     svc = ControllerService(system=sys, paths=Paths(runtime_root=tmp_path))
     set_call(svc)
     assert svc.radio_bands() == ("868",)
-    assert not svc.test("meshcom", tx=True, apply=False).ok
+    res = svc.test("meshcom", tx=True, apply=False)
+    # red-before (f43b931e): "... no daemon-served radio is READY on  MHz ...", next `lhpc status meshcom`
+    assert (res.ok, res.summary, res.next_commands) == (
+        False, "Cannot TX-test 'meshcom': no radio on 433 MHz in the hardware list.", ["lhpc hardware"])
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+    assert cli.main(["test", "meshcom", "--tx"]) != 0
+    assert "on  MHz" not in capsys.readouterr().out
     assert svc.test("daemon", tx=True, apply=False).ok
 
 
