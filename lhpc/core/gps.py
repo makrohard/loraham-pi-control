@@ -323,15 +323,17 @@ def gpsd_devices(host: str, port: int, timeout: float = 3.0) -> tuple[list, str]
     number given, and `doctor` promises a bounded check).
     """
     import json
-    import socket
     import time as _time
     deadline = _time.monotonic() + max(0.05, timeout)
 
     def _left() -> float:
         return deadline - _time.monotonic()
 
+    s, err = _gpsd_connect(host, port, deadline)       # a host name resolves within the deadline too
+    if s is None:
+        return [], err
     try:
-        with socket.create_connection((host, port), timeout) as s:
+        with s:
             s.sendall(b'?DEVICES;\n')
             buf = b""
             while _left() > 0:

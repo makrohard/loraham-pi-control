@@ -1,8 +1,10 @@
 """The console on a box without internet or DNS: a page that reads the binary index (the Update/Install
 confirmation, Check for updates) makes ONE try and answers with "could not read …" instead of waiting out the
-download retries on its request thread; the confirmed update itself and the CLI keep the retries.
+download retries on its request thread; the confirmed update itself and the CLI keep the retries. A page's git and
+curl calls keep to its network budget, and a gpsd host name that does not resolve holds no page.
 
-The network door (`_open_stream`) is stubbed to fail like a box without DNS; no request leaves the process."""
+The network doors are stubbed (`_open_stream` fails like a box without DNS, a fake runner whose network never
+answers, a resolver that hangs); no request leaves the process."""
 from __future__ import annotations
 
 import html
@@ -260,3 +262,44 @@ def test_outside_a_page_the_check_keeps_the_full_timeouts(tmp_path, fake_clock, 
     fake, _remote, _branch = _git_source(tmp_path, fake_clock, "chat", "stable")
     ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)).source_check("chat")
     assert ("fetch", 120.0) in [(argv[3], t) for argv, t, _t0 in fake.started if argv[1] == "-C"]
+
+
+# --- The doctor page and the GPS settings save ask a gpsd by host name: the lookup keeps to their own short
+# deadline (doctor 1 s, the save's ownership check 3 s) when the resolver hangs.
+
+def _doctor(client, csrf):
+    return client.get("/api/doctor")
+
+
+def _gps_save(client, csrf):
+    return client.post("/gps", data={"_csrf": csrf(client), "gps_source": "nmea", "gps_device": "/dev/null",
+                                     "gps_host": "gps-save.lan"})
+
+
+@pytest.mark.wallclock("the page request is bounded by a real thread join")
+@pytest.mark.parametrize("host, ask", [("gps-doctor.lan", _doctor), ("gps-save.lan", _gps_save)],
+                         ids=["doctor", "gps-save"])
+def test_a_page_answers_while_a_gpsd_host_name_does_not_resolve(web, csrf, tmp_path, monkeypatch, host, ask):
+    (tmp_path / "config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "config" / "local.toml").write_text(f'[gps]\nsource = "gpsd"\nhost = "{host}"\n')
+    release, asked = threading.Event(), threading.Event()
+    real = socket.getaddrinfo
+
+    def stuck_resolver(name, *a, **k):                      # a resolver with no reachable DNS server
+        if name == host:
+            asked.set()
+            release.wait(60)
+            raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+        return real(name, *a, **k)
+    monkeypatch.setattr(socket, "getaddrinfo", stuck_resolver)
+    client = web(paths=Paths(runtime_root=tmp_path))
+    out: list = []
+    t = threading.Thread(target=lambda: out.append(ask(client, csrf).status_code), daemon=True)
+    try:
+        t.start()
+        t.join(10)
+        assert asked.is_set(), f"the page never looked up {host}: nothing was measured"
+        assert out in ([200], [302]), f"the page still runs after 10 s while {host} does not resolve"
+    finally:
+        release.set()
+        t.join(10)
