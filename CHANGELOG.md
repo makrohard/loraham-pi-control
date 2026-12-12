@@ -4,6 +4,7 @@
 
 - Console: on a box without internet or DNS, Update/Install, Check for updates and the doctor page answer without
   waiting for retries, and Reticulum's Connect runs in the banner; installs and updates keep their retries.
+- MeshCore: a GPS file that another account created refuses the repeater start.
 
 ## 0.16.6
 

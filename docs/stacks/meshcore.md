@@ -152,7 +152,8 @@ resumes by itself. Neither side logs coordinates. Model: [GPS](../gps.md).
 
 In the repeater modes `use_gps on` makes openHop's `gps` section LHPC's: openHop reads a file
 of NMEA sentences on tmpfs (`/dev/shm/lhpc-meshcore-gps-<rid>.nmea`) that the host rewrites every 2 s
-with the current fix (live) or the coordinates (fixed), and empties while there is none. openHop
+with the current fix (live) or the coordinates (fixed), and empties while there is none. A file
+at that path that another account created refuses the repeater start. openHop
 may still change the advertised position the upstream way. `use_gps off` leaves `gps` to openHop
 (time sync stays off: the clock is LHPC's).
 

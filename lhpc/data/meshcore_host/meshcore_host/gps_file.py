@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import stat
 import time
 from pathlib import Path
 from typing import Optional
+
+from .config import ConfigError
 
 logger = logging.getLogger("meshcore-host.gps-file")
 
@@ -69,7 +72,17 @@ class NmeaFile:
             logger.warning("GPS file not written (%s)", exc)
 
     def start(self) -> None:
+        """Write once, then refuse a file that is not ours: in the shared /dev/shm another account
+        could create the file or its tmp name first, and openHop would read its position."""
         if self._task is None:
+            self.write()
+            try:
+                st = os.lstat(self.path)
+                ours = stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid()
+            except OSError:
+                ours = False
+            if not ours:
+                raise ConfigError(f"GPS file {self.path} is not LHPC's: remove it, then restart")
             self._task = asyncio.get_running_loop().create_task(self._run(), name="gps file")
 
     async def _run(self) -> None:
