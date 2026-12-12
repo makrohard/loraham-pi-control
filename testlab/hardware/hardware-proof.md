@@ -168,7 +168,7 @@ Last comes the result table for people, printed and kept as `RESULT.md`: the ver
 a dry run's rehearsal, or STOPPED), then one line per row with each direction's PASS, FAIL or NOT RUN and its reason.
 Rows 1–5, 12 and 13 stop at a FAIL: their later directions are NOT RUN, naming that FAIL, and send nothing.
 Row 2 needs the tracker's call-SSID (`TRACKER_CALL`) and either its power from its portal (`TRACKER_DBM`) or
-`TRACKER_ASIS=1`: the tracker runs as it is, with no power check (the maintainer's word of 2026-11-18). Meshtastic (row 3):
+`TRACKER_ASIS=1`: the tracker runs as it is, with no power check. Meshtastic (row 3):
 a packet the node addresses to itself (a local API exchange) is never aired and not counted; the node's own API-sent text is not
 in its RF log, so RS adds the kit's own Meshtastic sends from its ledger.
 
@@ -230,8 +230,9 @@ LANE=fast bash testlab/hardware/rf-proof.sh live    # on the go: passwords (and 
 Dry prints every command it would run (`[dry] <H|Z|PC> > <file>: <command>`), the `REPORT`, `COVERAGE`, `BUDGET` and
 `TX` lines and one `FRAME` line per frame a real run would send; it ends with its self-checks
 (`dry self-check: all <n> OK`). Exit status: 0 = every row PASS or NOT RUN, 1 = a FAIL, 2 = a STOP (dry: 0 or 2). CI runs
-every lane dry on every push (`testlab/tests/hardware`): the dry inventory, the NOT RUN cases, the frame coverage of every
-`tx`, the lhpc calls parsed at the head (`cliforms.py`) and the redaction.
+every lane dry on every push to `main` and `dev` and on every pull request (`testlab/tests/hardware`): the dry
+inventory, the NOT RUN cases, the frame coverage of every `tx`, the lhpc calls parsed at the head (`cliforms.py`)
+and the redaction.
 
 `testlab/hardware/fw-boxproof.sh dry|live` is the firewall box proof on box H, built the same way (the same local file,
 the password on stdin). It checks a Meshtastic stack's power cap before each start (and the units on its radios, r2 and r4, at its first read
