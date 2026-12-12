@@ -212,8 +212,16 @@ def port_of(env: dict, stack: str, base: int) -> int:
 
 def run_lhpc(env: dict, *args: str, timeout: float = 300.0,
              check: bool = False) -> subprocess.CompletedProcess:
-    r = subprocess.run([str(lhpc_bin()), *args], env=env, capture_output=True,
-                       text=True, timeout=timeout, check=False)
+    """Run `lhpc <args>`. A run past `timeout` still raises subprocess.TimeoutExpired (callers catch it), with a
+    note: what lhpc printed so far and the lab's job logs (`lab_logs`), read after lhpc was killed."""
+    start = time.time()                                 # the logs' timeline is on the files' clock (mtime)
+    try:
+        r = subprocess.run([str(lhpc_bin()), *args], env=env, capture_output=True,
+                           text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:            # subprocess.run killed lhpc; its partial output is bytes
+        exc.add_note(f"stdout: {_text(exc.stdout)[-2000:]}\nstderr: {_text(exc.stderr)[-2000:]}\n"
+                     f"{lab_logs(env, start)}")
+        raise
     if check and r.returncode != 0:
         raise RuntimeError(f"lhpc {' '.join(args)} rc={r.returncode}\n"
                            f"stdout: {r.stdout[-2000:]}\nstderr: {r.stderr[-2000:]}")
