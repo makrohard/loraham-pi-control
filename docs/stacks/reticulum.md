@@ -10,7 +10,7 @@ join it — [Radios of one node](#radios-of-one-node).
 |---|---|
 | Components | `rns` (main — owns the radio and the shared instance; runs `loraham-rns-node`) · `rns-lora-interface` (library, build-time: the direct-SPI driver, RNS interface and service runner) · `nomadnet` (optional, interactive) · `lxmd` (optional; propagation **off** by default) · `sideband` (optional desktop GUI, `--with-gui` only) · `meshchat` (optional browser GUI) |
 | Source / pin | `src/reticulum` ← `markqvist/Reticulum` · `src/loraham-rns-interface` ← `makrohard/loraham-rns-interface` · `src/nomadnet` · `src/lxmf` · `src/sideband` (installed as `sbapp==1.9.2` from PyPI — a source install drops every `.kv` layout) · `src/meshchat` ← `liamcottle/reticulum-meshchat` |
-| Build | a venv with `--system-site-packages` (SPI/GPIO bindings from the `python3-libgpiod` + `python3-spidev` packages, so the node needs no compiler); Reticulum + the driver; the interface copied to `state/reticulum/interfaces/LoRaSPIInterface.py`; an import probe before the marker |
+| Build | a venv with `--system-site-packages` (SPI/GPIO bindings from the `python3-libgpiod` + `python3-spidev` packages, so the node needs no compiler); Reticulum + the driver; both interfaces copied to `state/reticulum/interfaces/` (`LoRaDaemonInterface.py` for the default `daemon` backend, `LoRaSPIInterface.py` for `spi`); an import probe before the marker |
 | Run | `.venv/bin/loraham-rns-node --config <runtime>/state/reticulum --interface "LoRa <rid>" --ready-file <runtime>/state/reticulum/ready --client-allow <allow-list>` — it exits rather than staying up without a radio |
 | Endpoints | shared instance `127.0.0.1:37428` · instance control `:37429` · client access `:4242` · optional outbound TCP to an internet peer (no listener) · MeshChat `127.0.0.1:8790` (via the LHPC proxy) · readiness = the `ready` file, written only after the node owns the instance **and** the radio is online |
 | Config | `<runtime>/state/reticulum/config` (0400) from `lhpc/data/bases/reticulum.conf`, regenerated on every start — change it through lhpc. Read-only even to its owner, so a client that offers to edit interfaces cannot; lhpc replaces it by rename |
@@ -45,7 +45,7 @@ join it — [Radios of one node](#radios-of-one-node).
 | `airtime_limit_short` / `airtime_limit_long` | 33 % (15 s) / 1 % (1 h) | advanced — the short window is a burst guard (Reticulum's RNode example value); the long one is the legal duty cycle |
 | `rns_allow` | `127.0.0.1` | client-access allow-list; drives the managed firewall |
 | `enable_transport` | `No` | relay OTHER nodes' traffic between this node's interfaces — see [Internet and transport](#internet-and-transport) |
-| `rf_log` | on | `logs/rf-reticulum.log` at the shared LoRa interface (MeshChat's and relayed traffic included; no separate MeshChat log): every packet received (RSSI/SNR) or sent (`ok` on the radio's TX-done; `unconfirmed` when the window elapsed — the airtime was charged and it may have gone out; a duty-dropped packet writes nothing). Raw Reticulum packets: sizes, timing and signal, not contents. Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
+| `rf_log` | on | `logs/<rid>/rf-reticulum.log`, one per radio of the node (MeshChat's and relayed traffic included; no separate MeshChat log): every packet received (RSSI/SNR) or sent (`ok` on the radio's TX-done; `unconfirmed` when the window elapsed — the airtime was charged and it may have gone out; a duty-dropped packet writes nothing). Raw Reticulum packets: sizes, timing and signal, not contents. Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
 | `lora_announce_relay` | `internal` | whether the public mesh's announces may go out over the radio; `gateway` relays them. Advanced, and only read while transport is on |
 | `internet_enabled` | `no` | the optional `[[Internet]]` TCP interface |
 | `internet_host` / `internet_port` | unset | its endpoint; both are required once it is enabled |
@@ -163,8 +163,8 @@ instance at each bump.
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node
 builds from its checkout, and their own installs (and the node's later one) are held to that wheel
 file (a pip configuration may still move where pip installs; the build then fails at the step after
-its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take LXMF 1.2.0 from PyPI (1.2.1 needs a newer RNS), and lxmd runs the
-`src/lxmf` checkout (1.2.0).
+its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
+the LXMF that pip resolves from PyPI for that RNS, and lxmd runs the `src/lxmf` checkout.
 MeshChat installs its own pinned LXMF from `meshchat-constraints.txt` (no index offers it RNS: a Pi's piwheels
 listed an RNS it could not serve, and the build failed).
 `lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs.
@@ -224,9 +224,6 @@ mode, `lora_announce_relay`, read only while transport is on:
 |---|---|
 | `internal` *(default)* | your own announces, your clients', and those heard on the radio — **not** the public mesh's; paths to internet nodes still resolve on demand |
 | `gateway` | those too, so radio peers discover internet-side nodes by themselves |
-
-Measured against Reticulum 1.5.2, the only difference is those unsolicited announces — on a
-3.12 kbps link with a 1 % hourly budget, the expensive part.
 
 Relayed traffic cannot bypass the airtime limiter: `airtime_limit_short`/`_long` are enforced and
 persisted by the LoRa interface, so it is queued or dropped at the limit.
