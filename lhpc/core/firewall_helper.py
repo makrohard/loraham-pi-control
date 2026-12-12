@@ -1351,14 +1351,12 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         # P2-1 staged-snapshot transaction (bounded, no general framework): begin -> write the new
         # snapshot to a STAGING name -> load+verify live -> atomic-rename promote -> journal removed.
         # The canonical snapshot is NEVER overwritten until a verified load, so a crash at any point
-        # is deterministically finished/rolled back by recover() using the recorded hashes.
+        # is deterministically finished/rolled back by recover() using the recorded new hash.
         snap_json = json.dumps(snap, sort_keys=True)
         txid = os.urandom(8).hex()
         staged = p["snapshot"] + ".staging-" + txid
         new_hash = _sha256_text(snap_json)
-        old_hash = _sha256_file(p["snapshot"]) if sstate == "valid" else ""
-        jrec = {"op": "apply", "txid": txid, "old_snapshot": old_snap,
-                "old_hash": old_hash, "new_hash": new_hash, "staged": staged}
+        jrec = {"op": "apply", "old_snapshot": old_snap, "new_hash": new_hash, "staged": staged}
         journal = json.dumps({**jrec, "phase": "snapshot-staged"}, sort_keys=True)
         for name, text in (("snapshot", snap_json), ("journal", journal)):
             size = len(text.encode("utf-8"))
@@ -1401,10 +1399,6 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         _fsync_dir(etc_dir)
         if transitional:
             atomic_write(p["transition"], json.dumps({
-                "txid": txid,
-                "source_model_hash": (old_snap or {}).get("model_hash", ""),
-                "intent_hash": snap["intent_hash"],
-                "transitional_model_hash": snap["model_hash"],
                 "old_allow": t_allow, "old_drop": t_drop,
                 "cleanup": "apply --cleanup"}, sort_keys=True), 0o644)
         elif os.path.exists(p["transition"]):
