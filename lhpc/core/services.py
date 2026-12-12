@@ -1599,7 +1599,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             _adm_stack.close()
             return ActionResult(False, "A task is starting right now (admission contended) — retry the "
                                 "install.", data={"contended": True},
-                                next_commands=[f"lhpc install {stack_id} --source {source} --yes"])
+                                next_commands=[f"lhpc install {stack_id + ' ' if stack_id else ''}--source {source} --yes"])
         # An install re-adopts source trees, which can replace the template the MeshCore
         # identity may still live in. Copy it out before the first adoption — after every
         # plan/coherence refusal above, so a refused install still mints nothing.

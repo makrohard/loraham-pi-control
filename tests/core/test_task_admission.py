@@ -230,6 +230,13 @@ def test_install_contends_typed(held_admission):
     assert not r.ok and (r.data.get("contended") or r.data.get("admission_blocked"))
 
 
+def test_an_install_of_every_stack_that_meets_a_task_names_its_own_retry(held_admission):
+    r = held_admission.install(None, apply=True)                     # `lhpc install --yes`
+    assert not r.ok and r.data.get("contended"), (r.summary, r.data)
+    # red-before (8c71cb75): ['lhpc install None --source pinned --yes'], an unknown stack "None"
+    assert r.next_commands == ["lhpc install --source pinned --yes"]
+
+
 def test_auto_install_driver_contends_typed(held_admission):
     r = held_admission.auto_install(apply=True, emit=lambda *_: None)
     assert not r.ok and (r.data.get("contended") or r.data.get("admission_blocked"))
