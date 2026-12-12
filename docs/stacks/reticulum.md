@@ -15,7 +15,7 @@ join it — [Radios of one node](#radios-of-one-node).
 | Endpoints | shared instance `127.0.0.1:37428` · instance control `:37429` · client access `:4242` · optional outbound TCP to an internet peer (no listener) · MeshChat `127.0.0.1:8790` (via the LHPC proxy) · readiness = the `ready` file, written only after the node owns the instance **and** the radio is online |
 | Config | `<runtime>/state/reticulum/config` (0400) from `lhpc/data/bases/reticulum.conf`, regenerated on every start — change it through lhpc. Read-only even to its owner, so a client that offers to edit interfaces cannot; lhpc replaces it by rename |
 | Resources | `tcp.port.37428` / `.37429` / `.4242` / `.8790` exclusive; `daemon`: `loraham.daemon-socket.<radio>` consumer; `spi`: `loraham.radio.{radio:868}` exclusive · `spi.bus.0` cooperative · `spi.bus.0.unlocked` exclusive |
-| System | with `backend = spi`: `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)); `spi` + `gpio` groups; `python3-libgpiod`, `python3-spidev` |
+| System | with `backend = spi`: the SPI device of the [SPI policy](../architecture.md#radios-bands-and-resource-claims) ([deps](../cli.md#deps)); `spi` + `gpio` groups; `python3-libgpiod`, `python3-spidev` |
 | State | `state/reticulum` (transport identity, path tables, config), `state/meshchat`, `state/nomadnet`, `state/lxmd`, `state/sideband` (their LXMF identities = the addresses contacts know). Updates and `uninstall` keep them; `lhpc clean reticulum --purge` removes them, so a reinstall gets new addresses |
 | Install channel | source only |
 
@@ -41,7 +41,7 @@ join it — [Radios of one node](#radios-of-one-node).
 | `frequency` | 868 500 000 Hz | `backend = spi` only (these four rows): with `backend = daemon` the radio's values are on its **Daemon radio parameters** panel ([daemon](daemon.md)); see [Band limits](#band-limits) |
 | `bandwidth` · `spreadingfactor` · `codingrate` | 125 000 Hz · 8 · 5 | BW 62.5–500 kHz, SF 7–12 (SF6 needs implicit-header mode, unsupported), CR 4/5–4/8 |
 | `txpower` | 14 dBm | the driver refuses anything above the band policy: 14 dBm on 868 |
-| `rnode_framing` | yes | the RNode firmware's air format, so LHPC boxes and RNode devices hear each other: the driver adds the RNode header byte to every frame, splits packets at 254 bytes and programs the RNode preamble for the SF/BW (18 at SF8/BW125; an SX127x hears an RNode only with at least that). A framed box and a bare box cannot hear each other: every box of a link uses the same setting (`no` = the bare format of LHPC before 0.14.0). The start refuses, before anything is stopped, while the built driver predates the switch (`lhpc update reticulum --source pinned --yes` + `lhpc build reticulum --yes`). In the RF log a split packet is two lines; Decrypt strips and reassembles them |
+| `rnode_framing` | yes | the RNode firmware's air format, so LHPC boxes and RNode devices hear each other: the driver adds the RNode header byte to every frame, splits packets at 254 bytes and programs the RNode preamble for the SF/BW (18 at SF8/BW125; an SX127x hears an RNode only with at least that). A framed box and a bare box cannot hear each other: every box of a link uses the same setting. If the built driver predates rnode_framing, start refuses before stopping anything; update and rebuild the driver ([Notes](#notes)). In the RF log a split packet is two lines; Decrypt strips and reassembles them |
 | `airtime_limit_short` / `airtime_limit_long` | 33 % (15 s) / 1 % (1 h) | advanced — the short window is a burst guard (Reticulum's RNode example value); the long one is the legal duty cycle |
 | `rns_allow` | `127.0.0.1` | client-access allow-list; drives the managed firewall |
 | `enable_transport` | `No` | relay OTHER nodes' traffic between this node's interfaces — see [Internet and transport](#internet-and-transport) |
@@ -136,8 +136,7 @@ through the LHPC proxy ([webserver](../webserver.md#stack-web-ui-proxies)). Its 
 **without** system site-packages, so it cannot import the SPI driver.
 
 At every MeshChat start LHPC sends **one announce**, the same call as MeshChat's Announce button
-(`GET /api/v1/announce` on loopback), about 3 s after MeshChat answers (an announce at once can be
-swallowed by Reticulum's own announce of the same destinations at their registration), so the box is
+(`GET /api/v1/announce` on loopback), about 3 s after MeshChat answers, so the box is
 discoverable on the air without anyone pressing it; a failed announce is logged in the post-start log and the start stands. LHPC writes nothing into
 MeshChat: its own auto-announce setting stays yours.
 
@@ -165,8 +164,7 @@ builds from its checkout, and their own installs (and the node's later one) are 
 file (a pip configuration may still move where pip installs; the build then fails at the step after
 its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
 the LXMF version pip resolves under the node's RNS constraint, and lxmd runs the `src/lxmf` checkout.
-MeshChat installs its own pinned LXMF from `meshchat-constraints.txt` (no index offers it RNS: a Pi's piwheels
-listed an RNS it could not serve, and the build failed).
+MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`.
 `lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs.
 
 MeshChat's own **propagation-node** switch (off by default) lives in its SQLite settings and is
@@ -269,6 +267,12 @@ accounting state blocks transmit, never receive.
 | "SPI bus lock not acquired within 2s" | a peer holding `spi0.lock` is wedged (usually a stuck daemon) |
 | TX seems to stall | the duty-cycle limiter is holding packets; check the airtime limits |
 
+- A start refused because the built driver predates `rnode_framing`: update and rebuild the driver.
+
+  ```
+  lhpc update reticulum --source pinned --yes
+  lhpc build reticulum --yes
+  ```
 - `rnstatus` interface counters are the RX/TX evidence; `Valid announce` is not logged at the
   default log level, so grepping the node log proves nothing.
 - With `backend = spi`, a frame with a bad CRC is logged with a running count (the daemon backend drops it inside
