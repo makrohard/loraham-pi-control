@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Test lab: the Codespace badge opens GitHub's quick start page: one button creates the lab with default
+  settings, or resumes your existing one.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

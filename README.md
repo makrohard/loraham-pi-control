@@ -27,7 +27,7 @@ from a web interface, also on your phone, or from the command line.
   > [![Live demo](https://img.shields.io/badge/%E2%96%B6%20Live%20demo-in%20your%20browser-2ea44f)](https://makrohard.github.io/loraham-pi-control/)
   > — the real WebGUI in your browser, simulated via Pyodide. **No sign-in.**
   >
-  > [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control)
+  > [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)
   > — the test lab: real stack processes against simulated hardware. **Needs a (free) GitHub
   > account.** See [`docs/testlab.md`](docs/testlab.md).
   >

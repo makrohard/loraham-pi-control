@@ -5,7 +5,7 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 
 ## Contents
 
-- [Quick start (one click)](#quick-start-one-click)
+- [Quick start](#quick-start)
 - [What is real, what is simulated](#what-is-real-what-is-simulated)
 - [Launch](#launch)
 - [Scenarios and the Test Lab panel](#scenarios-and-the-test-lab-panel)
@@ -13,12 +13,14 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 - [The x86 leg](#the-x86-leg)
 - [Codespaces costs](#codespaces-costs)
 
-## Quick start (one click)
+## Quick start
 
-1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control)**.
-   The Codespace starts from the newest published [lab image](#the-lab-image), built at each
-   release with every stack built. Codespaces are **x86-only**. A Codespace on another branch
-   runs that branch's code with the release's stacks.
+1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)**,
+   then **Create a new codespace** (default settings). If you already have a matching codespace, GitHub
+   shows **Resume this codespace**, which keeps the lab image it was made with; **Create a new one** takes
+   the newest. A new Codespace starts from the newest published [lab image](#the-lab-image), built at each
+   release with every stack built. Codespaces are **x86-only**. A Codespace on another branch runs that
+   branch's code with the release's stacks.
 2. Wait while it starts (it pulls the lab image first).
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
@@ -31,7 +33,7 @@ one: **Apps** → the stack → **Start** (a stack is listed once its background
 it; **Build → Start** if its build has not finished). Fault scenarios and traffic injection: the
 **Test Lab** panel (top banner link).
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)
 
 ## What is real, what is simulated
 
