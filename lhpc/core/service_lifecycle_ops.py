@@ -1,4 +1,4 @@
-"""start/stop/restart/build/test orchestration, job/log management, and dashboard/status views.
+"""The start: admission, run order, post-start, roll-back; the interactive-app markers and command; the action dispatcher.
 
 Mixin of ControllerService (state/constants on the facade). Adapters import lhpc.core.services only."""
 from __future__ import annotations
