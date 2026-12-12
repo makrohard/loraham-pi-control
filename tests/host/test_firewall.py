@@ -373,6 +373,25 @@ def test_wildcard_binds_scope_by_family_never_daddr():
     assert "meta nfproto ipv4 ip saddr" not in text
 
 
+# tests/data/nft_live_onehost.json is a REAL `nft -j list table inet lhpc` capture from nftables 1.1.3, taken the
+# same way from render_nft_text() of the model below (an `unshare -Urn` namespace: load -> capture -> gone). nft
+# lists a one-host source (/32, /128) as the bare address, not as a prefix.
+
+def test_one_host_sources_match_the_live_listing():
+    from lhpc.core import firewall_helper as fh
+    host_rows = [{"proto": "tcp", "family": fam, "addr": "*", "port": 8792, "port_end": 8792, "cidr": cidr}
+                 for fam, cidr in (("ipv4", "192.168.1.5/32"), ("ipv6", "fd00::5/128"))]
+    cand = _candidate(
+        endpoints=[_ep(), _ep(id="kiss.tnc.tcp-8001", port=8001, deny_default=False, selected=True,
+                              allow_cidrs=["127.0.0.1/32"])],
+        proxy_ingress=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8443,
+                        "allow_cidrs": ["192.168.1.5/32"]}],
+        extra_allow=host_rows)
+    assert fw.validate_candidate(cand) == []
+    live = (repo_paths.DATA / "nft_live_onehost.json").read_text()
+    assert fh.compare_live(live, fh.resolve_model(cand, ownership_id="tid")) == ("verified", "")
+
+
 # --- FW-2: helper runtime — operations, receipt, lock, recovery, SSH resolution --------------
 
 def _atomic_writers():

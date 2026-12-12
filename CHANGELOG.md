@@ -4,6 +4,8 @@
 
 - Firewall: narrowing a stack's allowed networks now also ends connections already open from the removed
   networks. MeshCore refuses a GPS file another account created.
+- Firewall: a rule for one host (an open port from one address, or one address in an allow list) now
+  applies; before, every apply failed its own check and was rolled back.
 
 Upgrading from 0.16.6
 

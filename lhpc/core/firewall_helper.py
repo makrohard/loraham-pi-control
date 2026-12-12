@@ -448,13 +448,12 @@ def _m_ct(right):
 
 
 def _cidr_right(cidr):
-    # Defensive: a bare address (no "/") is a host route — /32 for IPv4, /128 for IPv6. The
-    # controller normalizes CIDRs before this, but a hand-authored candidate must not crash
-    # the renderer (int("") ValueError).
+    # One host (a bare address, /32 for IPv4, /128 for IPv6) is listed by nft as the bare address,
+    # any shorter prefix as {"prefix": ...}. A bare address must not crash the renderer: the
+    # controller normalizes CIDRs, but a hand-authored candidate may carry one.
     addr, sep, length = cidr.partition("/")
-    if not sep:
-        full = 32 if _cidr_family(addr) == "ipv4" else 128
-        return {"prefix": {"addr": addr, "len": full}}
+    if not sep or int(length) == (32 if _cidr_family(addr) == "ipv4" else 128):
+        return addr
     return {"prefix": {"addr": addr, "len": int(length)}}
 
 
