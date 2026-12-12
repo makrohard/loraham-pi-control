@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Console: on a box without internet or DNS, Update/Install, Check for updates and the doctor page answer without
-  waiting for retries; installs and updates keep their retries.
+  waiting for retries, and Reticulum's Connect runs in the banner; installs and updates keep their retries.
 
 ## 0.16.6
 

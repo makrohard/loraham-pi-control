@@ -65,7 +65,7 @@ come from `lhpc hardware`, not settings: a wrong PA or TCXO value can damage the
 
 The radio Reticulum is started on owns the node (`[[LoRa <rid>]]` in its config). A Start on another 868 radio while
 the node runs asks to connect it instead — live, no restart: `lhpc stack start reticulum@<rid> --join --yes`, or
-Connect on the radio's card. Its card then says "Connected to the Reticulum node on <owner>"; its Stop
+Connect on the radio's card (it runs in the background: follow it in the banner). Its card then says "Connected to the Reticulum node on <owner>"; its Stop
 (Disconnect) detaches it and the node keeps running. A radio that should be connected and is not says "Not
 connected — <why>" with Connect and Remove. A member's saved settings (Config or panel) reload its interface live; the owner's panel values take effect at
 the node's restart. The owner's Stop

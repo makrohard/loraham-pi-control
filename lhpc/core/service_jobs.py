@@ -341,7 +341,7 @@ class JobsOpsMixin:
 
     @invalidates_snapshot
     def spawn_start_job(self, op: str, target: str, band: str = "", stop_owners: bool = False,
-                        cascade: bool = False, rid: str = "", plan_hash: str | None = None):
+                        cascade: bool = False, rid: str = "", plan_hash: str | None = None, join: bool = False):
         """Spawn a DETACHED web start/restart (the hidden `lhpc _stack-start` verb) and return
         `(job_log_name, admission, reason)` like `spawn_web_job` — except that an admission refusal
         is typed `admission_blocked` (not `blocked`): the web flashes per the admission and returns
@@ -396,8 +396,8 @@ class JobsOpsMixin:
                 argv += ["--radio", rid] if rid else []
                 if stop_owners:
                     argv.append("--stop-owners")
-                if cascade and op == "restart":          # the confirmed "Stop dependents & restart"
-                    argv.append("--cascade")
+                argv += ["--cascade"] if cascade and op == "restart" else []   # the confirmed "Stop dependents & restart"
+                argv += ["--join"] if join and op == "start" else []    # Reticulum's Connect: the start joins the node
                 argv += (["--restart"] if op == "restart" else []) + (   # W2: a confirmed run, only the plan it confirmed
                     [] if plan_hash is None else ["--plan-hash", plan_hash])
                 ln, pid = life.spawn_job(name, argv, str(self._paths.runtime_root))

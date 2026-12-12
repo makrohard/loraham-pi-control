@@ -997,14 +997,23 @@ class DemoService(ControllerService):
         return None, "blocked", fn().summary
 
     def spawn_start_job(self, op: str, target: str, band: str = "", stop_owners: bool = False,
-                        cascade: bool = False, rid: str = "", plan_hash: str | None = None):   # the core's signature
+                        cascade: bool = False, rid: str = "", plan_hash: str | None = None,
+                        join: bool = False):   # the core's signature
         """The web Start/Restart is a DETACHED job in production; Pyodide cannot spawn one, so run
         the simulated operation synchronously and return the `blocked` shape with the real summary
-        (the web flashes it and returns to the stack)."""
-        from lhpc.core import commands
+        (the web flashes it and returns to the stack). A Connect (`join`) saves its intent first and
+        drops it on a failed start, as the core's job does."""
+        from lhpc.core import commands, reticulum_members
+        inst = commands.Instance(rid) if rid else None
+        if join:
+            ok, why = reticulum_members.save_join(self, target, inst)
+            if not ok:
+                return None, "blocked", f"Cannot connect {target}@{rid}: {why}"
         res = self.run_action(op, target, apply=True, stop_owners=stop_owners,
-                              band=band or self._req_band({"inst": commands.Instance(rid)} if rid else {}),
+                              band=band or self._req_band({"inst": inst} if rid else {}),
                               cascade=cascade)
+        if join and not res.ok:
+            reticulum_members.drop_join(self, inst)
         return None, "blocked", res.summary
 
     # The remaining visible actions must SIMULATE against the model too — inheriting the

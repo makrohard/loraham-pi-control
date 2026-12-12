@@ -767,6 +767,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ss.add_argument("--cascade", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--plan-hash", default=None, help=argparse.SUPPRESS)   # W2: the confirmed plan
+    p_ss.add_argument("--join", action="store_true", help=argparse.SUPPRESS)  # Connect: the start joins the node
 
     # Internal: uninstall.sh's quiescence gate — refuses on active jobs / unresolved auto-install|HMAC
     # / UNKNOWN state, then stops managed stacks (clients before the shared daemon) with verified
@@ -1514,7 +1515,7 @@ def _run(argv: list[str] | None = None) -> int:
         # locked operation; the hook marks the attempt RUNNING under every lock, right before the
         # first mutation (for a restart: before the stop) — a superseded attempt cancels there, only a
         # first-start save before it (MT v6 §3.3). ONE terminal marker write across all exits.
-        from lhpc.core import instances, jobresult
+        from lhpc.core import instances, jobresult, reticulum_members
         from lhpc.core.outcomes import manual_required_only
         from lhpc.core.services import ActionResult as _AR
         op = "restart" if args.restart else "start"
@@ -1535,6 +1536,14 @@ def _run(argv: list[str] | None = None) -> int:
                 jobresult.terminalize(svc._paths, web, aid, "failed", detail=(why or "no such copy")[:400])
                 return 1
 
+        if args.join:                               # Connect: the intent first (`lhpc stack start ... --join`)
+            ok, why = reticulum_members.save_join(svc, args.target, inst)
+            if not ok:
+                why = f"Cannot connect {args.target}@{args.radio}: {why}"
+                print(why, flush=True)
+                jobresult.terminalize(svc._paths, web, aid, "failed", detail=why[:400])
+                return 1
+
         def _admitted():
             # G4-web: the web and this job hash the same instance's plan (its band: instances.radio_band, K8f)
             if args.plan_hash is not None and args.plan_hash != instances.plan_hash(svc, op, args.target, inst):
@@ -1553,6 +1562,8 @@ def _run(argv: list[str] | None = None) -> int:
                               _before_restart_locked=_admitted, inst=inst)
         rc = _render(res)
         ok = res.ok or manual_required_only(res.results)
+        if args.join and not ok:
+            reticulum_members.drop_join(svc, inst)                     # a failed Connect leaves nothing behind
         notes = svc.start_notes(res)
         detail = " ".join([res.summary, *notes]).strip()
         jobresult.terminalize(svc._paths, web, aid, "done" if ok else "failed", detail=detail[:400])

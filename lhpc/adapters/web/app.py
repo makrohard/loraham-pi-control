@@ -2486,14 +2486,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash(f"Cannot {op} {target}: {why}.", "warn")
                 return _redirect_for(sid or target)
             target, rid = sid, (inst.rid if inst is not None else "")
-            if op == "join":                        # B6: Connect = the intent, then the ordinary start joins the node
-                from lhpc.core import reticulum_members as _rm
-                ok, why = _rm.save_join(service, sid, inst)
-                res = service.start(sid, apply=True, inst=inst) if ok else None
-                if res is not None and not res.ok:
-                    _rm.drop_join(service, inst)    # a failed Connect leaves nothing behind
-                flash(res.summary + (" " + " ".join(res.details[:6]) if not res.ok else "") if res is not None
-                      else f"Cannot connect {target}@{rid}: {why}", "ok" if res is not None and res.ok else "warn")
+            if op == "join":                        # B6: Connect = the intent, then the ordinary start joins the node:
+                # a detached start like Start's (`_stack-start --join` saves the intent, drops it on a failed start)
+                job, _admission, reason = service.spawn_start_job("start", target, rid=rid, join=True)
+                flash(f"Connecting '{target}': follow it in the banner." if job is not None
+                      else reason or "Connect could not start.", "ok" if job is not None else "warn")
                 return redirect(url_for("dashboard"))
         elif "rid" in request.form:                 # install, update, build, clean are stack-wide: no radio
             abort(400)

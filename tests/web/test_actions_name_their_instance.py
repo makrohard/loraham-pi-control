@@ -62,6 +62,23 @@ def test_an_instance_target_starts_that_instance_only(tmp_path, monkeypatch, web
     assert seen["spawns"] == [("start", "kiss", "", "r2")], seen      # G4-web: its rid, no band
 
 
+def test_connect_runs_as_the_detached_start_and_never_in_the_page_request(tmp_path, monkeypatch, web, csrf):
+    # A box without internet: Connect's start may wait on the network, so the page spawns `_stack-start --join` (the
+    # job saves the intent, starts, drops it on a failure) and returns at once; the banner follows the job.
+    # red-before (parent): the route saved the join and ran the start inline, spawning nothing
+    from lhpc.core import reticulum_members
+    _box(tmp_path, monkeypatch)
+    spawns, inline = [], []
+    monkeypatch.setattr(ControllerService, "spawn_start_job", lambda self, op, target, rid="", join=False, **k: (
+        spawns.append((op, target, rid, join)) or (f"web-{op}-{target}-{rid}.log", "admitted", "")))
+    monkeypatch.setattr(ControllerService, "start", lambda self, *a, **k: inline.append(a) or ActionResult(True, "x"))
+    monkeypatch.setattr(reticulum_members, "save_join", lambda svc, sid, inst: (True, ""))
+    c = web()
+    page = " ".join(_post(c, csrf, op="join", target="reticulum@r2").get_data(as_text=True).split())
+    assert (spawns, inline) == ([("start", "reticulum", "r2", True)], []), (spawns, inline)
+    assert "Connecting &#39;reticulum&#39;: follow it in the banner." in page, page[-2000:]
+
+
 # W2, the confirm's freshness: the confirm page carries the core's plan hash; the detached `_stack-start` recomputes it
 # under every lock and runs only the plan it confirmed: another plan is refused as "plan changed", nothing launched.
 

@@ -732,6 +732,12 @@ def test_spawn_start_job_transports_the_restart_cascade_consent(tmp_path, monkey
     assert "--cascade" in argvs[-1] and "--restart" in argvs[-1]
     assert svc.spawn_start_job("start", "kiss", cascade=True)[1] == "admitted"
     assert "--cascade" not in argvs[-1]                       # a start has no cascade
+    # Reticulum's Connect: the job's start joins the node (`_stack-start --join`); a plain start and a restart do not
+    # (each on its own radio: one open attempt per log)
+    assert svc.spawn_start_job("start", "kiss", rid="r1", join=True)[1] == "admitted"
+    assert "--join" in argvs[-1]
+    assert svc.spawn_start_job("start", "kiss", rid="r2")[1] == "admitted" and "--join" not in argvs[-1]
+    assert svc.spawn_start_job("restart", "kiss", rid="r1", join=True)[1] == "admitted" and "--join" not in argvs[-1]
 
 
 def test_spawn_start_job_refuses_an_unknown_target_before_spawning(tmp_path, monkeypatch):

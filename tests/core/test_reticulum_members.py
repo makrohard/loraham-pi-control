@@ -240,6 +240,44 @@ def test_an_attach_the_node_does_not_list_is_refused_and_leaves_nothing(box, cap
     assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
 
 
+def _connect_job(box, monkeypatch, rid):
+    """The console's Connect as its detached job runs it (`_stack-start reticulum --radio <rid> --join`, tracked by the
+    test as the console tracks it): (exit code, the attempt the banner shows)."""
+    from lhpc.core import jobresult, jobs, procident
+    monkeypatch.setenv("LHPC_WEBJOB_GATE_TIMEOUT_S", "0.3")
+    log, aid = f"web-start-reticulum-{rid}.log", "c" * 32
+    assert jobresult.reserve(box.svc._paths, log, aid, "start", "reticulum", "reticulum", [])
+    assert jobs.write_job_marker(box.svc._paths, log, os.getpid(), "reticulum", "start",
+                                 ident=procident.proc_identity(os.getpid()), attempt_id=aid)
+    rc = cli.main(["_stack-start", "reticulum", "--web-result", log, "--attempt-id", aid, "--radio", rid, "--join"])
+    return rc, jobresult.read_one(box.svc._paths, log) or {}
+
+
+def test_the_consoles_connect_job_joins_the_node(box, monkeypatch):
+    owner = _owner_up(box)
+    rc, attempt = _connect_job(box, monkeypatch, "r1")
+    # red-before (parent): `--join` is no option of `_stack-start` (usage error)
+    assert (rc, attempt.get("state")) == (0, "done"), attempt
+    assert [r["pid"] for r in _member(box, "r1")] == [owner.pid] and _intent(box, "r1") == "r2"
+
+
+def test_a_failed_connect_job_leaves_nothing_behind(box, monkeypatch):
+    _owner_up(box)
+    box.node.unlisted = {"LoRa r1"}                                 # the node drops the attached interface
+    rc, attempt = _connect_job(box, monkeypatch, "r1")
+    assert (rc, attempt.get("state")) == (1, "failed"), attempt
+    assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
+
+
+def test_a_refused_connect_job_names_why_in_the_banner_and_starts_nothing(box, monkeypatch):
+    launched = len(box.spawned)
+    rc, attempt = _connect_job(box, monkeypatch, "r1")             # no node runs
+    assert (rc, attempt.get("state"), attempt.get("detail")) == (1, "failed", (
+        "Cannot connect reticulum@r1: Reticulum is not running: start it on one radio first (that radio owns the "
+        "node)")), attempt
+    assert len(box.spawned) == launched and _intent(box, "r1") == ""
+
+
 def test_a_section_the_interface_refuses_is_never_written_or_attached(box):
     from lhpc.core import reticulum_members
     _owner_up(box)
@@ -511,18 +549,6 @@ def test_one_node_answer_serves_every_card_of_a_page(box, web):
     _c, html = _home(box, web)
     assert box.node.calls.count(("interface_stats",)) - before == 1                       # a25 B5 N1: once per request
     assert "Not connected — daemon@r4 is not ready" in html                  # r4 on the daemon backend, no daemon
-
-
-def test_connect_from_the_web_joins_and_a_failed_one_leaves_nothing(box, web, csrf):
-    _owner_up(box)
-    client = web(service_factory=lambda: box.svc)
-    box.node.unlisted = {"LoRa r1"}
-    client.post("/action", data={"_csrf": csrf(client), "op": "join", "target": "reticulum@r1", "confirmed": "yes"})
-    # red-before (f4ff210c): op join is a bad request (400)
-    assert (_member(box, "r1"), _intent(box, "r1")) == ([], "")
-    box.node.unlisted = set()
-    client.post("/action", data={"_csrf": csrf(client), "op": "join", "target": "reticulum@r1", "confirmed": "yes"})
-    assert _member(box, "r1") and _intent(box, "r1") == "r2"
 
 
 def test_a_web_start_of_another_radio_asks_connect_and_the_owners_stop_names_its_members(box, web, csrf):
