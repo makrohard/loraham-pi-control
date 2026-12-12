@@ -34,10 +34,14 @@ Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
 | 8080 | Graywolf web UI | loopback hardcoded | password | already safe (reach it via its `graywolf` proxy page) |
 | 8788 | MeshCore Web UI | loopback hardcoded | **none** | already safe (reach it via its `meshcore` proxy page) |
 | 8790 | MeshChat (reticulum) | loopback hardcoded | **none** | already safe (reach it via its `reticulum` proxy page) |
+| 37428/37429 | Reticulum shared instance / instance control | loopback hardcoded | **none** | already safe |
 | 4242 | Reticulum client access | loopback (bind locked) | source allow-list (`rns_allow`), no app auth | already safe (bind locked to loopback) |
 | 18083/12323 | MeshCom QEMU | loopback hardcoded | — | already safe |
 | 8443 | lhpc console (nginx) | loopback until exposed | mTLS | proxy ingress (auto-allowed when exposed) |
 | 8444 + kind + 133 × (N − 1), one per proxied page `<page>@rN` (r1 433 + r2 868: 8444–8447, 8577–8582) | stack proxy pages | loopback until exposed | mTLS | proxy ingress (auto-allowed when exposed) |
+
+Each instance port above is r1's; on rN it moves by 133 × (N − 1). Fixed: 37428, 37429, 4242 and 8790 (one
+Reticulum node) and the console's 8443.
 
 <sup>†</sup> `auth: none` while meshcom is installed from the [binary channel](provenance.md)
 ([why](stacks/meshcom.md)); the direct-access checkbox then carries the unauthenticated-exposure
@@ -56,7 +60,7 @@ custom firewall.
 
 ## The managed firewall: one command
 
-On the **Apps** page, open the controller row's **Firewall** panel (the Dashboard's Firewall
+On the **Apps** page, open the controller row's **Firewall** panel (the Home page's Firewall
 line links there; CLI: `lhpc firewall`). Pick a mode, tick any direct-access exceptions, then run
 the two shown commands — the root script, then the Webserver Apply that activates the listeners
 the firewall was gating:
@@ -68,7 +72,7 @@ lhpc webserver apply
 
 The script (rendered by `lhpc`, run by you) installs a root-owned helper and three systemd
 units, applies the ruleset and runs a live check. **Until you run it, nothing is filtered**, and
-`lhpc firewall` and the dashboard say *setup required*.
+`lhpc firewall` and the Home page say *setup required*.
 
 To verify on demand:
 
@@ -76,7 +80,7 @@ To verify on demand:
 sudo systemctl start lhpc-firewall-check.service
 ```
 
-The dashboard's Firewall line then reads, for example:
+The Home page's Firewall line then reads, for example:
 
 - `Firewall: Active — Secure default · Config ✓ · Boot ✓ · Live ✓`
 - `Firewall: Active — Compatibility · unwanted stack ports blocked · Config ✓ · Boot ✓ · Live ✓`
@@ -86,6 +90,9 @@ The dashboard's Firewall line then reads, for example:
 - `Firewall: Changes pending · Config ✗ · Boot ✓ · Live ?`
 - `Firewall: Verification unavailable — setup required`
 - `Firewall: Live rules missing or mismatched — LHPC protection unverified · Live ✗`
+
+Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's log,
+`/run/lhpc-firewall/firewall.log`: the last 200 lines, emptied at each boot.
 
 ## How it protects your existing configuration
 
@@ -103,7 +110,7 @@ The dashboard's Firewall line then reads, for example:
 **Any base chain's `drop` beats another table's `accept`.** In secure-default mode the lhpc input
 chain has `policy drop`, so an accept in *your* table cannot open a port lhpc does not allow;
 with a custom firewall prefer compatibility mode. The apply records the foreign tables it
-detects (`lhpc firewall` and the dashboard name them) and changes none of them. A table whose base chains are all forward chains, or postrouting NAT chains that only rewrite addresses (policy accept, no drop, reject, jump, goto, queue or verdict map; such as NetworkManager's `nm-shared-<iface>` for the Wi-Fi access point), cannot drop the box's own traffic and is not counted as foreign. Conversely, an lhpc allow cannot guarantee reachability past a
+detects (`lhpc firewall` and the Home page name them) and changes none of them. A table whose base chains are all forward chains, or postrouting NAT chains that only rewrite addresses (policy accept, no drop, reject, jump, goto, queue or verdict map; such as NetworkManager's `nm-shared-<iface>` for the Wi-Fi access point), cannot drop the box's own traffic and is not counted as foreign. Conversely, an lhpc allow cannot guarantee reachability past a
 foreign drop.
 
 ## Modes
@@ -154,7 +161,7 @@ view, and in secure-default mode next to the status. CLI: `lhpc firewall open-po
 
 `lhpc` runs unprivileged and cannot read the live ruleset. A root-owned checker (a 60 s timer,
 plus a run after apply and after boot) compares the **live** `table inet lhpc` semantically with
-the accepted model and writes a receipt to `/run/lhpc-firewall/check.json`, which the dashboard
+the accepted model and writes a receipt to `/run/lhpc-firewall/check.json`, which the Home page
 reads after checking it is root-owned. Three independent dimensions:
 
 - **Config**: your saved firewall intent matches what was applied.
@@ -172,7 +179,7 @@ later edit needs its own Apply). At boot, nginx binds a remote port only once th
 verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel](ssh-tunnel.md)
 (the SSH open port must be on) and re-apply.
 
-**Port colours.** On the dashboard's webserver card, a live port that answers without
+**Port colours.** On the Home page's webserver card, a live port that answers without
 authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
 networks), *blocked by firewall* (ok: the firewall drops it) or *public* (red: reachable). While the
 firewall is absent, not verified or has changes not yet applied, a reachable port reads
@@ -249,7 +256,7 @@ with the same protocol, address family, bind address, port and band; a Webserver
 gate) when the console and every exposed page have one. So after a radio is added, the other
 radios' stacks still start and the console stays remote over a reboot. Source CIDRs and the
 direct-access tick follow the applied firewall: a narrowing, widening, tick or untick takes effect
-with the next apply, and the dashboard says *Changes pending* until then. Refused until the apply:
+with the next apply, and the Home page says *Changes pending* until then. Refused until the apply:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
   pending — the listener was NOT started. Apply the firewall first, then start '<target>' again."*
@@ -275,9 +282,9 @@ shows the same refusal.
 A non-loopback TCP listener with no firewall metadata is treated as exposed and gated.
 
 **Across updates.** Every receipt carries the installed helper's revision (a hash of its
-source); after an update replaces the helper the dashboard shows *Update required* until you
+source); after an update replaces the helper the Home page shows *Update required* until you
 re-apply, and the next boot starts the console loopback-only. Re-apply **before you reboot**: a
-dashboard notice, `lhpc doctor` (non-OK), `lhpc firewall` and the result of the update (when the
+Home page notice, `lhpc doctor` (non-OK), `lhpc firewall` and the result of the update (when the
 version you update from already carries this check) say so with the commands, and a boot that went
 loopback-only for this reason names it. The operator scripts and the `lhpc-nginx` unit that carries
 the boot gate are refreshed from the new templates by the restarted console after the update. A self-update that
