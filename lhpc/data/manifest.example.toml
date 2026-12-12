@@ -1778,8 +1778,8 @@ main = "meshtastic"
     path = "src/loraham-meshtastic-bridge"
     remote = "https://github.com/makrohard/loraham-meshtastic-bridge.git"
     branch = "main"
-    pin_commit = "adf0031816e90e9f147053b2cd9a52e22c728d71"
-    pin_tag = "v0.1.2"
+    pin_commit = "66d18e27ca7063619430651a17951c27d962a2dd"
+    pin_tag = "v0.1.3"
 
     [stack.component.process]
     instance_arg = ["--listen", "127.0.0.1:{port:24380}"]   # this instance's exact argv token pair
