@@ -79,7 +79,7 @@ an earlier row's repository (chat, the daemon's) is still purged and reinstalled
 | 3 | `voice` | pinned | `loraham-voice-cli` (GTK variant skipped on Lite) | interactive | the terminal variant's printed command runs; GTK reported skipped, not failed. On a Desktop image it is the reverse: the GTK voice starts verified and the terminal variant is skipped |
 | 4 | `kiss` | pinned | `loraham-kiss-tnc` | 433 | verified; TCP `127.0.0.1:8001` answers |
 | 5 | `graywolf` | fetched release | fetches the pinned upstream `.deb` | 433 (needs kiss) | verified; web UI `127.0.0.1:8080` answers; the KISS client is held |
-| 6 | `reticulum` | pinned | rns, nomadnet, lxmd, meshchat (sideband skipped on Lite) | the free band | the node's interface list names the LoRa interface; the ready marker present; MeshChat's UI answers 200 on `127.0.0.1:8790`, and the generated config is `0400`. |
+| 6 | `reticulum` | pinned | rns, nomadnet, lxmd, meshchat (sideband skipped on Lite) | 868 | the node's interface list names the LoRa interface; the ready marker present; MeshChat's UI answers 200 on `127.0.0.1:8790`, and the generated config is `0400`. |
 | 7 | `meshcore` | pinned | node, webui, openhop repeater source | 868, mode chat+repeater (set `repeater_name` first); the web UI starts with the stack | node and repeater verified; web UI `:8788` and dashboard `:8000` answer; `meshcore-cli` listed on the Dashboard |
 | 8 | `meshtastic` | binary | refused (no source tree) | 868 (MeshCore stopped) | verified; `lhpc meshtastic --info` returns the node; `meshtastic-cli` listed |
 | 9 | `meshtastic` | pinned (from source), **on the second box** | meshtasticd | 868 | as row 8; build time and memory recorded |
@@ -176,7 +176,7 @@ Wi-Fi can drop under a long compile):
 | 5. identity, then the rest | `lhpc config operator --callsign <CALL>`, then the remaining stacks' first start with the saved defaults | every stack starts; Meshtastic / MeshCore still need their own node names, as documented |
 | 6. passwords | after each stack's first start, its Password section on the stack page | the stored value is shown and equals the file (graywolf admin, MeshCore repeater dashboard, MeshCom HMAC via Renew) |
 | 7. auto-install from the web console | Apps › LoRaHAM Pi Control › Install › Install Stacks with All ticked, the other defaults kept (binary where published, else `pinned`; no tests, no TX) | every mandatory stack installed and built; the run's total time; **no GTK / X11 / Wayland package installed** (`dpkg -l` count before and after) |
-| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs | every stack starts and stops with the typed outcomes; a band or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
+| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs | every stack starts and stops with the typed outcomes; a radio or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
 
 Remote exposure with mTLS and the managed firewall needs the operator's printed `sudo` line
 ([firewall](firewall.md), [webserver](webserver.md)); it is the last from-zero step when the
@@ -189,7 +189,7 @@ Note the first three when the live run hits them.
 
 | refusal | pinned by |
 |---|---|
-| a second owner of a band (meshtastic while MeshCore or Reticulum holds 868; kiss while Reticulum holds 433) | `tests/core/test_run_order.py`, `tests/stacks/test_reticulum_stack.py` |
+| a second owner of a radio (meshtastic while MeshCore or Reticulum holds the same 868 radio) | `tests/core/test_run_order.py`, `tests/stacks/test_reticulum_stack.py` |
 | meshtastic with Reticulum on the bus (`spi.bus.0.unlocked`) | `tests/stacks/test_reticulum_stack.py` |
 | a start with a missing identity (Meshtastic / MeshCore node name, MeshCom callsign) — plan and apply, CLI and web | `tests/core/test_identity.py` |
 | a source update while a consumer runs; a checkout with upstream changes is not overwritten | `tests/core/test_uninstall_safety.py`, `tests/install/test_source.py` |
