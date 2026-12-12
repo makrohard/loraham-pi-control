@@ -30,8 +30,11 @@ daemon in MANAGED mode. It needs a real terminal — there is no headless mode.
 | `dest` | `DEST` | `ALL` | APRS destination |
 | `aprs_path` | `PATH` | `APRS,WIDE1-1` | |
 
-433.775 both ways matches [kiss](kiss.md#settings) and stock ESP32 trackers, so chat boxes and a
-Graywolf station hear each other. For the classic LoRa-APRS split: `lhpc config chat@<rid> rx_freq 433.900`.
+433.775 both ways is the channel of [kiss](kiss.md#settings); for the classic LoRa-APRS split:
+
+```
+lhpc config chat@<rid> rx_freq 433.900
+```
 
 Radio parameters (the LoRaHAM amateur profile): [daemon](daemon.md#radio-parameters).
 
