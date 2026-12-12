@@ -91,7 +91,7 @@ export LHPC_RUNTIME_ROOT="$TARGET_DIR"
 HOME_ABS="$(cd "$HOME" && pwd -P)"
 readonly CHECKOUT="${TARGET_DIR}/src/loraham-pi-control"
 readonly VENV="${TARGET_DIR}/venv/lhpc"
-# The `lhpc` command printed for the operator to run later, in his own shell: it names this root
+# The `lhpc` command printed for the operator to run later in their own shell: it names this root
 # unless it is the default one. No quoting needed: "Target safety" below refuses any root outside
 # [A-Za-z0-9._/-] before anything is printed.
 LHPC="lhpc"; [ "$LINK_PATH" -eq 1 ] || LHPC="${VENV}/bin/lhpc"
