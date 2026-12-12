@@ -79,6 +79,7 @@ def pytest_runtest_setup(item):
 
 from lhpc.core.services import ControllerService
 from lhpc.core.lifecycle import Lifecycle
+from radios_fixture import NO_PID
 
 
 def _keeping_the_real_signature(target, name, value):
@@ -579,6 +580,30 @@ def _no_host_processes(monkeypatch):
     monkeypatch.setattr(backends.RealProcFs, "cmdlines", lambda self: {})
     monkeypatch.setattr(backends.RealProcFs, "tcp_listeners", lambda self: [])
     monkeypatch.setattr(backends.RealProcFs, "owner_pid", lambda self, inode, budget_s: (None, False))
+
+
+def _ppid(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _no_fake_spawn_of_a_host_pid(monkeypatch):
+    """HERMETIC (tests/README C12): `Lifecycle` records a spawn's identity from the HOST's /proc whatever
+    System is injected. A fake spawn that returns a possible pid (4321) records a host process as LHPC's own
+    when the host runs it. A pid below `radios_fixture.NO_PID` that is not a child of this process fails the
+    test where it is captured; `pytest.fail` is a BaseException, so no `except Exception` hides it.
+    Proven by tests/repo/test_suite_hygiene.py::test_a_fake_spawn_pid_never_names_a_host_process."""
+    real = Lifecycle._capture_identity
+
+    def capture(self, pid):
+        if isinstance(pid, int) and pid < NO_PID and _ppid(pid) != os.getpid():
+            pytest.fail(f"a fake spawn returned pid {pid}, a possible host process: return radios_fixture.NO_PID")
+        return real(self, pid)
+    monkeypatch.setattr(Lifecycle, "_capture_identity", capture)
 
 
 @pytest.fixture(autouse=True)

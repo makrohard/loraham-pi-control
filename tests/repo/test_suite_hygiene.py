@@ -92,6 +92,45 @@ def test_a_process_running_on_the_host_is_invisible_to_the_suite(monkeypatch, tm
         host.wait(5)
 
 
+def test_a_fake_spawn_pid_never_names_a_host_process(tmp_path, monkeypatch):
+    """tests/README rule C12: `Lifecycle` records a spawn's identity from the HOST's /proc whatever System is
+    injected, so a fake spawn that returned a possible pid (4321) recorded a host process as LHPC's own on a host
+    running that pid. conftest's `_no_fake_spawn_of_a_host_pid` fails such a pid where it is captured; a real
+    child of the test keeps its identity. No signal is sent: `record_launch` is a spy that reports success."""
+    import os
+    import subprocess
+    import sys
+
+    from lhpc.core import procident
+    from lhpc.core.config import Config, OperatorConfig
+    from lhpc.core.lifecycle import Lifecycle
+    from lhpc.core.model import Component, ComponentKind, Stack
+    from lhpc.core.paths import Paths
+    from lhpc.core.probes.backends import FakeSystem
+
+    stack = Stack(id="s", name="s", main="c")
+    comp = Component(id="c", name="c", kind=ComponentKind.SERVICE, run_argv=("true",))
+    idents = []
+
+    def life(pid):
+        lc = Lifecycle(Paths(runtime_root=tmp_path), (), Config(operator=OperatorConfig()), FakeSystem().system,
+                       spawn=lambda argv, log, cwd=None, env=None: pid)
+        lc.OBSERVE_TIMEOUT_S = 0.0
+        monkeypatch.setattr(lc, "record_launch", lambda *a, ident=None, **k: idents.append(ident) or True)
+        return lc
+
+    with pytest.raises(pytest.fail.Exception, match="NO_PID"):
+        life(os.getppid()).start(stack, comp)               # a live process that is not the test's child
+    assert idents == []
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        assert life(child.pid).start(stack, comp).ok         # the test's own child: captured as it is
+        assert [i["starttime"] for i in idents] == [procident.proc_identity(child.pid)["starttime"]]
+    finally:
+        child.stdin.close()
+        child.wait(5)
+
+
 def test_the_hosts_sshd_config_is_invisible_to_the_suite(monkeypatch, tmp_path, capsys):
     """tests/README rule 4: a box without saved open ports seeds its SSH rows from sshd's `Port` lines.
     Through a CLI `main()` that read went to the developer's own /etc/ssh, so a host sshd on 2222

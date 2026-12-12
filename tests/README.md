@@ -241,8 +241,9 @@ in full, the line links to it. The mark after a rule says what enforces it:
 - **C10** A flake is fixed at its mechanism, never with a longer timeout.
 - **C11** A changed wait bound never reaches a product timer that gets to a state its assert accepts by time
   alone; change only the bound the mechanism needs.
-- **C12** A fake pid that the code under test compares with `os.getpid()` (or the parent's pid) lies above
-  `pid_max`.
+- **C12** A pid a fake spawn hands to Lifecycle's identity capture, and a fake pid the code compares with
+  `os.getpid()` (or the parent's), is `radios_fixture.NO_PID` or above; at that capture conftest fails a pid
+  below it that is not a child of the test process (`_no_fake_spawn_of_a_host_pid`).
 - **C13** A "dead" pid is a spawned and reaped child, not a constant.
 - **C14** A browser state that lasts one poll or refresh or less (the TX pill's pulse) is recorded as it is
   painted (a `MutationObserver`, as in `testlab/tests/browser/test_dash_tx_pill_counter.py`), or the test asserts a
