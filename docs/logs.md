@@ -46,8 +46,7 @@ the console stopped nothing cuts them.
 
 The RF logs are per radio: what a stack's radio heard and sent, one line per frame, written by the
 stack's own process at its radio boundary, kept across restarts. The daemon's file is
-`logs/<rid>/rf-daemon.log`, an instance's `logs/<rid>/rf-<stack>.log`; a one-node stack (Reticulum)
-writes one `logs/rf-reticulum.log`. The registry in
+`logs/<rid>/rf-daemon.log`, an instance's `logs/<rid>/rf-<stack>.log`. The registry in
 `lhpc/core/rflog.py` (six stacks) is the **only** authorization for the log page, its rows,
 switches and Clear: a file absent from it is never an RF log, whatever its name. `rf_log` is each
 instance's own switch (`config/stacks/<stack>@<rid>.toml`) in the owner's Settings (group *RF-Logs*;
@@ -67,8 +66,7 @@ check. Between checks it grows by what the node writes.
 **The log page** (`/logs/<writer>?job=<file>[&radio=<rid>]`) serves every RF log. Each dashboard radio card
 links it under the daemon control: the radio's daemon log, then *RF log:* the radio's daemon file and
 the file of each registered stack on that radio. Under the header, a radio row lists every enabled
-radio (a pill opens that radio's own file where the stack writes one per radio; Reticulum's one file stays the
-same); a stack row lists the shown radio's RF logs (its
+radio (a pill opens that radio's own file); a stack row lists the shown radio's RF logs (its
 daemon's file, then every stack whose components declare the radio's band, in registry order). The
 shown radio is the `radio` query arg, else the file's own radio, else one the stack runs on. A `band`
 query arg is refused by name (400, "use radio=<rid>"); a `radio` that is no radio of the hardware
@@ -88,7 +86,7 @@ directory it cannot read is named as not cleared; run logs untouched). CLI:
 ## Decrypt
 
 For meshtastic, meshcore and reticulum the log page has a **Decrypt** toggle below the
-stack row; the CLI has `lhpc rflog <stack> --decrypt [--follow]`. Both run a decoder
+stack row; the CLI has `lhpc rflog <stack>@<rid> --decrypt [--follow]`. Both run a decoder
 (`lhpc/data/rfdecode/`) under the stack's own interpreter, where its libraries and keys are:
 
 - **meshtastic** (the managed CLI venv): channel traffic with the PSKs in
