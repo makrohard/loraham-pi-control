@@ -3220,8 +3220,8 @@ def test_other_ipv6_forms_stay_conservative():
     # they can never be mistaken for a wildcard (nor claimed as loopback on unproven grounds).
     from lhpc.core.probes.backends import _decode_hex_ip
     assert _decode_hex_ip("0" * 32) == "::"
-    assert _decode_hex_ip("00000000000000000000000001000000") != "*"
-    assert _decode_hex_ip("00000000000000000000FFFF0100007F") != "*"
+    assert _decode_hex_ip("00000000000000000000000001000000") == "00000000000000000000000001000000"
+    assert _decode_hex_ip("00000000000000000000FFFF0100007F") == "00000000000000000000ffff0100007f"
 
 
 # ---- a genuinely ABSENT raw listener is not an exposure -----------------------------------
