@@ -30,8 +30,8 @@ wheel or image and does not import `testlab/`; it only loads the lhpc wheel into
 
 ## How it works
 
-- Pyodide loads the lhpc wheel and its dependencies (Flask, Jinja, cryptography). A no-op
-  `fcntl` shim (`lhpc_demo/shims.py`) is the only adaptation Pyodide needs.
+- Pyodide loads the lhpc wheel and its dependencies (Flask, Jinja, cryptography). The
+  `fcntl` and `grp` shims (`lhpc_demo/shims.py`) are the only adaptations Pyodide needs.
 - `lhpc_demo.DemoService(ControllerService)` overrides the state predicates
   (`is_installed`/`is_built`/`stack_running`) to read an in-memory model and the lifecycle
   actions to flip it, so the real dashboard/apps render logic shows simulated state without
@@ -69,7 +69,7 @@ simulated:
   a browser runs only WebAssembly, not machine code.
 - **Python stacks** (Reticulum/rns, lxmd, nomadnet, sideband, the MeshCore host) —
   `RNS.Reticulum()` needs OS network-interface enumeration and threads (it crashes in the
-  sandbox), the MeshCore host's `aioble` (Bluetooth) has no Pyodide wheel, and nomadnet and
+  sandbox), the MeshCore host runs worker threads too, and nomadnet and
   sideband need a terminal/display.
 - **daemon** — simulated but live: `lhpc_demo/daemon_sim.py` feeds the real radio panels with
   time-varying STATUS/STATS/CHANNEL and a rolling RX/TX feed, so a started band shows READY
