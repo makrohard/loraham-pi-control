@@ -307,6 +307,8 @@ case "$SPI_MODE" in
 		fi ;;
 esac
 
+SVC_ACCT=; SVC_ERRF=; TS_MARK=
+trap 'rm -f -- ${SVC_ACCT:+"$SVC_ACCT"} ${SVC_ERRF:+"$SVC_ERRF"} ${TS_MARK:+"$TS_MARK"} || true' EXIT
 # --- bounded system-service calls (BOOTSTRAP-RETRY-TABLES-v5) -------------------------------------
 # Each retried systemctl call runs under `timeout`; a call that timed out is retried only after its
 # state was read again; the bounds use the first field of /proc/uptime, never the wall clock (this

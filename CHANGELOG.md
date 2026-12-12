@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `bootstrap-deps.sh` removes its temporary files when it ends.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

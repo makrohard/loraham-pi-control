@@ -1658,6 +1658,35 @@ def test_shipped_script_is_what_the_service_renders_now(tmp_path):
         "bootstrap-deps.sh is stale — regenerate with `lhpc deps --script > bootstrap-deps.sh`"
 
 
+@pytest.mark.parametrize("case", ["ok", "swapon", "nginx", "inherited"])
+def test_a_bootstrap_run_leaves_no_temp_file(tmp_path, case):
+    """Every temp file the script makes is gone when it ends: a finished run, a run that fails after
+    them (swap, nginx), and a run whose environment already names a TS_MARK — that foreign file
+    is never removed."""
+    tmp = tmp_path / "tmpdir"
+    tmp.mkdir()
+    env = {"TMPDIR": str(tmp)}
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    if case == "ok":
+        r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "soft-cs"], extra_env=env)
+        assert r.returncode == 0 and "apt-get install" in apt, r.stderr
+    elif case == "swapon":
+        r, *_ = _run(tmp_path, _swaparg(), meminfo=_meminfo(tmp_path, 460), swapon_fail=True, extra_env=env)
+        assert r.returncode == 4 and "swap: FAILED to activate" in r.stderr, r.stderr
+    elif case == "nginx":
+        r, *_ = _run(tmp_path, ["--spi-mode", "soft-cs"], systemctl_units="nginx.service",
+                     systemctl_fail="nginx.service", extra_env=env)
+        assert r.returncode == 8 and "could not stop/disable the system nginx.service" in r.stderr, r.stderr
+    else:
+        r, *_ = _run(tmp_path, ["--spi-mode", "soft-cs", "--no-time-source"],
+                     extra_env={**env, "TS_MARK": str(victim)})
+        assert r.returncode == 0, r.stderr
+    assert victim.read_text() == "keep"
+    left = sorted(os.listdir(tmp))
+    assert left == [], f"{len(left)} temp file(s) left in TMPDIR: {left}"
+
+
 # --- time source (chrony + gpsd) ------------------------------------------------------------------
 # The privileged half of the GPS time source. These run the REAL generated script: every path is
 # a seam pointing into tmp_path, so what is exercised is the shipped shell, not a stand-in.
