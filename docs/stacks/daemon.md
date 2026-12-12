@@ -1,7 +1,8 @@
 # Stack: LoRaHAM daemon
 
-The radio owner behind every daemon-backed stack (kiss, graywolf, chat, voice, meshcom, meshcore):
-one `loraham_daemon` process per enabled radio of the hardware list (433/868 MHz). It never transmits on its own.
+The radio owner behind every daemon-backed stack (kiss, graywolf, chat, voice, meshcom, meshcore; meshtastic and
+reticulum on `backend = daemon`): one `loraham_daemon` process per enabled radio of the hardware list (433/868 MHz).
+It never transmits on its own.
 
 | | |
 |---|---|
@@ -12,7 +13,7 @@ one `loraham_daemon` process per enabled radio of the hardware list (433/868 MHz
 | State | `<runtime>/state/loraham` (mode 0700, `LORAHAM_RUNTIME_DIR`) — the lock files, including `spi0.lock` |
 | Hardware | `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)) + GPIO (`/dev/gpiochip0`); the `--hw` preset comes from `lhpc hardware` |
 | Resources | `spi.bus.0` cooperative · `loraham.radio.{radio:<band>}` / `loraham.daemon-socket.{radio:<band>}` provider, resolved to a radio through the hardware list |
-| Install channel | **binary** by default (`lhpc install daemon`: a prebuilt replacing the daemon + RadioLib builds); `--source pinned\|dev\|stable` clones the sources and `lhpc build daemon` runs `loraham_daemon/build.sh` (needs `cmake`, `liblgpio-dev`, `build-essential`, `libusb-1.0-0-dev`). The binary carries `loraham_daemon/lib/libloraham-ch341.so` beside the daemon, which loads it from there for the USB radios; running it needs `libusb-1.0-0`. A source build without the library clone has no USB radio support until `lhpc install daemon --source <lane>` adopts it; with the clone it needs `libusb-1.0-0-dev`, and the build stops naming it when the headers are missing. Policy: [provenance](../provenance.md#the-binary-channel); operator consequences: [operations](../operations.md#install-channels) |
+| Install channel | **binary** by default (`lhpc install daemon`: a prebuilt replacing the daemon + RadioLib builds); `--source pinned\|dev\|stable` clones the sources and `lhpc build daemon` runs `loraham_daemon/build.sh` (needs `cmake`, `liblgpio-dev` on a Pi, `build-essential`, `libusb-1.0-0-dev`). The binary carries `loraham_daemon/lib/libloraham-ch341.so` beside the daemon, which loads it from there for the USB radios; running it needs `libusb-1.0-0`. A source build without the library clone has no USB radio support until `lhpc install daemon --source <lane>` adopts it; with the clone it needs `libusb-1.0-0-dev`, and the build stops naming it when the headers are missing. Policy: [provenance](../provenance.md#the-binary-channel); operator consequences: [operations](../operations.md#install-channels) |
 
 ## Contents
 
@@ -43,11 +44,11 @@ this release.
 - **Two radios on one band:** two radios on one band each run their own daemon: address one by its radio id
   (`lhpc stack stop daemon@rN`). A client starts its own radio's daemon; a stop of `daemon@rN` stops that radio's
   clients first, then its daemon.
-- x86 hosts: not yet verified.
 
 ### The list file
 
-`config/radios.toml` holds only `[[radio]]` rows. The console and `lhpc hardware` write it; a hand edit is
+`config/radios.toml` holds the `[[radio]]` rows and `retired`, the ids of removed radios, which are never given
+again. The console and `lhpc hardware` write it; a hand edit is
 checked whole at every read. A list that cannot be read, is not valid TOML, or breaks any rule below is
 *invalid*, and no daemon starts until it is fixed (the reasons name their row).
 
@@ -62,6 +63,7 @@ checked whole at every read. A list that cannot be read, is not valid TOML, or b
 | `usb_serial` | a USB stick with a serial | 8–64 characters, bytes 0x21–0x7E without `{` `}`; unique in its first 8 (the daemon compares 8) |
 | `usb_port` | a USB stick without a serial, only then | the sysfs bus-port, like `1-1.3`; at most one such stick |
 | `high_power` | no | `true` / `false`; only on a model with a high-power switch |
+| `high_power_band` | no | the band the `high_power` grant was given on; written with the grant |
 | `txmode` · `cadmon` · `cadrssi` | no | `managed`/`direct` · `off`/`on` · an integer −130…0 |
 | `ocp_ma` | no | `"auto"` or a value the chip represents ([settings](#settings)) |
 | `dp_<PARAM>` | no | a [radio parameter](#radio-parameters) for this radio's daemon, as a string; an integer without a leading zero or `+` |
@@ -114,10 +116,11 @@ radio params. `lhpc daemon <rid> --feed` shows recent RX/TX activity.
 
 ## Radio parameters
 
-Each daemon client (chat, kiss, voice, meshcom, meshcore) and the daemon carry a default profile per band
-(`lhpc/core/daemon_params.py`). An instance starts from the profile of its radio's band; the radio row's `dp_`
-values go over it, then the instance's own set (below), so two radios on one band, or two instances, can differ.
-The result is applied **once** after the daemon reports READY and before the stack's components start.
+Each daemon client (chat, kiss, voice, meshcom, meshcore, meshtastic, reticulum) and the daemon carry a default
+profile per band (`lhpc/core/daemon_params.py`). An instance starts from the profile of its radio's band; the radio
+row's `dp_` values go over it, then the instance's own set (below), so two radios on one band, or two instances,
+can differ. The result is applied **once** after the daemon reports READY and before the stack's components start.
+Meshtastic and reticulum differ: see below.
 
 | group | params | ranges |
 |---|---|---|
