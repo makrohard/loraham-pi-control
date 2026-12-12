@@ -56,7 +56,7 @@ The table gives r1's ports. On radio rN each stack port is + 133 × (n − 1) (r
 console's 8443, Reticulum's 4242 and MeshChat's 8790 are fixed.
 
 The daemon, chat and voice have no TCP port: run chat and the voice terminal in an SSH session
-on the box (`ssh -t <user>@<host>` and the command shown on the Dashboard).
+on the box (`ssh -t <user>@<host>` and the command shown on the Home page).
 
 ## Everything at once
 
