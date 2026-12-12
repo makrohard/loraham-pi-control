@@ -306,14 +306,23 @@ def test_managed_tools_never_block_install_but_still_gate_start(tmp_path, monkey
     assert "qemu-system-xtensa" not in missing_cmds and "pio" in missing_cmds
 
 
-def test_managed_qemu_satisfied_by_in_root_artifact(tmp_path):
+def test_managed_qemu_satisfied_by_in_root_artifact(tmp_path, monkeypatch):
     # The in-root binary (a {runtime}-substituted check_file) satisfies the qemu start pre-check.
+    # No qemu on the host PATH, so only the in-root artifact can satisfy it.
     import os
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which",
+                        lambda n, *a, **k: None if n == "qemu-system-xtensa" else real(n, *a, **k))
     qpath = os.path.join(str(tmp_path),
                          "build/tool-cache/qemu-xtensa/esp_develop_9.2.2_20261109_cache_iommu/qemu/bin/qemu-system-xtensa")
-    svc = ControllerService(system=FakeSystem(paths={qpath}).system, paths=Paths(runtime_root=tmp_path))
-    comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcom-qemu")
-    assert "qemu-system-xtensa" not in {r.cmd for r in svc._lifecycle().missing_requirements(comp)}
+
+    def missing(paths):
+        svc = ControllerService(system=FakeSystem(paths=paths).system, paths=Paths(runtime_root=tmp_path))
+        comp = next(c for s in svc.stacks() for c in s.components if c.id == "meshcom-qemu")
+        return {r.cmd for r in svc._lifecycle().missing_requirements(comp)}
+
+    assert "qemu-system-xtensa" in missing(set())   # the same box without the artifact
+    assert "qemu-system-xtensa" not in missing({qpath})
 
 
 # --- lane-keyed requirements (`sources`) ---------------------------------------------------------------
