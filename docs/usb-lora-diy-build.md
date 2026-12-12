@@ -12,6 +12,17 @@ serial, and a LoRa module.
 
 ![The reference build: CH341A board, RFM98PW and antenna in a small tin](img/usb-radio-433-build-photo.jpg)
 
+## Contents
+
+- [Parts and tools](#parts-and-tools)
+- [1. Prepare the CH341 board](#1-prepare-the-ch341-board)
+- [2. Wire the radio](#2-wire-the-radio)
+- [3. Power and capacitors](#3-power-and-capacitors)
+- [4. Solder the EEPROM](#4-solder-the-eeprom)
+- [5. Program the EEPROM](#5-program-the-eeprom)
+- [6. Boot from the EEPROM](#6-boot-from-the-eeprom)
+- [7. First test at low power](#7-first-test-at-low-power)
+
 ## Parts and tools
 
 ### Radio module: three to choose from
@@ -45,16 +56,6 @@ plane, and use an antenna for its band or a 50 Ω dummy load.
 - A multimeter, fine soldering tools and short insulated wires.
 - Keep power off while soldering, and handle the parts ESD-safe: work on a grounded mat or with a wrist
   strap, and touch ground before you touch the CH341A board, the EEPROM or the radio module.
-
-## Contents
-
-- [1. Prepare the CH341 board](#1-prepare-the-ch341-board)
-- [2. Wire the radio](#2-wire-the-radio)
-- [3. Power and capacitors](#3-power-and-capacitors)
-- [4. Solder the EEPROM](#4-solder-the-eeprom)
-- [5. Program the EEPROM](#5-program-the-eeprom)
-- [6. Boot from the EEPROM](#6-boot-from-the-eeprom)
-- [7. First test at low power](#7-first-test-at-low-power)
 
 ## 1. Prepare the CH341 board
 
