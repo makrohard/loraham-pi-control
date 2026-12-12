@@ -1173,6 +1173,7 @@ def test_a_legacy_global_does_not_fake_a_restart_requirement(tmp_path, monkeypat
         cfgmod.save_operator_config(svc._paths, stored_global)
         svc._invalidate_config()
         monkeypatch.setattr(type(svc), "stack_running", lambda self, sid: True)
+        monkeypatch.setattr("lhpc.core.instances.instance_runs", lambda svc, comp, inst, band: True)   # K6: the save asks this
         # chat already inherits (its local field is empty); saving that same empty value is a no-op
         assert svc.save_config_bundle("chat", values={"file_call": ""}).ok
         assert svc.restart_required("chat") is None, (stored_global, svc.restart_required("chat"))
