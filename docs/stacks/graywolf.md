@@ -1,6 +1,6 @@
 # Stack: Graywolf APRS
 
-[Graywolf](https://github.com/chrissnell/graywolf) (Chris Snell, NW5W; GPL-2.0) is the box's APRS
+[Graywolf](https://github.com/chrissnell/graywolf) (Chris Snell; GPL-2.0) is the box's APRS
 station — AX.25 decode, digipeater, iGate, SQLite packet log and a web UI — on 433 (default) or
 868 MHz. It speaks only KISS over TCP: the [KISS TNC](kiss.md) on its radio holds the daemon
 sockets, the daemon owns the transmitter.
@@ -38,7 +38,7 @@ callsign, the GPS source and the iGate config; a failed push fails the start.
 
 | param | default | notes |
 |---|---|---|
-| `call` | inherits the global base callsign while empty | optional APRS SSID `-1`…`-15` (bare = SSID 0), shaped like `G0ABC-10` with your own call. Graywolf derives the APRS-IS passcode from it — LHPC stores none |
+| `call` | inherits the global base callsign while empty | optional APRS SSID `-1`…`-15` (bare = SSID 0), shaped like `N0CALL-10` with your own call. Graywolf derives the APRS-IS passcode from it — LHPC stores none |
 | `tnc_host` / `tnc_port` | `127.0.0.1` / the kiss instance's port on the same radio (8001 on r1) | where `loraham-kiss-tnc` listens |
 | `use_gps` | `on` | use the global position source (`lhpc gps`) |
 | `rf_log` (kiss) | `on` | the frames cross the radio at the kiss TNC, so the file (`logs/<rid>/rf-kiss.log`) and the switch (`lhpc config kiss@<rid> rf_log off`) are the kiss stack's; graywolf's log page shows both |
