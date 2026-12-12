@@ -2151,17 +2151,17 @@ class MaintenanceOpsMixin:
         # A binary install owns files the SOURCE machinery knows nothing about. It is retired
         # LATER — inside the locked region, after the authoritative running recheck — because
         # deleting files before those refusals could destroy a running stack's binary and then
-        # abort ("zero mutation" is that region's contract). Only a STACK target retires: a
-        # component target must never remove the whole stack's artifact.
-        _binary_note = ""
-        _retire_sid = target if (apply and target and self.stack(target) is not None
-                                 and self.binary_receipt_state(target)[0] != "absent") else ""
+        # abort ("zero mutation" is that region's contract). A stack target retires its install, a bare
+        # one ("all") every stack's, a component never; the running checks cover ALL their components.
+        _retire_sids = [st.id for st in self.stacks() if (not target or st.id == target)
+                        and self.binary_receipt_state(st.id)[0] != "absent"]
+        guard_ids = target_ids | {c.id for st in self.stacks() if st.id in _retire_sids for c in st.components}
 
         # 1) Refuse while any target component is running.
         snap = self.build_snapshot()
         up = (RunState.RUNNING, RunState.DEGRADED)
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
-                         if cid in target_ids and st.run_state in up)
+                         if cid in guard_ids and st.run_state in up)
         if running:
             return ActionResult(
                 False, f"Refusing to uninstall '{target or 'all'}': component(s) running.",
@@ -2190,7 +2190,7 @@ class MaintenanceOpsMixin:
 
         from . import reslock, source_registry
         inst = self._installer()
-        out, ok = [], True
+        out, ok, _binary_notes = [], True, []
         # SERIALIZATION ORDER (whole applied operation): config-stable shared lock ->
         # source-txn index/recovery -> ALL of the target's source-path locks (including
         # paths KEPT because they are shared — a Start of the target stack needs those
@@ -2211,7 +2211,7 @@ class MaintenanceOpsMixin:
                 snap = self.build_snapshot(fresh=True)     # UNDER locks: never a cached read
                 running = sorted(cid for ss in snap.stacks
                                  for cid, st in ss.components.items()
-                                 if cid in target_ids and st.run_state in up)
+                                 if cid in guard_ids and st.run_state in up)
                 if running:
                     return ActionResult(
                         False, f"Refusing to uninstall '{target or 'all'}': component(s) "
@@ -2221,12 +2221,12 @@ class MaintenanceOpsMixin:
                 if (_mp := self._meshcore_plugins_refusal(f"uninstall '{target or 'all'}'",
                                                           target_ids)):
                     return _mp
-                if _retire_sid:
+                for _sid in _retire_sids:
                     # Now safe: locks held, nothing running, and the run is committed to
                     # mutating. `force` clears an unsafe/superseded receipt too — uninstall
                     # must leave no artifact residue behind.
-                    _br = self.binary_retire(_retire_sid, force=True, locked=True)
-                    _binary_note = _br.summary
+                    _br = self.binary_retire(_sid, force=True, locked=True)
+                    _binary_notes.append(_br.summary)
                     ok = _br.ok and ok
                 # Recompute the destructive set from POST-LOCK reality.
                 to_remove, kept, orphans, consumers = self._classify_uninstall_paths(
@@ -2274,8 +2274,7 @@ class MaintenanceOpsMixin:
                                 next_commands=["lhpc status"])
         out += [f"  [kept — shared] src/{p.split('/')[-1]} (used by {', '.join(r)})"
                 for p, r in kept]
-        if _binary_note:
-            out.insert(0, f"  [binary] {_binary_note}")
+        out[:0] = [f"  [binary] {n}" for n in _binary_notes]
         return ActionResult(ok, f"Uninstall {'applied' if ok else 'incomplete'} for "
                             f"'{target or 'all'}' (config preserved).",
                             details=out, next_commands=["lhpc status"])

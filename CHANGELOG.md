@@ -5,6 +5,8 @@
 - The Reticulum build log names the Sideband install on the step that runs it, not on a later short step.
 - Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again, and
   `install.sh --target` sets the HTTPS console up in that target; both scripts print `lhpc` commands for that root.
+- `lhpc uninstall --yes` with no stack named also removes the stacks installed from a binary (daemon,
+  Meshtastic, MeshCom) instead of stopping at their files.
 
 ## 0.16.7
 
