@@ -164,7 +164,7 @@ the node's Reticulum; a moved pin marks them for a rebuild. They install the whe
 builds from its checkout, and their own installs (and the node's later one) are held to that wheel
 file (a pip configuration may still move where pip installs; the build then fails at the step after
 its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
-the LXMF that pip resolves from PyPI for that RNS, and lxmd runs the `src/lxmf` checkout.
+the LXMF version pip resolves under the node's RNS constraint, and lxmd runs the `src/lxmf` checkout.
 MeshChat installs its own pinned LXMF from `meshchat-constraints.txt` (no index offers it RNS: a Pi's piwheels
 listed an RNS it could not serve, and the build failed).
 `lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs.
