@@ -16,11 +16,11 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 ## Quick start
 
 1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)**,
-   then **Create a new codespace** (default settings). If you already have a matching codespace, GitHub
-   shows **Resume this codespace**, which keeps the lab image it was made with; **Create a new one** takes
-   the newest. A new Codespace starts from the newest published [lab image](#the-lab-image), built at each
-   release with every stack built. Codespaces are **x86-only**. A Codespace on another branch runs that
-   branch's code with the release's stacks.
+   then the one button on the **Create codespace** page (default settings). If you already have a matching
+   codespace, GitHub shows **Resume this codespace**, which keeps the lab image it was made with; **Create
+   a new one** takes the newest. A new Codespace starts from the newest published [lab image](#the-lab-image),
+   built at each release with every stack built. Codespaces are **x86-only**. A Codespace on another branch
+   runs that branch's code with the release's stacks.
 2. Wait while it starts (it pulls the lab image first).
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
