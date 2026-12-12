@@ -46,7 +46,7 @@ identity verdicts: [controller identity](architecture.md#controller-identity--se
 
 ## Self-update
 
-Back up `config/`, `profiles/` and the app data under `state/` first
+Back up `config/` and the app data under `state/` first
 ([backup & restore](operations.md#backup--restore)).
 
 Self-update follows the checkout's `origin`; status and the console say where updates come from,
@@ -154,7 +154,7 @@ loginctl enable-linger "$USER"     # keep running after logout
 |---|---|
 | `Restart=on-failure`, `RestartSec=3`, `StartLimitBurst=5` / `StartLimitIntervalSec=60` | recovers from a crash, stops flapping instead of looping |
 | `StandardOutput=append:` / `StandardError=append:` → `logs/lhpc-web.log`, `SyslogIdentifier=lhpc-web` | the file carries the app output; the journal only systemd's unit messages |
-| `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `RestrictNamespaces`, `ProtectKernel*`, `ProtectControlGroups`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH` | least privilege; writable only `ReadWritePaths=%h/loraham-pi-control /tmp` |
+| `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `RestrictNamespaces`, `ProtectKernelTunables`, `ProtectControlGroups`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH` | least privilege; writable only `ReadWritePaths=%h/loraham-pi-control /tmp` |
 | `InaccessiblePaths=%t/bus %t/systemd/private` | the console cannot reach the user bus, so it cannot run `systemctl --user` |
 | `KillMode=process` on `lhpc-web.service` and `lhpc-boot-restore.service` | the stacks and detached jobs LHPC starts live in the unit's control group; the default `control-group` would kill them on every web restart, self-update, or (for the oneshot) stop, restart or start timeout. Controller uninstall stops them explicitly |
 | `PLATFORMIO_CORE_DIR`, `IDF_TOOLS_PATH`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` → `build/tool-cache/` | build and QEMU toolchain caches stay under the runtime root, not in `~/.platformio`, `~/.espressif` or `~/.cache`; a `PLATFORMIO_BUILD_CACHE_DIR` set for LHPC reaches every build too (PlatformIO's own build cache; unset: none) (install the ESP QEMU/toolchain into `IDF_TOOLS_PATH`) |
