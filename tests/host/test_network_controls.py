@@ -126,7 +126,9 @@ def test_dependency_entry_only_on_ap_boxes(tmp_path):
     assert "Network controls" not in [g["title"] for g in svc2.controller_system_deps()]
 
 
-def test_rule_helpers_and_single_install_site(tmp_path):
+def test_rule_helpers_and_single_install_site(tmp_path, monkeypatch):
+    import getpass
+    monkeypatch.setattr(getpass, "getuser", lambda: "boxuser-zz9")   # a name no real box user has
     txt = deps_mod.network_rule_text("makro")
     assert 'subject.user == "makro"' in txt
     for act in ("network-control", "settings.modify.system",
@@ -137,7 +139,6 @@ def test_rule_helpers_and_single_install_site(tmp_path):
     svc = _svc(tmp_path)
     script = svc.deps_script()
     assert script.count("49-lhpc-network.rules <<NETWORKRULE") == 1
-    import getpass
     assert getpass.getuser() not in script
 
 

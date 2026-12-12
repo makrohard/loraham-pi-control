@@ -73,13 +73,14 @@ _TOOLS = {"/usr/bin/busctl": "x", "/usr/bin/systemctl": "x"}
 
 
 def test_dependency_entry_probe_and_bootstrap_exclusion(tmp_path, monkeypatch):
+    import getpass
+    monkeypatch.setattr(getpass, "getuser", lambda: "boxuser-zz9")   # a name no real box user has
     svc = _svc(tmp_path)
     grp = next(g for g in svc.controller_system_deps() if g["title"] == "Power controls")
     d = grp["deps"][0]
     assert d["required"] is False and d["bootstrap"] is False
     assert d["satisfied"] is False                            # bare FakeSystem: no tools, no yes
     assert "49-lhpc-power.rules" in d["install"]
-    import getpass
     assert getpass.getuser() in d["install"]                  # THIS box's user, paste-ready
     # satisfied = tools present AND logind says yes (LIVE-FOUND: a file probe cannot work —
     # Debian's /etc/polkit-1/rules.d is unreadable to the operator process)
