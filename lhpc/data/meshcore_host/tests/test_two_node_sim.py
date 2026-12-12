@@ -171,7 +171,7 @@ async def test_direct_message_both_directions_with_ack(mesh):
                     PAYLOAD_TYPE_ACK, PAYLOAD_TYPE_PATH):
                 out.append(pkt)
         return out
-    assert await wait_for(lambda: acks_from_b(), timeout=8.0), \
+    assert await wait_for(acks_from_b, timeout=8.0), \
         "no ACK/PATH-with-ack packet on air"
     # ...and reached A's client as an ACK push (delivery confirmed end to end).
     ack = await ack_task
@@ -210,8 +210,6 @@ async def test_path_learning_and_direct_reuse(mesh):
     mark = len(ether.log)
     await a.mc.commands.send_msg(bytes.fromhex(b.app.public_key_hex), "direct now")
     assert await wait_for_contact_msg(b.mc) is not None
-    txt_after = [p for who, p, _ in ether.parsed("A")[len([
-        x for x in ether.parsed("A")]):] ] # placeholder, replaced below
     new_packets = []
     for who, payload in ether.log[mark:]:
         if who != "A":
@@ -293,7 +291,7 @@ async def test_trace_tx_shape(mesh):
     pkt, payload = traces[0]
     # TRACE payload = tag(4) + auth(4) + flags(1) + hop hashes; the packet's
     # routing path field stays empty (firmware createTrace / MyMesh.cpp).
-    assert pkt.get_route_type() in (ROUTE_TYPE_DIRECT,)
+    assert pkt.get_route_type() == ROUTE_TYPE_DIRECT
     assert bytes(pkt.path) == b""
     assert len(pkt.payload) == 10
     assert bytes(pkt.payload[9:]) == bytes.fromhex("23")

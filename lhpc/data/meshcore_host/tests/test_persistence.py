@@ -141,7 +141,6 @@ async def test_periodic_flush_covers_clientless_learning(tmp_path, daemon):
     assert await wait_for(
         lambda: app.companion.contacts.get_by_key(peer.get_public_key()) is not None
     )
-    store = CompanionStore(db_path(tmp_path))
 
     def persisted():
         with contextlib.suppress(Exception):
@@ -303,8 +302,6 @@ async def test_unrestorable_channel_fails_closed_and_is_preserved(tmp_path, daem
     startup fail-closed, leaving the SQLite row untouched — never silently destroyed by the next
     flush's DELETE-then-rewrite. Mirrors the corrupt-database fail-closed contract."""
     import sqlite3
-
-    from meshcore_host.persistence import CompanionStore
 
     key_file, _ = write_identity(tmp_path)
     # Seed a VALID SQLite channel row the in-memory store cannot hold (idx >> max_channels=40).

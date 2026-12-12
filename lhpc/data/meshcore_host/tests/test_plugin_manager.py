@@ -394,7 +394,7 @@ def test_the_watchdog_is_armed_even_when_the_daemon_run_raises(tmp_path, monkeyp
 
 
 def test_plugins_off_spawns_nothing(tmp_path, monkeypatch):
-    host, order, armed = _host_with_fakes(monkeypatch, tmp_path, plugins=False)
+    host, order, _ = _host_with_fakes(monkeypatch, tmp_path, plugins=False)
     asyncio.run(host.run())
     assert "plugins start" not in order and "plugins stop" not in order
 
@@ -517,7 +517,7 @@ def test_a_killed_host_takes_its_manager_down(tmp_path):
         open({str(ready)!r}).read()            # returns once the manager installed its handler
         os.kill(os.getpid(), signal.SIGKILL)   # no handler, no stop(): the Zero 2 W case
     """)
-    out = subprocess.run([sys.executable, "-c", host], capture_output=True, text=True, timeout=30)
+    out = subprocess.run([sys.executable, "-c", host], capture_output=True, text=True, timeout=30, check=False)
     manager_pid = int(out.stdout.split()[-1])
     try:
         pidfd = os.pidfd_open(manager_pid)

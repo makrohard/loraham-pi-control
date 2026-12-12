@@ -17,7 +17,7 @@ def test_set_keys_changes_only_the_named_keys_and_puts_the_marker_first(tmp_path
     path.write_text(yaml.safe_dump({"mesh": {"default_region": "eu"}, "repeater": {"mode": "forward"}}))
     ofile.set_keys(path, {"repeater.node_name": "Relay 1"})
     doc = yaml.safe_load(path.read_text())
-    assert list(doc)[0] == ofile.MARKER_KEY
+    assert next(iter(doc)) == ofile.MARKER_KEY
     assert doc["mesh"] == {"default_region": "eu"} and doc["repeater"]["mode"] == "forward"
     assert doc["repeater"]["node_name"] == "Relay 1"
     assert doc[ofile.MARKER_KEY]["lhpc_one_store"] == list(ofile.ONE_STORE)

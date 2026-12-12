@@ -164,7 +164,7 @@ async def test_idle_connection_survives(app, client):
 
 async def test_malformed_framing_contained(app):
     # Garbage on the TCP port must not wedge the server.
-    reader, writer = await asyncio.open_connection("127.0.0.1", app.tcp_port)
+    _, writer = await asyncio.open_connection("127.0.0.1", app.tcp_port)
     writer.write(b"\xde\xad\xbe\xef" * 64)
     await writer.drain()
     await asyncio.sleep(0.2)
