@@ -295,8 +295,8 @@ def test_ack_archives_marker_no_follow(tmp_path):
 # ---- lease boundary blocks concurrent ops ------------------------------------------------
 
 @pytest.mark.needs_session
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_boundary_blocks_concurrent_update_and_start(tmp_path):
+def test_boundary_blocks_concurrent_update_and_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.0)   # a held lock refuses at once
     svc = _svc(tmp_path)
     src_paths = ["src/loraham-kiss-tnc", "src/loraham-daemon", "src/RadioLib"]
     with svc._auto_install_boundary("c" * 32, ["kiss", "daemon"], src_paths):
@@ -306,7 +306,8 @@ def test_boundary_blocks_concurrent_update_and_start(tmp_path):
         assert not r.ok and ("blocked" in r.summary.lower()
                              or "progress" in r.summary.lower())
         r2 = svc2.start("daemon", apply=True)
-        assert not r2.ok                                         # source locks contended
+        # refused by a held lock (admission or config-stability say "busy"), not a failed start
+        assert not r2.ok and "busy" in r2.summary, r2.summary
     assert ai_mod.read_lease(svc._paths)[0] == "absent"        # lease cleared on exit
 
 
