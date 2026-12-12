@@ -167,9 +167,9 @@ lhpc webserver apply
   Pass it explicitly: a page whose stored policy is `no-auth` otherwise refuses with *elevated
   confirmation required*.
 - Pages come from the manifests: every component with a client http/https web endpoint is a page
-  with its own port, policy and listener. A stack's first page is addressed by the stack id,
-  further pages by `<stack>-<component>`. Today: graywolf, meshcom, meshtastic, reticulum
-  (MeshChat) and meshcore (`meshcore` = MeshCore Web UI, `meshcore-meshcore-node` = openHop
+  with its own port, policy and listener. A stack's first page is addressed by `<stack>@<rid>`,
+  further pages by `<stack>-<component>@<rid>`. Today: graywolf, meshcom, meshtastic, reticulum
+  (MeshChat) and meshcore (`meshcore@<rid>` = MeshCore Web UI, `meshcore-meshcore-node@<rid>` = openHop
   repeater dashboard); daemon, kiss, chat and voice have none. A new page is configured only when
   you save its panel or the bulk form.
 - One port, one owner: a page's port and a stack's port setting (e.g. kiss `kiss_port`) are checked

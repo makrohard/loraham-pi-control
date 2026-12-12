@@ -29,11 +29,11 @@ Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
 | 24380 | Meshtastic bridge (backend `daemon`) | loopback hardcoded | **none** | **deny-default** |
 | 8001 | KISS/TCP TNC | loopback default | source allow-list | direct-access row |
 | 5000 | MeshCore companion | loopback default | source allow-list | direct-access row |
-| 8000 | openHop repeater dashboard (MeshCore repeater modes) | loopback hardcoded | password (JWT) | already safe (reach it via its `meshcore-meshcore-node` proxy page) |
+| 8000 | openHop repeater dashboard (MeshCore repeater modes) | loopback hardcoded | password (JWT) | already safe (reach it via its `meshcore-meshcore-node@<rid>` proxy page) |
 | 7000 | MeshCom bridge | loopback default | password<sup>†</sup> | direct-access row |
-| 8080 | Graywolf web UI | loopback hardcoded | password | already safe (reach it via its `graywolf` proxy page) |
-| 8788 | MeshCore Web UI | loopback hardcoded | **none** | already safe (reach it via its `meshcore` proxy page) |
-| 8790 | MeshChat (reticulum) | loopback hardcoded | **none** | already safe (reach it via its `reticulum` proxy page) |
+| 8080 | Graywolf web UI | loopback hardcoded | password | already safe (reach it via its `graywolf@<rid>` proxy page) |
+| 8788 | MeshCore Web UI | loopback hardcoded | **none** | already safe (reach it via its `meshcore@<rid>` proxy page) |
+| 8790 | MeshChat (reticulum) | loopback hardcoded | **none** | already safe (reach it via its `reticulum@<rid>` proxy page) |
 | 37428/37429 | Reticulum shared instance / instance control | loopback hardcoded | **none** | already safe |
 | 4242 | Reticulum client access | loopback (bind locked) | source allow-list (`rns_allow`), no app auth | already safe (bind locked to loopback) |
 | 18083/12323 | MeshCom QEMU | loopback hardcoded | — | already safe |

@@ -457,7 +457,7 @@ older part of a capped run log: `logs/start-<comp>[-<band>][-<rid>].prev.log`
 `lhpc rflog --all on|off` · `lhpc rflog --clear-all` — a stack's RF log (default 300 lines).
 Model and retention: [logs → RF logs](logs.md#rf-logs); keys: [logs → Decrypt](logs.md#decrypt).
 
-- `<stack>@<rid>` — the radio's own file (`daemon@r1`, `kiss@r2`); Reticulum has one RF log per radio of the node.
+- `<stack>@<rid>` — the radio's own file (`daemon@r1`, `meshtastic@r2`); Reticulum has one RF log per radio of the node.
 - `graywolf` shows the kiss TNC's log. Switch: `lhpc config <stack>@<rid> rf_log on|off` (graywolf:
   `lhpc config kiss@r1 rf_log off`).
 - `--clear` — empty the file in place and remove its previous segment.
@@ -495,7 +495,7 @@ lhpc webserver init [--dns D ...] [--ip I ...] [--confirm-recreate]   # bootstra
 lhpc webserver configure [--bind B] [--port P] [--access-mode M] [--dns D ...] [--ip I ...]
 lhpc webserver expose [--cidr C ...] [--access-mode M] [--confirm-phrase P] [--replace-certificate]   # remote exposure (opt-in)
 lhpc webserver proxy <page> [--mode local|lan|public] [--port P] [--scheme https|http] [--access-mode M] [--cidr C ...] [--confirm-phrase P]
-#   <page> = the stack id (its first web UI), or <stack>-<component> for a stack's further web UIs
+#   <page> = <stack>@<rid> (the stack's first web UI on that radio), or <stack>-<component>@<rid> for its further web UIs
 # --auth is an alias for --access-mode on configure / expose / proxy
 lhpc webserver disable-remote          # bind back to loopback
 lhpc webserver reset-defaults          # reset desired config to safe defaults
