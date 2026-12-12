@@ -1029,14 +1029,7 @@ def _durable_unlink(path):
         return
     except OSError:
         return
-    try:
-        dfd = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+    _fsync_dir(os.path.dirname(path))
 
 
 def _sha256_text(s):
