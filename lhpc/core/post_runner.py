@@ -339,265 +339,266 @@ def _probe_values(s):
         pc.sendall(s["probe"].encode())
         return _read(pc, lambda t: False)[0]    # the WHOLE reply: a second power line is seen
 
-if GATED and not _armed():
-    sys.exit(0)                            # detached runner never armed -> no side effects at all
+if __name__ == "__main__":                 # the launcher run; an import (a test) runs nothing
+    if GATED and not _armed():
+        sys.exit(0)                            # detached runner never armed -> no side effects at all
 
-for _si, s in enumerate(STEPS):
-    k = s["kind"]
-    try:
-        if k == "delay":
-            time.sleep(s["seconds"])
-        elif k == "exec":
-            t0 = time.monotonic()
-            if not _main_ok():
-                _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone",
-                         "rc": None, "attempts": 0, "elapsed_s": 0.0})
-                _main_gone(s, _si)   # no further side effects; a required rest fails
-            rc, err, cut = None, "", None    # cut: (outcome, detail) of an exec that timed out or could not start
-            try:
-                # stdout stays DEVNULL (the volume source); ONLY stderr is captured, re-emitted
-                # verbatim to OUR stderr (the post-start log keeps full fidelity) and stored as a
-                # sanitised, bounded excerpt that the status view never renders.
-                cp = subprocess.run(s["argv"], shell=False, timeout=120,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                rc = cp.returncode
-                err = _scrub((cp.stderr or b"").decode("utf-8", "replace"))
-                if err:
-                    sys.stderr.write(err if err.endswith("\n") else err + "\n")
-            except subprocess.TimeoutExpired:
-                cut = ("timeout", "")
-            except OSError as e:        # ENOENT: the binary is not there at all
-                cut = ("failed", _clean(str(e)))
-            if not _main_ok():          # every outcome of an exec that ran up to 120 s counts only for a main still running
-                _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone", "rc": rc,
-                         "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1)})
-                _main_gone(s, _si)
-            if cut:
-                _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": cut[0],
-                         "rc": None, "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1), "detail": cut[1]})
-                if not s.get("optional", True):
-                    sys.exit(1)
-                continue
-            _record({"kind": "exec", "label": s.get("label", "exec"),
-                     "outcome": ("ok" if rc == 0 else "failed"), "rc": rc, "attempts": 1,
-                     "elapsed_s": round(time.monotonic() - t0, 1),
-                     "detail": ("" if rc == 0 else _clean(err))})
-            if rc != 0 and not s.get("optional", True):
-                sys.exit(rc)            # a required exec that fails fails the launcher
-        elif k == "tcp_wait":
-            t0 = time.monotonic()
-            _lbl = s.get("label", "%s:%s" % (s["host"], s["port"]))
-            if not _main_ok():
-                _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
-                         "outcome": "main-gone", "attempts": 0, "elapsed_s": 0.0})
-                _main_gone(s, _si)   # bound main already gone -> do not even wait
-            end, tries = t0 + s["timeout"], 0
-            while True:                 # the scan's exits: _why_stop before each try, sleep and the commit
-                oc = _why_stop(end)
-                if oc:
-                    break
-                rest = end - time.monotonic()
-                if rest <= 0:           # an expired budget starts nothing, not even a short connect
-                    oc = _why_stop(end) or "timeout"
-                    break
-                tries += 1
-                try:                    # an IP address (the resolver's rule): no name lookup, only the connect
-                    socket.create_connection((s["host"], s["port"]), min(2.0, rest)).close()
-                    oc = _why_stop(end) or "ready"
-                    break
-                except OSError:
-                    pass
-                oc = _why_stop(end)
-                if oc:
-                    break
-                time.sleep(max(0.0, min(2.0, end - time.monotonic())))   # may pass since the check
-            _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
-                     "outcome": oc, "attempts": tries, "elapsed_s": round(time.monotonic() - t0, 1)})
-            if oc == "main-gone":
-                _main_gone(s, _si)   # main lost mid-wait: no further step runs
-            if oc != "ready" and not s.get("optional", True):
-                sys.exit(1)             # a required endpoint that never appears fails
-        elif k == "log_wait":
-            t0 = time.monotonic()
-            _lbl = s.get("label", "log")
-            if not _main_ok():
-                _record({"kind": "log_wait", "label": _lbl, "path": s["path"], "outcome": "main-gone",
-                         "attempts": 0, "elapsed_s": 0.0})
-                _main_gone(s, _si)
-            # ONE clock per step (a reboot re-reads, never restarts it); a shares_clock group's waits all end by
-            # the group's start + their timeout (the stored start is never later than this one's)
-            end = (_CLOCKS.setdefault(s["clock"], t0) if s.get("clock") else t0) + s["timeout"]
-            oc, tries, seen, now, big = _log_scan(s, end, t0, _lbl)
-            _record({"kind": "log_wait", "label": _lbl, "path": s["path"], "outcome": oc, "attempts": tries,
-                     "elapsed_s": round(now - t0, 1),
-                     **({"detail": "scanned the first %d MiB of a larger log" % (_CAP >> 20)} if big else {})})
-            sys.stderr.write("log_wait %s: ready after %d s\n" % (_lbl, now - t0) if oc == "ready" else
-                             "log_wait %s: %s after %d s (log %s%s)\n" % (_lbl, "not ready" if oc == "timeout" else oc,
-                                                                         now - t0, s["path"],
-                                                                         "; scanned the first %d MiB of a larger log"
-                                                                         % (_CAP >> 20) if big else ""))
-            if oc == "main-gone":
-                _main_gone(s, _si)   # main lost mid-wait: no further step runs
-            if oc != "ready" and not s.get("optional", True):
-                sys.exit(1)                       # a required line that never appears fails the launcher
-        elif k == "tcp_send":
-            reps = s.get("repeat", 1)
-            sent = 0
-            t0 = time.monotonic()
-            lined = bool(s.get("probe_line"))
-            valued = lined or bool(s.get("probe") and s.get("probe_value"))
-            probing = valued or bool(s.get("probe") and s.get("probe_stop_on"))
-            skipped = False
-            answered = False             # some probe got a reply (value forms only)
-            reported = None              # the value the node last reported (value forms only)
-            refusal = None               # the last send's reply held a refusal line (line form)
-            # The schedule is a CLOCK: attempt k starts no earlier than t0 + sum(ivs[:k]), and no
-            # NEW attempt starts after its END, the last slot plus its own interval (checked at each
-            # attempt's entry, after the sleep) — a required run sits inside the start's outer timeout,
-            # so slow reads or a late sleep must not stretch it. An attempt begun before the end may
-            # still send after it, behind a slow probe (2 s + 30 s): the required budget counts one
-            # whole attempt (lifecycle.py).
-            ivs = s.get("intervals") or [s.get("interval", 0)] * (reps - 1)
-            window_end = t0 + s.get("window_s", 0)
-            n = 0
-            for i in range(reps):
-                if i and window_end > t0 and time.monotonic() > window_end:
-                    break                # the schedule is over: no NEW attempt
-                n = i + 1
+    for _si, s in enumerate(STEPS):
+        k = s["kind"]
+        try:
+            if k == "delay":
+                time.sleep(s["seconds"])
+            elif k == "exec":
+                t0 = time.monotonic()
                 if not _main_ok():
-                    sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop (no send)\n"
-                                     % (s["host"], s["port"]))
-                    _done(s, t0, "main-gone", i)
-                    # exit WITHOUT sending — never hit a restarted main; a required send failed,
-                    # and so does an optional one with a required step still to come
-                    _main_gone(s, _si)
-                acked = False
+                    _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone",
+                             "rc": None, "attempts": 0, "elapsed_s": 0.0})
+                    _main_gone(s, _si)   # no further side effects; a required rest fails
+                rc, err, cut = None, "", None    # cut: (outcome, detail) of an exec that timed out or could not start
                 try:
-                    if probing:
-                        # READINESS-GATED (18 buffered callsign-push replays
-                        # per start): the guest accepts connects long before its console
-                        # is alive, and it serves ONE exchange per connection. Probe on
-                        # its OWN connection; NO REPLY = still booting -> retry WITHOUT
-                        # sending; a matching reply = already set -> ZERO sends, ever.
-                        if lined:
-                            _hit = lambda t: False                  # the whole reply (G2 B2: every power line)
-                        elif valued:
-                            _hit = lambda t, rx=s["probe_value"]: _re.search(rx, t) is not None
-                        else:
-                            _hit = lambda t, rx=s["probe_stop_on"]: _said(rx, t, False)
-                        with socket.create_connection((s["host"], s["port"]), 2) as pc:
-                            pc.sendall(s["probe"].encode())
-                            r, closed = _read(pc, _hit)
-                        if not r.strip():
-                            sys.stderr.write("tcp_send %s:%s: console not ready "
-                                             "(attempt %d/%d) -> no send\n"
-                                             % (s["host"], s["port"], i + 1, reps))
-                            raise OSError("console deaf")
-                        if lined:
-                            answered = True
-                            vals = _values(s, r)
-                            if not vals:
-                                sys.stderr.write("tcp_send %s:%s: probe reply incomplete "
-                                                 "(attempt %d/%d) -> no send\n"
-                                                 % (s["host"], s["port"], i + 1, reps))
-                                raise OSError("probe reply incomplete")
-                            reported = vals.pop() if len(vals) == 1 else None
-                            if reported is None:
-                                sys.stderr.write("tcp_send %s:%s: the probe reply names different values "
-                                                 "(attempt %d/%d) -> no proof, send\n"
-                                                 % (s["host"], s["port"], i + 1, reps))
-                            elif reported == s["probe_expect"]:
-                                sys.stderr.write("tcp_send %s:%s: probe matched -> already "
-                                                 "set, skipping\n" % (s["host"], s["port"]))
-                                skipped = True
-                                break
-                        elif valued:
-                            answered = True
-                            m = _re.search(s["probe_value"], r)
-                            if m is None:
-                                sys.stderr.write("tcp_send %s:%s: probe reply incomplete "
-                                                 "(attempt %d/%d) -> no send\n"
-                                                 % (s["host"], s["port"], i + 1, reps))
-                                raise OSError("probe reply incomplete")
-                            reported = m.group(1)
-                            if m.group(1) == s["probe_expect"]:
-                                sys.stderr.write("tcp_send %s:%s: probe matched -> already "
-                                                 "set, skipping\n" % (s["host"], s["port"]))
-                                skipped = True
-                                break
-                        elif _said(s["probe_stop_on"], r, closed):
-                            sys.stderr.write("tcp_send %s:%s: probe matched -> already "
-                                             "set, skipping\n" % (s["host"], s["port"]))
-                            skipped = True
-                            break
-                    if not _main_ok():   # the probe read takes up to 30 s: the main is checked again before the send
-                        break
-                    with socket.create_connection((s["host"], s["port"]), 2) as c:
-                        c.sendall(s["data"].encode())
-                        if lined:
-                            ans, _ = _read(c, lambda t: False)   # the whole reply: a refusal after an ACK is seen
-                            # the LAST firmware refusal of the step: a later silent attempt never erases it (G2 N1)
-                            refusal = next((m.group(1) for ln in _full(ans)
-                                            if (m := _re.fullmatch(s["refused_line"], ln))), refusal)
-                            acked = _has(s["ack_line"], ans)     # only starts the confirming probe below
-                        elif s.get("stop_on"):
-                            acked = _said(s["stop_on"], *_read(c, lambda t, rx=s["stop_on"]: _said(rx, t, False)))
-                    sent += 1                # one complete connect + sendall succeeded
-                    if acked and lined:
-                        # An ACK line only says the console printed one: the set holds when a FRESH probe reports
-                        # exactly the wanted value (G2 B3). Unconfirmed until then, a failed probe included.
-                        acked = False
-                        vals = _values(s, _probe_values(s))
-                        if vals:
-                            reported = next(iter(vals)) if len(vals) == 1 else None
-                        acked = vals == {s["probe_expect"]}
-                        if not acked:
-                            sys.stderr.write("tcp_send %s:%s: acknowledged, but the probe does not confirm "
-                                             "(attempt %d/%d)\n" % (s["host"], s["port"], i + 1, reps))
-                except OSError as e:
-                    sys.stderr.write("tcp_send %s:%s attempt %d/%d failed: %s\n"
-                                     % (s["host"], s["port"], i + 1, reps, e))
-                if acked:
-                    sys.stderr.write("tcp_send %s:%s: acknowledged on attempt %d\n"
-                                     % (s["host"], s["port"], i + 1))
-                    break                # ACK received: no further blind repeats
-                if i + 1 < reps:         # a zero-length schedule (plain `repeat`, no interval) has no clock
-                    wait = t0 + sum(ivs[:i + 1]) - time.monotonic()
-                    if wait > 0:
-                        time.sleep(wait)
-            if not _main_ok():           # a probe or ack read takes up to 30 s: no result counts for a main gone since
-                sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop\n" % (s["host"], s["port"]))
-                _done(s, t0, "main-gone", n)
-                _main_gone(s, _si)
-            if skipped:
-                _done(s, t0, "probe-matched", n)
-                continue                 # desired state already present
-            # Truthful: a REQUIRED send fails only if EVERY attempt failed (one success is enough,
-            # even if later idempotent repeats fail). An OPTIONAL send never gates the start.
-            if acked:
-                _done(s, t0, "acked", n)
-            elif valued and answered:
-                # The node answered but never reported the wanted value (a cut reply, another
-                # format, or a send it never took): record it as UNVERIFIED so `lhpc status` says
-                # so. Diagnostic only: the step exits 0, as 0.9.2 did for a console that answered
-                # (it sent blind and passed as `sent-unacked`); failing the start here would be a
-                # changed refusal. A console that never answered still ends `exhausted` below.
-                _done(s, t0, "unverified", n, reported, refusal)
-                sys.stderr.write("tcp_send %s:%s: value never confirmed in %d attempt(s); the node may use %s%s\n"
-                                 % (s["host"], s["port"], n,
-                                    "its own value %r" % reported if reported is not None else "an unknown value",
-                                    "; it refused: %r" % refusal if refusal is not None else ""))
-            elif sent == 0:
-                _done(s, t0, "exhausted", n)
-                if not s.get("optional", True):
-                    sys.stderr.write("tcp_send %s:%s: all %d attempt(s) failed\n"
-                                     % (s["host"], s["port"], n))
-                    if s.get("on_exhausted") != "warn":
+                    # stdout stays DEVNULL (the volume source); ONLY stderr is captured, re-emitted
+                    # verbatim to OUR stderr (the post-start log keeps full fidelity) and stored as a
+                    # sanitised, bounded excerpt that the status view never renders.
+                    cp = subprocess.run(s["argv"], shell=False, timeout=120,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    rc = cp.returncode
+                    err = _scrub((cp.stderr or b"").decode("utf-8", "replace"))
+                    if err:
+                        sys.stderr.write(err if err.endswith("\n") else err + "\n")
+                except subprocess.TimeoutExpired:
+                    cut = ("timeout", "")
+                except OSError as e:        # ENOENT: the binary is not there at all
+                    cut = ("failed", _clean(str(e)))
+                if not _main_ok():          # every outcome of an exec that ran up to 120 s counts only for a main still running
+                    _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": "main-gone", "rc": rc,
+                             "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1)})
+                    _main_gone(s, _si)
+                if cut:
+                    _record({"kind": "exec", "label": s.get("label", "exec"), "outcome": cut[0],
+                             "rc": None, "attempts": 1, "elapsed_s": round(time.monotonic() - t0, 1), "detail": cut[1]})
+                    if not s.get("optional", True):
                         sys.exit(1)
-            else:
-                _done(s, t0, "sent-unacked", n)
-    except Exception:
-        _flush_results()
-        if not s.get("optional", True):
-            sys.exit(1)
-_flush_results(True)
+                    continue
+                _record({"kind": "exec", "label": s.get("label", "exec"),
+                         "outcome": ("ok" if rc == 0 else "failed"), "rc": rc, "attempts": 1,
+                         "elapsed_s": round(time.monotonic() - t0, 1),
+                         "detail": ("" if rc == 0 else _clean(err))})
+                if rc != 0 and not s.get("optional", True):
+                    sys.exit(rc)            # a required exec that fails fails the launcher
+            elif k == "tcp_wait":
+                t0 = time.monotonic()
+                _lbl = s.get("label", "%s:%s" % (s["host"], s["port"]))
+                if not _main_ok():
+                    _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
+                             "outcome": "main-gone", "attempts": 0, "elapsed_s": 0.0})
+                    _main_gone(s, _si)   # bound main already gone -> do not even wait
+                end, tries = t0 + s["timeout"], 0
+                while True:                 # the scan's exits: _why_stop before each try, sleep and the commit
+                    oc = _why_stop(end)
+                    if oc:
+                        break
+                    rest = end - time.monotonic()
+                    if rest <= 0:           # an expired budget starts nothing, not even a short connect
+                        oc = _why_stop(end) or "timeout"
+                        break
+                    tries += 1
+                    try:                    # an IP address (the resolver's rule): no name lookup, only the connect
+                        socket.create_connection((s["host"], s["port"]), min(2.0, rest)).close()
+                        oc = _why_stop(end) or "ready"
+                        break
+                    except OSError:
+                        pass
+                    oc = _why_stop(end)
+                    if oc:
+                        break
+                    time.sleep(max(0.0, min(2.0, end - time.monotonic())))   # may pass since the check
+                _record({"kind": "tcp_wait", "label": _lbl, "host": s["host"], "port": s["port"],
+                         "outcome": oc, "attempts": tries, "elapsed_s": round(time.monotonic() - t0, 1)})
+                if oc == "main-gone":
+                    _main_gone(s, _si)   # main lost mid-wait: no further step runs
+                if oc != "ready" and not s.get("optional", True):
+                    sys.exit(1)             # a required endpoint that never appears fails
+            elif k == "log_wait":
+                t0 = time.monotonic()
+                _lbl = s.get("label", "log")
+                if not _main_ok():
+                    _record({"kind": "log_wait", "label": _lbl, "path": s["path"], "outcome": "main-gone",
+                             "attempts": 0, "elapsed_s": 0.0})
+                    _main_gone(s, _si)
+                # ONE clock per step (a reboot re-reads, never restarts it); a shares_clock group's waits all end by
+                # the group's start + their timeout (the stored start is never later than this one's)
+                end = (_CLOCKS.setdefault(s["clock"], t0) if s.get("clock") else t0) + s["timeout"]
+                oc, tries, seen, now, big = _log_scan(s, end, t0, _lbl)
+                _record({"kind": "log_wait", "label": _lbl, "path": s["path"], "outcome": oc, "attempts": tries,
+                         "elapsed_s": round(now - t0, 1),
+                         **({"detail": "scanned the first %d MiB of a larger log" % (_CAP >> 20)} if big else {})})
+                sys.stderr.write("log_wait %s: ready after %d s\n" % (_lbl, now - t0) if oc == "ready" else
+                                 "log_wait %s: %s after %d s (log %s%s)\n" % (_lbl, "not ready" if oc == "timeout" else oc,
+                                                                             now - t0, s["path"],
+                                                                             "; scanned the first %d MiB of a larger log"
+                                                                             % (_CAP >> 20) if big else ""))
+                if oc == "main-gone":
+                    _main_gone(s, _si)   # main lost mid-wait: no further step runs
+                if oc != "ready" and not s.get("optional", True):
+                    sys.exit(1)                       # a required line that never appears fails the launcher
+            elif k == "tcp_send":
+                reps = s.get("repeat", 1)
+                sent = 0
+                t0 = time.monotonic()
+                lined = bool(s.get("probe_line"))
+                valued = lined or bool(s.get("probe") and s.get("probe_value"))
+                probing = valued or bool(s.get("probe") and s.get("probe_stop_on"))
+                skipped = False
+                answered = False             # some probe got a reply (value forms only)
+                reported = None              # the value the node last reported (value forms only)
+                refusal = None               # the last send's reply held a refusal line (line form)
+                # The schedule is a CLOCK: attempt k starts no earlier than t0 + sum(ivs[:k]), and no
+                # NEW attempt starts after its END, the last slot plus its own interval (checked at each
+                # attempt's entry, after the sleep) — a required run sits inside the start's outer timeout,
+                # so slow reads or a late sleep must not stretch it. An attempt begun before the end may
+                # still send after it, behind a slow probe (2 s + 30 s): the required budget counts one
+                # whole attempt (lifecycle.py).
+                ivs = s.get("intervals") or [s.get("interval", 0)] * (reps - 1)
+                window_end = t0 + s.get("window_s", 0)
+                n = 0
+                for i in range(reps):
+                    if i and window_end > t0 and time.monotonic() > window_end:
+                        break                # the schedule is over: no NEW attempt
+                    n = i + 1
+                    if not _main_ok():
+                        sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop (no send)\n"
+                                         % (s["host"], s["port"]))
+                        _done(s, t0, "main-gone", i)
+                        # exit WITHOUT sending — never hit a restarted main; a required send failed,
+                        # and so does an optional one with a required step still to come
+                        _main_gone(s, _si)
+                    acked = False
+                    try:
+                        if probing:
+                            # READINESS-GATED (18 buffered callsign-push replays
+                            # per start): the guest accepts connects long before its console
+                            # is alive, and it serves ONE exchange per connection. Probe on
+                            # its OWN connection; NO REPLY = still booting -> retry WITHOUT
+                            # sending; a matching reply = already set -> ZERO sends, ever.
+                            if lined:
+                                _hit = lambda t: False                  # the whole reply (G2 B2: every power line)
+                            elif valued:
+                                _hit = lambda t, rx=s["probe_value"]: _re.search(rx, t) is not None
+                            else:
+                                _hit = lambda t, rx=s["probe_stop_on"]: _said(rx, t, False)
+                            with socket.create_connection((s["host"], s["port"]), 2) as pc:
+                                pc.sendall(s["probe"].encode())
+                                r, closed = _read(pc, _hit)
+                            if not r.strip():
+                                sys.stderr.write("tcp_send %s:%s: console not ready "
+                                                 "(attempt %d/%d) -> no send\n"
+                                                 % (s["host"], s["port"], i + 1, reps))
+                                raise OSError("console deaf")
+                            if lined:
+                                answered = True
+                                vals = _values(s, r)
+                                if not vals:
+                                    sys.stderr.write("tcp_send %s:%s: probe reply incomplete "
+                                                     "(attempt %d/%d) -> no send\n"
+                                                     % (s["host"], s["port"], i + 1, reps))
+                                    raise OSError("probe reply incomplete")
+                                reported = vals.pop() if len(vals) == 1 else None
+                                if reported is None:
+                                    sys.stderr.write("tcp_send %s:%s: the probe reply names different values "
+                                                     "(attempt %d/%d) -> no proof, send\n"
+                                                     % (s["host"], s["port"], i + 1, reps))
+                                elif reported == s["probe_expect"]:
+                                    sys.stderr.write("tcp_send %s:%s: probe matched -> already "
+                                                     "set, skipping\n" % (s["host"], s["port"]))
+                                    skipped = True
+                                    break
+                            elif valued:
+                                answered = True
+                                m = _re.search(s["probe_value"], r)
+                                if m is None:
+                                    sys.stderr.write("tcp_send %s:%s: probe reply incomplete "
+                                                     "(attempt %d/%d) -> no send\n"
+                                                     % (s["host"], s["port"], i + 1, reps))
+                                    raise OSError("probe reply incomplete")
+                                reported = m.group(1)
+                                if m.group(1) == s["probe_expect"]:
+                                    sys.stderr.write("tcp_send %s:%s: probe matched -> already "
+                                                     "set, skipping\n" % (s["host"], s["port"]))
+                                    skipped = True
+                                    break
+                            elif _said(s["probe_stop_on"], r, closed):
+                                sys.stderr.write("tcp_send %s:%s: probe matched -> already "
+                                                 "set, skipping\n" % (s["host"], s["port"]))
+                                skipped = True
+                                break
+                        if not _main_ok():   # the probe read takes up to 30 s: the main is checked again before the send
+                            break
+                        with socket.create_connection((s["host"], s["port"]), 2) as c:
+                            c.sendall(s["data"].encode())
+                            if lined:
+                                ans, _ = _read(c, lambda t: False)   # the whole reply: a refusal after an ACK is seen
+                                # the LAST firmware refusal of the step: a later silent attempt never erases it (G2 N1)
+                                refusal = next((m.group(1) for ln in _full(ans)
+                                                if (m := _re.fullmatch(s["refused_line"], ln))), refusal)
+                                acked = _has(s["ack_line"], ans)     # only starts the confirming probe below
+                            elif s.get("stop_on"):
+                                acked = _said(s["stop_on"], *_read(c, lambda t, rx=s["stop_on"]: _said(rx, t, False)))
+                        sent += 1                # one complete connect + sendall succeeded
+                        if acked and lined:
+                            # An ACK line only says the console printed one: the set holds when a FRESH probe reports
+                            # exactly the wanted value (G2 B3). Unconfirmed until then, a failed probe included.
+                            acked = False
+                            vals = _values(s, _probe_values(s))
+                            if vals:
+                                reported = next(iter(vals)) if len(vals) == 1 else None
+                            acked = vals == {s["probe_expect"]}
+                            if not acked:
+                                sys.stderr.write("tcp_send %s:%s: acknowledged, but the probe does not confirm "
+                                                 "(attempt %d/%d)\n" % (s["host"], s["port"], i + 1, reps))
+                    except OSError as e:
+                        sys.stderr.write("tcp_send %s:%s attempt %d/%d failed: %s\n"
+                                         % (s["host"], s["port"], i + 1, reps, e))
+                    if acked:
+                        sys.stderr.write("tcp_send %s:%s: acknowledged on attempt %d\n"
+                                         % (s["host"], s["port"], i + 1))
+                        break                # ACK received: no further blind repeats
+                    if i + 1 < reps:         # a zero-length schedule (plain `repeat`, no interval) has no clock
+                        wait = t0 + sum(ivs[:i + 1]) - time.monotonic()
+                        if wait > 0:
+                            time.sleep(wait)
+                if not _main_ok():           # a probe or ack read takes up to 30 s: no result counts for a main gone since
+                    sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop\n" % (s["host"], s["port"]))
+                    _done(s, t0, "main-gone", n)
+                    _main_gone(s, _si)
+                if skipped:
+                    _done(s, t0, "probe-matched", n)
+                    continue                 # desired state already present
+                # Truthful: a REQUIRED send fails only if EVERY attempt failed (one success is enough,
+                # even if later idempotent repeats fail). An OPTIONAL send never gates the start.
+                if acked:
+                    _done(s, t0, "acked", n)
+                elif valued and answered:
+                    # The node answered but never reported the wanted value (a cut reply, another
+                    # format, or a send it never took): record it as UNVERIFIED so `lhpc status` says
+                    # so. Diagnostic only: the step exits 0, as 0.9.2 did for a console that answered
+                    # (it sent blind and passed as `sent-unacked`); failing the start here would be a
+                    # changed refusal. A console that never answered still ends `exhausted` below.
+                    _done(s, t0, "unverified", n, reported, refusal)
+                    sys.stderr.write("tcp_send %s:%s: value never confirmed in %d attempt(s); the node may use %s%s\n"
+                                     % (s["host"], s["port"], n,
+                                        "its own value %r" % reported if reported is not None else "an unknown value",
+                                        "; it refused: %r" % refusal if refusal is not None else ""))
+                elif sent == 0:
+                    _done(s, t0, "exhausted", n)
+                    if not s.get("optional", True):
+                        sys.stderr.write("tcp_send %s:%s: all %d attempt(s) failed\n"
+                                         % (s["host"], s["port"], n))
+                        if s.get("on_exhausted") != "warn":
+                            sys.exit(1)
+                else:
+                    _done(s, t0, "sent-unacked", n)
+        except Exception:
+            _flush_results()
+            if not s.get("optional", True):
+                sys.exit(1)
+    _flush_results(True)
