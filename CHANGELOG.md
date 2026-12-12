@@ -9,8 +9,8 @@
 
 Upgrading from 0.16.6
 
-- After the update the console shows *Update required*: re-apply the firewall (Firewall page, Apply); until then a
-  reboot starts the console on the box only (loopback).
+- The console shows *Update required*: run the firewall apply command (Firewall › Apply & commands) once
+  before a reboot; until then a reboot starts the console on the box only (loopback).
 
 ## 0.16.6
 
