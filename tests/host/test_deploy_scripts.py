@@ -369,21 +369,27 @@ def test_install_target_runs_the_webserver_setup_for_the_target(tmp_path):
         assert f"{target} {cmd}" in calls, calls
 
 
-@pytest.mark.parametrize("leaf", ["other", ""], ids=["target", "default"])
-def test_install_prints_commands_for_its_root(tmp_path, leaf):
+@pytest.mark.parametrize("leaf,no_path", [("other", False), ("", False), ("", True)],
+                         ids=["target", "default", "default-no-path"])
+def test_install_prints_commands_for_its_root(tmp_path, leaf, no_path):
     """The `lhpc` commands install.sh prints for later name a --target root, so they act on it in
-    the operator's own shell; on the default root they stay plain `lhpc`."""
+    the operator's own shell; on the default root they stay plain `lhpc`, or the venv's `lhpc`
+    with --no-path (no PATH link then)."""
     home = tmp_path / "home"; home.mkdir()
     fb = _fake_bin(tmp_path)
     _fake_toolchain(fb, lhpc_fail="webserver start-service")   # the HTTPS start fails: FINISH block
     (fb / "nginx").write_text("#!/usr/bin/env bash\nexit 0\n")
     (fb / "nginx").chmod(0o755)
-    r = _run(INSTALL, ["--target", str(home / leaf)] if leaf else [], home, fb)
+    args = (["--target", str(home / leaf)] if leaf else []) + (["--no-path"] if no_path else [])
+    r = _run(INSTALL, args, home, fb)
     assert r.returncode == 0, r.stdout + r.stderr
-    pre = f"LHPC_RUNTIME_ROOT={home / leaf} " if leaf else ""
+    root = home / (leaf or "loraham-pi-control")
+    lhpc = (f"LHPC_RUNTIME_ROOT={root} " if leaf else "") + (f"{root}/venv/lhpc/bin/lhpc" if no_path else "lhpc")
     _, finish, steps = r.stdout.partition("TO FINISH SETUP")
-    assert f"  {pre}lhpc status" in r.stdout, r.stdout
-    assert finish and f"  {pre}lhpc webserver init && {pre}lhpc webserver start-service" in steps, r.stdout
+    lines = [line.split("#")[0].strip() for line in r.stdout.splitlines()]   # whole lines, comment cut
+    assert f"{lhpc} status" in lines, r.stdout
+    assert finish and f"{lhpc} webserver init && {lhpc} webserver start-service" in [
+        line.split("#")[0].strip() for line in steps.splitlines()], r.stdout
     assert leaf or "LHPC_RUNTIME_ROOT=" not in r.stdout, r.stdout
 
 
