@@ -14,11 +14,9 @@ from pathlib import Path
 from . import (
     commands,
     daemon_control,
-    gps,
     instances,
     interactive_markers,
     known_bands,
-    procident,
     radio_start,
     radios,
     runtime_fs,
@@ -152,85 +150,6 @@ class LifecycleOpsMixin:
         # yields to a running CLI via a lock), so admission lets it through; observed_conflicts() shows them (banner).
         return [f"{c.message}; {instances.way_out(self, next(h for h in c.holders if h != comp.id), c.resource_key, band, getattr(inst, 'rid', ''))}"
                 for c in conflicts if comp.id in c.holders and c.observed and not c.advisory]
-
-    def gps_feed_state(self, comp, inst=None) -> dict:
-        """The feed's own readiness marker, or {} when absent/unreadable.
-
-        Read from the marker rather than probed: whether a POSITION is flowing is something
-        only the feed knows, and the endpoint path exists from the instant it is created.
-        """
-        from .gps import bridge_state_dir, consumer_for_component
-        # DERIVED from the ONE feed mapping, never a private copy — see gps.FEED_COMPONENTS.
-        consumer = consumer_for_component(comp.id)
-        if not consumer:
-            return {}
-        marker = Path(bridge_state_dir(self._paths.runtime_root, consumer, getattr(inst, "rid", ""))) / "readiness.json"   # K7
-        try:
-            raw = runtime_fs.read_text_regular(self._paths, marker, max_bytes=4096)
-            got = runtime_fs.loads_json(raw)
-        except (OSError, ValueError, PathContainmentError):
-            return {}
-        if not isinstance(got, dict):
-            return {}
-        # A marker from a PREVIOUS run must never speak for this one. A persisted
-        # `state=ready` (with `updated` in the past, or from a pid that is gone) would
-        # otherwise approve a start whose feed had not delivered anything at all.
-        if not self._gps_marker_is_current(got):
-            return {}
-        return got
-
-    def _gps_marker_is_current(self, got: dict) -> bool:
-        """Is this readiness marker written by a live feed, recently? Fresh AND a usable owner
-        pid AND that pid alive (signal 0) — the same three rules status.py applies."""
-        if not gps.marker_is_fresh(got, time.time()):
-            return False
-        pid = gps.marker_owner_pid(got)
-        return pid is not None and procident.pid_exists_signal0(pid)
-
-    def _gps_feed_admission(self, comp, inst=None) -> tuple[bool, str]:
-        """The START gate's verdict on a GPS feed: `_gps_feed_ready`, softened for `auto`.
-
-        Freezing the auto verdict was not enough — a gpsd that disappeared (or
-        owns no receiver and streams nothing) after admission left the feed in
-        starting/source-lost, the gate refused it, the feed was STOPPED, and the stack did
-        not start: a refusal produced purely by `auto`, which promises "no gpsd → run
-        without position, never a refusal". Under `auto` only, a LIVE feed whose upstream is
-        missing is NON-GATING: the stack starts without position and the feed stays up (its
-        pump keeps reconnecting, so a gpsd or receiver appearing later starts delivering
-        without a restart). An EXPLICIT gpsd source keeps today's fail-closed refusal, and a
-        dead feed process or unpublished marker still fails normally — only the two
-        upstream-missing states are soft.
-        """
-        ready_ok, ev = self._gps_feed_ready(comp, inst)
-        if ready_ok:
-            return True, ev
-        if getattr(getattr(self.config(), "gps", None), "source", "") == "auto":
-            st = self.gps_feed_state(comp, inst) or {}
-            if str(st.get("state", "")) in gps.AUTO_SOFT_STATES:
-                return True, ("running WITHOUT position (auto: "
-                              f"{st.get('detail') or st.get('state')}; the feed stays up "
-                              "and reconnects if gpsd delivers later)")
-        return False, ev
-
-    def _gps_feed_ready(self, comp, inst=None) -> tuple[bool, str]:
-        """(ok, evidence) for a GPS feed at START time, polled within the readiness budget."""
-        budget = getattr(comp, "readiness_timeout", 0.0) or self.ENDPOINT_VERIFY_TIMEOUT_S
-        waited, last = 0.0, "no readiness marker"
-        while True:
-            st = self.gps_feed_state(comp, inst)
-            state = str(st.get("state", "")) if st else ""
-            if state == "ready":
-                return True, f"position source live ({st.get('sentences', 0)} sentences)"
-            if state == "connected":
-                # A receiver that has been off or indoors can need minutes for a first fix;
-                # refusing here would make a cold start look like a broken one.
-                last = "source reachable, waiting for a fix"
-            elif state:
-                last = f"source not reachable ({st.get('detail') or state})"
-            if budget <= 0 or waited >= budget:
-                return (state == "connected"), last
-            time.sleep(self.ENDPOINT_VERIFY_POLL_S)
-            waited += self.ENDPOINT_VERIFY_POLL_S
 
     def _meshcore_node_live(self) -> bool:
         """Is the MeshCore node process up (RUNNING/DEGRADED in the current snapshot)?"""
@@ -485,85 +404,6 @@ class LifecycleOpsMixin:
                             if self.stack_bands(ss.stack.id) else {c.band}):
                         return SPI_SHARED_WARNING
         return None
-
-    def gps_block(self, target: str, inst=None) -> tuple[str, list]:
-        """(reason, next_commands) when this stack must NOT start under the current GPS plan.
-
-        Three refusals, all fail-closed:
-
-        * the `[gps]` section is malformed — position is already disabled, and a stack the
-          operator believes is GPS-enabled would start silently blind;
-        * direct NMEA on a device the local gpsd already owns — two readers on one receiver
-          do not fail cleanly, they lose fixes intermittently;
-        * direct NMEA whose ownership cannot be PROVEN either way — inability to prove it safe
-          is a refusal, never an assumption that it is free.
-
-        Empty for stacks with no GPS consumer, and for `off`/`fixed`/remote gpsd, which open
-        no local device at all.
-        """
-        from .gps import gpsd_owns_device
-        # A start may name a COMPONENT (sideband, meshcom-qemu). Normalizing to the owner
-        # stack is what makes a direct component start obey the same gate as its stack.
-        raw = target
-        target = self.gps_owner_stack(target)
-        if not target:
-            return "", []
-        # GPS policy applies to what this start ACTUALLY brings up, not to stack membership.
-        # `meshcom-bridge`, `meshcom-firmware` and the fixture relay read no position, and a
-        # Reticulum start without Sideband reads none either — refusing those over GPS settings
-        # they never consult blocks perfectly valid work.
-        if not self._gps_run_order_uses_position(raw, inst):
-            return "", []
-        # A PRODUCTION FEED started on its own is only meaningful when the stack's plan actually
-        # calls for it. Run outside that plan it publishes an endpoint and claims the receiver
-        # for a consumer that is not coming — and, with the source off, delivers nothing while
-        # looking healthy. The fixture relay is deliberately NOT covered here: it runs when
-        # named directly, which is its whole contract (see `optional_role`).
-        if (raw != target and raw in self._all_gps_feed_ids()
-                and raw not in self._gps_components_for(target, inst)):
-            return (f"'{raw}' is the GPS feed for '{target}', and the current position plan "
-                    f"does not use it — starting it alone would claim the receiver for a "
-                    f"consumer that is not running",
-                    ["lhpc gps", f"lhpc config {target} use_gps on",
-                     f"lhpc stack start {instances.named(self, target, inst)}"])
-        cfg = self.config()
-        g = getattr(cfg, "gps", None)
-        if g is not None and not getattr(g, "valid", True):
-            return (f"the global position source is invalid ({g.reason}) and has been disabled — "
-                    "fix it or set it to off", ["lhpc gps"])
-        # `use_gps = on` with the source `off` (or `auto` finding nothing) is NOT a refusal:
-        # with the switch defaulting to ON, "on" does not prove the operator asked
-        # for position, so refusing would break every stack on a box with no gpsd — the stack
-        # starts WITHOUT position instead, and the GPS card/`lhpc gps` say why. Fail-closed
-        # protection now lives with EXPLICIT intent: a named source that cannot be used
-        # (malformed section above, unresolvable plan below) still refuses.
-        plan = self.gps_plan(target, inst)
-        # VALIDITY FIRST. An unresolvable plan (a `nmea` device that does not exist, or is not a
-        # character device) is REPRESENTED as `source = off`, so testing `enabled` first returned
-        # success for it: the stack started with no feed, no receiver claim and no warning —
-        # silently position-blind — while `lhpc gps` still reported `source: nmea`.
-        if not plan.valid:
-            return (f"the global position source could not be resolved: {plan.reason}",
-                    ["lhpc gps"])
-        if not plan.enabled:
-            return "", []
-        if not plan.claims_device:
-            return "", []
-        # Ask the LOCAL gpsd, never the retained host. In direct-NMEA mode `host`/`port` are
-        # leftovers from whenever gpsd was last configured; if that was a remote box, querying
-        # it would ask a machine that cannot possibly hold THIS receiver and cheerfully report
-        # the device free while a local gpsd was holding it.
-        owned, detail = gpsd_owns_device(plan.device, "127.0.0.1", 2947)
-        if owned is True:
-            return (f"the position source reads {plan.device} directly, but the local gpsd already "
-                    "owns that receiver — two readers on one device lose fixes intermittently; "
-                    "use the gpsd source instead",
-                    ["lhpc gps --source gpsd"])
-        if owned is None:
-            return (f"cannot prove that {plan.device} is free for direct use ({detail}) — refusing "
-                    "rather than risking two readers on one receiver",
-                    ["lhpc gps --source gpsd"])
-        return "", []
 
     def hardware_block(self, target: str, inst=None) -> str:
         """A reason string when the hardware list has no enabled radio (S2) and this stack needs a radio, else "".
