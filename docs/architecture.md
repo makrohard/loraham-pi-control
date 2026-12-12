@@ -68,7 +68,8 @@ lhpc/
     service_daemon_params.py # daemon radio parameters, power, TX mode and feed, per stack and band
     service_daemon.py      # the radio daemon a start needs: bands, radio owners, bring-up
     service_gps.py         # GPS settings, the GPS monitor and the GPS plan, a start's GPS feed gates
-    service_lifecycle_ops.py # start, dashboards
+    service_lifecycle_ops.py # the start: admission, run order, post-start, roll-back
+    service_overview.py    # dashboard and status views, daemon read-outs
     service_build.py       # build and test, artifacts and build inputs, install preconditions
     service_jobs.py        # web and start jobs, their logs and job markers
     service_stop.py        # stop and restart, their dependents, the band release
