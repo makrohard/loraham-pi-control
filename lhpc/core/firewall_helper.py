@@ -287,6 +287,29 @@ def _allow_rules(scope, cidrs):
     return rules
 
 
+def _narrowed_endpoint_rules(candidate, transition_allow):
+    """Early CIDR accepts + endpoint drop for each selected endpoint with source CIDRs whose
+    scope overlaps no other allow scope (an open-port row, proxy ingress, a transition allow
+    or another selected endpoint with other CIDRs keeps the normal order and is never cut)."""
+    selected = [e for e in candidate["endpoints"] if e["selected"]]
+    others = (list(candidate["proxy_ingress"]) + list(transition_allow)
+              + [dict(e, family=_cidr_family(e["cidr"])) for e in candidate["extra_allow"]])
+    rules, seen = [], set()
+    for ep in sorted(selected, key=lambda e: (e["id"], e.get("band", ""))):
+        cidrs = sorted(ep["allow_cidrs"])
+        k = (ep["proto"], ep["family"], ep["addr"], ep["port"])
+        if not cidrs or k in seen:
+            continue
+        if any(_overlap(ep, o) for o in others) or any(
+                _overlap(ep, o) and sorted(o["allow_cidrs"]) != cidrs for o in selected):
+            continue
+        seen.add(k)
+        rules.extend(_allow_rules(ep, cidrs))
+        rules.append({"action": "drop", "proto": ep["proto"], "port": ep["port"],
+                      "family": ep["family"], "addr": ep["addr"], "endpoint": ep["id"]})
+    return rules
+
+
 def resolve_model(candidate, *, ownership_id, transition_allow=(), transition_drop=()):
     """Build the complete expected `inet lhpc` table model from a VALIDATED candidate plus
     root-side facts: the persisted installation ownership ID (embedded as the table
@@ -319,8 +342,11 @@ def resolve_model(candidate, *, ownership_id, transition_allow=(), transition_dr
         add({"action": "drop", "proto": scope["proto"], "port": scope["port"],
              "family": scope["family"], "addr": scope.get("addr", "*"),
              "transition": True})
-    # 3. Conntrack.
+    # 3. Conntrack. A selected endpoint narrowed to source CIDRs gets its accept + drop
+    #    before the established accept, so sessions from removed networks die too.
     add({"action": "drop", "match": "ct-invalid"})
+    if mode == "secure-default":
+        rules.extend(_narrowed_endpoint_rules(candidate, transition_allow))
     add({"action": "accept", "match": "ct-established-related"})
     # 4. ICMP: v6 is mandatory (NDP) or IPv6 dies entirely; v4 for field diagnosability.
     add({"action": "accept", "match": "icmpv6"})

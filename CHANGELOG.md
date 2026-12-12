@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- MeshCore: a GPS file that another account created refuses the repeater start.
+- Firewall: narrowing a stack's allowed networks now also ends connections already open from the removed
+  networks. MeshCore refuses a GPS file another account created.
+
+Upgrading from 0.16.6
+
+- After the update the console shows *Update required*: re-apply the firewall (Firewall page, Apply); until then a
+  reboot starts the console on the box only (loopback).
 
 ## 0.16.6
 
