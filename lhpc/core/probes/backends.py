@@ -900,7 +900,7 @@ class System:
 @dataclass(frozen=True)
 class SystemProvider:
     """What a $LHPC_SYSTEM_PROVIDER factory returns (services._load_system_provider reads the fields)."""
-    system: object                 # the System to use in place of RealSystem, or None
+    system: object                 # the System to use in place of RealSystem
     manifest_path: object          # the manifest to load in place of the packaged one, or None
     wrap_spawn: object             # wrap_spawn(real_spawn) -> guarded spawn, or None
 
