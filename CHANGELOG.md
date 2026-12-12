@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

@@ -6,7 +6,7 @@
 # (daemon, MeshCom, MeshCore, direct-radio apps) FIRST — and aborts without removing anything if it
 # cannot prove they ceased or a build/test/auto-install/HMAC job is unresolved.
 #
-#   default : remove src/, venv/, logs/, the generated controller dirs, the controller's own
+#   default : remove src/, venv/, logs/, the generated controller dirs and doc links, the controller's own
 #             state/ entries, the ~/.local/bin/lhpc link and the managed systemd units — KEEP
 #             config/, backups/, .lhpc-root, profiles/ and the stacks' app data under state/
 #             (APP_DATA below) so a reinstall reuses them.
@@ -167,7 +167,7 @@ fi
 if [ "$PURGE" -eq 1 ]; then
 	printf '\nCOMPLETE removal of the runtime root and ALL its contents (config + secrets included):\n\n  %s\n\nThis cannot be undone.\n' "$TARGET_DIR"
 else
-	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/ docs/ + controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
+	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/ docs/ README.md + controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
 fi
 printf 'Managed stacks are STOPPED and VERIFIED before removal (clients before the shared daemon);\nif quiescence cannot be proven, this aborts and removes nothing.\n\n'
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -401,8 +401,8 @@ if [ "$PURGE" -eq 1 ]; then
 	note "removed $TARGET_DIR (complete wipe)"
 else
 	step "Remove controller files (config, profiles and app data preserved)"
-	for sub in src venv logs build bin systemd docs; do
-		if [ -e "${TARGET_DIR}/${sub}" ]; then rm -rf -- "${TARGET_DIR:?}/${sub}"; note "removed ${sub}/"; fi
+	for sub in src venv logs build bin systemd docs README.md; do   # docs + README.md: bootstrap's links into src/
+		if [ -e "${TARGET_DIR}/${sub}" ] || [ -L "${TARGET_DIR}/${sub}" ]; then rm -rf -- "${TARGET_DIR:?}/${sub}"; note "removed ${sub}"; fi
 	done
 	for e in "${TARGET_DIR}"/state/* "${TARGET_DIR}"/state/.[!.]* "${TARGET_DIR}"/state/..?*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue

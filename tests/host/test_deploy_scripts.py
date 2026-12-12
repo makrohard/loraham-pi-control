@@ -140,16 +140,22 @@ def _run(script: Path, args, home: Path, fakebin: Path, *, real_first=False):
 def _deployment(root: Path, *, unit_home: Path, unit_target: Path | None = None,
                 link_target: Path | None = None, marker: bool = True, canonical_units: bool = True,
                 compatible: bool = False):
-    """A fake installed layout with a WORKING venv/python (symlinked to this interpreter, which
-    has lhpc importable) so uninstall's byte-exact unit render works, plus CANONICAL web+updater
+    """An installed layout laid out by the REAL `lhpc bootstrap` (its dirs and its doc links into
+    the checkout, as install.sh step 3 makes them), with a WORKING venv/python (symlinked to this
+    interpreter, which has lhpc importable) so uninstall's byte-exact unit render works, plus CANONICAL web+updater
     units and a root marker (`compatible`: the other release's units where it changes one, read
     `compatible`). `unit_target`/`link_target` default to this root; point them elsewhere to model
     another deployment's integration that must be left untouched."""
     import sys as _sys
 
     from lhpc.core import updater_units as _U
-    for d in ("config", "src/loraham-pi-control", "venv/lhpc/bin", "state/locks", "state/graywolf",
-              "logs", "build", "bin", "profiles", "systemd", "docs"):
+    checkout = root / "src" / "loraham-pi-control"
+    (checkout / "docs").mkdir(parents=True, exist_ok=True)
+    (checkout / "README.md").write_text("readme\n")
+    subprocess.run([_sys.executable, "-m", "lhpc", "bootstrap", "--yes"], cwd=str(root), check=True,
+                   env={**os.environ, "HOME": str(unit_home), "LHPC_RUNTIME_ROOT": str(root),
+                        "PYTHONPATH": str(REPO)}, capture_output=True, text=True, timeout=120)
+    for d in ("venv/lhpc/bin", "state/locks", "state/graywolf"):         # what bootstrap does not make
         (root / d).mkdir(parents=True, exist_ok=True)
     (root / "config" / "local.toml").write_text('[operator]\ncallsign = "KEEP"\n')
     (root / "config" / "secrets.toml").write_text("hmac = 'x'\n")
@@ -497,8 +503,8 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     fb = _fake_bin(tmp_path)                      # systemctl fake logs calls
     r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb)
     assert r.returncode == 0, r.stdout + r.stderr
-    for gone in ("src", "venv", "state/locks", "logs", "build", "bin", "systemd", "docs"):
-        assert not (root / gone).exists(), f"{gone} should be removed"
+    for gone in ("src", "venv", "state/locks", "logs", "build", "bin", "systemd", "docs", "README.md"):
+        assert not (root / gone).exists() and not (root / gone).is_symlink(), f"{gone} should be removed"
     assert (root / "state" / "graywolf" / "graywolf.db").read_text() == "APP-DATA"   # app data kept
     assert (root / "profiles" / "known-working.toml").read_text() == "KEEP"
     assert (root / "config" / "local.toml").read_text().count("KEEP") == 1   # preserved
@@ -552,6 +558,27 @@ def test_every_manifest_data_dir_is_in_app_data():
     line = next(ln for ln in (REPO / "uninstall.sh").read_text().splitlines() if ln.startswith("APP_DATA="))
     missing = sorted(set(_state_roots()) - set(line.split('"')[1].split()))
     assert missing == []
+
+
+@pytest.mark.parametrize("then", ["install", "purge"])
+def test_reinstall_and_purge_after_default_uninstall(tmp_path, then):
+    """What a default uninstall leaves is a remainder both scripts take: a reinstall over it, and
+    `--purge` removing the root (the doc links bootstrap made must not stay behind dangling)."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home)
+    fb = _fake_bin(tmp_path)
+    r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb)
+    assert r.returncode == 0, r.stdout + r.stderr
+    if then == "install":
+        _fake_toolchain(fb)
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+        assert r.returncode == 0 and "not an uninstall remainder" not in r.stdout + r.stderr, r.stdout + r.stderr
+        assert (root / "config" / "local.toml").read_text().count("KEEP") == 1
+    else:
+        r = _run(UNINSTALL, ["--target", str(root), "--purge", "--yes"], home, fb)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert not root.exists()
 
 
 def test_uninstall_purge_removes_config_and_root(tmp_path):
