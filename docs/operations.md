@@ -379,7 +379,7 @@ GPS, radio mode, firewall exposure, resource conflicts, identity), and then:
 question (`--yes` answers yes); either stops the apps first, then the held radio's daemon only.
 
 **A web Start/Restart is detached**: the page returns at once and the start runs as a tracked job,
-log `logs/web-start-<stack>.log` (`web-restart-…`), reachable from the banner's *view →*. While it
+log `logs/web-start-<stack>[-<rid>].log` (`web-restart-…`), reachable from the banner's *view →*. While it
 runs, the stack's row and dashboard card show *starting…*; when it ends the page reloads once and
 the banner turns green (result) or red (refusal, dismissed with ✕). An *unsafe* banner (the job
 could not be tracked) needs *Recover*. A second Start while one runs is refused; a pending
@@ -427,7 +427,9 @@ System-dependencies panel and `lhpc doctor` show the command, as does a refusal 
 Apply records a short-lived pending marker that refuses every new task until the trigger
 fires (an unreadable marker is named in the refusal; delete it yourself — a stale one is removed
 automatically); failures after
-authorization land only in `logs/power-<kind>.log`.
+authorization land only in `logs/power-<kind>.log`. Each confirmed action is recorded first as one
+line in `logs/power-actions.log` (time, action, the client certificate's name, `-` without one); a
+failed write never blocks it.
 
 ## Network
 
