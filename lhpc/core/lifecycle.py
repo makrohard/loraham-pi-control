@@ -540,7 +540,7 @@ class Lifecycle:
         # component+band BEFORE launching a new one (clean verified-ceased records, cancel live
         # stale runners). A runner that can't be verified stopped BLOCKS the new launch with typed
         # evidence — a stale runner must never survive into the new launch.
-        pre_notes, pre_unverified = self._cancel_post_runners(comp, band)
+        pre_notes, pre_unverified = self._cancel_post_runners(comp, band, rid=inst.rid or None)
         if pre_unverified:
             return StartLaunch(False, str(log),
                                "a prior post-start runner could not be verified stopped — resolve "
@@ -957,7 +957,7 @@ class Lifecycle:
                     pass
             if armed:
                 return PostStartSchedule(True, "scheduled", log_path=str(log))
-            notes, unverified = self._cancel_post_runners(comp, band)
+            notes, unverified = self._cancel_post_runners(comp, band, rid=getattr(inst, "rid", "") or None)
             if unverified:
                 return PostStartSchedule(False, "post-start runner could not be armed AND could not "
                                          "be verified stopped/removed — ownership retained ("
@@ -1470,13 +1470,13 @@ class Lifecycle:
             gone, lingering = self._ready_endpoints_gone(comp, given)
         return gone, lingering
 
-    def _cancel_post_runners(self, comp: Component, band: str | None) -> tuple[list, bool]:
-        """Stop every detached post-start runner owned for this component (identity-verified SIGTERM,
-        no SIGKILL, bounded verified cessation). Returns (notes, unverified) — `unverified` True when
-        a still-live runner could NOT be proven stopped (so the caller reports a non-success stop and
-        never lets an old runner survive to mutate a subsequent launch)."""
+    def _cancel_post_runners(self, comp: Component, band: str | None, rid: str | None = None) -> tuple[list, bool]:
+        """Stop every detached post-start runner owned for this component (with `rid` one instance's, as `stop`)
+        (identity-verified SIGTERM, no SIGKILL, bounded verified cessation). Returns (notes, unverified) —
+        `unverified` True when a still-live runner could NOT be proven stopped (so the caller reports a non-success
+        stop and never lets an old runner survive to mutate a subsequent launch)."""
         notes, unverified = [], False
-        for rec in self.owned_records(comp.id, band, role="post"):
+        for rec in self.owned_records(comp.id, band, role="post", rid=rid):
             ok, why = self.verify_owned(rec)
             if not ok:
                 if self._original_ceased(rec):
@@ -1506,7 +1506,7 @@ class Lifecycle:
         # The SYNCHRONOUS (required) run leaves a sidecar but no ownership record, so
         # `_remove_record` — which reaps the detached ones — never sees it. Drop the leaf belonging
         # to the launch being cancelled, computed from ITS binding (never a guessed/shared name).
-        binding = self._binding_for(comp.id, band or "")
+        binding = self._binding_for(comp.id, band or "", commands.Instance(rid) if rid else None)
         if binding is not None:
             try:
                 runtime_fs.unlink(self.paths,
@@ -1531,7 +1531,7 @@ class Lifecycle:
         # FIRST cancel any detached post-start RUNNER bound to this component — it must never
         # outlive the component (an old `--setcall` retry could hit a freshly restarted node).
         # Identity-verified SIGTERM only, no SIGKILL, bounded verified cessation.
-        post_notes, post_unverified = self._cancel_post_runners(comp, band)
+        post_notes, post_unverified = self._cancel_post_runners(comp, band, rid=rid)
         # If a live runner could NOT be verified stopped/removed, DO NOT touch the main component:
         # never orphan the main behind a rogue runner. Typed non-success, all evidence retained, no
         # markers cleared (the caller leaves band/interactive markers intact on a non-success stop).

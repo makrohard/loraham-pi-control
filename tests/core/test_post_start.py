@@ -1294,7 +1294,7 @@ def test_poststart_running_component_cancels_then_reruns(tmp_path, monkeypatch, 
         def owned_records(self, comp_id, band=None, role="", rid=None):
             return []
 
-        def _cancel_post_runners(self, comp, band):
+        def _cancel_post_runners(self, comp, band, rid=None):
             calls["cancel"] += 1
             return (["post-runner pid 1: cancelled"], False)
     monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: _LifeStub())
@@ -1329,7 +1329,7 @@ def test_poststart_unverified_cancel_refuses_second_sender(tmp_path, monkeypatch
         def owned_records(self, comp_id, band=None, role="", rid=None):
             return []
 
-        def _cancel_post_runners(self, comp, band):
+        def _cancel_post_runners(self, comp, band, rid=None):
             return (["post-runner pid 1: SIGTERM sent but NOT verified stopped"], True)
     monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: _LifeStub())
     ran = []
@@ -1420,7 +1420,7 @@ def _running_meshcom_svc(set_call, tmp_path, monkeypatch):
         def owned_records(self, comp_id, band=None, role="", rid=None):
             return []
 
-        def _cancel_post_runners(self, comp, band):
+        def _cancel_post_runners(self, comp, band, rid=None):
             return ([], False)
     monkeypatch.setattr(ControllerService, "_lifecycle", lambda self: _LifeStub())
     return svc
