@@ -38,7 +38,7 @@ READERS = {
     "core/service_lifecycle_ops.py::LifecycleOpsMixin.run_blockers": "C1 order + C2 snapshot",
     "core/service_lifecycle_ops.py::LifecycleOpsMixin._spi_shared_warning.unlocked": "C1 order + C2 snapshot",
     "core/service_lifecycle_ops.py::LifecycleOpsMixin._execute_start": "C1 order",
-    "core/service_lifecycle_ops.py::LifecycleOpsMixin._direct_radio_owners": "C2 snapshot",
+    "core/service_daemon.py::DaemonOpsMixin._direct_radio_owners": "C2 snapshot",
     "core/service_lifecycle_ops.py::LifecycleOpsMixin.needs_display": "gui only: never keyed",
     "core/service_lifecycle_ops.py::LifecycleOpsMixin._unmet_dependencies": "C1 order",
     "core/service_maintenance.py::MaintenanceOpsMixin._declared_dep_scopes": "bootstrap: ALL backends (stated)",

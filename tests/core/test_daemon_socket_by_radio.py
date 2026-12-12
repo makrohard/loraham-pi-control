@@ -232,7 +232,7 @@ def test_apply_sends_the_rows_dp_value_to_its_radio_over_a_conflicting_legacy_va
 
 
 def test_the_start_loops_apply_after_ready_sends_the_rows_dp_value(tmp_path):
-    # The call _ensure_daemon makes once per READY radio (service_lifecycle_ops: `_apply_stack_daemon_params(start_sid,
+    # The call _ensure_daemon makes once per READY radio (service_daemon: `_apply_stack_daemon_params(start_sid,
     # b, rid)`); a public start of an already-serving daemon is a no-op, so the start loop's own call is driven here.
     svc, fake = _svc_dp(tmp_path)
     lines, _tx_ok, gate = svc._apply_stack_daemon_params("daemon", "433", "r1")

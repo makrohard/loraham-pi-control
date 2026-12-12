@@ -66,6 +66,7 @@ lhpc/
     service_maintenance.py # source update, uninstall, clean, upstream tracking, power
     service_params.py      # params, config saves and generation, identity
     service_daemon_params.py # daemon radio parameters, power, TX mode and feed, per stack and band
+    service_daemon.py      # the radio daemon a start needs: bands, radio owners, bring-up
     service_gps.py         # GPS settings, the GPS monitor and the GPS plan, a start's GPS feed gates
     service_lifecycle_ops.py # start, dashboards
     service_build.py       # build and test, artifacts and build inputs, install preconditions
