@@ -134,7 +134,7 @@ the radio's board (its model in the hardware list) plus its saved permission; **
 daemon's `STATUS` (`CHIPFAMILY=`, `HIGHPOWER=`) — a daemon reporting neither gets only 2–17. A saved
 `POWER=20` applies only while the switch is on (off, the stack's default power is used); with the
 switch on but the running daemon lacking the permission, the stack start is refused.
-The daemon never echoes `POWER`: a sent 20 is "sent", not "confirmed".
+The start reads `POWER` back: its line says `confirmed by the daemon`, or `sent` when the daemon does not report it.
 
 A client app re-`SET`s its own radio params and `TXMODE` on connect, so those rows are
 **app-owned** (applied, then overwritten; greyed in the panel); the LBT timing params (`CADWAIT`,
