@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MeshCore: a GPS file that another account created refuses the repeater start.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

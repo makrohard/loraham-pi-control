@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import os
 import time
 
 import pytest
 
+from meshcore_host import gps_file
+from meshcore_host.config import ConfigError
 from meshcore_host.gps_file import NmeaFile, sentences
 
 
@@ -89,3 +92,30 @@ def test_stop_ends_the_loop_and_empties_the_file(tmp_path):
             if not task.done():
                 task.cancel()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["foreign owner", "directory at the path", "directory at the tmp name"])
+def test_a_gps_file_another_account_owns_refuses_the_start(tmp_path, monkeypatch, case):
+    """The shared /dev/shm: a file another account created first (or a directory at the file or
+    its tmp name, which blocks our write) refuses the start, so openHop never reads its position."""
+    path = tmp_path / "gps.nmea"
+    if case == "foreign owner":
+        path.write_text("")
+        uid = os.geteuid()
+        monkeypatch.setattr(gps_file.os, "geteuid", lambda: uid + 1)
+    elif case == "directory at the path":
+        path.mkdir()
+    else:
+        (tmp_path / ".gps.nmea.tmp").mkdir()
+    f = NmeaFile(str(path), wait=lambda _period: asyncio.Event().wait())
+
+    async def start():                             # start() runs inside the host's event loop
+        try:
+            f.start()
+        finally:
+            if f._task is not None:
+                f._task.cancel()
+    f.set_position(50.5, 8.0)
+    with pytest.raises(ConfigError, match=str(path)):
+        asyncio.run(start())
+    assert f._task is None
