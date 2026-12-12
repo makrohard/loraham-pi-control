@@ -90,8 +90,8 @@ def test_ephemeral_launcher_scripts_are_pruned_to_the_retention_budget(tmp_path)
     (tmp_path / "logs").mkdir(exist_ok=True)
     svc.prune_logs()
     for sub in ("jobs", "post"):
-        remaining = list((tmp_path / "state" / sub).glob("*.py"))
-        assert len(remaining) <= svc.LOG_RETENTION
+        remaining = sorted(p.name for p in (tmp_path / "state" / sub).glob("*.py"))
+        assert remaining == sorted(f"u{i}.py" for i in range(5, svc.LOG_RETENTION + 5))   # the newest kept
 
 
 # --- active_jobs() marker scan must be non-blocking, bounded, fail-closed ------------------
