@@ -120,12 +120,12 @@ running. "no_event_received" means no reply within the client's timeout (15 s in
 
 ### Coverage
 
-Every stack on every channel it can be installed on; the cell names the proving row. `dev` is
-covered once, by the cross-cutting spot-check.
+Every stack on the binary, pinned and dev channels it can be installed on; the cell names the proving row.
+`dev` is covered once, by the cross-cutting spot-check. The `stable` selector has no row.
 
 | stack | binary | pinned (source, default) | dev (explicit) |
 |---|---|---|---|
-| daemon | row 1 | row 10 | dev spot-check |
+| daemon | row 1 (default) | row 10 | dev spot-check |
 | chat | — | row 2 (default) | dev spot-check |
 | voice | — | row 3 (default) | dev spot-check |
 | kiss | — | row 4 (default) | dev spot-check |
