@@ -74,7 +74,7 @@ Every component executes [**shell-free**](architecture.md#safety-model):
 - **Shorthand** `run` / `build` / `test`: a plain `prog arg arg` line, split on whitespace at
   load into `run_argv` (with `run_cwd = "{source}"`), a one-step `build_steps`, or `test_argv`.
   In `run`, `{name}` becomes `{param:name}`, `{callsign}` becomes `{operator:callsign}`, and
-  `{runtime}`, `{source}`, `{band}` stay; `build`/`test` are split verbatim.
+  `{runtime}`, `{source}`, `{band}` and `{daemon:…}` stay; `build`/`test` are split verbatim.
 - **Structured** `run_argv` / `build_steps` / `test_argv`: required when the command contains
   any of `&& || | ; $( \` > < ${ &` or a shell word token (`cd`, `env`, `export`, `exec`,
   `sleep`, `mkdir`, `chmod`, `ln`, `rm`, `set`). A shell-syntax shorthand without its structured field fails the
@@ -85,6 +85,9 @@ Every component executes [**shell-free**](architecture.md#safety-model):
   empty only in the manifest's template values), `{instance_suffix}` a per-radio file name in a shared
   directory (`-<rid>`), `{instance_index}` / `{instance_index_dir}` a helper's own instance number and run
   directory (`N − 1` / `<N − 1>/` on rN; `0` / empty on r1) and `{rid}` the radio id.
+- `{daemon:power}`, a whole argv token, is the `POWER` the instance applies to its radio's daemon; a launch
+  without that value is refused. `{instance_mac}` is the radio's own node MAC in a generated config file
+  (empty on r1 on a host with Bluetooth, where the base line is kept).
 
 ### Build
 
@@ -124,7 +127,7 @@ cannot run, refused as a direct start target.
 
 ```toml
   readiness = "endpoint"
-  run = "build/meshcom-loraham-bridge {bind} {port} {backend} {data_socket} {conf_socket} {password_file} {ping_interval} {pong_timeout} {rf_log} --rflog-path {runtime}/logs/{instance_dir}rf-meshcom.log"
+  run = "build/meshcom-loraham-bridge {bind} {port} {backend} {data_socket} {conf_socket} {password_file} {ping_interval} {pong_timeout} {rf_log} --rflog-path {runtime}/logs/{instance_dir}rf-meshcom.log --max-power {daemon:power}"
 
     [stack.component.process]
     exec_name = "meshcom-loraham-bridge"   # identity for ownership + stop
@@ -146,6 +149,9 @@ at most 600); `meshcore-node` uses `40.0`. A stop then gives the members of the 
 the main process a grace (`stop_group_grace`, 0 = the lifecycle default of 30 s, at most 600) and SIGKILLs only those still
 running; set it for a component whose children save state after the main process has ended.
 
+`pre_steps` run before the launch (`mkdir`, `chmod`, `symlink`); `post_steps` after it (`delay`, `exec`,
+`tcp_wait`, `tcp_send`, `log_wait`). A step marked `required` must pass before the start counts as verified (a
+failure stops the component again); the others are scheduled detached.
 A post-start `log_wait` reads only a file that resolves, symlinks followed, inside the runtime or a source root (else
 it times out), and needs `/proc/self/fd`; a `tcp_wait`/`tcp_send` host is an IP address in canonical form (no names,
 no leading zeros); a `tcp_send` with a `schedule` or `interval` starts no new attempt after the schedule's end, its
@@ -195,7 +201,7 @@ every TCP listener also needs `firewall` metadata and a `tcp.port.<n>` claim.
 |---|---|---|---|
 | `callsign` | APRS/AX.25: base 3–6 chars + optional SSID `-1`…`-15` | licensed | `"{callsign}"` |
 | `callsign_voice` | ≤ 11 chars, portable forms (`/`, `-`) | licensed | `"{callsign}"` |
-| `callsign_meshcom` | digit-bearing base, suffix `-1`…`-99`, plus the firmware's `OE2YOTA-1` exception | licensed | `"{callsign}"` |
+| `callsign_meshcom` | digit-bearing base, suffix `-1`…`-99`, plus the one station call the firmware whitelists | licensed | `"{callsign}"` |
 | `node` | ≤ 31 UTF-8 bytes | unlicensed local identity | `""` |
 | `node_long` / `node_short` | ≤ 39 / ≤ 4 UTF-8 bytes | unlicensed local identity | `""` |
 
@@ -237,7 +243,7 @@ lhpc install meshcom --source pinned --yes   # adopt + verify every component's 
 lhpc build meshcom           # run each component's build_steps
 lhpc test meshcom            # host tests (RX-safe), optional
 lhpc stack start meshcom@<rid>  # start in order; verify readiness per component
-lhpc stack stop meshcom@<rid>   # identity-verified stop (SIGTERM only), endpoints confirmed gone
+lhpc stack stop meshcom@<rid>   # identity-verified stop, endpoints confirmed gone
 lhpc update meshcom --yes    # binary stays binary, a source keeps the lane it was installed from
 ```
 
