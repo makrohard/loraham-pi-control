@@ -911,7 +911,8 @@ def _save_only_gate(svc, sid: str, rid: str, edits: dict) -> tuple[str, list, bo
     node runs on or with `rid`, its would-be section passes the interface's own check BEFORE the commit; the owner's
     interface keeps the section it started with, so the owner gets the restart-required marker (first: a failed write
     leaves a safe-side marker); a member reloads after the commit (the caller). A would-be section that does not
-    render (its POWER below the floor) is refused, running or not; one that did not render before counts as changed.
+    render (its POWER below the floor, its PREAMBLE outside 6–512) is refused, running or not; one that did not render
+    before counts as changed.
     Nothing changed: nothing to check."""
     after = {n: v for n, v in {**instance_dp(svc, sid, rid), **edits}.items() if v}
     (new, new_why), now = panel_section(svc, sid, rid, after), panel_section(svc, sid, rid)[0]
