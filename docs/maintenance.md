@@ -78,6 +78,10 @@ Debian with systemd on a Windows runner, ending in one result line, also when a 
 bound, and the line names a stage that ended on it. It checks out the tree without tests/, with Git's NTFS path check
 off (sysfs fixture paths hold ':', invalid on NTFS).
 
+`.github/workflows/lab-image.yml`, on a `v*` tag, on a `dev` push that touches the image's files and on dispatch:
+builds and start-checks the lab image; only a run on a tag pushes it ([testlab](testlab.md#the-lab-image)); not a
+required check.
+
 No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
 `tests/test-fetch-qemu.sh` in `pin-validation`.
 
@@ -129,7 +133,8 @@ repositories.
   passes `--correction`. A commit holds at most two CHANGELOG bullets, except one that changes only
   `CHANGELOG.md`, inside its top section: the release's section (R10), which is not held to two
   entries; nor is one that copies a released section whole (as at tag `v<version>`, CHANGELOG alone) to
-  wherever it sits, as a merge-back to a `dev` that opened a newer cycle does. A pull request is judged on its
+  wherever it sits, as a merge-back to a `dev` that opened a newer cycle does. A bullet longer than two lines
+  fails it in every commit (R8). A pull request is judged on its
   own head, so a pull request into `dev` lands by fast-forward to that head only: a squash lands the section
   with the other files in one commit and `dev` goes red. An entry's place is judged per commit, against the
   CHANGELOG that commit saw: a bullet below its own top section, or a `## ` heading added below its parent's
