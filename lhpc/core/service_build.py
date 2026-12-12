@@ -4,6 +4,7 @@ Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unc
 from __future__ import annotations
 
 import contextlib
+import re
 from pathlib import Path
 
 from . import binary_extras, radio_start, web_client
@@ -17,8 +18,11 @@ from .service_base import (
     admission_refusal,
     busy_remedy,
 )
-from .service_lifecycle_ops import _HMAC_LOG_BASE_RE
 from .snapshot_memo import invalidates_snapshot
+
+# A HMAC-apply build-log base is a strict controller-generated prefix bound to the FULL 32-hex run id;
+# validated in build() BEFORE any path is constructed (marker-time validation alone is too late).
+_HMAC_LOG_BASE_RE = re.compile(r"^hmac-apply-[0-9a-f]{32}$")
 
 
 class BuildOpsMixin:

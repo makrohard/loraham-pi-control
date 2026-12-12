@@ -15,6 +15,14 @@ from .snapshot_memo import invalidates_snapshot
 
 class DaemonParamsMixin:
 
+    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so we must
+    # scan far more than we display and filter FIRST — tailing 400 lines and filtering afterwards
+    # made "recent" mean "within the last 400 log lines", not "recent in time", and a chatty client
+    # (beacons + digipeat + RX) evicted a seconds-old TX while a quiet chat kept it for minutes.
+    # Bounded + no-follow; ~200 KB typical per 3 s poll, which stays cheap on a Pi.
+    _FEED_SCAN_LINES = 2000
+    _FEED_SCAN_BYTES = 512 * 1024
+
     def _apply_tx_mode(self, band: str, tx: str, rid: str = "") -> tuple[bool, str]:
         """Apply a REQUIRED daemon TX mode and verify it by READBACK. Returns
         (ok, detail). A failed SET, or a readback that is absent/mismatched/

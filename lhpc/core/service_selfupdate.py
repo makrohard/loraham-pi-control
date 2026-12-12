@@ -70,6 +70,17 @@ def linger_command() -> str:
 
 class SelfUpdateOpsMixin:
 
+    # ============================================================================================
+    # One-click self-update — ESCAPE-PROOF trigger. The running console cannot mutate its own code
+    # (it holds the controller-runtime lock SHARED), and it has NO user-systemd bus (its unit
+    # InaccessiblePaths=%t/bus %t/systemd/private). So the web writes an in-root request marker
+    # under EXCLUSIVE admission; a static lhpc-selfupdate.path unit starts the sandboxed helper;
+    # web stop/restart is declarative (Conflicts/After/OnSuccess/OnFailure). NOTHING here calls
+    # systemctl except the OPERATOR-shell repair/recover ops. See lhpc/core/updater_units.py.
+    # ============================================================================================
+    _PIP_SYNC_TIMEOUT_S = 600.0
+    _LOCK_WAIT_S = 30.0
+
     def controller_log_tail(self, source: str = "web", lines: int = 300):
         """Raw (path, lines) for the controller's OWN process logs — the lhpc-web / lhpc-selfupdate
         units log to on-disk FILES under logs/ (StandardOutput=append:), so the GUI reads them

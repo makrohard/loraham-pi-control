@@ -54,10 +54,6 @@ from .status import component_note
 SPI_SHARED_WARNING = ("daemon 433 and meshtastic 868 share one SPI bus; transmitting at the same "
                       "moment can crash meshtasticd (measured) — avoid simultaneous transmission")
 
-# A HMAC-apply build-log base is a strict controller-generated prefix bound to the FULL 32-hex run id;
-# validated in build() BEFORE any path is constructed (marker-time validation alone is too late).
-_HMAC_LOG_BASE_RE = _re.compile(r"^hmac-apply-[0-9a-f]{32}$")
-
 
 def _daemon_presence(cmdlines) -> str:
     """"none" | "some" | "indeterminate" from ONE process-table snapshot. An empty table is

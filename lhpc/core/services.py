@@ -17,7 +17,6 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import ClassVar
 
 from . import binary_install as binary_install_mod
 from . import (
@@ -343,15 +342,6 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
 
     def _installer(self) -> Installer:
         return Installer(self._paths, self.stacks(), self.config(), self._system)
-
-    # ---- auto-install run: status, gates, log, ack, spawn, driver (M2.1) -----------
-
-    AUTO_INSTALL_OP = "auto-install"
-
-    # Keep in sync with COMPLOG_MAX in static/auto_install.js (the live window's scrollback cap, 1.5 MB):
-    # a historical seed must not be larger than what the live view would keep.
-    _COMPLOG_SEED_MAX_BYTES = 1_500_000
-    _COMPLOG_SEED_MAX_READS = 512            # hard iteration bound (normal runs drain in <10 reads)
 
     # ---- manifest --------------------------------------------------------
 
@@ -2078,14 +2068,6 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             out.add(s.id)
         return sorted(out)
 
-    # Bounded log retention (no background supervisor — runs at operation boundaries).
-    LOG_RETENTION = 200          # keep at most this many *.log files
-    LOG_RETENTION_BYTES = 64 * 1024 * 1024   # …and at most this many bytes total
-
-    # A `.job` marker is a tiny TOML (pid + identity fields); anything larger is untrusted
-    # diagnostic evidence, never read in full or treated as a live job.
-    _JOB_MARKER_MAX = 64 * 1024
-
     # ---- unified action dispatch (used by the web control interface) -----
 
     # Web-exposed actions -> the same gated service methods the CLI calls.
@@ -2121,40 +2103,12 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         have = list(self.radio_bands())
         return [radio] if radio in have else have
 
-    # -- CALL/node identity enforcement (plan and apply, on the saved configuration) ----
-
-    # A run/file param whose validator marks it the stack's operator identity: a "callsign"
-    # validator => LICENSED (refuse empty / N0CALL); a "node" validator => UNLICENSED (refuse only
-    # empty, the default name is accepted).
-    _IDENTITY_ENFORCE: ClassVar[dict] = {
-        "callsign": "licensed", "callsign_voice": "licensed", "callsign_meshcom": "licensed",
-        "node": "unlicensed", "node_long": "unlicensed", "node_short": "unlicensed"}
-
     SOURCE_CHOICES = ("pinned", "dev", "stable")   # pinned = production-safe default
     # The binary CHANNEL is a fourth selector alongside the three SOURCE selectors. It is
     # deliberately NOT in SOURCE_CHOICES: `adopt_source` and the git planners must never see it
     # (a binary install has no ref to resolve — it IS the pinned refs, precompiled).
     BINARY_CHANNEL = "binary"
     CHANNEL_CHOICES = (*SOURCE_CHOICES, BINARY_CHANNEL)
-
-    # ============================================================================================
-    # One-click self-update — ESCAPE-PROOF trigger. The running console cannot mutate its own code
-    # (it holds the controller-runtime lock SHARED), and it has NO user-systemd bus (its unit
-    # InaccessiblePaths=%t/bus %t/systemd/private). So the web writes an in-root request marker
-    # under EXCLUSIVE admission; a static lhpc-selfupdate.path unit starts the sandboxed helper;
-    # web stop/restart is declarative (Conflicts/After/OnSuccess/OnFailure). NOTHING here calls
-    # systemctl except the OPERATOR-shell repair/recover ops. See lhpc/core/updater_units.py.
-    # ============================================================================================
-    _PIP_SYNC_TIMEOUT_S = 600.0
-    _LOCK_WAIT_S = 30.0
-
-    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so we must
-    # scan far more than we display and filter FIRST — tailing 400 lines and filtering afterwards
-    # made "recent" mean "within the last 400 log lines", not "recent in time", and a chatty client
-    # (beacons + digipeat + RX) evicted a seconds-old TX while a quiet chat kept it for minutes.
-    # Bounded + no-follow; ~200 KB typical per 3 s poll, which stays cheap on a Pi.
-    _FEED_SCAN_LINES = 2000
-    _FEED_SCAN_BYTES = 512 * 1024
 
     # ---- helpers ---------------------------------------------------------
 
