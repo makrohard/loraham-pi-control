@@ -65,14 +65,14 @@ _STACK_SWITCHES = (
         default=lambda stacks, sid: _rflog.switch_default(stacks, sid) if sid else _rflog.ON,
         key=_rflog.switch_key),
 )
-_UNREAD = object()
+_UNREAD = object()  # restart_marker_payload: read the committed marker itself
 
 
 def _derived(p) -> bool:
     """DEC-W384q: a hidden row computed from the instance (its sockets, ports, paths): LHPC sets it; a save refuses it
     and a stored value is never read. Secret hidden rows (keys, passwords) are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
-                and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "panel_power", False)))             # restart_marker_payload: read the committed marker itself
+                and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "panel_power", False)))
 
 # MeshCore's position is controller-owned: a LIVE source feeds it through the meshcore-gps
 # bridge, and `fixed` writes static coordinates. Either way the values come from the one
