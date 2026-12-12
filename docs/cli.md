@@ -360,9 +360,6 @@ PC a start of a backend the PC cannot run ([doctor](#doctor)) is not refused; it
   the newest log.
 - An instance's ports are the stack's base ports on r1, + 133 per further radio (base + 133 × (n − 1)
   on rN; kiss-tnc on r2: 8134).
-- The Apps page without a radio it can use (no `?radio=`, or one the stack cannot run on) shows each
-  stack's Settings for one instance (the daemon's are global, no instance): the radio it runs on, else the first radio able to run it; its Save
-  names that radio. Pick another with the page's radio selector (`?radio=rN`).
 
 `lhpc stack poststart <stack>@<rid> [--yes]` — re-run a RUNNING stack's post-start steps without
 restarting it (any live retry runner is cancelled first). Use it when `lhpc status <stack>` shows
