@@ -70,7 +70,8 @@ On the binary channel:
   update offers it only when it is newer than the installed one; a withdrawn installed binary stays.
   None for this box: self-update first, else install from source ([provenance](provenance.md#the-binary-channel)).
 - **A box without internet or DNS**: the console does not wait for download retries: Update/Install answers after
-  one try ('could not read …'); the install or update itself and the CLI keep their retries.
+  one try ('could not read …'); Check for updates and the self-update check stop after 45 s at most; the install or
+  update itself, the CLI and the background check keep their retries.
 - **meshcom keeps its clone at the binary's commit** (its run scripts live there), and **meshtastic provisions its
   CLI virtualenv locally** after extraction (it embeds absolute paths); lhpc owns that virtualenv
   as a whole directory.

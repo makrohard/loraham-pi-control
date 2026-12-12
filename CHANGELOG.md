@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Console: on a box without internet or DNS, Update/Install answers without waiting for retries; installs and
-  updates keep their retries.
+- Console: on a box without internet or DNS, Update/Install and Check for updates answer without waiting for
+  retries; installs and updates keep their retries.
 
 ## 0.16.6
 

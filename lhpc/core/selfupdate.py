@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ..version import __version__
-from . import runtime_fs
+from . import netbudget, runtime_fs
 from .paths import PathContainmentError, Paths
 from .probes.backends import CommandResult, System
 
@@ -201,10 +201,12 @@ def run_within(argv: list, timeout: float) -> subprocess.CompletedProcess:
     return subprocess.run(argv, capture_output=True, text=True, timeout=t, check=False)
 
 
-def _git(system: System, root: Path, args: list[str], timeout: float):
+def _git(system: System, root: Path, args: list[str], timeout: float, net: bool = False):
+    """git in `root`; `net=True` (a command that reaches the remote) also keeps to a console request's budget."""
     if (t := clip(timeout)) <= 0:
         return CommandResult(124, "", "", timed_out=True)       # the helper's budget is spent: nothing starts
-    return system.runner.run(["git", "-C", str(root), *args], timeout=t)
+    argv = ["git", "-C", str(root), *args]
+    return netbudget.run(system.runner.run, argv, t) if net else system.runner.run(argv, timeout=t)
 
 
 # Strip ANSI/OSC escapes, C0/C1 control chars, and Unicode box-drawing/block glyphs — the noise that
@@ -407,7 +409,7 @@ def check_upstream(system: System, branch: str = "", official: str = "") -> dict
     if not org["present"]:     # no configured URL: a fetch of "origin" would read a directory of that name
         return {"ok": False, "error": "the checkout has no origin URL", "origin": org}
     f = _git(system, root, ["fetch", "--quiet", "--force", _REMOTE, "--",
-                            f"refs/heads/{br}:refs/remotes/{_REMOTE}/{br}"], _NET_TIMEOUT)
+                            f"refs/heads/{br}:refs/remotes/{_REMOTE}/{br}"], _NET_TIMEOUT, net=True)
     if getattr(f, "not_found", False):
         return {"ok": False, "error": "git not found", "origin": org}
     if f.returncode != 0:

@@ -817,7 +817,7 @@ class MaintenanceOpsMixin:
                 return False                        # caller decides — never a silent success
 
         url = f"https://api.github.com/repos/{repo}/releases/latest"
-        r = self._system.runner.run(stable_lane.api_argv(url, 12, "-fsSL"), 15.0)
+        r = stable_lane.api_run(self._system.runner.run, url, 12, 15.0, "-fsSL")
         rc = getattr(r, "returncode", 1)
         if rc != 0:
             # curl's own reason (exit code + the end of its message, one line) — "unreachable",

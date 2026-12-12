@@ -5,18 +5,21 @@ download retries on its request thread; the confirmed update itself and the CLI 
 The network door (`_open_stream`) is stubbed to fail like a box without DNS; no request leaves the process."""
 from __future__ import annotations
 
+import html
 import http.client
 import re
 import socket
 import threading
 import urllib.error
 import urllib.parse
+from dataclasses import dataclass, field
 
 import pytest
 
 from lhpc.core import binary_install as bi
+from lhpc.core import source_registry, stable_lane
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
 
 _REAL_HTTP_GET = bi._http_get          # the conftest's autouse guard replaces it per test; these tests want the real one
@@ -147,3 +150,113 @@ def test_two_update_clicks_offline_leave_the_dashboard_served(offline_box, short
         for t in clicks:
             t.join(10)
         server.close()
+
+
+# --- Check for updates, the self-update check and the update plan of a git source: every network command (git
+# ls-remote/fetch, curl) of a page request keeps to the request's budget; once it is spent nothing more starts.
+
+_TIP = "c" * 40
+_NET_GIT = {"ls-remote", "fetch", "clone", "pull"}
+
+
+@dataclass
+class _HangingNet(FakeSystem):
+    """A box whose network never answers: each network command runs out its whole timeout on `clock` (a fake clock)
+    and ends timed out, unless `answers` holds its argv. `started` records (argv, timeout, start time) per command."""
+    clock: object = None
+    answers: dict = field(default_factory=dict)
+    started: list = field(default_factory=list)
+
+    def run(self, argv, timeout, cwd=None, env=None):
+        if not (argv[0] in ("curl", "wget") or (argv[0] == "git" and _NET_GIT & set(argv))):
+            return super().run(argv, timeout, cwd, env)
+        self.calls.append(list(argv))
+        self.started.append((list(argv), timeout, self.clock.now))
+        if tuple(argv) in self.answers:
+            return self.answers[tuple(argv)]
+        self.clock.advance(timeout)
+        return CommandResult(124, "", "", timed_out=True)
+
+
+def _git_source(tmp_path, fake_clock, sid, selector, head=_TIP):
+    """`sid`'s main source installed at `head` from `selector`: (system, remote, dev branch)."""
+    paths = Paths(runtime_root=tmp_path)
+    svc = ControllerService(system=FakeSystem().system, paths=paths)
+    comp = next(c for c in svc.stack(sid).components if c.id == svc.stack(sid).main)
+    remote, src = svc._effective_remote(comp), tmp_path / comp.source.path
+    (src / ".git").mkdir(parents=True)
+    a = str(src)
+    assert source_registry.write_record(paths, source_registry.RegistryRecord(
+        source_rel=comp.source.path, remote=remote, selector=selector, resolved_commit=head, adopted_at=1000.0,
+        txn_id="t" * 32, components=(comp.id,)))
+    cmds = {("git", "-C", a, "rev-parse", "HEAD"): CommandResult(0, head + "\n", ""),
+            ("git", "-C", a, "status", "--porcelain=v2", "--branch", "--untracked-files=no"):
+                CommandResult(0, f"# branch.oid {head}\n# branch.head main\n", ""),
+            ("git", "-C", a, "rev-parse", "--is-shallow-repository"): CommandResult(0, "false\n", ""),
+            **{("git", "init", "--quiet", "--bare", str(stable_lane.history_dir(paths, remote, b))): CommandResult(0, "", "")
+               for b in (comp.source.branch, comp.source.dev_branch)}}
+    return _HangingNet(commands=cmds, paths={a, f"{a}/.git"}, clock=fake_clock), remote, comp.source.dev_branch
+
+
+def _self_update_box(tmp_path, fake_clock, monkeypatch):
+    """lhpc itself as a checkout whose origin is set (the self-update check fetches it)."""
+    from lhpc.core import selfupdate
+    root = tmp_path / "lhpc-checkout"
+    monkeypatch.setattr(selfupdate, "repo_root", lambda: root)
+    url = CommandResult(0, "https://github.com/makrohard/loraham-pi-control.git\n", "")
+    return _HangingNet(commands={("git", "-C", str(root), "config", "--get", "remote.origin.url"): url,
+                                 ("git", "-C", str(root), "remote", "get-url", "origin"): url}, clock=fake_clock)
+
+
+def _check(client, csrf, page):
+    if page == "source-check":
+        return client.post("/source-check/chat", data={"_csrf": csrf(client)})
+    if page == "self-update-check":
+        return client.post("/self-update/check", data={"_csrf": csrf(client)})
+    return client.post("/action", data={"_csrf": csrf(client), "op": "update", "target": "chat", "source": "dev"})
+
+
+@pytest.mark.parametrize("page", ["source-check", "self-update-check", "dev-update-plan"])
+def test_a_page_s_network_commands_keep_to_the_request_budget(web, csrf, tmp_path, fake_clock, monkeypatch, page):
+    """A budget below the commands' own timeouts (25 s self-update fetch, 15 s ls-remote, 120 s history fetch), so
+    each page shows it is held to it: no command runs past the budget's end, none starts once it is spent."""
+    from lhpc.core import netbudget
+    budget = 10.0
+    monkeypatch.setattr(netbudget, "clock", fake_clock.monotonic)
+    monkeypatch.setattr(netbudget, "REQUEST_NET_S", budget)
+    fake = (_self_update_box(tmp_path, fake_clock, monkeypatch) if page == "self-update-check"
+            else _git_source(tmp_path, fake_clock, "chat", "stable" if page == "source-check" else "dev")[0])
+    client = web(system=fake.system)
+    start = fake_clock.now
+    assert _check(client, csrf, page).status_code in (200, 302)
+    assert fake.started, "the page ran no network command: nothing was measured"
+    late = [(argv, t0 - start, t) for argv, t, t0 in fake.started if t0 + t > start + budget]
+    assert late == [], f"network commands past the {budget:.0f} s budget (argv, started at, timeout): {late}"
+
+
+def test_a_check_whose_history_fetch_spends_the_budget_starts_no_more_network(web, csrf, tmp_path, fake_clock,
+                                                                              monkeypatch):
+    """The dev tip answers (ahead of the installed commit), the history fetch hangs: it gets the request's whole 45 s,
+    then the fallback ls-remote and the gone-branch fetch never start (not even for a second), and the check gives
+    its existing answer for a source it could not place against the tip."""
+    from lhpc.core import netbudget
+    monkeypatch.setattr(netbudget, "clock", fake_clock.monotonic)
+    fake, remote, branch = _git_source(tmp_path, fake_clock, "chat", "dev", head="d" * 40)
+    full = f"refs/heads/{branch}" if branch else "HEAD"
+    fake.answers[("git", "ls-remote", remote, full)] = CommandResult(0, f"{_TIP}\t{full}\n", "")
+    client = web(system=fake.system)
+    start = fake_clock.now
+    resp = client.post("/source-check/chat", data={"_csrf": csrf(client)}, follow_redirects=True)
+    assert [(argv[1] if argv[1] != "-C" else argv[3], t) for argv, t, _t0 in fake.started] == [
+        ("ls-remote", 12.0), ("fetch", 45.0)]
+    assert fake_clock.now - start == 45.0
+    text = html.unescape(resp.get_data(as_text=True))
+    assert "1 of 1 source(s) could not be checked for 'chat'" in text and "loraham-chat: could not check" in text
+
+
+def test_outside_a_page_the_check_keeps_the_full_timeouts(tmp_path, fake_clock, monkeypatch):
+    from lhpc.core import netbudget
+    monkeypatch.setattr(netbudget, "clock", fake_clock.monotonic)
+    fake, _remote, _branch = _git_source(tmp_path, fake_clock, "chat", "stable")
+    ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)).source_check("chat")
+    assert ("fetch", 120.0) in [(argv[3], t) for argv, t, _t0 in fake.started if argv[1] == "-C"]

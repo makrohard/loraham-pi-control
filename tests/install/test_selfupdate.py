@@ -141,10 +141,10 @@ def test_only_proven_divergence_offers_the_destructive_overwrite(env, monkeypatc
     gitrepo.upstream_commit(env["up"])
     real_git = selfupdate._git
 
-    def merge_fails(system, root, args, timeout):
+    def merge_fails(system, root, args, timeout, net=False):
         if args[:1] == ["merge"]:
             return CommandResult(128, "", "fatal: Unable to create '.git/index.lock': File exists.")
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", merge_fails)
     monkeypatch.setattr(selfupdate, "ff_blocked", lambda system, branch="": False)
@@ -164,10 +164,10 @@ def test_failed_forced_reset_is_not_reported_as_divergence(env, monkeypatch):
     gitrepo.upstream_commit(env["up"])
     real_git = selfupdate._git
 
-    def reset_fails(system, root, args, timeout):
+    def reset_fails(system, root, args, timeout, net=False):
         if args[:1] == ["reset"]:
             return CommandResult(1, "", "error: unable to write file (No space left on device)")
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", reset_fails)
     monkeypatch.setattr(selfupdate, "ff_blocked", lambda system, branch="": True)
@@ -317,11 +317,11 @@ def test_a_status_that_fails_is_never_read_as_a_clean_tree(env, monkeypatch):
     real_git = selfupdate._git
     seen = []
 
-    def status_times_out(system, root, args, timeout):
+    def status_times_out(system, root, args, timeout, net=False):
         seen.append(args[0])
         if args[:1] == ["status"]:
             return CommandResult(124, "", "", timed_out=True)
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", status_times_out)
     res = selfupdate.apply_update(env["sys"], env["paths"])
@@ -337,8 +337,8 @@ def test_the_cut_message_with_the_longest_user_name_fits_the_apply_record(env, m
     real_git = selfupdate._git
     lock = "/home/" + "u" * 32 + "/lora ham/loraham-pi-control/.git/index.lock"     # a root with a space
     monkeypatch.setattr(selfupdate, "_index_lock", lambda system, root: lock)
-    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout: (
-        CommandResult(124, "", "", timed_out=True) if args[:1] == ["merge"] else real_git(system, root, args, timeout)))
+    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout, net=False: (
+        CommandResult(124, "", "", timed_out=True) if args[:1] == ["merge"] else real_git(system, root, args, timeout, net)))
     msg = selfupdate.apply_update(env["sys"], env["paths"])["message"]
     assert selfupdate.record_last_apply_strict(env["paths"], ok=False, summary=msg)
     assert selfupdate.read_cache(env["paths"])["last_apply"]["summary"] == msg and msg.endswith(_AGAIN), msg
@@ -353,11 +353,11 @@ def test_a_forced_cleanup_cut_off_by_its_limit_is_a_timeout_and_the_retry_finish
     real_git = selfupdate._git
     cut = []
 
-    def first_clean_times_out(system, root, args, timeout):
+    def first_clean_times_out(system, root, args, timeout, net=False):
         if args[:1] == ["clean"] and not cut:
             cut.append(args)
             return CommandResult(124, "", "", timed_out=True)
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", first_clean_times_out)
     res = selfupdate.apply_update(env["sys"], env["paths"], force=True)
@@ -378,12 +378,12 @@ def test_a_cleanup_cut_after_its_reset_is_listed_by_the_retry_and_finished_by_th
     real_git = selfupdate._git
     cut = []
 
-    def clean_cut_after_one(system, root, args, timeout):
+    def clean_cut_after_one(system, root, args, timeout, net=False):
         if args[:1] == ["clean"] and not cut:
             cut.append(args)
             (w / "a.txt").unlink()                    # the part the cut-off clean did
             return CommandResult(124, "", "", timed_out=True)
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", clean_cut_after_one)
     first = selfupdate.apply_update(env["sys"], env["paths"], force=True)
@@ -406,12 +406,12 @@ def _cut_cleanup(env, monkeypatch):
     real_git = selfupdate._git
     cut = []
 
-    def clean_cut_after_one(system, root, args, timeout):
+    def clean_cut_after_one(system, root, args, timeout, net=False):
         if args[:1] == ["clean"] and not cut:
             cut.append(args)
             (w / "a.txt").unlink()
             return CommandResult(124, "", "", timed_out=True)
-        return real_git(system, root, args, timeout)
+        return real_git(system, root, args, timeout, net)
 
     monkeypatch.setattr(selfupdate, "_git", clean_cut_after_one)
     assert selfupdate.apply_update(env["sys"], env["paths"], force=True)["timed_out"] is True
@@ -509,8 +509,8 @@ def test_a_late_helpers_venv_sync_gets_only_what_is_left(env, monkeypatch):
 def test_the_advance_runs_under_the_generous_limit_and_the_reads_keep_theirs(env, monkeypatch):
     real_git = selfupdate._git
     seen = []
-    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout: (
-        seen.append((args[0], timeout)) or real_git(system, root, args, timeout)))
+    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout, net=False: (
+        seen.append((args[0], timeout)) or real_git(system, root, args, timeout, net)))
     gitrepo.upstream_commit(env["up"])
     assert selfupdate.apply_update(env["sys"], env["paths"])["ok"]
     gitrepo.upstream_commit(env["up"], version="0.1.2")

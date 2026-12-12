@@ -63,8 +63,8 @@ def box(tmp_path, monkeypatch):
 
     real_git = selfupdate._git
     monkeypatch.setattr(GIT, "advance", real_git)
-    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout: (
-        GIT.advance if args[0] == "merge" else real_git)(system, root, args, timeout))
+    monkeypatch.setattr(selfupdate, "_git", lambda system, root, args, timeout, net=False: (
+        GIT.advance if args[0] == "merge" else real_git)(system, root, args, timeout, net))
     rt = tmp_path / "rt"
     (rt / "config" / "stacks").mkdir(parents=True)
 

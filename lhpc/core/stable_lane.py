@@ -24,6 +24,8 @@ import re
 from pathlib import Path
 from typing import NamedTuple
 
+from . import netbudget
+
 STABLE_TAG_RE = re.compile(r"^v?(\d+(?:\.\d+){0,2})$")                        # major[.minor[.patch]]
 # A version: one to three numbers; after exactly three, a 4th dot part of 7-40 hex is the commit suffix, never a number.
 _VERSION_RE = re.compile(r"^v?(\d+(?:\.\d+){0,2})$|^v?(\d+\.\d+\.\d+)\.[0-9a-f]{7,40}$")
@@ -84,7 +86,7 @@ def remote_tip(run, remote: str, ref: str, timeout: float) -> str:
     """The commit `ref` names on `remote`, "" when it cannot be read: `HEAD` or the branch `refs/heads/<ref>` by its
     EXACT name. `git ls-remote` matches name tails, so `main` also lists `refs/heads/feature/main` (sorted first)."""
     full = ref if ref == "HEAD" else f"refs/heads/{ref}"
-    out = run(["git", "ls-remote", remote, full], timeout=timeout)
+    out = netbudget.run(run, ["git", "ls-remote", remote, full], timeout)
     rows = [ln.split() for ln in out.stdout.splitlines()] if out.returncode == 0 else []
     return next((r[0] for r in rows if r[1:] == [full] and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", r[0])), "")
 
@@ -119,12 +121,12 @@ def fetch_history(run, remote: str, branch: str, paths) -> tuple:
         mirror.parent.mkdir(parents=True, exist_ok=True)
         if run(["git", "init", "--quiet", "--bare", str(mirror)], timeout=10.0).returncode != 0:
             return None, f"could not list tags on {remote}"
-    out = _git(run, mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags", "--no-write-fetch-head",
-               "--end-of-options", remote, f"+{f'refs/heads/{branch}' if branch else 'HEAD'}:{lane_ref(branch)}",
+    out = _git(netbudget.bounded(run), mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags",
+               "--no-write-fetch-head", "--end-of-options", remote, f"+{f'refs/heads/{branch}' if branch else 'HEAD'}:{lane_ref(branch)}",
                "+refs/tags/*:refs/tags/*", timeout=120.0)
     if out.returncode != 0:
-        if branch and run(["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"],
-                          timeout=15.0).returncode == 2 and _forget_gone(run, mirror, remote, branch):
+        if branch and netbudget.run(run, ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"],
+                                    15.0).returncode == 2 and _forget_gone(run, mirror, remote, branch):
             return None, f"branch {branch!r} is not on {remote}: refused; {FINAL_HINT}"
         return None, f"could not list tags on {remote}"
     shallow = _git(run, mirror, "rev-parse", "--is-shallow-repository")
@@ -140,8 +142,8 @@ def _forget_gone(run, mirror, remote: str, branch: str) -> bool:
     if tip.returncode == 0 and (_git(run, mirror, "update-ref", f"refs/gone/{branch}", tip.stdout.strip()).returncode
                                 or _git(run, mirror, "update-ref", "-d", lane_ref(branch)).returncode):
         return False
-    return _git(run, mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags", "--no-write-fetch-head",
-                "--end-of-options", remote, "+refs/tags/*:refs/tags/*", timeout=120.0).returncode == 0
+    return _git(netbudget.bounded(run), mirror, "fetch", "--quiet", "--filter=tree:0", "--prune", "--prune-tags",
+                "--no-write-fetch-head", "--end-of-options", remote, "+refs/tags/*:refs/tags/*", timeout=120.0).returncode == 0
 
 
 def held_copy(run, paths, remote: str, branch: str, installed: str):
@@ -232,9 +234,14 @@ def api_argv(url: str, max_time: int, *flags: str) -> list:
             url]
 
 
+def api_run(run, url: str, max_time: int, timeout: float, *flags: str):
+    """One GitHub API call (curl), within a console request's network budget (netbudget)."""
+    return netbudget.run(run, api_argv(url, max_time, *flags), timeout)
+
+
 def _api(run, url: str) -> tuple[str, str]:
     """One GitHub API GET: (HTTP code, "" when the call itself failed; body)."""
-    out = run(api_argv(url, 10, "-sSL", "-w", "\n%{http_code}"), timeout=12.0)
+    out = api_run(run, url, 10, 12.0, "-sSL", "-w", "\n%{http_code}")
     body, _, code = (out.stdout or "").rpartition("\n")
     return (code if out.returncode == 0 else ""), body
 
@@ -389,8 +396,8 @@ def update_gate(run, paths, items, source: str, remote_of):
             continue                                       # a local source: nothing upstream to place it against
         else:
             want = c.source.pin_commit if lane == "pinned" else remote_tip(run, remote, branch or "HEAD", 15.0)
-            gone = not want and lane == "dev" and branch and run(
-                ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"], timeout=15.0).returncode == 2
+            gone = not want and lane == "dev" and branch and netbudget.run(
+                run, ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"], 15.0).returncode == 2
             if gone and source:                                # a named dev: the selector is unavailable, never the pin
                 refused.append(f"  {c.id}: selector unavailable: upstream branch {branch!r} gone; nothing moves")
                 continue
