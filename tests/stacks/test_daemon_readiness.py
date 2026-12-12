@@ -121,7 +121,7 @@ def test_tx_test_never_moves_a_client_to_another_band(tmp_path, set_call, monkey
         False, "Cannot TX-test 'meshcom': no radio on 433 MHz in the hardware list.", ["lhpc hardware"])
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
     assert cli.main(["test", "meshcom", "--tx"]) != 0
-    assert "on  MHz" not in capsys.readouterr().out
+    assert "Cannot TX-test 'meshcom': no radio on 433 MHz in the hardware list." in capsys.readouterr().out
     assert svc.test("daemon", tx=True, apply=False).ok
 
 
