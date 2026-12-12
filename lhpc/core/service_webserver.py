@@ -5,14 +5,40 @@ Adapters must import lhpc.core.services, never this module."""
 from __future__ import annotations
 
 import dataclasses as _dc
+import datetime
+import hashlib
+import json
+import os
+import shlex
+import stat
+import time
 
-from . import commands, firewall, instances
+from cryptography import x509
+
+from . import commands, firewall, instances, reslock, runtime_fs, updater_units
+from . import config as _config
 from . import listeners as _listener_inv
+from . import meshcore_identity as _mci
+from . import meshcore_mode as _mm
 from . import openhop_store as _openhop_store
+from . import pki as _pki
 from . import webserver as _ws
+from .config import (
+    STACKWEB_MODES,
+    WEBSERVER_ACCESS_MODES,
+    WEBSERVER_SCHEMES,
+    ConfigError,
+    StackWebConfig,
+    WebserverConfig,
+)
+from .model import RunState, web_pages
 from .paths import PathContainmentError
+from .reslock import ResourceBusy
 from .service_base import ActionResult
+from .service_system import clock_refusal, clock_verified
 from .snapshot_memo import invalidates_snapshot
+from .validators import ValidationError
+from .webserver import port_exposure
 
 # nginx-restart escape-hatch wait bounds (module-level so tests can shrink them): how long the web
 # branch of `webserver apply` waits for the path-unit watcher to claim the request and for a fresh
@@ -46,7 +72,6 @@ class Replacement:
 
     @property
     def digest(self) -> str:
-        import hashlib
         blob = "|".join([self.old_fp, ",".join(self.old_names), ",".join(self.new_names)])
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -77,7 +102,6 @@ class WebserverOpsMixin:
         drives the console running pill — the adapter supplies it from the nginx-set X-LHPC-Peer header.
         `listeners`/`fw_status` let a whole dashboard render share ONE /proc read and ONE firewall
         read (see `dashboard_webservers`)."""
-        from . import webserver as _ws
         cfg = self.config().webserver
         listeners = self._listeners(listeners)
         applied = _ws.read_applied(self._paths)
@@ -175,7 +199,6 @@ class WebserverOpsMixin:
         """THE single seam through which this mixin calls `webserver.verify()`: it supplies the
         containment-aware bypass test, and (by NOT passing an applied snapshot) guarantees that
         verifying never advances one. Activation is recorded separately, by `_record_applied`."""
-        from . import webserver as _ws
         return _ws.verify(self._system, self._paths, cfg, proxies, probe_console=probe_console,
                           bypassable=self._upstream_bypassable, console_serving=console_serving)
 
@@ -184,7 +207,6 @@ class WebserverOpsMixin:
         was promoted, the reload/restart succeeded, and the listener-match gate passed. Fail-soft —
         a policy record that cannot be written must not turn a successful apply into a failure
         (the stale snapshot then keeps the posture conservative, which is the safe direction)."""
-        from . import webserver as _ws
         try:
             _ws.record_applied(self._paths, cfg, proxies)
         except Exception:
@@ -213,15 +235,11 @@ class WebserverOpsMixin:
 
     def _ws_policy_now(self) -> dict:
         """The desired console + proxy policy, non-secret, in the applied-snapshot vocabulary."""
-        from . import webserver as _ws
         snap = _ws.applied_snapshot_of(self.config().webserver, self._stack_web_proxies())
         snap.pop("at", None)
         return snap
 
     def _ws_apply_pending_set(self) -> None:
-        import json
-
-        from . import runtime_fs
         try:
             runtime_fs.atomic_write(self._paths, self._ws_apply_pending_path(),
                                     json.dumps({"policy": self._ws_policy_now()}), 0o600)
@@ -230,9 +248,7 @@ class WebserverOpsMixin:
 
     def _ws_apply_pending_policy(self) -> dict | None:
         """The deferred policy, or None when the marker is missing or unreadable."""
-        import json
 
-        from . import runtime_fs
         try:
             rec = json.loads(runtime_fs.read_text_regular(
                 self._paths, self._ws_apply_pending_path(), max_bytes=1 << 16) or "")
@@ -271,7 +287,6 @@ class WebserverOpsMixin:
         console-only config and reporting "verified" would be a claim about a config nginx never loads.
         It does NOT advance the applied-policy snapshot: proving the desired config is valid says
         nothing about whether nginx ever loaded it."""
-        from . import pki as _pki
         ev = self._ws_verify(self.config().webserver, self._stack_web_proxies(),
                              probe_console=True, console_serving=console_serving)
         failed = [k for k, v in ev["checks"].items() if v == "failed"]
@@ -308,8 +323,6 @@ class WebserverOpsMixin:
         BEFORE the first PKI write, and the watchdog normalises the leaf and CRL once time arrives.
         The verdict is taken ONCE and frozen for the whole creation, so a clock that synchronises
         halfway through cannot produce a half-provisional PKI."""
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         st = _pki.pki_status(self._paths)
         if (st["server_ca"].get("present") or st["client_ca"].get("present")) and not confirm:
             return ActionResult(False, "PKI already exists — recreating the CAs is DESTRUCTIVE "
@@ -321,7 +334,6 @@ class WebserverOpsMixin:
         if not dns and not ips:
             dns = ["localhost"]                    # usable loopback default SANs — must match the
             ips = ["127.0.0.1"]                    # advertised https://127.0.0.1:8443/ endpoint
-        from . import config as _config
         try:
             with self._pki_lock("init"):
                 # Re-check under the lock: two fresh inits can both pass the no-PKI check above,
@@ -346,7 +358,6 @@ class WebserverOpsMixin:
                     return ActionResult(False, f"webserver init aborted — could not persist SANs "
                                         f"to config ({exc}); no PKI was created or replaced")
                 self._invalidate_config()
-                from .service_system import clock_verified
                 clock_ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
                 validity = None if clock_ok else _pki.PROVISIONAL_VALIDITY
                 if not clock_ok:
@@ -388,7 +399,6 @@ class WebserverOpsMixin:
     # functions stay lock-free so `reissue` (= revoke + issue) cannot contend with itself.
     # Contention policy: an operator gets a typed "busy"; the watchdog skips the pass.
     def _pki_lock(self, operation: str, target: str = ""):
-        from . import reslock
         return reslock.operation_lock(self._paths, "pki", operation, target)
 
     @staticmethod
@@ -406,7 +416,6 @@ class WebserverOpsMixin:
             "due"        a replacement is due; the Replacement names old and new.
         Due = the installed certificate lacks the LAN address (expose, Settings Apply), or, with
         `any_name` (the WLAN-join helper), lacks ANY of the target's names."""
-        from . import pki as _pki
         state, val = _pki.server_cert_names(self._paths)
         if state == "absent":
             return "absent", None, ""
@@ -419,7 +428,6 @@ class WebserverOpsMixin:
 
     def _installed_names(self) -> tuple:
         """(dns, ips) of the installed certificate, or ((), ()) when it is absent or unreadable."""
-        from . import pki as _pki
         state, val = _pki.server_cert_names(self._paths)
         return (tuple(val[0]), tuple(val[1])) if state == "names" else ((), ())
 
@@ -438,7 +446,6 @@ class WebserverOpsMixin:
     def _reissue_trigger_ips(self, config_ips) -> tuple:
         """The IP names the exposure's reissue is decided against: the INSTALLED certificate's when it
         is readable, else (no certificate yet) the configured list, as before."""
-        from . import pki as _pki
         state, val = _pki.server_cert_names(self._paths)
         return tuple(val[1]) if state == "names" else tuple(config_ips or ())
 
@@ -467,8 +474,6 @@ class WebserverOpsMixin:
 
         The same resolved `ip` MUST be handed to `_expose_add_san_and_reissue`, or the check is a
         TOCTOU hole against a multihomed box whose default route changes between the two."""
-        from . import pki as _pki
-        from . import webserver as _ws
         ip = _ws.local_ip()
         if not ip or ip in set(target_ip_sans or ()):
             return ip, None
@@ -479,8 +484,6 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_configure(self, **fields) -> ActionResult:
-        from . import config as _config
-        from .validators import ValidationError
         try:
             _config.save_webserver_config(self._paths, **fields)
         except (ValidationError, _config.ConfigError) as exc:
@@ -502,10 +505,6 @@ class WebserverOpsMixin:
         it saves nothing and applies nothing. A remote Apply that would REPLACE the installed server
         certificate saves nothing either until it is sent again with that replacement's
         `replace_digest` (C04). """
-        from . import config as _config
-        from . import webserver as _ws
-        from .config import WebserverConfig
-        from .validators import ValidationError
         cur = self.config().webserver
         e_bind = cur.bind if bind is None else bind
         try:
@@ -583,14 +582,12 @@ class WebserverOpsMixin:
         the operator configures the MeshCore repeater dashboard's proxy before switching the
         mode, and in `chat` nginx answers 502 for it exactly as for any stopped upstream. The
         panel says when the upstream is served (`page_mode_note`)."""
-        from .model import web_pages
         s = self.stack(stack_id)
         return tuple(web_pages(s, paths=self._paths)) if s is not None else ()     # item 7: every instance
 
     def page_mode_note(self, page) -> str:
         """One sentence when the page's upstream is NOT served in the saved MeshCore mode (the
         repeater dashboard in `chat`, the Web UI in `repeater`); "" for every other page."""
-        from . import meshcore_mode as _mm
         if page.stack_id != _mm.STACK_ID:
             return ""
         comp = self.stack(page.stack_id).component(page.component_id)
@@ -638,7 +635,6 @@ class WebserverOpsMixin:
     def _stack_web_proxies(self) -> list:
         """The `StackWebProxy` list for nginx rendering — only pages with a port set (enabled),
         in manifest order."""
-        from . import webserver as _ws
         cfgs = self.config().stackweb
         out = []
         for p in self.web_pages():
@@ -656,7 +652,6 @@ class WebserverOpsMixin:
         `mode`: a stale 0.0.0.0 listener left after a `local`-mode save without Apply reads "exposed",
         and a `public` mode not yet applied reads "loopback". Used so the dashboard link and the stack's
         Webserver header never lie about reachability."""
-        from . import webserver as _ws
         if swc is None or not getattr(swc, "enabled", False) or not getattr(swc, "port", 0):
             return "absent"
         return _ws.listener_scope(self._system, swc.port, listeners)
@@ -705,9 +700,7 @@ class WebserverOpsMixin:
         this controller reads); a bounded regular-file read; the FIRST line, stripped, run through
         `normalize` (the openHop rule for the repeater password) — empty/non-regular/oversize/
         undecodable/malformed → `value=None` with a reason, never an empty displayed value."""
-        import stat as _stat
 
-        from . import runtime_fs
         try:
             path = self._paths.under(*parts)
         except (PathContainmentError, ValueError):
@@ -715,7 +708,7 @@ class WebserverOpsMixin:
         st = runtime_fs.stat_leaf_nofollow(self._paths, path)
         if st is None:
             return path, False, None, ""
-        if not _stat.S_ISREG(st.st_mode):
+        if not stat.S_ISREG(st.st_mode):
             return path, True, None, "the stored password file is not a regular file"
         if st.st_mode & 0o077:
             return path, True, None, ("the stored password file is readable by others "
@@ -745,12 +738,9 @@ class WebserverOpsMixin:
         With `component_id`, ONLY that component's file counts — a proxied page must show the
         login of the component behind it, never a sibling's.
         """
-        import shlex
 
-        from . import instances as _inst_mod
-        from . import meshcore_identity as _mci
         st = self.stack(stack_id)
-        inst = _inst_mod.store_inst(self, stack_id, "", inst) if st else inst      # K6: a band caller's instance's
+        inst = instances.store_inst(self, stack_id, "", inst) if st else inst      # K6: a band caller's instance's
         for c in (st.components if st else ()):
             if component_id and c.id != component_id:
                 continue
@@ -777,7 +767,6 @@ class WebserverOpsMixin:
         are probed. It is REPORTED while a listener exists for it: a saved Disable takes effect at Apply, so `eff` is
         the policy actually served (the saved one while enabled, else the applied record). `pending`: a saved mode,
         port or Disable that the live listener does not match yet."""
-        from . import webserver as _ws
         listeners = self._listeners(listeners)
         ap = _ws.applied_proxy(_ws.read_applied(self._paths) if applied is None else applied, page_id)
         listen_scope, live_port = self._stack_listen_scope(swc, listeners), swc.port
@@ -804,7 +793,6 @@ class WebserverOpsMixin:
         """One `stack_web_view` per proxied page of the stack, in manifest order — the stack's
         Webserver sub-panels. `[]` for a stack without a web UI. The shared reads (/proc
         listeners, the applied snapshot) happen ONCE for all pages."""
-        from . import webserver as _ws
         pages = self.stack_web_pages(stack_id)
         if not pages:
             return []
@@ -825,13 +813,6 @@ class WebserverOpsMixin:
         listener is coloured by the policy last activated — and after a saved PORT move the old
         listener is looked for on the applied port, not lost. `listeners`/`fw_status`/`applied`
         are the render-wide shared reads."""
-        from . import webserver as _ws
-        from .config import (
-            STACKWEB_MODES,
-            WEBSERVER_ACCESS_MODES,
-            WEBSERVER_SCHEMES,
-            StackWebConfig,
-        )
         page = page or self.web_page(page_id)       # G2-UIU3-R3 H5: the caller's page of a radio no longer listed
         if page is None:
             return {}
@@ -910,7 +891,6 @@ class WebserverOpsMixin:
         the request-scoped reached address. A running-but-not-proxied web UI carries `direct_port`/
         `direct_scheme`; a `kind="port"` row carries `exposure` (level+label from its bind allow-list)
         and `logs_component` for a per-service log link."""
-        from .model import RunState
         up = (RunState.RUNNING, RunState.DEGRADED)
         try:
             # ONE /proc/net/tcp read for the whole REQUEST (shared with the component pins)
@@ -1045,7 +1025,6 @@ class WebserverOpsMixin:
         This answers "who is permitted to connect", NOT "where is the socket". A loopback socket is
         unreachable off-box however broad the allow-list is, and a wildcard socket is reachable
         however narrow it is — so the caller must combine this with live listener evidence."""
-        from .webserver import port_exposure
         for kind, params in (("run", comp.run_params),
                              ("file", comp.config_file.params if comp.config_file else ())):
             for p in params:
@@ -1125,7 +1104,6 @@ class WebserverOpsMixin:
         `restart_required` and `logs_component` still key off the allow-list control, so the set
         of services with a log link and a restart hint is unchanged.
         These ports have no auth, so the colour is the whole warning."""
-        from .model import RunState
         # K8f S4-4b1 (D3 B3): instance `inst` (None: an unknown running set) at its own ports, bind host and processes;
         # its bases are the caller's (G2-UIU3-R3: saved for a configured instance, the seen ones for evidence)
         ep = instances.endpoints_for([ep], inst)[0] if inst is not None else ep
@@ -1176,7 +1154,6 @@ class WebserverOpsMixin:
 
     def _owners_unknown(self) -> str:
         """"" when every port owner is known, else why not: a config file the map reads does not read (named)."""
-        from .config import ConfigError
         try:
             self._owner_map()
         except ConfigError as exc:
@@ -1242,7 +1219,6 @@ class WebserverOpsMixin:
         """THE post-save presentation for one stack's web-UI proxy — the standing bypass
         disclosure (warning + firewall remedy) and the proxy URLs. Single-stack and bulk
         saves both render through here, so the two can never diverge in what they name."""
-        from . import webserver as _ws
         details: list = []
         view = self.stack_web_view(page_id)
         if view.get("bypassable"):
@@ -1262,10 +1238,6 @@ class WebserverOpsMixin:
         """Persist ONE proxied page's web-UI proxy policy (a stack id names the stack's first
         page). Mirrors `webserver_expose`'s two-level confirmation. Writes INTENT only —
         activation is `lhpc webserver apply`."""
-        from . import config as _config
-        from . import webserver as _ws
-        from .config import StackWebConfig
-        from .validators import ValidationError
         if self.web_page(page_id) is None:
             return ActionResult(False, f"'{page_id}' names no web UI to proxy",
                                 details=["proxied pages: " + (", ".join(self.stack_web_eligible())
@@ -1354,7 +1326,6 @@ class WebserverOpsMixin:
 
     def stack_webs_overview(self) -> dict:
         """READ-ONLY context for the 'Stacks Web Proxies' bulk form (the shared candidate walk)."""
-        from .config import STACKWEB_MODES, WEBSERVER_ACCESS_MODES, WEBSERVER_SCHEMES
         pages = {p.page_id: p for p in self.web_pages()}
         return {"stacks": [{"sid": sid, "port": port, "keeps": keeps, "label": pages[sid].label}
                            for sid, port, keeps, _why in self._stack_webs_candidates()],
@@ -1372,17 +1343,12 @@ class WebserverOpsMixin:
         sid-prefixed); any problem refuses the whole set and saves NOTHING. On accept the
         per-stack patches are persisted in ONE locked atomic write (`save_stackweb_configs`),
         the config cache is invalidated once, and `webserver_apply()` runs exactly once."""
-        from . import config as _config
-        from . import webserver as _ws
-        from .config import StackWebConfig
-        from .validators import ValidationError
         eligible = self.stack_web_eligible()
         if not eligible:
             return ActionResult(False, "no stacks with a web UI to configure")
         # An UNSET field is a refusal, never a default. This action rewrites the policy of every
         # page at once, so defaulting a missing `mode` to the first one (`local`) would take
         # exposed pages back to loopback because the operator did not touch a select.
-        from .config import STACKWEB_MODES, WEBSERVER_ACCESS_MODES, WEBSERVER_SCHEMES
         for field, value, allowed in (("mode", mode, STACKWEB_MODES),
                                       ("scheme", scheme, WEBSERVER_SCHEMES),
                                       ("access mode", access_mode, WEBSERVER_ACCESS_MODES)):
@@ -1472,10 +1438,6 @@ class WebserverOpsMixin:
         server certificate, nothing is written without consent: `replace_digest` (the shown
         replacement) or `replace_certificate` (the replacement due at this call's own read; a change
         before the PKI lock is refused, not re-consented) (C04)."""
-        from . import config as _config
-        from . import webserver as _ws
-        from .config import WebserverConfig
-        from .validators import ValidationError
         cidrs = list(cidrs or [])
         ws_now = self.config().webserver
         mode = access_mode or ws_now.access_mode
@@ -1553,10 +1515,6 @@ class WebserverOpsMixin:
 
         FAIL-SOFT after consent: `issue_server_cert` raises when the server CA is not initialized —
         the exposure stays saved and the lines disclose it."""
-        from . import config as _config
-        from . import pki as _pki
-        from .reslock import ResourceBusy
-        from .service_system import clock_verified
         if not ip:
             return False, ["  SAN: this host's LAN address could not be determined — no SAN added; add "
                            "it by hand to [webserver] ip_sans, then: lhpc webserver tls-renew"]
@@ -1633,7 +1591,6 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_disable_remote(self) -> ActionResult:
-        from . import config as _config
         _config.save_webserver_config(self._paths, bind="127.0.0.1", remote_exposed=False)
         self._invalidate_config()
         return ActionResult(True, "remote exposure disabled (bind reset to loopback) — "
@@ -1649,8 +1606,6 @@ class WebserverOpsMixin:
         config has no remote listener). Reports success ONLY when cessation is proven; otherwise
         stays truthful ('reset requested; remote cessation unproven'). NEVER deletes CA keys,
         certificates, CRL, revocation history, `.p12` exports, or the session secret."""
-        from . import config as _config
-        from . import webserver as _ws
         # scheme MUST be reset alongside access_mode, in the same save. `save_webserver_config`
         # resolves the patch over the STORED config, so resetting to a cert-based access mode while
         # leaving a stored scheme=http would raise ConfigError (http can't do client-cert auth) —
@@ -1701,8 +1656,7 @@ class WebserverOpsMixin:
                             and _ws.listener_scope(self._system, port) == "exposed"]
                 console_scope = _ws.listener_scope(self._system, cfg.port)
                 live = live_proxies()
-                import os as _os
-                if console_scope == "exposed" and not _os.environ.get("INVOCATION_ID"):
+                if console_scope == "exposed" and not os.environ.get("INVOCATION_ID"):
                     # A reload cannot move a held 0.0.0.0:P to 127.0.0.1:P: the master keeps its OLD
                     # config, every stack proxy included. Restart, as `apply` does. Not from inside
                     # the managed web unit (no bus by design): there Apply completes it.
@@ -1771,7 +1725,6 @@ class WebserverOpsMixin:
         """
         if accept_unverified:
             return None
-        from .service_system import clock_refusal, clock_verified
         ok, reason = clock_verified(self._system.fs, self._paths.runtime_root)
         if ok:
             return None
@@ -1782,8 +1735,6 @@ class WebserverOpsMixin:
         refused = self._clock_gate("renew the server certificate", accept_unverified)
         if refused is not None:
             return refused
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         cfg = self.config().webserver
         try:
             with self._pki_lock("tls-renew"):
@@ -1801,8 +1752,6 @@ class WebserverOpsMixin:
         refused = self._clock_gate(f"issue a certificate for '{label}'", accept_unverified)
         if refused is not None:
             return refused
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         cfg = self.config().webserver
         try:
             with self._pki_lock("cert-issue", label):
@@ -1824,8 +1773,6 @@ class WebserverOpsMixin:
         refused = self._clock_gate(f"reissue the certificate for '{label}'", accept_unverified)
         if refused is not None:
             return refused
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         cfg = self.config().webserver
         try:
             with self._pki_lock("cert-reissue", label):
@@ -1843,7 +1790,6 @@ class WebserverOpsMixin:
                                   "reload_ok": reloaded})
 
     def webserver_cert_list(self) -> ActionResult:
-        from . import pki as _pki
         return ActionResult(True, "client certificates",
                             data={"certs": _pki.client_certs_with_expiry(self._paths)})
 
@@ -1854,8 +1800,6 @@ class WebserverOpsMixin:
         refused = self._clock_gate(f"revoke '{label}'", accept_unverified)
         if refused is not None:
             return refused
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         try:
             with self._pki_lock("cert-revoke", label):
                 _pki.revoke_client_cert(self._paths, label)
@@ -1881,16 +1825,14 @@ class WebserverOpsMixin:
         The wording claims what the call knows: `nginx -s reload` returning 0 means the master
         accepted the signal; nginx reloads gracefully, so NEW connections with the old certificate
         are refused, while one already established may finish (LHPC does not probe either)."""
-        from . import runtime_fs as _rfs
-        from . import webserver as _ws
         status, _msg = _ws.reload(self._system, self._paths)
         if status == "reloaded":
             return True, "the proxy was told to reload the new CRL (nginx -s reload succeeded)"
         if status == "repair_required":
             return True, "the proxy is not running; it loads the new CRL when it starts"
         try:
-            _rfs.atomic_write(self._paths, self._paths.under("state", "crl-reload-pending"),
-                              "reload-pending\n", 0o600)
+            runtime_fs.atomic_write(self._paths, self._paths.under("state", "crl-reload-pending"),
+                                    "reload-pending\n", 0o600)
             retry = "the console retries the reload on its next pass"
         except Exception as exc:
             retry = f"NO automatic retry could be scheduled ({exc})"
@@ -1901,8 +1843,6 @@ class WebserverOpsMixin:
     @invalidates_snapshot
     def webserver_cert_discard_export(self, label) -> ActionResult:
         # Edits client-index.json, so it races the same load/save cycle as a CRL rebuild.
-        from . import pki as _pki
-        from .reslock import ResourceBusy
         try:
             with self._pki_lock("discard-export", label):
                 removed = _pki.discard_export(self._paths, label)
@@ -1913,7 +1853,6 @@ class WebserverOpsMixin:
     def webserver_server_ca_bytes(self) -> bytes | None:
         """The server TLS CA certificate, or None. PUBLIC material (no key) — the browser
         download that phones can actually use; the scp copybox stays for PCs."""
-        from . import runtime_fs
         try:
             return runtime_fs.read_bytes(
                 self._paths, self._paths.under("config", "tls", "server-ca", "ca.crt"))
@@ -1923,7 +1862,6 @@ class WebserverOpsMixin:
     def webserver_cert_export_bytes(self, label) -> bytes | None:
         """Raw `.p12` bytes for an ACTIVE label (or None). The WEB route must gate this on a
         loopback peer; `lhpc webserver cert export` writes the same bytes to a file."""
-        from . import pki as _pki
         return _pki.read_export(self._paths, label)
 
     @staticmethod
@@ -1951,14 +1889,6 @@ class WebserverOpsMixin:
         marker survives until an apply actually SUCCEEDS, so the heal is retried instead
         of silently skipped forever."""
         try:
-            import datetime as _dt
-
-            from cryptography import x509
-
-            from . import pki as _pki
-            from . import runtime_fs as _rfs
-            from .service_system import clock_verified
-
             # A normal rebuild DATES the new CRL from this clock, so under an unverified clock the
             # rebuild uses the FIXED provisional window instead (the rule PKI issuance already
             # follows): it cannot be wrong in either direction, it keeps every revocation, and the
@@ -1971,22 +1901,22 @@ class WebserverOpsMixin:
             p = self._paths.under("config", "tls", "client-ca", "crl.pem")
             if not p.exists():
                 return False
-            pem = _rfs.read_text_regular(self._paths, p, max_bytes=262144)
+            pem = runtime_fs.read_text_regular(self._paths, p, max_bytes=262144)
             if not pem:
                 return False
             crl = x509.load_pem_x509_crl(pem.encode())
             nu = getattr(crl, "next_update_utc", None) or crl.next_update
             if nu.tzinfo is None:
-                nu = nu.replace(tzinfo=_dt.UTC)
+                nu = nu.replace(tzinfo=datetime.UTC)
             lu = getattr(crl, "last_update_utc", None) or crl.last_update
             if lu.tzinfo is None:
-                lu = lu.replace(tzinfo=_dt.UTC)
-            now = _dt.datetime.now(_dt.UTC)
+                lu = lu.replace(tzinfo=datetime.UTC)
+            now = datetime.datetime.now(datetime.UTC)
             # lastUpdate in the FUTURE is the case a pure nextUpdate check cannot see: a CRL
             # minted while the clock was wrong is rejected by nginx from the moment the clock is
             # corrected, and its nextUpdate is even further out -- so it would never expire and
             # never be rebuilt. A verified clock renews a week ahead: nginx never meets an expired CRL.
-            stale = nu - _dt.timedelta(days=7 if clock_ok else 0) <= now or lu > now
+            stale = nu - datetime.timedelta(days=7 if clock_ok else 0) <= now or lu > now
 
             # Ordering fix: the pending-reload early return used to run BEFORE the CRL was ever
             # loaded, so a marker left by a failed reload retried forever against a file that was
@@ -1999,7 +1929,6 @@ class WebserverOpsMixin:
                 return False
             if not clock_ok and _pki.crl_is_provisional(self._paths):
                 return False                 # already provisional: a rebuild cannot improve it
-            from .reslock import ResourceBusy
             try:
                 with self._pki_lock("crl-refresh"):
                     if clock_ok:
@@ -2012,7 +1941,7 @@ class WebserverOpsMixin:
             if self._nginx_reload_if_active():       # nginx must re-read the fresh CRL
                 self._safe_unlink(pending)           # a marker a revoke left is satisfied too
             else:
-                _rfs.atomic_write(self._paths, pending, "reload-pending\n", 0o600)
+                runtime_fs.atomic_write(self._paths, pending, "reload-pending\n", 0o600)
             return True
         except Exception:
             return False
@@ -2024,14 +1953,12 @@ class WebserverOpsMixin:
         worker it would push an operator's saved-but-deliberately-unapplied policy live, breaking
         Save != Apply. Returns True when nginx reloaded OR is not active (the files are on disk and
         the next start loads them); False only when an active nginx refused the reload."""
-        from . import webserver as _ws
         status, _msg = _ws.reload(self._system, self._paths)
         return status in ("reloaded", "repair_required")
 
     # ---- normalisation of a provisional PKI ---------------------------------------------------
     def pki_normalise_pending(self) -> bool:
         """True while the PKI was minted under an unverified clock and has not been normalised."""
-        from . import pki as _pki
         try:
             return _pki.provisional_pending(self._paths)
         except Exception:
@@ -2051,10 +1978,6 @@ class WebserverOpsMixin:
         finds the leaf and CRL already normal retries only the nginx reload. The CAs are NEVER
         touched -- their provisional window is clock-independent by construction, and rotating the
         client CA would invalidate every client certificate already in a browser."""
-        from . import pki as _pki
-        from . import runtime_fs as _rfs
-        from .reslock import ResourceBusy
-        from .service_system import clock_verified
         if not self.pki_normalise_pending():
             return "noop"
         clock_ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
@@ -2071,7 +1994,7 @@ class WebserverOpsMixin:
                 if _pki.crl_is_provisional(self._paths):
                     _pki.build_crl(self._paths)
                 if not self._nginx_reload_if_active():
-                    _rfs.atomic_write(self._paths, pending, "reload-pending\n", 0o600)
+                    runtime_fs.atomic_write(self._paths, pending, "reload-pending\n", 0o600)
                     return "reload-pending"                # marker stays; next pass reloads only
                 self._safe_unlink(pending)
                 _pki.clear_provisional(self._paths)      # LAST: only after everything took
@@ -2092,7 +2015,6 @@ class WebserverOpsMixin:
         effective scope does not match the desired exposure this RESTARTS the unit automatically
         (`systemctl --user restart lhpc-nginx.service`, no operator action) and re-verifies; it
         never reports a bind change that did not take effect (F3)."""
-        from . import webserver as _ws
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
@@ -2117,7 +2039,6 @@ class WebserverOpsMixin:
     def _webserver_apply_after_gate(self, cfg) -> ActionResult:
         """Everything `webserver_apply()` does once the firewall gate has allowed activation.
         Split out so an allowed gate's warning attaches to EVERY outcome in one place."""
-        from . import webserver as _ws
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg,
@@ -2184,8 +2105,7 @@ class WebserverOpsMixin:
         # only fail with a bus EPERM — so the web branch completes the bind change through the
         # nginx-restart ESCAPE HATCH instead (request marker -> lhpc-nginx-restart.path -> a
         # declarative Conflicts=/OnSuccess= stop/start; no bus anywhere).
-        import os as _os
-        if _os.environ.get("INVOCATION_ID"):
+        if os.environ.get("INVOCATION_ID"):
             return self._apply_via_restart_watcher(cfg, _listeners_ok)
         rstate, rmsg2 = _ws.restart(self._system, self._paths)
         if rstate != "restarted":
@@ -2219,10 +2139,7 @@ class WebserverOpsMixin:
         timeout SPLITS the failure by whether the request survived — an unclaimed request means the
         WATCHER is dead (integration remedy); a claimed one means the restart RAN but nginx never
         came good (nginx-side remedy). Never reports an unverified bind change."""
-        import time as _time
 
-        from . import runtime_fs, updater_units
-        from . import webserver as _ws
         root = str(self._paths.runtime_root)
         _, checkout, venv = updater_units.deployment_paths(root)
         user_dir = self._user_unit_dir()
@@ -2245,10 +2162,10 @@ class WebserverOpsMixin:
             pass                                    # a restart is already queued/in flight — ride it
         except Exception as exc:
             return ActionResult(False, f"could not queue the front-end restart request: {exc}")
-        deadline = _time.monotonic() + _RESTART_WATCH_WAIT_S
+        deadline = time.monotonic() + _RESTART_WATCH_WAIT_S
         ev = None
-        while _time.monotonic() < deadline:
-            _time.sleep(_RESTART_WATCH_POLL_S)
+        while time.monotonic() < deadline:
+            time.sleep(_RESTART_WATCH_POLL_S)
             if req.exists():
                 continue                            # not yet claimed by the watcher
             if not _ws.nginx_master_active(self._paths):
@@ -2289,7 +2206,6 @@ class WebserverOpsMixin:
         perform the restart. Unlike the self-update helper there is no multi-step transaction to
         protect: a restart is idempotent, so a stale in-flight breadcrumb from a crashed prior run
         is removed and the claim retried rather than demanding recovery."""
-        from . import runtime_fs, updater_units
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         inflight = self._paths.under(*updater_units.NGINX_RESTART_INFLIGHT_REL)
         for attempt in (1, 2):
@@ -2326,11 +2242,8 @@ class WebserverOpsMixin:
         never starts a listener), so after `init` the operator runs this once to bring the HTTPS
         console up. Prerequisites (nginx installed, server cert present, config valid) are
         checked and reported truthfully."""
-        import os as _os
 
-        from . import pki as _pki
-        from . import webserver as _ws
-        if _os.environ.get("INVOCATION_ID"):
+        if os.environ.get("INVOCATION_ID"):
             return ActionResult(False, "refusing to start nginx from a managed unit — run "
                                 "`lhpc webserver start-service` from an interactive operator shell")
         if not _ws.nginx_installed(self._system):
@@ -2356,7 +2269,6 @@ class WebserverOpsMixin:
     def _start_service_after_gate(self, cfg, proxies) -> ActionResult:
         """Everything `webserver_start_service()` does once the gate has allowed activation —
         same split as `_webserver_apply_after_gate`, for the same reason."""
-        from . import webserver as _ws
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
@@ -2398,8 +2310,6 @@ class WebserverOpsMixin:
         selects the access or (default) error log — an unknown selector degrades to the error
         log so it can never name an arbitrary path. Read-only: a bounded, O_NOFOLLOW disk tail
         (same guard as `log_tail`), no systemctl/network probe."""
-        from . import runtime_fs
-        from . import webserver as _ws
         const = _ws._ACC_LOG if source == "access" else _ws._ERR_LOG
         try:
             n = max(1, min(int(lines), 5000))             # clamp to a sane bounded range
