@@ -259,8 +259,9 @@ in full, the line links to it. The mark after a rule says what enforces it:
   **test** for an `import` or an absolute `from` whose root is `tests`, a `test_…` module, `playwright`,
   `selenium` or `pyppeteer`, in a `tests/` module other than `conftest.py`
 - **D6** No network in a test: the socket guard (`tests/af_unix_path_guard.py`) refuses a non-loopback TCP
-  connect in-process, the CI test step's environment refuses pip and proxied HTTP in subprocesses; not covered:
-  UDP `sendto`, DNS lookups, a subprocess's own sockets. A real transfer belongs to a workflow acquire step.
+  connect in-process; in subprocesses the CI test step's environment gives pip no index (the deploy tests install
+  from the acquired wheelhouse) and proxy-honouring HTTP a dead proxy; not covered: UDP `sendto`, DNS lookups, a
+  subprocess's own sockets. A real transfer belongs to a workflow acquire step.
   **CI WARN** for `requests.`, `urllib.request` or `socket.create_connection`
 - **D7** A suite that uses git never runs under `git rebase --exec` or with an inherited `GIT_*` environment.
 
