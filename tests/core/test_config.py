@@ -1242,8 +1242,8 @@ def test_web_returns_409_on_malformed_config(tmp_path):
 def test_stack_config_write_is_atomic_and_no_temp_left(tmp_path):
     p = save_stack_config(Paths(runtime_root=tmp_path), "kiss", {"a": "1"}, "868")
     assert p.exists() and p.read_text().strip().endswith('a = "1"')
-    # no leftover temp files in the directory
-    assert not [f for f in p.parent.iterdir() if f.name.endswith(".tmp")]
+    # no leftover temp file in the directory (the writer's temp is `.<name>.tmp-<pid>-<hex>`)
+    assert [f.name for f in p.parent.iterdir()] == [p.name]
 
 
 def test_local_config_is_mode_0600(tmp_path):
