@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Reticulum build log names the Sideband install on the step that runs it, not on a later short step.
+- Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again.
 
 ## 0.16.7
 
