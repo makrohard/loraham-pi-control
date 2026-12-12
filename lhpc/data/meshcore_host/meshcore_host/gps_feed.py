@@ -137,46 +137,43 @@ class GpsFeed:
 
     async def _run(self) -> None:
         delay = _RECONNECT_MIN_S
-        try:
-            while True:
-                try:
-                    reader, writer = await asyncio.open_unix_connection(self._socket_path)
-                except (OSError, ConnectionError):
-                    self._maybe_stale_disconnect()
-                    await asyncio.sleep(delay)
-                    delay = min(delay * 2, _RECONNECT_MAX_S)
-                    continue
-                delay = _RECONNECT_MIN_S
-                logger.info("GPS feed connected")
-                try:
-                    while True:
-                        try:
-                            line = await reader.readline()
-                        except ValueError:
-                            # StreamReader limit overrun (a line beyond the 64 KiB
-                            # buffer): the stream is unusable — reconnect rather
-                            # than let the feed task die for the process lifetime.
-                            logger.warning("GPS feed line overran the buffer; reconnecting")
-                            break
-                        if not line:
-                            break
-                        if len(line) > _MAX_LINE:
-                            logger.warning("Oversized GPS feed line ignored")
-                            continue
-                        self._handle_line(line)
-                except (OSError, ConnectionError, asyncio.IncompleteReadError):
-                    pass
-                finally:
-                    writer.close()
-                    try:
-                        await writer.wait_closed()
-                    except Exception:
-                        pass
-                logger.info("GPS feed disconnected; retrying")
+        while True:
+            try:
+                reader, writer = await asyncio.open_unix_connection(self._socket_path)
+            except (OSError, ConnectionError):
                 self._maybe_stale_disconnect()
                 await asyncio.sleep(delay)
-        except asyncio.CancelledError:
-            raise
+                delay = min(delay * 2, _RECONNECT_MAX_S)
+                continue
+            delay = _RECONNECT_MIN_S
+            logger.info("GPS feed connected")
+            try:
+                while True:
+                    try:
+                        line = await reader.readline()
+                    except ValueError:
+                        # StreamReader limit overrun (a line beyond the 64 KiB
+                        # buffer): the stream is unusable — reconnect rather
+                        # than let the feed task die for the process lifetime.
+                        logger.warning("GPS feed line overran the buffer; reconnecting")
+                        break
+                    if not line:
+                        break
+                    if len(line) > _MAX_LINE:
+                        logger.warning("Oversized GPS feed line ignored")
+                        continue
+                    self._handle_line(line)
+            except (OSError, ConnectionError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+            logger.info("GPS feed disconnected; retrying")
+            self._maybe_stale_disconnect()
+            await asyncio.sleep(delay)
 
     def _maybe_stale_disconnect(self) -> None:
         # The stale timer keeps running while disconnected, so an unreachable

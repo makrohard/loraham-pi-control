@@ -400,7 +400,7 @@ class CompanionStore:
                     try:
                         record = json.loads(row[1])
                         if not isinstance(record, dict):
-                            raise ValueError("queued message is not an object")
+                            raise ValueError("queued message is not an object")  # noqa: TRY004 - one handler drops bad JSON and non-objects
                     except ValueError:
                         logger.exception("Corrupt queued message dropped (id=%s)", row[0])
                         db.execute("DELETE FROM messages WHERE id=?", (row[0],))

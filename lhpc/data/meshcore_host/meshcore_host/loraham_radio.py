@@ -271,7 +271,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
                      "txpower", "txmaxpower", "max_packet_size"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int):
-                raise ValueError(f"{name} must be an integer")
+                raise ValueError(f"{name} must be an integer")  # noqa: TRY004 - config.py and the host tests catch ValueError for a bad setting
         if self.frequency <= 0:
             raise ValueError("frequency must be positive")
         if self.bandwidth not in VALID_BANDWIDTHS_HZ:
@@ -292,7 +292,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
             raise ValueError("max_packet_size must be between 1 and 255")
         for name in ("crc", "ldro", "enable_tx", "apply_config"):
             if not isinstance(getattr(self, name), bool):
-                raise ValueError(f"{name} must be boolean")
+                raise ValueError(f"{name} must be boolean")  # noqa: TRY004 - config.py and the host tests catch ValueError for a bad setting
         for name in ("connect_timeout", "reconnect_delay"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
@@ -479,7 +479,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
     def get_last_rssi(self) -> int:
         # Same rounding as the per-packet callback values, so companion stats and
         # dispatcher-stamped packet RSSI agree for the same reception.
-        return int(round(self._last_rssi))
+        return round(self._last_rssi)
 
     def get_last_snr(self) -> float:
         return float(self._last_snr)
@@ -802,11 +802,10 @@ class LoRaHAMRadio(_LoRaRadioBase):
                 await self._read_exact(reader, payload_len, label)
                 logger.warning("Dropping oversized LoRaHAM RX frame: %d bytes", payload_len)
                 return None, b""
-        elif frame_type == FRAMED_DATA_TYPE_TX_PACKET:
-            if payload_len > self.max_packet_size:
-                await self._read_exact(reader, payload_len, label)
-                logger.warning("Dropping oversized LoRaHAM frame: %d bytes", payload_len)
-                return None, b""
+        elif frame_type == FRAMED_DATA_TYPE_TX_PACKET and payload_len > self.max_packet_size:
+            await self._read_exact(reader, payload_len, label)
+            logger.warning("Dropping oversized LoRaHAM frame: %d bytes", payload_len)
+            return None, b""
         payload = await self._read_exact(reader, payload_len, label)
         return frame_type, payload
 
@@ -841,7 +840,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
                 cb = self._rx_callback
                 if cb is not None:
                     try:
-                        cb(rf, int(round(rssi)), snr)
+                        cb(rf, round(rssi), snr)
                     except Exception:
                         logger.exception("RX callback failed")
                 else:

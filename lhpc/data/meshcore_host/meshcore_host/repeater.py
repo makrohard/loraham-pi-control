@@ -147,7 +147,7 @@ def _place_chat_node(conf: dict, cfg: HostConfig) -> None:
     if cfg.companion_on:
         if any(c.get("name") == cfg.name for c in others):
             raise ConfigError(CHAT_NAME_TAKEN)
-        companions = others + [chat_companion(cfg)]
+        companions = [*others, chat_companion(cfg)]
     else:
         companions = others
     identities["companions"] = companions

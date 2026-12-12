@@ -150,7 +150,7 @@ def read(path: Path) -> dict:
         return {}
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(doc, dict):
-        raise ValueError(f"{path} is not a mapping")
+        raise ValueError(f"{path} is not a mapping")  # noqa: TRY004 - callers report a bad file as ValueError
     return doc
 
 
@@ -163,9 +163,10 @@ def updated(path: Path, values: dict, use_gps: bool = True) -> str:
     """The file's text with exactly the named dotted keys set (nothing is written)."""
     conf = read(path)
     for key, value in values.items():
+        stored = value
         if key in _BYTES_KEYS and isinstance(value, str):
-            value = bytes.fromhex(value.strip())
-        put(conf, key, value)
+            stored = bytes.fromhex(value.strip())
+        put(conf, key, stored)
     if MARKER_KEY not in conf:
         conf = with_marker_first(conf, use_gps)
     return dump(conf)
