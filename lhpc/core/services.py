@@ -121,7 +121,7 @@ from .service_webserver import WebserverOpsMixin
 
 def _load_system_provider(paths):
     """Resolve $LHPC_SYSTEM_PROVIDER ("module:factory") and call factory(paths). Returns
-    the provider (with .system / .manifest_path / .wrap_spawn), or None.
+    the provider (a probes SystemProvider: .system / .manifest_path / .wrap_spawn), or None.
 
     FAIL CLOSED when a provider is REQUESTED but cannot be delivered. Production (env
     UNSET) returns None and yields RealSystem, byte-for-byte — a provider can never break

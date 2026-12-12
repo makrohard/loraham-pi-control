@@ -897,6 +897,14 @@ class System:
     usb_groups: Callable[[], tuple] | None = None
 
 
+@dataclass(frozen=True)
+class SystemProvider:
+    """What a $LHPC_SYSTEM_PROVIDER factory returns (services._load_system_provider reads the fields)."""
+    system: object                 # the System to use in place of RealSystem, or None
+    manifest_path: object          # the manifest to load in place of the packaged one, or None
+    wrap_spawn: object             # wrap_spawn(real_spawn) -> guarded spawn, or None
+
+
 def _gid_name(gid: int) -> str:
     import grp
     return grp.getgrgid(gid).gr_name
