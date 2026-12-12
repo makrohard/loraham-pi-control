@@ -5,13 +5,33 @@ BOUND=) and the exit actions stay with the wiring. A module of its own, so the s
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 import time
 
+from . import (
+    boot_restore,
+    commands,
+    daemon_control,
+    daemon_params,
+    instances,
+    known_bands,
+    meshcore_mode,
+    procident,
+    radio_daemon,
+    radio_models,
+    radios,
+    restart_required,
+    reticulum_members,
+    rflog,
+    runtime_fs,
+    web_client,
+)
 from . import config as cfgmod
-from . import known_bands, radio_daemon, radio_models, radios, rflog
-from .model import RunState
+from .config import ConfigError
+from .model import RunState, SourceState
 from .paths import PathContainmentError
+from .service_base import ActionResult
 
 
 def start_plan(svc, rid: str) -> tuple:
@@ -80,7 +100,6 @@ def ensure_rf_dir(svc, rid: str) -> str:
     judged as rflog.radio_dir_state judges it: PRESENT is used; ABSENT is created as a real directory under the
     contained logs/ (runtime_fs: no component is followed through a link); UNKNOWN (an escaping or dangling
     logs/ link, a file, an unreadable path) is refused and nothing is created."""
-    from . import runtime_fs
     job = f"{rid}/rf-daemon.log"
     state = rflog.radio_dir_state(svc._paths, job)
     if state == rflog.PRESENT:
@@ -242,8 +261,6 @@ def _daemon_procs(svc) -> list:
     thread, another user's process, G2-D12); one whose three sources are all unreadable while it still exists is
     "unknown", which the start and save rules refuse; one gone by the reads is not counted; a dead pid (procident.pid_dead:
     state Z/X and no thread but the leader, the lifecycle's own rule) holds no radio and is not counted."""
-    # local import: the module's import block is another lane's hunk (K8d)
-    from . import procident
 
     fs, argvs = svc._system.fs, svc._system.procfs.cmdlines()
     pids = set(argvs) | {int(e) for e in fs.listdir("/proc", 100_000) if e.isdigit()}
@@ -271,7 +288,6 @@ def _radio_users(svc, radio) -> list:
     hardware list holds every radio (its band is not known any more); and, fail-safe, a stack with a process no
     instance claims (instances.unclaimed: no token, no record) holds every radio of its bands by its bare id (a
     removal guard stays conservative)."""
-    from . import instances
     table = svc._system.procfs.cmdlines()
     procs = instances.instance_processes(svc, table)
     out, bands = set(), {r.id: r.band for r in radios.load(svc._paths).radios}
@@ -298,7 +314,6 @@ def radio_activity(svc, radio, procs=None) -> list:
 def daemon_running(svc, radio, procs=None) -> bool:
     """Whether `radio`'s daemon runs, the one answer Remove and Detect use (DEC-W39, DEC-W43): its CONF socket
     answers, or a process is its daemon (`--id <rid>`, a no-id daemon on its band) or cannot be told from one."""
-    from . import daemon_control
     procs = _daemon_procs(svc) if procs is None else procs
     if any(p.kind == "unknown" or (p.kind == "id" and p.rid == radio.id) or (p.kind == "no-id" and p.band == radio.band)
            for p in procs):
@@ -337,7 +352,6 @@ def _set_enabled(svc, rid: str, enabled: bool) -> tuple:
 
 def _restore_records(svc, rid: str) -> list:
     """The ownership records of radio `rid` the next boot's planner would read (role "" with that rid); read only."""
-    from . import boot_restore
     valid, _issues, _state = svc._lifecycle().owned_inventory()
     return [r for r in valid if r.get("role", "") == "" and boot_restore.rid_of(r.get("rid")) == rid]
 
@@ -386,13 +400,11 @@ def _remove_facts(svc, row) -> dict:
 
 def remove_radio(svc, rid: str, confirm: str):
     """DEC-W39: `lhpc hardware remove <rid>` and the card's Remove, under the hardware list's lock (W217)."""
-    from .service_base import ActionResult
     return _with_list_lock(svc._paths, lambda why: ActionResult(False, f"{rid}: {why}", data={"reason": "busy"}),
                            _remove_radio, svc, rid, confirm)
 
 
 def _remove_radio(svc, rid: str, confirm: str):
-    from .service_base import ActionResult
     plan = remove_plan(svc, rid)
     if plan["row"] is None:
         return ActionResult(False, f"Not removed: {plan['reason']}", data={"reason": "no-radio"})
@@ -435,7 +447,6 @@ def _access_line(svc, msg: str, no_access: bool) -> tuple:
 
 
 def _account() -> str:
-    import os
     import pwd
     try:
         return pwd.getpwuid(os.geteuid()).pw_name
@@ -481,7 +492,7 @@ def hardware_view(svc) -> dict:
     """B5 Hardware section: the hardware list's rows, each with its daemon's state on its own socket and, for a
     USB row, the sticks it can be bound to (usb_flow.usb_choices); the copybox when a USB row is listed and the
     host setup is not set (usb_access.setup_needed)."""
-    from . import daemon_control, instances, usb_access, usb_flow
+    from . import usb_access, usb_flow
     state = radios.load(svc._paths)
     models = radio_models.load()
     found = _scan(svc)                              # the sticks to bind, and (B) to add as new USB radios
@@ -813,7 +824,6 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=N
     param not in `values` is left out; a blank clears; a value is validated for the chip, then canonicalised, and one
     equal to what it inherits (`inherited`, an instance's: its radio's row; else its default) clears. A radio's save (`shown`: the values its panel shows) keeps only what the operator
     changed, a default included; a value as shown stays inherited (G1-C21 B2)."""
-    from . import daemon_control, daemon_params
     out = {}
     for name in daemon_params.ALL_PARAMS:
         if name not in values:
@@ -832,7 +842,6 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=N
 def instance_dp(svc, sid: str, rid: str) -> dict:
     """DEC-W384az: the daemon params instance `<sid>@<rid>`'s own set holds (`dp_<PARAM>` in its settings), the ones
     valid for rid's chip and grant; {} for the daemon (its radio's row is its store)."""
-    from . import commands, daemon_control, daemon_params
     if svc._is_daemon_target(sid):
         return {}
     stored = cfgmod.load_stack_config(svc._paths, svc._owner_stack_id(sid), inst=commands.Instance(rid))
@@ -845,7 +854,6 @@ def inherited_dp(svc, sid: str, rid: str) -> dict:
     """What instance `<sid>@<rid>`'s own daemon set inherits: its radio's row (`row_dp`). A SAVE_ONLY stack (Reticulum)
     inherits the row's POWER alone, at most its profile's band value (the interface's cap), so it never sends above
     the radio's POWER; every other row stays its profile's (CADIDLE etc., plan reti v21 §1d G1 row 180 B1)."""
-    from . import daemon_params
     row = row_dp(svc, rid)
     if sid not in daemon_params.SAVE_ONLY:
         return row
@@ -863,7 +871,6 @@ def dp_target(svc, target: str, rid: str) -> tuple:
     """(owner stack, is the daemon, rid's band, "") of `target`'s daemon settings on radio `rid`, or ("", False, "",
     why): rid is no enabled radio, or `target` is no daemon client able to run on it (a SAVE_ONLY or APP_APPLIED stack:
     only on the daemon backend)."""
-    from . import daemon_params, instances
     _inst, band, why = daemon_radio(svc, rid)
     sid, is_daemon = svc._owner_stack_id(target), svc._is_daemon_target(target)
     if not why and not is_daemon and not (daemon_params.is_client(sid) and rid in instances.radios_able(svc, sid)):
@@ -876,7 +883,6 @@ def dp_target(svc, target: str, rid: str) -> tuple:
 
 def _panel_rows(svc, sid: str, rid: str, band: str, dp=None) -> list:
     """The panel rows of `<sid>@<rid>`: `dp` (a set not saved yet) or its own set, over what it inherits."""
-    from . import daemon_params
     own = instance_dp(svc, sid, rid) if dp is None else dp
     return daemon_params.stack_view(sid, band, {**inherited_dp(svc, sid, rid), **own}, chip_family(svc, rid) or "",
                                     effective_high_power(svc, rid), *power_window(svc, rid))
@@ -887,7 +893,6 @@ def panel_section(svc, sid: str, rid: str, dp=None) -> tuple:
     shows; `dp`: a set not saved yet instead of its own) in the interface's spelling — or ({}, why) when it has no panel
     there or its POWER is below the interface's floor (refused, never raised: that would send above the radio's POWER;
     an owner's refusal fails the node's render, a member's leaves that member out)."""
-    from . import daemon_params
     _sid, _is_daemon, band, why = dp_target(svc, sid, rid)
     if why:
         return {}, why
@@ -905,7 +910,6 @@ def _save_only_gate(svc, sid: str, rid: str, edits: dict) -> tuple[str, list, bo
     leaves a safe-side marker); a member reloads after the commit (the caller). A would-be section that does not
     render (its POWER below the floor) is refused, running or not; one that did not render before counts as changed.
     Nothing changed: nothing to check."""
-    from . import daemon_params, reticulum_members
     after = {n: v for n, v in {**instance_dp(svc, sid, rid), **edits}.items() if v}
     (new, new_why), now = panel_section(svc, sid, rid, after), panel_section(svc, sid, rid)[0]
     if new_why:
@@ -923,7 +927,6 @@ def params_view(svc, target: str, rid: str) -> dict:
     """DEC-W384az: the daemon settings panel of `target` on radio `rid`: the daemon's own shows rid's row dp_* over the
     defaults; a client stack's its instance set `<sid>@<rid>` over what it inherits over its defaults (`panel_dp`: what
     its start applies; SAVE_ONLY: what its interface's section renders, Save only). {} when `dp_target` refuses."""
-    from . import daemon_control, daemon_params, instances
     sid, is_daemon, band, why = dp_target(svc, target, rid)
     if why:
         return {}
@@ -949,8 +952,6 @@ def save_params(svc, target: str, rid: str, values: dict):
     dp_* fields only, under the list's lock, W217). A client stack's: its instance set `dp_<PARAM>` in
     `<sid>@<rid>.toml` (locked merge; other keys survive); a value equal to what it inherits (the row, else the
     default) clears, so the set holds only what differs."""
-    from . import commands, daemon_params
-    from .service_base import ActionResult
     sid, is_daemon, band, why = dp_target(svc, target, rid)
     if why:
         return ActionResult(False, f"Cannot save the daemon settings of {target} on {rid}: {why}")
@@ -983,7 +984,6 @@ def save_params(svc, target: str, rid: str, values: dict):
 def _radio_updates(svc, target: str, rid: str, values: dict) -> tuple:
     """(updates, why) of a radio's save, judged on the list as it reads under its lock (G1-C21 B1): the radio's band,
     chip and high-power permission, and the values its panel shows."""
-    from . import daemon_control
     _inst, band, why = daemon_radio(svc, rid)
     if why:
         return {}, f"Cannot save the settings of {rid}: {why}"
@@ -1017,7 +1017,6 @@ def set_row_fields(svc, rid: str, fields, done: str, restart=()):
     `rid`'s row and nothing else, under the hardware list's lock (W217). `restart` names the fields its daemon reads
     only at start: a change of one while that daemon runs sets the restart-required marker first (G1-C59). `done` is
     the success summary; `{band}` in it names the row's band."""
-    from .service_base import ActionResult
     return _with_list_lock(svc._paths, lambda why: ActionResult(False, why), _save_row, svc, rid, fields, done, restart)
 
 
@@ -1025,13 +1024,10 @@ def set_row_dp(svc, rid: str, updates, save=None):
     """Write `updates` ({PARAM: value, "" clears}) into the dp_* fields of radio `rid`'s row and nothing else, under
     the hardware list's lock (W217); radios.save checks the whole list, keeps its reserved ids and writes it whole.
     `save` = (target, values): the updates of a settings save, validated under that lock (_radio_updates)."""
-    from .service_base import ActionResult
     return _with_list_lock(svc._paths, lambda why: ActionResult(False, why), _set_row_dp, svc, rid, updates, save)
 
 
 def _set_row_dp(svc, rid: str, updates, save=None):
-    from . import commands
-    from .service_base import ActionResult
     if save is not None:
         updates, why = _radio_updates(svc, save[0], rid, save[1])
         if why:
@@ -1051,7 +1047,6 @@ def _set_row_dp(svc, rid: str, updates, save=None):
 def _save_row(svc, rid: str, fields, done: str, restart=()):
     """The one locked row change (the caller holds the list lock): read the row, apply `fields(row)`, check the whole
     list, set the restart-required marker for a changed `restart` field while the radio's daemon runs, write."""
-    from .service_base import ActionResult
     state = radios.load(svc._paths)
     row = next((r for r in state.radios if r.id == rid), None) if state.kind == radios.VALID else None
     if row is None:
@@ -1075,15 +1070,14 @@ def _mark_restart(svc, row, changed) -> str:
     """The daemon's durable restart-required marker for `changed` fields of `row` (one config transaction under the
     held list lock, merged with the marker as it stands); "" when written, or when an unreadable marker already
     demands attention; else why."""
-    from . import config, restart_required
     key = f"{svc.stack_of(svc.DAEMON_ID) or 'daemon'}@{row.id}"        # the radio's own marker (G1-C60-RE)
     if (pre := svc.restart_required(key)) is not None and pre.get("unsafe"):
         return ""
     target = ("state", restart_required.marker_path(svc._paths, key),
               svc.restart_marker_payload(key, list(changed), row.band), 0o600)
     try:                                                 # the list lock IS the config lock, held here (W217)
-        config._apply_config_transaction_locked(svc._paths, [target])
-    except (OSError, config.ConfigError) as exc:
+        cfgmod._apply_config_transaction_locked(svc._paths, [target])
+    except (OSError, cfgmod.ConfigError) as exc:
         return str(exc)
     return ""
 
@@ -1122,7 +1116,6 @@ def ceiling_outcomes(svc, comp_id: str) -> list:
     """A running instance of a component launched with `{daemon:power}` (the MeshCom bridge's --max-power) whose last
     XR connection the bridge refused: the node asks more power than the panel's ceiling, so it has NO RADIO until its power
     is set (read from the bridge's own log, never inferred)."""
-    from . import commands, instances, runtime_fs
     stack = svc.stack(sid := svc.stack_of(comp_id) or comp_id)
     comp = next((c for c in stack.components if c.id == comp_id), None) if stack else None
     if comp is None or "{daemon:power}" not in comp.run_argv:
@@ -1163,7 +1156,6 @@ def ceiling_change(svc, rid: str, new: dict, apply) -> str:
     a restart (never above the panel on air). Higher: the restart-required marker. "" when allowed. It compares with
     the SAVED POWER, not the ceiling the bridge was launched with: safe, at worst over-restrictive (start at 10, save 15,
     then 12 is refused though the live ceiling is 10; a restart clears it)."""
-    from . import daemon_params
     band, pdef, raised = daemon_radio(svc, rid)[1], power_window(svc, rid)[0], []
     for sid, value in new.items():
         now, after = post_power(svc, sid, rid), value or daemon_params.default_value(sid, band, "POWER", pdef)
@@ -1179,7 +1171,6 @@ def mark_ceiling_restart(svc, rid: str, sids, apply, params=("dp_POWER",)) -> st
     """Each `<sid>@<rid>`'s restart-required marker for `params` (its POWER; one config transaction through `apply`,
     merged with the marker as it stands; an unreadable marker already demands attention); "" when written or nothing
     to mark."""
-    from . import config, restart_required
     band = daemon_radio(svc, rid)[1]
     targets = [("state", restart_required.marker_path(svc._paths, key),
                 svc.restart_marker_payload(key, list(params), band), 0o600)
@@ -1187,7 +1178,7 @@ def mark_ceiling_restart(svc, rid: str, sids, apply, params=("dp_POWER",)) -> st
     try:
         if targets:
             apply(svc._paths, targets)
-    except (OSError, config.ConfigError) as exc:
+    except (OSError, cfgmod.ConfigError) as exc:
         return f"the restart-required marker failed ({exc})"
     return ""
 
@@ -1197,7 +1188,6 @@ def radio_dependents(svc, band: str, inst=None):
     `<stack>@<rid>`, on radio `inst.rid` alone when given, else on each enabled radio of the band; fail-safe, a
     dependent running on the band with no instance told by its token or record by its bare id. None when the
     hardware list names no enabled radio of the band (the band's dependents are then read by band, as before)."""
-    from . import commands, instances
     rows = {r.id for r in radios.load(svc._paths).radios if r.enabled and r.band == band}
     rids = {inst.rid} if inst is not None and inst.rid else rows
     if not rows or not rids <= rows:
@@ -1247,7 +1237,6 @@ def daemon_units(svc, bands, rid: str = "") -> tuple:
 def daemon_inst(rid: str, band: str = ""):
     """The Instance a radio's daemon launches as, `daemon@<rid>`: its ownership record names the radio, so one radio's
     daemon can be stopped alone (item 16); `band` its radio row's (D3 N3: the launch knows it)."""
-    from . import commands
     return commands.Instance(rid, band=band)
 
 
@@ -1262,7 +1251,6 @@ def ensure_radio(svc, life, stack, comp, unit, label: str, lines: list, *, reque
     if params is None or refusal:
         lines.append(f"  [BLOCKED] daemon on {label}: {refusal}")
         return False
-    from . import instances
     res = life.start(stack, instances.on_radio(svc, comp, rid),
                      {**svc.stack_config("daemon", inst=(di := daemon_inst(rid, band))), **params}, band=band,
                      requested_target=requested_target, start_scope=start_scope, inst=di)
@@ -1294,7 +1282,6 @@ def daemon_claimed(svc, band: str, rid: str) -> bool:
 def read_daemon_radio(svc, band: str, rid: str, view) -> dict[str, str]:
     """The radio params in effect (`GET RADIO`, daemon 1.5.0) for a band `view` read by `svc.daemon_view`: {} when
     the daemon is unreachable, older (no `RADIOERR=` in its STATUS: never asked) or gave no complete reply."""
-    from . import daemon_control
     if not view.reachable:
         return {}
     return daemon_control.read_radio(svc._system, daemon_key(svc, rid or band), view.status)
@@ -1380,7 +1367,6 @@ def daemon_rf_links(svc, e, band: str) -> list:
 def verify_identity(svc, rid: str) -> str:
     """After READY (A:170-176, W3-7): the socket's STATUS must name this radio (`ID=`) and its binding (`BOUND=`);
     the reason it does not, or "". The process on that socket is never signalled for it."""
-    from . import daemon_control
     status = daemon_control.read_view(svc._system, rid).status
     why = radio_daemon.check_status_id(status, rid)
     if why:
@@ -1427,7 +1413,6 @@ def chip_family(svc, rid: str):
 def running_instances_on(svc, rids) -> list:
     """[(stack, instance)] of each instance on a radio of `rids` with a process (instances.instance_processes, any
     component): the one instance-ownership answer for Home's cards and a radio's users."""
-    from . import commands, instances
     runs = {(sid, rid) for sid, rid, _c, _p in instances.instance_processes(svc, svc._system.procfs.cmdlines())}
     return [(stk, inst) for stk in svc.stacks() for inst in commands.stack_instances(stk, svc._paths)
             if inst.rid in rids and (stk.id, inst.rid) in runs]
@@ -1447,8 +1432,6 @@ def row_version(svc, c, cs) -> str:
     recorded version (the one part without a git source whose version lhpc records); a binary install's part its
     manifest pin_tag when the artifact was built from this lhpc's pin of it (its own `binary@<hash>` is the file's
     hash, no version); else the checkout's `git describe` from status (`cs`: the part's ComponentStatus or None)."""
-    from . import web_client
-    from .model import SourceState
     if c.id == web_client.COMPONENT:
         return web_client.read_provenance(svc._paths).get("web_version", "")
     if cs is None:
@@ -1485,7 +1468,6 @@ def shown_state(svc, comp, run_state, endpoints, rid=None) -> str:
     any) still applies settings; 'starting' when it is DEGRADED by absent TCP listeners only and its newest main
     launch record (on `rid`; None = any) is less than STARTING_S old; else the state itself. A display word only, like
     'booting': start and stop logic never read it."""
-    from .model import RunState
     if svc._component_booting(comp.id, rid):
         return "booting"
     if run_state == RunState.DEGRADED and all(o.spec.kind == "tcp" for o in endpoints or () if not o.present):
@@ -1517,7 +1499,6 @@ def card_ident(svc, stk, inst) -> str:
     value (the operator callsign fallback and openHop's own file included: `_resolved_param_value`). MeshCore follows
     its RUNNING mode: the chat node's name only while the companion runs, the repeater's name only in repeater modes.
     A failing read gives "" (never breaks the card)."""
-    from . import meshcore_mode
     try:
         mode = svc.meshcore_running_mode(inst) if stk.id == meshcore_mode.STACK_ID else ""
         picks = []
@@ -1540,7 +1521,6 @@ def _live_instances(svc, rids, live: dict, procs):
     """(stack, instance, ids of the parts that run as it) for each instance on a radio of `rids` that runs at least
     one part of `live`, by process membership (`procs`: ONE read of the instances' processes). Home's radio cards and
     the dash signature share this walk, so the rows shown and the rows watched cannot drift."""
-    from . import commands
     runs = {(sid, rid, comp) for sid, rid, comp, _pid in procs}
     for stk, inst in ((s, i) for s in svc.stacks() for i in commands.stack_instances(s, svc._paths) if i.rid in rids):
         up = {c.id for c in stk.components if (stk.id, inst.rid, c.id) in runs and c.id in live}
@@ -1552,8 +1532,6 @@ def _instance_state(svc, c, cs, inst, listeners, resolve_owner=True) -> tuple:
     """(shown state, own status) of part `c` running as instance `inst` (`cs`: its snapshot status), judged as the
     core's already_healthy does (G1-C49): RUNNING, or DEGRADED when one of its own TCP listeners is absent (`listeners`:
     the caller's one tcp_listeners() snapshot); own = `cs` with its own endpoints only (G1-B1-PLAN-RE2 B2)."""
-    from . import instances
-    from .model import RunState
     eps = instances.endpoint_statuses(svc, cs, inst, listeners=listeners, resolve_owner=resolve_owner)
     st = RunState.DEGRADED if any(o.spec.kind == "tcp" and not o.present for o in eps) else RunState.RUNNING
     return shown_state(svc, c, st, eps, inst.rid), dataclasses.replace(cs, run_state=st, endpoints=eps)
@@ -1565,8 +1543,6 @@ def shown_signature(svc, snap) -> str:
     instance, a part off its `up` "stopped"; presence only, no owner lookups) and the band cards' rows `<part>` (every
     up part of `snap`). A row's flip (degraded -> running, starting ->
     running or -> degraded) changes it, so Home reloads once."""
-    from . import instances
-    from .model import RunState
     live = {cid: st for ss in snap.stacks for cid, st in ss.components.items()}
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines())
     insts = list(_live_instances(svc, {r.id for r in radios.load(svc._paths).radios}, live, procs))
@@ -1586,7 +1562,6 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
     RUNNING, or DEGRADED when one of its own TCP listeners is absent, noted in component_note's words; one that does
     not is `stopped` (never another instance's state in `live`), without interfaces. The entry shows while at least
     one of its components runs. `live` is the snapshot's component statuses."""
-    from . import instances
     from .status import component_note
     on, out = {r.id for r in radios.load(svc._paths).radios if r.band == band}, []
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines()) if procs is None else procs
@@ -1602,13 +1577,11 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
             rows.append(component_row(svc, c, state=state, note=note, interfaces=itfs,
                                       commands=commands_by_radio(svc, c, [inst.rid]) if c.interactive else {},
                                       version=row_version(svc, c, own if c.id in up else live.get(c.id))))
-        from . import meshcore_mode
         out.append({"id": instances.key(stk.id, inst), "sid": stk.id, "rid": inst.rid, "name": stk.name,
                     "main": stk.main, "components": relocate_card_interfaces(rows), "multi_band": False,
                     # F29: the MeshCore instance's RUNNING mode (the saved one when the running role is unknown)
                     "mode": svc.meshcore_running_mode(inst) if stk.id == meshcore_mode.STACK_ID else "",
                     "ident": card_ident(svc, stk, inst), "license": stk.license})          # F30, F32
-    from . import reticulum_members
     return out + reticulum_members.member_entries(svc, band)        # B6: the node's member radios, one card each
 
 
@@ -1616,7 +1589,6 @@ def band_radios(svc, band: str) -> list:
     """W6-2/W6-3: every enabled radio of `band` in list order, each with its own daemon's view (its rid's CONF
     socket), so two radios of one band are two entries, never one band view; [] without a valid list. `log`: its daemon's
     start log (G1-C28 N3), `radio_state` its radio's (REMOVALS row 11)."""
-    from . import daemon_control
     out = []
     for r in (r for r in radios.load(svc._paths).radios if r.enabled and r.band == band):
         v = daemon_control.read_view(svc._system, r.id)
@@ -1638,7 +1610,6 @@ def client_instance(svc, comp, band: str, inst=None, out=None) -> tuple:
     given. Without one (a band caller until K6), a daemon client (a run param whose value template names `{rid}`)
     runs on the band's first enabled radio; any other component keeps the manifest's template values. `out` is
     kept for the callers' signature (every entry names its radio)."""
-    from . import commands, instances
     if inst is not None and inst.rid:
         return inst, ""
     if not any("{rid}" in str(getattr(p, "default", "") or "") for p in getattr(comp, "run_params", ())):
@@ -1675,7 +1646,6 @@ def overview_entry(svc, row, e: dict) -> dict:
     """DEC-W384bu: radio `row`'s dashboard entry from its band's rows `e` (service._band_entries): its own daemon view,
     the stacks running on it (and, fail-safe, the band's processes no instance claims: rid ""), the stacks startable
     on it (also those running only on another radio of the band), its interactive apps, RF logs and conflicts."""
-    from . import daemon_control, instances
     rid, band, dv = row.id, row.band, daemon_control.read_view(svc._system, row.id)
     ch = svc.daemon_channel(band, rid) if dv.reachable else {}
     running = [x for x in e["running"] if x.get("rid") in (rid, "", None)]
@@ -1708,8 +1678,6 @@ def commands_by_radio(svc, comp, rids) -> dict:
     """{rid: the command `comp`'s instance on radio rid runs} for the radio cards `rids` (K8f S4-3, D2-CTX B4, D3 B2: two
     radios of one band are two commands, never one band value); a radio its stack cannot address says why, and so does
     an instance whose settings file does not read (that line instead of its command)."""
-    from . import instances
-    from .config import ConfigError
     out = {}
     for rid in rids:
         inst, why = instances.copy_of(svc, svc.stack_of(comp.id) or comp.id, rid)
