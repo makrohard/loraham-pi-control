@@ -307,7 +307,7 @@ def test_a_hang_names_the_lab_logs_by_their_last_write(tmp_path, monkeypatch):
     assert re.search(r"^--- a-build\.log \(last 2 lines\)\nconfigure\ncompiling step 7$", text, re.MULTILINE), text
 
 
-_LHPC_STAND_IN = """import os, pathlib, time
+_LHPC_STAND_IN = """import os, pathlib, time  # wallclock: a real child that hangs past run_lhpc's timeout
 logs = pathlib.Path(os.environ["LHPC_RUNTIME_ROOT"]) / "logs"
 logs.mkdir(parents=True)
 (logs / "start-meshcom.log").write_text("building meshcom\\n")
