@@ -177,3 +177,7 @@ ignore = [
 # `# noqa: PLC0415 — <reason>`, only when it closes a load cycle, when the Pyodide demo lacks the module, or when
 # it keeps lhpc.core.usb_access out of the start path (tests/core/test_usb_access.py pins that).
 "!{lhpc/core/install.py,lhpc/core/radio_start.py,lhpc/core/service_webserver.py,lhpc/core/service_stop.py}" = ["PLC0415"]
+# The detached post-start runner, moved as it is from a string in commands.py (stdlib only, run by the
+# system python3). B023 (a helper inside the step loop reads the loop variable) goes when those helpers
+# move out of the loop; the others are style in a script whose written bytes stay as they are.
+"lhpc/core/post_runner.py" = ["UP031", "B023", "E731", "E401", "I001", "PIE810", "PLW1510"]

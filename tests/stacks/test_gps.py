@@ -766,14 +766,12 @@ def test_a_failing_gps_step_cannot_leak_coordinates_into_the_log(tmp_path):
     step reports what it was asked to do, so that text can carry the operator's coordinates,
     a raw NMEA sentence, or gpsd JSON — all of which land on disk and in the console."""
     import subprocess
-    from lhpc.core.commands import _POST_RUNNER
+    from lhpc.core import commands
 
-    # Exercise the launcher's own scrub function exactly as generated.
-    script = (_POST_RUNNER.split("def _record(")[0]
-              .replace("__POS_VALUES__", repr([LAT, LON]))
-              .replace("__STEPS__", "[]").replace("__BINDING__", "None")
-              .replace("__GATED__", "False").replace("__META__", "{}")
-              .replace("__ROOT__", repr(str(tmp_path))).replace("__RESULT_REL__", "()"))
+    # Exercise the launcher's own scrub function exactly as generated (the renderer's own fill).
+    script = commands._fill_post_runner(
+        {"STEPS": [], "_POS_VALUES": [LAT, LON], "BINDING": None, "GATED": False, "META": {},
+         "ROOT": str(tmp_path), "RESULT_REL": ()}).split("def _record(")[0]
     leaky = (f"error: --setlat {LAT} --setlon {LON} rejected\\n"
              f"$GPGGA,151345.00,5128.6740,N,00000.0900,W,1,09\\n"
              f'{{"class":"TPV","lat":{LAT},"lon":{LON}}}\\n')

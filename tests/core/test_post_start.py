@@ -557,9 +557,9 @@ def _meshcom_launcher(root, mc_callsign, saved=None):
 
 @pytest.mark.parametrize("name", ["__ROOT__", "__GATED__", "__META__", "__RESULT_REL__"])
 def test_an_operator_value_equal_to_a_template_marker_stays_literal(tmp_path, name):
-    """A node name is free printable text, so it may spell one of the launcher template's own
-    markers. It must reach the child as exactly that text — never be substituted (a launcher that
-    fails to compile, or an owner name of `False`)."""
+    """A node name is free printable text, so it may look like a placeholder. It reaches the child
+    as exactly that text — never substituted (a launcher that fails to compile, or an owner name
+    of `False`)."""
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService

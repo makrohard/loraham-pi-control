@@ -39,6 +39,7 @@ lhpc/
     manifest.py          # parse the TOML manifest into the model
     config.py            # layered config + config-file writers (env/toml/yaml)
     commands.py          # argv token templates → argv (no shell)
+    post_runner.py       # the detached post-start runner (stdlib only; commands.py fills its 7 data lines)
     daemon_control.py    # daemon CONF-socket SET/GET (whitelisted, bounded parser)
     lifecycle.py         # spawn/stop processes, build/test jobs, bounded TX test
     status.py            # compose probe evidence into a RunState
