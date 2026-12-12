@@ -15,6 +15,8 @@ Nothing here builds, starts a service, or transmits.
 from __future__ import annotations
 
 import errno
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -24,6 +26,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import (
+    build_plan,
+    provenance,
+    reslock,
+    runtime_fs,
+    source_fs,
+    source_registry,
+    validators,
+)
 from .assets import asset_text
 from .best_effort import best_effort, stderr_line
 from .config import Config
@@ -177,7 +188,6 @@ def _git_marker_anomaly(dest: Path) -> str | None:
     "" = present and reachable, else the anomaly. A `.git` that cannot be examined, or a symlink
     that does not resolve (dangling, a loop), is never "absent" and never handed to git: git
     would walk up to an enclosing repository and report on that one."""
-    from . import runtime_fs
     state, why, st = runtime_fs.probe_stat(dest / ".git")
     if state == "absent":
         return None
@@ -275,7 +285,6 @@ class Installer:
         return plan
 
     def _apply_action(self, action: PlanAction) -> None:
-        from . import runtime_fs
         if action.kind == "mkdir":
             runtime_fs.ensure_dir(self.paths, Path(action.target))
             action.status = "done"
@@ -328,7 +337,6 @@ class Installer:
     # -- source adoption ---------------------------------------------------
 
     def plan_install(self, stack_id: str | None = None) -> Plan:
-        from . import source_fs
         plan = Plan(title="Install (adopt/verify sources)")
         for stack in self.stacks:
             if stack_id and stack.id != stack_id:
@@ -374,7 +382,6 @@ class Installer:
         spec = comp.source
         dest = self.paths.resolve_source(spec.path)
         action = PlanAction("adopt", str(dest), f"adopt {comp.id}")
-        from . import reslock, source_fs
         # HARD PREREQUISITE: the atomic no-clobber rename primitive. Without it the
         # activation protocol cannot exclude clobbering races — refuse BEFORE any journal,
         # candidate, source, or registry change (no check-then-plain-rename fallback).
@@ -417,7 +424,6 @@ class Installer:
                       pinned_expected: tuple | None = None, accept_head: str = ""):
         # Index + target source-path locks are held by the caller. Recovery + the global
         # blocking decision already ran under the index lock.
-        from . import runtime_fs, source_fs, source_registry
         # DESCRIPTOR-PROVEN destination state: only a no-follow-proven ABSENT leaf is an
         # installable empty destination. `Path.exists()` (which follows symlinks) is never a
         # mutation authority here.
@@ -530,10 +536,8 @@ class Installer:
         (descriptor-proven by the caller) rides in the journal so RECOVERY can distinguish
         an update (roll back to `.prev`) from a fresh install (remove the candidate) when the
         ownership record cannot be persisted."""
-        import time as _time
 
-        from . import provenance, source_fs
-        staging = dest.with_name(f".{dest.name}.candidate-{os.getpid()}-{_time.monotonic_ns()}")
+        staging = dest.with_name(f".{dest.name}.candidate-{os.getpid()}-{time.monotonic_ns()}")
         trusted, signer_diags = provenance.load_trusted_signers(self.config)
         if pinned_expected is not None and pinned_expected[0]:
             # FROZEN plan identity (auto-install, the dev fallback, the binary channel's exact pin): one
@@ -735,7 +739,6 @@ class Installer:
         still matches its `CandidateHandle`; a substituted replacement is RETAINED
         as evidence, never recursively deleted merely because it kept the expected name. Returns
         'removed' | 'absent' | 'identity-lost'."""
-        from . import source_fs
         if txn.leaf_kind(staging_name) == "absent":
             return "absent"
         if not self._verify_staged(txn, handle, staging_name):
@@ -769,7 +772,6 @@ class Installer:
         log_fh = None
         if remote:
             try:
-                from . import runtime_fs
                 log_path = self.paths.under("logs", f"adopt-{comp.id}.log")
                 runtime_fs.ensure_dir(self.paths, log_path.parent)
                 log_fh = runtime_fs.open_log_truncate(self.paths, log_path)
@@ -917,7 +919,6 @@ class Installer:
         LHPC-regenerated artifacts, never operator changes, and a replaced checkout must not carry
         a marker that would claim the new tree built. A file named like a `.rev` of any other
         component is the operator's, and is checked and carried as such."""
-        from . import build_plan
         return {p for stack in self.stacks for c in stack.components
                 if c.source and c.source.path == source_path
                 for p in (c.bin, c.build_marker,
@@ -1043,7 +1044,6 @@ class Installer:
         }
 
     def _record_members(self, source_rel: str) -> set:
-        from . import source_registry
         state, rec, _why = source_registry.record_state(self.paths, source_rel)
         return set(rec.components) if state == "valid" else set()
 
@@ -1070,13 +1070,11 @@ class Installer:
         Called INSIDE the activation transaction (before journal removal) and again by
         RECOVERY when completing an interrupted activation. Returns False on failure —
         the caller must then RETAIN the journal (never report an un-owned activation)."""
-        import time as _time
 
-        from . import source_registry
         return source_registry.write_record(self.paths, source_registry.RegistryRecord(
             source_rel=self._source_rel(dest), remote=meta["remote"],
             selector=meta["selector"], resolved_commit=meta["resolved_commit"],
-            adopted_at=_time.time(), txn_id=txn_id,
+            adopted_at=time.time(), txn_id=txn_id,
             components=tuple(meta["components"])))
 
     # -- source activation transaction (durable + recoverable) -------------
@@ -1100,9 +1098,7 @@ class Installer:
         # SHA-256 digest of `source_rel`). Recovery re-derives this and refuses any journal
         # whose filename does not match its declared source (a basename-only
         # `app.json` is retained and blocks, never silently migrated).
-        import hashlib
 
-        from . import validators
         rel = self._source_rel(dest)
         # FULL SHA-256 (domain-separated) of the normalized source_rel — collision-resistant,
         # not a truncated prefix.
@@ -1115,7 +1111,6 @@ class Installer:
         """A transaction identifier bound to the per-transaction candidate name (which carries
         a unique pid+monotonic nonce). Recorded in the journal and required to match on every
         state update / recovery — so a journal cannot be re-pointed at a different transaction."""
-        import hashlib
         return hashlib.sha256(("lhpc-source-txn:" + candidate_rel).encode("utf-8")).hexdigest()
 
     def _source_rel(self, p: Path) -> str:
@@ -1125,7 +1120,6 @@ class Installer:
         # THE canonical source lock — by the managed source PATH (not component id), so
         # every consumer of one shared checkout (kiss-tnc + kiss-serial -> src/loraham-kiss-tnc)
         # serialises on the same lock.
-        from . import reslock
         return reslock.source_lock_key(source_path)
 
     def _resolve_rel(self, rel) -> Path:
@@ -1154,7 +1148,6 @@ class Installer:
         defeats inode recycling (dev+ino alone is forgeable). Only v5 is ever written; older
         v2/v3/v4 journals are still PARSED at recovery but retained-as-unprovable (never an
         unsafe automatic cleanup)."""
-        import json
         payload = {
             "version": 5, "state": state,
             "source_rel": self._source_rel(dest),
@@ -1170,7 +1163,6 @@ class Installer:
         `{marker: OwnedMarker, txn_id, path, meta, idents}`, or None if ANY journal leaf
         already exists (injected after preflight, or stale) — the caller then returns
         recovery-required WITHOUT touching candidate/dest/`.prev`. The caller MUST close it."""
-        from . import runtime_fs
         jp = self._journal_path(dest)
         txn_id = self._txn_id(self._source_rel(staging))
         try:
@@ -1268,7 +1260,6 @@ class Installer:
         quarantine is not the identity the journal recorded (the next command retains it, the same
         text: `_quarantine_kept`); ("", []) — anything else (an interrupted removal it resumes, an
         unsafe parent): the next command decides."""
-        from . import source_fs
         try:
             with source_fs.ManagedSourceTransaction(self.paths, dest.parent) as txn:
                 if txn.leaf_kind(prev.name) == "absent":
@@ -1294,9 +1285,7 @@ class Installer:
         `prior-dirty-retained` journal is `prior-dirty`, the prior lhpc never deletes. Once the
         prior is gone only the journal is left, which the next lhpc source command clears before
         anything else, so nothing is shown."""
-        import json
 
-        from . import runtime_fs
         out = []
         try:
             d = self._txn_dir()
@@ -1366,7 +1355,6 @@ class Installer:
         mutation until resolved). Descriptor-anchored: a symlinked/escaping txn dir or a
         symlinked journal entry is UNSAFE and blocks — never a `glob` that could follow a
         swapped directory, and never treating an unsafe container as 'no journals'."""
-        from . import runtime_fs
         try:
             d = self._txn_dir()             # paths.under rejects an ESCAPING txn symlink
             entries = runtime_fs.scandir_nofollow(self.paths, d)
@@ -1377,7 +1365,6 @@ class Installer:
     def recover_source_activations(self) -> list[str]:
         """Public entry: acquire the source-transaction INDEX lock, then scan + recover.
         Serializes the whole scan against any other source operation."""
-        from . import reslock
         try:
             with reslock.operation_lock(self.paths, self._index_key(), "recover", ""):
                 return self._recover_scan()
@@ -1390,7 +1377,6 @@ class Installer:
         journal field; an invalid/malicious journal is retained and blocks. Each per-source
         recovery takes the source-path lock and only ever renames controller-named
         candidate/prior siblings — never an arbitrary or symlinked path."""
-        from . import runtime_fs
         # Descriptor-anchored enumeration: a symlinked/escaping txn DIR blocks (never
         # followed); a MISSING dir is genuinely empty. A symlinked journal ENTRY is
         # retained and blocks (recovery-required) — it is NOT skipped/treated as absent.
@@ -1429,7 +1415,6 @@ class Installer:
         return self._txn_dir() / f"{self._journal_path(dest).stem}{staging.name}.staging"
 
     def _staged_clone_payload(self, dest: Path, staging: Path, ident) -> str:
-        import json
         return json.dumps({"state": "staging", "source_rel": self._source_rel(dest),
                            "candidate_rel": self._source_rel(staging), "ident": ident})
 
@@ -1440,7 +1425,6 @@ class Installer:
         staging then runs as it did before records existed). On exit — normal, an exception or a
         Ctrl-C — it is removed only once the candidate is gone or a journal owns it; otherwise it
         stays, and recovery resolves the candidate it names (`_recover_staged_clone`)."""
-        from . import runtime_fs, source_fs
         try:
             rec = runtime_fs.open_marker_excl(self.paths, self._staged_clone_path(dest, staging),
                                               self._staged_clone_payload(dest, staging, None))
@@ -1498,9 +1482,7 @@ class Installer:
         is cleared once the candidate is gone. A candidate with no recorded identity, or another
         inode at the recorded name, is never removed: it is kept with its record and the result
         names the path for the operator."""
-        import json
 
-        from . import reslock, runtime_fs, source_fs
         try:
             marker = runtime_fs.open_existing_marker(self.paths, jf)
         except (OSError, PathContainmentError):
@@ -1562,9 +1544,7 @@ class Installer:
         directory is left at that name, or the journal reads, names that candidate, and records
         the [dev, ino] of the directory there (not its ctime: the carry moves it). Otherwise why
         not — a journal PATH alone never clears a record. Assumes the source-path lock is held."""
-        import json
 
-        from . import runtime_fs, source_fs
         jp = self._journal_path(dest)
         with source_fs.ManagedSourceTransaction(self.paths, dest.parent) as txn:
             try:
@@ -1596,9 +1576,7 @@ class Installer:
         and — if valid — finish/roll back, removing the journal via `OwnedMarker.remove()` so a
         journal replaced after validation but before removal is never removed (the replacement
         is retained). The marker fds always close."""
-        import json
 
-        from . import reslock, runtime_fs
         try:
             marker = runtime_fs.open_existing_marker(self.paths, jf)
         except (OSError, PathContainmentError):
@@ -1691,7 +1669,6 @@ class Installer:
         and is never deleted here. Once the operator has moved it away (`_prior_dirty_remedy`) —
         no `.prev` and no quarantine of it left, the active source a directory — the journal is
         cleared; until then it is reported, with that command."""
-        from . import reslock, source_fs
         try:
             with reslock.operation_lock(self.paths,
                                         self._source_lock_key(self._source_rel(dest)),
@@ -1731,7 +1708,6 @@ class Installer:
 
         (An update requires the affected stacks stopped, so nothing is appending to those files
         while the proof runs.)"""
-        from . import source_fs
         try:
             if txn.leaf_kind(prev.name) != "dir":
                 return False                       # symlink/absent prior: nothing scannable
@@ -1833,7 +1809,6 @@ class Installer:
         (which moved its ctime): the only proof on which recovery resumes a removal a crash
         interrupted. A write error (OSError) lets the removal run on; an interrupt between the rename
         and that write leaves the quarantine unprovable: retained, recovery-required."""
-        from . import source_fs
         if txn.leaf_kind(prev.name) == "absent":
             return True
         if ident is None:
@@ -1902,7 +1877,6 @@ class Installer:
         prior is proven removed, AND the OWNERSHIP RECORD is completed.
         Any uncertainty — including a journal replaced after validation but before removal —
         RETAINS the journal + candidate/prior evidence and yields recovery-required."""
-        from . import source_fs
 
         def _cleared(kind: str) -> str:
             return (f"recovered {dest.name}: {kind}" if marker.remove()
@@ -2225,7 +2199,6 @@ class Installer:
           * 'recovery-required' — rollback could not be proven (evidence retained)."""
         # The active `dest` must still be our captured leaf before we destroy it — and the
         # destruction itself stays BOUND to that identity (never a name-only rmtree).
-        from . import source_fs
         dest_is_ours = self._verify_staged(txn, handle, dest.name)
         dest_ident = ([handle.st_dev, handle.st_ino] if handle is not None else None)
         try:
@@ -2263,7 +2236,6 @@ class Installer:
     def _activate_held(self, txn, dest: Path, staging: Path, meta: dict, verify_active=None,
                        handle=None, prior=None, final_dirty=None, carry=None,
                        prev_why=None) -> str:
-        from . import source_fs
         prev = dest.with_name(f".{dest.name}.prev")
         # A pre-existing `.prev` is an UNOWNED orphan (the journal is created EXCLUSIVELY just
         # below, so none exists yet): block rather than blind-remove a prior run's artifact.
@@ -2539,7 +2511,6 @@ class Installer:
 
     def _clone(self, spec, dest: Path, source: str, remote: str | None = None,
                expected_pin: str = "", log_fh=None) -> bool:
-        from . import validators
         run = self.system.runner.run
         run_streaming = getattr(self.system.runner, "run_streaming", None)
 
@@ -2673,7 +2644,6 @@ class Installer:
         # on a mismatch — so reaching here means the active source is provenance-verified. We
         # re-evaluate ONLY to report the status; we never raise a NEW failure here (that would
         # be after `.prev`/journal were already cleared, with no rollback evidence left).
-        from . import provenance
         trusted, _diags = provenance.load_trusted_signers(self.config)
         post = provenance.evaluate(self.system.runner, str(dest), spec, source, trusted,
                                    expected_commit=expected)
