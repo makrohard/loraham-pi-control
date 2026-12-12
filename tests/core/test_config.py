@@ -1326,7 +1326,7 @@ def test_reset_config_gates_use_gps_on_running_consumers(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "gps_liveness_blockers",
                         lambda self, ids, snap=None, require_enabled=False: [])
     assert svc.reset_config("reticulum").ok
-    assert "use_gps" not in cfgmod.load_stack_config(svc._paths, "reticulum", "")
+    assert "use_gps" not in cfgmod.load_stack_config(svc._paths, "reticulum", inst=stores_fixture.inst_of(svc, "reticulum"))
 
 
 def test_reset_config_rechecks_use_gps_under_the_config_lock(tmp_path, monkeypatch):
