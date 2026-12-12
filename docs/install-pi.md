@@ -204,11 +204,11 @@ unsynchronised, tick **Accept unverified clock** ([clock gate](webserver.md#the-
 1. **Apps → LoRaHAM Pi Control → Webserver and mTLS proxy → Certificates → Client certificate → Issue client cert**
    — copy the one-time passphrase shown.
 2. **… → Web Proxies All Stacks** — one policy for every stack UI (Access `lan`, Scheme `https`, Access
-   mode `local-open-remote-auth`, Allowed CIDRs, Confirm `enable-remote`); it stays empty until the
-   stacks are installed (step 9).
-3. **… → LHPC Webserver** — the same values, with **Bind** `0.0.0.0`; last, because it is the page you
-   are working in. Its **IP SANs** must name every address you browse to (on an AP box add
-   `10.42.0.1`), then re-issue with `lhpc webserver tls-renew`: Apply re-issues the certificate
+   mode `local-open-remote-auth`, Allowed CIDRs, Confirm `enable-remote`); it lists each stack's web UI on the
+   radios of step 7, installed or not.
+3. **… → LHPC Webserver** — Scheme, Access mode, Allowed CIDRs and Confirm as above, with **Bind** `0.0.0.0`;
+   last, because it is the page you are working in. Its **IP SANs** must name every address you browse to (on
+   an AP box add `10.42.0.1`), then re-issue with `lhpc webserver tls-renew`: Apply re-issues the certificate
    only when the box's own LAN address is missing from it, never for another SAN.
 4. **Apply the managed firewall** on the Pi: run the two commands the panel shows
    ([firewall](firewall.md#scenarios)).
@@ -233,7 +233,7 @@ lhpc auto-install --yes
 
 daemon, meshtastic and meshcom install a prebuilt binary by default
 ([binary channel](provenance.md#the-binary-channel)); the rest build from source. Measured on a
-Pi Zero 2W: 19 min for the default run (0.2.10), ≈ 5 h with `--source pinned`. A re-run resumes
+Pi Zero 2W: ≈ 5 h with `--source pinned`. A re-run resumes
 from what is compiled. Host tests and `--tx`: [auto-install](cli.md#auto-install).
 
 <details><summary><em>Per-stack instead of everything</em></summary>
@@ -272,7 +272,7 @@ lhpc install meshcom
 lhpc install meshcore
 lhpc build meshcore
 
-# reticulum — RNS node driving the radio directly over SPI, plus NomadNet, LXMF and Sideband
+# reticulum — RNS node (through the daemon, or SPI directly), plus NomadNet, LXMF and Sideband
 #             (Sideband is a desktop app — it needs bootstrap-deps.sh --with-gui)
 lhpc install reticulum
 lhpc build reticulum
