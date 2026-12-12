@@ -1033,7 +1033,7 @@ def test_one_row_over_a_cap_is_refused_by_name_on_both_sides(key, cap):
     over = _candidate(**{key: [row(i) for i in range(getattr(fw, cap) + 1)]})
     assert fw.validate_candidate(at) == [] and fh.validate_candidate(at) == []
     assert fw.validate_candidate(over) == [f"{key}: too many entries (max {getattr(fw, cap)})"]
-    assert fh.validate_candidate(over) == [f"{key}: too many entries"]
+    assert fh.validate_candidate(over) == [f"{key}: too many entries (max {getattr(fh, cap)})"]
 
 
 def test_the_bounds_are_one_value_on_both_sides():

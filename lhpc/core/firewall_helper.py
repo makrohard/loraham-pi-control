@@ -5,8 +5,9 @@ This file is installed BYTE-FOR-BYTE to `/etc/lhpc/firewall-helper` (root:root, 
 operator-run apply script and is the ONLY code the root loader/checker units execute. The
 trust boundary is absolute: after installation no root process executes or imports mutable
 lhpc checkout content — therefore this module imports NOTHING from lhpc (stdlib only; an
-import-hygiene test enforces it) and re-validates the unprivileged candidate independently
-(the schema duplication with lhpc.core.firewall is deliberate and drift-tested).
+import-hygiene test enforces it) and validates the unprivileged candidate itself. It is the ONE
+home of the candidate schema, its validator and the canonical intent hash: lhpc.core.firewall
+imports them from here, while root only ever runs the installed root-owned copy.
 
 The candidate is DATA. It cannot name tables, chains, hooks, priorities, policies, rule
 order or the installation ownership ID — this helper injects all fixed structure, merges
@@ -63,8 +64,8 @@ _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
 _TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ap", "extra_allow")
-# `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band) — the
-# drift-tested twin of the controller's schema; keep both in lock-step.
+# `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band). It lets two
+# genuinely-diverging per-band scopes of the SAME stable endpoint id coexist without merging.
 _EP_KEYS = ("id", "proto", "family", "addr", "port", "allow_cidrs", "selected", "deny_default",
             "auth", "band")
 _INGRESS_KEYS = ("proto", "family", "addr", "port", "allow_cidrs")
@@ -72,7 +73,7 @@ _EXTRA_KEYS = ("proto", "family", "addr", "port", "port_end", "cidr")
 _AP_KEYS = ("enabled", "interface", "cidr")
 
 
-# --- independent candidate validation (deliberate duplicate; see module docstring) -----------
+# --- candidate validation (the one validator; see module docstring) --------------------------
 
 def _is_bool(v):
     return type(v) is bool
@@ -115,10 +116,10 @@ def _keys(obj, allowed, path, errors):
 
 def _scope(entry, path, errors):
     if entry.get("proto") not in _PROTOS:
-        errors.append(f"{path}: bad proto")
+        errors.append(f"{path}: proto must be one of {_PROTOS}")
     fam = entry.get("family")
     if fam not in _FAMILIES:
-        errors.append(f"{path}: bad family")
+        errors.append(f"{path}: family must be one of {_FAMILIES}")
     addr = entry.get("addr")
     if not _is_str(addr):
         errors.append(f"{path}: addr must be a string")
@@ -126,9 +127,9 @@ def _scope(entry, path, errors):
         if fam == "dual":
             errors.append(f"{path}: family 'dual' requires addr '*'")
         elif fam in ("ipv4", "ipv6") and _ip_family(addr) != fam:
-            errors.append(f"{path}: addr/family mismatch")
+            errors.append(f"{path}: addr '{addr}' does not match family '{fam}'")
     if not _port_ok(entry.get("port")):
-        errors.append(f"{path}: bad port")
+        errors.append(f"{path}: port must be an integer 1..65535")
 
 
 def _cidrs(cidrs, fam, path, errors):
@@ -136,14 +137,14 @@ def _cidrs(cidrs, fam, path, errors):
         errors.append(f"{path}: must be a list")
         return
     if len(cidrs) > MAX_CIDRS:
-        errors.append(f"{path}: too many entries")
+        errors.append(f"{path}: too many entries (max {MAX_CIDRS})")
         return
     for i, c in enumerate(cidrs):
         cf = _cidr_family(c) if _is_str(c) else None
         if cf is None:
             errors.append(f"{path}[{i}]: invalid CIDR")
         elif fam in ("ipv4", "ipv6") and cf != fam:
-            errors.append(f"{path}[{i}]: CIDR family mismatch")
+            errors.append(f"{path}[{i}]: CIDR family does not match '{fam}'")
 
 
 def _ports(s):
@@ -152,6 +153,11 @@ def _ports(s):
 
 
 def _overlap(a, b):
+    """Full-scope overlap (proto + family + address + port) — NEVER the bare port number.
+    Wildcard addresses overlap anything in an overlapping family; 'dual' overlaps both.
+    SYMMETRIC and deliberately permissive ("could these two touch?"): right for REFUSING an
+    extra_allow that grazes a deny scope, wrong for proving protection (that is the
+    controller's directional `scope_covers`)."""
     (alo, ahi), (blo, bhi) = _ports(a), _ports(b)
     if a.get("proto") != b.get("proto") or alo > bhi or blo > ahi:
         return False
@@ -162,8 +168,8 @@ def _overlap(a, b):
 
 
 def validate_candidate(cand):
-    """Strict validation; list of errors, [] = valid. Must stay behavior-identical to
-    lhpc.core.firewall.validate_candidate (drift-tested from the repo side)."""
+    """Strict validation; list of errors, [] = valid. Fail closed: anything unknown, out of
+    range, mistyped or over-cap is an error. The console shows these texts as they are."""
     errors = []
     if type(cand) is not dict:
         return ["candidate: must be an object"]
@@ -178,7 +184,7 @@ def validate_candidate(cand):
     if type(eps) is not list:
         errors.append("endpoints: must be a list")
     elif len(eps) > MAX_ENDPOINTS:
-        errors.append("endpoints: too many entries")
+        errors.append(f"endpoints: too many entries (max {MAX_ENDPOINTS})")
     else:
         seen = set()
         for i, ep in enumerate(eps):
@@ -195,7 +201,7 @@ def validate_candidate(cand):
             if not _is_str(eid) or not _ID_RE.match(eid or ""):
                 errors.append(f"{path}: invalid id")
             elif (eid, band) in seen:
-                errors.append(f"{path}: duplicate id")
+                errors.append(f"{path}: duplicate id '{eid}' (band {band!r})")
             else:
                 seen.add((eid, band))
             _scope(ep, path, errors)
@@ -204,7 +210,7 @@ def validate_candidate(cand):
                 if not _is_bool(ep.get(flag)):
                     errors.append(f"{path}: {flag} must be a boolean")
             if ep.get("auth") not in ("none", "password", "mtls", "token"):
-                errors.append(f"{path}: bad auth")
+                errors.append(f"{path}: auth must be one of none|password|mtls|token")
             if ep.get("deny_default") is True:
                 deny.append(ep)
 
@@ -212,7 +218,7 @@ def validate_candidate(cand):
     if type(ing) is not list:
         errors.append("proxy_ingress: must be a list")
     elif len(ing) > MAX_PROXY_INGRESS:
-        errors.append("proxy_ingress: too many entries")
+        errors.append(f"proxy_ingress: too many entries (max {MAX_PROXY_INGRESS})")
     else:
         for i, e in enumerate(ing):
             path = f"proxy_ingress[{i}]"
@@ -243,7 +249,7 @@ def validate_candidate(cand):
     if type(extra) is not list:
         errors.append("extra_allow: must be a list")
     elif len(extra) > MAX_EXTRA_ALLOW:
-        errors.append("extra_allow: too many entries")
+        errors.append(f"extra_allow: too many entries (max {MAX_EXTRA_ALLOW})")
     else:
         for i, e in enumerate(extra):
             path = f"extra_allow[{i}]"
@@ -260,12 +266,40 @@ def validate_candidate(cand):
             if cf is None:
                 errors.append(f"{path}: invalid cidr")
             elif e.get("family") in ("ipv4", "ipv6") and cf != e["family"]:
-                errors.append(f"{path}: cidr family mismatch")
+                errors.append(f"{path}: cidr family does not match '{e['family']}'")
             for dep in deny:
                 if _overlap(e, dep):
-                    errors.append(f"{path}: covers deny-default endpoint '{dep.get('id')}' "
-                                  f"— use that endpoint's checkbox")
+                    errors.append(f"{path}: covers deny-default endpoint '{dep.get('id')}' — use that "
+                                  f"endpoint's Allow-direct-access checkbox instead")
     return errors
+
+
+def canonical_intent(cand):
+    """Deterministic canonical JSON of a VALID candidate: entry order carries no meaning in
+    the intent (rule ORDER is fixed structure owned by this helper), so lists are sorted by
+    their identifying scope before serialization."""
+    c = json.loads(json.dumps(cand))                       # deep copy, JSON-clean
+    for ep in c["endpoints"]:
+        ep["band"] = ep.get("band", "")                    # normalize the optional band dimension
+        ep["allow_cidrs"] = sorted(ep["allow_cidrs"])
+    c["endpoints"] = sorted(c["endpoints"], key=lambda e: (e["id"], e["band"]))
+    c["proxy_ingress"] = sorted(
+        c["proxy_ingress"], key=lambda e: (e["proto"], e["family"], e["addr"], e["port"]))
+    for e in c["proxy_ingress"]:
+        e["allow_cidrs"] = sorted(e["allow_cidrs"])
+    c["extra_allow"] = sorted(
+        c["extra_allow"],
+        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["port_end"], e["cidr"]))
+    return json.dumps(c, sort_keys=True, separators=(",", ":"))
+
+
+def intent_hash(cand):
+    """sha256 of the canonical intent. Raises ValueError on an invalid candidate — a hash of
+    malformed intent must never exist (it could be mistaken for a comparable identity)."""
+    errors = validate_candidate(cand)
+    if errors:
+        raise ValueError("invalid candidate: " + "; ".join(errors[:5]))
+    return hashlib.sha256(canonical_intent(cand).encode("utf-8")).hexdigest()
 
 
 # --- model resolution (pure; ownership + transitions injected HERE, never accepted) ----
@@ -1311,7 +1345,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             return EXIT_FAIL
 
         snap = {"protocol": PROTOCOL_VERSION, "candidate": cand,
-                "intent_hash": _intent_hash_of(cand), "model": model,
+                "intent_hash": intent_hash(cand), "model": model,
                 "model_hash": model_hash(model), "nft_text": nft_text,
                 "transitional": transitional, "integration_rev": integration_rev()}
         # P2-1 staged-snapshot transaction (bounded, no general framework): begin -> write the new
@@ -1386,24 +1420,6 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         return EXIT_OK
     finally:
         lock.release()
-
-
-def _intent_hash_of(cand):
-    """Local canonical intent hash — same algorithm as the controller's (drift-tested)."""
-    c = json.loads(json.dumps(cand))
-    for ep in c["endpoints"]:
-        ep["band"] = ep.get("band", "")                    # normalize the optional band dimension
-        ep["allow_cidrs"] = sorted(ep["allow_cidrs"])
-    c["endpoints"] = sorted(c["endpoints"], key=lambda e: (e["id"], e["band"]))
-    c["proxy_ingress"] = sorted(
-        c["proxy_ingress"], key=lambda e: (e["proto"], e["family"], e["addr"], e["port"]))
-    for e in c["proxy_ingress"]:
-        e["allow_cidrs"] = sorted(e["allow_cidrs"])
-    c["extra_allow"] = sorted(
-        c["extra_allow"],
-        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["port_end"], e["cidr"]))
-    return hashlib.sha256(
-        json.dumps(c, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
