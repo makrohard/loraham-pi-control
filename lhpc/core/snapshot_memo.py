@@ -228,6 +228,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "stray_daemons": "read-only",
     "running_tasks": "read-only",
     "runtime_root": "read-only",
+    "paths": "read-only",
     "scope_is_loopback": "read-only",
     "security_pill": "read-only",
     "self_update_branch": "read-only",

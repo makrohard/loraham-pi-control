@@ -489,6 +489,11 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         return verdict("ok", "identity ok")
 
     @property
+    def paths(self):
+        """The runtime paths this service works on (read-only): what the lab, the demo and the adapters read."""
+        return self._paths
+
+    @property
     def runtime_root(self):
         """Absolute runtime installation root (display/resolution use)."""
         return self._paths.runtime_root
