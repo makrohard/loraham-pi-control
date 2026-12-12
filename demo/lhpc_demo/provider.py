@@ -3,14 +3,7 @@
 LHPC_SYSTEM_PROVIDER=lhpc_demo.provider:build in the Pyodide bootstrap."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class SystemProvider:
-    system: object
-    manifest_path: object
-    wrap_spawn: object
+from lhpc.core.probes.backends import SystemProvider
 
 
 def build(paths):
