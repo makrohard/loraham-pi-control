@@ -446,12 +446,12 @@ daemon params: [`config`](#config).
 ### logs
 `lhpc logs <target> [--lines N]` — bounded tail of a component's log (default 200 lines). The
 older part of a capped run log: `logs/start-<comp>[-<band>][-<rid>].prev.log`
-([maintenance](maintenance.md#running-on-a-pi), "Run-log cap").
+([logs](logs.md#run-log-cap), "Run-log cap").
 
 ### rflog
 `lhpc rflog <stack>@<rid> [--lines N] [--clear] [--decrypt [--follow]]` ·
 `lhpc rflog --all on|off` · `lhpc rflog --clear-all` — a stack's RF log (default 300 lines).
-Model, retention and keys: [maintenance → RF logs](maintenance.md#rf-logs).
+Model and retention: [logs → RF logs](logs.md#rf-logs); keys: [logs → Decrypt](logs.md#decrypt).
 
 - `<stack>@<rid>` — the radio's own file (`daemon@r1`, `kiss@r2`); a one-node stack (`reticulum`) has one file.
 - `graywolf` shows the kiss TNC's log. Switch: `lhpc config <stack> rf_log on|off` (graywolf:

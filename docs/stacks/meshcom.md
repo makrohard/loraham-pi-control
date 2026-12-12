@@ -38,7 +38,7 @@ Unmodified MeshCom firmware running headless under QEMU, bridged to the LoRaHAM 
 | `backend` | bridge | `loraham` | `fake` = no RF |
 | `password_file` | bridge | blank = open auth | managed only by the HMAC flow, never by generic config |
 | `ping_interval` / `pong_timeout` | bridge | 30000 / 90000 ms | XR keepalive sized for QEMU/TCG stalls (the bridge's own 15 s / 10 s defaults flap under emulation) |
-| `rf_log` | bridge | on | RF log `logs/<rid>/rf-meshcom.log`: raw MeshCom frames received (RSSI/SNR) or sent — TX on the daemon's `TX_RESULT` (`ok`; `unconfirmed` when the bridge faulted with the frame already handed over), never on submit; no decoding. Switch semantics: [maintenance](../maintenance.md#rf-logs) |
+| `rf_log` | bridge | on | RF log `logs/<rid>/rf-meshcom.log`: raw MeshCom frames received (RSSI/SNR) or sent — TX on the daemon's `TX_RESULT` (`ok`; `unconfirmed` when the bridge faulted with the frame already handed over), never on submit; no decoding. Switch semantics: [logs](../logs.md#rf-logs) |
 | `rate` / `loop` | gps-relay | 5 / on | fixture replay only |
 
 RF parameters come from the firmware over the XR protocol; the daemon-side profile is in

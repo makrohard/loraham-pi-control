@@ -21,6 +21,7 @@ The `lhpc` docs by task; the top-level README links the install pages. Start wit
 - [Install on a Raspberry Pi](install-pi.md) — by hand, from a freshly flashed card to running stacks, step by step.
 - [Install on a PC](install-pc.md) — Debian 13 or Ubuntu 26.04 on x86_64, step by step.
 - [Operations](operations.md) — running the box: boot restore, TX safety, secrets, backup, the console.
+- [Logs](logs.md) — job logs, the run-log cap, the RF log page and Decrypt.
 - [GPS](gps.md) — the global position source and how each stack uses it.
 - [USB radios](usb-radios.md) — LoRa sticks behind a CH341: the models, one USB id for all, adding a stick.
 - [Building a LoRa USB radio](usb-lora-diy-build.md) — CH341A + a LoRa module (RFM98PW, SX1276/78 or SX1262) + EEPROM, step by step.

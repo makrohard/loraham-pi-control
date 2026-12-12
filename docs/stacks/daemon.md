@@ -105,7 +105,7 @@ below). A saved value restarts nothing.
 
 | param | default | meaning |
 |---|---|---|
-| `rf_log` | `on` | RF log, one file per radio (`logs/<rid>/rf-daemon.log`): every frame received (RSSI/SNR) or sent (after `transmit()` returned OK — a CAD-refused send writes nothing), raw hex + ASCII. Switch semantics: [maintenance](../maintenance.md#rf-logs) |
+| `rf_log` | `on` | RF log, one file per radio (`logs/<rid>/rf-daemon.log`): every frame received (RSSI/SNR) or sent (after `transmit()` returned OK — a CAD-refused send writes nothing), raw hex + ASCII. Switch semantics: [logs](../logs.md#rf-logs) |
 
 Each client stack's `requires_daemon_tx` (DIRECT for voice, MANAGED for the rest) is applied live
 when it starts. Live change without a restart ([daemon control](../architecture.md#daemon-control)): `lhpc daemon

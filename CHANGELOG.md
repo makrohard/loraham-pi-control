@@ -9,6 +9,7 @@
 - Upstream pins: KISS TNC v0.6.6, rns-interface v0.4.4, Meshtastic bridge v0.1.3, MeshCom bridge v0.3.3.
 - Test lab: the Codespace badge opens GitHub's quick start page: one button creates the lab with default
   settings, or resumes your existing one.
+- The log docs (job logs, run-log cap, RF logs, Decrypt) have their own page, docs/logs.md.
 
 Upgrading from 0.16.6
 

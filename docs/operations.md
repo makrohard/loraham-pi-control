@@ -407,9 +407,9 @@ that, a forward step shows it early). No file yet (a box
 just upgraded, or a console that has not run since) reads *never run*. **Log retention while the
 console is stopped:** no log is cut on a schedule — a run log is cut only when its component
 starts, the Meshtastic trace when it starts or its log page is read, and the controller's own logs
-not at all, until the console's next pass. The trigger sizes: [maintenance](maintenance.md#running-on-a-pi).
+not at all, until the console's next pass. The trigger sizes: [logs](logs.md).
 
-**RF logs** — one page for every stack's RF log: [maintenance → RF logs](maintenance.md#rf-logs).
+**RF logs** — one page for every stack's RF log: [logs → RF logs](logs.md#rf-logs).
 
 ## Reboot / Shut down
 
