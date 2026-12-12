@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The log docs (job logs, run-log cap, RF logs, Decrypt) have their own page, docs/logs.md.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

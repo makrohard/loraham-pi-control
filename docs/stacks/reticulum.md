@@ -45,7 +45,7 @@ join it — [Radios of one node](#radios-of-one-node).
 | `airtime_limit_short` / `airtime_limit_long` | 33 % (15 s) / 1 % (1 h) | advanced — the short window is a burst guard (Reticulum's RNode example value); the long one is the legal duty cycle |
 | `rns_allow` | `127.0.0.1` | client-access allow-list; drives the managed firewall |
 | `enable_transport` | `No` | relay OTHER nodes' traffic between this node's interfaces — see [Internet and transport](#internet-and-transport) |
-| `rf_log` | on | `logs/rf-reticulum.log` at the shared LoRa interface (MeshChat's and relayed traffic included; no separate MeshChat log): every packet received (RSSI/SNR) or sent (`ok` on the radio's TX-done; `unconfirmed` when the window elapsed — the airtime was charged and it may have gone out; a duty-dropped packet writes nothing). Raw Reticulum packets: sizes, timing and signal, not contents. Read at the next start; Decrypt: [maintenance](../maintenance.md#rf-logs) |
+| `rf_log` | on | `logs/rf-reticulum.log` at the shared LoRa interface (MeshChat's and relayed traffic included; no separate MeshChat log): every packet received (RSSI/SNR) or sent (`ok` on the radio's TX-done; `unconfirmed` when the window elapsed — the airtime was charged and it may have gone out; a duty-dropped packet writes nothing). Raw Reticulum packets: sizes, timing and signal, not contents. Read at the next start; Decrypt: [logs](../logs.md#decrypt) |
 | `lora_announce_relay` | `internal` | whether the public mesh's announces may go out over the radio; `gateway` relays them. Advanced, and only read while transport is on |
 | `internet_enabled` | `no` | the optional `[[Internet]]` TCP interface |
 | `internet_host` / `internet_port` | unset | its endpoint; both are required once it is enabled |
