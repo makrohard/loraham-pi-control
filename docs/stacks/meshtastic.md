@@ -181,8 +181,8 @@ lhpc meshtastic --info · --nodes · --sendtext "hello" · --dest '!12345678' --
 
 Backend `spi`:
 
-- Claims `loraham.radio.<band>` exclusively: not with the daemon on that band (so not with
-  kiss/graywolf/chat/voice/meshcom on 433, meshcore on 868), and not with reticulum on that band.
+- Claims its radio exclusively: not with that radio's daemon (so with none of the daemon's client
+  stacks on it), and not with reticulum on that radio.
 - `spi.bus.0.unlocked`: `meshtastic + reticulum` is refused on any band pair
   ([architecture](../architecture.md#radios-bands-and-resource-claims)).
 
