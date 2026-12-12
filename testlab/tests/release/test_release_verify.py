@@ -789,7 +789,7 @@ def _set_by_a_client(path: str) -> list:
     return [fields.get(k) for k in ("FREQ", "SF", "POWER")]
 
 
-# The Meshtastic bridge v0.1.2's plan for the lab's LongFast EU_433 at 10 dBm (meshtastic@r1, the lab's 433 radio),
+# The Meshtastic bridge v0.1.3's plan for the lab's LongFast EU_433 at 10 dBm (meshtastic@r1, the lab's 433 radio),
 # as the daemon reports it in effect.
 BRIDGE_RADIO = ("RADIO RADIO=READY MODE=LORA FREQ=433.875 SF=11 BW=250.0 CR=5 PREAMBLE=16 SYNC=0x2B CRC=1 LDRO=AUTO "
                 "POWER=10")

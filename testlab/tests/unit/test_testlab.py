@@ -543,7 +543,7 @@ def test_fake_daemon_conf_lines_satisfy_daemon_control(fake_daemon, tmp_path):
 
 
 # The daemon's GET RADIO for the 868 band before any SET: its boot values (daemon_band.cpp rf_defaults_868), which are
-# also the Meshtastic bridge v0.1.2's LongFast EU_868 plan at 10 dBm.
+# also the Meshtastic bridge v0.1.3's LongFast EU_868 plan at 10 dBm.
 RADIO_868_BOOT = ("RADIO RADIO=READY MODE=LORA FREQ=869.525 SF=11 BW=250.0 CR=5 PREAMBLE=16 SYNC=0x2B CRC=1 LDRO=AUTO "
                   "POWER=10\n")
 
