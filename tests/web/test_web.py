@@ -165,32 +165,25 @@ def _is_network(argv: list[str]) -> bool:
     return False
 
 
+_GET_ARG_PATHS = ("/stacks/daemon", "/logs/loraham-daemon", "/api/daemon/r1", "/api/logs/loraham-daemon")
+
+
+def _drive_get_surface(client):
+    """Every GET rule without an argument plus the argument paths above; each answers below 500."""
+    rules = sorted(r.rule for r in client.application.url_map.iter_rules()
+                   if r.endpoint != "static" and "GET" in (r.methods or ()) and "<" not in r.rule)
+    for path in (*rules, *_GET_ARG_PATHS):
+        assert client.get(path).status_code < 500, path
+
+
 @pytest.mark.contract
 @pytest.mark.safety("P0.6")
-def test_get_routes_make_no_network_calls(tmp_path, web):
+def test_get_routes_make_no_network_calls(recording_system, web):
     """P0.6 — every GET route must run no network/git-remote command. A recording
     runner captures every subprocess invocation during each GET; none may be a
     network command (git ls-remote/fetch/clone/…, curl, ssh, DNS)."""
-    calls: list[list[str]] = []
-
-    def factory():
-        sys = FakeSystem().system
-        inner = sys.runner
-
-        class Rec:
-            def run(self, argv, timeout=None, *a, **k):
-                calls.append(list(argv))
-                return inner.run(argv, timeout, *a, **k)
-
-        sys.runner = Rec()
-        return ControllerService(system=sys, paths=Paths(runtime_root=tmp_path))
-
-    client = web(service_factory=factory)
-    for path in ("/", "/stacks", "/stacks/daemon",
-                 "/healthz", "/logs/loraham-daemon", "/api/daemon/r1",
-                 "/api/dash-signature", "/api/logs/loraham-daemon",
-                 "/auto-install", "/api/auto-install", "/api/system"):
-        client.get(path)
+    sys_, calls = recording_system
+    _drive_get_surface(web(system=sys_))
     offenders = [c for c in calls if _is_network(c)]
     assert not offenders, f"GET routes ran network commands: {offenders}"
 
@@ -2094,12 +2087,7 @@ def test_the_web_surface_never_mutates_systemd(recording_system, web):
     captures every subprocess the whole GET surface issues; none may be a systemd call.
     """
     sys_, calls = recording_system
-    client = web(system=sys_)
-    app = client.application
-    for rule in sorted(r.rule for r in app.url_map.iter_rules()
-                       if r.endpoint != "static" and "GET" in (r.methods or ())
-                       and "<" not in r.rule):
-        client.get(rule)
+    _drive_get_surface(web(system=sys_))
     offenders = _systemd_mutations(calls)
     assert not offenders, f"the web GET surface tried to change systemd state: {offenders}"
 
