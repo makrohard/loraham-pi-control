@@ -105,9 +105,8 @@ its own flash as soon as it boots, so a mismatch after a start means the node ra
 before starting; identify by commits after.
 
 Any failed check is a typed refusal that offers the source channel, never a silent fallback.
-Artifacts are built and published by [lhpc-binaries](https://github.com/makrohard/lhpc-binaries),
-which compiles exactly the pin. Operating a binary install:
-[operations.md](operations.md#install-channels).
+Artifacts are built and published by [lhpc-binaries](https://github.com/makrohard/lhpc-binaries).
+Operating a binary install: [operations.md](operations.md#install-channels).
 
 ## The web client
 
@@ -119,7 +118,7 @@ replaces, so switching the client never touches meshtasticd.
 |---|---|---|
 | `binary` (default, Known working) | the manifest pin's meshtastic/web release `build.tar` | the manifest's sha256 |
 | `stable` | the newest upstream release, republished by lhpc-binaries | the index-v3 sha256 and the entry's lab smoke against that meshtasticd |
-| `dev` | the latest lab-built snapshot of upstream `main` (it may trail `main` by one weekly build) | as `stable` |
+| `dev` | the latest lab-built snapshot of upstream `main` | as `stable` |
 | `pinned` | refused: the web client has no compiled lane | — |
 
 In the console, the meshtastic stack's **Web client** control shows the installed client and its
