@@ -1,10 +1,10 @@
-"""A console with no reachable network still answers: the binary Update confirmation of meshtastic (the page
-that reads the binary index) and the dashboard each within 15 s. Opt-in (LHPC_OFFLINE_CONSOLE=1): the testlab
+"""A console whose binary index is unreachable still answers: the binary Update confirmation of meshtastic (the
+page that reads the binary index) and the dashboard each within 15 s. Opt-in (LHPC_OFFLINE_CONSOLE=1): the testlab
 job sets it on its acceptance lane, whose reset installed meshtastic from the binary channel. A second console
 on the lane's lab runs without the binary mirror and with every proxy variable pointing at a closed loopback
-port, so each fetch it makes through urllib, curl, git or pip is refused at once, as with no network. A fetch
-that ignores the proxy variables would still go out; none is known on these pages. The second console's start-up
-check writes the lab's shared update caches; no acceptance test reads them."""
+port, so its binary-index fetch (urllib, the console's own environment) is refused at once, as with no network.
+Commands run with the runner's own environment (git, curl, pip) do not see the proxy variables and are not covered
+here. The second console's start-up check writes the lab's shared update caches; no acceptance test reads them."""
 from __future__ import annotations
 
 import os
@@ -41,7 +41,8 @@ def _timed(call):
 
 @pytest.mark.slow
 @pytest.mark.wallclock("times two real page requests of a real console against the 15 s bound")
-def test_with_every_fetch_refused_the_update_confirmation_and_the_dashboard_answer_within_15_s(offline_console):
+def test_with_the_binary_index_unreachable_the_update_confirmation_and_the_dashboard_answer_within_15_s(
+        offline_console):
     token = offline_console.csrf("/")
     # timeout=300 > the ~185 s an unbounded index read waits out, so a slow console fails on `took`, not on a timeout
     (status, body), took = _timed(lambda: offline_console.post(

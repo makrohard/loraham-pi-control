@@ -529,6 +529,42 @@ def test_a_decoded_answer_in_flight_when_decrypt_goes_off_never_lands_and_a_relo
     assert page.locator("#rf-decrypt").get_attribute("aria-pressed") == "false"
 
 
+def test_a_decoded_read_failing_after_decrypt_went_off_leaves_the_status_badge_alone(page, seeded_rf_logs):
+    """A stale decoded read that FAILS (an unreadable answer) after Decrypt went off and a plain read set the badge
+    must not write "retrying…" over the current status."""
+    held, plain_held = [], []
+
+    def hold(route):
+        held.append(route)
+    page.route("**/api/rflog/meshtastic/decoded*", hold)
+    page.goto(page.lab_base + "/logs/meshtastic?job=rf-meshtastic.log", wait_until="networkidle")
+    page.wait_for_function("() => document.querySelectorAll('#rfview tbody tr').length === 1", timeout=15000)
+    toggle = page.locator("#rf-decrypt")
+    with page.expect_request("**/api/rflog/meshtastic/decoded*", timeout=5000):
+        toggle.click()                                                    # ON: a decoded read starts and hangs
+
+    def hold_plain(route):                                                # the first plain read (Decrypt OFF) goes
+        if plain_held:                                                    # through; every later one is held, so no
+            plain_held.append(route)                                      # good read repairs the badge afterwards
+        else:
+            plain_held.append(None)
+            route.continue_()
+    is_plain = lambda u: "/api/rflog/meshtastic?" in u and "/decoded" not in u  # noqa: E731
+    page.route(is_plain, hold_plain)
+    with page.expect_response(lambda r: is_plain(r.url), timeout=10000):
+        toggle.click()                                                    # OFF: the plain read lands
+    page.wait_for_function("() => document.querySelector('#log-status').textContent.startsWith('process')",
+                           timeout=5000)
+    # The page's own next plain poll (its 3 s interval, held) is the observable that the stale handler has run.
+    with page.expect_request(lambda r: is_plain(r.url), timeout=10000):
+        for route in held:
+            route.fulfill(status=200, content_type="application/json", body="not json")
+    assert page.locator("#log-status").inner_text() != "retrying…"
+    for route in plain_held[1:]:                                          # let the page carry on
+        route.continue_()
+    page.unroute(is_plain, hold_plain)
+
+
 def _at(path, **query):
     """A `wait_for_url` predicate: this path, and these query parameters (`"*"`: present with any
     value). Parameter order is nobody's contract."""

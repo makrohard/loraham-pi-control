@@ -22,6 +22,7 @@ import pytest
 from lhpc.core import binary_install as bi
 
 _REAL_HTTP_GET = bi._http_get        # captured at import, before the conftest's network stub
+_REAL_OPEN_STREAM = bi._open_stream  # the same: the real door builds the opener and its redirect handler
 DATA = bytes(range(256)) * 12        # 3072 bytes
 URL = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries/demo.tar.zst"
 IDX = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries/index-v3.json"
@@ -330,3 +331,42 @@ def test_the_confirmed_operation_of_a_page_keeps_the_retries(net, page):
     with page.patient(), pytest.raises(bi.BinaryInstallError, match="download failed: HTTP Error 504"):
         bi.download_artifact(_entry(), net.dest)
     assert net.waits == [0, 5, 15, 45, 120]
+
+
+@pytest.fixture
+def hop(net, monkeypatch):
+    """`hop(at)`: the real door opens URL with a 5 s timeout at net time 40, then its redirect handler meets a 302 at net
+    time `at`; returns the timeouts the next hop was opened with (urllib's own http_error_302, a recording parent)."""
+    built, opened = [], []
+
+    def build_opener(*handlers):            # as urllib's own: a handler class is instantiated
+        built.extend(h() if isinstance(h, type) else h for h in handlers)
+        return SimpleNamespace(open=lambda req, timeout: None)
+    monkeypatch.setattr(bi.urllib.request, "build_opener", build_opener)  # rule-4: no network, the opener is a fake
+
+    def redirect(at):
+        net.now[0] = 40.0
+        _REAL_OPEN_STREAM(URL, 5.0)
+        (handler,) = built
+        handler.parent = SimpleNamespace(open=lambda req, timeout: opened.append(timeout))
+        net.now[0] = at
+        req = bi.urllib.request.Request(URL)  # rule-4: a request object, never opened
+        req.timeout = 5.0
+        handler.http_error_302(req, io.BytesIO(), 302, "Found", {"location": URL + "?hop=2"})
+        return opened
+    redirect.opened = opened
+    return redirect
+
+
+def test_a_pages_redirect_hop_gets_only_the_time_left(page, hop):
+    assert hop(43.0) == [2.0]
+
+
+def test_a_pages_redirect_past_its_deadline_opens_nothing(page, hop):
+    with pytest.raises(bi._Deadline):
+        hop(45.1)
+    assert hop.opened == []
+
+
+def test_outside_a_page_a_redirect_hop_keeps_the_opener_timeout(hop):
+    assert hop(45.1) == [5.0]

@@ -110,7 +110,7 @@
         lastError = d.error || "";
         render();
       })
-      .catch(function () { if (status) status.textContent = "retrying…"; })
+      .catch(function () { if (mine === gen && status) status.textContent = "retrying…"; })
       .then(function () { if (outGen === mine) outGen = -1; });
   }
 

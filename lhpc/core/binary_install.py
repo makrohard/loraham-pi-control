@@ -90,7 +90,9 @@ def _open_stream(url: str, timeout: float):
     req = urllib.request.Request(url, headers={"User-Agent": "lhpc-binary-channel"})
     # Release assets ALWAYS redirect; urllib would happily follow https -> http, and the
     # index carries the artifact hashes, so a downgraded hop defeats the whole chain.
-    opener = urllib.request.build_opener(_HttpsOnlyRedirect)
+    # On a console request a redirect hop also gets only the time left (urllib would hand it the full timeout again).
+    end = time.monotonic() + timeout if netbudget.fail_fast() else None
+    opener = urllib.request.build_opener(_HttpsOnlyRedirect(end))
     return opener.open(req, timeout=timeout)
 
 
@@ -126,11 +128,18 @@ def _mirror_file(mirror: str, url: str):
 
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse any redirect that leaves HTTPS."""
+    """Refuse any redirect that leaves HTTPS; with an `end` (a console request), a hop gets the time left to it, and
+    none starts past it."""
+
+    def __init__(self, end: float | None = None):
+        super().__init__()
+        self.end = end
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not str(newurl).startswith("https://"):
             raise urllib.error.URLError(f"refusing a non-HTTPS redirect to {newurl}")
+        if self.end is not None:
+            req.timeout = min(req.timeout, _left(newurl, self.end))     # urllib opens the hop with req.timeout
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -139,8 +148,8 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
 _RETRY_WAITS = (0, 5, 15, 45, 120)    # the first retry at once, then growing: about 3 min while a user waits
 _DEADLINE_S = 600.0                   # one download (all its attempts and waits) ends by about then
 # The bound, stated: the deadline caps every wait and every connect (the opener's timeout is the time left, at most
-# 60 s) and is checked before every body read; a read then waits at most that socket timeout, so a stalled body ends
-# within one timeout of the deadline. A server that trickles its status line, headers or chunk-size lines (each byte
+# 60 s; on a console request a redirect hop's connect too) and is checked before every body read; a read then waits
+# at most that socket timeout, so a stalled body ends within one timeout of the deadline. A server that trickles its status line, headers or chunk-size lines (each byte
 # inside the socket timeout) is bounded per read, not by the deadline; name resolution is not bounded at all.
 # GitHub's failures (5xx, resets, stalls) are covered; the index's sha256 still decides every file.
 

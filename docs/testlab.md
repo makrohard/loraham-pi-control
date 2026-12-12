@@ -145,8 +145,8 @@ LHPC_SLOW_BUILD=1 SLOW_CPUS=0.25 SLOW_MEM=416m SLOW_WRITE_IOPS=120 SLOW_READ_IOP
 ```
 
 With `LHPC_OFFLINE_CONSOLE=1` (set in CI, needs the lab image) the acceptance lane also starts a second
-console whose fetches go to a closed proxy and checks that meshtastic's Update confirmation and the dashboard
-answer within 15 s.
+console whose binary-index fetch goes to a closed proxy and checks that meshtastic's Update confirmation and the
+dashboard answer within 15 s (commands run with the runner's own environment are not covered).
 
 **From a worktree, prefix these with `PYTHONPATH=$PWD:$PWD/testlab`** (or re-run
 `pip install -e . && pip install -e ./testlab` there): the lab lanes' console and CLI

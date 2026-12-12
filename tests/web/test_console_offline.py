@@ -138,17 +138,22 @@ def test_two_update_clicks_offline_leave_the_dashboard_served(offline_box, short
         token = re.search(r'name="_csrf" value="([^"]+)"', body).group(1)
         form = urllib.parse.urlencode({"_csrf": token, "op": "update", "target": "meshtastic", "source": "binary"})
 
+        replies = []
+
         def click():
             c = _UnixHTTP(sock, 70)
             c.request("POST", "/action", body=form, headers={
                 "Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
-            c.getresponse().read()
+            r = c.getresponse()
+            replies.append((r.status, r.read().decode()))
         clicks = [threading.Thread(target=click, daemon=True) for _ in range(2)]
         for t in clicks:
             t.start()
         for t in clicks:
             t.join(10)                          # the clicks' own replies end the wait (bounded)
         assert (entered, [t.is_alive() for t in clicks]) == ([], [False, False]), "a click waits in a retry"
+        assert [st for st, _ in replies] == [200, 200], "each click gets its confirmation page"
+        assert all("could not read" in b for _, b in replies), "each confirmation names the refused read"
         assert _get(sock, "/", cookie, timeout=5.0)[0] == 200
     finally:
         release.set()
@@ -279,6 +284,7 @@ def _gps_save(client, csrf):
                                      "gps_host": "gps-save.lan"})
 
 
+@pytest.mark.slow
 @pytest.mark.wallclock("the page request is bounded by a real thread join")
 @pytest.mark.parametrize("host, ask", [("gps-doctor.lan", _doctor), ("gps-save.lan", _gps_save)],
                          ids=["doctor", "gps-save"])
