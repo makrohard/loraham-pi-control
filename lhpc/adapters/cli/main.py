@@ -1621,8 +1621,7 @@ def _run(argv: list[str] | None = None) -> int:
                     print(f"ERR   {msg}", file=sys.stderr)
                     return 1
                 rc = _start_flow(_run, args.stack, yes=args.yes)
-                if rc != 0:
-                    reticulum_members.drop_join(svc, inst)                     # a failed Connect leaves nothing behind
+                reticulum_members.drop_join(svc, inst)     # a declined or failed Connect leaves nothing behind
                 return rc
             if args.stack_action == "start":
                 return _start_flow(_run, args.stack, yes=args.yes,

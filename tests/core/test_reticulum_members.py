@@ -240,6 +240,15 @@ def test_an_attach_the_node_does_not_list_is_refused_and_leaves_nothing(box, cap
     assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
 
 
+def test_a_declined_join_leaves_no_intent_behind(box, monkeypatch, capsys):
+    _owner_up(box)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")      # "Apply these changes? [y/N]" answered no
+    assert cli.main(["stack", "start", "reticulum@r1", "--join"]) == 0
+    assert "Aborted." in capsys.readouterr().out
+    # red-before (f26b5fd4): member_of='r2' stays saved, so the next owner start joins r1 anyway
+    assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (["[[LoRa r2]]"], [], "")
+
+
 def test_a_section_the_interface_refuses_is_never_written_or_attached(box):
     from lhpc.core import reticulum_members
     _owner_up(box)
