@@ -1978,11 +1978,20 @@ def test_every_forwarded_port_link_goes_to_its_forwarded_url(monkeypatch, port):
     assert body == f'<a href="https://demo-cs-{want}.app.github.dev/">ui</a>', body
 
 
+def test_a_link_to_this_codespaces_own_host_goes_to_its_forwarded_url(monkeypatch):
+    """The console's direct links name the request's own host and a port (in a Codespace the forwarded host of the
+    console's port): such a link goes to the forwarded URL of the port it names."""
+    body = _lab_page(monkeypatch, '<a href="http://demo-cs-8770.app.github.dev:8921">m</a>')
+    assert body == '<a href="https://demo-cs-8921.app.github.dev">m</a>', body
+
+
 def test_a_link_off_the_box_or_without_a_port_stays(monkeypatch):
     """Only the box's own links that name a port are rewritten: another host (also one that only starts like this
-    Codespace's name), a loopback URL without a port and an already forwarded URL stay byte for byte."""
+    Codespace's name, or one on the forwarding domain without this Codespace's name), a loopback URL without a port
+    and an already forwarded URL stay byte for byte."""
     html = ('<a href="http://example.org:8921/">a</a><a href="http://demo-cs-other.example.org:8921/">b</a>'
-            '<a href="http://127.0.0.1/">c</a><a href="https://demo-cs-8770.app.github.dev/">d</a>')
+            '<a href="http://127.0.0.1/">c</a><a href="https://demo-cs-8770.app.github.dev/">d</a>'
+            '<a href="http://other-cs-8770.app.github.dev:8921/">e</a>')
     assert _lab_page(monkeypatch, html) == html
 
 
