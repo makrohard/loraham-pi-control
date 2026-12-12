@@ -1922,13 +1922,18 @@ def test_tags_on_two_lines_resolve_to_the_nearest_one_on_the_branch(box):
 
 
 def test_a_forward_tag_with_a_lower_number_is_offered_and_installed(box):
+    from lhpc.core import stable_lane
     box.push_tag("v3.0.0", box.c[0])
     assert box.cli("install", "s", "--source", "stable", "--yes") == 0
     box.push_tag("v2.9.0", box.c[2])
+    box.push_tag("v2.8.5", box.c[2])                 # two plain tags on the target: its label names the highest
     box.cli("source-check", "s")
     assert box.status() == su.BEHIND                 # RED before: the floor (v3.0.0 installed) said "not newer"
     assert box.cli("update", "s", "--yes") == 0
     assert box.head() == box.c[2]
+    svc = box.svc()
+    ref = stable_lane.resolve(svc._system.runner.run, GH, "main", svc._paths)
+    assert (ref.sha, ref.label) == (box.c[2], f"stable v2.9.0 @ {box.c[2][:9]}")
 
 
 def test_a_tag_reached_only_through_a_merged_side_branch_is_not_the_target(box, git):
