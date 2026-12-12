@@ -297,15 +297,23 @@ def test_old_remainder_with_doc_links_is_accepted(tmp_path, then):
         assert not root.exists()
 
 
-def test_install_refuses_a_real_docs_entry_in_a_remainder(tmp_path):
-    """Only the LINKS are a remainder: a real `docs/` dir is someone's data, so install refuses it."""
+@pytest.mark.parametrize("then", ["install", "purge"])
+def test_a_real_docs_entry_is_not_a_remainder(tmp_path, then):
+    """Only the LINKS are a remainder: a real `docs/` dir is someone's data, so install and
+    `--purge` both refuse it and leave the root as it was."""
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"; _remainder(root)
+    (root / ".lhpc-root").write_text('{"schema_version": 1, "root": "%s"}\n' % root)   # as install.sh writes it
     (root / "docs").mkdir()
     fb = _fake_bin(tmp_path)
-    r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
-    assert r.returncode != 0 and "not an uninstall remainder (found docs)" in r.stdout + r.stderr, r.stdout + r.stderr
-    assert not (root / "src").exists()
+    if then == "install":
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+        assert r.returncode != 0 and "not an uninstall remainder (found docs)" in r.stdout + r.stderr, r.stdout + r.stderr
+        assert not (root / "src").exists()
+    else:
+        r = _run(UNINSTALL, ["--target", str(root), "--purge", "--yes"], home, fb)
+        assert r.returncode != 0 and "not an uninstall remainder" in r.stdout + r.stderr, r.stdout + r.stderr
+        assert (root / "docs").is_dir() and (root / "config" / "local.toml").is_file()
 
 
 def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: str = "",
