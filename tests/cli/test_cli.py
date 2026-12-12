@@ -133,7 +133,7 @@ def test_the_top_level_help_hides_internal_commands(capsys):
         main(["--help"])
     out = capsys.readouterr().out
     # red-before (Python 3.11-3.14): "==SUPPRESS==" printed behind _stack-start, _webserver-rerender, _gps-bridge
-    assert done.value.code == 0 and "==SUPPRESS==" not in out
+    assert done.value.code == 0 and out.startswith("usage: lhpc") and "==SUPPRESS==" not in out
     assert not [name for name in ("_stack-start", "_webserver-rerender", "_gps-bridge") if name in out]
 
 
