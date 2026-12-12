@@ -376,7 +376,7 @@ GPS, radio mode, firewall exposure, resource conflicts, identity), and then:
 
 `lhpc stack start <stack>@<rid>` (its plan, then the start) refuses exactly what the web refuses, printing the
 `lhpc config` remedy. Where the console shows *Stop owner(s) & start*, the CLI asks the same
-question (`--yes` answers yes); either stops the apps first, then the daemon on the held band only.
+question (`--yes` answers yes); either stops the apps first, then the held radio's daemon only.
 
 **A web Start/Restart is detached**: the page returns at once and the start runs as a tracked job,
 log `logs/web-start-<stack>.log` (`web-restart-…`), reachable from the banner's *view →*. While it
