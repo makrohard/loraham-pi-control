@@ -529,6 +529,10 @@ def render_post_launcher(steps, comp, params, op, runtime: str, source: str,
         if not (isinstance(lid, str) and lid and ints_ok):
             raise CommandError("post-start binding must carry a non-empty main_launch_id and "
                                "POSITIVE integer main pid/starttime/pgid/sid")
+
+    def expand(text):                                 # a tcp_send template with this render's values
+        return _post_data(text, comp, params, op, runtime, source, band, inst, daemon)
+
     resolved = []
     for step in (steps or ()):
         # Declarative placeholder guard (no shell): skip this step entirely when the named param
@@ -564,142 +568,20 @@ def render_post_launcher(steps, comp, params, op, runtime: str, source: str,
                         f"skipped: {guard!r} is {graw!r} — set a real value first")
                 continue
         kind = step.get("kind")
+        # `require_all` (the explicit reconvergence path) treats EVERY step as gating, so an
+        # otherwise-optional step — the node-identity `--set-owner` — must also succeed for the
+        # run to pass. Ordinary start/poststart leave it False, so optional stays non-gating there.
+        optional = (bool(step.get("optional")) and not step.get("required")) and not require_all
         if kind == "delay":
             resolved.append({"kind": "delay", "seconds": float(step.get("seconds", 0))})
         elif kind == "exec":
-            # A step whose only reason to exist is a GPS value that resolved to nothing is
-            # SKIPPED, not run with an empty argument — `meshtastic --host X` with no action
-            # would succeed while doing nothing, which is exactly the false success the
-            # required-both-ways contract is meant to rule out.
-            if "skip_if_empty" in step and not _gps_token_value(step["skip_if_empty"], gps).strip():
-                continue
-            argv = expand_argv(_expand_gps_tokens(step["argv"], gps),
-                               comp, params, op, runtime, source, band, inst=inst)
-            exe = shutil.which(argv[0]) or argv[0]
-            for cand in step.get("paths", []):
-                c = _paths_subst(cand, runtime, source, band, inst)
-                if Path(c).exists():
-                    exe = c
-                    break
-            # `require_all` (the explicit reconvergence path) treats EVERY step as gating, so an
-            # otherwise-optional step — the node-identity `--set-owner` — must also succeed for the
-            # run to pass. Ordinary start/poststart leave it False, so optional stays non-gating there.
-            optional = (bool(step.get("optional")) and not step.get("required")) and not require_all
-            # The status label defaults to the ORIGINAL argv[0]'s basename, never the resolved
-            # path — an operator reads "region"/"meshtastic", not a managed venv location.
-            resolved.append({"kind": "exec", "argv": [exe, *argv[1:]],
-                             "optional": optional,
-                             "label": (_post_label(step["label"]) if step.get("label")
-                                       else os.path.basename(argv[0]) or "exec")})
+            d = _resolve_exec(step, optional, gps, comp, params, op, runtime, source, band, inst)
+            if d is not None:                         # None = skipped: its GPS value resolved to nothing
+                resolved.append(d)
         elif kind in ("tcp_wait", "tcp_send"):
-            host = step.get("host", "127.0.0.1")
-            try:                                      # no name lookup: nothing outside a wait's deadline; an int
-                ipaddress.ip_address(host if isinstance(host, str) else "")   # passes ip_address, breaks the connect
-            except ValueError:
-                raise CommandError(f"{kind}: host must be an IP address, not {host!r}") from None
-            d = {"kind": kind, "host": host,
-                 "port": int(inst.subst(str(step["port"]))),
-                 "optional": (bool(step.get("optional")) and not step.get("required"))
-                             and not require_all}
-            if kind == "tcp_wait":
-                d["timeout"] = float(step.get("timeout", 60))
-                if step.get("label"):
-                    d["label"] = _post_label(step["label"])
-            else:
-                d["data"] = _post_data(step.get("data", ""), comp, params, op, runtime, source, band, inst, daemon)
-                # A slow guest (e.g. QEMU firmware) may open its console port long before it is
-                # ready to process a command. `repeat`/`interval` re-send the line until it lands
-                # (idempotent settings like --setcall); default = send once. `schedule` expresses a
-                # STEPPED cadence instead (tight early, backed-off cap later) for guests whose boot
-                # time spans seconds-to-minutes; it is mutually exclusive with repeat/interval —
-                # two sources of truth for the same window is exactly the malformed-metadata class
-                # this render rejects. Malformed retry metadata is a typed render failure —
-                # fail-closed, never a silent clamp. The per-attempt sleep list is precomputed here
-                # so the runner has ONE sleep code path for both forms.
-                if "schedule" in step:
-                    if "repeat" in step or "interval" in step:
-                        raise CommandError(
-                            "tcp_send: schedule is mutually exclusive with repeat/interval")
-                    per = [iv for cnt, iv in _post_schedule(step["schedule"])
-                           for _ in range(cnt)]
-                    d["repeat"] = len(per)
-                    d["intervals"] = per[:-1]
-                    d["window_s"] = sum(per)            # the schedule's END: the last slot plus its own interval
-                else:
-                    d["repeat"] = _post_repeat(step.get("repeat", 1))
-                    d["interval"] = _post_interval(step.get("interval", 0))
-                    d["intervals"] = [d["interval"]] * (d["repeat"] - 1)
-                    d["window_s"] = d["interval"] * d["repeat"]
-                if step.get("label") is not None:
-                    d["label"] = _post_label(step["label"])
-                if step.get("on_exhausted") == "warn":     # a console that never answers warns, never fails
-                    d["on_exhausted"] = "warn"
-                # ACKNOWLEDGEMENT-AWARE sending (17 blind --setcall
-                # connects starved the MeshCom node's heap and killed its web UI):
-                #  * stop_on: read the reply after each send; a match STOPS the repeats
-                #    (one acknowledged send instead of the full blind window);
-                #  * probe/probe_stop_on: query first and SKIP every send when the
-                #    device already has the desired state (idempotent across restarts —
-                #    NVS-persisted settings never get re-pushed).
-                #  * probe_value/probe_expect: the VALUE form — a regex with one group captures
-                #    the device's current value; send only when a COMPLETE value is reported and
-                #    differs. A reply without it (empty, cut, other format) proves nothing: no send.
-                for fld in ("stop_on", "probe", "probe_stop_on"):
-                    if step.get(fld):
-                        d[fld] = _post_data(str(step[fld]), comp, params, op, runtime,
-                                            source, band, inst, daemon)
-                pv, pe = step.get("probe_value"), step.get("probe_expect")
-                if (pv is None) != (pe is None) and step.get("probe_line") is None:
-                    raise CommandError("tcp_send: probe_value and probe_expect come as a pair")
-                if pv is not None:
-                    if not step.get("probe"):
-                        raise CommandError("tcp_send: probe_value needs a probe to send")
-                    if step.get("probe_stop_on"):
-                        raise CommandError("tcp_send: probe_stop_on and probe_value/probe_expect "
-                                           "are two answers to one question — use one")
-                    try:
-                        rx = re.compile(str(pv))
-                    except re.error as exc:
-                        raise CommandError(f"tcp_send: probe_value is not a regex: {exc}") from exc
-                    if rx.groups != 1:
-                        raise CommandError("tcp_send: probe_value needs exactly one capture group")
-                    d["probe_value"] = str(pv)          # a pattern: never placeholder-expanded
-                    d["probe_expect"] = _post_data(str(pe), comp, params, op, runtime,
-                                                   source, band, inst, daemon)
-                #  * probe_line/ack_line/refused_line: the LINE form (MeshCom's TX power, G2 B2-B4) — fixed
-                #    templates, each matched against WHOLE reply lines only, compiled here into linear patterns
-                #    (no manifest regex reaches the runner). The probe's lines that match give the device's
-                #    value (the whole reply is read); two different ones prove nothing. A send is confirmed only by
-                #    a fresh probe after its ACK line; a refusal line in the reply is named.
-                if any(step.get(k) is not None for k in _LINE_KEYS):
-                    d.update(_line_form(step, lambda t: _post_data(t, comp, params, op, runtime, source, band, inst,
-                                                                   daemon)))
-            resolved.append(d)
+            resolved.append(_resolve_tcp(step, kind, optional, inst, expand))
         elif kind == "log_wait":
-            # B2a: wait for a line in a log file (MeshCom: the firmware's own console announcement); the path is
-            # opened fresh on every poll, so a guest reboot's new log (a moved symlink) is read from its start.
-            from .lifecycle import LOG_WAIT_MAX_S
-            path, pattern, timeout = step.get("path"), step.get("pattern"), step.get("timeout", 0)
-            if not isinstance(path, str) or not path:
-                raise CommandError("log_wait: path must be a non-empty string")
-            if not isinstance(pattern, str) or not pattern:
-                raise CommandError("log_wait: pattern must be a non-empty string")
-            if type(timeout) not in (int, float) or not 0 < timeout <= LOG_WAIT_MAX_S:
-                raise CommandError(f"log_wait: timeout must be > 0 and <= {LOG_WAIT_MAX_S:.0f} s")
-            clock = step.get("shares_clock")
-            if clock is not None and (not isinstance(clock, str) or not clock):
-                raise CommandError("log_wait: shares_clock must be a non-empty string")
-            full = _paths_subst(path, runtime, source, band, inst)
-            roots = tuple(r.rstrip("/") + "/" for r in (runtime, source) if r.rstrip("/"))
-            if not full.startswith(roots) or ".." in full.split("/"):
-                # LHPC's own files only, under its runtime or source root (both on local block storage: FUSE and
-                # network filesystems there are out of scope, docs/deployment.md)
-                raise CommandError(f"log_wait: path must lie under the runtime or source root: {path!r}")
-            resolved.append({"kind": "log_wait", "path": full,
-                             "roots": [os.path.realpath(r) for r in (runtime, source) if r.rstrip("/")],
-                             "pattern": pattern, "timeout": float(timeout), "label": _post_label(step.get("label") or "log"),
-                             "optional": (bool(step.get("optional")) and not step.get("required")) and not require_all,
-                             **({"clock": clock} if clock else {})})
+            resolved.append(_resolve_log_wait(step, optional, runtime, source, band, inst))
         else:
             raise CommandError(f"unknown post-step kind {kind!r}")
     # DESCRIPTOR-SAFE sidecar location, validated HERE so the standalone runner never has to trust
@@ -733,6 +615,141 @@ def render_post_launcher(steps, comp, params, op, runtime: str, source: str,
                               "BINDING": binding, "GATED": bool(gated),
                               "META": dict(meta or {}), "ROOT": root_s,
                               "RESULT_REL": rel_parts})
+
+
+def _resolve_exec(step, optional, gps, comp, params, op, runtime, source, band, inst) -> dict | None:
+    """One exec post-step, resolved for the runner (argv expanded, the executable found); None = skip it."""
+    # A step whose only reason to exist is a GPS value that resolved to nothing is
+    # SKIPPED, not run with an empty argument — `meshtastic --host X` with no action
+    # would succeed while doing nothing, which is exactly the false success the
+    # required-both-ways contract is meant to rule out.
+    if "skip_if_empty" in step and not _gps_token_value(step["skip_if_empty"], gps).strip():
+        return None
+    argv = expand_argv(_expand_gps_tokens(step["argv"], gps),
+                       comp, params, op, runtime, source, band, inst=inst)
+    exe = shutil.which(argv[0]) or argv[0]
+    for cand in step.get("paths", []):
+        c = _paths_subst(cand, runtime, source, band, inst)
+        if Path(c).exists():
+            exe = c
+            break
+    # The status label defaults to the ORIGINAL argv[0]'s basename, never the resolved
+    # path — an operator reads "region"/"meshtastic", not a managed venv location.
+    return {"kind": "exec", "argv": [exe, *argv[1:]],
+            "optional": optional,
+            "label": (_post_label(step["label"]) if step.get("label")
+                      else os.path.basename(argv[0]) or "exec")}
+
+
+def _resolve_tcp(step, kind, optional, inst, expand) -> dict:
+    """One tcp_wait / tcp_send post-step, resolved and checked for the runner; `expand` fills a send template."""
+    host = step.get("host", "127.0.0.1")
+    try:                                      # no name lookup: nothing outside a wait's deadline; an int
+        ipaddress.ip_address(host if isinstance(host, str) else "")   # passes ip_address, breaks the connect
+    except ValueError:
+        raise CommandError(f"{kind}: host must be an IP address, not {host!r}") from None
+    d = {"kind": kind, "host": host,
+         "port": int(inst.subst(str(step["port"]))),
+         "optional": optional}
+    if kind == "tcp_wait":
+        d["timeout"] = float(step.get("timeout", 60))
+        if step.get("label"):
+            d["label"] = _post_label(step["label"])
+    else:
+        d["data"] = expand(step.get("data", ""))
+        # A slow guest (e.g. QEMU firmware) may open its console port long before it is
+        # ready to process a command. `repeat`/`interval` re-send the line until it lands
+        # (idempotent settings like --setcall); default = send once. `schedule` expresses a
+        # STEPPED cadence instead (tight early, backed-off cap later) for guests whose boot
+        # time spans seconds-to-minutes; it is mutually exclusive with repeat/interval —
+        # two sources of truth for the same window is exactly the malformed-metadata class
+        # this render rejects. Malformed retry metadata is a typed render failure —
+        # fail-closed, never a silent clamp. The per-attempt sleep list is precomputed here
+        # so the runner has ONE sleep code path for both forms.
+        if "schedule" in step:
+            if "repeat" in step or "interval" in step:
+                raise CommandError(
+                    "tcp_send: schedule is mutually exclusive with repeat/interval")
+            per = [iv for cnt, iv in _post_schedule(step["schedule"])
+                   for _ in range(cnt)]
+            d["repeat"] = len(per)
+            d["intervals"] = per[:-1]
+            d["window_s"] = sum(per)            # the schedule's END: the last slot plus its own interval
+        else:
+            d["repeat"] = _post_repeat(step.get("repeat", 1))
+            d["interval"] = _post_interval(step.get("interval", 0))
+            d["intervals"] = [d["interval"]] * (d["repeat"] - 1)
+            d["window_s"] = d["interval"] * d["repeat"]
+        if step.get("label") is not None:
+            d["label"] = _post_label(step["label"])
+        if step.get("on_exhausted") == "warn":     # a console that never answers warns, never fails
+            d["on_exhausted"] = "warn"
+        # ACKNOWLEDGEMENT-AWARE sending (17 blind --setcall
+        # connects starved the MeshCom node's heap and killed its web UI):
+        #  * stop_on: read the reply after each send; a match STOPS the repeats
+        #    (one acknowledged send instead of the full blind window);
+        #  * probe/probe_stop_on: query first and SKIP every send when the
+        #    device already has the desired state (idempotent across restarts —
+        #    NVS-persisted settings never get re-pushed).
+        #  * probe_value/probe_expect: the VALUE form — a regex with one group captures
+        #    the device's current value; send only when a COMPLETE value is reported and
+        #    differs. A reply without it (empty, cut, other format) proves nothing: no send.
+        for fld in ("stop_on", "probe", "probe_stop_on"):
+            if step.get(fld):
+                d[fld] = expand(str(step[fld]))
+        pv, pe = step.get("probe_value"), step.get("probe_expect")
+        if (pv is None) != (pe is None) and step.get("probe_line") is None:
+            raise CommandError("tcp_send: probe_value and probe_expect come as a pair")
+        if pv is not None:
+            if not step.get("probe"):
+                raise CommandError("tcp_send: probe_value needs a probe to send")
+            if step.get("probe_stop_on"):
+                raise CommandError("tcp_send: probe_stop_on and probe_value/probe_expect "
+                                   "are two answers to one question — use one")
+            try:
+                rx = re.compile(str(pv))
+            except re.error as exc:
+                raise CommandError(f"tcp_send: probe_value is not a regex: {exc}") from exc
+            if rx.groups != 1:
+                raise CommandError("tcp_send: probe_value needs exactly one capture group")
+            d["probe_value"] = str(pv)          # a pattern: never placeholder-expanded
+            d["probe_expect"] = expand(str(pe))
+        #  * probe_line/ack_line/refused_line: the LINE form (MeshCom's TX power, G2 B2-B4) — fixed
+        #    templates, each matched against WHOLE reply lines only, compiled here into linear patterns
+        #    (no manifest regex reaches the runner). The probe's lines that match give the device's
+        #    value (the whole reply is read); two different ones prove nothing. A send is confirmed only by
+        #    a fresh probe after its ACK line; a refusal line in the reply is named.
+        if any(step.get(k) is not None for k in _LINE_KEYS):
+            d.update(_line_form(step, expand))
+    return d
+
+
+def _resolve_log_wait(step, optional, runtime, source, band, inst) -> dict:
+    """One log_wait post-step, resolved and checked for the runner (the path under the runtime or source root)."""
+    # B2a: wait for a line in a log file (MeshCom: the firmware's own console announcement); the path is
+    # opened fresh on every poll, so a guest reboot's new log (a moved symlink) is read from its start.
+    from .lifecycle import LOG_WAIT_MAX_S
+    path, pattern, timeout = step.get("path"), step.get("pattern"), step.get("timeout", 0)
+    if not isinstance(path, str) or not path:
+        raise CommandError("log_wait: path must be a non-empty string")
+    if not isinstance(pattern, str) or not pattern:
+        raise CommandError("log_wait: pattern must be a non-empty string")
+    if type(timeout) not in (int, float) or not 0 < timeout <= LOG_WAIT_MAX_S:
+        raise CommandError(f"log_wait: timeout must be > 0 and <= {LOG_WAIT_MAX_S:.0f} s")
+    clock = step.get("shares_clock")
+    if clock is not None and (not isinstance(clock, str) or not clock):
+        raise CommandError("log_wait: shares_clock must be a non-empty string")
+    full = _paths_subst(path, runtime, source, band, inst)
+    roots = tuple(r.rstrip("/") + "/" for r in (runtime, source) if r.rstrip("/"))
+    if not full.startswith(roots) or ".." in full.split("/"):
+        # LHPC's own files only, under its runtime or source root (both on local block storage: FUSE and
+        # network filesystems there are out of scope, docs/deployment.md)
+        raise CommandError(f"log_wait: path must lie under the runtime or source root: {path!r}")
+    return {"kind": "log_wait", "path": full,
+            "roots": [os.path.realpath(r) for r in (runtime, source) if r.rstrip("/")],
+            "pattern": pattern, "timeout": float(timeout), "label": _post_label(step.get("label") or "log"),
+            "optional": optional,
+            **({"clock": clock} if clock else {})}
 
 
 # The line form's template slots (G2 B4): bounded atoms only, so a compiled line pattern is linear in the line.
