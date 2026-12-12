@@ -11,32 +11,30 @@ It never transmits on its own.
 | Run | `loraham_daemon/loraham_daemon --radio <band> --hw <preset> --tx-mode managed\|direct --cad-monitor off\|on --cad-rssi <dBm> [--high-power] --ocp <mA> --rflog on\|off --rflog-path <runtime>/logs/<rid>/rf-daemon.log --id <rid> [--usb-port <port>]` — one process per radio; lhpc computes every value at spawn |
 | Sockets (per radio) | `/tmp/loraconf-<rid>.sock` (CONF / status), `/tmp/loraf-<rid>.sock` (framed), `/tmp/lora-<rid>.sock` (raw) — `LORAHAM_SOCKET_DIR=/tmp` |
 | State | `<runtime>/state/loraham` (mode 0700, `LORAHAM_RUNTIME_DIR`) — the lock files, including `spi0.lock` |
-| Hardware | `/dev/spidev0.0` (soft chip selects) or `/dev/spidev0.0`/`0.1` (kernel chip selects, [deps](../cli.md#deps)) + GPIO (`/dev/gpiochip0`); the `--hw` preset comes from `lhpc hardware` |
+| Hardware | the SPI device of the [SPI policy](../architecture.md#radios-bands-and-resource-claims) ([deps](../cli.md#deps)) + GPIO (`/dev/gpiochip0`); the `--hw` preset comes from `lhpc hardware` |
 | Resources | `spi.bus.0` cooperative · `loraham.radio.{radio:<band>}` / `loraham.daemon-socket.{radio:<band>}` provider, resolved to a radio through the hardware list |
 | Install channel | **binary** by default (`lhpc install daemon`: a prebuilt replacing the daemon + RadioLib builds); `--source pinned\|dev\|stable` clones the sources and `lhpc build daemon` runs `loraham_daemon/build.sh` (needs `cmake`, `liblgpio-dev` on a Pi, `build-essential`, `libusb-1.0-0-dev`). The binary carries `loraham_daemon/lib/libloraham-ch341.so` beside the daemon, which loads it from there for the USB radios; running it needs `libusb-1.0-0`. A source build without the library clone has no USB radio support until `lhpc install daemon --source <lane>` adopts it; with the clone it needs `libusb-1.0-0-dev`, and the build stops naming it when the headers are missing. Policy: [provenance](../provenance.md#the-binary-channel); operator consequences: [operations](../operations.md#install-channels) |
 
 ## Contents
 
-- [The hardware list (0.14.0)](#the-hardware-list-0140)
+- [The hardware list](#the-hardware-list)
 - [Settings](#settings)
 - [Radio parameters](#radio-parameters)
 - [Position (GPS)](#position-gps)
 - [Notes](#notes)
 - [Conflicts](#conflicts)
 
-## The hardware list (0.14.0)
+## The hardware list
 
-From 0.14.0 the hardware list, `config/radios.toml`, names each radio and its band. A daemon is started for
+The hardware list, `config/radios.toml`, names each radio and its band. A daemon is started for
 each enabled radio of the list on a band the board setup serves (`lhpc hardware <setup>`, saved in
 `config/local.toml`), one process per radio, with its own sockets (`/tmp/loraconf-<rid>.sock`, `lora-<rid>`, `loraf-<rid>`), its
 `--id <rid>` and its RF log `logs/<rid>/rf-daemon.log`. `lhpc stack start|stop|restart daemon@rN` acts on
 radio rN's daemon alone (`--radio rN` stays for scripts). A radio on a band the
-setup does not serve is not started: launching every enabled radio of the list whatever the setup is not in
-this release.
+setup does not serve is not started.
 
-- **Cutover:** an updated box keeps its old `[radio]` setup in `config/local.toml`, and nothing is converted.
-  Until the list exists, no daemon starts and the console shows a banner. `lhpc hardware <setup>` writes the
-  list for the setup (one radio per band) when there is none; an existing list is never changed by it.
+- **No list:** no daemon starts and the console shows a banner. `lhpc hardware <setup>` writes the list for the
+  setup (one radio per band) when there is none; an existing list is never changed by it.
 - **USB radios:** the console's Hardware page (*Apps › Daemon › Hardware*, `/hardware`) lists each radio with its
   own daemon's state; *Add Hardware* adds a listed USB stick or a HAT as a new radio, a radio's detail page re-binds
   it to a stick, and the page offers the one-time USB setup as one command
@@ -99,7 +97,7 @@ below). A saved value restarts nothing.
 | `txmode` | `managed` | TX mode. `MANAGED` = bounded CAD/LBT, a busy channel returns `CHANNEL_BUSY`; `DIRECT` = immediate TX, no CAD |
 | `cadmon` | `off` | continuous channel-activity monitor |
 | `cadrssi` | `-90` | channel-busy RSSI threshold, dBm (−130…0) |
-| `high_power` | `false` | +20 dBm permission: `true` adds `--high-power` at the radio's next daemon start, admitting exactly `POWER=20` on SX127x and `21`–`22` on the Meshstick (inert on the other SX1262 models); only on a model with a high-power switch. The grant keeps the band it was given on (`high_power_band`): a radio moved to another band by hand loses it until it is granted again. Saving marks that radio's daemon restart-required and restarts nothing; a running daemon keeps the permission it started with. Datasheet limits for +20 dBm: duty cycle ≤ 1 %, VSWR ≤ 3:1, VDD 2.4–3.7 V — nothing measures or enforces them; keep the chip cooled, **warranty void if disregarded**. LoRaHAM 433 RFM98PW: no sustained +20 dBm — unvalidated with the module's external PA; the release test matrix sends no +20 dBm on it |
+| `high_power` | `false` | +20 dBm permission: `true` adds `--high-power` at the radio's next daemon start, admitting exactly `POWER=20` on SX127x and `21`–`22` on the Meshstick (inert on the other SX1262 models); only on a model with a high-power switch. The grant keeps the band it was given on (`high_power_band`): a radio moved to another band by hand loses it until it is granted again. Saving marks that radio's daemon restart-required and restarts nothing; a running daemon keeps the permission it started with. Limits: [Notes](#notes) |
 | `ocp_ma` | `auto` | PA over-current limit, `auto` or mA; every start passes `--ocp`. `auto` = 140 mA with the radio's high-power permission, else 100 mA. A value must be one the radio's chip represents (SX127x: 0 = off, 45..120 in steps of 5, 130..240 in steps of 10; SX1262: 5..140 in steps of 5) — `lhpc hardware --ocp <rid> auto\|<mA>` refuses others, and a hand-edited one blocks that radio's start. Saving marks that radio's daemon restart-required and restarts nothing |
 
 **Stack param** — `rf_log`, each radio's own (`config/stacks/daemon@<rid>.toml`); the daemon's log page and
@@ -168,7 +166,7 @@ panel is per radio (`?rid=rN`) and saves that radio's `dp_<PARAM>` in its row of
 ([the list file](#the-list-file)), as `lhpc config daemon@r3 --daemon-param …` does for r3. A client stack's panel
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`dp_<PARAM>` in `config/stacks/chat@r3.toml`);
 chat@r3's start applies it over r3's row, over the stack's defaults above. A value equal to what it would get
-anyway clears. A value saved per band before 0.14 (`dp_<band>_<PARAM>`) is not read:
+anyway clears. The CLI:
 
 ```
 lhpc config <stack>@<rid> --daemon-param KEY=VALUE [--daemon-param ...]   # persist
@@ -193,6 +191,9 @@ The daemon reads no position; the stacks that do are listed in [GPS](../gps.md).
   `STATUS RADIO=READY|FAILED|UNINITIALIZED … TXMODE=…`. Only `READY` counts; a reachable socket
   alone does not. No side effects, no TX.
 - TX is never enabled by lhpc itself — [TX safety](../operations.md#tx-safety).
+- **+20 dBm** (`high_power`): datasheet limits duty cycle ≤ 1 %, VSWR ≤ 3:1, VDD 2.4–3.7 V; nothing measures or
+  enforces them. Keep the chip cooled, **warranty void if disregarded**. LoRaHAM 433 RFM98PW: no sustained +20 dBm
+  (unvalidated with the module's external PA).
 - The daemon runs without `-d` (no double fork), so it stays an LHPC-owned process —
   [identity-verified stopping](../architecture.md#safety-model).
 
