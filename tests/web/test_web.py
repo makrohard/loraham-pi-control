@@ -522,8 +522,9 @@ def test_config_path_cannot_escape_via_band_or_id(tmp_path):
 @pytest.mark.contract
 @pytest.mark.safety("P0.6")
 def test_get_daemon_config_is_read_only(tmp_path, web):
-    # daemon_set is in _MUTATING; a GET of the config page must never call it.
-    assert _daemon_client(web, tmp_path, guard=True).get("/stacks").status_code == 200
+    # ReadOnlyGuard refuses daemon_set (a marked writer); loading the daemon's Settings must never call it.
+    r = _daemon_client(web, tmp_path, guard=True).get("/stacks?cfg=daemon")
+    assert r.status_code == 200 and 'id="stack-settings-daemon' in r.get_data(as_text=True)   # Settings rendered
 
 
 def test_multi_band_config_stored_per_radio(web, csrf):
