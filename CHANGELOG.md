@@ -4,6 +4,8 @@
 
 - MeshCore: after this update the stack page says *Rebuild available* (the bundled host's code was tidied, no
   change in behaviour); MeshCore still starts as built, and Build picks the change up.
+- CLI: a bare `<stack>` that must name its radio (`<stack>@<rid>`) exits 2, the usage-error code, in
+  `lhpc stack` and `lhpc kill` too, as it does in `lhpc config`.
 
 ## 0.16.8
 

@@ -197,8 +197,16 @@ def test_t6_the_cli_refuses_a_usb_radio_with_the_one_text_and_runs_nothing(box, 
 def test_t7_a_bare_start_names_the_radios_it_may_start_on(box):
     # red-before (aa4a88c8): "reticulum can run on r1 or r2 or r3 or r4: …"
     rc, out, calls = box("stack", "start", "reticulum", "--yes")
-    assert (rc, calls) == (1, []) and \
-        out.err == "ERR   reticulum can run on r2: use reticulum@r2\n"          # F34: 868 only
+    assert (rc, calls) == (2, []) and \
+        out.err == "ERR   reticulum can run on r2: use reticulum@r2\n"          # F34: 868 only; 2 = usage error
+
+
+@pytest.mark.parametrize("argv", [("stack", "start", "reticulum", "--yes"), ("kill", "reticulum", "--yes")])
+def test_t7_a_bare_target_with_no_spi_radio_stays_exit_1(box, argv):
+    # USB radios only: nothing to name, so a command error (1), not a usage error (2).
+    rc, out, calls = box(*argv, rows=USB_ONLY)
+    assert (rc, calls) == (1, []) and out.err == \
+        "ERR   reticulum can run on no enabled radio of the hardware list: add one on the Hardware page\n"
 
 
 @pytest.mark.parametrize("target", ["reticulum@r2", "meshtastic@r1", "kiss@r4"])

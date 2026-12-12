@@ -1614,7 +1614,7 @@ def _run(argv: list[str] | None = None) -> int:
             # instance names its band, the daemon's too (instances.radio_band)
             if why and not (inst is not None and args.stack_action == "stop"):   # G1-C7 B3: a stop still reaches it
                 print(f"ERR   {why}", file=sys.stderr)
-                return 1
+                return 2 if instances.lacks_rid(svc, args.stack, args.stack_action) else 1
 
             def _run(a, stop_owners=False):
                 res = svc.run_action(args.stack_action, sid, apply=a, stop_owners=stop_owners, inst=inst)
@@ -1651,7 +1651,7 @@ def _run(argv: list[str] | None = None) -> int:
         from lhpc.core import kill as _kill
         if "@" not in args.target:                       # W323: a kill names its instance (parse_target's refusal)
             print(f"ERR   {instances.parse_target(svc, args.target, 'kill')[3]}", file=sys.stderr)
-            return 1
+            return 2 if instances.lacks_rid(svc, args.target, "kill") else 1
         return _apply_flow(lambda a: _kill.kill(svc, args.target, args.component, apply=a),
                            yes=args.yes)
     if args.command == "config":

@@ -469,6 +469,14 @@ def running_keys(svc, sid: str) -> list:
     return [f"{sid}@{r}" for r in sorted(rids, key=lambda x: int(x[1:]))]
 
 
+def lacks_rid(svc, target: str, verb: str) -> bool:
+    """A bare `<stack>` (or component) with a radio to name: its refusal is a usage error (`<stack>@<rid>`)."""
+    sid = target if svc.stack(target) is not None else (svc.stack_of(target) or "")
+    stack = svc.stack(sid) if sid else None
+    return "@" not in target and stack is not None and bool(
+        (verb in ("stop", "restart", "kill") and running_keys(svc, sid)) or eligible(stack, svc))
+
+
 def running_insts(svc, sid: str):
     """The running instances of `sid` when that is known in full: every running key resolves to its instance and no
     process of the stack runs unclaimed (no record, no token: `unclaimed`, one process-table read). Otherwise None,

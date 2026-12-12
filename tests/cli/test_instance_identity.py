@@ -37,14 +37,24 @@ def box(tmp_path, monkeypatch, capsys):
 def test_dod_1_a_bare_stack_is_refused_with_the_list_and_nothing_runs(box, rows, why, verb):
     # DoD test 1 (13.12.3). RED before K3: the bare stack started slot 0 (rc 0, run_action called).
     rc, out, calls = box(rows, "stack", verb, "kiss", "--yes")
-    assert (rc, calls) == (1, []) and out.err == f"ERR   {why}\n"
+    assert (rc, calls) == (2, []) and out.err == f"ERR   {why}\n"         # 2: the usage error, as `config`
 
 
 @pytest.mark.parametrize("argv", [("stack", "stop", "kiss", "--yes"), ("kill", "kiss", "--yes")])
 def test_a_bare_stop_or_kill_names_the_running_instances(box, monkeypatch, argv):
     monkeypatch.setattr(instances, "running_keys", lambda svc, sid: ["kiss@r1", "kiss@r3"], raising=False)
     rc, out, calls = box((R1, R3), *argv)
-    assert (rc, calls) == (1, []) and "kiss runs as kiss@r1 and kiss@r3: name one (kiss@r1)" in out.err
+    assert (rc, calls) == (2, []) and "kiss runs as kiss@r1 and kiss@r3: name one (kiss@r1)" in out.err
+
+
+@pytest.mark.parametrize("argv,why", [
+    (("stack", "start", "nosuch", "--yes"), "unknown stack or component 'nosuch'"),
+    (("kill", "meshcore", "--yes"), "meshcore can run on no enabled radio of the hardware list: add one on the Hardware page"),
+])
+def test_an_unknown_or_unrunnable_bare_target_stays_exit_1(box, argv, why):
+    # A bare name with no radio to name is a command error, not a usage error.
+    rc, out, calls = box((R1,), *argv)
+    assert (rc, calls) == (1, []) and out.err == f"ERR   {why}\n"
 
 
 def test_a_named_instance_on_a_radio_without_a_listed_copy_is_slot_0_there(box):

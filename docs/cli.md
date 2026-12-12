@@ -19,7 +19,7 @@ the same service layer ([architecture](architecture.md#package-layout)).
 - Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change nothing;
   `source-check` writes only its cache, `state/stackupdates.json`.
 - Exit codes: `0` success, `1` a command error (`ERR`), `2` a usage error, also a refused command form
-  printed as `ERR` (e.g. a bare `<stack>` that can run on several radios).
+  printed as `ERR` (e.g. a bare `<stack>` that must name its radio, `<stack>@<rid>`).
 - Help: `lhpc --help`, `lhpc <command> --help`, `lhpc help <topic>`.
 - Hidden flags: the console's detached jobs add `--web-result` and `--attempt-id` (`install`, `build`)
   and `--run-id` (`auto-install`); the systemd units' own: [deployment](deployment.md#run-it-under-systemd).
