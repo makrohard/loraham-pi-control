@@ -127,6 +127,7 @@ select = [
     "RUF",                    # ruff-specific
     "PIE", "PERF", "FURB", "C4", "ISC", "PYI", "EXE", "DTZ", "TRY", "BLE",
     "PLE", "PLW", "PLR0124",  # pylint errors + warnings + comparison-with-itself
+    "PLC0415",                # imports at the module top (a per-file ratchet, see per-file-ignores)
 ]
 ignore = [
     # Intentional patterns / false positives for a system-orchestration tool — the reason ruff's
@@ -171,3 +172,8 @@ ignore = [
 # risks a circular import at load time. Everything else in lhpc/ stays clean under default rules.
 "lhpc/core/services.py" = ["E402"]
 "lhpc/core/status.py" = ["E402"]
+# PLC0415 (imports at the module top) is a ratchet: it is checked only in the files named in the braces. A file
+# cleaned later joins them; the last one deletes this entry. An import stays in its function, marked
+# `# noqa: PLC0415 — <reason>`, only when it closes a load cycle, when the Pyodide demo lacks the module, or when
+# it keeps lhpc.core.usb_access out of the start path (tests/core/test_usb_access.py pins that).
+"!{lhpc/core/install.py,lhpc/core/radio_start.py,lhpc/core/service_webserver.py,lhpc/core/service_stop.py}" = ["PLC0415"]

@@ -149,7 +149,7 @@ USB_SETUP_HINT = "set up USB access first: the Hardware section's USB setup (a c
 def _scan(svc):
     """The attached USB devices as the service's System lists them (its sysfs root). A scan that fails reads as a
     listing that cannot be read, as usb_access.scan's own: Home and a start show that reason, never an error page."""
-    from . import usb_access
+    from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     try:
         return usb_access.scan(svc._system.sys_root)
     except OSError:
@@ -160,7 +160,7 @@ def stick_port(serial: str, port: str, found) -> tuple:
     """DEC-W35: (port, "") of a USB radio's stick now, or ("", why). A serial is resolved to the port sysfs lists it
     on (the stick may have been replugged anywhere); a serial-less radio's stick is its stored port, which must be
     listed. Start, verify and Detect all use this one answer; `found` is the caller's scan."""
-    from . import usb_access
+    from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     if found.listing is not usb_access.Probe.PRESENT:
         return "", "the USB device list cannot be read"
     if serial:
@@ -207,7 +207,7 @@ def usb_precheck(radio, model, system) -> str:
     """Table P (B5): "" when the radio may start, else the refusal. An SPI row always passes; a USB row is checked
     against the attached sticks and its node's access (usb_flow.start_precheck, which never raises). A node this
     account cannot open adds the USB setup's pointer (P10)."""
-    from . import usb_access, usb_flow
+    from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     effective, _configured, euid = _groups(system)
     v = usb_flow.start_precheck(radio, model, lambda: usb_access.scan(system.sys_root),
                                 lambda d: usb_access.node_access(d, effective, euid))
@@ -231,7 +231,7 @@ def doctor_usb(svc) -> list:
     """Table D (B5): the doctor's USB host findings for the hardware list's rows (usb_flow.doctor_usb_lines, never
     raises); [] without a valid list. The hotplug note's start record (Table K) is not written yet, so each USB
     radio's hotplug line reads unknown (a known gap of the B5 minimum)."""
-    from . import usb_access, usb_flow
+    from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     state = radios.load(svc._paths)
     if state.kind != radios.VALID:
         return []
@@ -435,7 +435,7 @@ def _access_line(svc, msg: str, no_access: bool) -> tuple:
     (the page shows it then); with the rule current and plugdev granted but not yet effective there is no box, so the
     line says the membership takes effect at the next login (W18-1) — only when it is PENDING; an effective member that
     still has no access is told so (G2-R12av6 H21), never to log in again."""
-    from . import usb_access
+    from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     if not no_access:
         return msg, False
     effective, configured, _euid = _groups(svc._system)
@@ -447,7 +447,7 @@ def _access_line(svc, msg: str, no_access: bool) -> tuple:
 
 
 def _account() -> str:
-    import pwd
+    import pwd  # noqa: PLC0415 — the Pyodide demo has no pwd
     try:
         return pwd.getpwuid(os.geteuid()).pw_name
     except KeyError:
@@ -473,7 +473,7 @@ def radio_list_lines(svc) -> list:
 def _usb_port_text(row, model, found) -> str:
     """The port a USB radio's stick is on now (stick_port), or why not, never a guess: an unreadable listing, two
     sticks with its serial, an unreadable serial on a stick of the row's model, or not attached."""
-    from . import usb_access
+    from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     port, why = stick_port(row.usb_serial, row.usb_port, found)
     if port:
         return port
@@ -492,7 +492,7 @@ def hardware_view(svc) -> dict:
     """B5 Hardware section: the hardware list's rows, each with its daemon's state on its own socket and, for a
     USB row, the sticks it can be bound to (usb_flow.usb_choices); the copybox when a USB row is listed and the
     host setup is not set (usb_access.setup_needed)."""
-    from . import usb_access, usb_flow
+    from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     state = radios.load(svc._paths)
     models = radio_models.load()
     found = _scan(svc)                              # the sticks to bind, and (B) to add as new USB radios
@@ -632,7 +632,7 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     the model's only band, the stick's serial (else its port), named `<short> <band>`. Fail-closed: no list, an
     invalid one, an unknown model, a stick not listed or held by a row, no free id, or the list's own save checks
     refuse it. (ok, message, copybox) — copybox when this account cannot open the stick's node."""
-    from . import usb_access, usb_flow
+    from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     state = radios.load(svc._paths)
     if state.kind == radios.ABSENT and not usb_first_list_ok(svc._paths):
         return False, no_list_notice(svc._paths), False          # the old [radio] configuration's own text
@@ -653,7 +653,7 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     if len(m.bands) != 1:
         return False, f"{m.id} runs {len(m.bands)} bands; adding it needs a band choice", False
     # DEC-W21: the stick's chip must answer as the picked model's before anything is written (Detect, on its bus).
-    from .radio_detect import run as detect
+    from .radio_detect import run as detect  # noqa: PLC0415 — it loads usb_access
     d = detect.detect_stick(svc, m.id, port)
     if d.outcome != "found":
         return False, "Not added: " + d.line + ("" if d.outcome == "refused" else
@@ -686,7 +686,7 @@ def bind_usb(svc, rid: str, port: str) -> tuple:
 def _bind_usb(svc, rid: str, port: str) -> tuple:
     """B5 U-4…U-7: bind radio `rid` to the stick listed on `port` now; (ok, message, copybox). The save is the
     hardware list's own (radios.save); while the radio is in use it is refused, and nothing re-binds by itself."""
-    from . import usb_access, usb_flow
+    from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     state = radios.load(svc._paths)
     old = next((r for r in state.radios if r.id == rid), None)
     model = radio_models.load().get(old.model) if old else None
@@ -1562,7 +1562,7 @@ def running_instances(svc, band: str, live: dict, procs=None) -> list:
     RUNNING, or DEGRADED when one of its own TCP listeners is absent, noted in component_note's words; one that does
     not is `stopped` (never another instance's state in `live`), without interfaces. The entry shows while at least
     one of its components runs. `live` is the snapshot's component statuses."""
-    from .status import component_note
+    from .status import component_note  # noqa: PLC0415 — status cycle
     on, out = {r.id for r in radios.load(svc._paths).radios if r.band == band}, []
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines()) if procs is None else procs
     listeners = None                                     # one /proc read for every row, only once an instance runs
