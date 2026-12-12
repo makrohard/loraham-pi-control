@@ -169,7 +169,7 @@ fi
 if [ "$PURGE" -eq 1 ]; then
 	printf '\nCOMPLETE removal of the runtime root and ALL its contents (config + secrets included):\n\n  %s\n\nThis cannot be undone.\n' "$TARGET_DIR"
 else
-	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/ docs/ README.md + controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
+	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/, the docs + README.md links, controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
 fi
 printf 'Managed stacks are STOPPED and VERIFIED before removal (clients before the shared daemon);\nif quiescence cannot be proven, this aborts and removes nothing.\n\n'
 if [ "$ASSUME_YES" -ne 1 ]; then
