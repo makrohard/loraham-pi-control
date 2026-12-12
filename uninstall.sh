@@ -403,8 +403,11 @@ if [ "$PURGE" -eq 1 ]; then
 	note "removed $TARGET_DIR (complete wipe)"
 else
 	step "Remove controller files (config, profiles and app data preserved)"
-	for sub in src venv logs build bin systemd docs README.md; do   # docs + README.md: bootstrap's links into src/
+	for sub in src venv logs build bin systemd; do
 		if [ -e "${TARGET_DIR}/${sub}" ] || [ -L "${TARGET_DIR}/${sub}" ]; then rm -rf -- "${TARGET_DIR:?}/${sub}"; note "removed ${sub}"; fi
+	done
+	for sub in docs README.md; do   # bootstrap's links into src/; a real file or dir there is the operator's
+		if [ -L "${TARGET_DIR}/${sub}" ]; then rm -f -- "${TARGET_DIR:?}/${sub}"; note "removed ${sub}"; fi
 	done
 	for e in "${TARGET_DIR}"/state/* "${TARGET_DIR}"/state/.[!.]* "${TARGET_DIR}"/state/..?*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue
