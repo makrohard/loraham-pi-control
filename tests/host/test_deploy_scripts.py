@@ -277,6 +277,37 @@ def test_install_refuses_foreign_state_entry(tmp_path, leftover):
     assert not (root / "src").exists()
 
 
+@pytest.mark.parametrize("then", ["install", "purge"])
+def test_old_remainder_with_doc_links_is_accepted(tmp_path, then):
+    """A box an older default uninstall left with the dangling `docs` + `README.md` links bootstrap
+    made: both scripts still take it as a remainder (install re-links them, purge removes the root)."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"; _remainder(root)
+    (root / ".lhpc-root").write_text('{"schema_version": 1, "root": "%s"}\n' % root)   # as install.sh writes it
+    (root / "docs").symlink_to("src/loraham-pi-control/docs")
+    (root / "README.md").symlink_to("src/loraham-pi-control/README.md")
+    fb = _fake_bin(tmp_path)
+    if then == "install":
+        _fake_toolchain(fb)
+        r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+        assert r.returncode == 0 and "not an uninstall remainder" not in r.stdout + r.stderr, r.stdout + r.stderr
+    else:
+        r = _run(UNINSTALL, ["--target", str(root), "--purge", "--yes"], home, fb)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert not root.exists()
+
+
+def test_install_refuses_a_real_docs_entry_in_a_remainder(tmp_path):
+    """Only the LINKS are a remainder: a real `docs/` dir is someone's data, so install refuses it."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"; _remainder(root)
+    (root / "docs").mkdir()
+    fb = _fake_bin(tmp_path)
+    r = _run(INSTALL, ["--target", str(root), "--no-service"], home, fb)
+    assert r.returncode != 0 and "not an uninstall remainder (found docs)" in r.stdout + r.stderr, r.stdout + r.stderr
+    assert not (root / "src").exists()
+
+
 def _fake_toolchain(fakebin: Path, *, clone_fails: bool = False, fail_render: str = "") -> None:
     """Fakes for a fast install.sh run with no venv and no network: `git clone` fails or makes an
     empty dir, and `python3.13` hands out a stub venv whose python/pip/lhpc succeed — except

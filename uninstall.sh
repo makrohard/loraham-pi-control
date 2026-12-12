@@ -101,11 +101,11 @@ has_triple() {
 # byte-identical in install.sh (tests/test_deploy_scripts.py asserts they match).
 APP_DATA="state/graywolf state/meshcom state/meshcore state/meshcore-webui state/openhop state/meshtasticd state/reticulum state/nomadnet state/lxmd state/sideband state/meshchat"
 is_app_data() { case " $APP_DATA " in *" $1 "*) return 0 ;; esac; case "$1" in state/r[1-9]|state/r[1-9][0-9]) return 0 ;; esac; return 1; }   # + an instance's state/<rid>
-is_remainder() {   # nothing but config/, backups/, .lhpc-root, profiles/ and app data; config present
+is_remainder() {   # nothing but config/, backups/, .lhpc-root, profiles/, app data and old doc links; config present
 	local e
 	for e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]* "$TARGET_DIR"/..?*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue
-		case "${e##*/}" in config|backups|.lhpc-root|profiles|state) ;; *) return 1 ;; esac
+		case "${e##*/}" in config|backups|.lhpc-root|profiles|state) ;; docs|README.md) [ -L "$e" ] || return 1 ;; *) return 1 ;; esac
 	done
 	for e in "$TARGET_DIR"/state/* "$TARGET_DIR"/state/.[!.]* "$TARGET_DIR"/state/..?*; do
 		[ -e "$e" ] || [ -L "$e" ] || continue

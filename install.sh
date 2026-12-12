@@ -116,7 +116,7 @@ while :; do
 	{ [ "$_anc" = "/" ] || [ "$_anc" = "." ]; } && break
 done
 # 2) freshness: absent, empty, or ONLY what a default uninstall keeps: config/, backups/, .lhpc-root,
-#    profiles/ and the stacks' app data under state/ — ONE list, byte-identical in uninstall.sh
+#    profiles/, the stacks' app data under state/ (+ the doc links an older uninstall left) — ONE list, byte-identical in uninstall.sh
 #    (tests/test_deploy_scripts.py asserts they match).
 APP_DATA="state/graywolf state/meshcom state/meshcore state/meshcore-webui state/openhop state/meshtasticd state/reticulum state/nomadnet state/lxmd state/sideband state/meshchat"
 if [ -e "$TARGET_DIR" ]; then
@@ -126,6 +126,8 @@ if [ -e "$TARGET_DIR" ]; then
 		[ -e "$_e" ] || [ -L "$_e" ] || continue
 		case "${_e##*/}" in
 			config|backups|.lhpc-root|profiles|state) no_symlink "$_e" ;;
+			# doc links an older default uninstall left (dangling); bootstrap re-creates them
+			docs|README.md) [ -L "$_e" ] || die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
 			*) die "$TARGET_DIR is not empty and not an uninstall remainder (found ${_e##*/}) — refusing." ;;
 		esac
 	done
