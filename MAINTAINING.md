@@ -69,6 +69,7 @@ the last one). What LHPC carries or accepts meanwhile, and what retires it:
 | [openhop-dev/openhop_core#156](https://github.com/openhop-dev/openhop_core/issues/156) (the login server logs the password) | accepted: the repeater log holds the admin password (maintainer, 2026-09-27) | upstream stops logging it |
 | [openhop-dev/openhop_core#133](https://github.com/openhop-dev/openhop_core/pull/133) (companion radio stats: noise floor) | MeshCore clients read the noise floor as 0 dBm | merged: give `loraham_radio.py` the `get_cached_noise_floor()` it probes |
 | [LoRaHAM/LoRaHAM_Daemon#10](https://github.com/LoRaHAM/LoRaHAM_Daemon/pull/10) (draft) | LHPC pins `makrohard/LoRaHAM_Daemon` | upstream takes it |
+| [pine64/libch341-spi-userspace#12](https://github.com/pine64/libch341-spi-userspace/pull/12), [#13](https://github.com/pine64/libch341-spi-userspace/pull/13), [#14](https://github.com/pine64/libch341-spi-userspace/pull/14) (the USB stick fixes) | LHPC pins `makrohard/libch341-spi-userspace` | upstream takes them |
 | [LoRaHAM/LoRaHAM_Voice#1](https://github.com/LoRaHAM/LoRaHAM_Voice/pull/1) (draft, the new daemon socket path) | LHPC pins `makrohard/LoRaHAM_Voice` | upstream takes it |
 | [meshtastic/web#1428](https://github.com/meshtastic/web/pull/1428) (mobile layout) | the console's Meshtastic web client has no phone layout | released upstream: move the web client pin |
 
