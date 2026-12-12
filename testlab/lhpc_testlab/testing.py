@@ -337,8 +337,9 @@ class LabServer:
         raise RuntimeError("lhpc web did not come up: "
                            + (self.root / "weblog.txt").read_text()[-2000:])
 
-    def stop(self) -> None:
-        """Stop `lhpc web` (when started) and the fakes the lab root's init/reset spawned (W389: they outlived it)."""
+    def stop(self, *, fakes: bool = True) -> None:
+        """Stop `lhpc web` (when started) and the fakes the lab root's init/reset spawned (W389: they outlived it).
+        fakes=False: a second console on a lab another server still runs leaves that lab's fakes up."""
         if self.proc is not None:
             self.proc.send_signal(signal.SIGTERM)
             try:
@@ -347,7 +348,8 @@ class LabServer:
                 self.proc.kill()
                 self.proc.wait(timeout=5)
             self.proc = None
-        stop_lab_fakes(self.root)
+        if fakes:
+            stop_lab_fakes(self.root)
         self._unlock()
 
 

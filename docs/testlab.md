@@ -144,6 +144,10 @@ LHPC_SLOW_BUILD=1 SLOW_CPUS=0.25 SLOW_MEM=416m SLOW_WRITE_IOPS=120 SLOW_READ_IOP
   python -m pytest testlab/tests/slowbuild -q   # slow-build lane: only inside the throttled container
 ```
 
+With `LHPC_OFFLINE_CONSOLE=1` (set in CI, needs the lab image) the acceptance lane also starts a second
+console whose fetches go to a closed proxy and checks that meshtastic's Update confirmation and the dashboard
+answer within 15 s.
+
 **From a worktree, prefix these with `PYTHONPATH=$PWD:$PWD/testlab`** (or re-run
 `pip install -e . && pip install -e ./testlab` there): the lab lanes' console and CLI
 subprocesses import `lhpc` and `lhpc_testlab` from the editable installs, i.e. whichever checkout was

@@ -210,7 +210,9 @@ jobs:
                 # LHPC_CHAIN_HEAVY=1: this runner is NATIVE (aarch64 or x86_64, not nested
                 # emulation), so the START legs of the binary stacks (the meshcom
                 # qemu-system-xtensa, meshtastic on aarch64) can actually boot and be verified here.
-                DISPLAY=:99 LHPC_ACCEPTANCE=1 LHPC_CHAIN_HEAVY=1 \
+                # LHPC_OFFLINE_CONSOLE=1: a second console with its fetches sent to a closed proxy must answer
+                # the Update confirmation of meshtastic and the dashboard within 15 s (test_console_offline.py).
+                DISPLAY=:99 LHPC_ACCEPTANCE=1 LHPC_CHAIN_HEAVY=1 LHPC_OFFLINE_CONSOLE=1 \
                   python -m pytest testlab/tests/acceptance -q -rs
                 # CI=true: the container does not inherit CI from the runner, and under CI a missing
                 # Chromium FAILS the browser lane instead of skipping it (test rule E7).
