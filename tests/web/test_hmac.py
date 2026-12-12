@@ -72,10 +72,11 @@ def test_disabled_omits_the_bridge_password_arg(tmp_path):
 def test_secret_value_never_appears_in_action_results(tmp_path):
     svc = _svc(tmp_path)
     xr = _xr_pw(tmp_path)
-    results = [svc.hmac_set_secret("meshcom", "enable"), svc.hmac_set_secret("meshcom", "renew")]
-    token = xr.read_text().strip()
-    for r in results:
-        assert token not in r.summary and not any(token in d for d in r.details)
+    # each action is checked against its own token, over the whole result (summary, details, data, next commands)
+    for action in ("enable", "renew"):
+        r = svc.hmac_set_secret("meshcom", action)
+        token = xr.read_text().strip()
+        assert token and token not in repr(r), action
 
 
 def test_rollback_when_the_secret_file_write_fails(tmp_path, monkeypatch):
