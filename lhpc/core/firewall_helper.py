@@ -1057,8 +1057,8 @@ def _fsync_dir(path):
 
 def recover(sysx, p):
     """Deterministic finish-or-rollback of an interrupted apply/reset BEFORE any load/check
-    (plan P1-C, P2-1). The journal binds the transaction to txid + the OLD-canonical and
-    NEW-staged snapshot hashes; the new snapshot is written to a STAGING name and promoted to
+    (plan P1-C, P2-1). The journal records the staging name, the NEW-staged snapshot hash and
+    the old snapshot (for a rollback); the new snapshot is written to a STAGING name and promoted to
     canonical by an atomic rename only after a verified live load. Recovery reads the ACTUAL
     on-disk hashes to decide, so the begin+new-snapshot window is unambiguous.
 
