@@ -46,3 +46,7 @@ def test_use_manifest_drops_all_that_was_read_from_the_old_manifest(tmp_path):
     assert svc.controller() is None
     assert svc._gps_stacks() == frozenset() and svc._gps_consumer_ids() == frozenset()
     assert svc.build_snapshot() is not primed
+
+    svc.use_manifest(default_manifest_path())            # and back, as the lab does: read again, not left blank
+    assert len(svc.stacks()) > 1 and svc.controller() is not None
+    assert svc._gps_stacks() and svc._gps_consumer_ids()
