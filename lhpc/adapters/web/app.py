@@ -68,6 +68,7 @@ from lhpc.core import hotplug as _hotplug
 from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
 from lhpc.core import meshcore_mode as _meshcore_mode
+from lhpc.core import netbudget as _netbudget
 from lhpc.core import open_ports as _open_ports
 from lhpc.core import radios as _radios_mod
 from lhpc.core import rflog as _rflog
@@ -435,6 +436,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     """Build the Flask app. `service_factory` is injectable for tests."""
     app = Flask(__name__)
     factory: ServiceFactory = service_factory or ControllerService
+    _serve = app.wsgi_app
+
+    def _budgeted(environ, start_response):     # every route: a page never waits out network retries (netbudget)
+        with _netbudget.request():
+            return _serve(environ, start_response)
+    app.wsgi_app = _budgeted
     service = factory()
     # PERSISTENT signed-session/CSRF secret (survives restarts; not reset by "Reset to
     # default"). Fail-safe: if the runtime secret can't be read/created, fall back to a
@@ -2596,9 +2603,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash(f"{'Restarting' if op == 'restart' else 'Starting'} '{target}' — follow it "
                       "in the banner.", "ok")
             return _redirect_for(target, rid)
-        result = service.run_action(op, target, apply=True, source=source,
-                                    cascade=cascade, band=band, purge=purge, inst=inst,
-                                    expect_heads=_warned_heads() if op == "update" else None)
+        with _netbudget.patient():                  # the confirmed operation keeps its retries (only reads fail fast)
+            result = service.run_action(op, target, apply=True, source=source,
+                                        cascade=cascade, band=band, purge=purge, inst=inst,
+                                        expect_heads=_warned_heads() if op == "update" else None)
         if op == "update" and not result.ok and _pin_refusal(result):
             # The inline Update's pin refusal is shown on the confirm page itself, with the same
             # ways out (self-update first) as the dry run's — not flattened into a flash.

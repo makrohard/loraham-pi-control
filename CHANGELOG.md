@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Console: on a box without internet or DNS, Update/Install answers without waiting for retries; installs and
+  updates keep their retries.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

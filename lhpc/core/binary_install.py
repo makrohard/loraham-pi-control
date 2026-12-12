@@ -41,10 +41,11 @@ import sys
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
 
-from . import runtime_fs, source_registry, validators
+from . import netbudget, runtime_fs, source_registry, validators
 from .paths import PathContainmentError, Paths
 
 INDEX_SCHEMA = 3                  # index-v3: a list of entries per stack, newest first
@@ -156,11 +157,15 @@ def _transient(exc) -> bool:
     return isinstance(exc, (TimeoutError, ConnectionError, socket.gaierror, http.client.HTTPException))
 
 
+class _Deadline(BinaryInstallError):
+    """The download's deadline passed."""
+
+
 def _left(url: str, end: float) -> float:
     """The time left to the download's deadline, read once per decision; past it, the typed refusal."""
     left = end - time.monotonic()
     if left <= 0:
-        raise BinaryInstallError(f"download of {url} did not finish within {_DEADLINE_S:.0f} s — try again later")
+        raise _Deadline(f"download of {url} did not finish within {_DEADLINE_S:.0f} s — try again later")
     return left
 
 
@@ -175,9 +180,35 @@ def _read(resp, url: str, end: float) -> bytes:
     return chunk
 
 
+_FAST_S = 10.0    # a console request's one read: connect + body
+_FAST_HINT = "the page does not wait for retries; check the box's internet connection and try again"
+
+
+def _once(url: str, attempt):
+    """A console request's read (netbudget): ONE attempt within `_FAST_S` (or the request's time left), no retry
+    waits; a transfer failure is the typed refusal naming the host."""
+    host = urllib.parse.urlsplit(url).hostname or url
+    limit = netbudget.limit(_FAST_S)
+    if limit is None:
+        raise BinaryInstallError(f"could not read {host} (the page's network time is spent): {_FAST_HINT}")
+    try:
+        return attempt(time.monotonic() + limit)
+    except _Deadline:
+        reason = f"no answer within {limit:.0f} s"
+    except BinaryInstallError:
+        raise
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as exc:
+        if not _transient(exc):
+            raise BinaryInstallError(f"download failed: {exc}") from None
+        reason = exc.reason if type(exc) is urllib.error.URLError else exc     # an HTTPError names its code
+    raise BinaryInstallError(f"could not read {host} ({reason}): {_FAST_HINT}")
+
+
 def _retrying(url: str, attempt):
     """`attempt(end)` until it succeeds, with P1's waits after a transfer failure; any other failure, the last one,
-    or the deadline ends it with the typed refusal."""
+    or the deadline ends it with the typed refusal. On a console request: one attempt (`_once`)."""
+    if netbudget.fail_fast():
+        return _once(url, attempt)
     end = time.monotonic() + _DEADLINE_S
     for planned in (*_RETRY_WAITS, None):
         try:

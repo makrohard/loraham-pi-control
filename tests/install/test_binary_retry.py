@@ -291,3 +291,42 @@ def test_the_wait_is_never_negative_when_the_clock_moves_between_two_reads(net, 
     net.script += [_http(504)] * 6
     with pytest.raises(bi.BinaryInstallError, match="did not finish within 600 s"):
         bi.download_artifact(_entry(), net.dest)
+
+
+@pytest.fixture
+def page(net, monkeypatch):
+    """A console request thread (netbudget) on the `net` clock."""
+    from lhpc.core import netbudget
+    monkeypatch.setattr(netbudget, "clock", lambda: net.now[0])
+    with netbudget.request():
+        yield netbudget
+
+
+def test_a_page_reads_once_and_names_the_host_instead_of_waiting(net, page):
+    net.script += [_http(504)] * 6
+    with pytest.raises(bi.BinaryInstallError, match=r"could not read github\.com \(.*504.*\): the page does not wait"):
+        bi._http_get(URL, 1 << 20)
+    assert (net.waits, len(net.calls)) == ([], 1)
+
+
+def test_a_pages_read_ends_at_its_10_s_limit_not_the_600_s_deadline(net, page):
+    def tick():
+        net.now[0] += 6.0                                 # each body read takes 6 s: the second ends past 10 s
+    net.script.append(_Body(DATA, on_read=tick))
+    with pytest.raises(bi.BinaryInstallError, match=r"could not read github\.com \(no answer within 10 s\)"):
+        bi.download_artifact(_entry(), net.dest)
+    assert (net.now[0], len(net.calls), net.dest.exists()) == (12.0, 1, False)
+
+
+def test_a_page_whose_network_time_is_spent_starts_no_read(net, page):
+    net.now[0] += 44.5
+    with pytest.raises(bi.BinaryInstallError, match="network time is spent"):
+        bi._http_get(URL, 1 << 20)
+    assert net.calls == []
+
+
+def test_the_confirmed_operation_of_a_page_keeps_the_retries(net, page):
+    net.script += [_http(504)] * 6
+    with page.patient(), pytest.raises(bi.BinaryInstallError, match="download failed: HTTP Error 504"):
+        bi.download_artifact(_entry(), net.dest)
+    assert net.waits == [0, 5, 15, 45, 120]
