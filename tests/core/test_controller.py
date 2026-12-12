@@ -468,6 +468,7 @@ def test_self_update_apply_blocked_by_unsafe_identity(identity_svc):
 def test_self_update_apply_not_blocked_when_not_self_hosted(tmp_path, monkeypatch):
     """A NOT-self-hosted deployment (no in-root checkout) must NOT be blocked by the identity
     gate — self-update proceeds via the normal repo_root() mechanism."""
+    monkeypatch.setattr(selfupdate, "repo_root", lambda: None)   # no git in the checkout under test (as :207)
     svc = ControllerService(system=RealSystem(), paths=Paths(runtime_root=tmp_path))
     assert svc.controller_identity_live()["status"] == "not_applicable"
     # No git repo here, so apply fails LATER for a benign reason — but NOT identity_unsafe.
