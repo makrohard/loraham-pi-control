@@ -25,7 +25,7 @@ socket consumer, never a radio owner: every frame goes out through the daemon in
 | param | default | notes |
 |---|---|---|
 | `kiss_port` | `8001` on r1 | + 133 per radio: 8001 + 133 × (n − 1) on rN |
-| `rx_freq` / `tx_freq` | 433: `433.775` / `433.775` · 868: `869.525` / `869.525` | 433.775 both ways is what stock ESP32 trackers (CA2RXU, OE5BPA) use; set the classic RX 433.775 / TX 433.900 split here if wanted. 868 uses the 869.4–869.65 MHz sub-band |
+| `rx_freq` / `tx_freq` | 433: `433.775` / `433.775` · 868: `869.525` / `869.525` | 433.775 both ways is what stock ESP32 LoRa-APRS trackers use; set the classic RX 433.775 / TX 433.900 split here if wanted. 868 uses the 869.4–869.65 MHz sub-band |
 | `kiss_bind` | `127.0.0.1` | allow-list — a LAN CIDR or `0.0.0.0/0` exposes the listener (no auth); drives the managed firewall |
 | `kiss_host` | `127.0.0.1` | bind host (advanced) |
 | `data_socket` / `conf_socket` | `/tmp/loraf-<rid>.sock` / `/tmp/loraconf-<rid>.sock` | advanced; the instance's radio |
