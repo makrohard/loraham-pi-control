@@ -2726,6 +2726,27 @@ def test_failed_first_install_whose_table_state_is_unreadable_does_not_claim_res
     assert len(reads) == 2
     detail = _json.loads((tmp_path / "run" / "check.json").read_text())["detail"]
     assert "restored" not in detail.replace("NOT restored", "")
+    assert detail == "apply failed at mismatch; no previous ruleset; table absence not verified (error)"
+
+
+def test_failed_first_install_prints_what_failed_and_claims_no_previous_ruleset(tmp_path, capsys):
+    import json as _json
+
+    from lhpc.core import firewall_helper as fh
+    etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
+    _seed_meta(etc)
+    cand = _candidate()
+    other = _candidate()
+    other["proxy_ingress"][0]["port"] = 9444
+    sysx = _FakeSys()
+    sysx.listing = _expected_live_json(other)             # no snapshot; verify mismatches
+    p = tmp_path / "c.json"
+    p.write_text(_json.dumps(cand))
+    assert fh.op_apply(sysx, str(p), etc_dir=etc, run_dir=run) == fh.EXIT_FAIL
+    assert ["nft", "destroy", "table", fh.TABLE_FAMILY, fh.TABLE_NAME] in sysx.calls   # the new table went
+    detail = _json.loads((tmp_path / "run" / "check.json").read_text())["detail"]
+    assert detail == "apply failed at mismatch; no previous ruleset; no new table remains"
+    assert capsys.readouterr().out.splitlines() == [detail]   # the operator reads the same words
 
 
 def test_apply_refuses_owned_table_with_missing_snapshot(tmp_path):

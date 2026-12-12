@@ -6,6 +6,8 @@
   networks. MeshCore refuses a GPS file another account created.
 - Firewall: a rule for one host (an open port from one address, or one address in an allow list) now
   applies; before, every apply failed its own check and was rolled back.
+- Firewall: a failed apply now prints why it failed and what was undone; a first install no longer claims it
+  restored a previous ruleset.
 
 Upgrading from 0.16.6
 
