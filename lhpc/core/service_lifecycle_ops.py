@@ -1822,7 +1822,7 @@ class LifecycleOpsMixin:
                        f"(lhpc stack start {instances.named(self, stack.id, inst)})")
                 continue
             cfg_band = self.launch_band(stack.id) if self.stack_bands(stack.id) else (band or "")
-            notes, unverified = life._cancel_post_runners(comp, cfg_band or None)
+            notes, unverified = life._cancel_post_runners(comp, cfg_band or None, rid=getattr(inst, "rid", "") or None)
             out.extend(f"    {n}" for n in notes)
             if unverified:
                 record(comp, stack, Outcome.UNVERIFIED,

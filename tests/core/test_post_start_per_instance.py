@@ -1,6 +1,7 @@
 """K8f S4-3 (K8F-S4-DESIGN-v4 S4b/S4c rows in service_lifecycle_ops): a start, a post-start re-run and the post-start
 outcome lines are about the instance the operator named or the instance that runs, never the fallback radio of the
 band. Two radios on 433 (r1, r2)."""
+import dataclasses
 import json
 import subprocess
 import sys
@@ -8,18 +9,18 @@ import sys
 import pytest
 import radios_fixture
 
-from lhpc.core import instances
+from lhpc.core import commands, instances
 from lhpc.core import runtime_fs
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ControllerService
 from seams import seed_framing_driver
 
 
-def _svc(tmp_path, r2=radios_fixture.R2, r1=radios_fixture.R1):
+def _svc(tmp_path, r2=radios_fixture.R2, r1=radios_fixture.R1, listeners=()):
     radios_fixture.write(tmp_path, (r1, r2))                         # r1 on 433, r2 on 433 unless named
     seed_framing_driver(tmp_path)                                     # a Reticulum node built at the pins
-    return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    return ControllerService(system=FakeSystem(listeners=list(listeners)).system, paths=Paths(runtime_root=tmp_path))
 
 
 def test_a_poststart_judges_the_identity_of_its_own_instance(tmp_path):
@@ -195,3 +196,92 @@ def test_a_running_instance_without_a_verified_main_owns_no_post_record(tmp_path
 def _steps_at(path, label, outcome):
     path.write_text(json.dumps({"steps": [{"kind": "exec", "label": label, "outcome": outcome, "rc": 0,
                                            "attempts": 1, "elapsed_s": 1.0}]}))
+
+
+@pytest.mark.needs_session
+def test_a_poststart_rerun_on_one_radio_keeps_the_other_radios_result(tmp_path, set_call):
+    # intended: `lhpc stack poststart meshtastic@r2` re-runs r2's post-start only: r1's required-result file and its
+    # "NOT applied ... re-apply with" status line stay. red on b8da243c: the re-run's runner cancel took the binding
+    # of the first verified main of ANY radio on the band (r1's record lists first) and deleted r1's result file
+    ports = (4403, 9443, 4536, 9576)                                 # r1's and r2's API and web ports: both RUNNING
+    svc = _svc(tmp_path, listeners=[Listener("ipv4", "0.0.0.0", p, p) for p in ports]
+               + [Listener("ipv4", "127.0.0.1", p, p + 1) for p in ports])
+    set_call(svc)
+    life = svc._lifecycle()
+    stack = svc.stack("meshtastic")
+    comp = stack.component("meshtastic")
+    # records list by file name `<comp>__<band>__<pid>__<nonce>`: r1 gets the smaller pid string, so it lists first
+    procs = sorted((_process(), _process()), key=lambda p: str(p.pid))
+    result = {}
+    try:
+        for rid, p in zip(("r1", "r2"), procs, strict=True):
+            assert life.record_launch(stack, comp, p.pid, "433", ident=life._capture_identity(p.pid), role="",
+                                      extra={"rid": rid})
+            binding = life._binding_for(comp.id, "433", instances.copy_of(svc, "meshtastic", rid)[0])
+            assert binding is not None, rid
+            result[rid] = life.paths.under("state", "post", life.required_result_leaf(binding))
+            runtime_fs.ensure_dir(life.paths, result[rid].parent)
+            result[rid].write_text(json.dumps({"v": 1, "meta": {"comp": comp.id, "band": "433", "role": "required"},
+                                               "binding": binding, "done": True,
+                                               "steps": [{"kind": "exec", "label": f"region-{rid}",
+                                                          "outcome": "exhausted", "rc": 0, "attempts": 3,
+                                                          "elapsed_s": 9.0}]}))
+        before = [ln.strip() for ln in svc.status("meshtastic").details if "region-r1" in ln]
+        assert len(before) == 1 and "NOT applied" in before[0] and before[0].endswith("meshtastic@r1"), before
+        target, r2 = instances.parse_target(svc, "meshtastic@r2", "start")[:2]
+        assert svc.save_config_bundle("meshtastic", values={"node_name": "Node R2", "node_short": "NR2"}, inst=r2).ok
+        res = svc.poststart(target, apply=True, inst=r2)
+        assert procs[0].poll() is None and procs[1].poll() is None, res.details
+        assert result["r1"].exists(), res.details
+        assert [ln.strip() for ln in svc.status("meshtastic").details if "region-r1" in ln] == before, res.details
+    finally:
+        for p in procs:
+            _end(p)
+
+
+def _post_runner(life, stack, comp, band, rid):
+    """A REAL live detached post-start runner of `comp` on radio `rid`, bound to that radio's verified main and
+    recorded as spawn_post_start records it (its rid included)."""
+    binding = life._binding_for(comp.id, band, commands.Instance(rid))
+    assert binding is not None, rid
+    p = _process()
+    result = life.paths.under("state", "post", f"runner-{rid}.json")
+    assert life.record_launch(stack, comp, p.pid, band, ident=life._capture_identity(p.pid), role="post",
+                              binding=binding, extra={"post_uid": f"u{p.pid}", "result_path": str(result),
+                                                      "log_path": str(result), "rid": rid})
+    return p
+
+
+@pytest.mark.needs_session
+@pytest.mark.parametrize("act", ["stop", "start", "arm-failure"])
+def test_one_radios_stop_start_or_failed_arm_leaves_the_other_radios_post_runner(tmp_path, monkeypatch, act):
+    # intended: r1 and r2 each run a verified main and a live detached post-start runner; a stop of r2's instance,
+    # a new launch on r2 (its preflight cancel) and a failed arm of r2's new runner each cancel r2's runners only:
+    # r1's runner keeps running and keeps its record. red on b8da243c: the runner cancel took every post record of
+    # the band (no rid), so r1's runner was SIGTERMed
+    svc = _svc(tmp_path)
+    life = svc._lifecycle()
+    stack = svc.stack("meshtastic")
+    comp = stack.component("meshtastic")
+    r2 = instances.parse_target(svc, "meshtastic@r2", "start")[1]
+    procs = []
+    try:
+        for rid in ("r1", "r2"):
+            procs += [_live_main(life, stack, comp, rid, "433"), _post_runner(life, stack, comp, "433", rid)]
+        r1_runner = procs[1]
+        if act == "stop":
+            life.stop(comp, band="433", rid="r2")
+        elif act == "start":                                         # a launch that exits at once: only its preflight
+            life.start(stack, dataclasses.replace(comp, run_argv=(sys.executable, "-c", "pass"), resources=()),
+                       {}, "433", inst=r2)
+        else:
+            def boom(fd):
+                raise OSError("EPIPE")
+            monkeypatch.setattr(life, "_arm", boom)
+            life.spawn_post_start(stack, dataclasses.replace(comp, post_steps=(
+                {"kind": "tcp_send", "port": 9, "data": "A\n", "optional": True},)), {}, "433", inst=r2)
+        assert r1_runner.poll() is None, act
+        assert [r["pid"] for r in life.owned_records(comp.id, "433", role="post", rid="r1")] == [r1_runner.pid]
+    finally:
+        for p in procs:
+            _end(p)

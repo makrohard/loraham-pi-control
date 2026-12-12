@@ -448,7 +448,7 @@ def test_poststart_refuses_bad_identity_before_any_runner_cancellation(tmp_path,
     svc = _svc(tmp_path)
     cancelled = []
     monkeypatch.setattr(Lifecycle, "_cancel_post_runners",
-                        lambda self, comp, band=None: cancelled.append(comp.id) or ([], []),
+                        lambda self, comp, band=None, rid=None: cancelled.append(comp.id) or ([], []),
                         raising=False)
     # legacy licensed global that a normal start refuses
     cfgmod2.save_operator_config(Paths(runtime_root=tmp_path), "XX0XXA-12")
@@ -595,7 +595,7 @@ def test_poststart_config_change_after_preflight_refuses_before_cancellation(tmp
     assert svc.set_operator_identity(callsign="XX0XXA").ok               # preflight will PASS
     cancelled = []
     monkeypatch.setattr(Lifecycle, "_cancel_post_runners",
-                        lambda self, comp, band=None: cancelled.append(comp.id) or ([], []),
+                        lambda self, comp, band=None, rid=None: cancelled.append(comp.id) or ([], []),
                         raising=False)
     # every component reports RUNNING so the pre-pass actually judges it
     class _St:
