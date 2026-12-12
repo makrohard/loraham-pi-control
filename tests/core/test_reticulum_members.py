@@ -426,7 +426,7 @@ def test_a_failed_join_releases_the_daemon_band_it_brought_up(tmp_path):
 
     from lhpc.core.outcomes import CompResult
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    order = [(None, types.SimpleNamespace(id=c)) for c in ("loraham-daemon", "rns")]
+    order = [(types.SimpleNamespace(id="rns"), types.SimpleNamespace(id=c)) for c in ("loraham-daemon", "rns")]
 
     class Life:
         stopped = []

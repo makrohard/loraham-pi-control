@@ -1274,6 +1274,12 @@ def stop_scope(svc, sid: str, comp, inst, band: str) -> dict:
                                                                                             with_bases(svc, sid, inst))}
 
 
+def stop_instance(svc, life, sid: str, comp, inst, band: str):
+    """Lifecycle.stop of one instance's component, scoped as the public stop scopes it (`stop_scope`: its rid, token
+    and own endpoints); without an instance the whole component."""
+    return life.stop(comp, band=band, **stop_scope(svc, sid, comp, inst, band))
+
+
 def node_endpoints(svc, insts) -> list:
     """The MeshCore node endpoints instances `insts` serve, each by its own running mode at its own (saved-base)
     addresses (K8f S4-5, DEC-W409ah): status readiness, an instance's view and the stop check read them."""

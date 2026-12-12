@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Two radios running the same stack: a failed start or a post-start re-run on one radio no longer stops the
+  other radio's service or drops its post-start warning.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

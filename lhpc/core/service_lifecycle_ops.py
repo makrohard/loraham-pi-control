@@ -903,7 +903,7 @@ class LifecycleOpsMixin:
                 # typed row names what stayed up and why. A start blocked only on a manual step
                 # (chat's TUI) is not failed and keeps its daemon up for the operator.
                 run.out += self._roll_back_start(run.life, prep.order, run.results,
-                                                 prep.cfg_band, run.daemon_launched, run.joined)
+                                                 prep.cfg_band, run.daemon_launched, run.joined, inst=prep.inst)
             return self._finalize_start(prep, run, failed, required_manual)       # PHASE 5
 
     def _prepare_from_fresh_evidence(self, target: str, band: str, stop_owners: bool,
@@ -1528,7 +1528,7 @@ class LifecycleOpsMixin:
                 # (`auto` softens exactly the upstream-missing states — see _gps_feed_admission.)
                 ready_ok, ev = self._gps_feed_admission(comp, prep.inst)
                 if not ready_ok:
-                    cleanup = life.stop(comp, band=cfg_band, rid=inst.rid or None)
+                    cleanup = instances.stop_instance(self, life, stack.id, comp, inst, cfg_band)
                     record(comp, stack, Outcome.UNVERIFIED,
                            f"GPS feed never reached its source ({ev}); cleanup: "
                            + ("stopped" if cleanup.outcome == Outcome.STOPPED
@@ -1538,7 +1538,7 @@ class LifecycleOpsMixin:
             elif comp.readiness == "endpoint":
                 ready_ok, ev = self._ready_endpoints_present(comp, inst)
                 if not ready_ok:
-                    cleanup = life.stop(comp, band=cfg_band, rid=inst.rid or None)
+                    cleanup = instances.stop_instance(self, life, stack.id, comp, inst, cfg_band)
                     record(comp, stack, Outcome.UNVERIFIED,
                            f"ready endpoint(s) never came up ({'; '.join(ev)})"
                            + self._conflicting_service_hint(comp)
@@ -1555,7 +1555,7 @@ class LifecycleOpsMixin:
             required_ok, post_summary = self._run_post_start(life, stack, comp, comp_cfg, cfg_band,
                                                              announce=announcer, inst=prep.inst)
             if required_ok is False:
-                cleanup = life.stop(comp, band=cfg_band, rid=inst.rid or None)
+                cleanup = instances.stop_instance(self, life, stack.id, comp, inst, cfg_band)
                 record(comp, stack, Outcome.UNVERIFIED,
                        f"required post-start failed: {post_summary}; cleanup: "
                        + ("stopped" if cleanup.outcome == Outcome.STOPPED
@@ -1622,12 +1622,12 @@ class LifecycleOpsMixin:
                             next_commands=[f"lhpc status {target}", f"lhpc logs {target}",
                                            f"lhpc stack stop {instances.named(self, target, prep.inst, prep.cfg_band)}"])
 
-    def _roll_back_start(self, life, order, results, band: str, daemon_launched, joined: str = "") -> list[str]:
+    def _roll_back_start(self, life, order, results, band: str, daemon_launched, joined: str = "", inst=None) -> list[str]:
         """The roll-back of a FAILED start (finding 64): stop again what THIS start launched,
         last started first, and return the detail lines.
 
         * A component this start launched and verified (`rollback_ids`) gets the
-          identity-verified stop of `Lifecycle.stop` (SIGTERM only), and its `start` row in
+          identity-verified stop of its instance (`instances.stop_instance`, SIGTERM only), and its `start` row in
           `results` is replaced in place: the outcome becomes the stop's (STOPPED, or
           STILL_RUNNING / UNVERIFIED / ENDPOINT_STILL_PRESENT with ownership retained) and the
           summary gains "; rolled back: <the stop's summary>" — so nothing downstream reads a
@@ -1639,7 +1639,7 @@ class LifecycleOpsMixin:
         * Nothing that ran before this start (ALREADY_HEALTHY, a band already served) is
           touched, and no marker: a running-band marker this start wrote stays until the next
           stop of its stack retires it."""
-        by_id = {c.id: c for _, c in order}
+        by_id = {c.id: (s.id, c) for s, c in order}            # each component with its stack id
         lines: list[str] = []
 
         def note(cr):
@@ -1648,7 +1648,7 @@ class LifecycleOpsMixin:
         for cid in rolled:
             i = next(i for i, r in enumerate(results)
                      if r.component == cid and r.action == "start")
-            cr = life.stop(by_id[cid], band=band)      # a joined rns step is never rolled back: it is its order's last
+            cr = instances.stop_instance(self, life, *by_id[cid], inst, band)  # a joined rns step is never rolled back: its order's last
             results[i] = dataclasses.replace(
                 results[i], outcome=cr.outcome,
                 summary=f"{results[i].summary}; rolled back: {cr.summary}")
@@ -1665,7 +1665,7 @@ class LifecycleOpsMixin:
                                     summary=f"{b} MHz instance this start launched left running: "
                                             f"{why}")
                 else:
-                    cr = life.stop(by_id[self.DAEMON_ID], band=b)
+                    cr = life.stop(by_id[self.DAEMON_ID][1], band=b)
                 results.append(cr)
                 note(cr)
         return lines
