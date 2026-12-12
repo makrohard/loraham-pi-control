@@ -8,7 +8,7 @@
 - `lhpc uninstall --yes` with no stack named also removes the stacks installed from a binary (daemon,
   Meshtastic, MeshCom) instead of stopping at their files.
 - `bootstrap-deps.sh` removes its temporary files when it ends, and `--with-gps` on a PC with a hardware
-  clock says that gpsd is not installed instead of claiming the time source brings it.
+  clock says that gpsd is not installed by this run instead of claiming the time source brings it.
 
 ## 0.16.7
 
