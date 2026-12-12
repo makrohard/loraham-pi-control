@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `lhpc uninstall --yes` with no stack named also removes the stacks installed from a binary (daemon,
+  Meshtastic, MeshCom) instead of stopping at their files.
+
 ## 0.16.6
 
 0.16.6 is a patch release; nothing breaks.

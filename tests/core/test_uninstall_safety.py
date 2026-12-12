@@ -119,6 +119,26 @@ def test_uninstall_removes_unshared_owned_source(tmp_path):
                                        "src/loraham-kiss-tnc") is None
 
 
+@pytest.mark.contract
+@pytest.mark.safety("P0.5")
+def test_bare_uninstall_on_a_mixed_box(tmp_path, monkeypatch, binary_receipt):
+    # A box with the daemon installed from a binary AND an owned kiss checkout: a bare
+    # uninstall ("all") retires the binary install first and removes the checkout, both.
+    from lhpc.core import binary_receipt as brx
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    _mksrc(tmp_path, "loraham-kiss-tnc")
+    _own(tmp_path, "loraham-kiss-tnc", ("loraham-kiss-tnc", "loraham-kiss-serial"))
+    svc = _bind_identity(_svc(tmp_path), tmp_path / "src" / "loraham-kiss-tnc", _KISS_REMOTE)
+    binary_receipt(svc)
+    proof = tmp_path / svc.binary_spec("daemon").proof_paths[0]
+    res = svc.uninstall("", apply=True)
+    assert res.ok, (res.summary, res.details)
+    assert brx.receipt_state(svc._paths, "daemon")[0] == "absent" and not proof.exists()
+    assert not (tmp_path / "src" / "loraham-kiss-tnc").exists()
+    assert source_registry.read_record(Paths(runtime_root=tmp_path),
+                                       "src/loraham-kiss-tnc") is None
+
+
 # --- M2: ownership + dirty gates -----------------------------------------------------------
 
 def test_uninstall_refuses_unknown_tree(tmp_path):

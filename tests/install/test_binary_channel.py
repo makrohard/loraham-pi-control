@@ -1044,6 +1044,57 @@ def test_uninstall_retires_binary(tmp_path, monkeypatch, binary_receipt):
     assert any("binary" in d for d in res.details)
 
 
+def test_uninstall_of_a_component_keeps_the_binary_install(tmp_path, monkeypatch, binary_receipt):
+    """A COMPONENT target never retires the whole stack's binary install."""
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    binary_receipt(svc)
+    proof = tmp_path / svc.binary_spec("daemon").proof_paths[0]
+    svc.uninstall("loraham-daemon", apply=True)
+    assert brx.receipt_state(svc._paths, "daemon")[0] == "valid" and proof.exists()
+
+def test_bare_uninstall_retires_the_binary_install(tmp_path, monkeypatch, binary_receipt, capsys):
+    """`lhpc uninstall --yes` (no target = all), through the CLI's own apply flow, retires a binary
+    install as the named uninstall does — its files are not met as sources without a record."""
+    from lhpc.adapters.cli.main import _apply_flow
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    binary_receipt(svc)
+    proof = tmp_path / svc.binary_spec("daemon").proof_paths[0]
+    rc = _apply_flow(lambda a: svc.uninstall("", apply=a), yes=True)
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert brx.receipt_state(svc._paths, "daemon")[0] == "absent" and not proof.exists(), out
+    assert "no ownership record" not in out
+
+
+@pytest.mark.parametrize("mode", ["bare", "named", "preview", "locked"])
+def test_uninstall_refuses_a_running_sourceless_component_of_a_binary_stack(
+        tmp_path, monkeypatch, binary_receipt, mode):
+    """A binary stack's GPS bridge declares no source; uninstall's running checks must still see it
+    before the binary is retired under it — bare, named, the preview, and the recheck under the
+    locks ([locked]: the bridge starts after the preflight). Refused, receipt and files kept."""
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    fake = FakeSystem()
+    svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
+    bridge = [svc.stack("meshtastic").component("meshtastic-gps").process.exec_path, "-m",
+              "lhpc.adapters.cli.main", "_gps-bridge", "meshtastic", "--state",
+              f"{tmp_path}/state/gps/meshtastic"]
+    binary_receipt(svc, "meshtastic")
+    proof = tmp_path / svc.binary_spec("meshtastic").proof_paths[0]
+    if mode == "locked":
+        real = svc._op_seam
+        def seam(p):
+            if p == "uninstall-preflight":
+                fake.cmdlines_data[2001] = bridge
+            return real(p)
+        monkeypatch.setattr(svc, "_op_seam", seam)
+    else:
+        fake.cmdlines_data[2001] = bridge
+    res = svc.uninstall("" if mode == "bare" else "meshtastic", apply=mode != "preview")
+    assert not res.ok and ("started while" if mode == "locked" else "running") in res.summary, res
+    assert any("meshtastic-gps" in d for d in res.details), res.details
+    assert brx.receipt_state(svc._paths, "meshtastic")[0] == "valid" and proof.exists()
+
+
 def _interrupted_meshcom_install(svc, monkeypatch, binary_receipt):
     """A MeshCom binary install interrupted after it journalled the previous mesh password and
     blanked the setting; every `binary_recover()` result is recorded."""
