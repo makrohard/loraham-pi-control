@@ -3,9 +3,9 @@ user in the module (the kit's console drain waited the RNS exchange's 3 s box qu
 from __future__ import annotations
 
 import ast
-import pathlib
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from repo_paths import REPO as ROOT
+
 TREES = ("lhpc", "testlab", "tests", "tools")
 
 
@@ -38,12 +38,14 @@ def test_the_check_sees_tuple_and_annotated_assignments():
 
 
 def test_no_module_assigns_an_upper_case_constant_twice():
-    found = []
+    found, walked = [], set()
     for tree in TREES:
         for path in sorted((ROOT / tree).rglob("*.py")):
             rel = path.relative_to(ROOT)
             if any(p.startswith(".") or p == "__pycache__" for p in rel.parts):
                 continue
+            walked.add(rel.as_posix())
             for name, at in duplicates(path.read_text(encoding="utf-8")).items():
                 found.append(f"{rel}: {name} lines {at}")
+    assert "testlab/hardware/peer.py" in walked and "lhpc/version.py" in walked   # the walk reached the trees
     assert found == []
