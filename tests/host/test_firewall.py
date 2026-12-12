@@ -55,6 +55,8 @@ def test_missing_field_rejected():
 
 def test_wrong_schema_version_rejected():
     assert any("schema" in e for e in fw.validate_candidate(_candidate(schema=99)))
+    assert fw.validate_candidate(_candidate(mode="open")) == [
+        "candidate: mode must be one of ('secure-default', 'compatibility')"]
 
 
 def test_bool_typing_is_strict_and_ints_are_not_bools():
@@ -135,7 +137,7 @@ def test_intent_hash_refuses_invalid_candidates():
         fw.intent_hash(c)
 
 
-# --- FW-2: root helper — import hygiene, validator drift, model resolution -------------------
+# --- FW-2: root helper — import hygiene, validator identity, model resolution ----------------
 
 def test_helper_imports_stdlib_only():
     """TRUST BOUNDARY: the installed helper must never import lhpc checkout code. Assert the
