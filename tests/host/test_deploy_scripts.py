@@ -617,6 +617,25 @@ def test_uninstall_default_preserves_config_removes_rest(tmp_path):
     assert log.index("disable lhpc-selfupdate.path") < log.index("stop lhpc-web.service")
 
 
+def test_uninstall_default_keeps_a_real_docs_and_readme(tmp_path):
+    """Only bootstrap's `docs` + `README.md` LINKS go with a default uninstall: a real file or dir
+    under those names is the operator's and stays."""
+    home = tmp_path / "home"; home.mkdir()
+    root = home / "loraham-pi-control"
+    _deployment(root, unit_home=home)
+    for name in ("docs", "README.md"):
+        (root / name).unlink()
+    (root / "README.md").write_text("MINE")
+    (root / "docs").mkdir()
+    (root / "docs" / "notes.md").write_text("MINE")
+    fb = _fake_bin(tmp_path)
+    r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (root / "src").exists()                                       # the uninstall ran
+    assert (root / "README.md").read_text() == "MINE"
+    assert (root / "docs" / "notes.md").read_text() == "MINE"
+
+
 def _state_roots() -> list:
     """Every `state_root` the packaged manifest declares (a stack's or a component's data dir)."""
     import tomllib
