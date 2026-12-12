@@ -251,8 +251,10 @@ with the same protocol, address family, bind address, port and band; a Webserver
 gate) when the console and every exposed page have one. So after a radio is added, the other
 radios' stacks still start and the console stays remote over a reboot. Source CIDRs and the
 direct-access tick follow the applied firewall: a narrowing, widening, tick or untick takes effect
-with the next apply, and the dashboard says *Changes pending* until then. A narrowing also ends
-connections already open from the removed networks, unless an open-port row covers the same port.
+with the next apply, and the dashboard says *Changes pending* until then. Narrowing to other
+networks also blocks further traffic on connections already open from the removed networks (unless
+an open-port row, a proxy page or another row on the same port allows them); narrowing to the box
+only takes full effect when the stack restarts.
 Refused until the apply:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes

@@ -4,13 +4,13 @@
 
 - Console: on a box without internet or DNS, Update/Install, Check for updates and the doctor page answer without
   waiting for retries, and Reticulum's Connect runs in the banner; installs and updates keep their retries.
-- Firewall: narrowing a stack's allowed networks now also ends connections already open from the removed
-  networks. MeshCore refuses a GPS file another account created.
+- Firewall: narrowing a stack's allowed networks now blocks open connections from the removed networks, and
+  a single allowed host (/32) applies. MeshCore refuses a GPS file another account created.
 
 Upgrading from 0.16.6
 
-- The console shows *Update required*: run the firewall apply command (Firewall › Apply & commands) once
-  before a reboot; until then a reboot starts the console on the box only (loopback).
+- The console shows *Update required*: run the commands that notice lists, once, before a reboot; until
+  then a reboot starts the console on the box only (loopback).
 
 ## 0.16.6
 
