@@ -4,6 +4,8 @@
 
 - Two radios running the same stack: a failed start or a post-start re-run on one radio no longer stops the
   other radio's service or drops its post-start warning.
+- CLI: a declined `lhpc stack start <stack>@<radio> --join` saves nothing, `lhpc test --tx` names a band that has
+  no radio, `lhpc --help` hides internal commands, a busy `lhpc install` names a working retry.
 
 ## 0.16.6
 

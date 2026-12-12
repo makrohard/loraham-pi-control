@@ -758,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Internal: the DETACHED web Start/Restart runner (spawned by `spawn_start_job`). Proves the
     # parent tracked this attempt, then runs the ordinary locked start()/restart() with the admission
     # hook; the result lands in the attempt marker for the task banner. Not for direct use.
-    p_ss = sub.add_parser("_stack-start", help=argparse.SUPPRESS)
+    p_ss = sub.add_parser("_stack-start")
     p_ss.add_argument("target")
     p_ss.add_argument("--web-result", default="", help=argparse.SUPPRESS)
     p_ss.add_argument("--attempt-id", default="", help=argparse.SUPPRESS)
@@ -788,7 +788,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Internal: the NEW checkout's re-render of the stack proxies after a self-update (CO-14), run
     # out of process by the update itself. Not for direct use.
-    p_wr = sub.add_parser("_webserver-rerender", help=argparse.SUPPRESS)
+    p_wr = sub.add_parser("_webserver-rerender")
     p_wr.add_argument("--root", required=True, help=argparse.SUPPRESS)
 
     p_help = sub.add_parser("help", help="Detailed help on a topic")
@@ -932,7 +932,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Internal: the per-consumer NMEA bridge, started by the lifecycle. Not operator-facing
     # (same underscore convention as _hmac-apply).
-    p_gpsb = sub.add_parser("_gps-bridge", help=argparse.SUPPRESS)
+    p_gpsb = sub.add_parser("_gps-bridge")
     p_gpsb.add_argument("consumer", help=argparse.SUPPRESS)
     p_gpsb.add_argument("--state", default="", help=argparse.SUPPRESS)
 
