@@ -21,7 +21,7 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
    a new one** takes the newest. A new Codespace starts from the newest published [lab image](#the-lab-image),
    built at each release with every stack built. Codespaces are **x86-only**. A Codespace on another branch
    runs that branch's code with the release's stacks.
-2. Wait while it starts (it pulls the lab image first).
+2. Wait while it starts. A new Codespace pulls the lab image first.
 3. The **LHPC console opens in a browser tab** (port 8770); if not: **Ports** tab → **8770** →
    the globe icon.
 
