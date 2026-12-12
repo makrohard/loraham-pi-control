@@ -281,7 +281,8 @@ def test_one_radios_stop_start_or_failed_arm_leaves_the_other_radios_post_runner
             life.spawn_post_start(stack, dataclasses.replace(comp, post_steps=(
                 {"kind": "tcp_send", "port": 9, "data": "A\n", "optional": True},)), {}, "433", inst=r2)
         assert r1_runner.poll() is None, act
-        assert [r["pid"] for r in life.owned_records(comp.id, "433", role="post", rid="r1")] == [r1_runner.pid]
+        post = {r.get("rid"): r["pid"] for r in life.owned_records(comp.id, "433", role="post")}
+        assert post == {"r1": r1_runner.pid}, (act, post)             # r1's runner kept, r2's own cancelled
     finally:
         for p in procs:
             _end(p)
