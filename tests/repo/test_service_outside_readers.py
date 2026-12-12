@@ -20,9 +20,10 @@ from lhpc.core.services import ControllerService
 SCAN = ("testlab/lhpc_testlab/*.py", "testlab/hardware/**/*.sh", "testlab/hardware/**/*.py", "demo/lhpc_demo/**/*.py")
 SERVICE = (re.compile(r"\bsvc\.(\w+)"), re.compile(r"ControllerService\(\)\.(\w+)"), re.compile(r"\bs\.(_\w+)"))
 LIFECYCLE = (re.compile(r"_lifecycle\(\)\.(\w+)"), re.compile(r"\blife\.(\w+)"))
-# Private members the readers use today. The scan must find them, so an empty or misdirected scan fails.
-ANCHORS = {"svc._page_ports", "svc._stack_webs_candidates", "svc._stop_intent_stacks", "svc._lifecycle",
-           "life._original_ceased", "life._spawn"}
+# Private members the readers use today, at least one that only each receiver pattern sees. The scan must find
+# them, so a scan that lost a receiver or the kit fails; a glob that matches no file fails by itself.
+ANCHORS = {"svc._admission_guard", "svc._page_ports", "svc._stack_webs_candidates", "svc._stop_intent_stacks",
+           "svc._lifecycle", "life._original_ceased", "life._spawn"}
 
 
 def _has(obj, name):
@@ -40,7 +41,9 @@ def test_every_member_the_lab_demo_and_kit_read_exists(tmp_path):
     owners = ((SERVICE, svc, "svc"), (LIFECYCLE, svc._lifecycle(), "life"))
     seen, missing = set(), []
     for glob in SCAN:
-        for path in sorted(repo_paths.REPO.glob(glob)):
+        paths = sorted(repo_paths.REPO.glob(glob))
+        assert paths, f"{glob} matches no file"
+        for path in paths:
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 for patterns, obj, tag in owners:
                     for pattern in patterns:
