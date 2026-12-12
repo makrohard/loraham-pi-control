@@ -70,6 +70,14 @@ def _dash_body(web, tmp_path, monkeypatch, rows):
     return web(service_factory=lambda: _svc(tmp_path)).get("/").get_data(as_text=True)
 
 
+def _port_pill(body):
+    """The port line's own pill (the page's security and firewall pills carry the same colour classes)."""
+    from htmlq import parse
+    pills = parse(body).find("span", class_="wsaddr")
+    assert len(pills) == 1, [p.text for p in pills]
+    return pills[0]
+
+
 _CONSOLE = {"kind": "console", "name": "LHPC", "port": "8770", "logs_component": None,
             "posture": {"auth": "open", "iface": "loopback", "sec_level": "ok", "scheme": "https",
                         "auth_level": "ok", "iface_level": "ok", "scheme_level": "ok",
@@ -84,7 +92,8 @@ def test_dashboard_port_line_colour_and_logs(web, tmp_path, monkeypatch, level, 
             {"kind": "port", "name": "KISS TNC", "sid": "kiss", "port": "8001",
              "exposure": {"level": level, "label": label}, "logs_component": "loraham-kiss-tnc"}]
     body = _dash_body(web, tmp_path, monkeypatch, rows)
-    assert color in body and ":8001" in body and label in body
+    pill = _port_pill(body)
+    assert pill.classes == {"pill", color, "wsaddr"} and ":8001" in pill.text and label in pill.text, pill.text
     assert 'href="/logs/loraham-kiss-tnc"' in body          # per-service logs link (kiss/meshcore)
     assert 'href="/stacks?open=kiss' in body                # the name links to the stack
 
@@ -94,7 +103,8 @@ def test_dashboard_meshtastic_api_line_is_public_without_logs(web, tmp_path, mon
             {"kind": "port", "name": "Meshtastic", "sid": "meshtastic", "port": "4403",
              "exposure": {"level": "bad", "label": "public"}, "logs_component": None}]
     body = _dash_body(web, tmp_path, monkeypatch, rows)
-    assert "pill-bad" in body and ":4403" in body and "public" in body
+    pill = _port_pill(body)
+    assert pill.classes == {"pill", "pill-bad", "wsaddr"} and ":4403" in pill.text and "public" in pill.text, pill.text
     assert "/logs/" not in body                             # no logs link on the meshtastic API line
 
 
