@@ -11,6 +11,7 @@ from dataclasses import replace
 import htmlq
 import pytest
 import radios_fixture
+from read_only_guard import ReadOnlyGuard
 
 from lhpc.adapters.web.app import create_app
 from lhpc.core import config as _cfg
@@ -21,8 +22,6 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.deps import DepItem
 from lhpc.core.lifecycle import GROUP_MISSING_HINT, GROUP_RESTART_CMD, GROUP_RESTART_HINT, GUI_MISSING_HINT
 
-
-_MUTATING = {"start", "stop", "build", "update", "test", "uninstall", "daemon_set"}
 
 # The managed Meshtastic CLI venv (provisioned by `lhpc build meshtastic`), runtime-root-relative.
 _MT_CLI = "build/tools/meshtastic-cli/.venv/bin/meshtastic"
@@ -36,17 +35,6 @@ def _mt_ready(tmp_path):
     """Adopt the meshtastic source so the stack counts as installed; return its extra dep paths."""
     (tmp_path / _MT_SRC).mkdir(parents=True, exist_ok=True)
     return {_MT_HDR, _MT_JSON, "/dev/spidev0.0", str(tmp_path / _MT_CLI)}
-
-
-class _Guard:
-    """Fails the test if a page load calls a mutating service method."""
-    def __init__(self, svc):
-        self._s = svc
-
-    def __getattr__(self, name):
-        if name in _MUTATING:
-            raise AssertionError(f"web invoked mutating method '{name}'")
-        return getattr(self._s, name)
 
 
 def _svc(tmp_path, groups=("spi", "gpio"), install=(), paths=()):
@@ -64,7 +52,7 @@ LEVEL = "/stacks/controller/menu/controller-system-deps"     # the Dependencies 
 
 
 def _client(svc):
-    app = create_app(service_factory=lambda: _Guard(svc))
+    app = create_app(service_factory=lambda: ReadOnlyGuard(svc))
     app.config["SESSION_COOKIE_SECURE"] = False
     return app.test_client()
 
@@ -205,7 +193,7 @@ def test_dependencies_level_renders_install_action_form(tmp_path):
 
 
 def test_dependencies_level_is_read_only(tmp_path):
-    # _Guard raises if the GET path touches a mutating method.
+    # ReadOnlyGuard raises if the GET path touches a writing service entry.
     assert _client(_svc(tmp_path, install=["meshtastic"])).get(LEVEL).status_code == 200
 
 

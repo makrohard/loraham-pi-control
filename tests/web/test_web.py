@@ -9,6 +9,7 @@ import marker_fixture
 import pytest
 
 from htmlq import parse
+from read_only_guard import ReadOnlyGuard
 from seams import every_stack
 from lhpc.adapters.web.app import _LOOPBACK_HOSTS, run_server
 from lhpc.core.paths import Paths
@@ -17,10 +18,6 @@ from lhpc.core.services import ControllerService
 
 import repo_paths
 import launch_band_fixture
-
-
-_MUTATING = {"start", "stop", "build", "update", "test",
-             "uninstall", "daemon_set"}
 
 
 def _autostart(doc):
@@ -33,18 +30,6 @@ def _autostart(doc):
 def _metrics_table(doc):
     """The System box's metrics table: the one holding the Time row."""
     return next(t for t in doc.find("table") if doc.within(t).present("sys-time-row"))
-
-
-class ReadOnlyGuard:
-    """Delegates read-only calls; fails the test if a mutating method is used."""
-
-    def __init__(self, service: ControllerService) -> None:
-        self._service = service
-
-    def __getattr__(self, name: str):
-        if name in _MUTATING:
-            raise AssertionError(f"web invoked mutating method '{name}'")
-        return getattr(self._service, name)
 
 
 def test_dashboard_autostart_section_shows_state_and_last_result(tmp_path, web):
