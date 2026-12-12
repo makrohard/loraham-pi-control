@@ -832,18 +832,18 @@ def test_malformed_and_symlinked_records_are_absent(tmp_path):
     rp.write_text(json.dumps({"version": 99}))
     assert source_registry.read_record(paths, "src/app") is None        # wrong version
     rp.unlink()
-    (rp.parent / "real.json").write_text(json.dumps({
-        "version": 1, "source_rel": "src/app", "remote": "", "selector": "pinned",
-        "resolved_commit": "", "adopted_at": 1.0, "txn_id": "", "strategy": "",
-        "components": ["app"]}))
+    good = {"version": source_registry.REGISTRY_VERSION, "source_rel": "src/app", "remote": "",
+            "selector": "pinned", "resolved_commit": "", "adopted_at": 1.0, "txn_id": "", "strategy": "",
+            "components": ["app"]}
+    rp.write_text(json.dumps(good))
+    assert source_registry.read_record(paths, "src/app").source_rel == "src/app"   # anchor: valid as a plain file
+    rp.unlink()
+    (rp.parent / "real.json").write_text(json.dumps(good))
     os.symlink("real.json", rp)
     assert source_registry.read_record(paths, "src/app") is None        # symlink leaf refused
     # a record claiming a DIFFERENT source_rel than its filename identity is refused
     rp.unlink()
-    rp.write_text(json.dumps({
-        "version": 1, "source_rel": "src/evil", "remote": "", "selector": "pinned",
-        "resolved_commit": "", "adopted_at": 1.0, "txn_id": "", "strategy": "",
-        "components": ["app"]}))
+    rp.write_text(json.dumps({**good, "source_rel": "src/evil"}))
     assert source_registry.read_record(paths, "src/app") is None
 
 
@@ -1458,8 +1458,10 @@ def _mk_unsafe_registry(paths, rel, shape):
     rp.parent.mkdir(parents=True, exist_ok=True)
     if shape == "malformed":
         rp.write_text("not json {{{")
-    elif shape == "symlinked":
-        (rp.parent / "real.json").write_text("{}")
+    elif shape == "symlinked":                                           # a valid record, refused for the link
+        (rp.parent / "real.json").write_text(json.dumps({
+            "version": source_registry.REGISTRY_VERSION, "source_rel": rel, "remote": "", "selector": "pinned",
+            "resolved_commit": "", "adopted_at": 1.0, "txn_id": "", "components": ["app"]}))
         os.symlink("real.json", rp)
     elif shape == "dangling":
         os.symlink("does-not-exist", rp)
