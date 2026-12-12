@@ -128,8 +128,8 @@ def _mirror_file(mirror: str, url: str):
 
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse any redirect that leaves HTTPS; with an `end` (a console request), a hop gets the time left to it, and
-    none starts past it."""
+    """Refuse any redirect that leaves HTTPS; with an `end` (a console request), every request this opener opens gets
+    only the time left, and none opens past it."""
 
     def __init__(self, end: float | None = None):
         super().__init__()
@@ -138,9 +138,12 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not str(newurl).startswith("https://"):
             raise urllib.error.URLError(f"refusing a non-HTTPS redirect to {newurl}")
-        if self.end is not None:
-            req.timeout = min(req.timeout, _left(newurl, self.end))     # urllib opens the hop with req.timeout
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def https_request(self, req):    # urllib calls this right before it opens each request: the first and every hop
+        if self.end is not None:
+            req.timeout = min(req.timeout, _left(req.full_url, self.end))
+        return req
 
 
 # --- P1: a transfer failure is retried (DEC-W340) ---------------------------------------------
@@ -149,8 +152,9 @@ _RETRY_WAITS = (0, 5, 15, 45, 120)    # the first retry at once, then growing: a
 _DEADLINE_S = 600.0                   # one download (all its attempts and waits) ends by about then
 # The bound, stated: the deadline caps every wait and every connect (the opener's timeout is the time left, at most
 # 60 s; on a console request a redirect hop's connect too) and is checked before every body read; a read then waits
-# at most that socket timeout, so a stalled body ends within one timeout of the deadline. A server that trickles its status line, headers or chunk-size lines (each byte
-# inside the socket timeout) is bounded per read, not by the deadline; name resolution is not bounded at all.
+# at most that socket timeout, so a stalled body ends within one timeout of the deadline. A server that trickles its
+# status line, headers or chunk-size lines (each byte inside the socket timeout) is bounded per read, not by the
+# deadline; name resolution is not bounded at all.
 # GitHub's failures (5xx, resets, stalls) are covered; the index's sha256 still decides every file.
 
 

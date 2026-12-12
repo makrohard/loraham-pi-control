@@ -7,6 +7,7 @@ HTTPS-only check, and the 10 min deadline holds across a blocking connect or rea
 
 The network door `_open_stream(url, timeout)` is scripted; `time.sleep` and `time.monotonic` are recorded or driven,
 so no test sleeps."""
+import email.message
 import errno
 import hashlib
 import http.client
@@ -15,6 +16,8 @@ import json
 import socket
 import ssl
 import urllib.error
+import urllib.request
+import urllib.response
 from types import SimpleNamespace
 
 import pytest
@@ -333,40 +336,59 @@ def test_the_confirmed_operation_of_a_page_keeps_the_retries(net, page):
     assert net.waits == [0, 5, 15, 45, 120]
 
 
+class _Drain(io.BytesIO):
+    """A 302's body: urllib reads it out before it opens the next hop, and that read takes `cost` s of net time."""
+
+    def __init__(self, now, cost):
+        super().__init__(b"moved")
+        self.now, self.cost = now, cost
+
+    def read(self, *a):
+        self.now[0] += self.cost
+        return super().read(*a)
+
+
 @pytest.fixture
 def hop(net, monkeypatch):
-    """`hop(at)`: the real door opens URL with a 5 s timeout at net time 40, then its redirect handler meets a 302 at net
-    time `at`; returns the timeouts the next hop was opened with (urllib's own http_error_302, a recording parent)."""
-    built, opened = [], []
+    """`hop(drain)`: the real door (urllib's own opener and redirect handling) opens URL at net time 40 with a 5 s
+    timeout; the answer is a 302 whose body read takes `drain` s, the hop's answer a 200. Returns (net time, timeout)
+    of each request opened."""
+    opened, cost = [], [0.0]
 
-    def build_opener(*handlers):            # as urllib's own: a handler class is instantiated
-        built.extend(h() if isinstance(h, type) else h for h in handlers)
-        return SimpleNamespace(open=lambda req, timeout: None)
-    monkeypatch.setattr(bi.urllib.request, "build_opener", build_opener)  # rule-4: no network, the opener is a fake
+    class Answer(urllib.request.BaseHandler):
+        handler_order = 100                 # ahead of urllib's HTTPSHandler: no socket is made
 
-    def redirect(at):
-        net.now[0] = 40.0
+        def https_open(self, req):
+            opened.append((net.now[0], req.timeout))
+            hdr = email.message.Message()
+            if len(opened) == 1:
+                hdr["location"] = URL + "?hop=2"
+                resp = urllib.response.addinfourl(_Drain(net.now, cost[0]), hdr, req.full_url, 302)
+            else:
+                resp = urllib.response.addinfourl(io.BytesIO(b"ok"), hdr, req.full_url, 200)
+            resp.msg = "Found" if len(opened) == 1 else "OK"
+            return resp
+    real = urllib.request.build_opener
+    monkeypatch.setattr(bi.urllib.request, "build_opener",  # rule-4: no network, a handler answers https_open
+                        lambda *handlers: real(*handlers, Answer()))
+
+    def redirect(drain):
+        cost[0], net.now[0] = drain, 40.0
         _REAL_OPEN_STREAM(URL, 5.0)
-        (handler,) = built
-        handler.parent = SimpleNamespace(open=lambda req, timeout: opened.append(timeout))
-        net.now[0] = at
-        req = bi.urllib.request.Request(URL)  # rule-4: a request object, never opened
-        req.timeout = 5.0
-        handler.http_error_302(req, io.BytesIO(), 302, "Found", {"location": URL + "?hop=2"})
         return opened
     redirect.opened = opened
     return redirect
 
 
-def test_a_pages_redirect_hop_gets_only_the_time_left(page, hop):
-    assert hop(43.0) == [2.0]
-
-
-def test_a_pages_redirect_past_its_deadline_opens_nothing(page, hop):
+def test_a_pages_redirect_whose_302_body_reads_past_the_deadline_opens_no_hop(page, hop):
     with pytest.raises(bi._Deadline):
-        hop(45.1)
-    assert hop.opened == []
+        hop(8.0)
+    assert hop.opened == [(40.0, 5.0)]
+
+
+def test_a_pages_redirect_hop_gets_only_the_time_left(page, hop):
+    assert hop(1.0) == [(40.0, 5.0), (41.0, 4.0)]
 
 
 def test_outside_a_page_a_redirect_hop_keeps_the_opener_timeout(hop):
-    assert hop(45.1) == [5.0]
+    assert hop(8.0) == [(40.0, 5.0), (48.0, 5.0)]

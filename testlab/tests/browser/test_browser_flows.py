@@ -555,11 +555,15 @@ def test_a_decoded_read_failing_after_decrypt_went_off_leaves_the_status_badge_a
         toggle.click()                                                    # OFF: the plain read lands
     page.wait_for_function("() => document.querySelector('#log-status').textContent.startsWith('process')",
                            timeout=5000)
-    # The page's own next plain poll (its 3 s interval, held) is the observable that the stale handler has run.
-    with page.expect_request(lambda r: is_plain(r.url), timeout=10000):
-        for route in held:
-            route.fulfill(status=200, content_type="application/json", body="not json")
-    assert page.locator("#log-status").inner_text() != "retrying…"
+    # The gate: the stale answer's json() rejects, and one task later the page's own catch (same microtask run) is done.
+    page.evaluate("""() => { const json = Response.prototype.json; window.staleDone = false;
+      Response.prototype.json = function () { const p = json.call(this);
+        if (this.url.includes('/decoded')) p.catch(() => setTimeout(() => { window.staleDone = true; }));
+        return p; }; }""")
+    for route in held:
+        route.fulfill(status=200, content_type="application/json", body="not json")
+    page.wait_for_function("() => window.staleDone", timeout=5000)
+    assert page.locator("#log-status").inner_text().startswith("process")
     for route in plain_held[1:]:                                          # let the page carry on
         route.continue_()
     page.unroute(is_plain, hold_plain)

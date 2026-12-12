@@ -45,21 +45,27 @@ def _census():
     """{"budgeted": [...], "exempt": [...], "open": [...]}: `file:line` of each network call. The call is the `_git`
     call itself, else the call the argv is handed to; `api_argv` only builds the argv (its callers are counted)."""
     out = {"budgeted": [], "exempt": [], "open": []}
+    for path, node, parent in _nodes():
+        if not _is_network(node) or _enclosing(node, parent) == "api_argv":
+            continue
+        call = node if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_git" else parent[node]
+        where = f"{path.relative_to(CORE)}:{node.lineno}"
+        if isinstance(call, ast.Call) and _budgeted(call):
+            out["budgeted"].append(where)
+        elif (path.name, _enclosing(node, parent)) in EXEMPT:
+            out["exempt"].append(where)
+        else:
+            out["open"].append(where)
+    return out
+
+
+def _nodes():
+    """(path, node, its parent map) for every AST node under lhpc/core."""
     for path in sorted(CORE.rglob("*.py")):
         tree = ast.parse(path.read_text(), str(path))
         parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         for node in ast.walk(tree):
-            if not _is_network(node) or _enclosing(node, parent) == "api_argv":
-                continue
-            call = node if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_git" else parent[node]
-            where = f"{path.relative_to(CORE)}:{node.lineno}"
-            if isinstance(call, ast.Call) and _budgeted(call):
-                out["budgeted"].append(where)
-            elif (path.name, _enclosing(node, parent)) in EXEMPT:
-                out["exempt"].append(where)
-            else:
-                out["open"].append(where)
-    return out
+            yield path, node, parent
 
 
 def _enclosing(node, parent) -> str:
@@ -73,3 +79,12 @@ def test_every_network_command_under_core_keeps_to_the_request_budget():
     census = _census()
     assert census["open"] == [], f"network calls outside netbudget (wrap them or list them in EXEMPT): {census['open']}"
     assert (len(census["budgeted"]), len(census["exempt"])) == (7, 4), census
+
+
+def test_the_only_urllib_opener_under_core_is_the_binary_channels_door():
+    """Every request that door's opener opens passes its one deadline point (binary_install `_HttpsOnlyRedirect`
+    `https_request`, the first request and every redirect hop); an opener anywhere else would escape it."""
+    openers = [(str(path.relative_to(CORE)), _enclosing(node, parent)) for path, node, parent in _nodes()
+               if isinstance(node, ast.Call)
+               and (getattr(node.func, "attr", None) or getattr(node.func, "id", "")) in {"urlopen", "build_opener"}]
+    assert openers == [("binary_install.py", "_open_stream")]
