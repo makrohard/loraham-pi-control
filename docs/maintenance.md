@@ -87,10 +87,11 @@ No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
   judged in review. Touch `lhpc/` and run it locally ([tests/README.md](../tests/README.md#how-to-run)).
 - **The contract lane** (`python -m pytest -m contract`, ~20 s) runs inside the suite but is no separate gate;
   use it as a pre-flight.
-- **Docs formatting.** Tests check every Markdown page's relative links, anchors and `## Contents`
-  list (`tests/repo/test_docs_links.py`), one `### ` section in `cli.md` per CLI verb
-  (`tests/cli/test_cli.py::test_docs_cli_lists_every_command`), the two READMEs' dependency list and
-  hardware table (`tests/repo/test_readme_not_drifted.py`), and single facts some tests read from a
+- **Docs formatting.** Tests check the Markdown pages' relative links and anchors, a `## Contents` that
+  opens each page under `docs/`, `README.md`, `MAINTAINING.md`, `CONTRIBUTING.md`, `demo/README.md` and
+  `testlab/README.md` and lists its sections (`tests/repo/test_docs_links.py`), one `### ` section in
+  `cli.md` per CLI verb (`tests/cli/test_cli.py::test_docs_cli_lists_every_command`), the two READMEs'
+  dependency list and hardware table (`tests/repo/test_readme_not_drifted.py`), and single facts some tests read from a
   page. Other prose is kept by hand: `adding-a-stack.md` when the manifest model changes,
   the operator docs when behaviour changes.
 - Nothing Pi-specific ([Running on a Pi](#running-on-a-pi)).
