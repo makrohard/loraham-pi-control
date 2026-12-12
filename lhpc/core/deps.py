@@ -1338,6 +1338,12 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "esac",
         "")
 
+    # ONE EXIT trap removes every temp file this script makes (SVC_ACCT/SVC_ERRF from the retry helper,
+    # TS_MARK from the time source). Set BEFORE the helper's mktemps, which can exit; the names are cleared
+    # first so a TS_MARK inherited from the caller's environment is never removed; `|| true` keeps the
+    # exit status (a failing trap command would replace it under set -e).
+    out("SVC_ACCT=; SVC_ERRF=; TS_MARK=",
+        "trap 'rm -f -- ${SVC_ACCT:+\"$SVC_ACCT\"} ${SVC_ERRF:+\"$SVC_ERRF\"} ${TS_MARK:+\"$TS_MARK\"} || true' EXIT")
     out(*svc_retry_sh.parent_lines())
     if any(pkg == "nginx" or pkg.startswith("nginx-") for pkg in apt_pkgs) or disable_blocks:
         _l1_msg = ('\techo "ERROR: cannot inspect systemd unit files (is this a systemd system, and is it'

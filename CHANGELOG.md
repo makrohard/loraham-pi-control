@@ -7,6 +7,7 @@
   `install.sh --target` sets the HTTPS console up in that target; both scripts print `lhpc` commands for that root.
 - `lhpc uninstall --yes` with no stack named also removes the stacks installed from a binary (daemon,
   Meshtastic, MeshCom) instead of stopping at their files.
+- `bootstrap-deps.sh` removes its temporary files when it ends.
 
 ## 0.16.7
 
