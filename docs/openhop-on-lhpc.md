@@ -95,8 +95,7 @@ cannot run with these; LHPC Settings asks for 1-100 % (its input range, not one 
 without a duty-cycle limit, and keeping your band's legal duty cycle is up to you.
 
 **Vanity key.** openHop's vanity key generator runs inside the repeater. Prefixes longer than 4
-hex characters can stall the repeater for minutes to hours (upstream behaviour, from its code;
-not yet verified here: the live proof times 1-4 characters).
+hex characters can stall the repeater for minutes to hours (upstream behaviour, from its code).
 
 ## Position (GPS)
 
@@ -136,11 +135,11 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 The Waev web companion (dashboard → Plugins) connects its page to the Waev engine on port 8792 over
 plain `ws://`. A browser refuses that from an https page, so behind LHPC's https proxy it does not
 connect. Only on a network you trust: serve the openHop page over plain http and open port 8792
-from the home network. openHop's login and the companion's token then cross that network
+from the home network (`<lan-cidr>` below). openHop's login and the companion's token then cross that network
 unencrypted.
 
 ```
-lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr 192.168.1.0/24 --scheme http \
+lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr <lan-cidr> --scheme http \
      --access-mode no-auth --confirm-phrase enable-remote-danger
 lhpc webserver apply
 lhpc firewall open-port add Waev 8792
@@ -150,7 +149,7 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 Back to https:
 
 ```
-lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr 192.168.1.0/24 --scheme https \
+lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr <lan-cidr> --scheme https \
      --access-mode local-open-remote-auth --confirm-phrase enable-remote
 lhpc webserver apply
 lhpc firewall open-port remove Waev
@@ -205,7 +204,7 @@ with "Companion in use by meshcore-cli". Further companions are not part of it.
 These answer "Managed by LoRaHAM Pi Control" (the API answer; the pages that call them show
 their own error handling). Updates come with LHPC: a stack
 update rebuilds openHop's environment, and packages a sensor installed there by itself are
-expected to be gone afterwards (not yet verified).
+expected to be gone afterwards.
 
 ## Backup, restore, purge
 
