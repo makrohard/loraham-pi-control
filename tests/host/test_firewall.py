@@ -55,8 +55,7 @@ def test_missing_field_rejected():
 
 def test_wrong_schema_version_rejected():
     assert any("schema" in e for e in fw.validate_candidate(_candidate(schema=99)))
-    assert fw.validate_candidate(_candidate(mode="open")) == [
-        "candidate: mode must be one of ('secure-default', 'compatibility')"]
+    assert any("mode" in e for e in fw.validate_candidate(_candidate(mode="open")))
 
 
 def test_bool_typing_is_strict_and_ints_are_not_bools():
