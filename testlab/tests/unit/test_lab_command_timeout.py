@@ -1,6 +1,7 @@
 """A lab command that hangs is diagnosed, never only killed (`lhpc_testlab.testing.run_lab`): past its timeout
 the child dumps every thread's Python stack (PYTHONFAULTHANDLER + SIGABRT), and the error keeps that dump and what
-the child printed before. It runs without core dumps. A stand-in replaces the `lhpc-testlab` executable."""
+the child printed before. It runs without core dumps. A stand-in replaces the `lhpc-testlab` executable. A timed-out
+`lhpc` call (`run_lhpc`) keeps its output and the lab's job logs in a note on its TimeoutExpired."""
 from __future__ import annotations
 
 import os
@@ -304,6 +305,39 @@ def test_a_hang_names_the_lab_logs_by_their_last_write(tmp_path, monkeypatch):
     assert all(rows), text                                    # one signed offset per log, its name and size
     assert rows[0].start() < rows[1].start() < rows[2].start(), text   # by last write: not name, not creation
     assert re.search(r"^--- a-build\.log \(last 2 lines\)\nconfigure\ncompiling step 7$", text, re.MULTILINE), text
+
+
+_LHPC_STAND_IN = """import os, pathlib, time
+logs = pathlib.Path(os.environ["LHPC_RUNTIME_ROOT"]) / "logs"
+logs.mkdir(parents=True)
+(logs / "start-meshcom.log").write_text("building meshcom\\n")
+(logs / "old.log").write_text("from an earlier command\\n")
+t0 = time.time()
+os.utime(logs / "old.log", (t0 - 3600, t0 - 3600))                      # before the call's start
+os.utime(logs / "start-meshcom.log", (t0, t0))                            # the running job
+print("starting meshcom@r1", flush=True)
+time.sleep(60)
+"""
+
+
+@pytest.mark.slow                                     # F3: ~1 s of wall time, waiting on a real child
+@pytest.mark.wallclock("a real child hangs past run_lhpc's timeout")
+def test_a_timed_out_lhpc_call_keeps_its_output_and_names_the_lab_logs(tmp_path, monkeypatch):
+    exe = tmp_path / "lhpc"
+    exe.write_text(f"#!{sys.executable}\n{_LHPC_STAND_IN}")
+    exe.chmod(0o755)
+    monkeypatch.setattr(testing, "lhpc_bin", lambda: exe)
+    env = {"LHPC_RUNTIME_ROOT": str(tmp_path / "root")}
+    with pytest.raises(subprocess.TimeoutExpired) as hang:        # the type its callers catch
+        testing.run_lhpc(env, "stack", "start", "meshcom@r1", "--yes", timeout=1)
+    notes = getattr(hang.value, "__notes__", [])
+    assert len(notes) == 1, notes
+    text = notes[0]
+    assert re.search(r"^stdout: starting meshcom@r1$", text, re.MULTILINE), text
+    rows = [re.search(rf"^  {sign}\d+ s  {re.escape(name)}  \d+ B$", text, re.MULTILINE)
+            for sign, name in (("-", "old.log"), (r"\+", "start-meshcom.log"))]
+    assert all(rows) and rows[0].start() < rows[1].start(), text  # by last write, signed from the call's start
+    assert re.search(r"^--- start-meshcom\.log \(last 1 lines\)\nbuilding meshcom$", text, re.MULTILINE), text
 
 
 def test_lab_logs_without_a_lab_root_say_none_and_a_bad_logs_dir_says_unreadable(tmp_path):
