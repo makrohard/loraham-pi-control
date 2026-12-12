@@ -13,6 +13,14 @@ from .snapshot_memo import invalidates_snapshot
 
 class JobsOpsMixin:
 
+    # Bounded log retention (no background supervisor — runs at operation boundaries).
+    LOG_RETENTION = 200          # keep at most this many *.log files
+    LOG_RETENTION_BYTES = 64 * 1024 * 1024   # …and at most this many bytes total
+
+    # A `.job` marker is a tiny TOML (pid + identity fields); anything larger is untrusted
+    # diagnostic evidence, never read in full or treated as a live job.
+    _JOB_MARKER_MAX = 64 * 1024
+
     def log_tail(self, target: str, lines: int = 300, job: str | None = None, *, rid: str = ""):
         """Raw (path, lines) for `target`'s log — for the live web log view.
 

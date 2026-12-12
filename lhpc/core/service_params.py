@@ -8,6 +8,7 @@ import re
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from typing import ClassVar
 
 from . import (
     config_save,
@@ -116,6 +117,13 @@ def _commit_config(paths, targets: list, held: bool) -> None:
 
 
 class ParamsConfigMixin:
+
+    # A run/file param whose validator marks it the stack's operator identity: a "callsign"
+    # validator => LICENSED (refuse empty / N0CALL); a "node" validator => UNLICENSED (refuse only
+    # empty, the default name is accepted).
+    _IDENTITY_ENFORCE: ClassVar[dict] = {
+        "callsign": "licensed", "callsign_voice": "licensed", "callsign_meshcom": "licensed",
+        "node": "unlicensed", "node_long": "unlicensed", "node_short": "unlicensed"}
 
     def _has_daemon_params(self, target: str) -> bool:
         """True when `target` gets a daemon-param panel: a daemon-client stack/component, the daemon

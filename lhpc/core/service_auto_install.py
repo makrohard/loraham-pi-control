@@ -80,6 +80,13 @@ class StackWork:
 
 class AutoInstallOpsMixin:
 
+    AUTO_INSTALL_OP = "auto-install"
+
+    # Keep in sync with COMPLOG_MAX in static/auto_install.js (the live window's scrollback cap, 1.5 MB):
+    # a historical seed must not be larger than what the live view would keep.
+    _COMPLOG_SEED_MAX_BYTES = 1_500_000
+    _COMPLOG_SEED_MAX_READS = 512            # hard iteration bound (normal runs drain in <10 reads)
+
     def auto_install_status(self) -> dict | None:
         """Tri-state run state for GETs (file + /proc only, never mutates): None (absent),
         {"unsafe": True, reason}, or the marker dict — with a preparing/running marker
