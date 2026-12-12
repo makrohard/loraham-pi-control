@@ -138,7 +138,7 @@
   "--env",
   "qemu-headless-extradio-gpsd",
   "--qemu",
-  "/rt/build/tool-cache/qemu-xtensa/esp_develop_9.2.2_20260417_cache_iommu/qemu/bin/qemu-system-xtensa",
+  "/rt/build/tool-cache/qemu-xtensa/esp_develop_9.2.2_20261109_cache_iommu/qemu/bin/qemu-system-xtensa",
   "--node-image",
   "/rt/state/meshcom/node-flash.bin"
  ],

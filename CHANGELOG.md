@@ -5,6 +5,8 @@
 - Reticulum: its radio panel takes a preamble of 6–512 symbols, the range its interface accepts; Save refuses a
   larger value instead of the node failing at its start.
 - Sideband: the location plugin is enabled from the first start.
+- MeshCom runs on Espressif QEMU esp-develop-9.2.2-20261109; its source build accepts an older system meson. Run
+  `lhpc update meshcom --yes`, then `lhpc build meshcom --yes`.
 
 ## 0.16.13
 

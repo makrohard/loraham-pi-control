@@ -67,7 +67,7 @@ radio. A console that never answers lets a start wait up to ~54 min (both window
 - **PlatformIO 6.2.0** in a managed venv `build/tools/platformio/.venv`, passed to the build
   scripts by absolute path (`PIO=`), with `PLATFORMIO_CORE_DIR=build/tools/platformio/core`.
 - **qemu-system-xtensa from source** (`scripts/build-qemu.sh`) at the pinned Espressif tag
-  `esp-develop-9.2.2-20260417` plus `patches/qemu/` of meshcom-qemu-raspi (the flash-cache fix of
+  `esp-develop-9.2.2-20261109` plus `patches/qemu/` of meshcom-qemu-raspi (the flash-cache fix of
   espressif/qemu#183) into `build/tool-cache/qemu-xtensa/…`: shallow clone without `roms/*`,
   headless (no display/audio back-ends), `--enable-gcrypt`, memory-aware `-j`
   ([maintenance](../maintenance.md#running-on-a-pi)), then the meshtasticd link gate and a smoke

@@ -497,7 +497,7 @@
       "mandatory": true
      },
      {
-      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "what": "meson — QEMU's build system. An older one is enough: QEMU's configure then installs the meson wheel its pinned commit carries, never one from PyPI.",
       "install": "sudo apt install -y meson",
       "satisfied": false,
       "runtime": false,
@@ -619,7 +619,7 @@
       "mandatory": true
      },
      {
-      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "what": "meson — QEMU's build system. An older one is enough: QEMU's configure then installs the meson wheel its pinned commit carries, never one from PyPI.",
       "install": "sudo apt install -y meson",
       "satisfied": false,
       "runtime": false,
@@ -741,7 +741,7 @@
       "mandatory": true
      },
      {
-      "what": "meson — QEMU's build system. The SYSTEM meson is used deliberately: build-qemu.sh enforces a minimum SYSTEM-meson version, so a too-old meson FAILS the build rather than QEMU's mkvenv silently pip-installing one from PyPI (Trixie's meson is new enough).",
+      "what": "meson — QEMU's build system. An older one is enough: QEMU's configure then installs the meson wheel its pinned commit carries, never one from PyPI.",
       "install": "sudo apt install -y meson",
       "satisfied": false,
       "runtime": false,

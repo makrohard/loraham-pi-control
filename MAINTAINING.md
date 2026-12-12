@@ -50,7 +50,7 @@ by hand: a weekly workflow does, and an issue it opens is the only signal to act
 
 - **MeshCom firmware:** pinned on upstream icssw-org `dev`; the fork `makrohard/MeshCom-Firmware` is retired
   once no open upstream PR of ours has its head there.
-- **QEMU.** `meshcom-qemu-raspi` builds Espressif's `esp-develop-9.2.2-20260417` tag plus the ESP32
+- **QEMU.** `meshcom-qemu-raspi` builds Espressif's `esp-develop-9.2.2-20261109` tag plus the ESP32
   cache-model fix, checked in as a patch; the fix is espressif/qemu PR
   [#183](https://github.com/espressif/qemu/pull/183) (issue [#182](https://github.com/espressif/qemu/issues/182)), and `makrohard/qemu`
   only carries it for review. A weekly check comments on its tracking issue
