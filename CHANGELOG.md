@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.16.7
+
+Breaking release!
+
+What breaks
+
+- Where the console shows *Update required* after the update, a reboot before the fix starts the console
+  on the box only (loopback).
+
+How to fix
+
+- Run the commands the *Update required* notice lists, once, before a reboot.
+
+Main features
 
 - Console: on a box without internet or DNS, Update/Install, Check for updates and the doctor page answer without
   waiting for retries, and Reticulum's Connect runs in the banner; installs and updates keep their retries.
@@ -10,11 +23,6 @@
 - Test lab: the Codespace badge opens GitHub's quick start page: one button creates the lab with default
   settings, or resumes your existing one.
 - The log docs (job logs, run-log cap, RF logs, Decrypt) have their own page, docs/logs.md.
-
-Upgrading from 0.16.6
-
-- The console shows *Update required*: run the commands that notice lists, once, before a reboot; until
-  then a reboot starts the console on the box only (loopback).
 
 ## 0.16.6
 
