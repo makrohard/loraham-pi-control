@@ -76,17 +76,20 @@ STALE2 = answer(2)                                             # an earlier quer
 class Port:
     """The MeshCom T-Deck on a fake clock: it holds `power`; a `--txpower v` sets it when `takes`; each `--lora` gets the answer of
     `windows[i]` = (late, mode): `late` (a delayed earlier answer) arrives first, then mode "now" = the answer of the device's CURRENT
-    power, None = no answer. After the listed windows every query is answered "now". A line costs 0.01 s, an empty read its timeout."""
-    def __init__(self, clock, power=22, takes=True, windows=(), pending=b""):
+    power, None = no answer. After the listed windows every query is answered "now". A line costs 0.01 s, an empty read its timeout.
+    `every`: the console also prints a status line (no power word) every `every` s; `at`: the clock time of each write."""
+    def __init__(self, clock, power=22, takes=True, windows=(), pending=b"", every=None):
         self.c, self.power, self.takes, self.windows, self.n = clock, power, takes, list(windows), 0
         self.buf = pending.splitlines(keepends=True)
-        self.written, self.timeout = [], 0.5
+        self.written, self.at, self.timeout = [], [], 0.5
+        self.every, self.due = every, every
 
     def reset_input_buffer(self):
         self.buf = []
 
     def write(self, b):
         self.written.append(b)
+        self.at.append(self.c.t)
         if b == b"--lora\r\n":
             late, mode = self.windows[self.n] if self.n < len(self.windows) else (b"", "now")
             self.n += 1
@@ -98,6 +101,10 @@ class Port:
         if self.buf:
             self.c.t += 0.01
             return self.buf.pop(0)
+        if self.every and self.c.t + self.timeout >= self.due:
+            self.c.t = max(self.c.t, self.due)
+            self.due = self.c.t + self.every
+            return b"status: idle\r\n"
         self.c.t += self.timeout
         return b""
 
@@ -139,6 +146,21 @@ def test_a_read_reads_the_current_power(clock, monkeypatch, capsys):
     port = Port(clock)
     power(port, None, monkeypatch)
     assert capsys.readouterr().out.strip() == "POWER 22" and port.written == [b"--lora\r\n"] * 2
+
+
+def test_a_power_read_queries_after_one_second_of_console_quiet(clock, monkeypatch, capsys):
+    port = Port(clock)
+    monkeypatch.setitem(sys.modules, "serial", FakeSerialModule(port))
+    assert (peer.main(["meshcom-power"]) or 0) == 0
+    assert capsys.readouterr().out.strip() == "POWER 22"
+    assert 1.0 <= port.at[0] < 1.5, port.at                  # the console drain's 1 s, to one empty read
+
+
+def test_a_console_that_prints_every_two_seconds_is_still_read(clock, monkeypatch, capsys):
+    port = Port(clock, every=2.0)
+    monkeypatch.setitem(sys.modules, "serial", FakeSerialModule(port))
+    assert (peer.main(["meshcom-power"]) or 0) == 0
+    assert capsys.readouterr().out.strip() == "POWER 22"
 
 
 def test_a_set_that_takes_walks_o_then_the_sentinel_then_p(clock, monkeypatch, capsys):
@@ -859,10 +881,10 @@ def test_rns_exchange_records_each_later_box_announce_by_the_pcs_second(monkeypa
 def test_the_pcs_second_announce_waits_until_the_box_is_quiet_restarted_by_its_later_frame(monkeypatch, tmp_path, capsys):
     # red-before (4078ef72, a21's kit run 00:01Z: row 12 box -> peer NO-PATH): the PC announced again at once after the box's
     # announce and the go file, inside the box's second frame (its audio call, same identity): half duplex, lost. Now
-    # QUIET_S after the box's last frame of any destination of its identity: here the call's frame 2 s in restarts it
+    # BOX_QUIET_S after the box's last frame of any destination of its identity: here the call's frame 2 s in restarts it
     rc, out, at, sent = quiet_run(monkeypatch, capsys, tmp_path, "1", [(2.0, BOXCALL)])
     assert rc == 0 and len(at) == 2 and sent, out
-    assert 2.0 + peer.QUIET_S <= at[1] < 2.0 + peer.QUIET_S + 1, at                       # within one poll of the quiet's end
+    assert 2.0 + peer.BOX_QUIET_S <= at[1] < 2.0 + peer.BOX_QUIET_S + 1, at                       # within one poll of the quiet's end
 
 
 def test_the_pcs_second_announce_waits_for_the_expected_box_announces(monkeypatch, tmp_path, capsys):
@@ -870,7 +892,7 @@ def test_the_pcs_second_announce_waits_for_the_expected_box_announces(monkeypatc
     # the quiet starts only at the second, though the first one's quiet ended long before it
     rc, out, at, sent = quiet_run(monkeypatch, capsys, tmp_path, "2", [(5.0, BOXH)])
     assert rc == 0 and len(at) == 2 and sent, out
-    assert 5.0 + peer.QUIET_S <= at[1] < 5.0 + peer.QUIET_S + 1, at
+    assert 5.0 + peer.BOX_QUIET_S <= at[1] < 5.0 + peer.BOX_QUIET_S + 1, at
 
 
 def test_the_message_waits_until_the_pcs_second_announce_has_aired(monkeypatch, tmp_path, capsys):
@@ -914,10 +936,10 @@ def test_a_quiet_reached_only_at_the_deadline_sends_no_announce(monkeypatch, tmp
 
 
 def test_the_quiet_also_counts_from_the_go_file(monkeypatch, tmp_path, capsys):
-    # the go file follows the box's last announce of the phase, even a frame of it the PC did not hear: QUIET_S after it too
+    # the go file follows the box's last announce of the phase, even a frame of it the PC did not hear: BOX_QUIET_S after it too
     rc, out, at, sent = quiet_run(monkeypatch, capsys, tmp_path, "1", [], go_at=10.0)
     assert rc == 0 and len(at) == 2 and sent, out
-    assert 10.0 + peer.QUIET_S <= at[1] < 10.0 + peer.QUIET_S + 1, at
+    assert 10.0 + peer.BOX_QUIET_S <= at[1] < 10.0 + peer.BOX_QUIET_S + 1, at
 
 
 def test_a_box_announce_not_heard_holds_the_pcs_announce_and_its_message(monkeypatch, tmp_path, capsys):

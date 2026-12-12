@@ -1544,7 +1544,7 @@ rnsx() {   # rnsx <id> <tag> <box> <rid> <rnode key> <key>...: one exchange with
     [ "$MODE" = dry ] || sleep 10
     RNSCT=$(date -u +%Y-%m-%dT%H:%M:%SZ); tx "$q" "$ANNF" control -- must "$b" "$tg-announce.txt" "$(form rt_announce)"; fi
   # the release file only now, after the box's last announce call of this phase (row 12): the peer still sends its second
-  # announce only once it HEARD the box's expected announces (its count argument) and the box went quiet (peer.py QUIET_S)
+  # announce only once it HEARD the box's expected announces (its count argument) and the box went quiet (peer.py BOX_QUIET_S)
   tx "$pk" 1 "$n1" -- X PC "$tg-tx2-go.txt" "LHPC_PROOF=$b:meshchat@$r printf '%s\n' '$n1' > $(shq "$go")"
   [ "$MODE" = live ] || printf '%s\n' "$n1" > "$go" || stop "row $id: the dry release file"   # dry: right after its tx
   RNSNOPATH=; if [ "${RNSSEND:-1}" = 1 ] && needs rt_send; then [ "$MODE" = dry ] || sleep 60; dest=$(cat "$pcd" 2>/dev/null || echo dry)
