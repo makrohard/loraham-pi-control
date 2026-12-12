@@ -4,7 +4,7 @@
 
 - Firewall: narrowing a stack's allowed networks to other networks blocks open connections from the removed
   ones, and a single allowed host (/32) applies. MeshCore refuses a GPS file another account created.
-- Upstream pins: KISS TNC v0.6.6, rns-interface v0.4.4, Meshtastic bridge v0.1.3.
+- Upstream pins: KISS TNC v0.6.6, rns-interface v0.4.4, Meshtastic bridge v0.1.3, MeshCom bridge v0.3.3.
 
 Upgrading from 0.16.6
 

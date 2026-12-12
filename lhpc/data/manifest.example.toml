@@ -2025,8 +2025,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-loraham-bridge"
-    pin_commit = "fcfa32572273393c1b1d86cbb077ab66c0852b8a"
-    pin_tag = "v0.3.2"
+    pin_commit = "20bec72b5e014b1f44f96d544ccd1c925aee0df0"
+    pin_tag = "v0.3.3"
     remote = "https://github.com/makrohard/meshcom-loraham-bridge.git"
     branch = "main"
 
