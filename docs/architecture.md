@@ -119,7 +119,7 @@ when that leaves it long.
 ## Identity and callsigns
 
 - **Global base callsign** (`lhpc config operator --callsign`, optional): the base callsign only
-  — prefix, digit, then 1–3 letters, 3–6 characters (e.g. `G0ABC`, `M7XYZ`), no SSID, no `/P`.
+  — prefix, digit, then 1–3 letters, 3–6 characters, no SSID, no `/P`.
   `N0CALL` is refused. A value any licensed stack would refuse cannot be saved globally.
 - **Licensed identity fields** (stacks that transmit under a callsign: chat, Voice, Graywolf,
   MeshCom) may be left empty and then **inherit** the global base at launch; changing the global
@@ -172,13 +172,14 @@ already holds a resource it needs. The modes:
 - **requirement** — a band-scoped daemon configuration constraint (e.g.
   `loraham.profile.433 = MANAGED`), shown by `lhpc explain`, never a conflict source.
 
-The radio claims:
+The radio claims (the manifest writes `{radio:<band>}`; the key names the band's one enabled radio, else the band,
+so two radios on one band share the key and conflict):
 
-- `loraham.radio.<band>` — **provider** on the daemon for the band it runs; **exclusive** for a
+- `loraham.radio.{radio:<band>}` — **provider** on the daemon for the band it runs; **exclusive** for a
   direct radio user (meshtastic or reticulum on backend `spi`). One stack per radio, in both start checks and the
   status; a holder no record tells holds the whole band. Known, accepted limitation: the one known conflict this lets
   through is an Uputronics dual board with a stack on each module (CE0 + CE1).
-- `loraham.daemon-socket.<band>` — **provider** on the daemon, **consumer** on every daemon-client
+- `loraham.daemon-socket.{radio:<band>}` — **provider** on the daemon, **consumer** on every daemon-client
   stack (kiss, meshcom, meshcore; meshtastic and reticulum on backend `daemon`).
 - `spi.bus.0` — the shared SPI bus, **cooperative** in group `spi.bus.0`: the daemon (and the
   Reticulum node) serialise every transfer through the daemon's fail-closed
@@ -259,9 +260,10 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   (`state/owned/<comp>__<band>__<pid>__<nonce>.json`: pid, start time, pgid, sid, executable, argv
   fingerprint). `Lifecycle.stop` re-reads `/proc` and signals only an LHPC-owned session leader
   whose identity still matches; any mismatch means no signal and a `manual_required` verdict with
-  the exact PID. It waits for verified cessation before clearing the record; the main process is never
-  SIGKILLed. Members of the stopped launch's own process group (pgid = sid = its pid) that outlive the main
-  process get a grace (`stop_group_grace`, default 30 s) and are then SIGKILLed through a pidfd, each only after
+  the exact PID. It waits for verified cessation before clearing the record; a stop never SIGKILLs the main process
+  (the operator's hard stop [`lhpc kill`](cli.md#kill) does, after 5 s). Members of the stopped launch's own process
+  group (pgid = sid = its pid) that outlive the main process get a grace (`stop_group_grace`, default 30 s) and are
+  then SIGKILLed through a pidfd, each only after
   its identity is read again, and only from a scan that holds an anchor: a member born before the SIGTERM
   (first round) or before the previous round's scan (each later round), still the same process when read again.
 - **Path containment.** Every runtime write opens the runtime root and walks each parent with
