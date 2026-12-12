@@ -35,11 +35,12 @@ def _no_dns(url, timeout):
 @pytest.fixture
 def offline_box(tmp_path, monkeypatch, binary_receipt):
     """`offline_box(stack)`: a box with `stack` installed from its binary artifact and no name resolution; the
-    planned retry waits are recorded in `.waits` (they pass no time); returns its Paths."""
+    planned retry waits are recorded in `.waits` (they pass no time), each try's URL in `.tries`; returns its Paths."""
     monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
     monkeypatch.setattr(bi, "require_zstd", lambda: None)
     monkeypatch.setattr(bi, "_http_get", _REAL_HTTP_GET)
-    monkeypatch.setattr(bi, "_open_stream", _no_dns)
+    tries = []
+    monkeypatch.setattr(bi, "_open_stream", lambda url, timeout: (tries.append(url), _no_dns(url, timeout)))
     waits = []
     monkeypatch.setattr(bi.time, "sleep", waits.append)
 
@@ -47,6 +48,7 @@ def offline_box(tmp_path, monkeypatch, binary_receipt):
         paths = Paths(runtime_root=tmp_path)
         binary_receipt(ControllerService(system=FakeSystem().system, paths=paths), stack)
         make.waits = waits
+        make.tries = tries
         return paths
     return make
 
@@ -66,8 +68,9 @@ def test_the_update_confirmation_offline_makes_one_try_and_says_it_could_not_rea
 
 def test_check_for_updates_of_a_binary_stack_offline_waits_out_no_retries(web, csrf, offline_box):
     client = web(paths=offline_box("daemon"))
-    resp = client.post("/source-check/daemon", data={"_csrf": csrf(client)})
-    assert resp.status_code in (200, 302)
+    resp = client.post("/source-check/daemon", data={"_csrf": csrf(client)}, follow_redirects=True)
+    assert resp.status_code == 200 and "source(s) could not be checked for" in resp.get_data(as_text=True)
+    assert offline_box.tries, "the check made no try to read the binary index"
     assert offline_box.waits == [], f"the request thread waited {sum(offline_box.waits):.0f} s: {offline_box.waits}"
 
 
