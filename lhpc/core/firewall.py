@@ -5,10 +5,11 @@ the operator's firewall-relevant INTENT (derived from lhpc config, unprivileged)
 root-resolved ACCEPTED MODEL of the `inet lhpc` table (adds the persisted installation
 ownership ID and transition-preservation scopes — root side), and
 the LIVE table in the kernel. This module owns the UNPRIVILEGED half: the strict, versioned
-CANDIDATE the controller renders and the root helper consumes as *data only*, plus its
-canonical `intent_hash`. The candidate deliberately CANNOT express nftables structure —
-ownership ID, table/chain names, hooks, priorities, policies or rule ordering are unknown
-fields here and are injected exclusively by the root-owned helper. A matching `intent_hash`
+CANDIDATE the controller renders and the root helper consumes as *data only*. The candidate's
+schema, its validator and its canonical `intent_hash` have ONE home, the stdlib-only helper
+(firewall_helper.py), imported below. The candidate deliberately CANNOT express nftables
+structure — ownership ID, table/chain names, hooks, priorities, policies or rule ordering are
+unknown fields to that validator and are injected exclusively by the root-owned helper. A matching `intent_hash`
 never proves live rules match; a matching live table never proves it corresponds to the
 current saved intent — the receipt carries both hashes so each side checks its own.
 """
@@ -16,17 +17,8 @@ current saved intent — the receipt carries both hashes so each side checks its
 from __future__ import annotations
 
 import hashlib
-import ipaddress
-import json
 import os
 import re
-
-# Version of the CANDIDATE data schema (what the controller writes and the helper parses).
-CANDIDATE_SCHEMA = 2
-# Version of the controller<->helper protocol (candidate schema + receipt + snapshot shapes).
-# A controller/helper mismatch is surfaced as "setup/update required" and fails closed.
-
-PROTOCOL_VERSION = 2
 
 # Live receipt freshness window (seconds, CLOCK_BOOTTIME). ~3 checker periods (60s): a couple
 # of missed ticks is tolerated, a stale/absent checker is not (the receipt ages out -> Live ✗).
@@ -36,140 +28,29 @@ FRESH_WINDOW_S = 200
 # current-boot receipt before falling back to a loopback-only listener.
 BOOT_GATE_WAIT_S = 20
 
-# ONE definition, the packaged helper's (it imports nothing from lhpc): the row caps both validators
-# apply, the bound of the root-written snapshot the gates read as applied evidence (the helper refuses an
-# apply whose snapshot or journal would exceed it, so no valid apply hits this reader's bound), and the
-# model hash the controller recomputes over a snapshot before trusting it.
+# ONE home, the packaged helper's (it imports nothing from lhpc; root runs its installed copy): the
+# candidate schema + protocol versions, the row caps, the validator and the canonical intent hash the
+# console checks a candidate with, the bound of the root-written snapshot the gates read as applied
+# evidence (the helper refuses an apply whose snapshot or journal would exceed it, so no valid apply
+# hits this reader's bound), and the model hash the controller recomputes over a snapshot before
+# trusting it. A controller/helper protocol mismatch is surfaced as "setup/update required" and fails
+# closed.
 from .firewall_helper import (  # noqa: E402,F401
+    CANDIDATE_SCHEMA,
+    MAX_CIDRS,
     MAX_ENDPOINTS,
+    MAX_EXTRA_ALLOW,
     MAX_PROXY_INGRESS,
     MAX_SNAPSHOT_BYTES,
+    PROTOCOL_VERSION,
+    _is_int,
+    _ports,
+    canonical_intent,
+    intent_hash,
     model_hash,
+    validate_candidate,
 )
-
-# Bounded collections: the helper treats the candidate as untrusted data, so every list the
-# unprivileged side controls has a hard cap (schema-rejected above it, never truncated).
-MAX_CIDRS = 32
-MAX_EXTRA_ALLOW = 128
-
-_MODES = ("secure-default", "compatibility")
-_PROTOS = ("tcp", "udp")
-_FAMILIES = ("ipv4", "ipv6", "dual")
-
-_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
-_IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
-
-_TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ap", "extra_allow")
-# `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band). It lets two
-# genuinely-diverging per-band scopes of the SAME stable endpoint id coexist without merging.
-_EP_KEYS = ("id", "proto", "family", "addr", "port", "allow_cidrs", "selected", "deny_default",
-            "auth", "band")
-_INGRESS_KEYS = ("proto", "family", "addr", "port", "allow_cidrs")
-_EXTRA_KEYS = ("proto", "family", "addr", "port", "port_end", "cidr")
-_AP_KEYS = ("enabled", "interface", "cidr")
-
-
-# --- strict primitive checks (bool is NOT int, int is NOT bool) ------------------------------
-
-def _is_bool(v) -> bool:
-    return type(v) is bool
-
-
-def _is_int(v) -> bool:
-    return type(v) is int and type(v) is not bool
-
-
-def _is_str(v) -> bool:
-    return type(v) is str
-
-
-def _port_ok(v) -> bool:
-    return _is_int(v) and 1 <= v <= 65535
-
-
-def _family_of_ip(text: str) -> str | None:
-    try:
-        ip = ipaddress.ip_address(text)
-    except ValueError:
-        return None
-    return "ipv4" if ip.version == 4 else "ipv6"
-
-
-def _family_of_cidr(text: str) -> str | None:
-    try:
-        net = ipaddress.ip_network(text)
-    except ValueError:
-        return None
-    return "ipv4" if net.version == 4 else "ipv6"
-
-
-def _keys_errors(obj: dict, allowed: tuple, path: str, errors: list) -> None:
-    """Exact key-set discipline: every missing key and every unknown field is an error.
-    Unknown-field rejection is the security property that keeps nftables structure
-    (ownership id, table/chain names, hooks, priorities, policies, rule order) out of the
-    unprivileged candidate — the helper injects those, never accepts them."""
-    for k in allowed:
-        if k not in obj:
-            errors.append(f"{path}: missing '{k}'")
-    for k in obj:
-        if k not in allowed:
-            errors.append(f"{path}: unknown field '{k}'")
-
-
-def _scope_errors(entry: dict, path: str, errors: list) -> None:
-    """Shared proto/family/addr/port validation for endpoint-like scopes."""
-    if entry.get("proto") not in _PROTOS:
-        errors.append(f"{path}: proto must be one of {_PROTOS}")
-    fam = entry.get("family")
-    if fam not in _FAMILIES:
-        errors.append(f"{path}: family must be one of {_FAMILIES}")
-    addr = entry.get("addr")
-    if not _is_str(addr):
-        errors.append(f"{path}: addr must be a string")
-    elif addr == "*":
-        pass                                    # wildcard within the declared family
-    elif fam == "dual":
-        errors.append(f"{path}: family 'dual' requires addr '*'")
-    elif fam in ("ipv4", "ipv6") and _family_of_ip(addr) != fam:
-        errors.append(f"{path}: addr '{addr}' does not match family '{fam}'")
-    if not _port_ok(entry.get("port")):
-        errors.append(f"{path}: port must be an integer 1..65535")
-
-
-def _cidr_list_errors(cidrs, fam: str, path: str, errors: list) -> None:
-    if type(cidrs) is not list:
-        errors.append(f"{path}: must be a list")
-        return
-    if len(cidrs) > MAX_CIDRS:
-        errors.append(f"{path}: too many entries (max {MAX_CIDRS})")
-        return
-    for i, c in enumerate(cidrs):
-        if not _is_str(c) or (cf := _family_of_cidr(c)) is None:
-            errors.append(f"{path}[{i}]: invalid CIDR")
-        elif fam in ("ipv4", "ipv6") and cf != fam:
-            errors.append(f"{path}[{i}]: CIDR family does not match '{fam}'")
-
-
-def _ports(s: dict) -> tuple:
-    """(first, last) port of a scope; only an open-port entry carries `port_end` (a range)."""
-    return s.get("port"), s.get("port_end", s.get("port"))
-
-
-def _scopes_overlap(a: dict, b: dict) -> bool:
-    """Full-scope overlap (proto + family + address + port) — NEVER the bare port number.
-    Wildcard addresses overlap anything in an overlapping family; 'dual' overlaps both.
-
-    SYMMETRIC, and deliberately permissive: it answers "could these two touch?", which is the
-    right question when REFUSING an extra_allow that grazes a deny scope. It is the WRONG
-    question for proving protection — see `scope_covers` below."""
-    (alo, ahi), (blo, bhi) = _ports(a), _ports(b)
-    if a.get("proto") != b.get("proto") or alo > bhi or blo > ahi:
-        return False
-    fa, fb = a.get("family"), b.get("family")
-    if fa != fb and "dual" not in (fa, fb):
-        return False
-    aa, ab = a.get("addr"), b.get("addr")
-    return aa == "*" or ab == "*" or aa == ab
+from .firewall_helper import _overlap as _scopes_overlap  # noqa: E402,F401
 
 
 def scope_covers(protector: dict, listener: dict) -> bool:
@@ -213,153 +94,6 @@ def firewall_verified(status) -> bool:
     intent equal to the saved one and the live ruleset verified. Absent, setup required, no receipt,
     changes pending, live missing and update required are all False, and so is no status at all."""
     return bool(status and status.get("installed") and status.get("config_ok") and status.get("live_ok"))
-
-
-# --- validation ------------------------------------------------------------------------------
-
-def validate_candidate(cand) -> list[str]:
-    """Validate a candidate intent strictly; returns a list of errors ([] = valid).
-    Fail-closed philosophy: anything unknown, out of range, mistyped or over-cap is an
-    error — the root helper independently re-validates the same schema and refuses too."""
-    errors: list[str] = []
-    if type(cand) is not dict:
-        return ["candidate: must be an object"]
-    _keys_errors(cand, _TOP_KEYS, "candidate", errors)
-
-    if cand.get("schema") != CANDIDATE_SCHEMA:
-        errors.append(f"candidate: schema must be {CANDIDATE_SCHEMA}")
-    if cand.get("mode") not in _MODES:
-        errors.append(f"candidate: mode must be one of {_MODES}")
-
-    deny_scopes: list[dict] = []
-    eps = cand.get("endpoints")
-    if type(eps) is not list:
-        errors.append("endpoints: must be a list")
-    elif len(eps) > MAX_ENDPOINTS:
-        errors.append(f"endpoints: too many entries (max {MAX_ENDPOINTS})")
-    else:
-        seen_keys: set = set()
-        for i, ep in enumerate(eps):
-            path = f"endpoints[{i}]"
-            if type(ep) is not dict:
-                errors.append(f"{path}: must be an object")
-                continue
-            _keys_errors(ep, _EP_KEYS, path, errors)
-            eid = ep.get("id")
-            band = ep.get("band", "")
-            if not _is_str(band):
-                errors.append(f"{path}: band must be a string")
-                band = ""
-            if not _is_str(eid) or not _ID_RE.match(eid or ""):
-                errors.append(f"{path}: invalid id")
-            elif (eid, band) in seen_keys:
-                errors.append(f"{path}: duplicate id '{eid}' (band {band!r})")
-            else:
-                seen_keys.add((eid, band))
-            _scope_errors(ep, path, errors)
-            _cidr_list_errors(ep.get("allow_cidrs"), ep.get("family"),
-                              f"{path}.allow_cidrs", errors)
-            for flag in ("selected", "deny_default"):
-                if not _is_bool(ep.get(flag)):
-                    errors.append(f"{path}: {flag} must be a boolean")
-            if ep.get("auth") not in ("none", "password", "mtls", "token"):
-                errors.append(f"{path}: auth must be one of none|password|mtls|token")
-            if ep.get("deny_default") is True:
-                deny_scopes.append(ep)
-
-    ing = cand.get("proxy_ingress")
-    if type(ing) is not list:
-        errors.append("proxy_ingress: must be a list")
-    elif len(ing) > MAX_PROXY_INGRESS:
-        errors.append(f"proxy_ingress: too many entries (max {MAX_PROXY_INGRESS})")
-    else:
-        for i, e in enumerate(ing):
-            path = f"proxy_ingress[{i}]"
-            if type(e) is not dict:
-                errors.append(f"{path}: must be an object")
-                continue
-            _keys_errors(e, _INGRESS_KEYS, path, errors)
-            _scope_errors(e, path, errors)
-            _cidr_list_errors(e.get("allow_cidrs"), e.get("family"),
-                              f"{path}.allow_cidrs", errors)
-
-
-    ap = cand.get("ap")
-    if type(ap) is not dict:
-        errors.append("ap: must be an object")
-    else:
-        _keys_errors(ap, _AP_KEYS, "ap", errors)
-        if not _is_bool(ap.get("enabled")):
-            errors.append("ap: enabled must be a boolean")
-        if not _is_str(ap.get("interface")) or not _is_str(ap.get("cidr")):
-            errors.append("ap: interface and cidr must be strings")
-        elif ap.get("enabled") is True:
-            # AP is strictly opt-in AND strictly explicit: no interface/CIDR defaults.
-            if not _IFACE_RE.match(ap["interface"] or ""):
-                errors.append("ap: enabled requires a valid interface name")
-            if _family_of_cidr(ap["cidr"] or "") != "ipv4":
-                errors.append("ap: enabled requires a valid IPv4 cidr")
-
-    extra = cand.get("extra_allow")
-    if type(extra) is not list:
-        errors.append("extra_allow: must be a list")
-    elif len(extra) > MAX_EXTRA_ALLOW:
-        errors.append(f"extra_allow: too many entries (max {MAX_EXTRA_ALLOW})")
-    else:
-        for i, e in enumerate(extra):
-            path = f"extra_allow[{i}]"
-            if type(e) is not dict:
-                errors.append(f"{path}: must be an object")
-                continue
-            _keys_errors(e, _EXTRA_KEYS, path, errors)
-            _scope_errors(e, path, errors)
-            end = e.get("port_end")
-            if not _port_ok(end) or (_port_ok(e.get("port")) and end < e["port"]):
-                errors.append(f"{path}: port_end must be an integer port >= port")
-            c = e.get("cidr")
-            if not _is_str(c) or (cf := _family_of_cidr(c)) is None:
-                errors.append(f"{path}: invalid cidr")
-            elif e.get("family") in ("ipv4", "ipv6") and cf != e["family"]:
-                errors.append(f"{path}: cidr family does not match '{e['family']}'")
-            # A deny-default endpoint's scope can ONLY be opened via its own endpoint
-            # checkbox (which carries the unauthenticated-exposure warning) — an extra_allow
-            # entry covering that scope would bypass the warning, so it is refused here.
-            for dep in deny_scopes:
-                if _scopes_overlap(e, dep):
-                    errors.append(
-                        f"{path}: covers deny-default endpoint '{dep.get('id')}' — use that "
-                        f"endpoint's Allow-direct-access checkbox instead")
-    return errors
-
-
-# --- canonical form + intent hash ------------------------------------------------------------
-
-def canonical_intent(cand: dict) -> str:
-    """Deterministic canonical JSON of a VALID candidate: entry order carries no meaning in
-    the intent (rule ORDER is fixed structure owned by the helper), so lists are sorted by
-    their identifying scope before serialization."""
-    c = json.loads(json.dumps(cand))                       # deep copy, JSON-clean
-    for ep in c["endpoints"]:
-        ep["band"] = ep.get("band", "")                    # normalize the optional band dimension
-        ep["allow_cidrs"] = sorted(ep["allow_cidrs"])
-    c["endpoints"] = sorted(c["endpoints"], key=lambda e: (e["id"], e["band"]))
-    c["proxy_ingress"] = sorted(
-        c["proxy_ingress"], key=lambda e: (e["proto"], e["family"], e["addr"], e["port"]))
-    for e in c["proxy_ingress"]:
-        e["allow_cidrs"] = sorted(e["allow_cidrs"])
-    c["extra_allow"] = sorted(
-        c["extra_allow"],
-        key=lambda e: (e["proto"], e["family"], e["addr"], e["port"], e["port_end"], e["cidr"]))
-    return json.dumps(c, sort_keys=True, separators=(",", ":"))
-
-
-def intent_hash(cand: dict) -> str:
-    """sha256 of the canonical intent. Raises ValueError on an invalid candidate — a hash of
-    malformed intent must never exist (it could be mistaken for a comparable identity)."""
-    errors = validate_candidate(cand)
-    if errors:
-        raise ValueError("invalid candidate: " + "; ".join(errors[:5]))
-    return hashlib.sha256(canonical_intent(cand).encode("utf-8")).hexdigest()
 
 
 # --- root artifact renderers (FW-3) ----------------------------------------------------------

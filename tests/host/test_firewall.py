@@ -173,24 +173,14 @@ def test_the_helper_runs_alone_with_the_standard_library_only(tmp_path):
     assert (r.returncode, r.stderr) == (fh.EXIT_INTERNAL, ""), r.stderr
 
 
-def test_helper_validator_agrees_with_controller_validator():
-    """The schema duplication across the trust boundary is deliberate — this drift test keeps
-    both validators in behavioral lockstep over a shared corpus."""
+def test_the_controller_uses_the_helpers_validator():
+    """A structure guard: the candidate schema has ONE home, the stdlib-only helper, and the console
+    checks a candidate with that same validator and intent hash (no second copy to drift). The
+    behaviour itself stays covered by the validation tests in this file and test_firewall_applied.py."""
     from lhpc.core import firewall_helper as fh
-    corpus = [_candidate(), _candidate(mode="compatibility"),
-              _candidate(ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})]
-    bad = [_candidate(schema=99), _candidate(mode="open")]
-    b1 = _candidate()
-    b1["surprise"] = 1
-    b2 = _candidate()
-    b2["endpoints"][0]["policy"] = "accept"
-    b3 = _candidate(extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0",
-                                  "port": 4403, "port_end": 4403, "cidr": "0.0.0.0/0"}])
-    bad += [b1, b2, b3]
-    for c in corpus:
-        assert fw.validate_candidate(c) == [] and fh.validate_candidate(c) == []
-    for c in bad:
-        assert fw.validate_candidate(c) and fh.validate_candidate(c)
+    assert fw.validate_candidate is fh.validate_candidate
+    assert fw.intent_hash is fh.intent_hash
+    assert fw.canonical_intent is fh.canonical_intent
 
 
 def _resolve(cand=None, **kw):
