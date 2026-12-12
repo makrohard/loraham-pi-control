@@ -15,7 +15,9 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 
 ## Quick start
 
-**On your PC** (Linux x86-64 with Docker or Podman; no GitHub account, no Codespace):
+**On your PC** (Linux x86-64 with Docker or Podman; no GitHub account, no Codespace). Docker Engine older
+than 28.3.3 can let other hosts on the same network segment reach the console port: update Docker or use
+rootless Podman.
 
 ```sh
 docker run --rm -p 127.0.0.1:8770:8771 ghcr.io/makrohard/lhpc-testlab bash -c 'bash .devcontainer/start.sh && exec socat TCP-LISTEN:8771,fork,reuseaddr TCP:127.0.0.1:8770'

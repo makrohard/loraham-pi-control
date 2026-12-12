@@ -43,13 +43,14 @@ def test_docs_run_line_fits_the_lab_image():
     lines = [ln for ln in docs.splitlines() if ln.startswith("docker run ")]
     assert len(lines) == 1
     argv = shlex.split(lines[0])
-    start, forward = argv[-1].split(" && ")
-    forwarder = re.fullmatch(r"exec socat TCP-LISTEN:(\d+),fork,reuseaddr TCP:127\.0\.0\.1:(\d+)", forward)
-    assert forwarder, forward
-    listen, console = forwarder.groups()
-    assert yaml.safe_load(WORKFLOW.read_text())["env"]["IMAGE"] in argv
-    assert start == "bash .devcontainer/start.sh" and argv[-3:-1] == ["bash", "-c"] and "--rm" in argv
+    script = re.fullmatch(
+        r"bash \.devcontainer/start\.sh && exec socat TCP-LISTEN:(\d+),fork,reuseaddr TCP:127\.0\.0\.1:(\d+)", argv[-1])
+    assert script, argv[-1]
+    listen, console = script.groups()
     served = re.search(r"lhpc-testlab web --port (\d+)\b", (DEVCONTAINER / "start.sh").read_text())
     assert served and served.group(1) == console and listen != console
-    assert argv[argv.index("-p") + 1] == f"127.0.0.1:{console}:{listen}"   # the forwarder makes every client local
-    assert re.search(r"^\s+build-essential .*\bsocat\b", (DEVCONTAINER / "Dockerfile").read_text(), re.M)
+    pushed = yaml.safe_load(WORKFLOW.read_text())["env"]["IMAGE"]
+    # No further option: the forwarder makes every client local, so the one publish stays on loopback.
+    assert argv[:-1] == ["docker", "run", "--rm", "-p", f"127.0.0.1:{console}:{listen}", pushed, "bash", "-c"]
+    dockerfile = (DEVCONTAINER / "Dockerfile").read_text().replace("\\\n", " ")
+    assert any("socat" in instr.split() for instr in dockerfile.splitlines() if "apt-get install" in instr)
