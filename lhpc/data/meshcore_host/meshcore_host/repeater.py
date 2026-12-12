@@ -226,6 +226,10 @@ class _Host:
             lhpc_watchdog_deferred = False
 
             async def initialize(self):
+                # The GPS file first: upstream's initialize() starts its file reader, which
+                # parses the file at once, so a file that is not LHPC's must refuse before it.
+                if host.nmea is not None:
+                    host.nmea.start()
                 await super().initialize()
                 host._after_initialize(self)
 
@@ -282,8 +286,6 @@ class _Host:
             bridge.prefs.latitude = 0.0
             bridge.prefs.longitude = 0.0
             bridge.prefs.advert_loc_policy = 0              # ADVERT_LOC_NONE
-        if self.nmea is not None:
-            self.nmea.start()
 
     async def _bounded(self, name: str, coro, timeout: float = CLEANUP_STEP_S) -> None:
         """One cleanup step, bounded and logged: a hang or an error in it must not stop the
