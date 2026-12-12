@@ -383,6 +383,14 @@ def test_sideband_is_built_from_its_pinned_checkout():
     assert forced, "a rebuild must be able to repair a bad install of the same version"
 
 
+def test_the_sideband_install_announce_heads_the_step_that_installs_sideband():
+    """The build log names a step by its announce: on a later short step, the long install ran under the wrong name."""
+    steps = _comp("sideband").build_steps
+    named = [i for i, st in enumerate(steps) if (st.get("announce") or "").startswith("[install] Sideband (sbapp)")]
+    first = next(i for i, st in enumerate(steps) if any(a.startswith("sbapp==") for a in st.get("argv", [])))
+    assert named == [first], (named, first)
+
+
 @pytest.mark.parametrize("cid", ["lxmd", "nomadnet", "sideband"])
 def test_clients_take_rns_from_the_nodes_wheel(cid):
     """A client that let pip resolve `rns` got PyPI's newest while the shared instance ran the pin. Its first

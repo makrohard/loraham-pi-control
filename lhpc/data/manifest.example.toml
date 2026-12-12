@@ -4033,6 +4033,7 @@ announce = "[install] Reticulum from the node's wheel into {source}/.venv"
 # installed artefact deterministic; it must match the pinned checkout's __version__
 # (tests/test_reticulum_stack.py enforces that).
 argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "sbapp==1.9.2"]
+announce = "[install] Sideband (sbapp) into {source}/.venv — pulls Kivy/numpy/pillow, ~800 MB; progress: watch {source}/.venv/lib grow"
 
 [[stack.component.build_steps]]
 # Idempotence guard: pip treats an already-present 1.9.2 as satisfied and skips it, so a
@@ -4048,7 +4049,6 @@ announce = "[check] {source}/.venv runs the node's Reticulum wheel"
 
 [[stack.component.build_steps]]
 argv = ["install", "-d", "-m", "0700", "{runtime}/state/sideband/kivy"]
-announce = "[install] Sideband (sbapp) into {source}/.venv — pulls Kivy/numpy/pillow, ~800 MB; progress: watch {source}/.venv/lib grow"
 [[stack.component.build_steps]]
 argv = ["install", "-D", "-m", "0644", "{runtime}/src/loraham-rns-interface/plugins/lhpc_location.py", "{runtime}/state/sideband/plugins/lhpc_location.py"]
 announce = "[install] the location telemetry plugin (Sideband has no GPS backend on Linux)"
