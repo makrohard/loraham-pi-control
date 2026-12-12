@@ -1819,15 +1819,11 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             instances.node_endpoints(self, i) if self.stack(sid) and (i := instances.saved_insts(self, sid)) else None))
 
     def _lifecycle(self) -> Lifecycle:
-        lc = Lifecycle(self._paths, self.stacks(), self.config(), self._system)
-        lc.expected_endpoints = lambda comp: ((self._meshcore_node_endpoints() or [])   # a whole node stop
-                                              if comp.id == _meshcore_mode.NODE_ID else comp.endpoints)
-        wrap = getattr(self._ext, "wrap_spawn", None) if self._ext else None
-        if wrap is not None:
-            # A provider may wrap the detached-spawn path (the one call that bypasses the
-            # command runner) — production leaves it untouched.
-            lc._spawn = wrap(lc._real_spawn)
-        return lc
+        return Lifecycle(
+            self._paths, self.stacks(), self.config(), self._system,
+            wrap_spawn=getattr(self._ext, "wrap_spawn", None) if self._ext else None,
+            expected_endpoints=lambda comp: ((self._meshcore_node_endpoints() or [])   # a whole node stop
+                                             if comp.id == _meshcore_mode.NODE_ID else comp.endpoints))
 
     def _resolve(self, target: str):
         """Resolve a target to an ordered list of (stack, component). A stack id
