@@ -232,6 +232,8 @@ def test_a_poststart_rerun_on_one_radio_keeps_the_other_radios_result(tmp_path, 
         assert svc.save_config_bundle("meshtastic", values={"node_name": "Node R2", "node_short": "NR2"}, inst=r2).ok
         res = svc.poststart(target, apply=True, inst=r2)
         assert procs[0].poll() is None and procs[1].poll() is None, res.details
+        assert [(r.component, r.action) for r in res.results] == [("meshtastic", "poststart")], res.details  # r2's re-run ran
+        assert not result["r2"].exists(), res.details                    # and dropped r2's own old result
         assert result["r1"].exists(), res.details
         assert [ln.strip() for ln in svc.status("meshtastic").details if "region-r1" in ln] == before, res.details
     finally:
