@@ -234,6 +234,21 @@ def test_a_power_below_reticulums_floor_is_refused_never_raised(tmp_path):
     assert not res.ok and "r4's POWER 1 dBm is below Reticulum's minimum 2 dBm" in res.summary
 
 
+def test_a_preamble_over_reticulums_512_is_refused_and_its_input_stops_at_512(tmp_path):
+    why = "Reticulum's PREAMBLE 513 symbols on r4 is outside 6–512 — set PREAMBLE 6–512 on Reticulum's panel"
+    svc = _svc(tmp_path)
+    assert _rows(svc, "r4")["PREAMBLE"]["num"] == {"min": "6", "max": "512"}         # red-before: max 65535
+    daemon_rows = {r["name"]: r for r in daemon_params.stack_view("daemon", "868")}
+    assert daemon_rows["PREAMBLE"]["num"]["max"] == "65535"                          # the daemon's own range stays
+    res = svc.save_daemon_params("reticulum", {"PREAMBLE": "513"}, rid="r4")
+    # red-before: the Save passed (the daemon's range) and the node's start failed inside the interface
+    assert not res.ok and why in res.summary and "PREAMBLE" not in radio_start.instance_dp(svc, "reticulum", "r4")
+    assert svc.save_daemon_params("reticulum", {"PREAMBLE": "512"}, rid="r4").ok
+    assert radio_start.panel_section(svc, "reticulum", "r4")[0]["preamble"] == "512"
+    (tmp_path / "config" / "stacks" / "reticulum@r4.toml").write_text('dp_PREAMBLE = "513"\n')   # saved before the fix
+    assert radio_start.panel_section(_svc(tmp_path), "reticulum", "r4") == ({}, why)
+
+
 def test_an_owner_radio_below_the_floor_fails_the_nodes_render_so_its_start_is_blocked(tmp_path):
     svc = _svc(tmp_path, _row_dp("r4", POWER="1"))
     writes = svc.write_config_files("rns", "868", inst=instances.copy_of(svc, "reticulum", "r4")[0])

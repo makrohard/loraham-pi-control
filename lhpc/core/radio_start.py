@@ -889,8 +889,9 @@ def _panel_rows(svc, sid: str, rid: str, band: str, dp=None) -> list:
 def panel_section(svc, sid: str, rid: str, dp=None) -> tuple:
     """({section key: value}, "") of SAVE_ONLY instance `<sid>@<rid>` — its panel's rows (the same function the panel
     shows; `dp`: a set not saved yet instead of its own) in the interface's spelling — or ({}, why) when it has no panel
-    there or its POWER is below the interface's floor (refused, never raised: that would send above the radio's POWER;
-    an owner's refusal fails the node's render, a member's leaves that member out)."""
+    there, its POWER is below the interface's floor (refused, never raised: that would send above the radio's POWER)
+    or its PREAMBLE is outside the interface's range (an owner's refusal fails the node's render, a member's leaves
+    that member out)."""
     _sid, _is_daemon, band, why = dp_target(svc, sid, rid)
     if why:
         return {}, why
@@ -898,6 +899,10 @@ def panel_section(svc, sid: str, rid: str, dp=None) -> tuple:
     if section.get("txpower") and int(section["txpower"]) < floor:
         return {}, (f"{rid}'s POWER {section['txpower']} dBm is below Reticulum's minimum {floor} dBm — set POWER "
                     f"{floor} or more on the radio or on Reticulum's panel")
+    lo, hi = daemon_params.RETICULUM_PREAMBLE
+    if section.get("preamble") and not int(lo) <= int(section["preamble"]) <= int(hi):
+        return {}, (f"Reticulum's PREAMBLE {section['preamble']} symbols on {rid} is outside {lo}–{hi} — set PREAMBLE "
+                    f"{lo}–{hi} on Reticulum's panel")
     return section, ""
 
 

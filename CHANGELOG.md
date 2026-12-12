@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reticulum: its radio panel takes a preamble of 6–512 symbols, the range its interface accepts; Save refuses a
+  larger value instead of the node failing at its start.
+
 ## 0.16.13
 
 - meshcore-cli: bde74dc89 -> d99ad1bbb (v1.6.18), used by meshcore-cli

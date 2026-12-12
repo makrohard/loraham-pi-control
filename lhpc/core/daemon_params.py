@@ -187,6 +187,9 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
 # The lowest txpower Reticulum's interface accepts (loraham-rns-interface section.py MIN_TXPOWER): a rendered POWER
 # below it is refused, never raised.
 RETICULUM_MIN_POWER = 2
+# The preamble range Reticulum's interface accepts (loraham-rns-interface section.py / interface.py), narrower than
+# the daemon's 6-65535: its panel shows it, and a rendered PREAMBLE outside it is refused.
+RETICULUM_PREAMBLE = ("6", "512")
 
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
 # (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
@@ -246,6 +249,8 @@ def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None
         for name in names:
             dv = default_value(stack_id, band, name, power_default)
             num = numeric_range(name, family, high_power, power_top)
+            if name == "PREAMBLE" and stack_id in SAVE_ONLY:
+                num = RETICULUM_PREAMBLE
             rows.append({"name": name, "group": group,
                          "value": overrides.get(name) or dv, "default": dv,
                          "app_owned": _app_owned(stack_id, band, name),

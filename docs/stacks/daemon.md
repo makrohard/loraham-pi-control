@@ -142,7 +142,8 @@ A client app re-`SET`s its own radio params and `TXMODE` on connect, so those ro
 Reticulum's rows are all operator-owned and Save-only: its interface sends the values it started with at every
 (re)connect (no LHPC `SET`, no *Apply*); its panel inherits the radio row's `POWER` alone, at most the band
 value (14 dBm on 868), and none of the row's other values. While the node runs, *Save*
-checks the section first; a joined radio reloads it, the node's own radio is marked restart required.
+checks the section first; a joined radio reloads it, the node's own radio is marked restart required. Its `PREAMBLE`
+takes 6–512 symbols (its interface's range); Save refuses a larger one.
 Meshtastic's radio rows (`backend = daemon`) are its bridge's: it sets them from Meshtastic's region and preset (and
 again after a daemon reconnect), so LHPC sends only `TXMODE` and the LBT rows, once at the start (no *Apply*); its
 `POWER` is the bridge's TX power ceiling, from the bridge's next start.
