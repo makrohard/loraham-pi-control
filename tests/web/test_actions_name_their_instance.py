@@ -41,7 +41,7 @@ def test_a_bare_stack_flashes_the_parsers_refusal_and_runs_nothing(tmp_path, mon
     _box(tmp_path, monkeypatch)
     seen, c = _spy(monkeypatch), web()
     page = _post(c, csrf, op=op, target="kiss").get_data(as_text=True)
-    assert "kiss can run on r1 or r2: use kiss@r1 or kiss@r2" in page or "kiss@" in page, page[-2000:]
+    assert "kiss can run on r1 or r2: use kiss@r1 or kiss@r2" in page, page[-2000:]
     assert seen == {"spawns": [], "stops": []}
 
 
@@ -57,7 +57,6 @@ def test_a_band_field_is_obsolete_and_a_bad_request(tmp_path, monkeypatch, web, 
 def test_an_instance_target_starts_that_instance_only(tmp_path, monkeypatch, web, csrf):
     _box(tmp_path, monkeypatch)
     seen, c = _spy(monkeypatch), web()
-    assert ControllerService.set_operator_identity  # the plan needs no callsign for kiss
     _post(c, csrf, op="start", target="kiss@r2")
     assert seen["spawns"] == [("start", "kiss", "", "r2")], seen      # G4-web: its rid, no band
 
