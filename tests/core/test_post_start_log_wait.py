@@ -716,25 +716,23 @@ def test_a_path_that_is_not_a_regular_file_is_never_opened_and_the_wait_keeps_it
     assert err.count(said) == 1 and not [ln for ln in trace if ln.startswith("open ")], (err, trace)  # rule-10: a trace line's first word is its kind
 
 
-@pytest.mark.wallclock("a 3 s real deadline bounds the scan of the rewritten log")
 def test_a_log_truncated_and_regrown_in_place_never_joins_old_and_new_bytes(tmp_path):
     """B4: the first MiB ends in READY; then the file is rewritten in place to C bytes of y + OK. Neither version
     holds READYOK; the old tail plus the new chunk would."""
     log = tmp_path / "uart.log"
     log.write_text("x" * (_C1 - 5) + "READY")
-    rc, steps, err, _t = _hooked(tmp_path, [_lw(log, 3, pattern="READYOK")], logs=[str(log)],
+    rc, steps, err, _t = _hooked(tmp_path, [_lw(log, 3, pattern="READYOK")], virtual=True, logs=[str(log)],
                                  on_read={"1": ["rewrite", str(log), [["y", _C1], ["OK", 1]]]})
     assert steps[0]["outcome"] == "timeout", (steps, err)
 
 
-@pytest.mark.wallclock("a 5 s real deadline bounds the wait")
 def test_a_log_rewritten_in_place_with_the_line_before_the_read_offset_is_read_again(tmp_path):
     """Pin (green before the fix too: it re-read from 0 on every poll): after a full pass the log is rewritten in
     place, same inode, at least as long, with the line in its first MiB; the scan starts again at 0 and finds it."""
     log = tmp_path / "uart.log"
     log.write_text("a" * (2 * _C1 - 1) + "\n")          # the rewrite keeps the byte before the offset: a line end
     rest = 2 * _C1 - 1 - 100 - len(LINE)
-    rc, steps, err, _t = _hooked(tmp_path, [_lw(log, 5)], logs=[str(log)],
+    rc, steps, err, _t = _hooked(tmp_path, [_lw(log, 5)], virtual=True, logs=[str(log)],
                                  on_read={"1": ["rewrite", str(log), [["b", 100], [LINE, 1], ["b", rest], ["\n", 1],
                                                                        ["b", _C1]]]})
     assert (rc, steps[0]["outcome"]) == (0, "ready"), (steps, err)
