@@ -169,8 +169,10 @@ def test_a_rid_that_is_no_radio_of_the_list_is_refused_by_name(web):
                                  "/logs/loraham-daemon?job=rf-kiss.log",       # not this writer's
                                  "/logs/loraham-kiss-tnc"])
 def test_other_logs_get_neither_switcher_nor_clear(url, web):
-    doc = parse(web().get(url).get_data(as_text=True))
-    assert not doc.find("nav", **{"aria-label": "RF logs"}) and not doc.find("nav", **{"aria-label": "RF log bands"})
+    r = web().get(url)
+    doc = parse(r.get_data(as_text=True))
+    assert r.status_code == 200 and doc.present("log-card")              # anchor: the log page itself rendered
+    assert not doc.find("nav", **{"aria-label": "RF logs"}) and not doc.find("nav", **{"aria-label": "RF log radios"})
     assert not doc.find("input", name="job") and not doc.find("form", action="/rflog/all")
 
 
