@@ -94,10 +94,12 @@ def test_stop_ends_the_loop_and_empties_the_file(tmp_path):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("case", ["foreign owner", "directory at the path", "directory at the tmp name"])
+@pytest.mark.parametrize("case", ["foreign owner", "directory at the path", "directory at the tmp name",
+                                  "our old file, directory at the tmp name"])
 def test_a_gps_file_another_account_owns_refuses_the_start(tmp_path, monkeypatch, case):
     """The shared /dev/shm: a file another account created first (or a directory at the file or
-    its tmp name, which blocks our write) refuses the start, so openHop never reads its position."""
+    its tmp name, which blocks our write, also over our own old file) refuses the start, so openHop
+    never reads a position this start did not write."""
     path = tmp_path / "gps.nmea"
     if case == "foreign owner":
         path.write_text("")
@@ -106,6 +108,8 @@ def test_a_gps_file_another_account_owns_refuses_the_start(tmp_path, monkeypatch
     elif case == "directory at the path":
         path.mkdir()
     else:
+        if case.startswith("our old file"):
+            path.write_text("$GPRMC,old\n")
         (tmp_path / ".gps.nmea.tmp").mkdir()
     f = NmeaFile(str(path), wait=lambda _period: asyncio.Event().wait())
 

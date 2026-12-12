@@ -205,6 +205,31 @@ def test_the_host_reads_openhops_file_overlays_and_writes_it_back(tmp_path):
     assert host.daemon.radio_status == "ok"
 
 
+def test_a_gps_file_that_is_not_lhpcs_refuses_before_upstream_initialize(tmp_path, monkeypatch):
+    """Upstream's initialize() starts its GPS file reader, which parses the file at once: the
+    ownership check runs first, so a foreign file refuses the start before upstream reads it."""
+    pytest.importorskip("repeater.main")
+    import asyncio
+    import yaml
+    from meshcore_host import openhop_file
+    from repeater.main import RepeaterDaemon
+    state = tmp_path / "state"
+    state.mkdir()
+    openhop_file.path_in(state).write_text(yaml.safe_dump(_user_file()))
+    gps = tmp_path / "gps.nmea"
+    gps.mkdir()                                                   # not LHPC's file
+    host = rep._Host(_cfg(repeater_state_dir=str(state), plugins_on=False, gps_file=str(gps),
+                          cli_lock=str(tmp_path / "cli.lock")))
+    seen = []
+
+    async def upstream_initialize(daemon):
+        seen.append("upstream initialize")
+    monkeypatch.setattr(RepeaterDaemon, "initialize", upstream_initialize)
+    with pytest.raises(rep.ConfigError, match=str(gps)):
+        asyncio.run(host.daemon.initialize())
+    assert seen == []
+
+
 def test_a_missing_openhop_file_refuses_the_start(tmp_path):
     pytest.importorskip("repeater.main")
     with pytest.raises(rep.ConfigError, match="config file .* is missing"):

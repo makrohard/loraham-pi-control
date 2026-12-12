@@ -61,7 +61,7 @@ class NmeaFile:
     def set_position(self, lat: Optional[float], lon: Optional[float]) -> None:
         self._pos = None if lat is None or lon is None else (lat, lon)
 
-    def write(self) -> None:
+    def write(self) -> bool:
         text = "" if self._pos is None else sentences(*self._pos)
         tmp = self.path.with_name(f".{self.path.name}.tmp")
         try:
@@ -70,19 +70,23 @@ class NmeaFile:
             os.replace(tmp, self.path)
         except OSError as exc:
             logger.warning("GPS file not written (%s)", exc)
+            return False
+        return True
 
     def start(self) -> None:
-        """Write once, then refuse a file that is not ours: in the shared /dev/shm another account
-        could create the file or its tmp name first, and openHop would read its position."""
+        """Write once, then refuse a file that is not ours or that this write did not reach: in the
+        shared /dev/shm another account could create the file or its tmp name first, and openHop
+        would read its position (or our stale one)."""
         if self._task is None:
-            self.write()
+            written = self.write()
             try:
                 st = os.lstat(self.path)
                 ours = stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid()
             except OSError:
                 ours = False
-            if not ours:
-                raise ConfigError(f"GPS file {self.path} is not LHPC's: remove it, then restart")
+            if not (written and ours):
+                raise ConfigError(f"GPS file {self.path} (or its .tmp) is not LHPC's: remove it, "
+                                  "then restart")
             self._task = asyncio.get_running_loop().create_task(self._run(), name="gps file")
 
     async def _run(self) -> None:
