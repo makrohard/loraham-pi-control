@@ -1,30 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.16.8
 
-- The Reticulum build log names the Sideband install on the step that runs it, not on a later short step.
-- Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again, and
-  `install.sh --target` sets the HTTPS console up in that target; both scripts print `lhpc` commands for that root.
-- `lhpc uninstall --yes` with no stack named also removes the stacks installed from a binary (daemon,
-  Meshtastic, MeshCom) instead of stopping at their files.
-- `bootstrap-deps.sh` removes its temporary files when it ends, and `--with-gps` on a PC with a hardware
-  clock says that gpsd is not installed by this run instead of claiming the time source brings it.
-- Two radios running the same stack: a failed start or a post-start re-run on one radio no longer stops the
-  other radio's service or drops its post-start warning.
-- CLI: a declined `lhpc stack start <stack>@<radio> --join` saves nothing, `lhpc test --tx` names a band that has
-  no radio, `lhpc --help` hides internal commands, a busy `lhpc install` names a working retry.
-- GPS: `lhpc gps --source nmea` checks whether this box's gpsd holds the receiver, not a gpsd on another
-  box kept from an earlier `--source gpsd --host` setting.
-- Console: Install Stacks opens with its form on the Install level's own page too, and in a stack row opened by
-  a click, Scheme http offers only the no-auth access mode, as everywhere else.
-- Test lab: in a Codespace, the console's links to MeshCore's web UI and to the stack proxy pages now open
-  the Codespace's forwarded address instead of 127.0.0.1.
-- Firewall: a failed apply now prints why it failed and what was undone; a first install no longer claims it
-  restored a previous ruleset.
-- Test lab: one Docker or Podman line runs the published lab image on your own PC, with no GitHub account and
-  no Codespace (docs/testlab.md, Quick start).
-- Network: after a Wi-Fi join the panel shows the box's router name (Phone-friendly address) when the
-  router hands out a local domain; a join that allows the console also adds it to the console certificate.
+0.16.8 is a patch release; nothing breaks.
+
+Main features
+
+- Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again; `install.sh --target`
+  sets the HTTPS console up in that target; a bare `lhpc uninstall --yes` also removes binary-installed stacks.
+- Two radios running the same stack: a failed start or a post-start re-run on one radio leaves the other alone.
+- CLI: a declined `--join` saves nothing, `lhpc test --tx` names a band without a radio, `lhpc --help` hides
+  internal commands, a busy `lhpc install` names a working retry.
+- GPS: `lhpc gps --source nmea` checks this box's gpsd; `bootstrap-deps.sh --with-gps` on a PC with a hardware
+  clock says gpsd is not installed by this run, and the script removes its temporary files.
+- Network: after a Wi-Fi join the panel shows the router's name when the router hands out a local domain; a join
+  that allows the console also adds it to the console certificate.
+- Console: Install Stacks opens its form on the Install level's own page; in a row opened by a click, Scheme
+  http offers only the no-auth access mode.
+- Firewall: a failed apply prints why it failed and what was undone.
+- Test lab: one Docker or Podman line runs the published lab image on your own PC (docs/testlab.md); in a
+  Codespace, links to MeshCore's web UI and the stack proxy pages open the forwarded address.
+- Reticulum: the build log names the Sideband install on the step that runs it.
 
 ## 0.16.7
 
