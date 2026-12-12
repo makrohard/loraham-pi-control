@@ -227,7 +227,7 @@ class Lifecycle:
         # inject their own `spawn` (the seam is preserved). A provider's `wrap_spawn` wraps
         # that default (the one call that bypasses the command runner); production passes none.
         self._spawn = spawn if spawn is not None else (
-            wrap_spawn(self._real_spawn) if wrap_spawn else self._real_spawn)
+            wrap_spawn(self._real_spawn) if wrap_spawn is not None else self._real_spawn)
         # Which of a component's DECLARED endpoints exist for the launch being stopped — the
         # controller narrows the MeshCore node's set by its running mode (services._lifecycle),
         # so a never-opened port cannot keep a stop from verifying. Default: all of them.
