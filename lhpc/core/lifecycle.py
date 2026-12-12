@@ -218,18 +218,20 @@ class Lifecycle:
     OBSERVE_POLL_S = 0.05
 
     def __init__(self, paths: Paths, stacks: tuple[Stack, ...], config: Config,
-                 system: System, spawn=None) -> None:
+                 system: System, spawn=None, wrap_spawn=None, expected_endpoints=None) -> None:
         self.paths = paths
         self.stacks = stacks
         self.config = config
         self.system = system
         # Default spawn opens the start log through the anchored runtime-FS API; tests
-        # inject their own `spawn` (the seam is preserved).
-        self._spawn = spawn if spawn is not None else self._real_spawn
+        # inject their own `spawn` (the seam is preserved). A provider's `wrap_spawn` wraps
+        # that default (the one call that bypasses the command runner); production passes none.
+        self._spawn = spawn if spawn is not None else (
+            wrap_spawn(self._real_spawn) if wrap_spawn else self._real_spawn)
         # Which of a component's DECLARED endpoints exist for the launch being stopped — the
         # controller narrows the MeshCore node's set by its running mode (services._lifecycle),
         # so a never-opened port cannot keep a stop from verifying. Default: all of them.
-        self.expected_endpoints = lambda comp: list(comp.endpoints)
+        self.expected_endpoints = expected_endpoints or (lambda comp: list(comp.endpoints))
 
     def _real_spawn(self, argv: list[str], log_path: Path,
                     cwd: str | None = None, env: dict | None = None) -> int | None:
