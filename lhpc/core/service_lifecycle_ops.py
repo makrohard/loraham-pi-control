@@ -1654,9 +1654,9 @@ class LifecycleOpsMixin:
                 summary=f"{results[i].summary}; rolled back: {cr.summary}")
             note(cr)
         if daemon_launched and self.DAEMON_ID in by_id:
-            residual = sorted(c.id for _, c in order       # a joined member: its own record only, not the node's
-                              if c.id != self.DAEMON_ID
-                              and (life.owned_records(c.id, rid=joined) if joined else life.owned_records(c.id)))
+            rid = joined or getattr(inst, "rid", "") or None    # a joined member or the start's radio: its records only
+            residual = sorted(c.id for _, c in order
+                              if c.id != self.DAEMON_ID and life.owned_records(c.id, rid=rid))
             why = residual_reason(residual, rolled, results)
             for b in sorted(daemon_launched):
                 if residual:
@@ -1665,7 +1665,7 @@ class LifecycleOpsMixin:
                                     summary=f"{b} MHz instance this start launched left running: "
                                             f"{why}")
                 else:
-                    cr = life.stop(by_id[self.DAEMON_ID][1], band=b)
+                    cr = instances.stop_instance(self, life, *by_id[self.DAEMON_ID], inst, b)   # the start's radio only
                 results.append(cr)
                 note(cr)
         return lines

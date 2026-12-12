@@ -440,7 +440,7 @@ def test_a_failed_join_releases_the_daemon_band_it_brought_up(tmp_path):
     class Life:
         stopped = []
 
-        def stop(self, c, band=""):
+        def stop(self, c, band="", rid=None):
             self.stopped.append((c.id, band))
             return CompResult(component=c.id, action="stop", outcome=Outcome.STOPPED, summary="stopped")
 
