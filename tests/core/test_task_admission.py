@@ -102,11 +102,9 @@ def test_second_service_contends_on_the_admission_lock(tmp_path, monkeypatch):
     t.start()
     try:
         assert held.wait(3)
-        # Instance B (same runtime root) must CONTEND — its build cannot acquire admission.
-        res = b.build("daemon", apply=True)
-        assert not res.ok
-        assert "busy" in res.summary.lower() or "contend" in res.summary.lower() \
-            or "in use" in res.summary.lower() or res.data.get("admission_blocked") is None
+        # Instance B (same runtime root) must CONTEND — its start cannot acquire admission.
+        res = b.start("daemon", apply=True)
+        assert not res.ok and "controller-task-admission" in res.summary, res.summary
     finally:
         release.set()
         t.join(3)
@@ -199,7 +197,7 @@ def test_second_thread_start_and_config_do_not_invert(tmp_path):
     try:
         assert held.wait(3)
         r = other.start("daemon", apply=True)            # completes (no deadlock), typed refusal
-        assert not r.ok
+        assert not r.ok and "controller-task-admission" in r.summary, r.summary
     finally:
         release.set(); t.join(3)
 
@@ -259,13 +257,13 @@ def test_web_job_spawn_contends_typed(held_admission):
 def test_poststart_contends_typed(held_admission, set_call):
     set_call(held_admission)                                     # past the identity gate
     r = held_admission.poststart("meshcom", apply=True)          # a typed refusal, never a raise
-    assert not r.ok
+    assert not r.ok and "controller-task-admission" in r.summary, r.summary
 
 
 def test_hmac_cli_contends_typed(held_admission):
     msgs = []
     rc = held_admission.hmac_apply_cli("meshcom", "enable", emit=msgs.append)
-    assert rc == 1
+    assert rc == 1 and msgs == ["An HMAC apply is already starting (start lock contended)."], msgs
 
 
 def test_self_update_apply_contends_typed(held_admission):
