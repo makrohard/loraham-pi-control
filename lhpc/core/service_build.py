@@ -405,12 +405,12 @@ class BuildOpsMixin:
             for b in ([c.band] if c.band else []) + list(c.bands):
                 if b and b not in wanted:
                     wanted.append(b)
-        # served bands only (the hardware list's, S2); only a target with no band of its own (the daemon)
-        # falls back to every band it serves — a client is never moved to another band.
-        wanted = [b for b in wanted if self.band_active(b)] if wanted else list(self.radio_bands())
-        # A TX test drives real RF, so it requires the radio to be READY (not merely a
-        # reachable CONF socket): a FAILED/UNINITIALIZED radio must never be TX-tested.
-        bands = [b for b in wanted if self.daemon_view(b).ready]
+        served = [b for b in wanted if self.band_active(b)] if wanted else list(self.radio_bands())
+        if not served:  # the hardware list's bands only (S2): a client is never moved to another band
+            on = f"on {' or '.join(wanted)} MHz " if wanted else ""
+            return ActionResult(False, f"Cannot TX-test '{target}': no radio {on}in the hardware list.",
+                                next_commands=["lhpc hardware"])
+        bands = [b for b in served if self.daemon_view(b).ready]   # real RF: READY only, never FAILED/UNINITIALIZED
         # An app stack never transmits on a band another running stack uses. Checked here for the
         # plan, and again under the bands' claims right before the frames go out (see below).
         app_target = not self._is_daemon_target(target)
@@ -419,7 +419,7 @@ class BuildOpsMixin:
         if not bands:
             return ActionResult(
                 False, f"Cannot TX-test '{target}': no daemon-served radio is READY on "
-                f"{' or '.join(wanted)} MHz. A daemon stack (chat/kiss/voice/meshcom/meshcore) needs the "
+                f"{' or '.join(served)} MHz. A daemon stack (chat/kiss/voice/meshcom/meshcore) needs the "
                 f"daemon started + RADIO=READY first; a stack that drives its OWN radio (e.g. meshtastic) "
                 f"is not daemon-TX-testable — verify its TX from its own app/logs instead.",
                 next_commands=[f"lhpc status {target}"])
