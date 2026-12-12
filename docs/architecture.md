@@ -172,8 +172,8 @@ already holds a resource it needs. The modes:
 - **requirement** — a band-scoped daemon configuration constraint (e.g.
   `loraham.profile.433 = MANAGED`), shown by `lhpc explain`, never a conflict source.
 
-The radio claims (the manifest writes `{radio:<band>}`; the key names the band's one enabled radio, else the band,
-so two radios on one band share the key and conflict):
+The radio claims (the manifest writes `{radio:<band>}`, the radio the instance runs on; a running holder on another
+radio of the band does not block a start, one whose radio is not known holds the whole band):
 
 - `loraham.radio.{radio:<band>}` — **provider** on the daemon for the band it runs; **exclusive** for a
   direct radio user (meshtastic or reticulum on backend `spi`). One stack per radio, in both start checks and the
