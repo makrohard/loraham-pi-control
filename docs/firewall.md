@@ -226,6 +226,8 @@ table inet lhpc {
         tcp dport 4403 drop                        # meshtasticd — unauthenticated
         tcp dport 9443 drop
         ct state invalid drop
+        ip saddr 192.168.178.0/24 tcp dport 8001 accept  # a stack narrowed to one network
+        tcp dport 8001 drop
         ct state established,related accept
         meta l4proto ipv6-icmp accept              # NDP — mandatory for IPv6
         ip protocol icmp accept
@@ -249,7 +251,9 @@ with the same protocol, address family, bind address, port and band; a Webserver
 gate) when the console and every exposed page have one. So after a radio is added, the other
 radios' stacks still start and the console stays remote over a reboot. Source CIDRs and the
 direct-access tick follow the applied firewall: a narrowing, widening, tick or untick takes effect
-with the next apply, and the dashboard says *Changes pending* until then. Refused until the apply:
+with the next apply, and the dashboard says *Changes pending* until then. A narrowing also ends
+connections already open from the removed networks, unless an open-port row covers the same port.
+Refused until the apply:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
   pending — the listener was NOT started. Apply the firewall first, then start '<target>' again."*

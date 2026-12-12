@@ -209,6 +209,28 @@ def test_model_rule_order_lo_then_deny_drops_before_conntrack():
     assert drop_i < ct_i
 
 
+def test_a_narrowed_endpoint_drops_other_sources_before_conntrack():
+    # A peer removed from a selected endpoint's networks must lose its open connection too, so the
+    # endpoint's network accept and its drop sit before the established accept.
+    def early(model):
+        rules = model["rules"]
+        lo = next(i for i, r in enumerate(rules) if r.get("match") == "ct-invalid")
+        hi = next(i for i, r in enumerate(rules) if r.get("match") == "ct-established-related")
+        return rules[lo + 1:hi]
+
+    scope = {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8001}
+    assert early(_resolve()) == [
+        dict(scope, action="accept", saddr="192.168.178.0/24"),
+        dict(scope, action="drop", endpoint="kiss.tnc.tcp-8001"),
+    ]
+    c = _candidate()
+    c["endpoints"][1]["allow_cidrs"] = []                       # unrestricted: nothing to cut
+    assert early(_resolve(c)) == []
+    c = _candidate(extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "*", "port": 8000,
+                                 "port_end": 8010, "cidr": "10.0.0.0/8"}])
+    assert early(_resolve(c)) == []                             # an open-port row on the port wins
+    assert early(_resolve(_candidate(mode="compatibility"))) == []
+
 
 @pytest.mark.parametrize("mode", ["secure-default", "compatibility"])
 def test_a_transition_allow_never_precedes_the_drop_of_its_port(mode):
@@ -284,9 +306,9 @@ def test_transition_scopes_extend_drops_and_allows():
 
 # --- FW-2: nft builders vs LIVE round-trip fixture -------------------------------------------
 # tests/data/nft_live_roundtrip.json is a REAL `nft -j list table inet lhpc` capture from
-# nftables 1.1.3 on the target OS, produced by loading render_nft_text() of exactly the model
-# below (load -> capture -> destroy). CI compares structurally without root; the live
-# verification phase re-proves it on hardware.
+# nftables 1.1.3, produced by loading render_nft_text() of exactly the model below into a
+# throwaway network namespace (load -> capture -> destroy). CI compares structurally without
+# root; the live verification phase re-proves it on hardware.
 
 def _roundtrip_model():
     from lhpc.core import firewall_helper as fh
@@ -298,21 +320,8 @@ def _roundtrip_model():
                            "allow_cidrs": ["192.168.178.0/24"]}])
 
 
-_CAPTURED_SSH_RULE = [{"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}},
-                                  "right": 22}}, {"accept": None}]
-
-
 def _roundtrip_live() -> str:
-    """The capture without the fixed `tcp dport 22 accept` rule the helper added for SSH before 0.16.0:
-    SSH is now an open-port row (an extra_allow entry), which this model has none of. Every other
-    rule is the capture as taken."""
-    import json as _json
-    live = _json.loads((repo_paths.DATA / "nft_live_roundtrip.json").read_text())
-    rules = live["nftables"]
-    ssh = [e for e in rules if "rule" in e and e["rule"]["expr"] == _CAPTURED_SSH_RULE]
-    assert len(ssh) == 1
-    rules.remove(ssh[0])
-    return _json.dumps(live)
+    return (repo_paths.DATA / "nft_live_roundtrip.json").read_text()
 
 
 def test_expected_listing_matches_live_roundtrip_fixture():
