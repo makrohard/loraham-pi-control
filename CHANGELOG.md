@@ -15,6 +15,8 @@
   no radio, `lhpc --help` hides internal commands, a busy `lhpc install` names a working retry.
 - GPS: `lhpc gps --source nmea` checks whether this box's gpsd holds the receiver, not a gpsd on another
   box kept from an earlier `--source gpsd --host` setting.
+- Console: Install Stacks opens with its form on the Install level's own page too, and in a stack row opened by
+  a click, Scheme http offers only the no-auth access mode, as everywhere else.
 
 ## 0.16.7
 

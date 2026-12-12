@@ -6,7 +6,8 @@
 //
 // COSMETIC ONLY. The service layer (`webserver_configure` / `stack_web_configure`) and the config
 // writer both reject the combination server-side; a disabled <option> is a courtesy, not a control.
-// External file, because the CSP forbids inline script.
+// External file, because the CSP forbids inline script. init(root) re-runs on lhpc:bodyloaded so lazily-loaded
+// stack bodies get wired too.
 (function () {
   function sync(sel) {
     var auth = document.getElementById(sel.dataset.authsel);
@@ -25,8 +26,13 @@
     }
   }
 
-  document.querySelectorAll("select.schemesel[data-authsel]").forEach(function (sel) {
-    sync(sel);                                   // reflect the server-rendered state on load
-    sel.addEventListener("change", function () { sync(sel); });
-  });
+  function init(root) {
+    (root || document).querySelectorAll("select.schemesel[data-authsel]").forEach(function (sel) {
+      sync(sel);                                 // reflect the server-rendered state on load
+      sel.addEventListener("change", function () { sync(sel); });
+    });
+  }
+
+  init();
+  document.addEventListener("lhpc:bodyloaded", function (e) { init((e.detail || {}).root); });
 })();
