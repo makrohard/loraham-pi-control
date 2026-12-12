@@ -49,7 +49,7 @@ The `lhpc` docs by task; the top-level README links the install pages. Start wit
 - [meshcom](stacks/meshcom.md) — MeshCom firmware in QEMU.
 - [meshcore](stacks/meshcore.md) — MeshCore chat node and/or repeater.
 - [openHop on LHPC](openhop-on-lhpc.md) — using the openHop repeater under LHPC: what is yours, what LHPC owns.
-- [reticulum](stacks/reticulum.md) — Reticulum node over SPI.
+- [reticulum](stacks/reticulum.md) — Reticulum node, through the daemon or over SPI.
 
 ## Verify
 

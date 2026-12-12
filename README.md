@@ -98,7 +98,7 @@ Other boards with those chips: choose the preset whose wiring matches
 | <img src="docs/img/readme/logo-loraham.png" height="32" alt="LoRaHAM"> | `daemon` | | LoRaHAM daemon — owns the radios, one process and socket set per radio | [daemon](docs/stacks/daemon.md) |
 | <img src="docs/img/readme/logo-meshtastic.png" height="48" alt="Meshtastic"> | `meshtastic` | ✅ | Rootless `meshtasticd`: drives an SPI radio directly, or any radio through the LoRaHAM daemon | [meshtastic](docs/stacks/meshtastic.md) |
 | <img src="docs/img/readme/logo-meshcore.png" height="64" alt="openHop and MeshCore"> | `meshcore` | ✅ | MeshCore on openHop — chat node and/or repeater | [meshcore](docs/stacks/meshcore.md) |
-| <img src="docs/img/readme/logo-reticulum.png" height="48" alt="Reticulum"> | `reticulum` | ✅ | Reticulum node, drives the radio directly over SPI | [reticulum](docs/stacks/reticulum.md) |
+| <img src="docs/img/readme/logo-reticulum.png" height="48" alt="Reticulum"> | `reticulum` | ✅ | Reticulum node: through the LoRaHAM daemon (any radio) or driving an SPI radio directly | [reticulum](docs/stacks/reticulum.md) |
 | <img src="docs/img/readme/logo-meshcom.png" height="48" alt="ICSSW"> | `meshcom` | 📜🛜 | MeshCom firmware in QEMU, bridged to the daemon | [meshcom](docs/stacks/meshcom.md) |
 | <img src="docs/img/readme/logo-graywolf.png" height="48" alt="graywolf"> | `graywolf` | 📜🛜 | Graywolf APRS station (web UI, digipeater, iGate) | [graywolf](docs/stacks/graywolf.md) |
 | | `kiss` | | KISS TNC over TCP (graywolf, xastir, YAAC …) | [kiss](docs/stacks/kiss.md) |
@@ -108,8 +108,8 @@ Other boards with those chips: choose the preset whose wiring matches
 ✅ no licence needed, within the ISM limits (frequency, power, duty cycle)\
 📜🛜 amateur-radio licence needed, no encryption
 
-Daemon-backed stacks start the daemon automatically; Meshtastic and Reticulum drive the radio
-themselves and cannot share a band with the daemon (`lhpc` refuses the conflict).
+Daemon-backed stacks start the daemon automatically; with backend `spi`, Meshtastic and Reticulum
+drive the radio themselves and cannot share it with the daemon (`lhpc` refuses the conflict).
 Position (GPS) is one global source with a per-stack switch: [GPS](docs/gps.md).
 
 ## Install
