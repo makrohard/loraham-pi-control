@@ -65,8 +65,9 @@ lhpc/
     service_auto_install.py  # auto-install driver
     service_maintenance.py # source update, uninstall, clean, upstream tracking, power
     service_params.py      # params, config saves and generation, identity
-    service_deps.py        # the GUI and system-dependency gates of install and start
+    service_deps.py        # the GUI and system-dependency gates of install, build and start
     service_restart_marker.py # restart markers: saved config a running instance has not read yet
+    service_meshcore.py    # MeshCore mode (saved and running), identity guard, position
     service_daemon_params.py # daemon radio parameters, power, TX mode and feed, per stack and band
     service_daemon.py      # the radio daemon a start needs: bands, radio owners, bring-up
     service_gps.py         # GPS settings, the GPS monitor and the GPS plan, a start's GPS feed gates

@@ -111,6 +111,7 @@ from .service_hmac import HmacOpsMixin
 from .service_jobs import JobsOpsMixin
 from .service_lifecycle_ops import LifecycleOpsMixin
 from .service_maintenance import MaintenanceOpsMixin
+from .service_meshcore import MeshcoreModeMixin
 from .service_network import NetworkOpsMixin
 from .service_overview import OverviewOpsMixin
 from .service_params import ParamsConfigMixin
@@ -151,7 +152,7 @@ def _load_system_provider(paths):
     return factory(paths)                            # None => not active; raising => propagates
 
 
-class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMixin, MaintenanceOpsMixin, ParamsConfigMixin, DepsGatesMixin, RestartMarkerMixin, LifecycleOpsMixin, HmacOpsMixin, SystemStatsMixin, FirewallOpsMixin, BootRestoreOpsMixin,
+class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMixin, MaintenanceOpsMixin, ParamsConfigMixin, DepsGatesMixin, RestartMarkerMixin, MeshcoreModeMixin, LifecycleOpsMixin, HmacOpsMixin, SystemStatsMixin, FirewallOpsMixin, BootRestoreOpsMixin,
                         BinaryChannelMixin, BinaryOpsMixin, NetworkOpsMixin, SecretsOpsMixin, RflogOpsMixin,
                         DaemonParamsMixin, GpsOpsMixin, AdmissionOpsMixin, JobsOpsMixin, StopOpsMixin, BuildOpsMixin, DaemonOpsMixin,
                         OverviewOpsMixin):
