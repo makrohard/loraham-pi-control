@@ -21,6 +21,8 @@
   the Codespace's forwarded address instead of 127.0.0.1.
 - Firewall: a failed apply now prints why it failed and what was undone; a first install no longer claims it
   restored a previous ruleset.
+- Test lab: one Docker or Podman line runs the published lab image on your own PC, with no GitHub account and
+  no Codespace (docs/testlab.md, Quick start).
 
 ## 0.16.7
 

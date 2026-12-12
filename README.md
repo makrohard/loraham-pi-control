@@ -29,7 +29,8 @@ from a web interface, also on your phone, or from the command line.
   >
   > [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)
   > — the test lab: real stack processes against simulated hardware. **Needs a (free) GitHub
-  > account.** See [`docs/testlab.md`](docs/testlab.md).
+  > account**; or run it on your own PC with one Docker or Podman line, no account.
+  > See [`docs/testlab.md`](docs/testlab.md#quick-start).
   >
   > Or build your own radio: [DIY USB LoRa stick](docs/usb-lora-diy-build.md).
 

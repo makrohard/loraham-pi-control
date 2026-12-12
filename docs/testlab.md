@@ -15,6 +15,24 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 
 ## Quick start
 
+**On your PC** (Linux x86-64 with Docker or Podman; no GitHub account, no Codespace):
+
+```sh
+docker run --rm -p 127.0.0.1:8770:8771 ghcr.io/makrohard/lhpc-testlab bash -c 'bash .devcontainer/start.sh && exec socat TCP-LISTEN:8771,fork,reuseaddr TCP:127.0.0.1:8770'
+```
+
+With Podman, type `podman` for `docker`. The first run downloads the [lab image](#the-lab-image) (about 2 GB),
+later runs start the downloaded one. Open the console at <http://127.0.0.1:8770>; if port 8770 is taken on your
+PC, put a free port in place of the first `8770` in the line and in the address. **Ctrl-C** stops the lab and
+discards its state. The line publishes the console only, not the stack UIs: for the stack UI links under
+[Launch](#launch), use a Codespace. To move to a later release's image:
+
+```sh
+docker pull ghcr.io/makrohard/lhpc-testlab
+```
+
+**In your browser** (a Codespace: needs a GitHub account and uses its [Codespace hours](#codespaces-costs)):
+
 1. Click **[Open in GitHub Codespaces](https://codespaces.new/makrohard/loraham-pi-control?quickstart=1)**,
    then the one button on the **Create codespace** page (default settings). If you already have a matching
    codespace, GitHub shows **Resume this codespace**, which keeps the lab image it was made with; **Create
