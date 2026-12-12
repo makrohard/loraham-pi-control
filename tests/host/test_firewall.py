@@ -229,6 +229,15 @@ def test_a_narrowed_endpoint_drops_other_sources_before_conntrack():
     c = _candidate(extra_allow=[{"proto": "tcp", "family": "ipv4", "addr": "*", "port": 8000,
                                  "port_end": 8010, "cidr": "10.0.0.0/8"}])
     assert early(_resolve(c)) == []                             # an open-port row on the port wins
+    ingress = {"proto": "tcp", "family": "ipv4", "addr": "*", "port": 8001, "allow_cidrs": ["10.0.0.0/8"]}
+    c = _candidate()
+    c["proxy_ingress"].append(ingress)
+    assert early(_resolve(c)) == []                             # a proxy page on the port wins
+    assert early(_resolve(transition_allow=[ingress])) == []    # so does a transition allow
+    c = _candidate()
+    c["endpoints"].append(_ep(id="kiss2.tnc.tcp-8001", port=8001, deny_default=False, selected=True,
+                              allow_cidrs=["10.0.0.0/8"]))
+    assert early(_resolve(c)) == []                             # another row, other networks
     assert early(_resolve(_candidate(mode="compatibility"))) == []
 
 
@@ -329,6 +338,27 @@ def test_expected_listing_matches_live_roundtrip_fixture():
     live = _roundtrip_live()
     verdict, detail = fh.compare_live(live, _roundtrip_model())
     assert (verdict, detail) == ("verified", "")
+
+
+def test_a_single_host_source_matches_nfts_bare_address_listing():
+    # nft lists a full-length source prefix (/32, /128) as the bare address, so an allowed
+    # network of one host must be expected that way or every apply fails its live check.
+    import json as _json
+    from lhpc.core import firewall_helper as fh
+    one = "192.168.178.5/32"
+    cand = _candidate(ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})
+    cand["endpoints"][1]["allow_cidrs"] = [one]
+    cand["proxy_ingress"][0]["allow_cidrs"] = [one]
+    model = fh.resolve_model(
+        cand, ownership_id="tid",
+        transition_drop=[{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 9001}],
+        transition_allow=[{"proto": "tcp", "family": "ipv4", "addr": "*", "port": 8446,
+                           "allow_cidrs": [one]}])
+    net = _json.dumps({"prefix": {"addr": "192.168.178.0", "len": 24}})
+    live = _json.dumps(_json.loads(_roundtrip_live())).replace(net, '"192.168.178.5"')
+    assert fh.compare_live(live, model) == ("verified", "")
+    assert fh._cidr_right("fd00::5/128") == "fd00::5"
+    assert fh._cidr_right("fd00::/64") == {"prefix": {"addr": "fd00::", "len": 64}}
 
 
 def test_compare_live_verdict_matrix():
