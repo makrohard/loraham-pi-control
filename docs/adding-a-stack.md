@@ -236,6 +236,24 @@ and the -dev header and library-file probes of a component a binary covers, hold
 (`["pinned", "stable", "dev"]`): a binary install checks the artifact's own runtime packages for its target instead. A
 row only a newer firmware needs names the lanes whose firmware has it.
 
+### Other keys
+
+Keys the MeshCom example does not use:
+
+| key | level | meaning |
+|---|---|---|
+| `[stack.binary]` | stack | the prebuilt-binary channel: `index_url`, `covers` (the components whose source and build the artifact replaces), `publish_roots`, `proof_paths`; [binary channel](provenance.md#the-binary-channel) |
+| `pin_tag` | source | a readable tag beside `pin_commit`; never used to verify the checkout |
+| `pre_steps` / `post_steps` | component | steps before and after the launch ([Run & readiness](#run--readiness)) |
+| `run_env` | component | extra environment for the run; a value `@file:PATH` is that file's first line, and a missing file blocks the launch (`@file?:PATH`: empty instead) |
+| `optional` | component | an optional dependency of the stack: a stack or bulk build skips it when it is not installed |
+| `tx_capable` | component | the component can transmit; without it its TX state is always disabled (RX-only) |
+| `venv_packages` | component | Python distributions in the component's `.venv` whose versions `lhpc status --versions` shows |
+| `state_root` | component | a `state/<name>` directory of persistent state outside every checkout; updates and rebuilds keep it, `clean --purge` removes it |
+| `secret_files` | component | bare file names under `config/secrets/` that belong to this component alone; `clean --purge` removes them, update, rebuild and uninstall keep them |
+| `instance_arg` | process | the instance's identity in argv (option, value template), matched as whole tokens |
+| `secret_ref` | param | `<table>.<key>` in `config/secrets.toml`, the param's only source: it must be hidden and declare no default |
+
 ## The lifecycle
 
 ```bash
