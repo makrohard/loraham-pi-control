@@ -92,21 +92,15 @@ diff did not cause. (The Pyodide boot gate's own `micropip`/`packaging` come fro
 via `packageCacheDir`; acquisition steps in CI, testlab and Pages are retried.) Left open:
 
 - **The demo's dependency closure.** `micropip.install()` resolves the lhpc wheel's `flask`,
-  `werkzeug` and `waitress` from PyPI and `cryptography` with its dependencies from jsDelivr.
-  Closing it means vendoring about a dozen wheels, several the exact `cp312 pyodide_2024_0_wasm32`
-  files in `pyodide-lock.json`, re-pinned with every Pyodide move. The gate is not retried, so a
-  failure stays visible; the deployed demo uses the same CDN at run time.
+  `werkzeug` and `waitress` from PyPI and `cryptography` with its dependencies from jsDelivr. The
+  gate is not retried, so a failure stays visible; the deployed demo uses the same CDN at run time.
 - **The testlab acceptance clones.** The chain fixture's kiss and the graywolf, meshcore and
-  meshcom cases clone from live remotes; the product's `_clone` has no transport retry. The fix is
-  baking the checkouts into the devcontainer image and serving them through the lab's
-  `adopt_search_root`, not faking sources (`test_kiss_rx_and_tx_round_trip` asserts real AX.25
-  bytes off a real TNC): an image plus a lab change.
+  meshcom cases clone from live remotes; the product's `_clone` has no transport retry.
 - **The deploy-script full-install tests.** The six `slow` tests in
   `tests/host/test_deploy_scripts.py` run `install.sh` as shipped, about eighteen cold PyPI
-  installs per CI run (the test overrides `HOME`, so the runner's pip cache is unused). The fix is a
-  session wheelhouse plus `PIP_NO_INDEX`/`PIP_FIND_LINKS` in the test's environment with
-  `install.sh` unchanged; `--system-site-packages` would let the identity assertion resolve `lhpc`
-  from the outer CI install.
+  installs per CI run (the test overrides `HOME`, so the runner's pip cache is unused).
+
+How each would be closed: [backlog](backlog.md#gates-that-still-fetch-at-test-time).
 
 Findings in `loraham-images`, `lhpc-binaries` and `lhpc-release-bot` are recorded in those
 repositories.

@@ -105,7 +105,7 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
    `no_default_display`, `no_default_user_bus`).
    Two sanctioned gaps, both in `host/test_deploy_scripts.py` and stated there: the `slow`
    full-install tests run `install.sh` as shipped, so pip reaches PyPI from a bash subprocess the
-   in-process guard cannot see ([the planned fix](../docs/maintenance.md#gates-that-still-fetch-at-test-time));
+   in-process guard cannot see ([the planned fix](../docs/backlog.md#gates-that-still-fetch-at-test-time));
    and the module skips on a host with real LHPC firewall state under `/etc/lhpc`, because
    `uninstall.sh`'s preflight reads the canonical roots and would judge that host, not the script.
 9. **Prefer the injected `System` to patching a private method.** `FakeSystem(commands=…, files=…)` is
