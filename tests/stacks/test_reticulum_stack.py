@@ -476,7 +476,7 @@ def test_an_unsafe_secrets_file_blocks_cleanly(monkeypatch):
     """A group/other-readable secrets.toml must produce a typed generation FAILURE.
     load_secrets raises ConfigError, but the start boundary catches OSError and
     PathContainmentError only — so it escaped as a traceback (web 500)."""
-    from lhpc.core import service_params
+    from lhpc.core import service_config_files
     from lhpc.core.config import ConfigError
     from lhpc.core.services import ControllerService
 
@@ -484,7 +484,7 @@ def test_an_unsafe_secrets_file_blocks_cleanly(monkeypatch):
         raise ConfigError("config/secrets.toml is readable beyond its owner "
                           "(mode 0644) — refusing to load secrets")
 
-    monkeypatch.setattr(service_params, "load_secrets", refuse)
+    monkeypatch.setattr(service_config_files, "load_secrets", refuse)
     writes = ControllerService().write_config_files("reticulum")
     failed = [w for w in writes if w.status == "failed"]
     assert failed, "an unsafe secrets file must fail the write, not pass"
@@ -494,14 +494,14 @@ def test_an_unsafe_secrets_file_blocks_cleanly(monkeypatch):
 def test_a_stack_without_secrets_is_unaffected(monkeypatch):
     """Secrets are loaded LAZILY: a refused secrets.toml must not break config
     generation for a stack that declares no secret_ref."""
-    from lhpc.core import service_params
+    from lhpc.core import service_config_files
     from lhpc.core.config import ConfigError
     from lhpc.core.services import ControllerService
 
     def refuse(_paths):
         raise ConfigError("refused")
 
-    monkeypatch.setattr(service_params, "load_secrets", refuse)
+    monkeypatch.setattr(service_config_files, "load_secrets", refuse)
     svc = ControllerService()
     plain = [stack for stack in load_manifest() if stack.id != "reticulum"
              and not any(getattr(p, "secret_ref", "") for c in stack.components if c.config_file
