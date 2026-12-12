@@ -272,22 +272,16 @@ def test_outside_a_page_the_check_keeps_the_full_timeouts(tmp_path, fake_clock, 
     assert ("fetch", 120.0) in [(argv[3], t) for argv, t, _t0 in fake.started if argv[1] == "-C"]
 
 
-# --- The doctor page and the GPS settings save ask a gpsd by host name: the lookup keeps to their own short
-# deadline (doctor 1 s, the save's ownership check 3 s) when the resolver hangs.
+# --- The doctor page asks a gpsd by host name: the lookup keeps to its own short deadline (1 s) when the resolver
+# hangs. (The GPS settings save asks this box's gpsd by address, never a host name.)
 
 def _doctor(client, csrf):
     return client.get("/api/doctor")
 
 
-def _gps_save(client, csrf):
-    return client.post("/gps", data={"_csrf": csrf(client), "gps_source": "nmea", "gps_device": "/dev/null",
-                                     "gps_host": "gps-save.lan"})
-
-
 @pytest.mark.slow
 @pytest.mark.wallclock("the page request is bounded by a real thread join")
-@pytest.mark.parametrize("host, ask", [("gps-doctor.lan", _doctor), ("gps-save.lan", _gps_save)],
-                         ids=["doctor", "gps-save"])
+@pytest.mark.parametrize("host, ask", [("gps-doctor.lan", _doctor)], ids=["doctor"])
 def test_a_page_answers_while_a_gpsd_host_name_does_not_resolve(web, csrf, tmp_path, monkeypatch, host, ask):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config" / "local.toml").write_text(f'[gps]\nsource = "gpsd"\nhost = "{host}"\n')
