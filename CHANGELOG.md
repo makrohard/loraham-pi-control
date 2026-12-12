@@ -23,6 +23,8 @@
   restored a previous ruleset.
 - Test lab: one Docker or Podman line runs the published lab image on your own PC, with no GitHub account and
   no Codespace (docs/testlab.md, Quick start).
+- Network: after a Wi-Fi join the panel shows the box's router name (Phone-friendly address) and the
+  console certificate carries it, when the router hands out a local domain.
 
 ## 0.16.7
 

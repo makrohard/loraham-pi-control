@@ -997,10 +997,21 @@ def test_web_ap_button_and_confirm(web, csrf, tmp_path, monkeypatch):
 # --- SANs + router-DNS discovery ------------------------------------------------------------------
 
 
-def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch):
+# `nmcli -g DHCP4.OPTION device show <dev>` prints all options on ONE line joined by " | ", keys in
+# alphabetical order (the shape measured on NetworkManager 1.54.3; documentation addresses).
+_DHCP_DOMAIN = ("broadcast_address = 192.0.2.255 | dhcp_server_identifier = 192.0.2.1 | "
+                "domain_name = fritz.box | domain_name_servers = 192.0.2.1 | ip_address = 192.0.2.66 | "
+                "requested_domain_name = 1 | requested_domain_search = 1 | routers = 192.0.2.1\n")
+_DHCP_NO_DOMAIN = _DHCP_DOMAIN.replace("domain_name = fritz.box | ", "")
+
+
+@pytest.mark.parametrize("dhcp, domain", [(_DHCP_DOMAIN, "fritz.box"), (_DHCP_NO_DOMAIN, "")],
+                         ids=["router-domain", "no-router-domain"])
+def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch, dhcp, domain):
     """LIVE-FOUND: a phone reaching the box by LAN IP / router name got a cert with no
     matching SAN. The finalize learns the router's DHCP domain, records the phone-friendly
-    fqdn in the outcome, and hands address + names into the console extension as SANs."""
+    fqdn in the outcome, and hands address + names into the console extension as SANs.
+    Without a router domain there is no fqdn (`requested_domain_name` is not the domain)."""
     import socket as _socket
     svc, _order, _pw = _finalize_svc(tmp_path)
     orig_run = svc._system.runner.run
@@ -1009,8 +1020,7 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch):
         if argv and argv[0] == "nmcli" and "DHCP4.OPTION" in " ".join(argv):
             class R:
                 returncode = 0
-                stdout = ("requested_domain_search = yes\n"
-                          "domain_name = fritz.box\n")
+                stdout = dhcp
                 stderr = ""
             return R
         return orig_run(argv, timeout)
@@ -1027,9 +1037,14 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch):
     assert rc == 0
     host = _socket.gethostname()
     out = json.loads(svc._net_outcome_path().read_text())
-    assert out["fqdn"] == f"{host}.fritz.box"
+    assert out["ok"] is True and out["address"] == "192.168.178.42/24"
     assert seen["ip"] == "192.168.178.42"
-    assert f"{host}.local" in seen["dns"] and f"{host}.fritz.box" in seen["dns"]
+    if domain:
+        assert out.get("fqdn") == f"{host}.{domain}"
+        assert seen["dns"] == [host, f"{host}.local", f"{host}.{domain}"]
+    else:
+        assert "fqdn" not in out
+        assert seen["dns"] == [host, f"{host}.local"]
 
 
 def test_extend_console_saves_sans_and_reissues(tmp_path, monkeypatch):
@@ -1276,6 +1291,17 @@ def test_network_view_reports_the_wired_link_and_the_ap_ssid(tmp_path):
     assert nv["mode"] == "ap" and nv["ap_ssid"] == "zero2w-ref"
     assert nv["ethernet"] == {"name": "Wired connection 1", "device": "eth0",
                               "address": "10.42.0.1/24"}      # the fake answers one address
+
+
+def test_network_view_shows_the_first_address_of_each_link(tmp_path):
+    # `nmcli -g IP4.ADDRESS` joins a link's addresses with " | " on one line: each row shows the first.
+    svc = _svc(tmp_path)
+    _fake_nmcli(svc, _std_replies(active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"
+                                         "ETH-UUID:Wired connection 1:802-3-ethernet:eth0\n",
+                                  addr="192.0.2.66/24 | 198.51.100.7/24\n"))
+    nv = svc.network_view()
+    assert nv["active"]["address"] == "192.0.2.66/24"
+    assert nv["ethernet"]["address"] == "192.0.2.66/24"
 
 
 def test_network_view_without_a_wired_link(tmp_path):

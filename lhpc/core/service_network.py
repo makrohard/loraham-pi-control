@@ -102,6 +102,11 @@ class NetworkOpsMixin:
         fields.append("".join(cur))
         return fields
 
+    @staticmethod
+    def _nm_values(out: str) -> list[str]:
+        """The values of one `nmcli -g` field: nmcli joins them with " | " on one line."""
+        return [v.strip() for ln in out.splitlines() for v in ln.split(" | ")] or [""]
+
     def _nmcli(self, args: list, timeout: float = 15.0):
         r = self._system.runner.run(["nmcli", *args], timeout)
         return (getattr(r, "returncode", 1), (getattr(r, "stdout", "") or ""),
@@ -138,7 +143,7 @@ class NetworkOpsMixin:
         if act:
             rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show",
                                          act.get("device", "wlan0")])
-            act["address"] = (out.splitlines() or [""])[0].strip() if rc == 0 else ""
+            act["address"] = self._nm_values(out)[0] if rc == 0 else ""
         return act
 
     def _nm_ethernet(self, listed=None) -> dict:
@@ -154,7 +159,7 @@ class NetworkOpsMixin:
                     break
         if eth:
             rc, out, _err = self._nmcli(["-g", "IP4.ADDRESS", "device", "show", eth["device"]])
-            eth["address"] = (out.splitlines() or [""])[0].strip() if rc == 0 else ""
+            eth["address"] = self._nm_values(out)[0] if rc == 0 else ""
         return eth
 
     # ---- gates -----------------------------------------------------------------------
@@ -710,13 +715,8 @@ class NetworkOpsMixin:
             host = socket.gethostname()
             _rcD, dom_out, _eD = self._nmcli(["-g", "DHCP4.OPTION", "device", "show",
                                               "wlan0"])
-            domain = ""
-            if _rcD == 0:
-                for ln in dom_out.splitlines():
-                    k, _, v = ln.partition(" = ")
-                    if k.strip().endswith("domain_name") and "search" not in k:
-                        domain = v.strip()
-                        break
+            opts = dict(o.partition(" = ")[::2] for o in self._nm_values(dom_out)) if _rcD == 0 else {}
+            domain = opts.get("domain_name", "")
             if domain:
                 outcome["fqdn"] = f"{host}.{domain}"
             # The join often brings the box its FIRST NTP sync — heal a CRL the clock jump

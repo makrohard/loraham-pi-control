@@ -129,7 +129,7 @@ def simulate(paths, argv: list) -> CommandResult:
         act = _by_uuid(st, st.get("active_uuid", ""))
         if act is None or act["name"] == AP_NAME:
             return _ok("")
-        return _ok("requested_domain_name = yes\ndomain_name = lab.lan\n")
+        return _ok("domain_name = lab.lan | requested_domain_name = 1\n")
 
     if "device wifi list" in joined:
         act = _by_uuid(st, st.get("active_uuid", ""))
