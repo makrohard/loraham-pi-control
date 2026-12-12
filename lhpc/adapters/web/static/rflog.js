@@ -88,9 +88,14 @@
     status.textContent = running ? "process running" : "process ended";
     status.className = "badge badge-" + (running ? "running" : "stopped");
   }
+  // One request in flight per decrypt setting: a tick while this setting's read is out asks nothing; the toggle
+  // starts a new setting and reads at once (an answer for the old one is dropped when it lands).
+  var outGen = -1;
   function poll() {
+    if (outGen === gen) return;
     var url = state.decrypt ? base.replace("?job=", "/decoded?job=") : base;
     var mine = gen;
+    outGen = mine;
     fetch(url, {cache: "no-store"})
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -105,7 +110,8 @@
         lastError = d.error || "";
         render();
       })
-      .catch(function () { if (status) status.textContent = "retrying…"; });
+      .catch(function () { if (status) status.textContent = "retrying…"; })
+      .then(function () { if (outGen === mine) outGen = -1; });
   }
 
   table.querySelectorAll("th[data-col] button").forEach(function (b) {

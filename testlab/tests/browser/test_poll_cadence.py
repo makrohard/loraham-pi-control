@@ -7,6 +7,8 @@ slept through. What is asserted is the number of requests in a window.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 
@@ -82,13 +84,28 @@ def test_while_a_start_is_pending_the_dashboard_checks_every_2_s(page):
 
 
 def _open_log(page, path, pattern):
+    """Each read is answered here with its number ("answer <n>" in the log box, or an RF log's notice), so a test can
+    wait until the page has rendered it: a poller asks nothing while its read is out (test_poller_in_flight.py)."""
     _paused_clock(page)
     page.route("**/__settled__", lambda route: route.fulfill(status=204, body=""))
-    seen = _count(page, pattern)
+
+    def answer(route):
+        text = f"answer {seen['n']}"
+        body = {"records": [], "error": text, "running": True} if "/api/rflog/" in route.request.url else \
+            {"lines": [text], "running": True}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    seen = _count(page, pattern, answer)
     page.goto(page.lab_base + path, wait_until="load")
     _settle(page)
     assert seen["n"] == 1                          # the first read at load
+    _answered(page, 1)
     return seen
+
+
+def _answered(page, n):
+    """The page has rendered read `n`'s answer: that read is no longer out."""
+    page.wait_for_function("t => ['logbox', 'rf-notice'].some(id => document.getElementById(id).textContent === t)",
+                           arg=f"answer {n}", timeout=15000)
 
 
 def test_a_process_log_asks_for_new_lines_every_3_s(page):
@@ -131,6 +148,7 @@ def test_a_log_page_asks_nothing_while_its_tab_is_hidden_and_once_at_once_when_s
     page.evaluate(_HIDE, False)                                         # in front again: one request at once
     _settle(page)
     assert seen["n"] == 2
+    _answered(page, 2)
     page.clock.run_for(2900)                                            # then the 3 s cadence from that request
     _settle(page)
     assert seen["n"] == 2

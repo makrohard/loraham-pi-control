@@ -84,11 +84,15 @@
     }
   }
 
+  var inFlight = false;                               // one request in flight: a tick while it is out asks nothing
   function tick() {
+    if (inFlight) return;
+    inFlight = true;
     fetch("/api/hmac-apply?offset=" + offset + "&ci=" + ci + "&co=" + co, {cache: "no-store"})
       .then(function (r) { return r.json(); })
       .then(render)
-      .catch(function () { /* transient */ });
+      .catch(function () { /* transient */ })
+      .then(function () { inFlight = false; });
   }
 
   // 1 s poll (smoother than auto-install's 2 s): the poller runs ONLY while the run is live, then reloads

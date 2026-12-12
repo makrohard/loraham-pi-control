@@ -132,13 +132,16 @@
       }
     }
 
+    var inFlight = false;                              // one request in flight: a tick while it is out asks nothing
     function tick() {
-      if (level && !level.open) return;              // the level is closed: no request
+      if (inFlight || (level && !level.open)) return;    // still out, or the level is closed: no request
+      inFlight = true;
       fetch("/api/auto-install?offset=" + offset + "&ci=" + ci + "&co=" + co,
             {cache: "no-store"})
         .then(function (r) { return r.json(); })
         .then(render)
-        .catch(function () { /* transient */ });
+        .catch(function () { /* transient */ })
+        .then(function () { inFlight = false; });
     }
 
     timer = setInterval(tick, interval);

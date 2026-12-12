@@ -28,7 +28,10 @@
     status.className = "badge badge-" + (running ? "running" : "stopped");
   }
 
+  var inFlight = false;                   // one request in flight: a tick while it is out asks nothing
   function poll() {
+    if (inFlight) return;
+    inFlight = true;
     fetch(url)
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
@@ -38,7 +41,8 @@
         if (stick) box.scrollTop = box.scrollHeight;
         if (!preview) mark(d.running);
       })
-      .catch(function () { if (status) status.textContent = "retrying…"; });
+      .catch(function () { if (status) status.textContent = "retrying…"; })
+      .then(function () { inFlight = false; });
   }
 
   // The RF log's Clear asks once (OK/Cancel) before the form goes out — CSP forbids an inline

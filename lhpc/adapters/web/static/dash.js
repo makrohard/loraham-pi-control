@@ -274,8 +274,10 @@
     // poll, each new reload aborted the last and none ever finished. A reload the viewer stopped (Stop/Esc, or a
     // page restored from the back/forward cache) reloads on change again only after the viewer reloads it.
     var reloading = false;
+    var inFlight = false;                   // one request in flight: a tick while it is out asks nothing
     setInterval(function () {
-      if (document.hidden) return;
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       fetch("/api/dash-signature")
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
@@ -300,7 +302,8 @@
             location.reload();
           }
         })
-        .catch(function () { /* transient */ });
+        .catch(function () { /* transient */ })
+        .then(function () { inFlight = false; });
     }, pending ? 2000 : 10000);
   }
 

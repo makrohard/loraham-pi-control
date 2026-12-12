@@ -512,11 +512,14 @@ def test_a_decoded_answer_in_flight_when_decrypt_goes_off_never_lands_and_a_relo
     with page.expect_response(lambda r: "/api/rflog/meshtastic/decoded" in r.url, timeout=5000):
         for route in held:
             route.fulfill(status=200, content_type="application/json", body=json.dumps(late))
-    # The stale decoded answer has been delivered. The page's OWN next poll (issued by its
-    # 2 s interval, and held like the rest) is the observable that its handler has long since
-    # run — there is no plain data in flight that could have cleaned up after it.
+    # The stale decoded answer has been delivered. The page keeps one read out per Decrypt setting, so its next plain
+    # poll waits for the held one: that one ends unreadable (nothing rendered, so nothing cleaned up after the stale
+    # answer). The page's OWN next poll (its 3 s interval, held like the rest) is the observable that the stale
+    # answer's handler has long since run.
     with page.expect_request(lambda r: is_plain(r.url), timeout=10000):
-        pass
+        for route in plain_held:
+            route.fulfill(status=200, content_type="application/json", body="not json")
+        plain_held.clear()
     assert "LATE PLAINTEXT" not in page.locator("#rfview").inner_text()
     for route in plain_held:                                              # let the page carry on
         route.continue_()

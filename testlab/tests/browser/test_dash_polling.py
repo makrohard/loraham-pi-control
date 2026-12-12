@@ -1,6 +1,6 @@
 """dash.js's per-radio daemon polling on Home's radio cards (W285/W286), in a real browser: no request
-while the page is hidden, never a second request for a radio while one is still out, and a slow retry
-after a failed one.
+while the page is hidden, never a second request for a radio (or for the structural-change check) while one is
+still out, and a slow retry after a failed one.
 
 The daemon API is answered by the test (counted at the route), and time is Playwright's clock,
 advanced by the test and never slept through. What is asserted is the number of requests in a
@@ -117,6 +117,18 @@ def test_a_slow_answer_is_never_overlapped_by_a_second_request(page):
     page.clock.run_for(3000)                     # answered: the normal cadence resumes
     settled()
     assert seen == dict.fromkeys(RIDS, 2), seen
+
+
+def test_the_structural_change_check_never_asks_again_while_its_request_is_out(page):
+    _, settled = _open(page, _live)
+    held = []
+
+    def hold(route):                             # from now on: never answered
+        held.append(route)
+    page.route("**/api/dash-signature", hold)
+    page.clock.run_for(30000)                    # three 10 s ticks while the first is still out
+    settled()
+    assert len(held) == 1, f"{len(held)} requests in flight at once"
 
 
 def test_a_failed_poll_is_retried_after_the_slow_interval_not_the_normal_one(page):
