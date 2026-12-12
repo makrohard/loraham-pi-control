@@ -145,7 +145,8 @@ def test_run_streaming_low_priority_two_directions(tmp_path):
     from lhpc.core.probes.backends import RealCommandRunner
     runner = RealCommandRunner()
     base = os.nice(0)
-    for low, expected in ((True, base + 10), (False, base)):
+    # the kernel caps niceness at 19: a runner already at nice >= 10 measures 19
+    for low, expected in ((True, min(base + 10, 19)), (False, base)):
         log = tmp_path / f"nice-{low}.log"
         with open(log, "w") as fh:
             r = runner.run_streaming(["python3", "-c", "import os; print(os.nice(0))"],
