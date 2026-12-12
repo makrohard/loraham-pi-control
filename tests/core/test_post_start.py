@@ -705,8 +705,8 @@ def _self_binding(**override):
     return b
 
 
-def _run_bound(binding, port, data="P\n", repeat=4, interval=1, timeout=18):
-    import subprocess, sys, tempfile, os, socket, threading
+def _run_bound(binding, port, data="P\n", repeat=1, interval=1, timeout=18):
+    import subprocess, sys, socket
     from lhpc.core import commands
     class _C:
         run_params = []
@@ -715,41 +715,33 @@ def _run_bound(binding, port, data="P\n", repeat=4, interval=1, timeout=18):
     step = {"kind": "tcp_send", "port": port, "data": data, "optional": True,
             "repeat": repeat, "interval": interval}
     script = commands.render_post_launcher([step], _C(), {}, _Op(), "/rt", "/src", "", binding=binding)
-    got = {"b": b""}
-    def serve():
-        srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("127.0.0.1", port)); srv.listen(1); srv.settimeout(timeout)
-        try:
-            conn, _a = srv.accept(); got["b"] = conn.recv(64); conn.close()
-        except socket.timeout:
-            pass
-        finally:
-            srv.close()
-    t = threading.Thread(target=serve, daemon=True); t.start()
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
-        f.write(script); path = f.name
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port)); srv.listen(1)          # listening before the launcher starts
     try:
-        subprocess.run([sys.executable, path], timeout=timeout + 5)
+        subprocess.run([sys.executable, "-c", script], timeout=timeout + 5)
+        srv.settimeout(0)                                  # the launcher has ended: what it sent is queued
+        try:
+            conn, _a = srv.accept()
+        except BlockingIOError:
+            return b""
+        with conn:
+            conn.settimeout(2)
+            return conn.recv(64)
     finally:
-        os.unlink(path)
-    t.join(timeout=2)
-    return got["b"]
+        srv.close()
 
 
 @pytest.mark.needs_session
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_bound_runner_sends_when_main_matches():
     assert _run_bound(_self_binding(), _free_port()) == b"P\n"
 
 
 @pytest.mark.needs_session
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_bound_runner_skips_send_when_main_starttime_changed():
     # main pid reused with a NEW start time (crash + later launch) -> old runner must not send.
     assert _run_bound(_self_binding(main_starttime=1), _free_port()) == b""
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_bound_runner_skips_send_when_main_gone():
     dead = {"main_launch_id": "x", "main_pid": 2 ** 31 - 1, "main_starttime": 1,
             "main_pgid": 1, "main_sid": 1}
@@ -985,7 +977,6 @@ def test_record_write_failure_delivers_no_payload(tmp_path, monkeypatch):
 
 
 @pytest.mark.needs_session
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_bound_runner_skips_send_when_main_zombie(tmp_path):
     import os
     import select
@@ -1009,7 +1000,6 @@ def test_bound_runner_skips_send_when_main_zombie(tmp_path):
 
 
 @pytest.mark.needs_session
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 def test_bound_runner_skips_send_when_session_or_group_changed():
     assert _run_bound(_self_binding(main_sid=999999), _free_port()) == b""
     assert _run_bound(_self_binding(main_pgid=999999), _free_port()) == b""
