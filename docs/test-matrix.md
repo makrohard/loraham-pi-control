@@ -32,7 +32,7 @@ info, an HTTP answer, `rnstatus` counters), never a log grep.
 | Channels | `binary` (daemon, meshtastic, meshcom), `pinned` and `dev` ([selections](provenance.md#selections)); see [Coverage](#coverage) |
 | Console | running for the light stacks; **stopped for the heavy compiles** (`systemctl --user stop lhpc-web lhpc-nginx`; [why](maintenance.md#running-on-a-pi)) |
 | RF on air | the hardware test line, RF fast and RF full ([hardware proof](../testlab/hardware/hardware-proof.md)); its RF fast is not this matrix's [fast lane](#fast-lane) |
-| Radio budget | one stack per band at a time: 433 belongs to the daemon chain (kiss, graywolf, meshcom), 868 to one of meshtastic / MeshCore / Reticulum. Stop the previous owner before starting the next |
+| Radio budget | one stack per radio at a time: the 433 radio belongs to the daemon chain (kiss, graywolf, meshcom), the 868 radio to one of meshtastic / MeshCore / Reticulum. Stop the previous owner before starting the next |
 
 ## Procedure per stack
 
