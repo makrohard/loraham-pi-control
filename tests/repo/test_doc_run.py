@@ -114,10 +114,24 @@ def page(*blocks: str, prose: str = "") -> str:
     return prose + "".join(f"\nStep {i}:\n\n```bash\n{b}\n```\n" for i, b in enumerate(blocks, 1))
 
 
+# The mirrored remotes of a fixture run (DOC_RUN_MANIFEST): one remote beside LHPC's, plus the components
+# mirror-sources.py excludes by id (it refuses a manifest without them). The shipped manifest's 17 remotes made each
+# run mirror and stage them all.
+FIXTURE_MANIFEST = """
+[[stack]]
+id = "fixture"
+component = [
+  { id = "radiolib" }, { id = "meshcom-firmware" }, { id = "meshcom-bridge" },
+  { id = "one", source = { remote = "https://example.invalid/one.git" } },
+]
+"""
+
+
 def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfail=False, extract_only=False,
-         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail="", crlf=False):
+         env_extra=None, from_sha=FROM, host_id="driver-id\n", msfail="", crlf=False, manifest=FIXTURE_MANIFEST):
     """doc-run.sh on a fixture page against the fake guest; returns (completed process, guest dir, evidence dir).
-    `host_id`: this driver's machine-id file (DOC_RUN_HOST_ID; None: no such file)."""
+    `host_id`: this driver's machine-id file (DOC_RUN_HOST_ID; None: no such file). `manifest`: the mirrored
+    manifest's text (DOC_RUN_MANIFEST; None: unset, the shipped manifest)."""
     g, drv, ev = tmp_path / "guest", tmp_path / "driver", tmp_path / "ev"
     tools = g / "tools"
     for d in (g / "home", tools, drv / "bin"):
@@ -148,6 +162,9 @@ def _run(tmp_path, text, *, idmode="guest-id", gitmode="", fail_on="", configfai
         (drv / "machine-id").write_text(host_id)
     doc = tmp_path / "page.md"
     doc.write_text(text)
+    if manifest is not None:
+        (drv / "manifest.toml").write_text(manifest)
+        env_extra = {"DOC_RUN_MANIFEST": str(drv / "manifest.toml"), **(env_extra or {})}
     env = {"PATH": f"{drv / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "FAKE_GUEST": str(g),
            "FAKE_DRIVER": str(drv), "REAL_PYTHON": sys.executable, "REAL_GIT": shutil.which("git"),
            "DOC_RUN_SSH": f"{g / 'ssh'} guest", "DOC_RUN_HOST_ID": str(drv / "machine-id"),
@@ -517,7 +534,7 @@ def test_a_mirror_list_or_name_that_fails_is_a_failure_with_its_stage_first(tmp_
 
 
 def test_a_driver_python_that_writes_crlf_still_clones_the_plain_remotes(tmp_path):
-    p, _, ev = _run(tmp_path, page(FETCH, CLONE), crlf=True)
+    p, _, ev = _run(tmp_path, page(FETCH, CLONE), crlf=True, manifest=None)       # unset: the shipped manifest
     assert p.returncode == 0, p.stdout + p.stderr
     listed = subprocess.run([sys.executable, str(MS), "list", str(REPO / "lhpc" / "data" / "manifest.example.toml")],
                             capture_output=True, text=True, check=True).stdout.split()

@@ -6,6 +6,7 @@
 #   DOC_RUN_SOURCE  development only: a local clone holding FROM, for a FROM not on GitHub yet (the page's raw URL
 #                 then reads FROM's tree copied into the guest, and the LHPC mirror is cloned from that clone)
 #   DOC_RUN_HOST_ID  test seam: the file this host's machine-id is read from (default /etc/machine-id)
+#   DOC_RUN_MANIFEST  test seam: the manifest whose remotes are mirrored (default lhpc/data/manifest.example.toml)
 # doc-run.sh --extract-only <doc.md> <FROM sha> <evidence dir> — stage (a) only, no guest.
 # Stages, each ending the run on failure before the next: (a) extract + the one stated test deviation, (b) the git
 # mirrors fetched on this driver, (c) the guest is not this host, (d) the mirrors staged in the guest, (e) the blocks,
@@ -80,7 +81,7 @@ MS=$REPO/.github/scripts/mirror-sources.py
 
 # (b) The git sources the page and lhpc clone, fetched here (no guest contact) with the transfer backoff.
 # a native Windows python (the WSL2 probe's Git Bash driver) ends its lines CRLF; `read` below would keep the CR
-{ echo "$LHPC_REMOTE"; python3 "$MS" list "$REPO/lhpc/data/manifest.example.toml"; } | tr -d '\r' \
+{ echo "$LHPC_REMOTE"; python3 "$MS" list "${DOC_RUN_MANIFEST:-$REPO/lhpc/data/manifest.example.toml}"; } | tr -d '\r' \
   > "$EV/remotes.txt" || fail "stage=mirror-list"
 mkdir -p "$EV/mirrors"; NAMES=()
 while read -r remote; do
