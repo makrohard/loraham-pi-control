@@ -1038,8 +1038,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#                        no graphical/audio stack; nonzero when it cannot be resolved or would",
         "#                        install one. Run this FIRST on a fresh image — the package closure is",
         "#                        then known before anything is installed, not discovered mid-install.",
-        "#     --with-gps         COMPATIBILITY ONLY: gpsd is installed by the default time source,",
-        "#                        so this flag now installs nothing extra and only prints a note",
+        "#     --with-gps         COMPATIBILITY ONLY: gpsd is installed by the default time source when it runs",
+        "#                        (docs/operations.md, Clock), so this flag installs nothing extra and only prints a note",
         "#                        as the shared position source (see `lhpc gps`). Not needed for a",
         "#                        gpsd on another machine.",
         "#     --no-time-source   do NOT install chrony/gpsd or configure the clock (default is ON;",
@@ -1530,8 +1530,12 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "# scope, which is the only place that checks whether lhpc reads the receiver directly",
             "# ([gps] source = nmea). Installing it from a second place would bypass that check.",
             'if [ -n "$WITH_GPS" ]; then',
-            '\techo "[bootstrap-deps] --with-gps: gpsd is already part of the default time-source'
-            ' scope; the flag is retained for compatibility and installs nothing extra."',
+            '\tcase " $TIME_PKGS " in',
+            '\t*" gpsd "*) echo "[bootstrap-deps] --with-gps: gpsd is already part of the default time-source'
+            ' scope; the flag is retained for compatibility and installs nothing extra." ;;',
+            '\t*) echo "[bootstrap-deps] --with-gps: gpsd is not installed by this run (no time source in this'
+            ' run); the flag installs nothing." ;;',
+            '\tesac',
             "fi",
             "")
 
