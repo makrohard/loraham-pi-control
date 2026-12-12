@@ -1276,7 +1276,10 @@ def stop_scope(svc, sid: str, comp, inst, band: str) -> dict:
 
 def stop_instance(svc, life, sid: str, comp, inst, band: str):
     """Lifecycle.stop of one instance's component, scoped as the public stop scopes it (`stop_scope`: its rid, token
-    and own endpoints); without an instance the whole component."""
+    and own endpoints; the daemon: its radio's process, as service_stop does); without an instance the whole
+    component."""
+    if comp.id == svc.DAEMON_ID:
+        return life.stop(comp, band=band, rid=getattr(inst, "rid", "") or None)
     return life.stop(comp, band=band, **stop_scope(svc, sid, comp, inst, band))
 
 

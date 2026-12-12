@@ -14,7 +14,7 @@ import types
 import pytest
 
 from lhpc.core.lifecycle import Lifecycle
-from lhpc.core import jobs
+from lhpc.core import commands, jobs
 from lhpc.core.model import Component, ComponentKind, ProcessSpec, Stack
 from lhpc.core.config import Config
 from lhpc.core.paths import Paths
@@ -876,13 +876,13 @@ def _daemon_failed_start(tmp_path, monkeypatch, daemon_up_before: bool, a_argv=N
 
     def ensure(self, life, stack, comp, running, radio, start_sid, *,
                requested_target="", start_scope="", rid=""):
-        if not life.owned_records(comp.id):
-            assert life.start(stack, comp, {}, band="433").ok
+        if not life.owned_records(comp.id, rid=rid or None):         # one daemon per radio, as the real ensure
+            assert life.start(stack, comp, {}, band="433", inst=commands.Instance(rid) if rid else None).ok
         return ["  [ok] start daemon --radio 433"], True, ""
     # Stubs the collaborator, the daemon: its ensure starts a sleeper in its place.
     monkeypatch.setattr(type(svc), "_ensure_daemon", ensure)
-    if daemon_up_before:
-        assert svc._lifecycle().start(daemon, daemon.main_component, {}, band="433").ok
+    if daemon_up_before:                                             # the band's one radio, r1, already served
+        assert svc._lifecycle().start(daemon, daemon.main_component, {}, band="433", inst=commands.Instance("r1")).ok
     return svc
 
 
@@ -908,6 +908,36 @@ def test_a_failed_start_stops_the_daemon_only_if_it_launched_it(tmp_path, monkey
     finally:
         svc.stop("s", apply=True)
         svc.stop("daemon", apply=True)
+
+
+@pytest.mark.needs_session
+@pytest.mark.wallclock("a real sleeping child is the owned process; nothing is timed")
+def test_a_failed_start_on_one_radio_stops_only_the_daemon_it_launched(tmp_path, monkeypatch):
+    """Two radios on 433 (r1, r2); r1's daemon and a@r1 run (`a` has no per-radio state here: the start reads it as
+    already running). A start of `s@r2` launches r2's daemon, then fails on b (its ready endpoint never appears): its
+    roll-back reads r2's records only and stops r2's daemon; r1's daemon and a@r1 keep running."""
+    import radios_fixture
+    from lhpc.core import instances
+    radios_fixture.write(tmp_path / "rt", (radios_fixture.R1, radios_fixture.R2))
+    svc = _daemon_failed_start(tmp_path, monkeypatch, False)
+    life = svc._lifecycle()
+    daemon, s = svc.stack("daemon"), svc.stack("s")
+    assert life.start(daemon, daemon.main_component, {}, band="433", inst=commands.Instance("r1")).ok
+    assert life.start(s, s.component("a"), {}, band="433", inst=commands.Instance("r1")).ok
+
+    def live(cid):
+        return sorted(r.get("rid", "") for r in life.owned_records(cid) if life.verify_owned(r)[0])
+    try:
+        target, r2 = instances.parse_target(svc, "s@r2", "start")[:2]
+        res = svc.start(target, apply=True, inst=r2)
+        stop = next(r for r in res.results if (r.component, r.action) == ("loraham-daemon", "stop"))
+        # red-before (fd1f4194): BLOCKED "a still running" (a@r1's record kept r2's daemon up); with only that
+        # check scoped, the band-wide daemon stop leaves no daemon at all
+        assert (res.ok, stop.outcome.value, live("loraham-daemon"), live("a")) == (False, "stopped", ["r1"], ["r1"]), \
+            res.details
+    finally:
+        for rec in life.owned_inventory()[0]:
+            life.stop(svc.stack("daemon" if rec["component"] == "loraham-daemon" else "s").component(rec["component"]))
 
 
 @pytest.mark.needs_session
@@ -979,7 +1009,7 @@ def test_the_daemon_band_held_for_a_client_names_why_it_is_up(tmp_path):
             return CompResult(component=c.id, action="stop", outcome=Outcome.STILL_RUNNING,
                               summary="did not cease")
 
-        def owned_records(self, cid):
+        def owned_records(self, cid, rid=None):
             return [{"component": cid}] if cid in ("web", "ui") else []
     results = [CompResult(component="loraham-daemon", action="start", outcome=Outcome.VERIFIED),
                CompResult(component="web", action="start", outcome=Outcome.ALREADY_HEALTHY),
@@ -1017,7 +1047,7 @@ def test_a_launch_whose_own_cleanup_did_not_cease_is_named_as_started_by_this_ca
             self.stopped.append(c.id)
             return CompResult(component=c.id, action="stop", outcome=Outcome.STOPPED)
 
-        def owned_records(self, cid):
+        def owned_records(self, cid, rid=None):
             return [{"component": cid}] if cid in ("web", "node") else []
     results = [CompResult(component="loraham-daemon", action="start", outcome=Outcome.VERIFIED),
                CompResult(component="web", action="start", outcome=Outcome.ALREADY_HEALTHY),
