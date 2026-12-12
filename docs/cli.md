@@ -456,7 +456,7 @@ older part of a capped run log: `logs/start-<comp>[-<band>][-<rid>].prev.log`
 `lhpc rflog --all on|off` · `lhpc rflog --clear-all` — a stack's RF log (default 300 lines).
 Model and retention: [logs → RF logs](logs.md#rf-logs); keys: [logs → Decrypt](logs.md#decrypt).
 
-- `<stack>@<rid>` — the radio's own file (`daemon@r1`, `kiss@r2`); a one-node stack (`reticulum`) has one file.
+- `<stack>@<rid>` — the radio's own file (`daemon@r1`, `kiss@r2`); Reticulum has one RF log per radio of the node.
 - `graywolf` shows the kiss TNC's log. Switch: `lhpc config <stack>@<rid> rf_log on|off` (graywolf:
   `lhpc config kiss@r1 rf_log off`).
 - `--clear` — empty the file in place and remove its previous segment.

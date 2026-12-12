@@ -94,8 +94,8 @@ cannot run with these; LHPC Settings asks for 1-100 % (its input range, not one 
 (10 % = 6000 ms per minute). openHop can turn the enforcement off; the repeater then transmits
 without a duty-cycle limit, and keeping your band's legal duty cycle is up to you.
 
-**Vanity key.** openHop's vanity key generator runs inside the repeater. Prefixes longer than 4
-hex characters can stall the repeater for minutes to hours (upstream behaviour, from its code).
+**Vanity key.** openHop's vanity key generator runs inside the repeater. Long prefixes can block
+it; prefer one to four hex characters.
 
 ## Position (GPS)
 

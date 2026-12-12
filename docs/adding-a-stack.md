@@ -150,8 +150,8 @@ the main process a grace (`stop_group_grace`, 0 = the lifecycle default of 30 s,
 running; set it for a component whose children save state after the main process has ended.
 
 `pre_steps` run before the launch (`mkdir`, `chmod`, `symlink`); `post_steps` after it (`delay`, `exec`,
-`tcp_wait`, `tcp_send`, `log_wait`). A step marked `required` must pass before the start counts as verified (a
-failure stops the component again); the others are scheduled detached.
+`tcp_wait`, `tcp_send`, `log_wait`). A post-start step marked `required` must pass before the start counts as
+verified (a failure stops the component again); the other post-start steps are scheduled detached.
 A post-start `log_wait` reads only a file that resolves, symlinks followed, inside the runtime or a source root (else
 it times out), and needs `/proc/self/fd`; a `tcp_wait`/`tcp_send` host is an IP address in canonical form (no names,
 no leading zeros); a `tcp_send` with a `schedule` or `interval` starts no new attempt after the schedule's end, its
