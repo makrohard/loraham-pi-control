@@ -76,8 +76,7 @@ These five live only in openHop's file, so LHPC and openHop never show different
 - **Repeater stopped:** LHPC Settings writes them into the file (exactly the changed key).
 - **Before the first repeater-mode start** they stay in LHPC's settings and secret files; that
   start moves them into the file and removes the old copies only once the file is safely on
-  disk. A downgrade to LHPC 0.12 after that finds no repeater name or keys of its own. A restart
-  of a running chat node cannot be that first start: stop the stack, then start it.
+  disk. A restart of a running chat node cannot be that first start: stop the stack, then start it.
 
 LHPC's own rules apply to its writes: the name is required and should not be your callsign, the
 password is 15-128 printable characters without spaces.
@@ -99,11 +98,9 @@ it; prefer one to four hex characters.
 
 ## Position (GPS)
 
-With `use_gps` on, LHPC gives openHop the box's position: openHop reads a small file of NMEA
-sentences on tmpfs that LHPC rewrites every 2 s (the live fix, or the fixed coordinates; empty
-while there is none). openHop may still change the position it advertises, as upstream does.
-With `use_gps` off the `gps` section is yours; do not point it at the receiver LHPC's GPS
-already uses (they would clash). Time sync stays off either way: the clock is LHPC's.
+With `use_gps` on, LHPC feeds openHop the box's position and openHop may still change the position it advertises
+([MeshCore](stacks/meshcore.md#position-gps)). With `use_gps` off the `gps` section is yours; do not point it at the
+receiver LHPC's GPS already uses (they would clash).
 
 ## MQTT
 
@@ -187,9 +184,9 @@ so a "restart to apply" works and LHPC's view of the stack stays right.
 
 ## The companion slot
 
-LHPC's chat node serves one client at a time. `meshcli`, the MeshCore Web UI and a browser chat
-in the dashboard or Outpost share one lock; while `meshcli` holds it the browser chat is refused
-with "Companion in use by meshcore-cli". Further companions are not part of it.
+LHPC's chat node serves one Companion client at a time: `meshcli`, the MeshCore Web UI and a browser chat in the
+dashboard or Outpost share one lock; further companions are not part of it
+([MeshCore](stacks/meshcore.md#command-line-client)).
 
 ## What stays unavailable
 
