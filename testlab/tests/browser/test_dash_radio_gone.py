@@ -22,7 +22,7 @@ _R3_404 = (("status of 404", r"/api/daemon/r3(/.*)?"),)              # the 404s 
 
 def _drop_r3(tmp_path):
     """r3 leaves the list; r2 (868) joins, so the bands stay the same and Home does not reload itself (its signature
-    names bands: service_lifecycle_ops.dash_signature `M:`)."""
+    names bands: service_overview.dash_signature `M:`)."""
     (tmp_path / "config" / "radios.toml").write_text(radios.render((
         radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"))))
 

@@ -20,7 +20,7 @@ CORE = repo_paths.REPO / "lhpc" / "core"
 
 # file: (max lines, max public methods) — measured on dev at 0.12.9, raised where a line says why
 BUDGETS = {
-    "services.py": (2277, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor: +13, the next step under four faults; doctor: +4, the console's blocked user bus is said, not a linger fault; split-s9: the import of the new mixin
+    "services.py": (2277, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor: +13, the next step under four faults; doctor: +4, the console's blocked user bus is said, not a linger fault; split-s9: the import of the new mixin; split-s10: the import of the new mixin
     "service_base.py": (166, 0),
     "service_admission.py": (457, 0),  # split-s4: split from services.py; K4b: a stop locks its running instances' bands; K6: lowered
     "service_auto_install.py": (1877, 16),  # T-MT-f2: a binary row builds the sources its install adopted, through ONE build site (run_build) shared with the source row
@@ -34,9 +34,10 @@ BUDGETS = {
     "service_gps.py": (1054, 15),  # split-s3: split from service_params.py and services.py; Q10 +4: the one auto-start tick reader (a saved tick, else the default); split-s8: +157, the GPS feed gates moved in from service_lifecycle_ops.py (it lost the same)
     "service_hmac.py": (1019, 17),  # K7: the apply restarts every running instance (one shared secret, DEC-W384v)
     "service_jobs.py": (765, 9),  # split-s6: split from service_lifecycle_ops.py
-    "service_lifecycle_ops.py": (2803, 29),  # MT-M2: +3, the start runs inside its first-start step (instances.first_start; a restart takes it at its entry), family net -3 (services.py -27); reti-STOP-OWNER: on the owner's radio its live members are the same node at the one-instance gate; reti-B6: the dashboard signature carries the members; reti-B5: a member's start joins the running node, every owner start reconciles its members; F23: +1, the card's firewall flag (its import line); K8d3: Home's overview per radio and one band pass for its stray cards (G1-K8D3 N2), family net -13; co-17: a stored OCP the band's chip cannot represent blocks that band's start; K4b: lowered (the one-band rule and the band marker out); K6: competitors per radio, launch_band from the launch records; G1-K6C: lowered (a test-only wrapper out, runs_on_band shorter); K7: lowered (the interactive markers' logic to interactive_markers.py); G1-K8A: lowered (the marker comments); U8: lowered (the start readiness in one place); Q11b +3: an optional part's install blocker skips it, the stack starts (_refuse); split-s8: lowered (the GPS feed gates out); split-s9: lowered (the radio daemon of a start out)
+    "service_lifecycle_ops.py": (2378, 21),  # MT-M2: +3, the start runs inside its first-start step (instances.first_start; a restart takes it at its entry), family net -3 (services.py -27); reti-STOP-OWNER: on the owner's radio its live members are the same node at the one-instance gate; reti-B6: the dashboard signature carries the members; reti-B5: a member's start joins the running node, every owner start reconciles its members; F23: +1, the card's firewall flag (its import line); K8d3: Home's overview per radio and one band pass for its stray cards (G1-K8D3 N2), family net -13; co-17: a stored OCP the band's chip cannot represent blocks that band's start; K4b: lowered (the one-band rule and the band marker out); K6: competitors per radio, launch_band from the launch records; G1-K6C: lowered (a test-only wrapper out, runs_on_band shorter); K7: lowered (the interactive markers' logic to interactive_markers.py); G1-K8A: lowered (the marker comments); U8: lowered (the start readiness in one place); Q11b +3: an optional part's install blocker skips it, the stack starts (_refuse); split-s8: lowered (the GPS feed gates out); split-s9: lowered (the radio daemon of a start out); split-s10: lowered (the dashboard and status views out)
     "service_maintenance.py": (2910, 31),  # dependencies: +8 lines, Install › Dependencies' fold state per section and the not-installed stack names; deps: +1 public, dependency_section (one stack's dependency rows, the overview builds through it); UI-REORG-c13: +4, install_log (the Build logs entries' newest install log); G2-RELP1b: the update and the binary install share the activated-source test; testlab-det-1: S1 keeps curl rc and message; trackF-c3: update routes the web client; K7: the upstream update restarts and the uninstall prep stops every instance; G1-K8A 9: clean keeps deleting a 0.13 band marker; chain-A G2: the update row names why it could not check; JSONCPP +1: the stack's dependency report judges each row on the component's install source
     "service_network.py": (1272, 12),  # w17-NA: (DEC-W34) +2 public = ap_cidr() + network_set_ap_cidr(), the fixed interface; lines kept by moving _fw_ap_live's body to ap_network.py
+    "service_overview.py": (433, 8),  # split-s10: split from service_lifecycle_ops.py
     "service_params.py": (2596, 39),  # reti-B2b: a panel Save's would-be section rendered for its check; reti-B2: a daemon radio's Reticulum values from its panel, the Config page without them; reti-B3b: each interface's RF log directory made first; reti-B5: a member's settings checked before a save commits and reloaded live after it; reti-B3: the node's file renders each member's interface from its own store; reti-B1: the backend's file key, a backend save refused while it runs; K4b: restart markers per instance (a bare id reads its instances'); MeshCore files by instance; K6: stores per radio, live consumers per instance, port_of, derived rows refused (DEC-W384q); RADIO-POWER: the KISS file's power from the panel (a panel_power row); x86-N5 +8: a device of a stack backend a PC cannot run names the support reason, not the Pi's command (system_deps); JSONCPP +6: system_deps and the install gate take the install source about to be used (source=)
     "service_rflog.py": (501, 13),  # reti-B3b: the decoder takes the RF log's own radio's interface; split-s1: split from service_lifecycle_ops.py; K6: the stack-wide switch sets every instance; G1-K6C: a partly saved switch names the saved and the failed instances; K7: a stack without a radio refuses the switch, --all skips it (G1-K6C-RE 3); #74: a decoder without its node's key is a note, not a run
     "service_secrets.py": (416, 2),  # A5: the whole-box backup names the file's LHPC and its openHop plugins and stops every stack for a full restore
@@ -178,6 +179,22 @@ SPLITS = [
         "_direct_radio_owners",
         "_ensure_daemon",
         "_verify_band_up",
+    )),
+    ("service_overview", "OverviewOpsMixin", "service_lifecycle_ops", "LifecycleOpsMixin", (
+        "_band_entries",
+        "_client_interfaces",
+        "_component_booting",
+        "_daemon_installed",
+        "_declared_bands",
+        "_radio_competitors",
+        "daemon_channel",
+        "daemon_channel_scan",
+        "daemon_socket_line",
+        "daemon_view",
+        "dash_signature",
+        "radio_overview",
+        "stack_running",
+        "stray_daemons",
     )),
 ]
 
