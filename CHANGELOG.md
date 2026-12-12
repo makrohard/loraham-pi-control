@@ -19,6 +19,8 @@
   a click, Scheme http offers only the no-auth access mode, as everywhere else.
 - Test lab: in a Codespace, the console's links to MeshCore's web UI and to the stack proxy pages now open
   the Codespace's forwarded address instead of 127.0.0.1.
+- Firewall: a failed apply now prints why it failed and what was undone; a first install no longer claims it
+  restored a previous ruleset.
 
 ## 0.16.7
 

@@ -1367,24 +1367,26 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             # the previous ruleset, OR tear down a first-install table (no old snapshot to restore).
             # Foreign state is untouched (the load guard refuses a foreign table).
             _durable_unlink(staged)
-            undo = "previous ruleset restored"
             if old_snap:
                 restored = _load_snapshot_live(sysx, old_snap)
-                if restored != "verified":
-                    undo = f"previous ruleset NOT restored ({restored})"
+                undo = ("previous ruleset restored" if restored == "verified"
+                        else f"previous ruleset NOT restored ({restored})")
             else:
-                # "restored" only when the table is provably gone: absent, or destroyed by us.
+                # A first install has nothing to restore. The table is provably gone when it is
+                # absent, or ours and destroyed by us; any other state is named, never guessed.
                 st, _ = live_table_state(sysx, snap["model"]["comment"])
-                if st != "absent" and not (st == "ours" and sysx.run(
-                        ["nft", "destroy", "table", TABLE_FAMILY, TABLE_NAME])[0] == 0):
-                    undo = f"previous ruleset NOT restored ({st})"
+                gone = st == "absent" or (st == "ours" and sysx.run(
+                    ["nft", "destroy", "table", TABLE_FAMILY, TABLE_NAME])[0] == 0)
+                undo = ("no previous ruleset; no new table remains" if gone
+                        else f"no previous ruleset; table absence not verified ({st})")
+            detail = f"apply failed at {verdict}; {undo}"
             # The error receipt BEFORE the journal goes: while the journal exists the controller
             # reads the integration as partial, after it the error receipt; no gate ever sees the
             # previous verified receipt beside a failed apply.
-            write_receipt(sysx, "error", f"apply failed at {verdict}; {undo}",
-                          snap["intent_hash"], snap["model_hash"],
+            write_receipt(sysx, "error", detail, snap["intent_hash"], snap["model_hash"],
                           list_foreign_tables(sysx) or [], run_dir=run_dir)
             _durable_unlink(p["journal"])
+            print(detail)
             return EXIT_FAIL
         # PROMOTE: atomic rename staged -> canonical, then fsync the directory.
         os.replace(staged, p["snapshot"])
