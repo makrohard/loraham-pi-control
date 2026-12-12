@@ -1170,17 +1170,28 @@ def _finish_reset(sysx, p, j):
     return cleared
 
 
+def _locked(sysx, p, wait, run):
+    """Run one operation's body under the operation lock: a held lock -> EXIT_BUSY (op_check
+    never waits); an interrupted earlier operation is first finished or rolled back by
+    `recover()`, and one it cannot settle -> EXIT_INTERNAL (fail closed); the lock is always
+    released."""
+    lock = OperationLock(p["lock"])
+    if not lock.acquire(wait=wait):
+        return EXIT_BUSY
+    try:
+        if not recover(sysx, p):
+            return EXIT_INTERNAL
+        return run()
+    finally:
+        lock.release()
+
+
 def op_check(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     """Periodic/immediate verification. On a busy lock the existing receipt is deliberately
     LEFT UNTOUCHED (never publish evidence derived from half of a mutation; the freshness
     window ages the old receipt honestly) and EXIT_BUSY is returned."""
     p = _paths(etc_dir, run_dir)
-    lock = OperationLock(p["lock"])
-    if not lock.acquire(wait=False):
-        return EXIT_BUSY
-    try:
-        if not recover(sysx, p):
-            return EXIT_INTERNAL
+    def _run():
         sstate, snap = _read_json_state(p["snapshot"])
         if sstate != "valid":
             # Read-only status: report an EXPLICIT unverifiable result (never green, never blank).
@@ -1198,8 +1209,7 @@ def op_check(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
                       list_foreign_tables(sysx) or [],
                       transitional=snap.get("transitional", False), run_dir=run_dir)
         return EXIT_OK if verdict == "verified" else EXIT_FAIL
-    finally:
-        lock.release()
+    return _locked(sysx, p, False, _run)
 
 
 def op_load(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
@@ -1207,12 +1217,7 @@ def op_load(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     written — a partial load is a unit failure, and the exposure gate then keeps lhpc's
     remote listeners closed."""
     p = _paths(etc_dir, run_dir)
-    lock = OperationLock(p["lock"])
-    if not lock.acquire(wait=True):
-        return EXIT_BUSY
-    try:
-        if not recover(sysx, p):
-            return EXIT_INTERNAL
+    def _run():
         sstate, snap = _read_json_state(p["snapshot"])
         if sstate != "valid":
             return EXIT_FAIL            # absent or corrupt -> fail closed (boot gate keeps remote shut)
@@ -1233,8 +1238,7 @@ def op_load(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
                       list_foreign_tables(sysx) or [],
                       transitional=snap.get("transitional", False), run_dir=run_dir)
         return EXIT_OK if verdict == "verified" else EXIT_FAIL
-    finally:
-        lock.release()
+    return _locked(sysx, p, True, _run)
 
 
 def _endpoint_scope(ep):
@@ -1266,12 +1270,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
     snapshot commit -> atomic live transaction -> readback -> receipt. Every durable step is
     fsynced; an interruption at any point is finished or rolled back by `recover()`."""
     p = _paths(etc_dir, run_dir)
-    lock = OperationLock(p["lock"])
-    if not lock.acquire(wait=True):
-        return EXIT_BUSY
-    try:
-        if not recover(sysx, p):
-            return EXIT_INTERNAL
+    def _run():
         text, err = read_bounded(candidate_path, MAX_CANDIDATE_BYTES)
         if err:
             print(f"candidate: {err}")
@@ -1412,8 +1411,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         print("applied and live-verified" + (" (TRANSITIONAL — run the cleanup apply "
               "after the listener move completes)" if transitional else ""))
         return EXIT_OK
-    finally:
-        lock.release()
+    return _locked(sysx, p, True, _run)
 
 
 def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
@@ -1421,12 +1419,7 @@ def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     binary are removed by the reset SCRIPT afterwards; this operation never touches foreign
     configuration and refuses an unowned table."""
     p = _paths(etc_dir, run_dir)
-    lock = OperationLock(p["lock"])
-    if not lock.acquire(wait=True):
-        return EXIT_BUSY
-    try:
-        if not recover(sysx, p):
-            return EXIT_INTERNAL
+    def _run():
         mstate, meta = _read_json_state(p["meta"])
         if mstate == "present-invalid":
             print("ownership metadata is present but unreadable — refusing reset (fail closed)")
@@ -1450,8 +1443,7 @@ def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
             return EXIT_FAIL
         print("lhpc firewall data and table removed")
         return EXIT_OK
-    finally:
-        lock.release()
+    return _locked(sysx, p, True, _run)
 
 
 def main(argv):

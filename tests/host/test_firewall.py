@@ -2573,11 +2573,37 @@ def test_op_functions_report_busy_when_lock_held(tmp_path):
     assert held.acquire(wait=True)
     try:
         import unittest.mock as _m
-        with _m.patch.object(fh.OperationLock, "acquire", lambda self, wait=True, timeout=0: False):
+        calls = []          # the wait flag each operation asks the lock for, in call order
+        with _m.patch.object(fh.OperationLock, "acquire",
+                             lambda self, wait=True, timeout=0: calls.append(wait) or False):
             assert fh.op_check(_FakeSys(), etc_dir=etc, run_dir=run) == fh.EXIT_BUSY
             assert fh.op_load(_FakeSys(), etc_dir=etc, run_dir=run) == fh.EXIT_BUSY
+            assert fh.op_apply(_FakeSys(), str(tmp_path / "cand.json"), etc_dir=etc, run_dir=run) == fh.EXIT_BUSY
+            assert fh.op_reset(_FakeSys(), etc_dir=etc, run_dir=run) == fh.EXIT_BUSY
+        assert calls == [False, True, True, True]     # only the periodic check never waits
     finally:
         held.release()
+
+
+@pytest.mark.parametrize("op", ["check", "load", "apply", "reset"])
+def test_every_operation_fails_closed_on_an_unknown_journal(tmp_path, op):
+    """An interrupted operation of unknown state is never built on: every operation first runs the
+    journal recovery and stops with EXIT_INTERNAL, the journal kept for the operator."""
+    import json as _json
+    from lhpc.core import firewall_helper as fh
+    etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
+    _seed_meta(etc)
+    journal = f"{etc}/firewall.journal.json"
+    fh.atomic_write(journal, _json.dumps({"op": "apply", "phase": "bogus"}), 0o600)
+    cand = tmp_path / "cand.json"
+    cand.write_text(_json.dumps(_candidate()))
+    sysx = _FakeSys()
+    run_op = {"check": lambda: fh.op_check(sysx, etc_dir=etc, run_dir=run),
+              "load": lambda: fh.op_load(sysx, etc_dir=etc, run_dir=run),
+              "apply": lambda: fh.op_apply(sysx, str(cand), etc_dir=etc, run_dir=run),
+              "reset": lambda: fh.op_reset(sysx, etc_dir=etc, run_dir=run)}[op]
+    assert run_op() == fh.EXIT_INTERNAL
+    assert os.path.exists(journal)
 
 
 def test_failed_first_apply_tears_down_loaded_table(tmp_path):
