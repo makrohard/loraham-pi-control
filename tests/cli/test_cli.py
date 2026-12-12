@@ -128,6 +128,15 @@ def test_help_topic(capsys):
     assert "never auto-enables TX" in capsys.readouterr().out
 
 
+def test_the_top_level_help_hides_internal_commands(capsys):
+    with pytest.raises(SystemExit) as done:
+        main(["--help"])
+    out = capsys.readouterr().out
+    # red-before (Python 3.11-3.14): "==SUPPRESS==" printed behind _stack-start, _webserver-rerender, _gps-bridge
+    assert done.value.code == 0 and "==SUPPRESS==" not in out
+    assert not [name for name in ("_stack-start", "_webserver-rerender", "_gps-bridge") if name in out]
+
+
 @pytest.mark.contract
 def test_bootstrap_and_install_check(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
