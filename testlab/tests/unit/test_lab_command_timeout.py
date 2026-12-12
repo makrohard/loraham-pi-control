@@ -316,6 +316,7 @@ t0 = time.time()
 os.utime(logs / "old.log", (t0 - 3600, t0 - 3600))                      # before the call's start
 os.utime(logs / "start-meshcom.log", (t0, t0))                            # the running job
 print("starting meshcom@r1", flush=True)
+os.write(2, b"meshcom: still compiling\\n")
 time.sleep(60)
 """
 
@@ -334,6 +335,7 @@ def test_a_timed_out_lhpc_call_keeps_its_output_and_names_the_lab_logs(tmp_path,
     assert len(notes) == 1, notes
     text = notes[0]
     assert re.search(r"^stdout: starting meshcom@r1$", text, re.MULTILINE), text
+    assert re.search(r"^stderr: meshcom: still compiling$", text, re.MULTILINE), text
     rows = [re.search(rf"^  {sign}\d+ s  {re.escape(name)}  \d+ B$", text, re.MULTILINE)
             for sign, name in (("-", "old.log"), (r"\+", "start-meshcom.log"))]
     assert all(rows) and rows[0].start() < rows[1].start(), text  # by last write, signed from the call's start
