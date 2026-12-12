@@ -85,8 +85,8 @@ separately at 20 s.
 2. A **per-stack switch**: whether that stack uses it. Default **on**.
 
 ```
-lhpc config meshtastic use_gps on      # also: meshcom, meshcore, reticulum (Sideband), graywolf
-lhpc config meshtastic use_gps off     # opt out again
+lhpc config meshtastic@<rid> use_gps on      # also: meshcom, meshcore, reticulum (Sideband), graywolf
+lhpc config meshtastic@<rid> use_gps off     # opt out again
 ```
 
 With a receiver and gpsd running, every stack reports position; without gpsd everything starts
@@ -100,8 +100,8 @@ The switch is stored with each radio's own settings, like its auto-start ticks.
 It cannot be set for a single start, and neither it nor the source can change while a stack using
 them runs ([refusals](#refusals-you-may-hit)).
 
-GPS follows what a start **actually brings up**. Naming a component (`lhpc config meshcom-qemu
-use_gps on`, `lhpc stack start meshcom-qemu@<rid>`) resolves to the stack's switch and the feed its plan
+GPS follows what a start **actually brings up**. Naming a component (`lhpc stack start
+meshcom-qemu@<rid>`) resolves to the stack's switch and the feed its plan
 needs. Components that read no position (the MeshCom bridge and firmware, Reticulum without
 Sideband) bring up no feed, claim no receiver and are never refused over GPS. `lhpc stack start
 meshcom-gps` is refused unless the current plan uses that feed.
