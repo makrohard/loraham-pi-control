@@ -199,13 +199,6 @@ def _no_overlay(svc) -> bool:
     return not manifest_overlay.overlay_path(svc.paths).exists()
 
 
-def _use_manifest(svc, path) -> None:
-    """Point svc at a manifest and drop its stack and GPS caches (the [controller] table is the same in both)."""
-    svc._manifest_path = path
-    svc._stacks = None
-    svc._gps_stacks_cache = svc._gps_consumers_cache = None
-
-
 def reset(svc) -> ActionResult:
     if not is_active(svc):
         return _refusal(svc)
@@ -214,7 +207,7 @@ def reset(svc) -> ActionResult:
     finally:
         # on EVERY return or exception the svc is back on the fail-closed overlay path: a caller that keeps it after a
         # failed reset reaches no manifest (after a passed one this re-selects the same overlay = one reload)
-        _use_manifest(svc, manifest_overlay.overlay_path(svc.paths))
+        svc.use_manifest(manifest_overlay.overlay_path(svc.paths))
 
 
 def _reset(svc) -> ActionResult:
@@ -222,7 +215,7 @@ def _reset(svc) -> ActionResult:
     if _no_overlay(svc):
         # the first reset: its stop sweep and pre-overlay steps need a stack list, and they start no
         # manifest-controlled stack; the packaged manifest is selected only for this run (reset's finally ends it)
-        _use_manifest(svc, default_manifest_path())
+        svc.use_manifest(default_manifest_path())
     details: list[str] = []
     # Stop anything still running so the baseline is genuinely clean — a lab reset should not
     # leave a stack from the previous run alive (or holding a band). _operator=False: a reset is
@@ -325,7 +318,7 @@ def _reset(svc) -> ActionResult:
         svc.paths,
         adopt_search_root=str(svc.paths.under("state", "testlab", "adopt")))
     svc._invalidate_config()
-    _use_manifest(svc, overlay)
+    svc.use_manifest(overlay)
     inst = svc.install("daemon", apply=True, source="pinned")
     details.append(f"  install daemon (fake): {'ok' if inst.ok else inst.summary}")
     if not inst.ok:

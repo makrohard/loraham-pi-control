@@ -708,7 +708,7 @@ class GpsOpsMixin:
         looked like a per-start change and EVERY start was refused. The manifest is the only
         place that knows, so it is the only place that decides.
 
-        Cached for the life of `self._stacks` (memoized, never invalidated): this sits under
+        Cached for the life of `self._stacks` (memoized; `use_manifest` drops both): this sits under
         `gps_enabled_for`/`gps_plan`, which run dozens of times per page render and several
         times per start — a per-call manifest scan turned an O(1) membership test into the
         hottest loop on a Pi Zero.

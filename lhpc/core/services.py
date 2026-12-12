@@ -187,7 +187,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         self._system = system or (_ext.system if _ext else RealSystem())
         self._ext = _ext
         self._stacks: tuple[Stack, ...] | None = None
-        # Derived-from-manifest GPS sets, same lifetime as _stacks (which is never invalidated).
+        # Derived-from-manifest GPS sets, same lifetime as _stacks (dropped together by use_manifest).
         self._gps_stacks_cache: frozenset | None = None
         self._gps_consumers_cache: frozenset | None = None
         self._controller = _UNSET       # controller spec (None = none declared); lazy
@@ -370,6 +370,15 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if self._controller is _UNSET:
             self._controller = manifest_mod.load_controller(self._manifest_path)
         return self._controller
+
+    @invalidates_snapshot
+    def use_manifest(self, path) -> None:
+        """Point this service at another manifest and drop all it read from the old one: the stacks, the GPS sets
+        and the controller identity. The lab switches between the packaged manifest and its overlay."""
+        self._manifest_path = path
+        self._stacks = None
+        self._gps_stacks_cache = self._gps_consumers_cache = None
+        self._controller = _UNSET
 
     def _controller_deps_sync_cmd(self) -> str:
         """The EXACT editable-install command for the self-hosted controller after a
