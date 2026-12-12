@@ -24,7 +24,10 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
   - `compileall lhpc` and `bash -n install.sh uninstall.sh bootstrap-deps.sh`. `bootstrap-deps.sh`
     is the committed `lhpc deps --script` snapshot for the pre-clone moment; the suite fails when it
     differs from the generator (`tests/install/test_bootstrap_deps.py`).
+  - `requirements.txt` is complete: a clean venv installs from the lock alone, hash-checked, then
+    `pip check`, the web app import and `lhpc --version`
   - `ruff check lhpc testlab` (the frozen ruleset) and `ruff check tests --select F,E9`
+  - on the 3.11 leg only: the house-rules check over the pushed range ([Policy](#policy))
   - `python -m pytest -q -rs -n auto --dist loadfile --cov=lhpc --cov-branch`: the whole suite in
     parallel processes, no `-m` lane; branch
     coverage in the log, a `coverage.xml` artifact per Python version and the total in the job
@@ -39,7 +42,9 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
     render to `tests/data/unit-templates-compatible.sha256`, which always holds the 0.12.0/0.12.1 units
     (`tests/host/test_unit_templates_frozen.py`; the procedure: *Changing a unit* below).
 - `pin-validation`: every pinned source has a rule in the release bot's policy, and every pin is
-  an ancestor of its live branch with its referenced scripts present
+  an ancestor of its live branch with its referenced scripts present; the manifest's preset defaults
+  match the pinned daemon's presets, the pinned Reticulum interface accepts every daemon section LHPC
+  renders, and LHPC's node RPC client speaks a pinned `rnsd`
 - `meshcore-host`: LHPC's own tests for `lhpc/data/meshcore_host` (not collected by `python -m pytest -q`)
   and the MeshCore RF-log decoder, against the manifest-pinned openHop core installed unmodified
 - `rfdecode-meshtastic`, `rfdecode-reticulum`: the other two RF-log decoders against the
@@ -54,8 +59,12 @@ identity-proves every stack a pin release may move, on pushes to `main` and on d
 and only after `testlab` passed, is the slow-target build row below; `release-verify-x86` runs
 `release-verify`'s steps on x86_64, only on dispatch with `pc_verify=true`, in a run of its own
 ([testlab.md](testlab.md#the-x86-leg)). On a `cons/*` branch (run by
-dispatch only), a newer run of a workflow cancels that branch's older run of it (a PC check only an older PC
-check); nothing else is cancelled.
+dispatch only), a newer run of `ci`, `testlab` or `pages` cancels that branch's older run of it (a PC check only an
+older PC check); nothing else is cancelled.
+
+`.github/workflows/lane-b.yml`, on a push to a `cons/lane-b-run-*` branch, not a required check: a fresh
+Raspberry Pi OS Lite guest in QEMU on the arm64 runner installs the pushed head, reboots and checks the units
+(at most 300 min; a newer push cancels nothing).
 
 `.github/workflows/install-pc.yml`, on pushes to `main` and on dispatch, not a required check: the PC install page
 run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](install-pc.md#how-this-page-is-tested)).
@@ -78,10 +87,11 @@ No external project's own test suite runs in CI, apart from meshcom-qemu-raspi's
   judged in review. Touch `lhpc/` and run it locally ([tests/README.md](../tests/README.md#how-to-run)).
 - **The contract lane** (`python -m pytest -m contract`, ~20 s) runs inside the suite but is no separate gate;
   use it as a pre-flight.
-- **Docs formatting.** Tests pin only a `### ` section in `cli.md` per CLI verb and the two
-  READMEs' dependency list and hardware table (`tests/cli/test_cli.py::test_docs_cli_lists_every_command`,
-`tests/repo/test_readme_not_drifted.py`). Headings,
-  Contents blocks and prose are kept by hand: `adding-a-stack.md` when the manifest model changes,
+- **Docs formatting.** Tests check every Markdown page's relative links, anchors and `## Contents`
+  list (`tests/repo/test_docs_links.py`), one `### ` section in `cli.md` per CLI verb
+  (`tests/cli/test_cli.py::test_docs_cli_lists_every_command`), the two READMEs' dependency list and
+  hardware table (`tests/repo/test_readme_not_drifted.py`), and single facts some tests read from a
+  page. Other prose is kept by hand: `adding-a-stack.md` when the manifest model changes,
   the operator docs when behaviour changes.
 - Nothing Pi-specific ([Running on a Pi](#running-on-a-pi)).
 
@@ -117,7 +127,7 @@ repositories.
   requires the matching `CHANGELOG.md` heading) + tag.
 - **The house-rules check.** `python tools/check_houserules.py <base>..<head> [--fact <literal>]`
   prints the item's HOUSE RULES KEPT block (CHANGELOG, docs, tests, patterns, markers, attribution,
-  internal ids, module budgets); a HARD line fails it. An item that only corrects a released CHANGELOG section
+  internal ids, module budgets, profile, wallclock); a HARD line fails it. An item that only corrects a released CHANGELOG section
   passes `--correction`. A commit holds at most two CHANGELOG bullets, except one that changes only
   `CHANGELOG.md`, inside its top section: the release's section (R10), which is not held to two
   entries; nor is one that copies a released section whole (as at tag `v<version>`, CHANGELOG alone) to
@@ -436,7 +446,7 @@ used 4.5 G of a 29 G root filesystem (2026-09-28).
 `needs_session` tests skip (boot-restore/ownership coverage); install `zstd` or the `requires_zstd`
 tests skip; don't run as root or the `needs_nonroot` tests skip
 ([markers](../tests/README.md#markers)). One full-suite or coverage run at a time (full `--cov`
-~13 min, the fast lane ~8 min on a Pi 5).
+~13 min on a Pi 5).
 
 **Memory on a 512 MB Zero 2W.** The three heavy stacks default to the
 [binary channel](provenance.md#the-binary-channel); the points below concern source builds and
