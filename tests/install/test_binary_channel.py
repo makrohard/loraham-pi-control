@@ -1049,8 +1049,10 @@ def test_uninstall_of_a_component_keeps_the_binary_install(tmp_path, monkeypatch
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     binary_receipt(svc)
     proof = tmp_path / svc.binary_spec("daemon").proof_paths[0]
-    svc.uninstall("loraham-daemon", apply=True)
+    res = svc.uninstall("loraham-daemon", apply=True)
+    assert res.details and not [d for d in res.details if "[binary]" in d], res.details
     assert brx.receipt_state(svc._paths, "daemon")[0] == "valid" and proof.exists()
+
 
 def test_bare_uninstall_retires_the_binary_install(tmp_path, monkeypatch, binary_receipt, capsys):
     """`lhpc uninstall --yes` (no target = all), through the CLI's own apply flow, retires a binary
