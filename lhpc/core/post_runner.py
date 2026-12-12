@@ -287,6 +287,58 @@ def _log_scan(s, end, t0, lbl):
             return why, tries, seen, time.monotonic(), big
         time.sleep(max(0.0, min(2.0, end - time.monotonic())))   # the deadline may pass since the check
 
+# The tcp_send step's helpers: what they read of the step (s) and its clock (t0) comes as an argument.
+def _done(s, t0, oc, n, reported=None, refusal=None):
+    entry = {"kind": "tcp_send",
+             "label": s.get("label", "%s:%s" % (s["host"], s["port"])),
+             "host": s["host"], "port": s["port"], "outcome": oc,
+             "attempts": n, "elapsed_s": round(time.monotonic() - t0, 1)}
+    if reported is not None:     # the value the node last reported (an unconfirmed one keeps it)
+        entry["reported"] = "".join(c for c in reported if c.isprintable())[:32]
+    if refusal is not None:      # the device's refusal of the last send (refused_line)
+        entry["refusal"] = "".join(c for c in refusal if c.isprintable())[:64]
+    _record(entry)
+
+def _read(conn, done):
+    # ONE answer, read to its end: a slow guest (QEMU on a Zero 2 W) may take many
+    # seconds for its first byte and pause between chunks. Up to 30 s for the first
+    # byte, then at most 2 s of silence; stop as soon as `done` holds. Returns (the answer,
+    # closed): only an answer the peer closed is complete - not one cut by the cap, a timeout or an error.
+    buf, closed = b"", False
+    end2 = time.monotonic() + 30.0
+    while len(buf) < 4096:
+        left = end2 - time.monotonic()
+        if left <= 0:
+            break
+        conn.settimeout(min(left, 2.0) if buf else left)
+        try:
+            chunk = conn.recv(1024)
+        except OSError:              # includes socket.timeout
+            break
+        if not chunk:
+            closed = True
+            break
+        buf += chunk
+        if done(buf.decode("utf-8", "replace")):
+            break
+    return buf.decode("utf-8", "replace"), closed
+
+def _full(t):
+    # The reply's COMPLETE lines (a last line still arriving is not one yet), without their CR.
+    return [ln.rstrip("\r") for ln in t.split("\n")[:-1]]
+
+def _has(rx, t):
+    return any(_re.fullmatch(rx, ln) for ln in _full(t))
+
+def _values(s, t):
+    # The line form's values: every complete line matching probe_line. Two different ones prove nothing.
+    return {m.group(1) for ln in _full(t) if (m := _re.fullmatch(s["probe_line"], ln))}
+
+def _probe_values(s):
+    with socket.create_connection((s["host"], s["port"]), 2) as pc:
+        pc.sendall(s["probe"].encode())
+        return _read(pc, lambda t: False)[0]    # the WHOLE reply: a second power line is seen
+
 if GATED and not _armed():
     sys.exit(0)                            # detached runner never armed -> no side effects at all
 
@@ -392,39 +444,6 @@ for _si, s in enumerate(STEPS):
             reps = s.get("repeat", 1)
             sent = 0
             t0 = time.monotonic()
-            def _done(oc, n, reported=None, refusal=None):
-                entry = {"kind": "tcp_send",
-                         "label": s.get("label", "%s:%s" % (s["host"], s["port"])),
-                         "host": s["host"], "port": s["port"], "outcome": oc,
-                         "attempts": n, "elapsed_s": round(time.monotonic() - t0, 1)}
-                if reported is not None:     # the value the node last reported (an unconfirmed one keeps it)
-                    entry["reported"] = "".join(c for c in reported if c.isprintable())[:32]
-                if refusal is not None:      # the device's refusal of the last send (refused_line)
-                    entry["refusal"] = "".join(c for c in refusal if c.isprintable())[:64]
-                _record(entry)
-            def _read(conn, done):
-                # ONE answer, read to its end: a slow guest (QEMU on a Zero 2 W) may take many
-                # seconds for its first byte and pause between chunks. Up to 30 s for the first
-                # byte, then at most 2 s of silence; stop as soon as `done` holds. Returns (the answer,
-                # closed): only an answer the peer closed is complete - not one cut by the cap, a timeout or an error.
-                buf, closed = b"", False
-                end2 = time.monotonic() + 30.0
-                while len(buf) < 4096:
-                    left = end2 - time.monotonic()
-                    if left <= 0:
-                        break
-                    conn.settimeout(min(left, 2.0) if buf else left)
-                    try:
-                        chunk = conn.recv(1024)
-                    except OSError:              # includes socket.timeout
-                        break
-                    if not chunk:
-                        closed = True
-                        break
-                    buf += chunk
-                    if done(buf.decode("utf-8", "replace")):
-                        break
-                return buf.decode("utf-8", "replace"), closed
             lined = bool(s.get("probe_line"))
             valued = lined or bool(s.get("probe") and s.get("probe_value"))
             probing = valued or bool(s.get("probe") and s.get("probe_stop_on"))
@@ -432,18 +451,6 @@ for _si, s in enumerate(STEPS):
             answered = False             # some probe got a reply (value forms only)
             reported = None              # the value the node last reported (value forms only)
             refusal = None               # the last send's reply held a refusal line (line form)
-            def _full(t):
-                # The reply's COMPLETE lines (a last line still arriving is not one yet), without their CR.
-                return [ln.rstrip("\r") for ln in t.split("\n")[:-1]]
-            def _has(rx, t):
-                return any(_re.fullmatch(rx, ln) for ln in _full(t))
-            def _values(t):
-                # The line form's values: every complete line matching probe_line. Two different ones prove nothing.
-                return {m.group(1) for ln in _full(t) if (m := _re.fullmatch(s["probe_line"], ln))}
-            def _probe_values():
-                with socket.create_connection((s["host"], s["port"]), 2) as pc:
-                    pc.sendall(s["probe"].encode())
-                    return _read(pc, lambda t: False)[0]    # the WHOLE reply: a second power line is seen
             # The schedule is a CLOCK: attempt k starts no earlier than t0 + sum(ivs[:k]), and no
             # NEW attempt starts after its END, the last slot plus its own interval (checked at each
             # attempt's entry, after the sleep) — a required run sits inside the start's outer timeout,
@@ -460,7 +467,7 @@ for _si, s in enumerate(STEPS):
                 if not _main_ok():
                     sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop (no send)\n"
                                      % (s["host"], s["port"]))
-                    _done("main-gone", i)
+                    _done(s, t0, "main-gone", i)
                     # exit WITHOUT sending — never hit a restarted main; a required send failed,
                     # and so does an optional one with a required step still to come
                     _main_gone(s, _si)
@@ -475,9 +482,9 @@ for _si, s in enumerate(STEPS):
                         if lined:
                             _hit = lambda t: False                  # the whole reply (G2 B2: every power line)
                         elif valued:
-                            _hit = lambda t: _re.search(s["probe_value"], t) is not None
+                            _hit = lambda t, rx=s["probe_value"]: _re.search(rx, t) is not None
                         else:
-                            _hit = lambda t: _said(s["probe_stop_on"], t, False)
+                            _hit = lambda t, rx=s["probe_stop_on"]: _said(rx, t, False)
                         with socket.create_connection((s["host"], s["port"]), 2) as pc:
                             pc.sendall(s["probe"].encode())
                             r, closed = _read(pc, _hit)
@@ -488,7 +495,7 @@ for _si, s in enumerate(STEPS):
                             raise OSError("console deaf")
                         if lined:
                             answered = True
-                            vals = _values(r)
+                            vals = _values(s, r)
                             if not vals:
                                 sys.stderr.write("tcp_send %s:%s: probe reply incomplete "
                                                  "(attempt %d/%d) -> no send\n"
@@ -534,13 +541,13 @@ for _si, s in enumerate(STEPS):
                                             if (m := _re.fullmatch(s["refused_line"], ln))), refusal)
                             acked = _has(s["ack_line"], ans)     # only starts the confirming probe below
                         elif s.get("stop_on"):
-                            acked = _said(s["stop_on"], *_read(c, lambda t: _said(s["stop_on"], t, False)))
+                            acked = _said(s["stop_on"], *_read(c, lambda t, rx=s["stop_on"]: _said(rx, t, False)))
                     sent += 1                # one complete connect + sendall succeeded
                     if acked and lined:
                         # An ACK line only says the console printed one: the set holds when a FRESH probe reports
                         # exactly the wanted value (G2 B3). Unconfirmed until then, a failed probe included.
                         acked = False
-                        vals = _values(_probe_values())
+                        vals = _values(s, _probe_values(s))
                         if vals:
                             reported = next(iter(vals)) if len(vals) == 1 else None
                         acked = vals == {s["probe_expect"]}
@@ -560,35 +567,35 @@ for _si, s in enumerate(STEPS):
                         time.sleep(wait)
             if not _main_ok():           # a probe or ack read takes up to 30 s: no result counts for a main gone since
                 sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop\n" % (s["host"], s["port"]))
-                _done("main-gone", n)
+                _done(s, t0, "main-gone", n)
                 _main_gone(s, _si)
             if skipped:
-                _done("probe-matched", n)
+                _done(s, t0, "probe-matched", n)
                 continue                 # desired state already present
             # Truthful: a REQUIRED send fails only if EVERY attempt failed (one success is enough,
             # even if later idempotent repeats fail). An OPTIONAL send never gates the start.
             if acked:
-                _done("acked", n)
+                _done(s, t0, "acked", n)
             elif valued and answered:
                 # The node answered but never reported the wanted value (a cut reply, another
                 # format, or a send it never took): record it as UNVERIFIED so `lhpc status` says
                 # so. Diagnostic only: the step exits 0, as 0.9.2 did for a console that answered
                 # (it sent blind and passed as `sent-unacked`); failing the start here would be a
                 # changed refusal. A console that never answered still ends `exhausted` below.
-                _done("unverified", n, reported, refusal)
+                _done(s, t0, "unverified", n, reported, refusal)
                 sys.stderr.write("tcp_send %s:%s: value never confirmed in %d attempt(s); the node may use %s%s\n"
                                  % (s["host"], s["port"], n,
                                     "its own value %r" % reported if reported is not None else "an unknown value",
                                     "; it refused: %r" % refusal if refusal is not None else ""))
             elif sent == 0:
-                _done("exhausted", n)
+                _done(s, t0, "exhausted", n)
                 if not s.get("optional", True):
                     sys.stderr.write("tcp_send %s:%s: all %d attempt(s) failed\n"
                                      % (s["host"], s["port"], n))
                     if s.get("on_exhausted") != "warn":
                         sys.exit(1)
             else:
-                _done("sent-unacked", n)
+                _done(s, t0, "sent-unacked", n)
     except Exception:
         _flush_results()
         if not s.get("optional", True):
