@@ -13,12 +13,16 @@ the same service layer ([architecture](architecture.md#package-layout)).
 - Plan-first commands (`bootstrap`, `install`, `auto-install`, `stack`, `kill`, `build`, `test`, `update`,
   `uninstall`, `clean`, `daemon --set`) print a **dry-run plan** and apply only after a `[y/N]`
   confirmation, or at once with `--yes`.
-- Setting commands (`config <stack> <param> <value>`, `hardware`, `gps`, `autostart on|off`,
-  `firewall`, `webserver`) apply at once.
+- Setting commands (`config <stack> <param> <value>`, `hardware`, `gps`, `autostart on|off`) apply at
+  once; `firewall` and `webserver` save at once and take effect with their own apply step
+  ([firewall](#firewall), [webserver](#webserver)).
 - Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change nothing;
   `source-check` writes only its cache, `state/stackupdates.json`.
-- Exit codes: `0` success, `1` a command error (`ERR`), `2` a usage error.
+- Exit codes: `0` success, `1` a command error (`ERR`), `2` a usage error, also a refused command form
+  printed as `ERR` (e.g. a bare `<stack>` that can run on several radios).
 - Help: `lhpc --help`, `lhpc <command> --help`, `lhpc help <topic>`.
+- Hidden flags: the console's detached jobs add `--web-result` and `--attempt-id` (`install`, `build`)
+  and `--run-id` (`auto-install`); the systemd units' own: [deployment](deployment.md#run-it-under-systemd).
 
 ## Commands
 
@@ -180,7 +184,7 @@ operation: [operations](operations.md#install-channels).
 View or set per-stack settings and the global operator identity; values are validated before saving.
 
 ```
-lhpc config <stack>                    # list settable params (current value, default, * = identity/callsign)
+lhpc config <stack> [list]             # list settable params (current value, default, * = identity/callsign)
 lhpc config <stack> <param>            # show one parameter
 lhpc config <stack> <param> <value>    # set + validate one parameter
 lhpc config <stack> --reset [--yes]    # reset this stack's settings to defaults
@@ -194,8 +198,8 @@ lhpc config operator [--callsign CALL]   # show / set the GLOBAL operator identi
 
 - `operator` is reserved (not a stack id); `--callsign` takes the **base** callsign only (no SSID,
   no `/P`). A per-stack value overrides it and may carry that stack's SSID or portable form:
-  `lhpc config chat call YOURCALL-10` · `lhpc config voice callsign YOURCALL/P` ·
-  `lhpc config meshcom mc_callsign YOURCALL-99`; Meshtastic: `lhpc config meshtastic node_name
+  `lhpc config chat@r1 call YOURCALL-10` · `lhpc config voice@r1 callsign YOURCALL/P` ·
+  `lhpc config meshcom@r1 mc_callsign YOURCALL-99`; Meshtastic: `lhpc config meshtastic@r1 node_name
   "Field Node"`, `node_short FN1`. Rules: [identity](architecture.md#identity-and-callsigns);
   syntax per field: [validators](adding-a-stack.md#parameters--config-files).
 - A start without a required identity is refused by the dry run already, with a command template
@@ -335,7 +339,7 @@ Rows, the home network and the SSH row: [open ports](firewall.md#open-ports).
 ---
 
 ### stack
-`lhpc stack {start|stop|restart} <stack>@<rid> [--yes]` — start, stop or restart a stack's instance on radio
+`lhpc stack {start|stop|restart} <stack>@<rid> [--yes]` (`start` also `[--join]`) — start, stop or restart a stack's instance on radio
 rN (its radio's band); a radio the stack cannot run on is refused before anything starts. When another
 running stack holds what the start needs, `start` asks, as the console's confirm page does,
 whether to stop it and start. `--yes` answers yes: `lhpc stack start <stack>@<rid> --yes` stops the
@@ -350,6 +354,8 @@ stack that already runs changes nothing; a GPS feed running without a position s
 the radio's id in `config/radios.toml`); nothing is listed first. A stack with fixed ports (Reticulum,
 one node) runs one instance at a time: a start of a second is refused, naming the one that runs. On an x86_64
 PC a start of a backend the PC cannot run ([doctor](#doctor)) is not refused; it ends with a `[warning]` naming it.
+`start --join` connects a further radio to the running Reticulum node, live, without a restart
+([reticulum](stacks/reticulum.md#radios-of-one-node)).
 - `lhpc stack start|stop|restart <stack>@<rid>` acts on that instance alone, on its radio's band.
 - A bare `<stack>` is refused with the radios it can run on (`kiss can run on r1 or r3: use kiss@r1 or
   kiss@r3`): `lhpc stack start|stop|restart|poststart`, a bare `lhpc kill` and `lhpc config <stack>` (with
@@ -451,8 +457,8 @@ older part of a capped run log: `logs/start-<comp>[-<band>][-<rid>].prev.log`
 Model and retention: [logs → RF logs](logs.md#rf-logs); keys: [logs → Decrypt](logs.md#decrypt).
 
 - `<stack>@<rid>` — the radio's own file (`daemon@r1`, `kiss@r2`); a one-node stack (`reticulum`) has one file.
-- `graywolf` shows the kiss TNC's log. Switch: `lhpc config <stack> rf_log on|off` (graywolf:
-  `lhpc config kiss rf_log off`).
+- `graywolf` shows the kiss TNC's log. Switch: `lhpc config <stack>@<rid> rf_log on|off` (graywolf:
+  `lhpc config kiss@r1 rf_log off`).
 - `--clear` — empty the file in place and remove its previous segment.
 - `--all on|off` / `--clear-all` — every stack's switch / every RF log; no stack, one
   at a time.
@@ -549,7 +555,7 @@ MeshCom HMAC password between bridge and firmware (default stack: meshcom;
   as your acknowledgement after inspecting `ps`.
 
 ### _gps-bridge
-Internal — `lhpc _gps-bridge <meshtastic|meshcom|meshcore>`: started by the lifecycle to feed one
+Internal — `lhpc _gps-bridge <meshtastic|meshcom|meshcore> [--state <dir>]`: started by the lifecycle to feed one
 consumer the global position source (NMEA on a PTY for Meshtastic, NMEA into QEMU's UART socket for
 MeshCom, line-JSON on a socket for MeshCore).
 
@@ -561,7 +567,7 @@ the Network panel's detached join helper; outcome in `state/network-outcome.json
 Internal — `lhpc _hmac-apply <stack> <enable|disable|renew> <run_id>`: the detached HMAC apply runner.
 
 ### _stack-start
-Internal — `lhpc _stack-start <target> --web-result web-<start|restart>-<target>.log --attempt-id <hex> [--radio rN] [--stop-owners] [--cascade] [--restart]`:
+Internal — `lhpc _stack-start <target> --web-result web-<start|restart>-<target>.log --attempt-id <hex> [--radio rN] [--stop-owners] [--cascade] [--restart] [--plan-hash <hash>]`:
 the detached runner behind a web Start/Restart
 ([operations](operations.md#operating-the-console)).
 

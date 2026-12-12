@@ -907,8 +907,8 @@ def test_docs_cli_lists_every_command():
     from lhpc.adapters.cli.main import build_parser
     subs = [a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction)][0]
     doc = (repo_paths.REPO / "docs" / "cli.md").read_text()
-    missing = [c for c in subs.choices if f"### {c}" not in doc]
-    assert not missing, f"docs/cli.md missing sections for: {missing}"
+    headings = re.findall(r"^### (.+?)\s*$", doc, re.MULTILINE)
+    assert sorted(headings) == sorted(subs.choices), "docs/cli.md needs exactly one '### <verb>' per command"
 
 
 def test_update_source_help_names_the_real_default(capsys):
