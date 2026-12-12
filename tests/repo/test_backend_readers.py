@@ -42,7 +42,7 @@ READERS = {
     "core/service_lifecycle_ops.py::LifecycleOpsMixin.needs_display": "gui only: never keyed",
     "core/service_lifecycle_ops.py::LifecycleOpsMixin._unmet_dependencies": "C1 order",
     "core/service_maintenance.py::MaintenanceOpsMixin._declared_dep_scopes": "bootstrap: ALL backends (stated)",
-    "core/service_params.py::ParamsConfigMixin.system_deps": "M7 in_use",
+    "core/service_deps.py::DepsGatesMixin.system_deps": "M7 in_use",
     "core/service_stop.py::StopOpsMixin._uncertain_daemon_dependents": "C2 snapshot",
     "core/service_stop.py::StopOpsMixin.stop_dependents": "C2 snapshot",
     "core/service_stop.py::StopOpsMixin._daemon_bands_to_release": "C3 live",

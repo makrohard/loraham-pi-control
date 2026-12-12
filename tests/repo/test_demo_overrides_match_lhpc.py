@@ -103,7 +103,7 @@ def test_every_demo_override_takes_the_parent_parameters(scan):
     on_disk = {"lhpc_demo" if p.stem == "__init__" else f"lhpc_demo.{p.stem}" for p in DEMO_PKG.glob("*.py")}
     assert set(scan["modules"]) == on_disk                       # every demo module was imported and scanned
     assert ["lhpc_demo.service.DemoService.system_deps",
-            "lhpc.core.service_params.ParamsConfigMixin.system_deps"] in scan["pairs"]
+            "lhpc.core.service_deps.DepsGatesMixin.system_deps"] in scan["pairs"]
     assert ["lhpc_demo.service.DemoService.dependency_section",
             "lhpc.core.service_maintenance.MaintenanceOpsMixin.dependency_section"] in scan["pairs"]
     assert scan["offenders"] == []

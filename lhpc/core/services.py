@@ -104,6 +104,7 @@ from .service_boot_restore import BootRestoreOpsMixin
 from .service_build import BuildOpsMixin
 from .service_daemon import DaemonOpsMixin
 from .service_daemon_params import DaemonParamsMixin
+from .service_deps import DepsGatesMixin
 from .service_firewall import FirewallOpsMixin
 from .service_gps import GpsOpsMixin
 from .service_hmac import HmacOpsMixin
@@ -149,7 +150,7 @@ def _load_system_provider(paths):
     return factory(paths)                            # None => not active; raising => propagates
 
 
-class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMixin, MaintenanceOpsMixin, ParamsConfigMixin, LifecycleOpsMixin, HmacOpsMixin, SystemStatsMixin, FirewallOpsMixin, BootRestoreOpsMixin,
+class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMixin, MaintenanceOpsMixin, ParamsConfigMixin, DepsGatesMixin, LifecycleOpsMixin, HmacOpsMixin, SystemStatsMixin, FirewallOpsMixin, BootRestoreOpsMixin,
                         BinaryChannelMixin, BinaryOpsMixin, NetworkOpsMixin, SecretsOpsMixin, RflogOpsMixin,
                         DaemonParamsMixin, GpsOpsMixin, AdmissionOpsMixin, JobsOpsMixin, StopOpsMixin, BuildOpsMixin, DaemonOpsMixin,
                         OverviewOpsMixin):
