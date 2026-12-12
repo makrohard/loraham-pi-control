@@ -1777,7 +1777,7 @@ def test_run_serves_a_fixed_position_without_any_source(tmp_path):
 
 @pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
 @pytest.mark.wallclock("a real NMEA pump thread reads a FIFO; the deadline is a hang guard")
-def test_a_device_sending_binary_is_reported_not_waited_on(tmp_path):
+def test_a_device_sending_binary_is_reported_not_waited_on(tmp_path, monkeypatch):
     """Found on hardware: gpsd switches u-blox receivers into UBX BINARY mode, and they stay
     there after gpsd stops. The feed read 434 bytes and forwarded none, sitting at "waiting
     for sentences" forever while the operator saw a start fail with no reason.
@@ -1786,8 +1786,10 @@ def test_a_device_sending_binary_is_reported_not_waited_on(tmp_path):
     """
     import threading
 
+    from lhpc.core import gps_bridge as _gb
     from lhpc.core.gps_bridge import Readiness, _Output, _pump_nmea
     from lhpc.core.paths import Paths
+    monkeypatch.setattr(_gb, "_BINARY_GRACE_S", 0.5)       # the real 8 s grace, shortened
 
     dev = tmp_path / "fake-ubx"
     os.mkfifo(str(dev))
@@ -2623,6 +2625,7 @@ def _run_gpsd_pump(tmp_path, srv, seconds=1.2, until=None):
         while not until(ready) and time.monotonic() < deadline:    # wallclock: the hang guard
             time.sleep(0.01)    # wallclock: polls the readiness the pump thread writes
     stop.set()
+    srv.close()
     t.join(5)
     out.close()
     return ready
@@ -3143,9 +3146,8 @@ def test_auto_admits_a_stack_whose_gpsd_vanished_or_delivers_nothing(tmp_path, f
 
     # (1) gpsd DISAPPEARED before the bridge connected: dial a closed port -> source-lost.
     srv = fake_gpsd(sentences=[])
-    port = srv.port
     srv.close()                                            # nothing listens here any more
-    ready = _run_gpsd_pump(tmp_path, type("S", (), {"port": port})())
+    ready = _run_gpsd_pump(tmp_path, srv)
     assert ready.state in ("starting", "source-lost"), ready.state
 
     monkeypatch.setattr(gps_mod, "local_gpsd_listening", lambda: True)   # auto froze "gpsd"
