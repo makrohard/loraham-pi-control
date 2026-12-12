@@ -288,7 +288,7 @@ class DemoService(ControllerService):
         from lhpc.core import radios
         b = str((k or {}).get("band") or "")
         rid = getattr((k or {}).get("inst"), "rid", "") or ""
-        return b if b in known_bands.ALL else next((r.band for r in radios.load(self._paths).radios
+        return b if b in known_bands.ALL else next((r.band for r in radios.load(self.paths).radios
                                                   if rid and r.id == rid), "")
 
     def _daemon_start_bands(self, k) -> list:
@@ -318,13 +318,13 @@ class DemoService(ControllerService):
         enabled one of its band, whose band the model has up. The demo models one daemon per band, so a second radio
         on a band reads offline everywhere (a demo limit)."""
         from lhpc.core import radios
-        band = next((r.band for r in radios.load(self._paths).radios if r.enabled and r.id == rid), "")
+        band = next((r.band for r in radios.load(self.paths).radios if r.enabled and r.id == rid), "")
         return band if band and self._band_rid(band) == rid and self._daemon_up_on(band) else ""
 
     def _band_rid(self, band: str) -> str:
         """The radio the demo runs `band` on: the band's only enabled radio of the hardware list, else ""."""
         from lhpc.core import radios
-        on = [r.id for r in radios.load(self._paths).radios if r.enabled and r.band == band]
+        on = [r.id for r in radios.load(self.paths).radios if r.enabled and r.band == band]
         return on[0] if len(on) == 1 else ""
 
     def _projection(self) -> list:
@@ -339,7 +339,7 @@ class DemoService(ControllerService):
 
         from lhpc.core import commands, radios
         out = []
-        for r in (r for r in radios.load(self._paths).radios if r.enabled):
+        for r in (r for r in radios.load(self.paths).radios if r.enabled):
             for sid in sorted(self._demo):
                 stk = self.stack(sid)
                 if stk is None or not (self._radio_up(r.id) == r.band if sid == "daemon" else
@@ -380,7 +380,7 @@ class DemoService(ControllerService):
                     logs[name] = [f'{ts} RX rssi=-8{i}.00 snr=8.00 len=9 band={band} hex=64656d6f20706b74{i:02x} '
                                   f'ascii="demo pkt{i}"' for i in range(3)]
             for name, lines in logs.items():
-                f = self._paths.under("logs", *name.split("/"))
+                f = self.paths.under("logs", *name.split("/"))
                 if not f.exists():
                     f.parent.mkdir(parents=True, exist_ok=True)
                     f.write_text("\n".join(lines) + "\n")
@@ -588,7 +588,7 @@ class DemoService(ControllerService):
             from ._build import SHA
         except ImportError:
             SHA = ""
-        v, now = selfupdate.status_view(self._paths), int(time.time())
+        v, now = selfupdate.status_view(self.paths), int(time.time())
         v.update({"is_git": True, "available": True, "head": SHA, "head_short": SHA, "branch": "main", "dirty": False,
                   "have_upstream": True, "upstream_error": "", "upstream_version": v.get("version", ""),
                   "upstream_head_short": SHA, "origin_canonical": True, "checked_at": now,
@@ -618,7 +618,7 @@ class DemoService(ControllerService):
 
         from lhpc.core import stackupdates
         from lhpc.core.model import SourceState
-        view, lhpc = super().source_check_view(), stackupdates.lhpc_heads(self._paths)
+        view, lhpc = super().source_check_view(), stackupdates.lhpc_heads(self.paths)
         comps = dict(view.get("components") or {})
         for st in self.stacks():
             for comp in (st.components if self._d(st.id)["installed"] else ()):

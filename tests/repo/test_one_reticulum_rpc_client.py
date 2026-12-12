@@ -50,7 +50,7 @@ LAB_ALLOWED = {
      "reticulum = RNS.Reticulum(configdir=client_dir, loglevel=RNS.LOG_ERROR, require_shared_instance=True)"),
     # an install check: the node's venv has RNS's tools (a file test, nothing runs)
     ("testlab/tests/release/test_release_verify.py",
-     'rnstatus = svc._paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"'),
+     'rnstatus = svc.paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"'),
 }
 
 

@@ -30,7 +30,7 @@ def _seed_identities(svc) -> None:
     callsign): what the start's identity gate asks for. Non-fatal."""
     try:
         from lhpc.core.config import save_operator_config
-        save_operator_config(svc._paths, "DL0DEM")
+        save_operator_config(svc.paths, "DL0DEM")
     except Exception:
         pass
     from lhpc.core import known_bands
@@ -121,7 +121,7 @@ def reset_state() -> str:
         # reset must clear config/stacks too — not just the in-memory model — or a prior
         # run's kiss.toml etc. survives the reset.
         try:
-            for f in _svc._paths.under("config", "stacks").glob("*.toml"):
+            for f in _svc.paths.under("config", "stacks").glob("*.toml"):
                 try:
                     f.unlink()
                 except OSError:

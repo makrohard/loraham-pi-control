@@ -101,7 +101,7 @@ dirtext() { case $1 in box-\>peer) echo "box -> peer";; peer-\>box) echo "peer -
 RTPOW_PY='import sys; from lhpc.core import radio_start; from lhpc.core.services import ControllerService; s, why = radio_start.panel_section(ControllerService(), "reticulum", sys.argv[1]); print(s.get("txpower") or "NO txpower: " + why)'
 # Row 13: an instance's OWN stored value of <key> (reticulum@<rid>.toml; "" = none), journalled before the kit saves another
 # channel: the member's dp_FREQ (MHz), the Zero's file_frequency (Hz); a blank restore clears it (renders the default).
-RTOWN_PY='import sys; from lhpc.core import commands, config as c; from lhpc.core.services import ControllerService; print("OWN", c.load_stack_config(ControllerService()._paths, "reticulum", inst=commands.Instance(sys.argv[1])).get(sys.argv[2], ""))'
+RTOWN_PY='import sys; from lhpc.core import commands, config as c; from lhpc.core.services import ControllerService; print("OWN", c.load_stack_config(ControllerService().paths, "reticulum", inst=commands.Instance(sys.argv[1])).get(sys.argv[2], ""))'
 # RNSRPC_PY <config dir> path_table|interface_stats: the kit's ONE reader of Reticulum state (the node's path table, the node's
 # and the PC's interfaces): one authenticated request to the config's own SHARED instance, as RNS's own client asks it (RNS
 # 1.6.1 Reticulum.py: address + family :392-397 with :594-606/:874-885 = tcp 127.0.0.1:<instance_control_port, :612-614>, else

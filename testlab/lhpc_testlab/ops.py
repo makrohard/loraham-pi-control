@@ -36,11 +36,11 @@ def _lab_built(svc) -> bool:
 
 
 def is_active(svc) -> bool:
-    return _lab_built(svc) and active(svc._paths)
+    return _lab_built(svc) and active(svc.paths)
 
 
 def _refusal(svc) -> ActionResult:
-    if not _lab_built(svc) and active(svc._paths):
+    if not _lab_built(svc) and active(svc.paths):
         return ActionResult(False, "Test lab was initialized AFTER this process "
                                    "started — restart it (`lhpc-testlab web` / the CLI) "
                                    "so it picks up the lab root")
@@ -55,19 +55,19 @@ def init(svc) -> ActionResult:
     if not env_enabled():
         return ActionResult(False, "Refusing: LHPC_TESTLAB=1 is not set — the env key "
                                    "is the operator's explicit lab intent")
-    root = svc._paths.runtime_root
-    marker = marker_path(svc._paths)
+    root = svc.paths.runtime_root
+    marker = marker_path(svc.paths)
     if root.exists() and any(root.iterdir()) and not marker.exists():
         return ActionResult(False, f"Refusing to convert {root}: it is neither empty "
                                    "nor a lab root (state/testlab/enabled is absent)")
-    runtime_fs.ensure_dir(svc._paths, state_dir(svc._paths))
-    runtime_fs.atomic_write(svc._paths, marker,
+    runtime_fs.ensure_dir(svc.paths, state_dir(svc.paths))
+    runtime_fs.atomic_write(svc.paths, marker,
                             "LHPC test-lab root — simulated hardware\n", 0o600)
-    boot = supervisor.ensure_boot_identity(svc._paths)
-    scenarios.apply(svc._paths, scenarios.DEFAULT)
+    boot = supervisor.ensure_boot_identity(svc.paths)
+    scenarios.apply(svc.paths, scenarios.DEFAULT)
     return ActionResult(True, f"Lab root ready at {root} (scenario: healthy).",
                         details=[f"  simulated boot id: {boot}",
-                                 f"  boot file: {supervisor.boot_file(svc._paths)}"],
+                                 f"  boot file: {supervisor.boot_file(svc.paths)}"],
                         next_commands=["lhpc-testlab reset"])
 
 
@@ -77,14 +77,14 @@ def init(svc) -> ActionResult:
 def status(svc) -> ActionResult:
     if not is_active(svc):
         return _refusal(svc)
-    flags = scenarios.effective_state(svc._paths)
+    flags = scenarios.effective_state(svc.paths)
     details = [f"  scenario: {flags['_name']}",
-               f"  simulated boot: {supervisor.ensure_boot_identity(svc._paths)} "
-               f"(uptime {supervisor.sim_uptime(svc._paths):.0f}s)",
+               f"  simulated boot: {supervisor.ensure_boot_identity(svc.paths)} "
+               f"(uptime {supervisor.sim_uptime(svc.paths):.0f}s)",
                f"  fake gpsd: {'running' if _gpsd_pid(svc) else 'down'}",
                f"  radios: 433={flags['radio_433']} 868={flags['radio_868']}",
                f"  wifi: {flags['wifi']}  firewall receipt: {flags['fw_receipt']}"]
-    tail = runtime_fs.tail(svc._paths, svc._paths.under("state", "testlab",
+    tail = runtime_fs.tail(svc.paths, svc.paths.under("state", "testlab",
                                                         "events.log"), lines=6)
     if tail:
         details.append("  recent events:")
@@ -104,7 +104,7 @@ def check(svc) -> ActionResult:
     problems: list[str] = []
     data = {"gpsd": bool(_gpsd_pid(svc)), "aprs_sink": bool(_aprs_sink_pid(svc)),
             "not_installed": [], "not_ready": []}
-    details = [f"  scenario: {scenarios.effective_state(svc._paths)['_name']}"]
+    details = [f"  scenario: {scenarios.effective_state(svc.paths)['_name']}"]
     if not data["gpsd"]:
         problems.append("fake gpsd is not running (run `lhpc-testlab fakes`)")
     if not data["aprs_sink"]:          # graywolf's forced iGate needs it
@@ -196,7 +196,7 @@ _NO_OVERLAY = "no manifest overlay (run `lhpc-testlab reset`)"
 
 def _no_overlay(svc) -> bool:
     """No manifest overlay yet: the lab's provider points at its (absent) path, so a manifest load fails closed."""
-    return not manifest_overlay.overlay_path(svc._paths).exists()
+    return not manifest_overlay.overlay_path(svc.paths).exists()
 
 
 def _use_manifest(svc, path) -> None:
@@ -214,7 +214,7 @@ def reset(svc) -> ActionResult:
     finally:
         # on EVERY return or exception the svc is back on the fail-closed overlay path: a caller that keeps it after a
         # failed reset reaches no manifest (after a passed one this re-selects the same overlay = one reload)
-        _use_manifest(svc, manifest_overlay.overlay_path(svc._paths))
+        _use_manifest(svc, manifest_overlay.overlay_path(svc.paths))
 
 
 def _reset(svc) -> ActionResult:
@@ -277,7 +277,7 @@ def _reset(svc) -> ActionResult:
         return ActionResult(False, "Reset failed configuring the radio hardware.",
                             details=details + hw.details[:6])
     try:
-        save_operator_config(svc._paths, _CALLSIGN)
+        save_operator_config(svc.paths, _CALLSIGN)
     except Exception as exc:
         return ActionResult(False, f"Reset failed saving the callsign ({exc}).",
                             details=details)
@@ -300,8 +300,8 @@ def _reset(svc) -> ActionResult:
         details.append("  graywolf igate default -> local sink (127.0.0.1:14580)")
     except Exception as exc:                        # non-fatal: enforcement is the overlay
         details.append(f"  graywolf igate default: not seeded ({exc})")
-    supervisor.ensure_boot_identity(svc._paths)
-    scenarios.apply(svc._paths, scenarios.DEFAULT)
+    supervisor.ensure_boot_identity(svc.paths)
+    scenarios.apply(svc.paths, scenarios.DEFAULT)
     details.append("  scenario: healthy")
     _respawn_gpsd(svc, details)
     _prepare_pyshims(svc, details)
@@ -315,15 +315,15 @@ def _reset(svc) -> ActionResult:
     # SAFETY (fail closed): the overlay is checked on its parsed tree before it is written; a miss (manifest drift)
     # aborts with no overlay left, so no lab process loads a manifest whose swaps did not land.
     try:
-        overlay = manifest_overlay.generate(svc._paths, commits)
+        overlay = manifest_overlay.generate(svc.paths, commits)
     except manifest_overlay.OverlayCheckFailed as exc:
         return ActionResult(False, "Reset aborted — the manifest overlay failed its check (manifest drift?); no "
                             "overlay was left.", details=[*details, *(f"  overlay check: {row}" for row in exc.rows)])
     details.append("  overlay CHECKED (parsed tree): declared swaps landed (graywolf iGate -> sink values, meshtastic "
                    "base + module -> sim), fake sources, no daemon binary")
     save_install_config(
-        svc._paths,
-        adopt_search_root=str(svc._paths.under("state", "testlab", "adopt")))
+        svc.paths,
+        adopt_search_root=str(svc.paths.under("state", "testlab", "adopt")))
     svc._invalidate_config()
     _use_manifest(svc, overlay)
     inst = svc.install("daemon", apply=True, source="pinned")
@@ -335,7 +335,7 @@ def _reset(svc) -> ActionResult:
     if failure:
         return ActionResult(False, f"Reset failed installing a binary stack: {failure}",
                             details=details)
-    scenarios.log_event(svc._paths, "reset")
+    scenarios.log_event(svc.paths, "reset")
     return ActionResult(True, "Test lab reset to the healthy baseline.", details=details,
                         next_commands=["lhpc-testlab status", "lhpc status"])
 
@@ -346,7 +346,7 @@ def scenario(svc, name: str) -> ActionResult:
     if name not in scenarios.SCENARIOS:
         return ActionResult(False, f"Unknown scenario {name!r} — one of: "
                                    f"{', '.join(sorted(scenarios.SCENARIOS))}")
-    scenarios.apply(svc._paths, name)
+    scenarios.apply(svc.paths, name)
     return ActionResult(True, f"Scenario is now '{name}' (fakes pick it up within a "
                               "second).")
 
@@ -359,12 +359,12 @@ def inject(svc, band: str, preset: str) -> ActionResult:
     if preset not in INJECT_PRESETS:
         return ActionResult(False, f"Unknown preset {preset!r} — one of: "
                                    f"{', '.join(INJECT_PRESETS)}")
-    qdir = svc._paths.under("state", "testlab", "rx-queue", band)
-    runtime_fs.ensure_dir(svc._paths, qdir)
+    qdir = svc.paths.under("state", "testlab", "rx-queue", band)
+    runtime_fs.ensure_dir(svc.paths, qdir)
     stamp = f"{time.monotonic_ns():020d}"
-    runtime_fs.atomic_write(svc._paths, qdir / f"{stamp}.json",
+    runtime_fs.atomic_write(svc.paths, qdir / f"{stamp}.json",
                             json.dumps({"preset": preset}), 0o600)
-    scenarios.log_event(svc._paths, f"inject {preset} -> band {band}")
+    scenarios.log_event(svc.paths, f"inject {preset} -> band {band}")
     return ActionResult(True, f"Queued '{preset}' for band {band}.")
 
 
@@ -387,10 +387,10 @@ def power(svc, kind: str) -> int:
             # the next boot. The boot id stays, so nothing reads the old processes as gone.
             for e in errors:
                 print(f"lhpc-testlab _power: {e}", file=sys.stderr)
-            scenarios.log_event(svc._paths, f"simulated {kind} refused: {len(errors)} owned "
+            scenarios.log_event(svc.paths, f"simulated {kind} refused: {len(errors)} owned "
                                 "group(s) not proven gone; boot id kept")
             return 1
-        supervisor.advance_boot(svc._paths, reason=f"simulated {kind}")
+        supervisor.advance_boot(svc.paths, reason=f"simulated {kind}")
         _respawn_gpsd(svc, [])
         # The driver's one host-file gate reads $HOME/.config/systemd/user for an enabled, canonical
         # lhpc-web.service. The lab's console is not a user unit (it is up by construction), so
@@ -398,7 +398,7 @@ def power(svc, kind: str) -> int:
         svc._web_integration_proven = lambda: (True, "")
         _wait_for_admission(svc)
         res = svc.boot_restore_run()
-        scenarios.log_event(svc._paths, f"simulated {kind}: killed {killed} owned process "
+        scenarios.log_event(svc.paths, f"simulated {kind}: killed {killed} owned process "
                             f"group(s); {res.summary} (host untouched)")
         return 0
     running = []
@@ -415,9 +415,9 @@ def power(svc, kind: str) -> int:
             svc.stop(sid, apply=True, _operator=False)
         except Exception:
             pass
-    supervisor.advance_boot(svc._paths, reason=f"simulated {kind}")
+    supervisor.advance_boot(svc.paths, reason=f"simulated {kind}")
     _respawn_gpsd(svc, [])
-    scenarios.log_event(svc._paths, f"simulated {kind}: stopped {len(running)}, "
+    scenarios.log_event(svc.paths, f"simulated {kind}: stopped {len(running)}, "
                         "restored 0 (host untouched)")
     return 0
 
@@ -509,7 +509,7 @@ def _clear_runtime_state(svc) -> None:
     simulated NM profiles, unit states, TX/RX logs, and any lhpc network markers do not
     survive a reset."""
     import shutil
-    p = svc._paths
+    p = svc.paths
     for rel in (("state", "testlab", "nm.json"), ("state", "testlab", "units.json"),
                 ("state", "testlab", "tx.jsonl"), ("state", "testlab", "events.log"),
                 ("state", "testlab", "commands.log"),
@@ -570,11 +570,11 @@ def _fake_pid(paths, path, needle: str) -> int:
 
 def _gpsd_pid(svc) -> int:
     from . import gpsd
-    return _fake_pid(svc._paths, gpsd.pid_path(svc._paths), "lhpc_testlab _gpsd")
+    return _fake_pid(svc.paths, gpsd.pid_path(svc.paths), "lhpc_testlab _gpsd")
 
 
 def _aprs_sink_pid(svc) -> int:
-    return _fake_pid(svc._paths, _aprs_sink_pid_path(svc._paths), "aprs_sink.py")
+    return _fake_pid(svc.paths, _aprs_sink_pid_path(svc.paths), "aprs_sink.py")
 
 
 def _aprs_sink_pid_path(paths):
@@ -653,9 +653,9 @@ def _respawn_gpsd(svc, details: list) -> bool:
         except OSError:
             pass
     pid = svc._lifecycle()._spawn([*_testlab_entry(), "_gpsd"],
-                                  svc._paths.under("logs", "testlab-gpsd.log"), env=_fake_env(svc._paths))
+                                  svc.paths.under("logs", "testlab-gpsd.log"), env=_fake_env(svc.paths))
     try:
-        runtime_fs.atomic_write(svc._paths, gpsd.pid_path(svc._paths),
+        runtime_fs.atomic_write(svc.paths, gpsd.pid_path(svc.paths),
                                 f"{pid or 0}\n", 0o600)
     except Exception:
         pass
@@ -687,7 +687,7 @@ def start_fakes(svc) -> ActionResult:
 
 def _prepare_pyshims(svc, details: list) -> None:
     import shutil
-    dest = svc._paths.under("state", "testlab", "pyshims")
+    dest = svc.paths.under("state", "testlab", "pyshims")
     try:
         shutil.copytree(data_path("pyshims"), dest, dirs_exist_ok=True)
         details.append("  rns radio shims: staged (spidev/gpiod fakes)")
@@ -696,9 +696,9 @@ def _prepare_pyshims(svc, details: list) -> None:
     # meshtasticd sim-radio yaml -> runtime root (the overlay's config_file base points
     # here; the manifest validator accepts only {runtime}/... paths).
     try:
-        runtime_fs.ensure_dir(svc._paths, svc._paths.under("state", "testlab"))
+        runtime_fs.ensure_dir(svc.paths, svc.paths.under("state", "testlab"))
         shutil.copy2(data_path("meshtasticd-sim.yaml"),
-                     svc._paths.under("state", "testlab", "meshtasticd-sim.yaml"))
+                     svc.paths.under("state", "testlab", "meshtasticd-sim.yaml"))
     except OSError as exc:
         details.append(f"  meshtastic sim yaml: staging failed ({exc})")
 
@@ -708,8 +708,8 @@ def _prepare_aprs_sink(svc, details: list) -> bool:
     the manifest overlay, so the lab never reaches the live APRS network. Returns whether the
     spawn worked."""
     pid = svc._lifecycle()._spawn(
-        [sys.executable, str(data_path("aprs_sink.py")), str(_aprs_sink_pid_path(svc._paths))],
-        svc._paths.under("logs", "testlab-aprs-sink.log"), env=_fake_env(svc._paths))
+        [sys.executable, str(data_path("aprs_sink.py")), str(_aprs_sink_pid_path(svc.paths))],
+        svc.paths.under("logs", "testlab-aprs-sink.log"), env=_fake_env(svc.paths))
     details.append(f"  aprs-is sink: {'up' if pid else 'SPAWN FAILED'} "
                    "(graywolf stays off the live network)")
     return bool(pid)
@@ -737,7 +737,7 @@ def populate_progress_path(paths):
 
 def _populate_state(svc) -> dict:
     try:
-        return json.loads(populate_progress_path(svc._paths).read_text())
+        return json.loads(populate_progress_path(svc.paths).read_text())
     except (OSError, ValueError):
         return {"ready": []}
 
@@ -794,7 +794,7 @@ def populate(svc) -> ActionResult:
         except Exception as exc:
             details.append(f"  {sid}: error ({exc})")
     st["ready"] = sorted(ready)
-    runtime_fs.atomic_write(svc._paths, populate_progress_path(svc._paths),
+    runtime_fs.atomic_write(svc.paths, populate_progress_path(svc.paths),
                             json.dumps(st), 0o600)
     # Write the completion marker ONLY when every present stack is ready. A durable failure
     # deliberately leaves NO marker so the next boot's start.sh re-runs populate (cross-boot
@@ -802,14 +802,14 @@ def populate(svc) -> ActionResult:
     # is what let a prebuilt-but-incomplete image bake a "done" marker and never heal.
     all_ready = ready.issuperset(present)
     if all_ready:
-        runtime_fs.atomic_write(svc._paths, populate_marker_path(svc._paths), "ok", 0o600)
+        runtime_fs.atomic_write(svc.paths, populate_marker_path(svc.paths), "ok", 0o600)
         details.append("  DONE")
         summary = "Populate complete — every present stack installed & startable."
     else:
         missing = [s for s in present if s not in ready]
         details.append(f"  incomplete (not yet ready: {', '.join(missing)}) — retries next pass")
         summary = f"Populate INCOMPLETE — not yet startable: {', '.join(missing)}."
-    scenarios.log_event(svc._paths, "populate headless stacks")
+    scenarios.log_event(svc.paths, "populate headless stacks")
     return ActionResult(True, summary, details=details)
 
 
@@ -841,8 +841,8 @@ def _install_binary_stacks(svc, details: list) -> str:
 
 def _materialize_sources(svc) -> dict:
     import shutil
-    adopt = svc._paths.under("state", "testlab", "adopt")
-    runtime_fs.ensure_dir(svc._paths, adopt)
+    adopt = svc.paths.under("state", "testlab", "adopt")
+    runtime_fs.ensure_dir(svc.paths, adopt)
     env = dict(os.environ, GIT_AUTHOR_NAME="testlab", GIT_CONFIG_GLOBAL="/dev/null",
                GIT_AUTHOR_EMAIL="lab@lhpc", GIT_COMMITTER_NAME="testlab",
                GIT_COMMITTER_EMAIL="lab@lhpc")

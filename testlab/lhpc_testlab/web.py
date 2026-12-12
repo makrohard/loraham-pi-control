@@ -37,7 +37,7 @@ def page():
         abort(404)
     return render_template("testlab.html", status=ops.status(svc),
                            scenario_names=sorted(scenarios.SCENARIOS),
-                           current=scenarios.effective_state(svc._paths)["_name"],
+                           current=scenarios.effective_state(svc.paths)["_name"],
                            presets=ops.INJECT_PRESETS)
 
 

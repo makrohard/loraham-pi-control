@@ -159,9 +159,9 @@ def _artifact_intact(svc, stack: str) -> None:
     map, which the identity case compares.
     """
     from lhpc.core import binary_receipt
-    state, rec, why = binary_receipt.receipt_state(svc._paths, stack)
+    state, rec, why = binary_receipt.receipt_state(svc.paths, stack)
     assert state == "valid", f"{stack}: binary receipt {state} — {why}"
-    ok, bad = binary_receipt.verify_files(svc._paths, rec)
+    ok, bad = binary_receipt.verify_files(svc.paths, rec)
     assert ok, f"{stack}: the installed artifact does not match its receipt: {bad}"
 
 
@@ -399,7 +399,7 @@ def test_release_reticulum(env, svc):
     # The venv lives in the node's own checkout (its `bin` and `build_marker` are declared
     # relative to it), so the tool's path follows the manifest's source path.
     rns = next(c for c in svc.stack("reticulum").components if c.id == "rns")
-    rnstatus = svc._paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"
+    rnstatus = svc.paths.resolve_source(rns.source.path) / ".venv" / "bin" / "rnstatus"
     assert rnstatus.exists(), (f"{stack_regression('reticulum', 'install')}\n"
                                f"reticulum did not install its own tools ({rnstatus})")
     out = err = ""
@@ -605,7 +605,7 @@ def _binary_receipts(svc) -> dict:
     out = {}
     for stack in svc.stacks():
         if svc.binary_spec(stack.id):
-            out[stack.id] = binary_receipt.receipt_state(svc._paths, stack.id)
+            out[stack.id] = binary_receipt.receipt_state(svc.paths, stack.id)
     return out
 
 
@@ -634,13 +634,13 @@ def _source_identity(svc, pins: dict, from_binary: set):
             if path in RETARGETS:
                 excluded.append(f"{comp.id} ({path}: lab fixture)")
                 continue
-            dest = svc._paths.resolve_source(path)
+            dest = svc.paths.resolve_source(path)
             if not dest.exists():
                 (permitted if comp.id in skippable else missing).append(
                     f"{stack.id}/{comp.id}")
                 continue
             rec, why = source_registry.verify_identity(
-                svc._paths, svc._system, config, comp, dest)
+                svc.paths, svc._system, config, comp, dest)
             if rec is None:
                 wrong.append(f"{stack.id}/{comp.id}: identity not provable — {why}")
                 continue
@@ -816,7 +816,7 @@ def test_release_meshtastic_daemon(env, svc):
                   timeout=900)
 
     def at(cid):
-        state, rec, why = source_registry.record_state(svc._paths, pins[cid][0])
+        state, rec, why = source_registry.record_state(svc.paths, pins[cid][0])
         return rec.resolved_commit if state == "valid" else f"<{state}: {why}>"
     assert at("meshtastic") == develop, f"meshtasticd's checkout is {at('meshtastic')}, not develop {develop}"
     assert at("meshtastic-bridge") == pins["meshtastic-bridge"][1], (
@@ -826,7 +826,7 @@ def test_release_meshtastic_daemon(env, svc):
     rid = target.partition("@")[2]
     comp = next(c for c in svc.stack("meshtastic").components if c.id == "meshtastic")
     def backend():                                  # the saved config, read fresh (the CLI writes it)
-        return instances.backend_of(ControllerService(paths=Paths(runtime_root=svc._paths.runtime_root)),
+        return instances.backend_of(ControllerService(paths=Paths(runtime_root=svc.paths.runtime_root)),
                                     "meshtastic", comp, rid)
     before = backend()
     unmarked_lhpc(env, "config:backend", "config", target, "backend", "daemon")

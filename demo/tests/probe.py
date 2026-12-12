@@ -306,10 +306,10 @@ try:
     assert 'data-stack="daemon@r1"' in _card("r1"), "instances: r1 up -> daemon@r1 on its card"
     assert 'data-stack="kiss@r1"' in _card("r1"), "instances: r1 up -> kiss@r1 on its card"
     assert _evid(), "instances: r1 up -> the daemon's process evidence (process.pids)"
-    _st = _radios.load(svc._paths)
+    _st = _radios.load(svc.paths)
     _r3 = _radios.Radio("r3", "rfm98 433", "ch341-rfm98pw-433", "433", usb_serial="CHE1W433")
-    assert _radios.save(svc._paths, (*_st.radios, _r3)) == []
-    assert [r.id for r in _radios.load(svc._paths).radios] == ["r1", "r2", "r3"]
+    assert _radios.save(svc.paths, (*_st.radios, _r3)) == []
+    assert [r.id for r in _radios.load(svc.paths).radios] == ["r1", "r2", "r3"]
     assert not _re.search(r'data-stack="[a-z-]+@r1"', _card("r1")), "a second 433 radio: no r1 instance"
     assert not _evid(), "a second 433 radio: no process evidence"
     for _rid in ("r1", "r3"):
@@ -319,7 +319,7 @@ try:
             ("a second 433 radio: offline everywhere", _rid)
     assert not c.get("/api/daemon/r1").get_json()["reachable"] and _badge() == "daemon offline"
     assert svc.daemon_view("433", "").reachable, "no radio: the band view, as before"
-    assert _radios.save(svc._paths, _st.radios) == []                           # the seeded list back
+    assert _radios.save(svc.paths, _st.radios) == []                           # the seeded list back
     R["daemon_socket"] = "r1 up on its socket after a start (read_view, /api/daemon/r1, Home card); r2, r99 offline"
     # The radio a dashboard button names reaches the lifecycle (PLAN-DEMO2 L3): the console strips "@r1" and passes the
     # radio (spawn_start_job's rid, stop's inst), so "Start daemon (r1)" brings up r1 only and "Stop daemon (r1)"
@@ -460,7 +460,7 @@ try:
     _br.boot("")
     assert _br._svc.start("kiss", apply=True, band="433").ok
     _saved = _br.dump_state()
-    _sh.rmtree(_br._svc._paths.under("logs"))
+    _sh.rmtree(_br._svc.paths.under("logs"))
     _br.boot(_saved)
     assert "logs/start-loraham-kiss-tnc-433-r1.log" in json.loads(_br.handle("GET", "/logs/loraham-kiss-tnc?radio=r1"))["body"], \
         "restore: the running kiss@r1's start log is there again"
@@ -573,7 +573,7 @@ try:
     _man = json.loads((_FX / "MANIFEST.json").read_text())
     assert _man["firewall.log"]["mtime"] is None and _c1.get("/api/logpreview/firewall").get_json()["lines"]
     # P2 generic residue over the INSTALLED files: only documentation addresses, the placeholders, no stop class.
-    _inst = {r: (_svc1._paths.under("logs", *r.split("/")[1:]) if r != "firewall.log"
+    _inst = {r: (_svc1.paths.under("logs", *r.split("/")[1:]) if r != "firewall.log"
                  else _Path(_fw.RECEIPT_PATH).parent / "firewall.log") for r in _man}
     assert len(_man) == 34 == len(list(_FX.rglob("*.log"))) and all(p.is_file() for p in _inst.values())
     for _r, _p in _inst.items():
@@ -624,7 +624,7 @@ try:
                 if _cp.optional and _cp.process is not None:
                     svc.start(_cp.id, apply=True)
             svc.stop(_s.id, apply=True)
-    _logs = svc._paths.under("logs")
+    _logs = svc.paths.under("logs")
     _written = [p for p in _logs.rglob("*.log") if _demo_shape(str(p.relative_to(_logs)))]
     # floor 36: Voice starts on 433 only and Reticulum on 868 only, so their other-band starts write no log (F34)
     assert len(_written) >= 36 and all(("[demo]" in p.read_text() or "demo pkt" in p.read_text()) for p in _written), \

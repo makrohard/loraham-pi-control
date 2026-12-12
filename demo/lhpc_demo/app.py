@@ -19,5 +19,5 @@ def build_app(service=None):
     from . import logs_fixture
     from .service import DemoService
     svc = service or DemoService()
-    logs_fixture.install(svc._paths)        # the log windows' fixed box logs
+    logs_fixture.install(svc.paths)        # the log windows' fixed box logs
     return create_app(service_factory=lambda: svc), svc

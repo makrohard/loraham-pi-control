@@ -177,7 +177,7 @@ def named(env: dict, target: str, band: str = "") -> str:
     sid = target if svc.stack(target) is not None else (svc.stack_of(target) or "")
     if not sid:
         return name
-    rids = ([r.id for r in radios.load(svc._paths).radios if r.enabled and r.band == band] if band else
+    rids = ([r.id for r in radios.load(svc.paths).radios if r.enabled and r.band == band] if band else
             [k.partition("@")[2] for k in instances.running_keys(svc, sid)] or instances.can_run_on(svc, svc.stack(sid)))
     return f"{target}@{rids[0]}" if rids else name
 

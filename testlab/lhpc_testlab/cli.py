@@ -56,7 +56,7 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "_gpsd":
         from . import gpsd
-        return gpsd.main(ControllerService()._paths)
+        return gpsd.main(ControllerService().paths)
     if args.cmd == "_power":
         rc = ops.power(_svc(), args.kind)
         print(f"[testlab-power] {args.kind} rc={rc}")

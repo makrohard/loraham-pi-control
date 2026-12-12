@@ -1511,10 +1511,15 @@ def _populate_stub(paths, *, installed=(), binary=(), fail_install=()):
     from types import SimpleNamespace
     seen = {"install": [], "build": []}
     done = set(installed)
+    stub_paths = paths                # the class body below binds `paths` itself
 
     class Stub:
-        _paths = paths
+        _paths = stub_paths
         BINARY_CHANNEL = "binary"
+
+        @property
+        def paths(self):
+            return self._paths
 
         def stack(self, sid):
             return object()
