@@ -120,7 +120,7 @@ jobs:
           done
           ver=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
           backoff python -m pip download -q --require-hashes --no-deps --only-binary=:all: --python-version "$ver" \
-            -d "$RUNNER_TEMP/wheelhouse" -r requirements.lock
+            -d "$RUNNER_TEMP/wheelhouse" -r requirements.txt
           echo "LHPC_TEST_WHEELHOUSE=$RUNNER_TEMP/wheelhouse" >> "$GITHUB_ENV"
 
       - name: Tests (with branch coverage)
