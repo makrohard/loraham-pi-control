@@ -103,9 +103,6 @@ CLI or Glass runs LHPC's own `lhpc stack restart meshcore@<rid> --yes`. The radi
 checkout and are copied into `state/<rid>/openhop/` at each start (radio settings are LHPC's:
 Settings).
 
-The pinned openhop_core logs each decrypted over-the-air login, password included, at INFO
-([openhop-dev/openhop_core#156](https://github.com/openhop-dev/openhop_core/issues/156)).
-
 **Plugins** — the dashboard's *Plugins* page needs upstream's plugin manager
 (`python -m repeater.plugins`), reached over a socket in the repeater's state directory. The host
 starts it beside the repeater in the repeater modes, from the same venv, and stops it with the

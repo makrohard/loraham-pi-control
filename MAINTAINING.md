@@ -66,12 +66,11 @@ the last one). What LHPC carries or accepts meanwhile, and what retires it:
 | Upstream item | Meanwhile | Retires when |
 |---|---|---|
 | MeshCom `src/loop_functions.cpp`: `extern TinyGPSPlus gps` is declared only for GPS boards | our overlay also declares it under `QEMU_HEADLESS` ([patch](https://github.com/makrohard/meshcom-qemu-raspi/blob/b53b230c54732b39ea2b41f820c0b7b83f5d8914/overlay/patches/meshcom-qemu-headless.patch#L347-L356)); not yet offered upstream | upstream declares it for every build: drop the hunk |
-| [openhop-dev/openhop_core#156](https://github.com/openhop-dev/openhop_core/issues/156) (the login server logs the password) | accepted: the repeater log holds the admin password (maintainer, 2026-09-27) | upstream stops logging it |
 | [openhop-dev/openhop_core#133](https://github.com/openhop-dev/openhop_core/pull/133) (companion radio stats: noise floor) | MeshCore clients read the noise floor as 0 dBm | merged: give `loraham_radio.py` the `get_cached_noise_floor()` it probes |
-| [LoRaHAM/LoRaHAM_Daemon#10](https://github.com/LoRaHAM/LoRaHAM_Daemon/pull/10) (draft) | LHPC pins `makrohard/LoRaHAM_Daemon` | upstream takes it |
 | [pine64/libch341-spi-userspace#12](https://github.com/pine64/libch341-spi-userspace/pull/12), [#13](https://github.com/pine64/libch341-spi-userspace/pull/13), [#14](https://github.com/pine64/libch341-spi-userspace/pull/14) (the USB stick fixes) | LHPC pins `makrohard/libch341-spi-userspace` | upstream takes them |
-| [LoRaHAM/LoRaHAM_Voice#1](https://github.com/LoRaHAM/LoRaHAM_Voice/pull/1) (draft, the new daemon socket path) | LHPC pins `makrohard/LoRaHAM_Voice` | upstream takes it |
-| [meshtastic/web#1428](https://github.com/meshtastic/web/pull/1428) (mobile layout) | the console's Meshtastic web client has no phone layout | released upstream: move the web client pin |
+
+LHPC maintains the forks `makrohard/LoRaHAM_Daemon` and `makrohard/LoRaHAM_Voice` itself; they are the
+pinned sources and wait for no upstream.
 
 The bot watches the other pinned sources (the MeshCom bridge and QEMU scripts, the Reticulum
 interface, the KISS TNC, Voice, the upstream projects); they need a maintainer only when the bot
@@ -108,7 +107,8 @@ holds or refuses one.
 
 Before any release: every change has its audit, CI and live proof, and a **docs pass** has brought
 the docs for everything the release changes up to date (truthful, only what a reader needs, no
-history).
+history). The pass opens each link under Waiting on others: a merged or closed one is acted on or
+its row removed.
 
 ### Minor release (`0.X.0`)
 
