@@ -1055,16 +1055,19 @@ def test_uninstall_of_a_component_keeps_the_binary_install(tmp_path, monkeypatch
 
 
 def test_bare_uninstall_retires_the_binary_install(tmp_path, monkeypatch, binary_receipt, capsys):
-    """`lhpc uninstall --yes` (no target = all), through the CLI's own apply flow, retires a binary
-    install as the named uninstall does — its files are not met as sources without a record."""
+    """`lhpc uninstall --yes` (no target = all), through the CLI's own apply flow, retires every
+    stack's binary install as the named uninstall does — its files are not met as sources without a
+    record."""
     from lhpc.adapters.cli.main import _apply_flow
     svc = _svc(tmp_path, monkeypatch=monkeypatch)
     binary_receipt(svc)
-    proof = tmp_path / svc.binary_spec("daemon").proof_paths[0]
+    binary_receipt(svc, "meshtastic")
+    proofs = [tmp_path / svc.binary_spec(s).proof_paths[0] for s in ("daemon", "meshtastic")]
     rc = _apply_flow(lambda a: svc.uninstall("", apply=a), yes=True)
     out = capsys.readouterr().out
     assert rc == 0, out
-    assert brx.receipt_state(svc._paths, "daemon")[0] == "absent" and not proof.exists(), out
+    assert [brx.receipt_state(svc._paths, s)[0] for s in ("daemon", "meshtastic")] == ["absent", "absent"], out
+    assert not [p for p in proofs if p.exists()] and out.count("[binary]") == 2, out
     assert "no ownership record" not in out
 
 
