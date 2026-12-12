@@ -5,20 +5,16 @@ from __future__ import annotations
 
 import time
 
-from . import known_bands
+from . import instances, known_bands, radio_start, reslock
+from . import openhop_store as _ohs
 from . import restart_required as _rr
+from . import reticulum_interfaces as _ri
+from . import reticulum_members as _rm
 from .model import ComponentKind, RunState
 from .outcomes import CompResult, Outcome, applied_ok
 from .paths import PathContainmentError
 from .service_base import ActionResult, AdmissionRefused, SourceTxnBlocked
-from .service_lifecycle_ops import (
-    _daemon_presence,
-    _ohs,
-    _ri,
-    _rm,
-    instances,
-    radio_start,
-)
+from .service_lifecycle_ops import _daemon_presence
 from .snapshot_memo import invalidates_snapshot
 
 
@@ -151,7 +147,6 @@ class StopOpsMixin:
         band = band or (inst.band if getattr(inst, "rid", "") and self._is_daemon_target(target) else "")   # K8f: rN's
         if (_r := self._controller_refusal(target) or self.band_refusal(target, band, "stop")) is not None:
             return _r
-        from . import reslock
         if auto_install_ctx is not None:
             ctx_err = self._auto_install_ctx_error(auto_install_ctx, set())
             if ctx_err:
@@ -527,7 +522,6 @@ class StopOpsMixin:
                     self._restart_entry(target, apply, stop_owners, band, cascade, _before_restart_locked, inst))
 
     def _restart_entry(self, target, apply, stop_owners, band, cascade, _before_restart_locked, inst) -> ActionResult:
-        from . import reslock
         if not apply:
             # The apply's preflight, in its order and on its band: identity, saved launch values,
             # MeshCore position.
@@ -825,7 +819,6 @@ class StopOpsMixin:
         These are the processes LHPC will not signal itself — an interactive client is started by
         the operator in their own terminal and is not LHPC-owned, so the only honest advice is the
         pid. Best-effort: a component whose pid is unknown is still named, without a kill line."""
-        from .model import RunState
         out: list[str] = []
         try:
             snap = self.build_snapshot()
