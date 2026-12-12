@@ -9,6 +9,8 @@
   Meshtastic, MeshCom) instead of stopping at their files.
 - `bootstrap-deps.sh` removes its temporary files when it ends, and `--with-gps` on a PC with a hardware
   clock says that gpsd is not installed by this run instead of claiming the time source brings it.
+- Two radios running the same stack: a failed start or a post-start re-run on one radio no longer stops the
+  other radio's service or drops its post-start warning.
 
 ## 0.16.7
 

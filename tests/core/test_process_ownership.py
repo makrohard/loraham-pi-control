@@ -966,7 +966,7 @@ def test_the_daemon_band_held_for_a_client_names_why_it_is_up(tmp_path):
     from lhpc.core.services import ControllerService
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     comp = lambda cid: types.SimpleNamespace(id=cid)
-    order = [(None, comp(c)) for c in ("loraham-daemon", "web", "ui", "node")]
+    order = [(types.SimpleNamespace(id="s"), comp(c)) for c in ("loraham-daemon", "web", "ui", "node")]
 
     # A lifecycle stand-in, and why: it decides which run-order components still hold an
     # ownership record after the roll-back (here `web`, which ran before the start, and `ui`, whose
@@ -1006,7 +1006,7 @@ def test_a_launch_whose_own_cleanup_did_not_cease_is_named_as_started_by_this_ca
     from lhpc.core.probes.backends import FakeSystem
     from lhpc.core.services import ControllerService
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    order = [(None, types.SimpleNamespace(id=c)) for c in ("loraham-daemon", "web", "node")]
+    order = [(types.SimpleNamespace(id="s"), types.SimpleNamespace(id=c)) for c in ("loraham-daemon", "web", "node")]
 
     # A lifecycle stand-in, and why: it keeps an ownership record for `web` (running before the
     # start) and `node` (its cleanup did not cease), which a real start cannot arrange on demand.
@@ -1031,6 +1031,101 @@ def test_a_launch_whose_own_cleanup_did_not_cease_is_named_as_started_by_this_ca
     assert [(r.component, r.outcome) for r in kept] == [("loraham-daemon", Outcome.BLOCKED)]
     assert "node is not verified stopped" in kept[0].summary, kept[0].summary
     assert "web still running (not started by this call)" in kept[0].summary, kept[0].summary
+
+
+def _radio_comp(cid, order, extra=""):
+    """One service of stack `s` whose process names its instance by an argv token pair, as the shipped stacks do
+    (manifest.example.toml `instance_arg`), so r1's and r2's processes are told apart."""
+    return (f'[[stack.component]]\nid = "{cid}"\nname = "{cid}"\nkind = "service"\nband = "433"\n'
+            f'run_argv = ["python3", "-c", "import time; time.sleep(60)", "--inst", "{{runtime}}/state/{{instance_dir}}{cid}"]\n'  # wallclock: a real sleeping child, ended by the test's cleanup
+            f'start_order = {order}\n{extra}'
+            f'[stack.component.process]\nexec_name = "python3"\n'
+            f'instance_arg = ["--inst", "{{runtime}}/state/{{instance_dir}}{cid}"]\n')
+
+
+_ROLLBACK_MANIFEST = ('[[stack]]\nid = "s"\nname = "s"\nmain = "b"\n'
+                      + _radio_comp("a", 0, 'readiness = "process"\n')
+                      + _radio_comp("b", 1, 'readiness = "endpoint"\n')
+                      + '[[stack.component.endpoint]]\nkind = "path"\naddress = "state/never"\nready = true\n'
+                        'role = "provider"\ndescription = "never appears"\n')
+
+
+@pytest.mark.needs_session
+@pytest.mark.wallclock("a real sleeping child is the owned process; nothing is timed")
+def test_a_failed_start_on_one_radio_leaves_the_other_radios_instance_running(tmp_path):
+    """intended: two radios on 433 (r1, r2); `a@r1` runs. A start of `s@r2` launches a@r2, then fails on b (its
+    ready endpoint never appears) and rolls back what IT launched: a@r2 only; a@r1 keeps running and owned.
+    red on b8da243c: the roll-back stopped `a` on the whole band, a@r1 too."""
+    import radios_fixture
+    from lhpc.core import instances
+    from lhpc.core.probes import RealSystem
+    from lhpc.core.services import ControllerService
+    root = tmp_path / "rt"
+    radios_fixture.write(root, (radios_fixture.R1, radios_fixture.R2))
+    manifest = tmp_path / "m.toml"
+    manifest.write_text(_ROLLBACK_MANIFEST)
+    svc = ControllerService(manifest_path=manifest, system=RealSystem(), paths=Paths(runtime_root=root))
+
+    def rids():
+        life = svc._lifecycle()
+        return sorted(r.get("rid", "") for r in life.owned_records("a") if life.verify_owned(r)[0])
+    try:
+        target, r1 = instances.parse_target(svc, "a@r1", "start")[:2]
+        up = svc.start(target, apply=True, inst=r1)
+        assert up.ok and rids() == ["r1"], (up.summary, up.details)
+        target, r2 = instances.parse_target(svc, "s@r2", "start")[:2]
+        res = svc.start(target, apply=True, inst=r2)
+        rows = {(r.component, r.action): r.outcome.value for r in res.results}
+        assert not res.ok and rows[("a", "start")] == "stopped", (rows, res.details)   # a@r2 launched, rolled back
+        assert rids() == ["r1"], res.details
+    finally:
+        for rec in svc._lifecycle().owned_inventory()[0]:
+            svc._lifecycle().stop(svc.stack("s").component(rec["component"]))
+
+
+_CLEANUP_MANIFEST = (
+    '[[stack]]\nid = "s"\nname = "s"\nmain = "b"\n'
+    '[[stack.component]]\nid = "b"\nname = "b"\nkind = "service"\nband = "433"\n'
+    'run_argv = ["python3", "-c", "import time; time.sleep(60)", "--inst", "{runtime}/state/{instance_dir}b"]\n'  # wallclock: a real sleeping child, ended by the test's cleanup
+    'readiness = "endpoint"\n'
+    '[stack.component.process]\nexec_name = "python3"\n'
+    'instance_arg = ["--inst", "{runtime}/state/{instance_dir}b"]\n'
+    '[[stack.component.endpoint]]\nkind = "tcp"\naddress = "127.0.0.1:{port:4403}"\nready = true\n'
+    'role = "provider"\ndescription = "its API port"\n')
+
+
+@pytest.mark.needs_session
+@pytest.mark.wallclock("a real sleeping child is the owned process; nothing is timed")
+def test_a_failed_start_on_one_radio_reports_its_own_cleanup(tmp_path):
+    """intended: two radios on 433; r1's instance serves the template port 4403 (r2's is its own). A start of `s@r2`
+    whose ready endpoint never appears waits for r2's port, stops r2's process and reports "cleanup: stopped".
+    red on b8da243c: the cleanup checked r1's port 4403, still served, and said "cessation NOT verified"."""
+    import radios_fixture
+    from lhpc.core import instances
+    from lhpc.core.probes.backends import Listener
+    from lhpc.core.services import ControllerService
+    root = tmp_path / "rt"
+    radios_fixture.write(root, (radios_fixture.R1, radios_fixture.R2))
+    manifest = tmp_path / "m.toml"
+    manifest.write_text(_CLEANUP_MANIFEST)
+    fake = FakeSystem(listeners=[Listener("ipv4", "127.0.0.1", 4403, 1)])        # the instance on r1 serves its port
+    svc = ControllerService(manifest_path=manifest, system=fake.system, paths=Paths(runtime_root=root))
+    life = svc._lifecycle()
+    try:
+        before = life.owned_inventory()[2]
+        target, r2 = instances.parse_target(svc, "s@r2", "start")[:2]
+        res = svc.start(target, apply=True, inst=r2)
+        row = next(r for r in res.results if r.component == "b" and r.action == "start")
+        assert not res.ok and "never came up" in row.summary, (res.summary, res.details)
+        assert "127.0.0.1:4403" not in row.summary, row.summary                 # it waited for ITS port, not r1's
+        assert row.summary.endswith("cleanup: stopped"), row.summary
+        valid, issues, state = life.owned_inventory()
+        assert before == "missing", before                                       # the owned dir exists only through r2's launch
+        assert state == "ok" and not issues, (state, issues)                     # anchor: r2's launch wrote it; read cleanly
+        assert not [r for r in valid if r["component"] == "b" and r.get("rid") == "r2"], valid
+    finally:
+        for rec in life.owned_inventory()[0]:
+            life.stop(svc.stack("s").component(rec["component"]))
 
 
 def test_rollback_takes_what_the_start_verified_last_started_first():
