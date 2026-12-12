@@ -130,7 +130,7 @@ def _offline_pip_env(env):
     wheels = env.get("LHPC_TEST_WHEELHOUSE", "")
     if not wheels:
         why = ("no LHPC_TEST_WHEELHOUSE; make one with `python -m pip download --require-hashes --no-deps "
-               "--only-binary=:all: --python-version <X.Y of /usr/bin's python3> -d <dir> -r requirements.lock`")
+               "--only-binary=:all: --python-version <X.Y of /usr/bin's python3> -d <dir> -r requirements.txt`")
         if ci_env.under_ci():
             pytest.fail(why)
         pytest.skip(why)
