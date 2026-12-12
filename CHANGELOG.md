@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Installer: after a default uninstall, a reinstall and `uninstall.sh --purge` work again, and
-  `install.sh --target` sets the HTTPS console up in that target, not in `~/loraham-pi-control`.
+  `install.sh --target` sets the HTTPS console up in that target; both scripts print `lhpc` commands for that root.
 
 ## 0.16.6
 

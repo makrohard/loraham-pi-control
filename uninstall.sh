@@ -68,6 +68,8 @@ fi
 [ -d "$TARGET_DIR" ] || die "$TARGET_DIR is not a directory."
 TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
 HOME_ABS="$(cd "$HOME" && pwd -P)"
+# The `lhpc` command printed for the operator: it names this root unless it is the default one.
+LHPC="lhpc"; [ "$TARGET_DIR" = "${HOME_ABS}/loraham-pi-control" ] || LHPC="LHPC_RUNTIME_ROOT=$(printf '%q' "$TARGET_DIR") lhpc"
 case "$TARGET_DIR" in "$HOME"|"$HOME_ABS"|"/"|"") die "refusing to uninstall '$TARGET_DIR'." ;; esac
 # reused controller remainder members must be real (never delete through a swapped symlink)
 for _r in config backups .lhpc-root; do
@@ -198,7 +200,7 @@ abort_die() {   # a refusal BEFORE any teardown mutation: release the guard THIS
 	local _rel_note=""
 	if [ -x "${VENV}/bin/lhpc" ]; then
 		if ! "${VENV}/bin/lhpc" _uninstall-guard-release --root "$TARGET_DIR" --nonce "$NONCE" >/dev/null 2>&1; then
-			_rel_note=" NOTE: the uninstall guard could not be released — clear it with \`lhpc self-update --recover-request\` (or verify no uninstall runs, then remove ${GUARD})."
+			_rel_note=" NOTE: the uninstall guard could not be released — clear it with \`${LHPC} self-update --recover-request\` (or verify no uninstall runs, then remove ${GUARD})."
 		fi
 	else
 		rm -f "$GUARD" 2>/dev/null || _rel_note=" NOTE: could not remove ${GUARD} — remove it by hand."
@@ -312,7 +314,7 @@ for spec in "${UNIT_SPECS[@]}"; do
 		sysctl_ok || abort_die "systemctl is unavailable but a canonical ${kind} exists — cannot prove it can be stopped. Nothing was removed."
 	elif [ -e "$file" ] || [ -L "$file" ]; then
 		if owns_root "$file"; then
-			abort_die "${kind} is a CUSTOMIZED unit that references THIS runtime root (${file}) — refusing to delete a root its unit still points at. Run \`lhpc self-update --repair-integration\` to restore the canonical managed units, then retry uninstall (or remove/repoint it by hand). Nothing was removed."
+			abort_die "${kind} is a CUSTOMIZED unit that references THIS runtime root (${file}) — refusing to delete a root its unit still points at. Run \`${LHPC} self-update --repair-integration\` to restore the canonical managed units, then retry uninstall (or remove/repoint it by hand). Nothing was removed."
 		else
 			note "${kind} belongs to a different deployment — left untouched"
 		fi

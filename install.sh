@@ -91,6 +91,11 @@ export LHPC_RUNTIME_ROOT="$TARGET_DIR"
 HOME_ABS="$(cd "$HOME" && pwd -P)"
 readonly CHECKOUT="${TARGET_DIR}/src/loraham-pi-control"
 readonly VENV="${TARGET_DIR}/venv/lhpc"
+# The `lhpc` command printed for the operator to run later, in his own shell: it names this root
+# unless it is the default one. No quoting needed: "Target safety" below refuses any root outside
+# [A-Za-z0-9._/-] before anything is printed.
+LHPC="lhpc"; [ "$LINK_PATH" -eq 1 ] || LHPC="${VENV}/bin/lhpc"
+[ "$TARGET_DIR" = "${HOME%/}/loraham-pi-control" ] || LHPC="LHPC_RUNTIME_ROOT=${TARGET_DIR} ${LHPC}"
 readonly LOCAL_BIN="${HOME}/.local/bin"
 readonly LOCAL_BIN_LINK="${LOCAL_BIN}/lhpc"
 readonly UNIT_DIR="${HOME}/.config/systemd/user"
@@ -152,7 +157,7 @@ if [ "$WITH_SERVICE" -eq 1 ] && [ -e "$UNIT_DIR" ]; then
 	# omitted the nginx-restart pair; the boot-restore addition closed that hole too).
 	for _u in "$WEB_UNIT" "$HELPER_UNIT" "$PATH_UNIT" "$NGINX_UNIT" "$RESTART_UNIT" "$RESTART_PATH_UNIT" "$BOOT_RESTORE_UNIT"; do
 		if [ -e "$_u" ] || [ -L "$_u" ]; then
-			die "$_u already exists — a fresh install never overwrites systemd units. Remove it, or pass --no-service and later run: lhpc self-update --repair-integration"
+			die "$_u already exists — a fresh install never overwrites systemd units. Remove it, or pass --no-service and later run: ${LHPC} self-update --repair-integration"
 		fi
 		[ ! -e "${_u}.d" ] || die "$(basename "$_u") has a drop-in dir (${_u}.d) — resolve it first, or pass --no-service."
 	done
@@ -237,7 +242,7 @@ else
 	# the LAST thing on screen, not lost in the middle of the log.
 	MANUAL_STEPS="$(printf '%s\n%s' \
 		'sudo apt install -y nginx' \
-		'lhpc webserver init && lhpc webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)')"
+		"${LHPC} webserver init && ${LHPC} webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)")"
 fi
 note "venv ready: ${VENV}"
 
@@ -279,7 +284,7 @@ note "controller identity: ok"
 if [ "$WITH_SERVICE" -eq 1 ]; then
 	step "Install + enable the managed web console + one-click updater"
 	if ! command -v systemctl >/dev/null 2>&1; then
-		warn "systemctl not available — skipping the units (start manually with: lhpc web; add one-click later with: lhpc self-update --repair-integration)."
+		warn "systemctl not available — skipping the units (start manually with: ${LHPC} web; add one-click later with: ${LHPC} self-update --repair-integration)."
 	else
 		mkdir -p "$UNIT_DIR"
 		# CANONICAL units come from the single renderer (byte-exact with what the integrity
@@ -309,7 +314,7 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 		# here with a working user-systemd session is a REAL incomplete install — restore would
 		# silently never run — so it must be unmistakable, never swallowed.
 		if ! systemctl --user enable lhpc-boot-restore.service >/dev/null 2>&1; then
-			warn "INCOMPLETE: could not enable lhpc-boot-restore.service — stacks will NOT auto-restart after a reboot. Fix with: systemctl --user enable lhpc-boot-restore.service  (or: lhpc self-update --repair-integration)"
+			warn "INCOMPLETE: could not enable lhpc-boot-restore.service — stacks will NOT auto-restart after a reboot. Fix with: systemctl --user enable lhpc-boot-restore.service  (or: ${LHPC} self-update --repair-integration)"
 			BOOT_RESTORE_ENABLE_FAILED=1
 		fi
 		# Enable the nginx TLS front-end ONLY when nginx is installed (NOT --now: it starts once
@@ -341,7 +346,7 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 				note "HTTPS console started: https://127.0.0.1:8443/  (local: no auth; remote: client cert required)"
 			else
 				warn "HTTPS front-end could not start yet: ${WS_OUT##*$'\n'}"
-				MANUAL_STEPS='lhpc webserver init && lhpc webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)'
+				MANUAL_STEPS="${LHPC} webserver init && ${LHPC} webserver start-service   # -> https://127.0.0.1:8443/ (local: no auth)"
 			fi
 		fi
 	fi
@@ -350,7 +355,6 @@ fi
 # --------------------------------------------------------------------------- done (disarm rollback)
 ROLLBACK_ARMED=0
 trap - EXIT
-LHPC="lhpc"; [ "$LINK_PATH" -eq 1 ] || LHPC="${VENV}/bin/lhpc"
 cat <<EOF
 
 Install complete — self-hosted controller at ${TARGET_DIR}
