@@ -193,6 +193,9 @@ def test_the_node_gets_the_radios_power_after_its_callsign(tmp_path):
     assert node.sent("--txpower") == [f"--txpower {n}"], node.got
     assert node.got.index(f"--setcall {CALL}") < node.got.index(f"--txpower {n}"), node.got
     assert node.power == int(n)
+    # the confirming probe right after the acknowledged send is what confirms it, on the first attempt
+    confirmed = r"post-start: tx power confirmed on attempt 1 after [0-9.]+s"
+    assert any(re.fullmatch(confirmed, ln) for ln in node.status), node.status
 
 
 @pytest.mark.needs_session

@@ -73,9 +73,10 @@ def _rel_parts(paths: Paths, path: Path) -> tuple[str, ...]:
 @contextmanager
 def _walk_parent(paths: Paths, path: Path, *, create: bool, dir_mode: int | None = None):
     """Descriptor-anchored descent to `path`'s PARENT under the runtime root. Yields
-    (parent_fd, leaf_name). The runtime root is opened `O_DIRECTORY|O_NOFOLLOW`; each
-    intermediate component is opened relative to its parent fd with the same flags (a
-    symlink or non-directory component raises `PathContainmentError`). With `create=True`,
+    (parent_fd, leaf_name). The runtime root is opened `O_DIRECTORY` only (it may be a
+    symlink); each intermediate component is opened relative to its parent fd with
+    `O_DIRECTORY|O_NOFOLLOW` (a symlink or non-directory component raises
+    `PathContainmentError`). With `create=True`,
     intermediate directories are created one component at a time relative to the held
     parent fd; with `dir_mode`, each directory THIS call creates under the root gets exactly that
     mode, whatever the umask (chmod right after its mkdir, fchmod again on the O_NOFOLLOW

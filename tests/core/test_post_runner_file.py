@@ -2,10 +2,13 @@
 lines written by the renderer."""
 
 import ast
+import os
 import re
 
-from lhpc.core import commands
-from lhpc.core.paths import Paths
+import pytest
+
+from lhpc.core import commands, post_runner, runtime_fs
+from lhpc.core.paths import PathContainmentError, Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
@@ -60,3 +63,43 @@ def test_launcher_is_the_file_with_its_slots_filled(tmp_path):
         assert [s["kind"] for s in steps] == KINDS
         assert steps[3]["data"] == "--txpower 14\n" and steps[3]["probe"] == "--info\n"
     assert sorted(written) == sorted(DATA_NAMES)
+
+
+def _runner_accepts(monkeypatch, root, rel) -> bool:
+    """The runner's walker: accept = an fd list (closed here), refuse = None."""
+    monkeypatch.setattr(post_runner, "ROOT", str(root))
+    monkeypatch.setattr(post_runner, "RESULT_REL", rel)
+    fds = post_runner._walk_parent()
+    if fds is None:
+        return False
+    post_runner._close_all(fds)
+    return True
+
+
+def _runtime_fs_accepts(root, rel) -> bool:
+    """The controller's walker, not creating: accept = the context enters, refuse = PathContainmentError."""
+    try:
+        with runtime_fs._walk_parent(Paths(runtime_root=root), root.joinpath(*rel), create=False):
+            return True
+    except PathContainmentError:
+        return False
+
+
+@pytest.mark.parametrize(("case", "accepted"), [
+    ("plain parent", True),
+    ("symlinked root", True),
+    ("symlinked parent", False),
+    ("non-directory parent", False),
+])
+def test_the_two_walkers_agree(tmp_path, monkeypatch, case, accepted):
+    """The runner cannot import lhpc, so it carries its own copy of runtime_fs._walk_parent; both give the same
+    answer on the same tree: the root may be a symlink, a parent under it may not be one, nor a file."""
+    real = tmp_path / "real"
+    (real / "state").mkdir(parents=True)
+    (real / "file").write_text("x")
+    os.symlink(real / "state", real / "link")
+    os.symlink(real, tmp_path / "root-link")
+    root, parent = {"plain parent": (real, "state"), "symlinked root": (tmp_path / "root-link", "state"),
+                    "symlinked parent": (real, "link"), "non-directory parent": (real, "file")}[case]
+    rel = (parent, "r.json")
+    assert (_runner_accepts(monkeypatch, root, rel), _runtime_fs_accepts(root, rel)) == (accepted, accepted)

@@ -23,7 +23,8 @@ def _close_all(fds):
 def _walk_parent():
     # DESCRIPTOR-ANCHORED descent to the sidecar's PARENT under ROOT, mirroring
     # lhpc.core.runtime_fs._walk_parent (this runner is standalone stdlib-only and cannot import
-    # lhpc — keep the two in step). The ROOT is the trusted anchor and may LEGITIMATELY be a
+    # lhpc — keep the two in step; tests/core/test_post_runner_file.py::test_the_two_walkers_agree
+    # checks it). The ROOT is the trusted anchor and may LEGITIMATELY be a
     # symlink in the operator's setup, so it is opened WITHOUT O_NOFOLLOW; every component UNDER
     # it is opened O_DIRECTORY|O_NOFOLLOW relative to its parent's fd, so a parent swapped to a
     # symlink or a non-directory between validation and use is refused AT THE SYSCALL. O_NOFOLLOW
