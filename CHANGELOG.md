@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- `bootstrap-deps.sh` removes its temporary files when it ends.
+- `bootstrap-deps.sh` removes its temporary files when it ends, and `--with-gps` on a PC with a hardware
+  clock says that gpsd is not installed instead of claiming the time source brings it.
 
 ## 0.16.6
 

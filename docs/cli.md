@@ -124,7 +124,8 @@ Off a Pi it leaves `config.txt` alone (any `--spi-mode` acts as `skip`), install
 - `--operator-user <name>` — who gets the group grants when run as root directly (default
   `$SUDO_USER`, else the invoking user; never root).
 - `--with-gui` — GUI application libraries only, never a desktop.
-- `--with-gps` — compatibility only: gpsd comes with the default time source; installs nothing extra.
+- `--with-gps` — compatibility only: gpsd comes with the default time source when that runs
+  ([clock](operations.md#clock)); installs nothing extra.
 - `--no-time-source` — skip chrony/gpsd/fake-hwclock ([clock](operations.md#clock)).
 - `--no-swapfile` · `--swap-size <MB>` (default 768) · `--keep-wifi-powersave`
   ([running on a Pi](maintenance.md#running-on-a-pi)).

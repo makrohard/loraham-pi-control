@@ -1687,6 +1687,24 @@ def test_a_bootstrap_run_leaves_no_temp_file(tmp_path, case):
     assert left == [], f"{len(left)} temp file(s) left in TMPDIR: {left}"
 
 
+@pytest.mark.parametrize("case", ["pc-rtc", "no-time-source", "pi"])
+def test_with_gps_note_matches_what_the_run_installs(tmp_path, case):
+    """`--with-gps` says gpsd comes with the time source only when this run installs it: a PC with
+    a hardware clock and `--no-time-source` skip the time source, so the note says gpsd is not
+    installed; the default Pi run installs gpsd and keeps the compatibility note."""
+    args = ["--spi-mode", "skip", "--with-gps"]
+    if case == "pc-rtc":
+        r, _cfg, apt, _um = _run(tmp_path, args, platform_machine="x86_64", rtc=True)
+    else:
+        r, _cfg, apt, _um = _run(tmp_path, args + (["--no-time-source"] if case == "no-time-source" else []))
+    assert r.returncode == 0, r.stderr
+    installs_gpsd = any("gpsd" in line.split() for line in apt.splitlines() if "install" in line)
+    covered = "--with-gps: gpsd is already part of the default time-source scope" in r.stdout
+    not_installed = ("--with-gps: gpsd is not installed by this run (no time source in this run); "
+                     "the flag installs nothing.") in r.stdout
+    assert (installs_gpsd, covered, not_installed) == (case == "pi", case == "pi", case != "pi"), r.stdout
+
+
 # --- time source (chrony + gpsd) ------------------------------------------------------------------
 # The privileged half of the GPS time source. These run the REAL generated script: every path is
 # a seam pointing into tmp_path, so what is exercised is the shipped shell, not a stand-in.
@@ -2146,7 +2164,7 @@ def test_no_time_source_with_with_gps_installs_neither(tmp_path):
     r, _cfg, apt, _um = _run(tmp_path, [*_ARGS, "--no-time-source", "--with-gps"])
     assert r.returncode == 0, r.stderr
     assert "gpsd" not in apt and "chrony" not in apt
-    assert "retained for compatibility" in r.stdout
+    assert "gpsd is not installed by this run" in r.stdout
 
 
 def test_with_gps_alone_still_yields_gpsd_via_the_default_scope(tmp_path):
