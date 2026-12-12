@@ -54,6 +54,8 @@ def _refuse_network(sock, address):
             or not isinstance(address, tuple)):
         return
     host = address[0]
+    if isinstance(host, bytes):                     # the socket module takes b"127.0.0.1" / b"localhost" too
+        host = host.decode("ascii", "replace")
     try:
         local = host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:

@@ -1,6 +1,6 @@
 """Canaries of the network check in the socket guard (rule D6, tests/af_unix_path_guard.py): each fails when the
 guard stops refusing or recording an in-process TCP/IP `connect` or `connect_ex` to anything but loopback (an IPv4
-or IPv6 literal, or a host name judged by its text), or when it refuses a loopback connect, `localhost`, a UDP
+or IPv6 literal, or a host name judged by its text), or when it refuses a loopback connect (its host a str or ASCII bytes), `localhost`, a UDP
 connect (it sends nothing), a local bind or an AF_UNIX connect. Each refusal canary calls the guarded method itself, so no other layer refuses first."""
 from __future__ import annotations
 
@@ -8,16 +8,21 @@ import socket
 
 import pytest
 
-REFUSAL = "D6: test attempted a real network connection to "
+
+def _one_hit(af_unix_hits, endpoint):
+    """The single recorded refusal names rule D6 and the exact endpoint; its wording is not the contract."""
+    assert len(af_unix_hits) == 1, af_unix_hits
+    words = af_unix_hits[0].split()
+    assert (words[0], endpoint in words) == ("D6:", True), af_unix_hits
+    af_unix_hits.clear()                              # checked: the teardown must not fail this test
 
 
 def _refused(af_unix_hits, family, address, method="connect"):
     with socket.socket(family, socket.SOCK_STREAM) as s:
         s.settimeout(1)                               # a hang bound only (C10): the guard refuses before the call
-        with pytest.raises(AssertionError, match="^" + REFUSAL):
+        with pytest.raises(AssertionError, match=r"^D6: "):
             getattr(s, method)(address)
-    assert af_unix_hits == [f"{REFUSAL}{address[0]}:{address[1]} - fake it"]
-    af_unix_hits.clear()                              # checked: the teardown must not fail this test
+    _one_hit(af_unix_hits, f"{address[0]}:{address[1]}")
 
 
 @pytest.mark.parametrize("method", ["connect", "connect_ex"])
@@ -40,11 +45,10 @@ def test_a_refusal_the_caller_swallows_is_still_recorded(af_unix_hits):
             s.connect(("192.0.2.1", 9))
         except Exception:                             # code under test that catches everything
             pass
-    assert af_unix_hits == [f"{REFUSAL}192.0.2.1:9 - fake it"]
-    af_unix_hits.clear()
+    _one_hit(af_unix_hits, "192.0.2.1:9")
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", b"127.0.0.1", b"localhost"])
 def test_a_loopback_connect_passes(af_unix_hits, host):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
         srv.bind(("127.0.0.1", 0))
