@@ -20,7 +20,7 @@ CORE = repo_paths.REPO / "lhpc" / "core"
 
 # file: (max lines, max public methods) — measured on dev at 0.12.9, raised where a line says why
 BUDGETS = {
-    "services.py": (2234, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor: +13, the next step under four faults; doctor: +4, the console's blocked user bus is said, not a linger fault; split-s9: the import of the new mixin; split-s10: the import of the new mixin; CH-25a: +3, the imports of the new mixins
+    "services.py": (2235, 23),  # MT-M2: lowered -27 (the QEMU image check to meshcom_image.py); reti-B5: a joining radio starts no node client; reti-B1: the run order and the snapshot take each instance's backend; co-16: doctor names an AP the firewall drops; split-s6: the import of the new mixin; split-s7: the import of the new mixin; split-s5: the import of the new mixin; chain-A G2 D2: a switch to source refuses an unreadable receipt backup; doctor: +9, its lines become findings (group, severity, fixes); doctor: +13, the next step under four faults; doctor: +4, the console's blocked user bus is said, not a linger fault; split-s9: the import of the new mixin; split-s10: the import of the new mixin; CH-25a: +4, the imports of the new mixins
     "service_base.py": (166, 0),
     "service_admission.py": (457, 0),  # split-s4: split from services.py; K4b: a stop locks its running instances' bands; K6: lowered
     "service_auto_install.py": (1884, 16),  # T-MT-f2: a binary row builds the sources its install adopted, through ONE build site (run_build) shared with the source row; CH-22a: +7, the auto-install constants move here from services.py
@@ -40,7 +40,8 @@ BUDGETS = {
     "service_meshcore.py": (185, 6),  # CH-25a: split from service_params.py
     "service_network.py": (1272, 12),  # w17-NA: (DEC-W34) +2 public = ap_cidr() + network_set_ap_cidr(), the fixed interface; lines kept by moving _fw_ap_live's body to ap_network.py
     "service_overview.py": (433, 8),  # split-s10: split from service_lifecycle_ops.py
-    "service_params.py": (1873, 22),  # reti-B2b: a panel Save's would-be section rendered for its check; reti-B2: a daemon radio's Reticulum values from its panel, the Config page without them; reti-B3b: each interface's RF log directory made first; reti-B5: a member's settings checked before a save commits and reloaded live after it; reti-B3: the node's file renders each member's interface from its own store; reti-B1: the backend's file key, a backend save refused while it runs; K4b: restart markers per instance (a bare id reads its instances'); MeshCore files by instance; K6: stores per radio, live consumers per instance, port_of, derived rows refused (DEC-W384q); RADIO-POWER: the KISS file's power from the panel (a panel_power row); x86-N5 +8: a device of a stack backend a PC cannot run names the support reason, not the Pi's command (system_deps); JSONCPP +6: system_deps and the install gate take the install source about to be used (source=); CH-25a: lowered (the gates to service_deps.py, the restart markers to service_restart_marker.py, the MeshCore mode to service_meshcore.py); train merge: +9, the identity constants stay on the params mixin
+    "service_params.py": (1491, 15),  # reti-B2b: a panel Save's would-be section rendered for its check; reti-B2: a daemon radio's Reticulum values from its panel, the Config page without them; reti-B3b: each interface's RF log directory made first; reti-B5: a member's settings checked before a save commits and reloaded live after it; reti-B3: the node's file renders each member's interface from its own store; reti-B1: the backend's file key, a backend save refused while it runs; K4b: restart markers per instance (a bare id reads its instances'); MeshCore files by instance; K6: stores per radio, live consumers per instance, port_of, derived rows refused (DEC-W384q); RADIO-POWER: the KISS file's power from the panel (a panel_power row); x86-N5 +8: a device of a stack backend a PC cannot run names the support reason, not the Pi's command (system_deps); JSONCPP +6: system_deps and the install gate take the install source about to be used (source=); CH-25a: lowered (the gates to service_deps.py, the restart markers to service_restart_marker.py, the MeshCore mode to service_meshcore.py, the identity to service_identity.py); train merge: +9, the identity constants stay on the params mixin
+    "service_identity.py": (393, 7),  # CH-25a: split from service_params.py
     "service_restart_marker.py": (169, 4),  # CH-25a: split from service_params.py
     "service_rflog.py": (501, 13),  # reti-B3b: the decoder takes the RF log's own radio's interface; split-s1: split from service_lifecycle_ops.py; K6: the stack-wide switch sets every instance; G1-K6C: a partly saved switch names the saved and the failed instances; K7: a stack without a radio refuses the switch, --all skips it (G1-K6C-RE 3); #74: a decoder without its node's key is a note, not a run
     "service_secrets.py": (416, 2),  # A5: the whole-box backup names the file's LHPC and its openHop plugins and stops every stack for a full restore
@@ -224,6 +225,24 @@ SPLITS = [
         "meshcore_mode_display",
         "meshcore_position",
         "meshcore_running_mode",
+    )),
+    ("service_identity", "IdentityMixin", "service_params", "ParamsConfigMixin", (
+        "_IDENTITY_PLACEHOLDERS",
+        "_identity_bundle_key",
+        "_identity_cmd",
+        "_identity_config_hints",
+        "_identity_field",
+        "_identity_fields",
+        "_identity_note",
+        "_is_identity_placeholder",
+        "_materialize_inherited_identity",
+        "effective_identity",
+        "enforce_identity",
+        "identity_resolution",
+        "inheritable_global",
+        "operator_callsign_correction",
+        "operator_callsign_legacy",
+        "set_operator_identity",
     )),
 ]
 
