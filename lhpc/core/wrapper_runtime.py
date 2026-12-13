@@ -2,9 +2,9 @@
 
 Pre-step paths are resolved before they run, and the filesystem may change in between
 (a leaf or parent may now be a symlink escaping the runtime root), so a blind
-`os.makedirs`/`os.chmod`/`os.symlink` is unsafe. This helper reconstructs
-`Paths(runtime_root)` AT EXECUTION TIME and revalidates every mutable destination with
-the safe path API immediately before each mutation. It fails closed: any
+`os.makedirs`/`os.chmod`/`os.symlink` is unsafe. Its caller (`commands.run_pre_steps`)
+builds `Paths(runtime_root)` at execution time; this helper revalidates every mutable
+destination with the safe path API immediately before each mutation. It fails closed: any
 containment/no-follow violation raises, so the start is blocked BEFORE exec rather than
 mutating an unsafe path.
 """
