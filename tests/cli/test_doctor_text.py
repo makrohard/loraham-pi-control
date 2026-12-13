@@ -30,9 +30,7 @@ runtime root: present (<tmp>/rt)
   port 1-2: no kernel driver holds the stick
   port 1-2: the device node is readable and writable
   r3: stick present on port 1-2
-  r3: hotplug not known (no note from this start)
   r4: stick present on port 1-1
-  r4: hotplug not known (no note from this start)
   configured sources: 2 present
   dependencies: all declared system/build prerequisites satisfied
   (not executed by LHPC — run it yourself)
@@ -78,9 +76,7 @@ runtime root: present (<tmp>/rt)
   port 1-3: no kernel driver holds the stick
   port 1-3: no access to the device node (run the copybox)
   r3: stick not found
-  r3: hotplug not known (no note from this start)
   r4: stick not found
-  r4: hotplug not known (no note from this start)
   meshtastic spi backend: unsupported on x86_64 (needs SPI)
   reticulum spi backend: unsupported on x86_64 (needs SPI)
   configured sources: 1 present, 1 missing
@@ -150,9 +146,7 @@ runtime root: present (<tmp>/rt)
   libusb: cannot be judged (ldconfig unreadable); detect is off
   USB devices: the device list cannot be read
   r3: stick presence cannot be judged (USB devices cannot be listed)
-  r3: hotplug not known (no note from this start)
   r4: stick presence cannot be judged (port 1-1 or the device list cannot be read)
-  r4: hotplug not known (no note from this start)
   configured sources: 0 present, 2 missing
   alpha: unmet dependencies
     [system] libgui — not installed | run yourself: sudo apt-get install -y libgui

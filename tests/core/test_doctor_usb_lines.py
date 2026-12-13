@@ -60,7 +60,6 @@ def _probes(**over):
         "plugdev": lambda: ua.Membership.MEMBER,
         "libusb": lambda: ua.Library(ua.Probe.PRESENT, "libusb-1.0.so.0"),
         "node_access": lambda device: ua.Probe.PRESENT,
-        "hotplug_for": lambda rid: ua.Probe.PRESENT,
     }
     base.update(over)
     return uf.UsbProbes(**base)
@@ -76,7 +75,7 @@ def test_d1_an_spi_only_list_has_no_usb_host_lines_and_asks_no_usb_probe():
     def never(*a):
         raise AssertionError("no USB probe for an SPI-only list")
     lines = _lines([_r("r1", model="loraham", band="433")], scan=never, rule_state=never, ch341_module=never,
-                   plugdev=never, libusb=never, node_access=never, hotplug_for=never)
+                   plugdev=never, libusb=never, node_access=never)
     usb = _lines([_r("r1", usb_serial="ABCDEFGH")])
     assert len(usb) > len(lines)
     assert not [x for x in lines if "unknown (" in x]
@@ -123,7 +122,7 @@ def test_d3_module_and_binding_states_give_different_lines():
 
 # ---- D-9: a raising probe ------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["scan", "rule_state", "ch341_module", "plugdev", "libusb", "hotplug_for"])
+@pytest.mark.parametrize("name", ["scan", "rule_state", "ch341_module", "plugdev", "libusb"])
 def test_d9_a_probe_that_raises_reads_unknown_with_the_error_and_the_rest_still_print(name):
     def boom(*a):
         raise RuntimeError("probe broke")
@@ -206,7 +205,7 @@ def _all_states_lines():
             out += _lines(rows, rule_state=lambda rule=rule: rule, plugdev=lambda m=m: m,
                           scan=lambda: _scan(_dev("1-1.3"), _dev("1-1.4", serial="ABCDEFGH1")))
     for probe in ua.Probe:
-        out += _lines(rows, ch341_module=lambda probe=probe: probe, hotplug_for=lambda rid, probe=probe: probe,
+        out += _lines(rows, ch341_module=lambda probe=probe: probe,
                       node_access=lambda device, probe=probe: probe,
                       libusb=lambda probe=probe: ua.Library(probe, "detail"))
     return out

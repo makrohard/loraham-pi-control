@@ -139,8 +139,7 @@ def test_the_doctor_prints_the_usb_lines_for_a_usb_row(tmp_path, monkeypatch):
     svc = _svc(tmp_path, SERIALLESS, monkeypatch)
     lines = svc.doctor().details
     # the stick lines, as a rendered doctor printed them (the rule and libusb lines depend on this host)
-    for want in ("  port 1-1.3: the device node is readable and writable", "  r2: stick present on port 1-1.3",
-                 "  r2: hotplug not known (no note from this start)"):
+    for want in ("  port 1-1.3: the device node is readable and writable", "  r2: stick present on port 1-1.3"):
         assert want in lines, (want, lines)
     spi_only = tmp_path / "spi"
     radios_fixture.write(spi_only)

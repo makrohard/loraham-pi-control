@@ -598,18 +598,6 @@ def test_plugdev_with_groups_of_the_wrong_type_is_unknown(kind):
             ua.Membership.MEMBER if type(bad) is str else ua.Membership.UNKNOWN)
 
 
-@pytest.mark.parametrize("note", [*Probe])
-def test_libusb_hotplug_is_the_daemons_note(note):
-    """T-U2, B7 (T-D6 is the daemon side)."""
-    assert ua.hotplug(note) is note
-
-
-@pytest.mark.parametrize("note", [*VALUES.values(), "present", "absent", ua.RuleState.CURRENT,
-                                  ua.Membership.MEMBER])
-def test_libusb_hotplug_without_a_note_is_unknown(note):
-    assert ua.hotplug(note) is Probe.UNKNOWN
-
-
 def test_libusb_present_absent_unknown():
     """B10: found and loads / not found and the soname does not load / found and does not load."""
     loaded = []

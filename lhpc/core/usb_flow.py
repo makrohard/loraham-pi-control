@@ -78,7 +78,6 @@ class UsbProbes:
     plugdev: object
     libusb: object
     node_access: object
-    hotplug_for: object
 
 
 @dataclass(frozen=True)
@@ -367,18 +366,15 @@ DOCTOR_TEXTS = {
     "presence_present_note": "{rid}: stick present on port {port} ({note})",
     "presence_absent": "{rid}: stick not found",
     "presence_unknown": "{rid}: stick presence cannot be judged ({note})",
-    "hotplug_present": "{rid}: libusb hotplug active (a lost stick is waited for)",
-    "hotplug_absent": "{rid}: no libusb hotplug (a lost stick exits 5)",
-    "hotplug_unknown": "{rid}: hotplug not known (no note from this start)",
 }
 
 # The severity of each doctor line (every DOCTOR_TEXTS key has one): a good state ok, a fact info, a bad or unknown
-# state warn. The hotplug lines are info: hotplug is not known on any box yet (radio_start.doctor_usb).
+# state warn.
 DOCTOR_SEVERITY = {
     **dict.fromkeys(("rule_current", "plugdev_member", "libusb_present", "access_present", "presence_present",
                      "presence_present_note"), "ok"),
     **dict.fromkeys(("no_usb", "module_present", "module_absent", "module_unknown", "plugdev_pending",
-                     "binding_present", "binding_absent", "hotplug_present", "hotplug_absent", "hotplug_unknown"),
+                     "binding_present", "binding_absent"),
                     "info"),
     **dict.fromkeys(("unknown_transport", "probe_error", "rule_missing", "rule_stale", "rule_unknown",
                      "plugdev_absent", "plugdev_unknown", "libusb_absent", "libusb_unknown", "listing_unknown",
@@ -489,8 +485,6 @@ def _doctor_lines(rows, models, probes) -> list:
                 out.append(_presence_line(row.id, radio_presence(row, model, found)))
             except Exception as exc:
                 out.append(_finding("probe_error", what=f"{row.id}: stick presence", error=exc))
-        note, err = _ask(f"{row.id}: hotplug", probes.hotplug_for, row.id, kind=Probe)
-        out.append(err or _finding(_probe_key("hotplug", note), rid=row.id))
     return out
 
 

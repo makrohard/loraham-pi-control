@@ -99,7 +99,7 @@ SEVERITY_ROWS = [
     ("H", "usb-presence-present", "r4", "hardware", "ok"), ("A", "usb-presence-absent", "r3", "hardware", "warn"),
     ("B", "usb-presence-unknown", "r3", "hardware", "warn"), ("B", "usb-listing-unknown", "", "hardware", "warn"),
     ("H", "usb-module-absent", "", "hardware", "info"), ("H", "usb-binding-absent", "1-1", "hardware", "info"),
-    ("H", "usb-hotplug-unknown", "r3", "hardware", "info"), ("C", "usb-no-usb", "", "hardware", "info"),
+    ("C", "usb-no-usb", "", "hardware", "info"),
     ("A", "platform-support", "meshtastic", "hardware", "info"),
     ("H", "sources", "", "packages", "ok"), ("A", "sources", "", "packages", "warn"),
     ("A", "stack-deps", "", "packages", "warn"), ("B", "stack-deps", "", "packages", "info"),

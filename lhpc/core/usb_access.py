@@ -393,11 +393,6 @@ def plugdev(effective_groups, configured_groups) -> Membership:
     return Membership.PENDING if GROUP in configured_groups else Membership.ABSENT
 
 
-def hotplug(note) -> Probe:
-    """libusb hotplug as the daemon's startup note states it; UNKNOWN when no note is available."""
-    return note if type(note) is Probe else Probe.UNKNOWN
-
-
 def libusb(find=ctypes.util.find_library, load=ctypes.CDLL) -> Library:
     """libusb-1.0 loads through ctypes as radio_detect loads it: PRESENT, ABSENT (not found and the soname
     does not load), UNKNOWN (found but does not load, or the lookup failed), with the loader's text."""

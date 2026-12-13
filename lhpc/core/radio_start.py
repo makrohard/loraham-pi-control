@@ -229,8 +229,7 @@ def _groups(system) -> tuple:
 
 def doctor_usb(svc) -> list:
     """Table D (B5): the doctor's USB host findings for the hardware list's rows (usb_flow.doctor_usb_lines, never
-    raises); [] without a valid list. The hotplug note's start record (Table K) is not written yet, so each USB
-    radio's hotplug line reads unknown (a known gap of the B5 minimum)."""
+    raises); [] without a valid list."""
     from . import usb_access, usb_flow  # noqa: PLC0415 — usb_access loads lazily
     state = radios.load(svc._paths)
     if state.kind != radios.VALID:
@@ -242,8 +241,7 @@ def doctor_usb(svc) -> list:
         scan=lambda: usb_access.scan(root), rule_state=lambda: usb_access.rule_state(models, svc._system.etc_root),
         ch341_module=lambda: usb_access.ch341_module(root), ch341_binding=lambda p: usb_access.ch341_binding(p, root),
         plugdev=lambda: usb_access.plugdev(effective, configured), libusb=usb_access.libusb,
-        node_access=lambda d: usb_access.node_access(d, effective, euid),
-        hotplug_for=lambda rid: usb_access.Probe.UNKNOWN)
+        node_access=lambda d: usb_access.node_access(d, effective, euid))
     return usb_flow.doctor_usb_lines(state.radios, models, probes)
 
 
