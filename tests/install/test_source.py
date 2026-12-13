@@ -1190,7 +1190,7 @@ def test_v2_journal_recovery_is_generation_blocked(tmp_path, make_repo, installe
         "prev_rel": rel(dest.with_name(".app.prev")), "candidate_rel": cand_rel,
         "txn_id": inst._txn_id(cand_rel)}))
     msgs = inst.recover_source_activations()
-    assert any("generation" in m and "recovery-required" in m for m in msgs)
+    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
     assert (dest / "marker").read_text() == "LIVE"                      # nothing touched
     assert inst._journal_path(dest).exists()                            # journal retained
     assert _rec(inst) is None                                           # no fabricated ownership
@@ -1767,6 +1767,13 @@ def _ident_of(p, *, ctime=True):
     return [st.st_dev, st.st_ino, st.st_ctime_ns] if ctime else [st.st_dev, st.st_ino]
 
 
+# The version, ownership metadata and (empty) leaf evidence of a valid v5 journal, for the tests whose
+# refusal comes before any leaf is proven.
+_V5 = {"version": 5, "meta": {"selector": "pinned", "resolved_commit": "", "remote": "", "strategy": "",
+                              "components": ["app"], "had_prior": True},
+       "idents": {"candidate": None, "prev": None}}
+
+
 def _journal(inst, dest, prev, staging, state, version=5):
     # v5 journal (default) with LOGICAL runtime-relative names + ctime-hardened leaf-identity
     # evidence computed from the on-disk leaves the test just created. version=4 emits the legacy
@@ -1865,7 +1872,7 @@ def test_recover_refuses_escaping_journal_path(tmp_path, installer):
     outside = tmp_path / "outside"; outside.mkdir(); (outside / "keep").write_text("KEEP")
     d = inst.paths.under("state", "source-txn"); d.mkdir(parents=True, exist_ok=True)
     (d / "app.json").write_text(json.dumps({
-        "version": 2, "state": "prior-archived",
+        **_V5, "state": "prior-archived",
         "source_rel": "../outside/app", "prev_rel": "../outside", "candidate_rel": "../outside"}))
     msgs = inst.recover_source_activations()
     assert (outside / "keep").read_text() == "KEEP"
@@ -1883,7 +1890,7 @@ def test_recover_refuses_non_controller_candidate_name(tmp_path, installer):
     # Identity-bound filename for src/app (so it passes the filename check and REACHES the
     # non-controller candidate/prior name refusal — the point of this test).
     inst._journal_path(src / "app").write_text(json.dumps({
-        "version": 2, "state": "prior-archived",
+        **_V5, "state": "prior-archived",
         "source_rel": "src/app", "prev_rel": "src/victim", "candidate_rel": "src/victim"}))
     msgs = inst.recover_source_activations()
     assert (src / "victim" / "x").read_text() == "V"     # victim untouched
@@ -1960,7 +1967,7 @@ def test_adopt_blocks_when_recovery_required(tmp_path, installer):
     inst.paths.under("src", "app").mkdir(parents=True)
     d = inst.paths.under("state", "source-txn"); d.mkdir(parents=True, exist_ok=True)
     (d / "app.json").write_text(json.dumps({          # invalid -> retained -> blocks
-        "version": 2, "state": "prior-archived",
+        **_V5, "state": "prior-archived",
         "source_rel": "../escape", "prev_rel": "../escape", "candidate_rel": "../escape"}))
     comp = Component(id="app", name="app", kind=ComponentKind.SERVICE,
                      source=SourceSpec(path="src/app", local_dir="app-src"))
@@ -1990,7 +1997,7 @@ def test_adopt_blocked_by_filename_mismatch_journal(tmp_path, installer):
     inst.paths.under("src", "other").mkdir(parents=True)
     d = inst.paths.under("state", "source-txn"); d.mkdir(parents=True, exist_ok=True)
     (d / "app.json").write_text(json.dumps({
-        "version": 2, "state": "prior-archived",
+        **_V5, "state": "prior-archived",
         "source_rel": "src/other", "prev_rel": "src/.other.prev",
         "candidate_rel": "src/.other.candidate-1-2"}))
     comp = Component(id="app", name="app", kind=ComponentKind.SERVICE,
@@ -2393,7 +2400,7 @@ def test_journal_targeting_non_managed_path_is_blocked(tmp_path, installer):
     (victim / "keep").write_text("KEEP")
     d = _txn_dir(inst); d.mkdir(parents=True, exist_ok=True)
     (d / "foo.json").write_text(json.dumps({
-        "version": 2, "state": "prior-archived", "source_rel": "config/foo",
+        **_V5, "state": "prior-archived", "source_rel": "config/foo",
         "prev_rel": "config/.foo.prev", "candidate_rel": "config/.foo.candidate-1-2"}))
     msgs = inst.recover_source_activations()
     assert any("recovery-required" in m and "not a known managed source" in m for m in msgs)
@@ -2517,7 +2524,7 @@ def test_legacy_basename_journal_is_retained_and_blocks(tmp_path, installer):
     src = inst.paths.under("src"); src.mkdir(parents=True)
     d = inst.paths.under("state", "source-txn"); d.mkdir(parents=True, exist_ok=True)
     (d / "app.json").write_text(json.dumps({
-        "version": 2, "state": "prior-archived", "source_rel": "src/app",
+        **_V5, "state": "prior-archived", "source_rel": "src/app",
         "prev_rel": "src/.app.prev", "candidate_rel": "src/.app.candidate-1-2"}))
     msgs = inst.recover_source_activations()
     assert any("filename does not match" in m for m in msgs)
@@ -2578,7 +2585,7 @@ def test_journal_missing_txn_id_retained_and_blocks(tmp_path, installer):
     inst.paths.under("state", "source-txn").mkdir(parents=True, exist_ok=True)
     dest = src / "app"; dest.mkdir()
     inst._journal_path(dest).write_text(json.dumps({
-        "version": 2, "state": "prior-archived", "source_rel": "src/app",
+        **_V5, "state": "prior-archived", "source_rel": "src/app",
         "prev_rel": "src/.app.prev", "candidate_rel": "src/.app.candidate-1-2"}))  # no txn_id
     msgs = inst.recover_source_activations()
     assert any("transaction id" in m for m in msgs)
@@ -2591,7 +2598,7 @@ def test_journal_altered_txn_id_retained_and_blocks(tmp_path, installer):
     inst.paths.under("state", "source-txn").mkdir(parents=True, exist_ok=True)
     dest = src / "app"; dest.mkdir()
     inst._journal_path(dest).write_text(json.dumps({
-        "version": 2, "state": "prior-archived", "source_rel": "src/app",
+        **_V5, "state": "prior-archived", "source_rel": "src/app",
         "prev_rel": "src/.app.prev", "candidate_rel": "src/.app.candidate-1-2",
         "txn_id": "deadbeef"}))                              # wrong txn_id
     msgs = inst.recover_source_activations()
@@ -2774,7 +2781,7 @@ def test_v3_journal_generation_blocked_with_substituted_leaves(tmp_path, install
         "meta": {"selector": "dev", "resolved_commit": "a" * 40, "remote": "",
                  "strategy": "", "components": ["app"], "had_prior": True}}))
     msgs = inst.recover_source_activations()
-    assert any("generation" in m and "recovery-required" in m for m in msgs)
+    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
     assert (dest / "m").read_text() == "SUBSTITUTED DEST"       # nothing touched
     assert (prev / "m").read_text() == "SUBSTITUTED PRIOR"
     assert (staging / "m").read_text() == "SUBSTITUTED CANDIDATE"
@@ -2820,7 +2827,7 @@ def test_v4_journal_retained_as_unprovable_not_restored(tmp_path, installer):
     staging = src / ".app.candidate-1-2"
     _journal(inst, dest, prev, staging, "prior-archived", version=4)
     msgs = inst.recover_source_activations()
-    assert any("generation" in m and "recovery-required" in m for m in msgs)
+    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
     assert not dest.exists()                                   # NOT restored (v4 untrusted)
     assert (prev / "m").read_text() == "PRIOR"                 # retained
     assert inst._journal_path(dest).exists()                   # journal retained

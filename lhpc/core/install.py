@@ -1142,9 +1142,8 @@ class Installer:
         evidence (`idents`: no-follow [dev, ino, ctime_ns] for the CANDIDATE and the archived
         PRIOR), so crash recovery can re-prove the exact leaves before any destructive step —
         candidate promotion, prior restore, and prior cleanup all verify identity first. `ctime_ns`
-        defeats inode recycling (dev+ino alone is forgeable). Only v5 is ever written; older
-        v2/v3/v4 journals are still PARSED at recovery but retained-as-unprovable (never an
-        unsafe automatic cleanup)."""
+        defeats inode recycling (dev+ino alone is forgeable). Only v5 is ever written and read; an
+        older journal reads as invalid and is retained (never an unsafe automatic cleanup)."""
         payload = {
             "version": 5, "state": state,
             "source_rel": self._source_rel(dest),
@@ -1581,17 +1580,14 @@ class Installer:
         try:
             try:
                 j = json.loads(marker.read())                  # read THROUGH the retained fd
-                if j.get("version") not in (2, 3, 4, 5) or j.get("state") not in self._VALID_STATES:
+                if j.get("version") != 5 or j.get("state") not in self._VALID_STATES:
                     raise ValueError("bad version/state")
-                meta = None
-                idents = None
-                if j.get("version") == 5:
-                    meta = j.get("meta")
-                    if not self._valid_meta(meta):
-                        raise ValueError("bad ownership metadata")
-                    idents = j.get("idents")
-                    if not self._valid_idents(idents):
-                        raise ValueError("bad leaf-identity evidence")
+                meta = j.get("meta")
+                if not self._valid_meta(meta):
+                    raise ValueError("bad ownership metadata")
+                idents = j.get("idents")
+                if not self._valid_idents(idents):
+                    raise ValueError("bad leaf-identity evidence")
                 dest = self._resolve_rel(j["source_rel"])
                 prev = self._resolve_rel(j["prev_rel"])
                 staging = self._resolve_rel(j["candidate_rel"])
@@ -1619,19 +1615,6 @@ class Installer:
             # inspects/salvages the changes and removes them manually.
             if j.get("state") == "prior-dirty-retained":
                 return self._recover_prior_dirty(dest, prev, staging, marker)
-            # GENERATIONAL FAIL-CLOSED: only a v5 journal carries ctime-hardened leaf-identity
-            # evidence automatic recovery can trust. v2/v3 have no leaf identity at all; v4's
-            # [dev, ino]-only identity is FORGEABLE via inode recycling (ext4 hands a substituted
-            # leaf recreated on the recycled inode the same dev+ino), so a v4 journal must NOT
-            # authorize a destructive restore/cleanup either. All of v2/v3/v4 retain-as-unprovable:
-            # every leaf and the journal are kept with a truthful operator diagnostic.
-            if j.get("version") in (2, 3, 4):
-                return (f"recovery-required: journal {jf.name} is generation "
-                        f"v{j['version']} (no ctime-hardened leaf-identity evidence — v4's "
-                        "dev+ino identity is defeatable by inode recycling) — automatic recovery "
-                        "refused; all leaves and the journal are retained. Inspect "
-                        f"{self._source_rel(dest)} and its .prev/candidate siblings "
-                        "manually, then remove the journal and re-adopt/update the source.")
             try:
                 with reslock.operation_lock(self.paths,
                                             self._source_lock_key(self._source_rel(dest)),
