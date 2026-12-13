@@ -202,7 +202,7 @@ class _CadenceGpsd:
 @pytest.mark.slow                   # ~25 s of real time: the field cadence at a fifth of its speed
 @pytest.mark.wallclock("the field cadence on a real clock: the poll cycle drifts against the list period")
 def test_the_console_poll_never_shows_an_empty_sky_at_the_field_cadence(monkeypatch):
-    scale = 0.2                     # every duration of the field row, times this
+    scale = 0.2                     # scale field timings except the sky wait's absolute margin
     monkeypatch.setattr(_gps, "SKY_MEMO_S", 30.0 * scale)
     srv = _CadenceGpsd(period=1.0 * scale)
     # one list period (5 cadence periods) plus the field's absolute 1 s margin (6 s vs 5 s): scaled, the margin
