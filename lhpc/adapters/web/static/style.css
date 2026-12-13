@@ -9,11 +9,10 @@
   --muted: #5b6677;
   --line: #e2e8f0;
   --brand: #0b5cab;
-  --brand-hover: #0a4f93;
   --brand-ink: #ffffff;
   /* Primary-button fill — separate from --brand so links/outlines stay bright on dark while filled
      buttons use a muted deep blue in dark mode. */
-  --btn-bg: #0b5cab;  --btn-ink: #ffffff;  --btn-hover: #0a4f93;
+  --btn-bg: #0b5cab;  --btn-ink: #ffffff;
   --header-ink: #ffffff;   /* nav/banner text — white in BOTH themes (banner is dark-blue in both) */
   --ok: #12722f;   /* darker green so the shared token clears WCAG AA (>=4.5:1) as small badge/flag text
                       on the light-green --badge-ok-bg/--flash-ok-bg; dark mode keeps its bright #3fb950 */
@@ -140,12 +139,6 @@ main.wrap .dash-sec > .card.wsbox, main.wrap .dash-sec > .card.sysbox { flex-bas
 .insline.on { border-top: 4px solid var(--brand); border-radius: 3px; margin-top: -1px; }
 .dash-reset { background: none; border: 0; padding: .1rem 0; color: var(--brand); text-decoration: underline; cursor: pointer;
               font-size: .85rem; }
-.nav { background: #08305c; box-shadow: var(--shadow); }
-.nav .wrap { display: flex; flex-wrap: wrap; gap: .25rem .9rem; padding-top: .5rem; padding-bottom: .5rem; }
-.nav a { color: #cfe0f3; font-size: .9rem; }
-.nav a:hover { color: #fff; text-decoration: none; }
-.deps { font-size: .9rem; color: var(--muted); }
-.deps .badge { font-size: .7rem; }
 .links { font-size: .9rem; margin-top: .6rem; }
 .links .rfline { display: block; margin-top: .45rem; }   /* the RF-log line under the daemon-log link */
 .jobrun { background: var(--warnbox-bg); border: 1px solid var(--warnbox-border); color: var(--warnbox-ink);
@@ -477,7 +470,6 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
   .radio-col .monitor table td { min-width: 0; overflow-wrap: anywhere; }
   .radio-col .feed { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
-table.deps { width: 100%; }
 input.wide { width: 100%; min-width: 16rem; }
 /* Segmented band chooser: clear active state (brand fill + white ink). */
 .bandswitch { display: inline-flex; gap: 0; border: 1px solid var(--brand);
@@ -608,7 +600,6 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 /* Auto-install's two tables keep today's 950 px on big screens (.tasklist itself unchanged) */
 #ai-select, #ai-tasks { width: min(100%, 59.375rem); }
 .badge-ok { background: var(--badge-ok-bg); color: var(--ok); border-color: var(--badge-ok-border); }
-.badge-failed, .badge-not-running { background: var(--badge-bad-bg); color: var(--bad); border-color: var(--badge-bad-border); }
 .inline { display: inline; }
 /* RF log page: the band row and the stack row of pills under the header, the shown ones marked. */
 .rswitch { margin: .5rem 0; }
@@ -674,8 +665,8 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 :root[data-theme="dark"] {
   --bg: #0e1116; --surface: #171b21; --ink: #e6edf3; --muted: #9aa7b4; --line: #2a313a;
   color-scheme: dark;
-  --brand: #58a6ff; --brand-hover: #79b8ff; --brand-ink: #0b1220;
-  --btn-bg: #1f6feb; --btn-ink: #ffffff; --btn-hover: #388bfd;   /* muted deep-blue filled buttons */
+  --brand: #58a6ff; --brand-ink: #0b1220;
+  --btn-bg: #1f6feb; --btn-ink: #ffffff;   /* muted deep-blue filled buttons */
   --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;   /* idle-as-TEXT (.tx-disabled) needs ≥4.5:1 on --surface */
   --shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);
   --header-grad-a: #234e7d; --header-grad-b: #1a3c61;
@@ -701,8 +692,8 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
   :root:not([data-theme]) {
     --bg: #0e1116; --surface: #171b21; --ink: #e6edf3; --muted: #9aa7b4; --line: #2a313a;
     color-scheme: dark;
-    --brand: #58a6ff; --brand-hover: #79b8ff; --brand-ink: #0b1220;
-    --btn-bg: #1f6feb; --btn-ink: #ffffff; --btn-hover: #388bfd;
+    --brand: #58a6ff; --brand-ink: #0b1220;
+    --btn-bg: #1f6feb; --btn-ink: #ffffff;
     --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;   /* idle-as-TEXT (.tx-disabled) needs ≥4.5:1 on --surface */
     --shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);
     --header-grad-a: #234e7d; --header-grad-b: #1a3c61;
