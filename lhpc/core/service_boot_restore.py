@@ -32,7 +32,7 @@ from .snapshot_memo import invalidates_snapshot
 class BootRestoreOpsMixin:
     DAEMON_STACK_ID = "daemon"
         # ONE string: written at classification, shown in the journal's skipped list.
-    INTENT_SKIP_REASON = "stopped by you after its last start — not restored"
+    INTENT_SKIP_REASON = "stop requested after its last start — not restored"
     # Never pruned: the evidence must survive for a boot that can read the intents again.
     INTENTS_UNREADABLE_REASON = "saved stop requests unreadable — nothing restored"
 

@@ -1519,7 +1519,7 @@ def test_operator_stop_intent_blocks_restore_and_prunes(tmp_path, monkeypatch):
     evidence, skipped, _issues, _state = svc._classify_boot_evidence("CURBOOT")
     assert not evidence
     hit = next(s for s in skipped if s["stack"] == "kiss@r1")
-    assert "stopped by you" in hit["reason"]
+    assert "stop requested" in hit["reason"]
     # The CLASSIFIER does not prune — the caller does, past the gates, journalled (the
     # run-level test asserts the record leaves the disk). The record is still here:
     assert "prune" not in hit
@@ -1586,7 +1586,7 @@ def test_boot_restore_run_honors_stop_intent_end_to_end(tmp_path, monkeypatch):
     assert svc.boot_restore_run().ok
     assert not calls, "an intent-stopped stack must not be started"
     j = _journal_on_disk(tmp_path)
-    assert any("stopped by you" in s["reason"] for s in j["skipped"])
+    assert any("stop requested" in s["reason"] for s in j["skipped"])
     assert not list((tmp_path / "state" / "owned").glob("*.json"))
 
 
