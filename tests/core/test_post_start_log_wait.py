@@ -41,14 +41,16 @@ def _launch(tmp_path, steps, binding=None):
     return subprocess.Popen([sys.executable, str(path)], stderr=subprocess.PIPE, text=True), rp
 
 
-def _wait(tmp_path, link, timeout, required=True, binding=None, after=None):
-    p, rp = _launch(tmp_path, [{"kind": "log_wait", "path": str(link), "pattern": "Console started on port 2323",
-                                "timeout": timeout, "label": "firmware boot", "required": required, "optional": not required}],
-                       binding)
+def _wait(tmp_path, link, timeout, required=True, binding=None, after=None, marker=None):
+    """One log_wait step; `marker`: an optional exec step before it touches that file just before the wait starts."""
+    first = [{"kind": "exec", "argv": ["touch", str(marker)], "optional": True}] if marker else []
+    wait = {"kind": "log_wait", "path": str(link), "pattern": "Console started on port 2323", "timeout": timeout,
+            "label": "firmware boot", "required": required, "optional": not required}
+    p, rp = _launch(tmp_path, [*first, wait], binding)
     if after:
         threading.Thread(target=after, daemon=True).start()
     _out, err = p.communicate(timeout=timeout + 30)
-    return p.returncode, json.loads(rp.read_text())["steps"][0], err
+    return p.returncode, json.loads(rp.read_text())["steps"][-1], err
 
 
 def _later(delay, fn):
@@ -102,17 +104,26 @@ def test_no_line_times_out_and_fails_a_required_step_naming_the_log(tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.wallclock("the one budget's real end against a reboot near it is what is measured")
+@pytest.mark.wallclock("the one budget's real end, timed from the step's own start (a marker step before it), "
+                       "against a reboot near it")
 def test_a_reboot_near_the_end_of_the_budget_times_out_its_clock_is_not_restarted(tmp_path):
     link = tmp_path / "uart-latest.log"
     _boot(tmp_path, link, "uart-1.log")
+    marker = tmp_path / "started"
 
     def reboot_then_line():
-        new = _boot(tmp_path, link, "uart-2.log")               # at 3 s: the new boot, its line only at 6 s
-        time.sleep(3)
+        end = time.monotonic() + 30                              # wallclock: the marker wait's bound
+        while not marker.exists():
+            if time.monotonic() > end:
+                return                                           # quietly: the main thread's anchor below reds
+            time.sleep(0.05)                                     # wallclock: the marker file has no event
+        time.sleep(3)                                            # wallclock: 3 s into the step's 5 s budget
+        new = _boot(tmp_path, link, "uart-2.log")                # the new boot, its line only at 6 s
+        time.sleep(3)                                            # wallclock: past the budget's end
         new.open("a").write(LINE)
-    rc, st, _err = _wait(tmp_path, link, 5, after=_later(3, reboot_then_line))
+    rc, st, _err = _wait(tmp_path, link, 5, after=reboot_then_line, marker=marker)
     assert rc != 0 and st["outcome"] == "timeout"
+    assert (tmp_path / "uart-2.log").exists(), "the reboot never happened"
 
 
 @pytest.mark.slow
