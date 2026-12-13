@@ -624,7 +624,6 @@ class Config:
     network: NetworkConfig = field(default_factory=NetworkConfig)
     boot: BootConfig = field(default_factory=BootConfig)
     gps: GpsConfig = field(default_factory=GpsConfig)   # THE position source for every stack
-    sources: dict = field(default_factory=dict)   # per-component runtime overrides
     remotes: dict = field(default_factory=dict)   # per-component GitHub remote overrides
     diagnostics: list = field(default_factory=list)   # config-parse problems (non-fatal)
 
@@ -983,11 +982,6 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
             else:
                 diagnostics.append(f"ignored non-string remote '{k}' ({type(v).__name__})")
 
-    sources = merged.get("sources", {})
-    if not isinstance(sources, dict):
-        diagnostics.append(f"ignored non-table [sources] ({type(sources).__name__}); using defaults")
-        sources = {}
-
     webserver = _parse_webserver(merged, diagnostics)
     stackweb = _parse_stackweb(merged, diagnostics)
     firewall = _parse_firewall(merged, diagnostics)
@@ -1026,7 +1020,6 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         network=network,
         boot=boot,
         gps=gps,
-        sources=sources,
         remotes=remotes,
         diagnostics=diagnostics,
     )
