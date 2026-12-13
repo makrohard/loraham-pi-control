@@ -70,9 +70,7 @@ def main(argv=None) -> int:
         return _render(dispatch[args.cmd](_svc()))
     if args.cmd == "scenario":
         return _render(ops.scenario(_svc(), args.name))
-    if args.cmd == "inject":
-        return _render(ops.inject(_svc(), args.band, args.preset))
-    return 2
+    return _render(ops.inject(_svc(), args.band, args.preset))        # "inject", the last subcommand
 
 
 if __name__ == "__main__":
