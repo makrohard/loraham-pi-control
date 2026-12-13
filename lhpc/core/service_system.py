@@ -182,7 +182,6 @@ def parse_dt_model(text: str) -> str:
 
 _STA_UNSYNC = 0x0040          # kernel: clock is not synchronised
 _TIME_ERROR = 5               # ntp_adjtime() return code when unsynchronised
-_MAXERROR_CAP_US = 16_000_000  # kernel clamps maxerror here; the "nothing is steering it" ceiling
 # Operator guidance, shown only when the pin is not green. TEXT ONLY — lhpc never runs any of it.
 # The COMMAND is kept separate from the prose so the element carrying it can be select-all
 # copyable: the previous single string ended in "(or install chrony)", which pastes into a shell
@@ -340,9 +339,9 @@ def disk_figure(row: dict) -> str:
     return f"{row['path']}: {row['free_b'] / _GIB:.1f} GiB free"
 
 
-# The clock gate: `clock.verdict` fed this box's kernel probe and realtime clock. `fs` and
-# `runtime_root` are unused (file timestamps are not evidence; see `clock.verdict`).
-def clock_verified(fs, runtime_root, now: float | None = None) -> tuple[bool, str]:
+# The clock gate: `clock.verdict` fed this box's kernel probe and realtime clock (file timestamps are not
+# evidence; see `clock.verdict`).
+def clock_verified(now: float | None = None) -> tuple[bool, str]:
     """(ok, reason) of `clock.verdict` for this box's kernel clock state, now (or at `now`)."""
     return verdict(read_kernel_time_state(), now)
 

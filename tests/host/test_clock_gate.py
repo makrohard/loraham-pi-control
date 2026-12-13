@@ -49,7 +49,7 @@ def test_unsynchronised_clock_is_not_verified(tmp_path, monkeypatch):
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": False, "maxerror_us": 1000})
-    ok, reason = clock_verified(FakeSystem().system.fs, tmp_path)
+    ok, reason = clock_verified()
     assert not ok and "not synchronised" in reason
 
 
@@ -59,7 +59,7 @@ def test_a_synced_clock_with_a_huge_error_is_not_verified(tmp_path, monkeypatch)
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 16_000_000})
-    ok, reason = clock_verified(FakeSystem().system.fs, tmp_path)
+    ok, reason = clock_verified()
     assert not ok and "estimated error" in reason
 
 
@@ -67,7 +67,7 @@ def test_unreadable_kernel_state_is_not_verified(tmp_path, monkeypatch):
     # Fail closed: "we could not tell" must never read as "fine".
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state", lambda: None)
-    ok, reason = clock_verified(FakeSystem().system.fs, tmp_path)
+    ok, reason = clock_verified()
     assert not ok and "unavailable" in reason
 
 
@@ -78,8 +78,7 @@ def test_a_plausible_but_pre_floor_clock_is_not_verified(tmp_path, monkeypatch):
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
-    ok, reason = clock_verified(FakeSystem().system.fs, tmp_path,
-                                now=_dt.datetime(2020, 1, 1, tzinfo=_dt.UTC).timestamp())
+    ok, reason = clock_verified(now=_dt.datetime(2020, 1, 1, tzinfo=_dt.UTC).timestamp())
     assert not ok and "before the earliest date" in reason
 
 
@@ -87,7 +86,7 @@ def test_a_good_clock_is_verified(tmp_path, monkeypatch):
     from lhpc.core import service_system
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
-    ok, reason = clock_verified(FakeSystem().system.fs, tmp_path)
+    ok, reason = clock_verified()
     assert ok and reason == ""
 
 
@@ -473,7 +472,6 @@ def test_file_timestamps_never_authorise_issuance_or_repair(tmp_path, monkeypatc
     A floor is only useful if it is independent of the thing being checked. `_NOT_BEFORE` is.
     """
     from lhpc.core import service_system
-    from lhpc.core.probes.backends import RealFileSystem
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": True, "maxerror_us": 1000})
     _init_pki(tmp_path)
@@ -487,7 +485,7 @@ def test_file_timestamps_never_authorise_issuance_or_repair(tmp_path, monkeypatc
 
     # A corrected, synchronised clock must be accepted even though everything on disk is
     # timestamped a year ahead of it.
-    ok, reason = clock_verified(RealFileSystem(), tmp_path)
+    ok, reason = clock_verified()
     assert ok, f"future file timestamps blocked the corrected clock: {reason}"
 
 

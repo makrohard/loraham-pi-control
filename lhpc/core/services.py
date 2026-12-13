@@ -1096,7 +1096,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         # doctor non-OK (commissioning and running stacks do not need a verified clock).
         from .clock import CLOCK_OVERRIDE_FLAG, gps_time_line
         from .service_system import clock_verified
-        clock_ok, clock_why = clock_verified(sys.fs, self._paths.runtime_root)
+        clock_ok, clock_why = clock_verified()
         add("system", "clock", "ok" if clock_ok else "info", "clock: " + (
             "verified (certificates may be issued)" if clock_ok else
             f"NOT verified — {clock_why}; certificate operations refuse while the clock "

@@ -39,6 +39,6 @@ def test_the_refusal_s_pointer_to_doctor_is_true(tmp_path, monkeypatch):
     # The refusal text says "see `lhpc doctor`"; doctor must then name the same reason.
     monkeypatch.setattr(service_system, "read_kernel_time_state",
                         lambda: {"synced": False, "maxerror_us": 1000})
-    ok, why = service_system.clock_verified(FakeSystem().system.fs, tmp_path)
+    ok, why = service_system.clock_verified()
     assert "lhpc doctor" in service_system.clock_refusal(why, "x")
     assert why in _clock_line(tmp_path, monkeypatch, {"synced": False, "maxerror_us": 1000})[0]

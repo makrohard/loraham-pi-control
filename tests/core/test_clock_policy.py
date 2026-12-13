@@ -77,7 +77,7 @@ def test_the_clock_is_read_only_after_the_kernel_checks(monkeypatch):
                         ({"synced": True, "maxerror_us": 2_000_000}, _TOO_WIDE)):
         assert clock.verdict(kernel, None) == (False, why)
         monkeypatch.setattr(service_system, "read_kernel_time_state", lambda k=kernel: k)
-        assert service_system.clock_verified(None, None) == (False, why)
+        assert service_system.clock_verified() == (False, why)
     monkeypatch.setattr(clock.time, "time", lambda: _FLOOR - 1)
     assert clock.verdict(_SYNCED, None)[0] is False
     monkeypatch.setattr(clock.time, "time", lambda: _FLOOR)

@@ -358,7 +358,7 @@ class WebserverOpsMixin:
                     return ActionResult(False, f"webserver init aborted — could not persist SANs "
                                         f"to config ({exc}); no PKI was created or replaced")
                 self._invalidate_config()
-                clock_ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
+                clock_ok, _why = clock_verified()
                 validity = None if clock_ok else _pki.PROVISIONAL_VALIDITY
                 if not clock_ok:
                     # Fail closed on the record, not on the box: material we cannot record as
@@ -1540,8 +1540,7 @@ class WebserverOpsMixin:
                 if issue:
                     # As `init`: the fixed window only while the clock is unverified; under a verified
                     # clock the leaf is dated from it, even while the marker waits for normalisation.
-                    if _pki.provisional_pending(self._paths) and not clock_verified(
-                            self._system.fs, self._paths.runtime_root)[0]:
+                    if _pki.provisional_pending(self._paths) and not clock_verified()[0]:
                         validity = _pki.PROVISIONAL_VALIDITY
                     else:
                         refused = self._clock_gate("reissue the server certificate for the new SAN",
@@ -1724,7 +1723,7 @@ class WebserverOpsMixin:
         """
         if accept_unverified:
             return None
-        ok, reason = clock_verified(self._system.fs, self._paths.runtime_root)
+        ok, reason = clock_verified()
         if ok:
             return None
         return ActionResult(False, clock_refusal(reason, what))
@@ -1894,7 +1893,7 @@ class WebserverOpsMixin:
             # watchdog normalises it once the clock is verified. Waiting instead locked out a box
             # that runs past the CRL's nextUpdate without NTP or GPS -- every client certificate
             # refused, nothing revoked. Retrying a PENDING RELOAD writes no dates.
-            clock_ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
+            clock_ok, _why = clock_verified()
 
             pending = self._paths.under("state", "crl-reload-pending")
             p = self._paths.under("config", "tls", "client-ca", "crl.pem")
@@ -1979,7 +1978,7 @@ class WebserverOpsMixin:
         client CA would invalidate every client certificate already in a browser."""
         if not self.pki_normalise_pending():
             return "noop"
-        clock_ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
+        clock_ok, _why = clock_verified()
         if not clock_ok:
             return "waiting"
         pending = self._paths.under("state", "crl-reload-pending")

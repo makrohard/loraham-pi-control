@@ -843,11 +843,10 @@ class NetworkOpsMixin:
                     cert_note = KEY_UNREADABLE
                 else:
                     validity = None
-                    if _pki.provisional_pending(self._paths) and not clock_verified(
-                            self._system.fs, self._paths.runtime_root)[0]:
+                    if _pki.provisional_pending(self._paths) and not clock_verified()[0]:
                         validity = _pki.PROVISIONAL_VALIDITY
                     else:
-                        ok, _why = clock_verified(self._system.fs, self._paths.runtime_root)
+                        ok, _why = clock_verified()
                         if not ok:
                             raise RuntimeError("clock unverified")
                     if (tuple(fresh.dns_sans), tuple(fresh.ip_sans)) != (dns, ips):
