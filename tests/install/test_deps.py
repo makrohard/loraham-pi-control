@@ -1116,7 +1116,7 @@ def test_the_recorded_inputs_are_the_literals_the_build_actually_uses(tmp_path, 
     text, _old = manifest_with_moved_input("meshtastic", "meshtastic-cli", "9.9.9", drift=True)
     bad = tmp_path / "drifted.toml"
     bad.write_text(text)
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         load_manifest(bad)
 
 

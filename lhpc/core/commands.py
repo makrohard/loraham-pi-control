@@ -177,8 +177,7 @@ def rid_port(port: int, rid: str) -> int:
     it. A radio above r64, or a derived port that leaves 1024..65535, is refused by name (B3-D15)."""
     n = rid_number(rid) if rid else 1
     if n > PORT_RADIOS:
-        raise CommandError(f"radio {rid} has no ports: an instance with listeners runs on r1..r{PORT_RADIOS} "
-                           f"(base + {PORT_STEP} x (n - 1))")
+        raise CommandError(f"radio {rid} has no ports: an instance with listeners runs on r1..r{PORT_RADIOS}")
     derived = port + PORT_STEP * (n - 1)
     if not 1024 <= derived <= 65535:
         raise CommandError(f"port {port} on {rid} gives {derived}, outside 1024..65535")

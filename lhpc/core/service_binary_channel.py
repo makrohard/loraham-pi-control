@@ -184,8 +184,7 @@ class BinaryChannelMixin:
     # The remedy an artifact-managed runtime dependency needs — ONE string, so the dependency
     # report and the start refusal cannot drift apart (they did: the report said "not needed" for
     # exactly what the start gate refused to start without).
-    ARTIFACT_MISSING_NOTE = ("binary-managed runtime dependency is missing — the artifact was "
-                             "supposed to deliver it; reinstall the binary artifact")
+    ARTIFACT_MISSING_NOTE = "binary-managed runtime dependency is missing — reinstall the binary artifact"
 
     def binary_requirement_class(self, comp_id: str, req) -> str:
         """THE shared verdict for one requirement of one component: "blocker" | "irrelevant" |

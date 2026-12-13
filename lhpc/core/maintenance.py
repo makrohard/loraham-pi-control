@@ -171,7 +171,5 @@ def failing(paths) -> list[tuple[str, str, str]]:
     except ValueError:
         age = 0.0                                  # no pass time to judge: nothing more to say
     if state == "ok" and age > STALE_S:
-        rows.append(("record", "", f"stale — last written {newest}, not updated since: the pass "
-                     "could not write its record, or no pass has run since; what is shown may be "
-                     "out of date"))
+        rows.append(("record", "", f"stale — last written {newest}; what is shown may be out of date"))
     return rows

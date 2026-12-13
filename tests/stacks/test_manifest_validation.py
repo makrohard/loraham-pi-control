@@ -329,7 +329,7 @@ def test_inputs_without_a_marker_are_refused():
 
 
 def test_a_value_that_no_build_step_uses_is_refused():
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         parse_manifest(_manifest(_with_inputs(_input(value="9.9.9"))))
 
 
@@ -348,7 +348,7 @@ def test_a_value_the_recipe_only_contains_is_refused(recipe_token):
     """`2.7.11` is not the version `meshtastic==2.7.110` installs, and a bare `2.7.11` token is
     not the pip requirement the entry says it fills. Anything short of equality with the declared
     token let a recorded CLI pin describe a build that consumed a different version."""
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         parse_manifest(_manifest(_with_inputs(
             [{"name": "cli", "value": "2.7.11", "command": "pip",
               "token": "meshtastic=={value}"}],
@@ -368,7 +368,7 @@ def test_a_decoy_in_another_command_does_not_satisfy_an_input(entry, steps):
     FULL-token decoy satisfied the pip entry and any bare version satisfied the web entry — so
     the sidecar recorded a version nothing had installed and every built box kept reporting
     itself built on the wrong one. The consuming STEP has to be selected first."""
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         parse_manifest(_manifest(_with_inputs([entry], steps=steps)))
 
 
@@ -376,7 +376,7 @@ def test_two_steps_of_the_consuming_command_carrying_the_token_are_refused():
     """"Exactly one" is enforced, not merely documented: with two pip steps installing the same
     requirement there is no single step the sidecar describes, and a later bump would move one
     and leave the other."""
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         parse_manifest(_manifest(_with_inputs(
             [{"name": "cli", "value": "2.7.11", "command": "pip",
               "token": "meshtastic=={value}"}],
@@ -421,7 +421,7 @@ def test_every_real_build_input_is_bound_to_the_token_its_step_consumes(cid, nam
     recipe carries the recorded token in full; it is not what the consuming step installs and
     must not stand in for it. The values come from the manifest, so a bump moves nothing here."""
     text, _old = manifest_with_moved_input(cid, name, None, drift=True, decoy=decoy)   # None: old + "0"
-    with pytest.raises(ManifestError, match="is not what the recipe consumes"):
+    with pytest.raises(ManifestError, match="must be exactly one argv token"):
         parse_manifest(tomllib.loads(text))
 
 

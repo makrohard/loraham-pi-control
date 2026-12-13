@@ -136,7 +136,7 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
             raise ManifestError(f"param {prm.name!r} has only_backend and is a flag (an unchecked flag writes false)")
         if prm.from_panel and (prm.from_panel not in daemon_params.SECTION_KEYS or (prm.hidden and not prm.omit_if_empty)):
             raise ManifestError(f"param {prm.name!r}: from_panel {prm.from_panel!r} must name a panel row of "
-                                f"{', '.join(daemon_params.SECTION_KEYS)}; a hidden one is omit_if_empty")
+                                f"{', '.join(daemon_params.SECTION_KEYS)}; a hidden one must set omit_if_empty")
         if prm.secret_ref and prm.secret_file:
             raise ManifestError(f"param {prm.name!r} declares both secret_ref and secret_file "
                                 f"— a secret has exactly one source")
@@ -243,7 +243,7 @@ def _require_module(value, cid: str) -> str:
     if not _MODULE_NAME.fullmatch(s):
         raise ManifestError(
             f"{cid}: require module must be a top-level python module name "
-            f"(no dots — find_spec would import the parent package), got {s!r}")
+            f"(no dots), got {s!r}")
     return s
 
 
@@ -557,8 +557,7 @@ def _parse_binary(raw, stack_id: str, components: tuple[Component, ...]) -> Bina
             raise ManifestError(f"[{stack_id}.binary].covers: unknown component {cid!r}")
         if c.source is None or not c.source.pin_commit:
             raise ManifestError(
-                f"[{stack_id}.binary].covers: component {cid!r} has no pinned source — "
-                "the index components-map comparison requires a pin_commit")
+                f"[{stack_id}.binary].covers: component {cid!r} has no pinned source (pin_commit needed)")
     for cid in clone_req:
         if cid not in covers:
             raise ManifestError(
@@ -856,11 +855,8 @@ def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
                 for st in steps if _step_command(st) == command)
         if n != 1:
             raise ManifestError(
-                f"component {cid!r} build_input {name!r} = {value!r} is not what the recipe "
-                f"consumes: {want!r} must be exactly one argv token of a build step running "
-                f"{command!r}, and {n} such tokens exist. The recorded value must be the one "
-                f"that step consumes — a matching token in another command is a different "
-                f"value, and two of them are ambiguous.")
+                f"component {cid!r} build_input {name!r} = {value!r}: {want!r} must be exactly one argv "
+                f"token of a build step running {command!r} (found {n})")
         out.append((name, value))
     return tuple(out)
 
@@ -878,8 +874,7 @@ def _asset_inputs(raw: dict) -> tuple[str, ...]:
     if rels and not raw.get("build_marker"):
         raise ManifestError(
             f"component {raw.get('id', '?')!r} consumes packaged assets in a build step "
-            f"({', '.join(rels)}) without a build_marker: nothing could record what was consumed, "
-            f"so a changed asset could never read NOT built")
+            f"({', '.join(rels)}) without a build_marker: a changed asset would never show as NOT built")
     return tuple(rels)
 
 

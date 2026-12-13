@@ -251,7 +251,7 @@ def settle_on_raise(paths, log, attempt_id):
             ok, why = False, type(t_exc).__name__
         if not ok:
             try:
-                print(f"lhpc: attempt {log} not settled ({why}); reads unsafe until Recover",
+                print(f"lhpc: job {log} could not record its end ({why}); it shows unsafe until Recover",
                       file=sys.stderr)
             except Exception:                   # a closed or broken stderr must not raise
                 pass
@@ -288,9 +288,8 @@ def superseded(summary: str):
     """The result of a console attempt replaced or dismissed in the task banner before it was admitted (its job's
     `on_admit` returned False): nothing was run."""
     from .service_base import ActionResult
-    return ActionResult(False, summary, details=["  nothing to run here — this console attempt was replaced or "
-                                                 "dismissed in the task banner before it was admitted; the banner "
-                                                 "shows the current one"])
+    return ActionResult(False, summary, details=["  nothing to run here — this run was replaced or dismissed before "
+                                                 "it started; the task banner shows the current one"])
 
 
 def supersede(paths, log) -> bool:

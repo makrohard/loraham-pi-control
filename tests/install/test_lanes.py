@@ -2632,7 +2632,7 @@ def test_an_explicit_dev_update_of_a_gone_branch_is_refused(box, capsys, git):
     box.side(box.c[0], "keep")
     _delete_main(box, git, "keep")
     rc, out = _run(box, capsys, "update", "s", "--source", "dev", "--yes")
-    assert rc != 0 and "selector unavailable: upstream branch 'main' gone" in out and box.head() == box.c[2], out
+    assert rc != 0 and "unavailable" in out and "'main' gone" in out and box.head() == box.c[2], out
     #                                                   RED before: FELL BACK to the pin c1, no back warning
 
 

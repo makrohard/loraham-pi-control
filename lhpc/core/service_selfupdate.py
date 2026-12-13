@@ -223,7 +223,7 @@ class SelfUpdateOpsMixin:
                  "note": "managed-service mode is unavailable here — provide systemd (boot the OS with "
                          "systemd / enable the `systemctl --user` session), or run without it: `lhpc web` "
                          "in the foreground now, then `lhpc self-update --repair-integration` once systemd "
-                         "is available. No package can add systemd (`apt install systemd` is not the fix).",
+                         "is available.",
                  "purpose": "the managed --user service + boot linger (only for managed-service mode)"},
             ]},
             {"title": "Install-time", "deps": [
@@ -451,7 +451,7 @@ class SelfUpdateOpsMixin:
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except reslock.ResourceBusy:
-            return ActionResult(False, "A task is starting right now (admission contended) — try the "
+            return ActionResult(False, "A task is starting right now — try the "
                                 "update again shortly.", data={"contended": True},
                                 next_commands=["lhpc self-update --apply"])
         except selfupdate.ControllerRuntimeBusy:
@@ -548,7 +548,7 @@ class SelfUpdateOpsMixin:
             return False, f"units of another release — left as they are: {detail}"
         if rep is None:
             return False, f"units not canonical: {detail}"
-        return False, f"units still not canonical after repair ({rep.summary[:60]}): {detail}"
+        return False, f"units still differ from this release after repair ({rep.summary[:60]}): {detail}"
 
     @staticmethod
     def _source_advanced(res: ActionResult) -> bool:
@@ -752,7 +752,7 @@ class SelfUpdateOpsMixin:
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except reslock.ResourceBusy:
-            return ActionResult(False, "A task is starting right now (admission contended) — retry the "
+            return ActionResult(False, "A task is starting right now — retry the "
                                 "update.", data={"contended": True},
                                 next_commands=["lhpc self-update --apply"])
 
@@ -932,7 +932,7 @@ class SelfUpdateOpsMixin:
 
         # Changes named (a dirty refusal, or an up-to-date HEAD a cut cleanup left them on): the paths a force would
         # discard. `message` stays single-line (it is flashed verbatim); the evidence rides in details.
-        refusal = (["These paths would be discarded by 'overwrite local changes':", *(f"  {ln}" for ln in res["changes"])]
+        refusal = (["These paths an overwrite would discard:", *(f"  {ln}" for ln in res["changes"])]
                    if res.get("changes") else [])
         if not res["ok"]:                                    # git failure: dirty refusal / diverged / fetch
             nxt = []
@@ -1091,7 +1091,7 @@ class SelfUpdateOpsMixin:
             try:
                 self._acquire_key(adm, self.ADMISSION_KEY, "self-update-trigger", "")
             except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now (admission contended) — retry "
+                return ActionResult(False, "A task is starting right now — retry "
                                     "the update.", data={"contended": True},
                                     next_commands=["lhpc self-update --apply"])
             except AdmissionRefused as _adm:
@@ -1154,7 +1154,7 @@ class SelfUpdateOpsMixin:
             try:
                 self._admit_raw(adm, "self-update-helper")
             except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now (admission contended) — the "
+                return ActionResult(False, "A task is starting right now — the "
                                     "update helper will retry on the next request.", data={"contended": True},
                                     details=["  nothing to run here — the update helper takes the "
                                              "next request; click Update again in a moment"])
@@ -1438,11 +1438,8 @@ class SelfUpdateOpsMixin:
                 except (OSError, PathContainmentError) as exc:
                     return ActionResult(False, f"Could not remove the stale uninstall guard: {exc}",
                                         data={"guard": "unlink_failed"},
-                                        details=["  nothing to run here — a filesystem error, "
-                                                 "or a path under the runtime root that is a "
-                                                 "symlink or escapes it (the error is named "
-                                                 "above); the box's operator fixes it, then "
-                                                 "retries"])
+                                        details=["  nothing to run here — the box's operator fixes the error "
+                                                 "named above, then retries"])
                 return ActionResult(True, f"Cleared a stale uninstall guard (pid {pid} proven "
                                     "ceased).", data={"guard": "cleared"})
         except reslock.ResourceBusy as busy:
@@ -1638,13 +1635,12 @@ class SelfUpdateOpsMixin:
         cmds = ([self._pip_sync_cmd(), self._INCOMPLETE_REMEDY["units-stale"]]
                 if state == "venv-unsynced" else [self._INCOMPLETE_REMEDY[state]])
         how = (f"Resolve it by hand, in this order: {cmds[0]}; then {cmds[1]} (the unit refresh "
-               "this update skipped). Without the record, `lhpc self-update --apply` resumes it "
-               "only when the update changed the version number" if state == "venv-unsynced" else f"Resolve it with: {cmds[0]}")
+               "this update skipped)" if state == "venv-unsynced" else f"Resolve it with: {cmds[0]}")
         head = res.data.get("new_head_short") or "the new version"
         return (self._with_cleanup_note(
                     res, f"recovery-required: the update was applied, but {what}; the "
-                         f"self-update state record could not be written ({err}), so no {state} "
-                         f"state exists and `lhpc status` cannot show it. The checkout is at "
+                         f"self-update state record could not be written ({err}), so "
+                         f"`lhpc status` cannot show it. The checkout is at "
                          f"{head}. {how}."),
                 cmds, {"state_record_error": err})
 
@@ -1837,7 +1833,7 @@ class SelfUpdateOpsMixin:
             return f"  linger: could not resolve the user — run: {linger_command()}"
         r = self._system.runner.run(["loginctl", "enable-linger", user], timeout=timeout)
         if getattr(r, "not_found", False) or r.returncode != 0:
-            return f"  linger: NOT enabled (no user bus here) — for autostart at boot run: {linger_command()}"
+            return f"  linger: NOT enabled — for autostart at boot run: {linger_command()}"
         return f"  linger: enabled for {user} — the console now autostarts at boot"
 
     @invalidates_snapshot

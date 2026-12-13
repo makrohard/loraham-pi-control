@@ -195,7 +195,7 @@ class BuildOpsMixin:
         try:
             with self._source_operation_guard(src_paths, op="build"):
                 if on_admit is not None and not on_admit():      # a console job's (main.py `build --web-result`)
-                    return jobresult.superseded(f"Build of '{target}' superseded before admission — nothing was run.")
+                    return jobresult.superseded(f"Build of '{target}' superseded before it started — nothing was run.")
                 # A MeshCore build recreates src/openhop-core/.venv — the interpreter an orphaned
                 # plugin manager (a manager or node that died without its graceful shutdown) may
                 # still be running from. LHPC never spawned those processes and cannot see them;
@@ -423,9 +423,8 @@ class BuildOpsMixin:
         if not bands:
             return ActionResult(
                 False, f"Cannot TX-test '{target}': no daemon-served radio is READY on "
-                f"{' or '.join(served)} MHz. A daemon stack (chat/kiss/voice/meshcom/meshcore) needs the "
-                f"daemon started + RADIO=READY first; a stack that drives its OWN radio (e.g. meshtastic) "
-                f"is not daemon-TX-testable — verify its TX from its own app/logs instead.",
+                f"{' or '.join(served)} MHz. Start the daemon until RADIO=READY; a stack that drives its own "
+                f"radio (e.g. meshtastic) is not TX-tested here — check its TX in its own app/logs.",
                 next_commands=[f"lhpc status {target}"])
         # A STACK TX test identifies as the stack's EFFECTIVE identity (local override,
         # else the inherited global for licensed stacks; the local node name for

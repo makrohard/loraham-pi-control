@@ -200,15 +200,15 @@ def _read(paths: Paths, stack_id: str):
     except FileNotFoundError:
         return "absent", None, ""
     except (OSError, PathContainmentError, ValueError) as exc:
-        return "unsafe", None, (f"binary receipt for {stack_id!r} is present but "
-                                f"unreadable/unsafe ({exc}) — resolve it manually")
+        return "unsafe", None, (f"binary receipt state/binary/{stack_id}.json is unreadable or unsafe "
+                                f"({exc}) — resolve it manually")
     try:
         d = json.loads(raw)
     except (ValueError, TypeError):
-        return "unsafe", None, (f"binary receipt for {stack_id!r} is malformed — "
+        return "unsafe", None, (f"binary receipt state/binary/{stack_id}.json is malformed — "
                                 "resolve it manually")
     if not _valid(d, stack_id):
-        return "unsafe", None, (f"binary receipt for {stack_id!r} fails strict validation — "
+        return "unsafe", None, (f"binary receipt state/binary/{stack_id}.json fails strict validation — "
                                 "resolve it manually")
     return "valid", _from_dict(d), ""
 

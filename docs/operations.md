@@ -389,8 +389,9 @@ start synchronously.
 **A web Build on a small box builds one job at a time.** A stack's Build starts one detached job per
 component. On a box with less than 1 GiB of RAM (`MemTotal`; a Pi Zero 2 W has 415 MiB) every
 Build or Test job of the console's job runner (a stack's Build or Test, and the build an Update
-starts) waits until no other one runs (its log says `waiting for memory`), across Builds too; a box
-with more (a Pi 5) runs them side by side. Work outside those jobs does not wait: auto-install
+starts) waits until no other one runs, across Builds too (its log says
+`waiting: this box runs one build job at a time`); a box with more (a Pi 5) runs them side by side.
+Work outside those jobs does not wait: auto-install
 ("Install and Build Stacks") and HMAC apply build in their own process, and the Meshtastic web
 client's release fetch (its Update, and a binary Install of Meshtastic) runs inside that request or
 install. Swap is not counted:

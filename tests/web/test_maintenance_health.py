@@ -158,7 +158,7 @@ def test_a_record_that_stops_being_written_is_shown_failing(tmp_path, monkeypatc
                for m in caplog.messages), caplog.messages     # the record write was reached
     rows = [r for r in maintenance.failing(svc._paths) if r[0] == "record"]
     assert rows == [("record", "", rows[0][2])] and rows[0][2].startswith(  # rule-10: a sentence for people (rule B2); the row's typed task is compared whole
-        f"stale — last written {old}, not updated since"), rows    # the time is the last pass
-    assert f" !maintenance record: FAILED — stale — last written {old}, not updated since" in \
+        f"stale — last written {old}"), rows    # the time is the last pass
+    assert f" !maintenance record: FAILED — stale — last written {old}" in \
         "\n".join(svc.doctor().details)
     assert f"record — stale — last written {old}" in " ".join((_notice(web, svc) or "").split())

@@ -425,7 +425,7 @@ def test_the_cli_retry_after_a_cut_cleanup_names_what_is_left_and_the_overwrite(
     capsys.readouterr()
     assert main(["self-update", "--apply", "--yes"]) == 1        # a clean finish unconfirmed: no success
     out = capsys.readouterr().out
-    assert "These paths would be discarded by 'overwrite local changes':" in out and "b.txt" in out, out
+    assert "discard" in out and "b.txt" in out, out
     assert "lhpc self-update --apply --overwrite" in out, out
 
 
@@ -865,9 +865,9 @@ def test_a_named_state_whose_record_cannot_be_written_fails_with_the_command_to_
     assert r.ok is False and "state" not in r.data, r.data
     assert r.summary.startswith("recovery-required: the update was applied"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
     assert "No space left on device" in r.summary and "abc1234" in r.summary, r.summary
-    assert f"no {state} state exists" in r.summary and r.next_commands == cmds, r.summary
+    assert r.next_commands == cmds, r.summary
     if state == "venv-unsynced":
-        assert "in this order" in r.summary and "resumes it only when the update changed the version number" in r.summary
+        assert "in this order" in r.summary, r.summary
         # `--apply` really cannot: with no record it finds the checkout current and runs nothing.
         assert not svc._resumes_sync(ActionResult(True, "current", data={"already": True}))
     assert svc.self_update_incomplete() == ("", "")

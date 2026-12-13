@@ -501,9 +501,8 @@ class HmacOpsMixin:
                     if tracked is jobs.TrackOutcome.TERMINATION_UNVERIFIED:
                         self._hmac_mark_unsafe_orphan(
                             marker, ident,
-                            "the apply driver could not be identity-tracked and its stop is UNPROVEN — it "
-                            "MIGHT still be running (building/restarting). Inspect processes (ps) and "
-                            "terminate any stray build, then Recover.")
+                            "the apply could not be tracked and may still be running (building/restarting). "
+                            "Check processes (ps), stop any stray build, then Recover.")
                         return ActionResult(False, err,
                                             next_commands=[f"lhpc hmac recover {stack_id}"])
                     self._hmac_mark_failed(marker, None, err)
@@ -512,7 +511,7 @@ class HmacOpsMixin:
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except reslock.ResourceBusy:
-            return ActionResult(False, "An HMAC apply is already starting (start lock contended).")
+            return ActionResult(False, "An HMAC apply is already starting.")
 
     def _hmac_verify_tracked(self, stack_id: str, run_id: str, emit) -> int:
         """DETACHED-driver admission GATE: prove the parent identity-tracked THIS process BEFORE any
@@ -601,7 +600,7 @@ class HmacOpsMixin:
                 job = _hmac_log_base(run_id) + ".log"
                 ident = procident.proc_identity(os.getpid())
                 if not jobs.write_job_marker(self._paths, job, os.getpid(), stack_id, "hmac-apply", ident=ident):
-                    emit("Could not identity-track the foreground run — aborting.")
+                    emit("Could not record this run (job marker not written) — aborting.")
                     return 1
                 handlers = None
                 if threading.current_thread() is threading.main_thread():
@@ -625,7 +624,7 @@ class HmacOpsMixin:
             emit(_adm.reason)
             return 1
         except reslock.ResourceBusy:
-            emit("An HMAC apply is already starting (start lock contended).")
+            emit("An HMAC apply is already starting.")
             return 1
 
     # ---- abort / recover ------------------------------------------------------------------------
@@ -773,7 +772,7 @@ class HmacOpsMixin:
                 return ActionResult(True, "Acknowledged — the unsafe block was cleared. Ensure no build "
                                     "process remains before applying again.")
         except reslock.ResourceBusy:
-            return ActionResult(False, "HMAC recovery is contended (start lock) — try again shortly.")
+            return ActionResult(False, "HMAC recovery is busy — try again shortly.")
 
     def _hmac_mark_failed(self, marker: dict, step_key, detail: str) -> bool:
         """Terminalize a run as `failed` (startup/spawn faults). Returns whether the marker was durably

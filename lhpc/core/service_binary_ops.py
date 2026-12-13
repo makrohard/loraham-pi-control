@@ -139,8 +139,7 @@ class BinaryOpsMixin:
                 return ActionResult(
                     True, f"Binary install of '{stack_id}': an interrupted binary install of '{_j.get('stack', '')}' "
                           "is open",
-                    details=[f"  the apply first tries to recover it; whether {entry.filename} is then downloaded "
-                             "depends on what that restores"],
+                    details=[f"  the apply first tries recovery, then downloads {entry.filename} if still needed"],
                     next_commands=[f"lhpc install {stack_id} --source binary --yes"],
                     data={"changes": 1, "channel": "binary"})
             _pstate, _prec, _pwhy = self.binary_receipt_state(stack_id)
@@ -256,10 +255,7 @@ class BinaryOpsMixin:
             except (OSError, PathContainmentError, ValueError) as exc:
                 return ActionResult(False, f"Binary install of '{stack_id}' blocked: cannot create a "
                                            f"staging directory ({exc})",
-                                    details=["  nothing to run here — the error named above (a "
-                                             "filesystem error, a path under the runtime root "
-                                             "that is a symlink or escapes it, or a path lhpc "
-                                             "rejects as invalid) kept lhpc from creating a "
+                                    details=["  nothing to run here — the error above kept lhpc from creating a "
                                              "staging directory under state/; the box's operator "
                                              "fixes what it names, then retries"])
             # AUTHORITATIVE running recheck under the held locks (the source-update pattern):
@@ -341,7 +337,7 @@ class BinaryOpsMixin:
                 if _hc is not None and (_set := list(self._mesh_passwords(stack_id, _hc.id))):
                     raise bi.BinaryInstallError(f"the mesh password of {', '.join(_set)} was set during the install: install again")
                 if not bi.commit(self._paths):        # THE commit point
-                    raise bi.BinaryInstallError("could not commit the binary transaction")
+                    raise bi.BinaryInstallError("could not mark the binary install finished in state/binary/install.journal.json")
             except Exception as exc:
                 # A failure AFTER publish (probe, missing proof path, unwritable receipt) must not
                 # leave published files behind: with no receipt nothing would ever remove them, and
@@ -554,7 +550,7 @@ class BinaryOpsMixin:
         if bad:                                  # journal RETAINED
             return False, f"the mesh password setting could not be restored ({'; '.join(bad)})"
         if not bi.drop_txn(self._paths, j):
-            return False, "the binary-install journal could not be cleared"
+            return False, "state/binary/install.journal.json could not be cleared"
         self.invalidate_snapshot()
         notes = [f"the {c['path']} checkout this install created was kept: nothing older to return to"
                  for c in clones.values() if c["commit"] == ""]    # {commit, path}: `read_journal` checked the shape
@@ -801,8 +797,7 @@ class BinaryOpsMixin:
             _j, _js = bi.read_journal(self._paths)
             if _js != "valid" or _j is None:          # the box's state, not a caller defect
                 return ActionResult(False, f"Cannot retire the binary install of '{stack_id}': "
-                                           f"recovery-required — the binary install journal is "
-                                           f"{_js}, so the open transaction cannot be proven",
+                                           f"recovery-required — state/binary/install.journal.json is {_js}",
                                     details=["  nothing to run here — the journal must be "
                                              "readable first: inspect state/binary/install.journal"
                                              ".json (`lhpc doctor` lists it), then run the switch again"])
@@ -892,9 +887,7 @@ class BinaryOpsMixin:
                 return ActionResult(
                     False, f"Cannot retire the binary install of '{stack_id}': its files could "
                            f"not be moved aside ({exc})",
-                    details=["  nothing to run here — the error named above (a binary-install "
-                             "error, a filesystem error, a path under the runtime root that is a "
-                             "symlink or escapes it, or a path lhpc rejects as invalid) kept lhpc "
+                    details=["  nothing to run here — the error above kept lhpc "
                              "from moving the files aside; the box's operator fixes what it names, then retries"])
             if not brx.remove_receipt(self._paths, stack_id):
                 return ActionResult(False, f"Cannot retire the binary install of '{stack_id}': "

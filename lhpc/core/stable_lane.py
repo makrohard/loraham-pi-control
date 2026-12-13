@@ -399,7 +399,7 @@ def update_gate(run, paths, items, source: str, remote_of):
             gone = not want and lane == "dev" and branch and netbudget.run(
                 run, ["git", "ls-remote", "--exit-code", remote, f"refs/heads/{branch}"], 15.0).returncode == 2
             if gone and source:                                # a named dev: the selector is unavailable, never the pin
-                refused.append(f"  {c.id}: selector unavailable: upstream branch {branch!r} gone; nothing moves")
+                refused.append(f"  {c.id}: --source {source} unavailable: upstream branch {branch!r} gone; nothing moves")
                 continue
             if gone and c.source.pin_commit and (installed := assess(run, src)):   # routine: the pin only forward
                 if not is_final(target.history(remote, branch)[1]):    # its copy could not be read again: fail closed

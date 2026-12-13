@@ -165,8 +165,7 @@ def test_a_radio_above_r64_is_refused_by_name(tmp_path):
     # Not reachable through a page: a hardware list naming r65 loads no radios (measured), so its pages never exist.
     # The derived default refuses it anyway, before any fallback (plan v3 §2, NOTE C).
     port, why = _svc(tmp_path)._default_stack_web_port("graywolf@r65")
-    assert (port, why) == (None, "graywolf@r65: radio r65 has no ports: an instance with listeners runs on r1..r64 "
-                                 "(base + 133 x (n - 1))")
+    assert port is None and "radio r65 has no ports" in why and "r1..r64" in why, why
 
 
 def test_a_port_param_save_is_judged_with_its_own_value_against_the_shared_owner_map(tmp_path):

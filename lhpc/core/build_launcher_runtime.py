@@ -280,17 +280,17 @@ def run(spec: dict) -> None:
                 try:
                     held.append(_open(round_name))
                 except (PathContainmentError, OSError) as e:
-                    detail[0] = "blocked: round lock unsafe"
-                    sys.stderr.write(f"round lock open failed ({round_name}): {e}\n")
+                    detail[0] = "blocked: build-slot lock unsafe"
+                    sys.stderr.write(f"build-slot lock open failed ({round_name}): {e}\n")
                     raise SystemExit(3) from None
                 try:
                     fcntl.flock(held[-1].fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError as e:
                     if e.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):   # not "another job holds it"
-                        detail[0] = "blocked: round lock failed"
-                        sys.stderr.write(f"round lock failed ({round_name}): {e}\n")
+                        detail[0] = "blocked: build-slot lock failed"
+                        sys.stderr.write(f"build-slot lock failed ({round_name}): {e}\n")
                         raise SystemExit(3) from None
-                    print("waiting for memory: this box runs one build job at a time", flush=True)
+                    print("waiting: this box runs one build job at a time", flush=True)
                     fcntl.flock(held[-1].fileno(), fcntl.LOCK_EX)
             # Index-to-source handoff: hold the INDEX lock, verify NO unresolved journal, THEN
             # take the source lock(s); release the index lock only afterwards.
@@ -313,9 +313,9 @@ def run(spec: dict) -> None:
                     sys.stderr.write(f"blocked: unsafe source-transaction directory ({e})\n")
                     raise SystemExit(3) from None
                 if any(n.endswith(".json") for n, _is_link in entries):
-                    detail[0] = "blocked: an unresolved source-transaction journal is present"
-                    sys.stderr.write("blocked: an unresolved source-transaction journal is present "
-                                     "— resolve it before building/testing\n")
+                    detail[0] = "blocked: an unfinished source update is pending"
+                    sys.stderr.write("blocked: an unfinished source update is pending "
+                                     "— resolve it first (see lhpc status)\n")
                     raise SystemExit(3)
 
             # Hold the source-path lock(s) for the FULL job lifetime BEFORE touching the source:
@@ -399,7 +399,7 @@ def run(spec: dict) -> None:
                         # A timed-out step whose termination was NOT proven: a build/test process may still
                         # hold the checkout -> UNSAFE (retains the same-source block; requires Recover).
                         outcome[0] = "unsafe"
-                        detail[0] = (f"timed out {words}; cessation UNPROVEN — a process may survive: "
+                        detail[0] = (f"timed out {words}; a process may still be running: "
                                      + " ".join(argv))[:200]
                     elif reason:
                         detail[0] = (f"timed out {words}: " + " ".join(argv))[:200]
