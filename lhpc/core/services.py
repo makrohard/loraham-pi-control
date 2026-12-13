@@ -483,7 +483,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if not (real_checkout == real_root or real_checkout.startswith(real_root + os.sep)):
             return verdict("unsafe", "checkout realpath escapes the runtime root")
         if os.path.realpath(str(Path(_lhpc.__file__).resolve().parents[1])) != real_checkout:
-            return verdict("unsafe", "imported package repo != controller checkout")
+            return verdict("unsafe", "the imported lhpc package is not the controller checkout's")
         g = _su._git(self._system, Path(real_checkout), ["rev-parse", "--is-inside-work-tree"], 10.0)
         if g.returncode != 0 or g.stdout.strip() != "true":
             return verdict("unsafe", "not a git checkout")
@@ -1099,8 +1099,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         clock_ok, clock_why = clock_verified()
         add("system", "clock", "ok" if clock_ok else "info", "clock: " + (
             "verified (certificates may be issued)" if clock_ok else
-            f"NOT verified — {clock_why}; certificate operations refuse while the clock "
-            f"remains unverified; resolve the clock or verification problem, or use {CLOCK_OVERRIDE_FLAG}"))
+            f"NOT verified — {clock_why}; certificate operations refuse until it is; "
+            f"fix the clock or its verification, or use {CLOCK_OVERRIDE_FLAG}"))
         found += gps_time_line(sys.runner)                       # F2: gpsd started by hand feeds chrony nothing
         # Disk space: one line per filesystem, from the ONE classifier. `critical` on ANY row makes
         # doctor non-OK (a nearly full card breaks installs, builds and config writes); `low` is
@@ -1542,9 +1542,8 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             return ActionResult(False, f"Refusing to install '{stack_id or 'all'}': "
                                 "shared-source remote configuration is inconsistent.",
                                 details=[*(f"  {c}" for c in conflicts),
-                                         "  nothing to run here — give the shared source one "
-                                         "remote in config/local.toml for all the components "
-                                         "named above, then run the install again"],
+                                         "  nothing to run here — the box's operator sets one remote for every component "
+                                         "of that checkout ([remotes] in config/local.toml), then retries"],
                                 next_commands=[retry])
         inst = self._installer()
         plan = inst.plan_install(stack_id)
@@ -1576,9 +1575,9 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if ctx_err:
             return ActionResult(False, f"Refusing to install '{stack_id or 'all'}': "
                                 f"{ctx_err}",
-                                details=["  nothing to run here — the auto-install's plan no "
-                                         "longer matches the sources; start it again from the "
-                                         "console"])
+                                details=["  nothing to run here — this is an lhpc defect (the auto-install "
+                                         "run's lock context does not match), not a problem on the box; "
+                                         "report it with this message"])
         groups, plan_conflicts = self._plan_source_groups(install_items, source)
         if plan_conflicts:
             return ActionResult(False, f"Refusing to install '{stack_id or 'all'}': "
@@ -1607,8 +1606,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             return admission_refusal(_a)
         except reslock.ResourceBusy:
             _adm_stack.close()
-            return ActionResult(False, "A task is starting right now (admission contended) — retry the "
-                                "install.", data={"contended": True},
+            return ActionResult(False, "A task is starting right now — retry the install.", data={"contended": True},
                                 next_commands=[f"lhpc install {stack_id + ' ' if stack_id else ''}--source {source} --yes"])
         # An install re-adopts source trees, which can replace the template the MeshCore
         # identity may still live in. Copy it out before the first adoption — after every
@@ -1678,7 +1676,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             if on_admit is not None and not on_admit():
                 if _retire_note:
                     self.binary_recover()      # put the set-aside artifact back
-                return jobresult.superseded("Install superseded before admission — nothing was changed.")
+                return jobresult.superseded("Install superseded before it started — nothing was changed.")
             for path, comp, selector, resolved in groups:
                 dest = self._paths.resolve_source(path)
                 # DESCRIPTOR-PROVEN skip: only a healthy managed DIRECTORY is "already
@@ -1783,7 +1781,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 _switch_ok = bool(res.ok and not hmac_err and not _missing)
                 _switch_note = self._resolve_switch(ok=_switch_ok, created=_switch_created)
                 if not _switch_ok:
-                    _why = ("the source adoption failed" if not res.ok else
+                    _why = ("the source install failed" if not res.ok else
                             f"the HMAC password could not be enabled ({hmac_err})" if hmac_err
                             else "the ownership record for "
                                  f"{', '.join(_missing)} is incomplete")

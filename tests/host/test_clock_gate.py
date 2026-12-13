@@ -541,7 +541,7 @@ def test_init_under_an_unverified_clock_succeeds_with_the_provisional_window(tmp
     res = _svc(tmp_path, synced=False, monkeypatch=monkeypatch).webserver_init()
     assert res.ok, res.summary
     # the normalisation runs in the console's watchdog only (finding 22): the message says so
-    assert "normalised automatically by the running console, once the clock is verified" in res.summary
+    assert "console re-dates the server certificate" in res.summary, res.summary
     p = Paths(runtime_root=tmp_path)
     assert pki.provisional_pending(p) and pki.pki_status(p)["provisional"] is True
     for f in (("server-ca", "ca.crt"), ("client-ca", "ca.crt"), ("server", "server.crt")):
@@ -575,7 +575,7 @@ def test_a_destructive_reinit_under_an_unverified_clock_is_not_refused(tmp_path,
     _init_pki(tmp_path)
     svc = _svc(tmp_path, synced=False, monkeypatch=monkeypatch)
     res = svc.webserver_init(confirm=True)
-    assert res.ok and "UNVERIFIED" in res.summary
+    assert res.ok and "provisional date" in res.summary and "not verified" in res.summary, res.summary
     assert pki.provisional_pending(Paths(runtime_root=tmp_path))
 
 
@@ -870,9 +870,9 @@ def test_verify_reports_a_provisional_pki_without_failing_it(tmp_path, monkeypat
     svc = _svc(tmp_path, synced=False, monkeypatch=monkeypatch)
     res = svc.webserver_verify()
     assert res.data["checks"]["pki_provisional"] == "yes"
-    assert any("provisional" in d for d in res.details)
-    assert any("normalised automatically by the running console, once the clock is verified" in d
-               for d in res.details)                     # the watchdog only (finding 22)
+    assert any("without a verified clock" in d for d in res.details), res.details
+    assert any("running console re-dates the server certificate" in d
+               for d in res.details), res.details                     # the watchdog only (finding 22)
     assert res.data["checks"].get("server_ca") != "failed"
     normal = _svc(tmp_path, monkeypatch=monkeypatch)
     assert normal.pki_clock_normalise() == "normalised"

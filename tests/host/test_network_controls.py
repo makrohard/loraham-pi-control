@@ -195,6 +195,45 @@ def test_connect_dry_run_text(tmp_path):
     assert any("NOT allowed" in d and "SSH port 22" in d for d in off.details)
 
 
+def _http_9443(tmp_path):
+    """A box whose console listens on plain http at 9443 (saved webserver settings)."""
+    from lhpc.core import config as _config
+    _svc(tmp_path)                                           # the runtime dirs
+    _config.save_webserver_config(Paths(runtime_root=tmp_path), scheme="http", port=9443,
+                                  access_mode="no-auth")
+    return _svc(tmp_path)
+
+
+def test_join_texts_name_the_configured_scheme_and_port(tmp_path, monkeypatch):
+    # red on f291e888b: the dry run and the join answer said https://<host>.local:8443 whatever was saved
+    svc = _http_9443(tmp_path)
+    dr = svc.network_connect(ssid="HomeNet", psk="x", allow_console=True, apply=False)
+    find = [d for d in dr.details if "[find]" in d]
+    assert find and ".local:9443" in find[0] and "http://" in find[0] and ":8443" not in find[0], dr.details
+    _fake_nmcli(svc, {**_std_replies(),
+        "connection add": (0, "Connection 'N' (33333333-4444-5555-6666-777777777777) successfully added.\n", "")})
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    res = svc.network_connect(ssid="N", psk="pw", apply=True)
+    assert res.ok and ".local:9443" in res.summary and "http://" in res.summary and ":8443" not in res.summary, \
+        res.summary
+
+
+def test_ap_switch_texts_name_the_configured_scheme_and_port(tmp_path, monkeypatch):
+    # red on f291e888b: the dry run and the switch answer said https://<AP address>:8443 whatever was saved
+    svc = _http_9443(tmp_path)
+    _fake_nmcli(svc, {**_std_replies(conns=AP_ROW + "CL-UUID-2:HomeNet:802-11-wireless:yes:10\n",
+                                     active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"),
+                      "connection modify": (0, "", "")})
+    dr = svc.network_ap_now(apply=False)
+    dev = [d for d in dr.details if "[your device]" in d]
+    assert dev and "http://10.42.0.1:9443" in dev[0] and ":8443" not in dev[0], dr.details
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
+    monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
+    res = svc.network_ap_now(apply=True)
+    assert res.ok and "http://10.42.0.1:9443" in res.summary and ":8443" not in res.summary, res.summary
+
+
 def test_connect_apply_uuid_addressing_and_psk_never_in_argv(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     calls = _fake_nmcli(svc, {**_std_replies(),

@@ -69,12 +69,12 @@ runtime root: present (<tmp>/rt)
     normal on a PC: only SPI radios on a Pi's GPIO header use it
   SPI chip selects: config.txt kernel, running kernel soft — SPI stacks are refused: reboot required: config.txt asks for kernel SPI chip selects, but the running kernel booted with soft
   SPI user alpha/alpha-d: alpha-d was built from 0123456789, which predates kernel chip selects (709bb99b2): update it (`lhpc update alpha --yes`) before starting it with kernel chip selects (checked at start only with kernel chip selects)
-  USB udev rule: missing (run the copybox)
+  USB udev rule: missing (run the USB setup on the Hardware page)
   spi_ch341 kernel module: not loaded
-  group plugdev: not granted (run the copybox)
+  group plugdev: not granted (run the USB setup on the Hardware page)
   libusb: missing (libusb-1.0.so.0 not found); detect is off
   port 1-3: no kernel driver holds the stick
-  port 1-3: no access to the device node (run the copybox)
+  port 1-3: no access to the device node (run the USB setup on the Hardware page)
   r3: stick not found
   r4: stick not found
   meshtastic spi backend: unsupported on x86_64 (needs SPI)
@@ -132,7 +132,7 @@ runtime root: present (<tmp>/rt)
   operator: DL9OP
   systemctl: responds (running)
   systemctl --user: responds (running)
-  clock: NOT verified — the clock is not synchronised (no time source has set it yet); certificate operations refuse while the clock remains unverified; resolve the clock or verification problem, or use --accept-unverified-clock
+  clock: NOT verified — the clock is not synchronised (no time source has set it yet); certificate operations refuse until it is; fix the clock or its verification, or use --accept-unverified-clock
   gps time: chrony has no GPS samples yet (gpsd runs as its service; the receiver may have no fix)
   disk /: 1.5 GiB free of 32 GiB: low (/: 1.5 GiB free)
  !server certificate: valid until 2029-01-01, longer than browsers accept (fixed)

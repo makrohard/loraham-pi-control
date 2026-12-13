@@ -203,8 +203,8 @@ class FirewallOpsMixin:
                   ([f"{', '.join(owners[port])} listens on it"] if port in owners else []) + \
                   (["the pages share it"] if len(sids) > 1 else [])
             if why:
-                out[port] = (f"port conflict: page port {port} of {', '.join(sorted(sids))}: {'; '.join(why)} — excluded "
-                             "from automatic page pre-opening; existing ingress rules may still allow this port; save the page on another port")
+                out[port] = (f"port conflict: page port {port} of {', '.join(sorted(sids))}: {'; '.join(why)} — not pre-opened "
+                             "in the firewall (existing rules may still allow it); save the page on another port")
         return out
 
     # ---- status (FW-4): three honest dimensions ---------------------------------------------
@@ -898,12 +898,12 @@ class FirewallOpsMixin:
                                     next_commands=note["commands"])
             why = (f"integration {state}" if state != "present"
                    else "; ".join(w for w in (
-                       ("" if st.get("config_ok") else "saved intent differs from the applied "
-                        "receipt"),
+                       ("" if st.get("config_ok") else "saved firewall settings differ from the "
+                        "applied ones"),
                        ("" if st.get("live_ok") else
                         f"live rules unverified ({st.get('reason') or 'no fresh receipt'})")) if w))
             return ActionResult(True, f"firewall not verified this boot ({why}) — nginx started "
-                                "LOOPBACK-ONLY; apply the firewall then re-apply the webserver")
+                                "LOOPBACK-ONLY; re-apply the firewall, then the webserver")
         # FAIL CLOSED: could not establish the loopback-only fallback, so refuse to start nginx
         # (starting now would bind the promoted REMOTE config ahead of a verified firewall).
         return ActionResult(False, f"firewall boot gate: could not stage loopback fallback "

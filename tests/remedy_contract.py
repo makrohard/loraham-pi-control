@@ -23,7 +23,7 @@ IDENTITY_CAUSES = {
     "{} is not a directory": ("src is not a directory", None),
     "{} not owned by the service user": ("runtime root not owned by the service user", None),
     "checkout realpath escapes the runtime root": ("checkout realpath escapes the runtime root", None),
-    "imported package repo != controller checkout":
-        ("imported package repo != controller checkout", None),
+    "the imported lhpc package is not the controller checkout's":
+        ("the imported lhpc package is not the controller checkout's", None),
     "not a git checkout": ("not a git checkout", None),
 }

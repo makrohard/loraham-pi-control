@@ -253,7 +253,7 @@ def test_identity_rejects_imported_pkg_mismatch(identity_svc, tmp_path, monkeypa
     svc, co, rt = identity_svc
     monkeypatch.setattr(lhpc, "__file__", "/nonexistent/lhpc/__init__.py")
     v = svc.controller_identity_live()
-    assert not v["ok"] and "imported package repo" in v["reason"]
+    assert not v["ok"] and "imported lhpc package" in v["reason"], v
 
 
 def test_identity_rejects_wrong_branch(tmp_path, monkeypatch):

@@ -153,11 +153,11 @@ def test_a_kind_without_an_index_is_refused_by_name_and_moves_no_other_page(tmp_
     monkeypatch.setattr(service_webserver, "PAGE_KINDS", ("graywolf",) + service_webserver.PAGE_KINDS[2:])
     svc = _svc(tmp_path)
     v = svc.stack_web_view("meshcom@r1")
-    assert (v["suggested_port"], v["suggested_note"]) == (None, "meshcom@r1: page kind meshcom has no port index "
-                                                                "(PAGE_KINDS)")
+    assert v["suggested_port"] is None and "meshcom@r1" in v["suggested_note"] \
+        and "no default port" in v["suggested_note"], v
     assert svc.stack_web_view("graywolf@r1")["suggested_port"] == 8444
     r = svc.stack_webs_configure_apply(**POLICY)
-    assert not r.ok and "  - meshcom@r1: page kind meshcom has no port index (PAGE_KINDS)" in r.details
+    assert not r.ok and any("meshcom@r1" in d and "no default port" in d for d in r.details), r.details
     assert _saved(svc) == {}
 
 

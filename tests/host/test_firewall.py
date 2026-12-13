@@ -1914,7 +1914,7 @@ def test_boot_gate_refusal_names_the_failing_dimension(tmp_path, monkeypatch):
 
     monkeypatch.setattr(svc, "firewall_status",
                         lambda: {"config_ok": False, "live_ok": True, "reason": ""})
-    assert "saved intent differs" in svc.firewall_boot_gate().summary
+    assert "saved firewall settings differ" in svc.firewall_boot_gate().summary
 
     monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
     assert "integration partial" in svc.firewall_boot_gate().summary

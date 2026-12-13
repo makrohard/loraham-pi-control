@@ -300,9 +300,8 @@ class WebserverOpsMixin:
                 summary += "; run `lhpc webserver tls-renew`, then `lhpc webserver apply` to serve it"
         details = []
         if ev["checks"].get("pki_provisional") == "yes":
-            details.append("  NOTE: the PKI was created without a verified clock (fixed provisional "
-                           "validity); the server certificate and CRL are normalised automatically "
-                           "by the running console, once the clock is verified — see `lhpc doctor`")
+            details.append("  NOTE: the PKI was created without a verified clock; the running console re-dates "
+                           "the server certificate and CRL once the clock is verified — see `lhpc doctor`")
         for sid in ev["checks"].get("upstream_bypass_stacks", []):
             details.append(f"  WARNING: {sid}'s upstream port is listening on all interfaces — "
                            "reachable directly, bypassing this proxy's authentication.")
@@ -382,10 +381,8 @@ class WebserverOpsMixin:
             return ActionResult(False, f"webserver init failed: {exc}")
         if not clock_ok:
             return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL) "
-                                "under an UNVERIFIED clock: dated with the fixed provisional "
-                                "window, not from this clock; the server certificate and CRL "
-                                "are normalised automatically by the running console, once the "
-                                "clock is verified",
+                                "with a provisional date: the clock is not verified; the console "
+                                "re-dates the server certificate and CRL once it is",
                                 next_commands=["lhpc webserver verify", "lhpc doctor"])
         return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL)",
                             next_commands=["lhpc webserver verify"])
@@ -1166,7 +1163,7 @@ class WebserverOpsMixin:
         65535, never a fallback number. Only WRITTEN when the operator saves; a saved port is never moved."""
         kind, _, rid = page_id.partition("@")
         if kind not in PAGE_KINDS:
-            return None, f"{page_id}: page kind {kind} has no port index (PAGE_KINDS)"
+            return None, f"{page_id}: page kind {kind!r} has no default port"
         try:
             derived = commands.rid_port(PAGE_PORT_BASE + PAGE_KINDS.index(kind), rid)
         except commands.CommandError as exc:
@@ -1486,11 +1483,11 @@ class WebserverOpsMixin:
             # between, and would reissue the cert from pre-exposure state.
             san_notes = self._expose_add_san_and_reissue(lan_ip, accept_unverified)[1]
         return ActionResult(
-            True, "remote exposure enabled (desired) — now APPLY to rebind the listener to "
-            f"0.0.0.0:{self.config().webserver.port} and reload nginx (until then it stays on "
+            True, "remote exposure enabled (saved) — run apply to move the listener to "
+            f"0.0.0.0:{self.config().webserver.port} (until then it stays on "
             "loopback and remote clients get connection refused)",
             details=[*san_notes,
-                     "lhpc webserver apply           # reload nginx: new bind AND the reissued cert",
+                     "lhpc webserver apply           # restart nginx: new bind AND the reissued cert",
                      "lhpc webserver start-service   # if nginx is not running yet"],
             next_commands=["lhpc webserver apply"])
 
@@ -1545,7 +1542,7 @@ class WebserverOpsMixin:
                         refused = self._clock_gate("reissue the server certificate for the new SAN",
                                                    accept_unverified)
                         if refused is not None:
-                            return False, [f"  SAN: {ip} is not an IP SAN and the certificate was NOT "
+                            return False, [f"  SAN: {ip} was not added and the certificate was NOT "
                                            f"reissued — {refused.summary}"]
                     key = _pki.server_key_state(self._paths)[0]
                     if key == "unreadable":
@@ -1630,7 +1627,7 @@ class WebserverOpsMixin:
         ev = self._ws_verify(cfg, proxies)
         if not ok:
             return ActionResult(False, "reset requested; loopback config invalid — remote "
-                                f"cessation UNPROVEN ({msg})", data=ev)
+                                f"access not proven off ({msg})", data=ev)
         # Defense in depth: NEVER claim full cessation while any enabled proxy would still bind
         # off-loopback. After the disable loop this must be empty; if a write silently failed, stay
         # honest rather than assert a listener is gone when it is not.
@@ -1690,15 +1687,15 @@ class WebserverOpsMixin:
                 way_out = ("; Apply (`lhpc webserver apply`) restarts nginx to move it"
                            if console_exposed else "")
                 return ActionResult(False, f"config reset and nginx reloaded, but {what} is STILL "
-                                    f"bound remotely — cessation UNPROVEN{way_out}", details=detail,
+                                    f"bound remotely — remote access not proven off{way_out}", details=detail,
                                     next_commands=["lhpc webserver apply"] if console_exposed else [],
                                     data=ev)
-            return ActionResult(False, f"reset requested; nginx reload failed — remote cessation "
-                                f"UNPROVEN ({rmsg})", details=detail, data=ev)
+            return ActionResult(False, f"reset requested; nginx reload failed — remote access "
+                                f"not proven off ({rmsg})", details=detail, data=ev)
         ev["effective"] = {**ev.get("effective", {}), "remote_cessation_proven": False}
         _ws.write_evidence(self._paths, ev)
-        return ActionResult(False, "reset requested; no active nginx master to reload — remote "
-                            "cessation UNPROVEN (start/repair the service to prove it)",
+        return ActionResult(False, "reset requested; nginx is not running — remote access "
+                            "not proven off (start/repair the service to prove it)",
                             details=detail, next_commands=["lhpc webserver verify"], data=ev)
 
     # --- the clock gate ---------------------------------------------------------------------
@@ -2074,7 +2071,7 @@ class WebserverOpsMixin:
             ev = self._ws_verify(cfg, self._stack_web_proxies())
             if state == "repair_required":
                 return ActionResult(False, "config valid but the nginx service is not active — "
-                                    "repair required (operator context)",
+                                    "repair it from a shell",
                                     details=[rmsg], data=ev)
             if state == "failed":
                 return ActionResult(False, f"nginx reload failed: {rmsg}", data=ev)
@@ -2115,8 +2112,8 @@ class WebserverOpsMixin:
         ev = self._ws_verify(cfg, self._stack_web_proxies())
         if _listeners_ok(ev):
             self._record_applied(cfg, self._stack_web_proxies())
-            return ActionResult(True, "webserver configuration applied; nginx restarted to rebind "
-                                "the listener (a bind change needs a restart, not a reload)", data=ev)
+            return ActionResult(True, "webserver configuration applied; nginx restarted to move "
+                                "the listener", data=ev)
         scope = ev.get("effective", {}).get("listener_scope", "unknown")
         stuck = ev["checks"].get("stack_listener_mismatch_stacks", [])
         what = (f"the console listener is still '{scope}' (desired remote_exposed="
@@ -2145,11 +2142,9 @@ class WebserverOpsMixin:
             for k in (updater_units.RESTART_UNIT, updater_units.RESTART_PATH_UNIT))
         if not hatch_ok:
             return ActionResult(
-                False, "configuration applied, but the bind change needs a front-end RESTART — and "
-                "the web console deliberately cannot restart services (privilege boundary). The "
-                "managed restart watcher is not installed/canonical on this deployment: run "
-                "`lhpc self-update --repair-integration` once (installs it), or apply from an "
-                "operator shell: `lhpc webserver apply`.",
+                False, "configuration applied, but the bind change needs an nginx restart, which the web "
+                "console cannot do, and the restart watcher is not installed: run "
+                "`lhpc self-update --repair-integration` once, or `lhpc webserver apply` from a shell.",
                 next_commands=["lhpc self-update --repair-integration", "lhpc webserver apply"])
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         try:
@@ -2171,8 +2166,7 @@ class WebserverOpsMixin:
             if listeners_ok(ev):
                 self._record_applied(cfg, self._stack_web_proxies())
                 return ActionResult(
-                    True, "webserver configuration applied; nginx restarted via the managed restart "
-                    "watcher (a bind change needs a restart, not a reload)", data=ev)
+                    True, "webserver configuration applied; nginx restarted via the restart watcher", data=ev)
         if req.exists():
             # The watcher never claimed the request: it is dead or not enabled. Remove OUR stale
             # marker (nobody will consume it) and point at the integration remedy.
@@ -2229,7 +2223,7 @@ class WebserverOpsMixin:
         except OSError:
             pass                                    # breadcrumb only; the restart still proceeds
         return ActionResult(True, "nginx-restart request consumed — systemd now starts a fresh "
-                            "lhpc-nginx (declarative OnSuccess=).", data={"consumed": True})
+                            "lhpc-nginx.", data={"consumed": True})
 
     @invalidates_snapshot
     def webserver_start_service(self) -> ActionResult:

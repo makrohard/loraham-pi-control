@@ -97,8 +97,8 @@ def test_d2_a_missing_or_stale_rule_offers_the_copybox(state):
     ua = _ua()
     lines = _lines([_r("r1", usb_serial="ABCDEFGH")], rule_state=lambda: getattr(ua.RuleState, state))
     current = _lines([_r("r1", usb_serial="ABCDEFGH")])
-    assert any("copybox" in x for x in lines)
-    assert not any("copybox" in x for x in current)
+    assert any("USB setup" in x for x in lines)
+    assert not any("USB setup" in x for x in current)
 
 
 def test_d4_each_plugdev_state_gives_a_different_line():

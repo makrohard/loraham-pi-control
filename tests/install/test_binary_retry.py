@@ -324,7 +324,7 @@ def test_a_pages_read_ends_at_its_10_s_limit_not_the_600_s_deadline(net, page):
 
 def test_a_page_whose_network_time_is_spent_starts_no_read(net, page):
     net.now[0] += 44.5
-    with pytest.raises(bi.BinaryInstallError, match="network time is spent"):
+    with pytest.raises(bi.BinaryInstallError, match="ran out of time"):
         bi._http_get(URL, 1 << 20)
     assert net.calls == []
 

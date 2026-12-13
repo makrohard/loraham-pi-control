@@ -314,7 +314,7 @@ def copybox(paths, user, models) -> Copybox:
         return _copybox_refused(f"the setup file has no safe path: {exc}")
     path = str(target)
     if not _COPYBOX_PATH_RE.fullmatch(path):
-        return _copybox_refused(f"the setup file's path {path!r} cannot be quoted in the copybox line")
+        return _copybox_refused(f"the setup file's path {path!r} cannot be quoted in the setup command")
     data = text.encode("utf-8")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -339,15 +339,15 @@ DOCTOR_TEXTS = {
     "probe_error": "{what}: unknown ({error})",
     "no_usb": "USB: no USB radio in the hardware list",
     "rule_current": "USB udev rule: current",
-    "rule_missing": "USB udev rule: missing (run the copybox)",
-    "rule_stale": "USB udev rule: stale, the model table changed since it was written (run the copybox)",
+    "rule_missing": "USB udev rule: missing (run the USB setup on the Hardware page)",
+    "rule_stale": "USB udev rule: stale, the model table changed since it was written (run the USB setup on the Hardware page)",
     "rule_unknown": "USB udev rule: cannot be read",
     "module_present": f"{CH341_MODULE} kernel module: loaded (the daemon detaches it at start)",
     "module_absent": f"{CH341_MODULE} kernel module: not loaded",
     "module_unknown": f"{CH341_MODULE} kernel module: cannot be judged (/sys/module unreadable)",
     "plugdev_member": "group plugdev: the controller has it",
     "plugdev_pending": "group plugdev: granted, effective after the next log-in or restart",
-    "plugdev_absent": "group plugdev: not granted (run the copybox)",
+    "plugdev_absent": "group plugdev: not granted (run the USB setup on the Hardware page)",
     "plugdev_unknown": "group plugdev: the groups cannot be read",
     "libusb_present": "libusb: loaded ({detail})",
     "libusb_absent": "libusb: missing ({detail}); detect is off",
@@ -360,7 +360,7 @@ DOCTOR_TEXTS = {
     "binding_other": "port {port}: the kernel driver {driver} holds the stick",
     "binding_unknown": "port {port}: the stick's kernel driver cannot be judged",
     "access_present": "port {port}: the device node is readable and writable",
-    "access_absent": "port {port}: no access to the device node (run the copybox)",
+    "access_absent": "port {port}: no access to the device node (run the USB setup on the Hardware page)",
     "access_unknown": "port {port}: the device node's access cannot be judged",
     "presence_present": "{rid}: stick present on port {port}",
     "presence_present_note": "{rid}: stick present on port {port} ({note})",
@@ -381,7 +381,7 @@ DOCTOR_SEVERITY = {
                      "device_unreadable", "binding_other", "binding_unknown", "access_absent", "access_unknown",
                      "presence_absent", "presence_unknown"), "warn"),
 }
-_COPYBOX_KEYS = ("rule_missing", "rule_stale", "plugdev_absent", "access_absent")   # "(run the copybox)": the USB page
+_COPYBOX_KEYS = ("rule_missing", "rule_stale", "plugdev_absent", "access_absent")   # "(run the USB setup on the Hardware page)": the USB page
 
 _RULE_KEYS = {RuleState.CURRENT: "rule_current", RuleState.MISSING: "rule_missing", RuleState.STALE: "rule_stale",
               RuleState.UNKNOWN: "rule_unknown"}

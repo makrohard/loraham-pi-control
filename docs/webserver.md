@@ -352,7 +352,7 @@ success only once the listeners match the desired exposure.
   restart goes through the managed watcher (`lhpc-nginx-restart.path`): the console cannot
   command systemd, it writes a request marker. If the console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
-- **nginx not running**: `apply` reports **"the nginx service is not active — repair required"** and starts
+- **nginx not running**: `apply` reports **"the nginx service is not active — repair it from a shell"** and starts
   nothing; start it from an operator shell with `lhpc webserver start-service` (or
   `systemctl --user enable --now lhpc-nginx.service`).
 

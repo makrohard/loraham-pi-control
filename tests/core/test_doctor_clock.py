@@ -30,8 +30,8 @@ def test_doctor_names_why_the_clock_is_not_verified(tmp_path, monkeypatch, state
     # Audit P1.2 note: the suffix must be true for every reason, incl. "kernel state unavailable",
     # where a time source may already have set the clock and only the verification failed (P1.19
     # round 1: the advice must name that path, not only the clock and its source).
-    assert "refuse while the clock remains unverified" in line[0]
-    assert "resolve the clock or verification problem" in line[0]
+    assert "certificate operations refuse" in line[0]
+    assert "verification" in line[0]
     assert "until a time source" not in line[0]
 
 

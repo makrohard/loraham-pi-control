@@ -203,7 +203,7 @@ def _once(url: str, attempt):
     host = urllib.parse.urlsplit(url).hostname or url
     limit = netbudget.limit(_FAST_S)
     if limit is None:
-        raise BinaryInstallError(f"could not read {host} (the page's network time is spent): {_FAST_HINT}")
+        raise BinaryInstallError(f"could not read {host} (this request ran out of time): {_FAST_HINT}")
     try:
         return attempt(time.monotonic() + limit)
     except _Deadline:
@@ -536,7 +536,7 @@ def validate_and_extract(tar_path, stage_dir, publish_roots) -> list:
                 if not inside and not (m.isdir() and _is_root_ancestor(name, roots)):
                     raise BinaryInstallError(
                         f"artifact member {name!r} is outside this stack's declared publish "
-                        "roots — refusing (it could replace unrelated stacks' files)")
+                        "roots — refusing")
                 if name in seen:
                     raise BinaryInstallError(f"artifact contains {name!r} twice")
                 seen.add(name)
@@ -646,16 +646,16 @@ def open_txn(paths: Paths, stack_id: str, txn: str, *, old_receipt=None, auth=No
                                  "dirs": {}, "created_dirs": [],
                                  "old_receipt": old_receipt, "auth": auth or {},
                                  "at": time.time()}):
-        raise BinaryInstallError("could not write the binary-install journal")
+        raise BinaryInstallError("could not write state/binary/install.journal.json")
 
 
 def _journal_update(paths: Paths, **fields) -> dict:
     j, state = read_journal(paths)
     if state != "valid" or j is None:
-        raise BinaryInstallError("the binary-install journal disappeared mid-transaction")
+        raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
     j.update(fields)
     if not write_journal(paths, j):
-        raise BinaryInstallError("could not update the binary-install journal")
+        raise BinaryInstallError("could not update state/binary/install.journal.json")
     return j
 
 
@@ -706,7 +706,7 @@ def repair_clones(svc, stack_id: str, moves, locked: bool, old_receipt) -> tuple
         notes, why = move_clones(svc, stack_id, moves, locked)
         why = why or rebase_receipt(svc, stack_id, [c.source.path for c, _w, _p in moves])
         if not why and not commit(svc._paths):
-            why = "could not commit the binary transaction"
+            why = "could not finish the binary install — check state/binary/install.journal.json"
     except Exception as exc:                       # a journal write, a filesystem error, anything: unwound below
         notes, why = [], exc.message if isinstance(exc, BinaryInstallError) else f"unexpected {type(exc).__name__}"
     except BaseException:                          # Ctrl-C: unwind now, then let it propagate
@@ -753,8 +753,8 @@ def inspect_clones(svc, stack_id: str, spec, commits: dict, src_cmd: str):
                 if rec is None:
                     return [], ActionResult(
                         False,
-                        f"Binary install of '{stack_id}' blocked: the existing "
-                        f"{comp.source.path} checkout is not provably ours ({why}).",
+                        f"Binary install of '{stack_id}' blocked: LHPC cannot verify that it owns the "
+                        f"existing {comp.source.path} checkout ({why}).",
                         next_commands=[f"lhpc install {stack_id} --source pinned --yes"],
                         data={"binary_failed": True})
                 stale = (rec.resolved_commit or "") != want
@@ -870,7 +870,7 @@ def displace(paths: Paths, txn: str, rels) -> dict:
     unlinked with no way back."""
     j, state = read_journal(paths)
     if state != "valid" or j is None:
-        raise BinaryInstallError("the binary-install journal disappeared mid-transaction")
+        raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
     # Any NON-DIRECTORY leaf, symlinks included: a virtualenv's `bin/python3` is a symlink, and
     # leaving those behind made `python3 -m venv` believe the environment still existed — it then
     # skipped ensurepip and the next step failed with "pip install failed". `os.replace` moves the symlink itself; a dangling one is moved too.
@@ -901,7 +901,7 @@ def displace_dir(paths: Paths, txn: str, rel_dir: str) -> bool:
         return False
     j, state = read_journal(paths)
     if state != "valid" or j is None:
-        raise BinaryInstallError("the binary-install journal disappeared mid-transaction")
+        raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
     bak_rel = backup_path(txn, rel_dir.rstrip("/") + ".dir")
     _journal_update(paths, dirs={**j.get("dirs", {}), rel_dir: bak_rel})
     bak = paths.under(*bak_rel.split("/"))
@@ -917,7 +917,7 @@ def note_created_dir(paths: Paths, rel_dir: str) -> None:
     about."""
     j, state = read_journal(paths)
     if state != "valid" or j is None:
-        raise BinaryInstallError("the binary-install journal disappeared mid-transaction")
+        raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
     _journal_update(paths,
                     created_dirs=sorted(set(j.get("created_dirs", [])) | {rel_dir}))
 def publish(paths: Paths, stack_id: str, stage_dir, files, txn: str) -> None:

@@ -386,6 +386,11 @@ class NetworkOpsMixin:
         self._net_view_cache = (view, now)
         return view
 
+    def _console_url(self, host: str) -> str:
+        """The console's address on `host`, from the saved webserver listener (scheme + port)."""
+        ws = self.config().webserver
+        return f"{ws.scheme}://{host}:{ws.port}"
+
     def _net_view_invalidate(self) -> None:
         self._net_view_cache = None
 
@@ -459,7 +464,7 @@ class NetworkOpsMixin:
                 f"  [your device] your phone/PC STAYS on the dead AP until YOU switch its "
                 f"Wi-Fi back to '{label}' (or your normal network) — do that first, THEN "
                 "look for the box",
-                f"  [find] PC/iPhone: https://{host}.local:8443. Android phones: the box "
+                f"  [find] PC/iPhone: {self._console_url(host + '.local')}. Android phones: the box "
                 "asks your router for its local DNS name during the join (works on most "
                 "home routers, whatever their domain) — the exact phone address appears "
                 "in the join outcome on this panel, with the plain IP as the fallback",
@@ -507,8 +512,7 @@ class NetworkOpsMixin:
         from .lifecycle import current_boot_id
         boot_id = current_boot_id()
         if not boot_id:
-            return ActionResult(False, "Cannot join: the boot id is unavailable — the "
-                                       "pending guard cannot be scoped to this boot")
+            return ActionResult(False, "Cannot join: the boot id cannot be read")
         stack, err = self._net_op_lock("network-connect", label)
         if err:
             return ActionResult(False, f"Cannot join '{label}': {err}")
@@ -554,15 +558,14 @@ class NetworkOpsMixin:
                                             f"802-11-wireless-security.psk:{psk}\n",
                                             0o600)
                 except (OSError, PathContainmentError) as exc:
-                    return _fail(f"Cannot join: secret handoff failed ({exc})")
+                    return _fail(f"Cannot join: the Wi-Fi password could not be written ({exc})")
             try:
                 up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "")
                             .split()[0])
             except (OSError, ValueError, IndexError):
                 if pwfile is not None:
                     self._safe_unlink(pwfile)
-                return _fail("Cannot join: /proc/uptime is unreadable — "
-                             "the pending guard cannot be timed")
+                return _fail("Cannot join: /proc/uptime is unreadable")
             marker = self._net_pending_path()
             try:
                 runtime_fs.atomic_write(self._paths, marker, json.dumps(
@@ -596,7 +599,7 @@ class NetworkOpsMixin:
             self._net_view_invalidate()
             return ActionResult(True,
                                 f"Joining '{label}' — this box's AP goes down NOW; find "
-                                f"the console at https://{host}.local:8443 on that "
+                                f"the console at {self._console_url(host + '.local')} on that "
                                 "network (outcome appears on the Network panel).",
                                 details=[f"  [log] {log_path}"])
 
@@ -700,7 +703,7 @@ class NetworkOpsMixin:
                     break
                 time.sleep(2.0)
             if not addr:
-                outcome["error"] = "no address lease within the budget"
+                outcome["error"] = "no IP address received in time"
                 return 1
             outcome["ok"] = True
             outcome["address"] = addr
@@ -898,7 +901,7 @@ class NetworkOpsMixin:
                 "  [warn] this box leaves the Wi-Fi NOW — your session on this network "
                 "ends",
                 f"  [your device] reconnect your phone/PC to the box's own Wi-Fi "
-                f"('{socket.gethostname()}') and open https://{ap_network.first_host(self)}:8443",
+                f"('{socket.gethostname()}') and open {self._console_url(ap_network.first_host(self))}",
             ]
             if self._net_preferred().get("uuid"):
                 details.append("  [note] the preferred-network flag is CLEARED — the box "
@@ -968,7 +971,7 @@ class NetworkOpsMixin:
             self._net_view_invalidate()
             return ActionResult(True, "Switching to AP mode NOW — reconnect your device "
                                       f"to '{socket.gethostname()}' and open "
-                                      f"https://{ap_network.first_host(self)}:8443")
+                                      f"{self._console_url(ap_network.first_host(self))}")
 
     # ---- prefer / forget / retry -----------------------------------------------------
 

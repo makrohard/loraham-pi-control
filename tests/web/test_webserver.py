@@ -43,7 +43,7 @@ def test_apply_repair_required_when_no_master(tmp_path):
     })
     svc = ControllerService(system=fake.system, paths=svc0._paths)
     r = svc.webserver_apply()
-    assert not r.ok and "repair required" in r.summary          # no pidfile -> never starts
+    assert not r.ok and "not active" in r.summary and "repair it" in r.summary, r.summary   # no pidfile -> never starts
     # web path must not have attempted `systemctl` or an nginx start
     assert not any("systemctl" in " ".join(c) for c in fake.calls)
     assert not any(c[:2] == ["nginx", "-s"] and "reload" not in c for c in fake.calls)
@@ -135,7 +135,7 @@ def test_apply_keeps_the_reload_when_no_held_listener_is_proven(tmp_path, case):
                 else FakeSystem(commands=_apply_cmds(paths), listeners=held))
     r = ControllerService(system=fake.system, paths=paths).webserver_apply()
     if case == "no master":
-        assert not r.ok and "repair required" in r.summary     # the reload's own answer
+        assert not r.ok and "not active" in r.summary and "repair it" in r.summary, r.summary   # the reload's own answer
         assert not any(c[:1] == ["systemctl"] for c in fake.calls)
     else:
         assert _reloaded(fake, paths)
@@ -236,7 +236,7 @@ def test_apply_web_context_without_hatch_units_falls_back_typed(tmp_path, monkey
                       listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1),
                                  Listener(family="ipv4", ip="127.0.0.1", port=8444, inode=2)])
     r = ControllerService(system=fake.system, paths=paths).webserver_apply()
-    assert not r.ok and "privilege boundary" in r.summary
+    assert not r.ok and "console cannot" in r.summary and "restart watcher is not installed" in r.summary, r.summary
     assert "lhpc self-update --repair-integration" in (r.next_commands or [])
     assert "lhpc webserver apply" in (r.next_commands or [])
     assert not any(c[:1] == ["systemctl"] for c in fake.calls)   # the doomed restart is never tried
@@ -687,7 +687,7 @@ def test_reset_unproven_without_master_preserves_pki(tmp_path):
                                 ("nginx", "-t", "-c", _staged_webserver_blockers(svc0._paths)): CR(0, "", "ok")})
     svc = ControllerService(system=fake.system, paths=svc0._paths)   # no nginx master (no pidfile)
     r = svc.webserver_reset_defaults()
-    assert not r.ok and "UNPROVEN" in r.summary                  # config valid but no master
+    assert not r.ok and "not proven off" in r.summary, r.summary   # config valid but no master
     cfg = svc.config().webserver
     assert cfg.remote_exposed is False and cfg.bind == "127.0.0.1" and cfg.allowed_cidrs == ()
     # PKI + client inventory preserved by reset
@@ -2330,7 +2330,7 @@ def test_disable_remote_and_reset_preserve_pki(tmp_path):
     r = svc.webserver_reset_defaults()
     # Without a running nginx master (FakeSystem has no nginx) cessation cannot be proven, so
     # reset is truthfully NOT ok — but the DESIRED reset is applied and PKI preserved (below).
-    assert not r.ok and "UNPROVEN" in r.summary
+    assert not r.ok and "not proven off" in r.summary, r.summary
     cfg = svc.config().webserver
     assert cfg.remote_exposed is False and cfg.bind == "127.0.0.1" and cfg.allowed_cidrs == ()
     # PKI + client inventory preserved by reset
