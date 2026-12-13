@@ -7,8 +7,6 @@
 #              once), else rc 1 and the reason on stderr. Every caller STOPs on rc 1: an incomplete status is never read as
 #              "nothing runs".
 # zs_running:  the running stacks in display order, space-separated; compare with `zs_sorted`.
-# zs_bands:    "stack:band" of each running stack's first running component, sorted (a map, not display order).
-# zs_badstate: rc 0 if a stack is degraded or failed.
 # zs_sorted:   its arguments sorted, space-separated (for set comparison).
 zs_check() {
   local t n h u; t=$(cat)
@@ -22,7 +20,4 @@ zs_check() {
   [ "$h" = "$n" ] && [ "$u" = "$n" ] || { echo "zs_check: $h stack headers ($u unique) for $n stacks (incomplete status)" >&2; return 1; }
 }
 zs_running() { sed -n '/^\[controller\]/d; s/^\[\([a-z0-9_@-]*\)\] .*(running)$/\1/p' | tr '\n' ' ' | sed 's/ $//'; }
-zs_bands() { awk '/^\[/ {cur=""; if ($0 ~ /\(running\)$/) {cur=substr($1,2,length($1)-2)}; next}
-  cur!="" && $2=="running" && match($0, /band [0-9]+/) {print cur ":" substr($0,RSTART+5,RLENGTH-5); cur=""}' | sort | tr '\n' ' ' | sed 's/ $//'; }
-zs_badstate() { grep -qE '^\[[a-z0-9_@-]+\] .*\((degraded|failed)\)$'; }
 zs_sorted() { printf '%s\n' "$@" | grep -v '^$' | sort | tr '\n' ' ' | sed 's/ $//'; }
