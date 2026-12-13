@@ -3,7 +3,8 @@
 One shard (`--shard i/n`) takes the pages.txt lines i, i+n, ... and writes OUT/results.json + OUT/table.md;
 `--merge DIR` joins the shards' results.json files below DIR into one table (the release record) and, with
 `--record`, into scores.json. Check mode: one run per page-form, a page-form below its recorded row gets two more
-runs and the median counts. Record mode: three runs, the median is recorded.
+runs and the median of the three counts. Record mode: three runs, the median is recorded. A failed run is no result:
+the page-form then has none and fails.
 
 Compare rule: a score below its recorded one fails; a row's reason only says why the RECORDED score is below 1.00 and
 never excuses a further drop. A lower score is accepted only through a reviewed re-record of scores.json.
@@ -75,16 +76,21 @@ def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
         tail = (getattr(exc, "stderr", None) or b"").decode(errors="replace").strip().splitlines()[-3:]
         print(f"{form} {url}: run failed: {exc}", *tail, sep="\n  ", file=sys.stderr)
         return None
-    return None if None in got.values() else got
+    if None in got.values():
+        print(f"{form} {url}: run failed: a category has no score", file=sys.stderr)
+        return None
+    return got
 
 
 def measure(url: str, form: str, chrome: str, row: dict | None, record: bool, work: Path) -> dict | None:
-    """Record: median of 3 runs. Check: 1 run, 2 more when it failed or fell below the row, median of all."""
+    """Record: median of 3 runs. Check: 1 run, 2 more when it fell below the row, median of the 3. A failed run makes
+    the page-form no result (None)."""
     runs = [one_run(url, form, chrome, work) for _ in range(3 if record else 1)]
-    if not record and (runs[0] is None or (row is not None and any(runs[0][c] < row[c] for c in CATS))):
+    if not record and runs[0] is not None and row is not None and any(runs[0][c] < row[c] for c in CATS):
         runs += [one_run(url, form, chrome, work) for _ in range(2)]
-    ok = [r for r in runs if r is not None]
-    return {cat: statistics.median(r[cat] for r in ok) for cat in CATS} if ok else None
+    if None in runs:
+        return None
+    return {cat: statistics.median(r[cat] for r in runs) for cat in CATS}
 
 
 def table_md(results: dict, scores: dict, kinds: list[str], failures: list[str]) -> str:

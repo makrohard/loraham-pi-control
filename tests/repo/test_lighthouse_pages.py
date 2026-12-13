@@ -55,6 +55,7 @@ def test_every_page_route_has_a_line_and_every_line_is_a_page(web, monkeypatch):
     # A route match accepts any level id; the page itself answers 404 for one the console does not have.
     assert [(line, code) for line in lines if (code := client.get(line).status_code) != 200] == []
     assert sorted(rules - covered - EXEMPT.keys()) == []
+    assert sorted(covered - (rules - EXEMPT.keys())) == []   # no line is /healthz, an API route or an exempt route
     assert sorted(EXEMPT.keys() - rules) == []           # an exemption names a route that exists
 
 
@@ -65,4 +66,5 @@ def test_every_listed_page_has_a_recorded_row_per_form_and_a_row_below_1_its_rea
     rows = [(kind, form, row) for kind, forms in scores.items() for form, row in forms.items()]
     assert [(k, f) for k, f, row in rows if set(row) - {"reason"} != CATS] == []
     assert [(k, f) for k, f, row in rows
-            if any(row[c] < 1 for c in CATS) and not str(row.get("reason", "")).strip()] == []
+            if any(row[c] < 1 for c in CATS)
+            and not (isinstance(row.get("reason"), str) and row["reason"].strip())] == []

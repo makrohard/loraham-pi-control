@@ -101,15 +101,30 @@ def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monke
     assert run.measure("u", "mobile", "chrome", None, True, tmp_path) == scores_of(performance=0.8)  # record: 3
 
 
+@pytest.mark.parametrize("record, runs", [
+    (True, [None, None, 1.0]),      # record: one good run of three
+    (True, [1.0, 1.0, None]),
+    (False, [None]),                # check: a failed first run takes no more runs
+    (False, [0.98, None, 1.0]),     # check: below the row, one of the two more fails
+])
+def test_a_failed_run_among_the_runs_a_page_form_needs_is_no_result(monkeypatch, tmp_path, record, runs):
+    left = iter(runs)
+    monkeypatch.setattr(run, "one_run", lambda url, form, chrome, work:
+                        None if (v := next(left)) is None else scores_of(performance=v))
+    assert run.measure("u", "mobile", "chrome", scores_of(performance=0.99), record, tmp_path) is None
+    assert next(left, "all used") == "all used"
+
+
 PINNED = (repo_paths.REPO / "testlab" / "lighthouse" / "chrome-version").read_text().strip()
 
 
-def fake_lighthouse(seen: dict):
-    """subprocess.run as Lighthouse: writes the report to --output-path; `seen` keeps the CHROME_PATH it was given."""
+def fake_lighthouse(seen: dict, score: float | None = 1.0):
+    """subprocess.run as Lighthouse: writes the report (every category at `score`) to --output-path; `seen` keeps
+    the CHROME_PATH and the arguments it was given."""
     def fake_run(args, **kw):
-        seen["chrome"] = kw["env"]["CHROME_PATH"]
+        seen["chrome"], seen["args"] = kw["env"]["CHROME_PATH"], args
         out = next(a.split("=", 1)[1] for a in args if a.startswith("--output-path="))
-        report = {"categories": {c: {"score": 1.0} for c in run.CATS}}
+        report = {"categories": {c: {"score": score} for c in run.CATS}}
         open(out, "w").write(json.dumps(report))
         return subprocess.CompletedProcess(args, 0)
     return fake_run
@@ -120,6 +135,20 @@ def test_lighthouse_is_given_the_chrome_in_chrome_path(monkeypatch, tmp_path):
     monkeypatch.setattr(run.subprocess, "run", fake_lighthouse(seen))
     assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) == FULL
     assert seen["chrome"] == "/opt/cft/chrome"
+
+
+def test_only_the_desktop_form_runs_with_the_desktop_preset(monkeypatch, tmp_path):
+    seen: dict = {}
+    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse(seen))
+    for form in run.FORMS:
+        run.one_run("http://x/a", form, "/opt/cft/chrome", tmp_path)
+        assert ("--preset=desktop" in seen["args"]) == (form == "desktop"), form
+
+
+def test_a_run_with_a_category_without_a_score_is_no_result_and_says_so(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse({}, score=None))
+    assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) is None
+    assert capsys.readouterr().err.splitlines()[-1] == "mobile http://x/a: run failed: a category has no score"
 
 
 def fake_chrome(path, version: str):

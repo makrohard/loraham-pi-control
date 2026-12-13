@@ -353,7 +353,8 @@ with `release-verify`'s triggers: a push to `main` and a dispatch with `release_
 
 - Each page and form is compared with its row in `testlab/lighthouse/scores.json` (performance,
   accessibility, best practices, SEO). A score below its recorded one fails. A page below its row
-  gets two more runs and the median counts. A row's `reason` says why its recorded score is below
+  gets two more runs and the median of the three counts. A Lighthouse run that fails gives no
+  result, and that page and form fails. A row's `reason` says why its recorded score is below
   1.00; it never excuses a further drop. A lower score is accepted only through a reviewed
   re-record of that row.
 - `lighthouse` runs on x86_64 in four shards (shard i takes the lines i, i+4, ... of
