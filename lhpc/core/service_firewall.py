@@ -788,14 +788,13 @@ class FirewallOpsMixin:
         """True only when the ONE firewall-relevant change is REMOVING the console's remote
         ingress, proven against the root-owned receipt.
 
-        Proving the DELTA beats proving the state: the previous version of this check trusted
-        `state/webserver.json` — the desired remote exposure there was an INTENT that
-        `webserver verify` wrote without activating anything, the file carries no boot binding,
-        and bare port numbers ignore address, family and CIDRs. It could therefore let a genuinely
-        new listener through on stale evidence.
+        It needs boot-bound evidence of what the firewall actually applies: only the receipt has
+        that. `state/webserver.json` holds an intent (no boot binding, nothing activated), and
+        bare port numbers ignore address, family and CIDRs, so stale evidence could let a new
+        listener through. And it verifies the DELTA, not the state: only a removal may pass.
 
-        Instead: rebuild the candidate the firewall was last applied for — the current candidate
-        plus the removed console ingress — and require the receipt's own `intent_hash` to match it.
+        So it rebuilds the candidate the firewall was last applied for — the current candidate
+        plus the removed console ingress — and requires the receipt's own `intent_hash` to match it.
         Any other simultaneous change (proxy port/CIDR, added/removed proxy, mode, endpoint
         selection, SSH/AP/extra rules, a console port or CIDR change) alters that hash and refuses,
         with no extra comparison code and no new durable state."""
