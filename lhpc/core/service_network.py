@@ -609,8 +609,7 @@ class NetworkOpsMixin:
             self._safe_unlink(self._paths.under("state", f"network-psk-{op_id}"))
 
     @invalidates_snapshot
-    def network_finalize(self, *, uuid: str, op_id: str, pwfile: str = "",
-                         allow_console: bool = False, delay: float = 1.5) -> int:
+    def network_finalize(self, *, uuid: str, op_id: str, delay: float = 1.5) -> int:
         """Runs DETACHED after the connect response: activation + lease + console CIDR.
         Hard-bounded strictly below NET_PENDING_TTL_S; removes the pending record in
         `finally` (the TTL recovers crashes only). Exit code is for the log. Whatever the

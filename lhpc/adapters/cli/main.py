@@ -745,8 +745,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_nf = sub.add_parser("_network-finalize")
     p_nf.add_argument("--uuid", required=True)
     p_nf.add_argument("--op-id", required=True)
-    p_nf.add_argument("--pwfile", default="")
-    p_nf.add_argument("--allow-console", action="store_true")
     p_nf.add_argument("--delay", type=float, default=1.5)
 
     # Internal: the detached HMAC-apply driver spawned by the web/CLI apply flow. Not for direct use.
@@ -1504,8 +1502,7 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "_network-finalize":
         # Detached Wi-Fi connect helper: activation + lease + console CIDR. Its stdout goes
         # to logs/network-connect.log; the outcome lands in state/network-outcome.json.
-        rc = svc.network_finalize(uuid=args.uuid, op_id=args.op_id, pwfile=args.pwfile,
-                                  allow_console=args.allow_console, delay=args.delay)
+        rc = svc.network_finalize(uuid=args.uuid, op_id=args.op_id, delay=args.delay)
         print(f"[network-finalize] done rc={rc}")
         return rc
     if args.command == "_stack-start":

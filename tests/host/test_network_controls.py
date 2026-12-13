@@ -341,9 +341,7 @@ def test_finalize_happy_path_unlinks_secret_after_up_and_cleans_record(tmp_path,
                                             or ("pending",
                                                 "sudo bash /x/firewall-apply.sh",
                                                 "gated")))
-    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1",
-                              pwfile="/tmp/BOGUS-ignored", allow_console=False,
-                              delay=0.0)                   # argv values are IGNORED
+    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0
     assert order == [("up", True, True)]                  # record pwfile used during up
     assert not pw.exists()                                # …and is gone afterwards
@@ -1033,8 +1031,7 @@ def test_finalize_derives_fqdn_and_extends_sans(tmp_path, monkeypatch, dhcp, dom
                         lambda self, cidr, ip="", extra_dns=():
                         (seen.update(cidr=cidr, ip=ip, dns=list(extra_dns))
                          or ("applied", "", "ok")))
-    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", allow_console=True,
-                              delay=0.0)
+    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 0
     host = _socket.gethostname()
     out = json.loads(svc._net_outcome_path().read_text())
@@ -1183,7 +1180,7 @@ def test_connect_refuses_while_old_firewall_rules_loaded(tmp_path, monkeypatch):
 
 def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
     """AUDIT (fail-open): NO record, or a record for a DIFFERENT uuid, must refuse — and
-    the record's own allow_console is authoritative over the argv."""
+    the record's own allow_console decides."""
     svc, _order, _pw = _finalize_svc(tmp_path)
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")
     # no record at all -> refuse, nothing activated, no outcome
@@ -1194,15 +1191,14 @@ def test_finalize_requires_a_matching_record(tmp_path, monkeypatch):
     rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
     assert rc == 1 and svc._net_pending_path().exists()
     svc._net_pending_path().unlink()
-    # record says allow_console FALSE -> the argv's --allow-console is ignored
+    # record says allow_console FALSE -> no console extension
     _pend(svc, op_id="tok1", allow_console=False)
     called = []
     monkeypatch.setattr(ControllerService, "_network_extend_console",
                         lambda self, cidr, ip="", extra_dns=():
                         (called.append(True) or ("applied", "", "x")))
-    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", allow_console=True,
-                              delay=0.0)
-    assert rc == 0 and not called                          # record wins: console off
+    rc = svc.network_finalize(uuid="CL-UUID-2", op_id="tok1", delay=0.0)
+    assert rc == 0 and not called                          # record decides: console off
 
 
 def test_retry_stamp_is_boot_and_uuid_bound(tmp_path, monkeypatch):

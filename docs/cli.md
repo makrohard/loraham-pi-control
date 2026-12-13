@@ -561,7 +561,7 @@ consumer the global position source (NMEA on a PTY for Meshtastic, NMEA into QEM
 MeshCom, line-JSON on a socket for MeshCore).
 
 ### _network-finalize
-Internal — `lhpc _network-finalize --uuid <uuid> --op-id <token> [--pwfile <path>] [--allow-console] [--delay <s>]`:
+Internal — `lhpc _network-finalize --uuid <uuid> --op-id <token> [--delay <s>]`:
 the Network panel's detached join helper; outcome in `state/network-outcome.json`.
 
 ### _hmac-apply
