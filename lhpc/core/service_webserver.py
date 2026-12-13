@@ -669,7 +669,7 @@ class WebserverOpsMixin:
             creds = self.ui_credentials(stack_id, c.id, inst) if c.ui_password_file else {}
             if creds:                                   # {} = no login in the current mode; 7f: an instance's own
                 out.append({"component_id": c.id, "name": c.name, "instance": f"{stack_id}@{inst.rid}" if inst and inst.rid else "", **creds})
-        hmac_on = self.hmac_status(stack_id) if hasattr(self, "hmac_status") else None
+        hmac_on = self.hmac_status(stack_id)
         if hmac_on is not None:
             comp = self._hmac_component(stack_id)
             row = {"component_id": comp.id, "name": comp.name, "hmac": True, "enabled": hmac_on,
@@ -683,8 +683,7 @@ class WebserverOpsMixin:
             else:
                 # A binary-installed stack cannot enable HMAC (the published firmware is built
                 # with an empty password): say THAT, not "Enable it first".
-                row["reason"] = self.hmac_binary_block(stack_id) if hasattr(
-                    self, "hmac_binary_block") else ""
+                row["reason"] = self.hmac_binary_block(stack_id)
             out.append(row)
         return out
 
