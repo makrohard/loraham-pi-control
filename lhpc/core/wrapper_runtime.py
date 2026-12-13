@@ -45,8 +45,3 @@ def apply_steps(paths: Paths, steps) -> None:
             runtime_fs.replace_symlink(paths, Path(step[2]), step[1])
         else:
             raise ValueError(f"unknown pre-step kind: {kind!r}")
-
-
-def apply_pre_steps(runtime_root: str, steps) -> None:
-    """Wrapper entry point: rebuild `Paths` at execution time and run the shared engine."""
-    apply_steps(Paths(runtime_root=Path(runtime_root)), steps)

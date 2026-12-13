@@ -1,5 +1,5 @@
 """One shared, execution-time-safe pre-step engine: the in-process controller start
-(commands.run_pre_steps) and the generated wrapper (wrapper_runtime.apply_pre_steps)
+(commands.run_pre_steps) and the generated wrapper (wrapper_runtime.apply_steps)
 use the SAME normalizer + mutation core, with identical containment/symlink policy."""
 
 import os
@@ -21,7 +21,7 @@ def test_controller_and_wrapper_produce_identical_tree(tmp_path):
     a = tmp_path / "a"; a.mkdir(); b = tmp_path / "b"; b.mkdir()
     commands.run_pre_steps(steps, str(a), str(a), "")              # controller path
     tuples = commands.normalize_pre_steps(steps, str(b), str(b))
-    wrapper_runtime.apply_pre_steps(str(b), tuples)               # wrapper path
+    wrapper_runtime.apply_steps(Paths(runtime_root=b), tuples)    # wrapper path
     for root in (a, b):
         assert (root / "shared").is_dir()
         assert (root / "shared" / "link").is_symlink()

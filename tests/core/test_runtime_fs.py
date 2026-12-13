@@ -834,7 +834,7 @@ def test_controller_and_wrapper_identical_safe_and_unsafe(tmp_path):
     # SAFE: controller path creates it; wrapper path (same normalized steps) is idempotent.
     run_pre_steps(raw, str(root), src)                         # controller
     assert (root / "config" / "files").is_dir()
-    wrapper_runtime.apply_pre_steps(str(root), normalize_pre_steps(raw, str(root), src))
+    wrapper_runtime.apply_steps(paths, normalize_pre_steps(raw, str(root), src))
     assert (root / "config" / "files").is_dir()
     # UNSAFE: swap the parent to an escaping symlink -> BOTH fail closed, nothing outside.
     os.rmdir(root / "config" / "files"); os.rmdir(root / "config")
