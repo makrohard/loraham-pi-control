@@ -1,0 +1,939 @@
+{
+ "/": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/auto-install": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 0.99,
+   "reason": "Lighthouse loads cold; the biggest pages + style.css on the simulated slow link",
+   "seo": 1
+  }
+ },
+ "/controller/logs": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/firewall/logs": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/hardware": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/hardware/add": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/hardware/radio/r1": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/hardware/remove/r1": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/kill/meshtastic": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/logs/libch341": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 0.99,
+   "reason": "Lighthouse loads cold; the biggest pages + style.css on the simulated slow link",
+   "seo": 1
+  }
+ },
+ "/stacks/chat/menu/stack-daemon-params-chat": {
+  "desktop": {
+   "accessibility": 0.96,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "greyed text contrast: an opacity on the muted colour; the fix is a separate change, not in this record's base",
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 0.96,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "greyed text contrast: an opacity on the muted colour; the fix is a separate change, not in this record's base",
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-backup": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-doctor": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 0.98,
+   "reason": "the report's length depends on the box (how many checks it lists), so its height is not known before it runs",
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 0.98,
+   "reason": "the report's length depends on the box (how many checks it lists), so its height is not known before it runs",
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-install": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-network": {
+  "desktop": {
+   "accessibility": 0.98,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "heading order: a heading under the page's h2 is an h4; the h4 -> h3 fix is a separate change, not in this record's base",
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 0.98,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "heading order: a heading under the page's h2 is an h4; the h4 -> h3 fix is a separate change, not in this record's base",
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-row": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 0.98,
+   "reason": "Lighthouse loads cold; the biggest pages + style.css on the simulated slow link",
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-system-deps": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/controller-update": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/firewall-apply": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/firewall-apply--other-commands": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/firewall-row": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/firewall-row--configure": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/firewall-row--policy": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/gps-monitor": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/gps-row": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/gps-settings": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/operator-callsign": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--certificates": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--certificates--client": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--certificates--pki": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--certificates--server": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--lhpc-webgui": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/webserver-row--monitor": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/controller/menu/ws-stackwebs": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/build-loraham-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/comp-radiolib": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/comp-radiolib--info": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/high-power-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/logs-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/logs-daemon--per-radio": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-daemon-params-daemon": {
+  "desktop": {
+   "accessibility": 0.96,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "greyed text contrast: an opacity on the muted colour; the fix is a separate change, not in this record's base",
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 0.96,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "greyed text contrast: an opacity on the muted colour; the fix is a separate change, not in this record's base",
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-info-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-info-daemon--evidence": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon--actions": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon--build-logs": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon--dependencies": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon--repositories": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-install-daemon--system-dependencies": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-settings-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-settings-daemon--monitor": {
+  "desktop": {
+   "accessibility": 0.98,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "heading order: a heading under the page's h2 is an h4; the h4 -> h3 fix is a separate change, not in this record's base",
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 0.98,
+   "best-practices": 1,
+   "performance": 1,
+   "reason": "heading order: a heading under the page's h2 is an h4; the h4 -> h3 fix is a separate change, not in this record's base",
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stack-settings-daemon--r1-live": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/daemon/menu/stackrow-daemon": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/graywolf/menu/rflog-graywolf": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/kiss/menu/logs-kiss--single": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/menus": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshcom/hmac/enable": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshcom/menu/stack-password-meshcom-bridge": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshtastic/menu/comp-meshtastic-gps--info--evidence": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshtastic/menu/stack-webserver-meshtastic@r1": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshtastic/menu/stack-webserver-meshtastic@r1--info": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshtastic/menu/stack-webserver-meshtastic@r1--settings": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/stacks/meshtastic/menu/stack-webservers-meshtastic": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ },
+ "/webserver/logs": {
+  "desktop": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  },
+  "mobile": {
+   "accessibility": 1,
+   "best-practices": 1,
+   "performance": 1,
+   "seo": 1
+  }
+ }
+}

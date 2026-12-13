@@ -153,3 +153,11 @@ def test_a_shard_measures_its_own_lines_and_a_record_without_a_result_fails(monk
     assert run.main([*shard, "--record", "--out", str(tmp_path / "rec")]) == 1
     assert sorted(set(measured)) == [(f"http://lab{k}", f) for k in ("/b", "/d") for f in ("desktop", "mobile")]
     assert json.loads((tmp_path / "rec" / "results.json").read_text()) == {"/b": both(), "/d": {"mobile": FULL}}
+
+
+def test_a_failed_lighthouse_run_is_no_result_and_names_its_error(monkeypatch, tmp_path, capsys):
+    def failing_run(args, **kw):
+        raise subprocess.CalledProcessError(1, args, stderr=b"starting\nRuntime error encountered: NO_FCP\n")
+    monkeypatch.setattr(run.subprocess, "run", failing_run)
+    assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) is None
+    assert "Runtime error encountered: NO_FCP" in capsys.readouterr().err.splitlines()[-1]

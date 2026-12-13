@@ -348,8 +348,8 @@ meshtastic from their amd64 binaries.
 
 The CI jobs `lighthouse` and `lighthouse-merge` in `.github/workflows/testlab.yml` run Lighthouse
 on the console pages listed in `testlab/lighthouse/pages.txt` (one page of each kind, at least one
-per page route), mobile and desktop, served by the lab console in the simulated lab. They run with `release-verify`'s triggers: a push to `main` and a
-dispatch with `release_verify=true`.
+per page route), mobile and desktop, served by the lab console in the simulated lab. They run
+with `release-verify`'s triggers: a push to `main` and a dispatch with `release_verify=true`.
 
 - Each page and form is compared with its row in `testlab/lighthouse/scores.json` (performance,
   accessibility, best practices, SEO). A score below its recorded one fails. A page below its row
@@ -368,6 +368,8 @@ dispatch with `release_verify=true`.
   its row. The check is green when every shard and `lighthouse-merge` are green.
 - `tests/repo/test_lighthouse_pages.py` fails when a GET page route of the console has no line in
   `pages.txt`, or a line matches no page route or does not answer 200 (a level id the console does not have).
+  It also fails when `scores.json` has no row for a listed page and form, a row for a page not
+  listed, or a row below 1.00 without its `reason`.
 
 Record the scores (a new page, a Chrome bump) on the runner, never on a PC:
 

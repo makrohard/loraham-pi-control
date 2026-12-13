@@ -2,11 +2,15 @@
 of the app has at least one line, and every line is a page the app serves."""
 from __future__ import annotations
 
+import json
+
 from werkzeug.exceptions import HTTPException
 
 import repo_paths
 
 PAGES = repo_paths.REPO / "testlab" / "lighthouse" / "pages.txt"
+SCORES = repo_paths.REPO / "testlab" / "lighthouse" / "scores.json"
+CATS = {"performance", "accessibility", "best-practices", "seo"}
 
 # GET routes that are not pages a browser renders, each with its reason.
 EXEMPT = {
@@ -52,3 +56,13 @@ def test_every_page_route_has_a_line_and_every_line_is_a_page(web, monkeypatch):
     assert [(line, code) for line in lines if (code := client.get(line).status_code) != 200] == []
     assert sorted(rules - covered - EXEMPT.keys()) == []
     assert sorted(EXEMPT.keys() - rules) == []           # an exemption names a route that exists
+
+
+def test_every_listed_page_has_a_recorded_row_per_form_and_a_row_below_1_its_reason():
+    lines = [line.strip() for line in PAGES.read_text().splitlines() if line.strip()]
+    scores = json.loads(SCORES.read_text())
+    assert {kind: sorted(forms) for kind, forms in scores.items()} == {kind: ["desktop", "mobile"] for kind in lines}
+    rows = [(kind, form, row) for kind, forms in scores.items() for form, row in forms.items()]
+    assert [(k, f) for k, f, row in rows if set(row) - {"reason"} != CATS] == []
+    assert [(k, f) for k, f, row in rows
+            if any(row[c] < 1 for c in CATS) and not str(row.get("reason", "")).strip()] == []
