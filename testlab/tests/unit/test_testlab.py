@@ -1219,9 +1219,16 @@ def test_power_and_populate_without_an_overlay_refuse_before_any_work(tmp_path, 
     assert not r.ok and r.summary == "No manifest overlay (run `lhpc-testlab reset`)." and installed == []
 
 
+def _no_stack_runs(monkeypatch):
+    """No stack runs in a unit test: the reset's stop sweep asks each stack, which reads the HOST's process table (a
+    lab leg of another run made these tests fail)."""
+    monkeypatch.setattr(ControllerService, "stack_running", lambda self, sid: False)
+
+
 def _reset_harness(monkeypatch, svc) -> list:
     """Drive the public ops.reset up to its overlay step with no daemon, port or network; returns the install
     recorder (every install fails: a reset that passed its overlay step must stop there, before adopt/clone)."""
+    _no_stack_runs(monkeypatch)
     for name in ("_respawn_gpsd", "_prepare_aprs_sink"):         # spawn a fake process: no daemons in a unit test
         monkeypatch.setattr(ops, name, lambda *a, **k: None)
     monkeypatch.setattr(ops, "_prepare_pyshims", lambda *a, **k: None)      # builds the shim tree (slow, unused)
@@ -2071,6 +2078,7 @@ def test_a_failed_binary_install_shows_its_own_details_in_the_reset_output(tmp_p
     from lhpc.core.service_base import ActionResult
     make_lab_root(tmp_path, monkeypatch)
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    _no_stack_runs(monkeypatch)
     real_install = ControllerService.install
 
     def install(self, sid, *a, **k):
