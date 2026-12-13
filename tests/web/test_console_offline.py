@@ -118,7 +118,8 @@ def _get(sock, path, cookie="", timeout=10.0):
 def _served(app, sock, threads):
     """A real Waitress server on a unix socket, served by a loop thread. On exit it stops the worker threads, then
     closes every socket on the loop's OWN thread (closing them from the test thread races the loop's select(): EBADF
-    there, reported on another test) and waits for the loop to end."""
+    there, reported on another test) and waits for the loop to end. The queued close waits on `gate` until our
+    trigger write is done: a worker's pending wake-up can run it in between, and our write then hits a closed fd."""
     from waitress import wasyncore
     from waitress.server import create_server
     server = create_server(app, unix_socket=sock, unix_socket_perms="600", threads=threads)
@@ -128,7 +129,14 @@ def _served(app, sock, threads):
         yield
     finally:
         server.task_dispatcher.shutdown()
-        server.trigger.pull_trigger(lambda: wasyncore.close_all(server._map))
+        gate = threading.Lock()
+
+        def close():
+            with gate:
+                wasyncore.close_all(server._map)
+
+        with gate:
+            server.trigger.pull_trigger(close)
         loop.join(10)
     assert not loop.is_alive(), "the server loop did not end"
 

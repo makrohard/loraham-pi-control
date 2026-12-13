@@ -201,8 +201,9 @@ _WAITRESS_SERVER = re.compile(r"\bcreate_server[(]")
 
 
 def test_a_real_waitress_server_in_a_test_is_served_through_one_helper():
-    """A test starts and stops a real Waitress server only through test_console_offline.py's `_served`: closing the
-    server's sockets from the test thread races its loop's select() (EBADF in that thread, reported on another test).
+    """One literal construction site of a real Waitress server, in test_console_offline.py (its `_served`): closing
+    the server's sockets from the test thread races its loop's select() (EBADF in that thread, reported on another
+    test). A line scan, so it does not tell a call moved elsewhere in that file, a comment or `create_server (` apart.
     A second user reuses `_served` (moved to a shared module), never a copy."""
     hits = []
     for top in ("tests", "testlab", "demo"):
