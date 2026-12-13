@@ -208,7 +208,9 @@ def _send(tmp_path, srv, path=True, send_delay=0.0, cancel_delay=0.0, patch=(), 
           rpckey=False, python=True, rpc_patch=(), patch_re=(), reply=None):
     """RTSEND_PY as the kit holds it (its port the stub's; `patch` / `rpc_patch`: (old, new) edits of RTSEND_PY /
     RNSRPC_PY), the node's shared instance an rnsfake.Rpc of `kind` (badreply: answering `reply`) on its config dir, the node's interpreter the fake python
-    (and the base's rnpath stub of the same scenario): the python's (returncode, stdout, seconds) and what MeshChat got."""
+    (and the base's rnpath stub of the same scenario): the python's (returncode, stdout, (whole, after_post)) and what
+    MeshChat got. `whole` runs from the form's start (its interpreter start-up included) to its exit; `after_post` from
+    the send POST's arrival at MeshChat to the exit (None when nothing was posted): the part on the form's own clock."""
     root = _runtime(tmp_path)
     bindir, cfg = _node(root)
     paths = [DEST if path else "ff" * 16]
@@ -228,12 +230,13 @@ def _send(tmp_path, srv, path=True, send_delay=0.0, cancel_delay=0.0, patch=(), 
         if python:
             rnsfake.fake_python(tmp_path, bindir)
             rnsfake.cli(tmp_path, bindir, "rnpath", kind, paths)
-        t = time.monotonic()  # wallclock: how long the form ran (its own clock is under test)
+        t = time.monotonic()  # wallclock: the form's start (start-up before its t0 included)
         r = subprocess.run([sys.executable, "-c", code, DEST, NONCE, rpc], env=_env(tmp_path, LHPC_RUNTIME_ROOT=str(root),
                            PYTHONPATH=f"{REPO}:{REPO}/testlab"), stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=60, check=False)
-        secs = time.monotonic() - t  # wallclock: as above
-    return r.returncode, r.stdout, secs, _MeshChat.seen
+        end = time.monotonic()  # wallclock: the form's exit
+    seen = _MeshChat.seen
+    return r.returncode, r.stdout, (end - t, end - seen[0][0] if seen else None), seen
 
 
 @pytest.mark.slow
@@ -252,18 +255,18 @@ def test_the_send_is_opportunistic_and_cancelled_at_t0_plus_8(tmp_path, meshchat
 @pytest.mark.parametrize("delay", [6.0, 30.0])                       # late, and never within the run
 def test_a_late_or_unanswered_send_is_late_and_never_cancelled(tmp_path, meshchat, delay):
     # red-before (G1 row 237 B2): the 8 s ran from the POST's return, an unbounded POST held the clock
-    rc, out, secs, seen = _send(tmp_path, meshchat, send_delay=delay)
+    rc, out, (_whole, after_post), seen = _send(tmp_path, meshchat, send_delay=delay)
     assert rc == 5 and out.startswith("LATE: no send answer within 5 s") and [p for _, p, _ in seen] == [
-        "/api/v1/lxmf-messages/send"] and secs < 7
+        "/api/v1/lxmf-messages/send"] and after_post < 7
 
 
 @pytest.mark.slow
 @pytest.mark.wallclock("a send whose headers come at 3 s and its body at 6 s: each read within the 5 s socket timeout")
 def test_a_send_answered_after_5_s_in_parts_is_late_and_never_cancelled(tmp_path, meshchat):
     # red-before (d7f86ac8, G2 row 240 B2): no clock read after the send: SENT, CANCEL 8.0 cancelled, exit 0
-    rc, out, secs, seen = _send(tmp_path, meshchat, send_delay=3.0, body_delay=3.0)
+    rc, out, (_whole, after_post), seen = _send(tmp_path, meshchat, send_delay=3.0, body_delay=3.0)
     assert rc == 5 and out.startswith("LATE: the send answered after 6.") and "SENT" not in out, (rc, out)
-    assert [p for _, p, _ in seen] == ["/api/v1/lxmf-messages/send"] and secs < 7.5
+    assert [p for _, p, _ in seen] == ["/api/v1/lxmf-messages/send"] and after_post < 7.5
 
 
 @pytest.mark.slow
@@ -271,9 +274,10 @@ def test_a_send_answered_after_5_s_in_parts_is_late_and_never_cancelled(tmp_path
 def test_a_hung_cancel_is_ended_by_the_interval_timer_at_t0_plus_9_5(tmp_path, meshchat):
     # the cancel's own 1.5 s timeout widened to 30 s, so the HTTP timeout cannot end it first (G1 row 238 B1: a
     # signal.alarm(9.5) raised TypeError)
-    rc, out, secs, _seen = _send(tmp_path, meshchat, cancel_delay=30.0, patch=[('/cancel", {}, 1.5)', '/cancel", {}, 30)')])
+    rc, out, (whole, after_post), _seen = _send(tmp_path, meshchat, cancel_delay=30.0,
+                                                patch=[('/cancel", {}, 1.5)', '/cancel", {}, 30)')])
     assert rc == -signal.SIGALRM and out.startswith("SENT ") and "CANCEL" not in out, (rc, out)
-    assert 9.3 <= secs <= 11.5
+    assert whole >= 9.3 and after_post <= 11.5  # start-up only lengthens `whole`; `after_post` starts after t0
 
 
 @pytest.mark.slow
