@@ -35,7 +35,7 @@
       (state === "done" ? "ok" : (state === "failed" ? "failed" : "stopped")));
   }
 
-  function appendLog(el, chunk, curOffset, setOffset) {
+  function appendLog(el, chunk, curOffset) {
     if (!el || !chunk || typeof chunk.offset !== "number") return curOffset;
     if (chunk.offset < curOffset) { el.textContent = ""; curOffset = 0; }
     if (chunk.data) {
