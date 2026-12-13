@@ -596,14 +596,30 @@ def _no_fake_spawn_of_a_host_pid(monkeypatch):
     System is injected. A fake spawn that returns a possible pid (4321) records a host process as LHPC's own
     when the host runs it. A pid below `radios_fixture.NO_PID` that is not a child of this process fails the
     test where it is captured; `pytest.fail` is a BaseException, so no `except Exception` hides it.
+    A pid one of Lifecycle's two real spawns returned is this process's own child even when it has already
+    ended and been reaped (its Popen is dropped on return, so /proc no longer names its parent): those pids are
+    recorded at the spawn and pass; a test's fake spawn replaces the wrapper, so its pid is still checked.
     Proven by tests/repo/test_suite_hygiene.py::test_a_fake_spawn_pid_never_names_a_host_process."""
-    real = Lifecycle._capture_identity
+    real, real_spawn, real_post = Lifecycle._capture_identity, Lifecycle._real_spawn, Lifecycle._spawn_post_runner
+    spawned = set()
+
+    def spawn(self, *args, **kwargs):
+        pid = real_spawn(self, *args, **kwargs)
+        spawned.add(pid)
+        return pid
+
+    def post_runner(self, *args, **kwargs):
+        pid, arm = real_post(self, *args, **kwargs)
+        spawned.add(pid)
+        return pid, arm
 
     def capture(self, pid):
-        if isinstance(pid, int) and pid < NO_PID and _ppid(pid) != os.getpid():
+        if isinstance(pid, int) and pid < NO_PID and pid not in spawned and _ppid(pid) != os.getpid():
             pytest.fail(f"a fake spawn returned pid {pid}, a possible host process: return radios_fixture.NO_PID")
         return real(self, pid)
     monkeypatch.setattr(Lifecycle, "_capture_identity", capture)
+    monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
+    monkeypatch.setattr(Lifecycle, "_spawn_post_runner", post_runner)
 
 
 @pytest.fixture(autouse=True)
