@@ -329,7 +329,8 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   sockets keep their dedicated-UID model and are exempt.
 - **Web.** Loopback bind only; every serving mode rejects an empty, malformed or unrelated `Host`
   with 400 before any session or CSRF work; mutations are POST + CSRF token + explicit confirm; every
-  response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+  page and data answer carries `Cache-Control: no-store` (versioned scripts, styles and icons are cached
+  until the version changes); every response carries `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and a `Content-Security-Policy` locked to `'self'` (with
   `base-uri`/`frame-ancestors` `'none'`); per-stack config paths stay inside `config/stacks/`.
   A POST the browser marks as sent from another site or another port of the box (`Sec-Fetch-Site`)

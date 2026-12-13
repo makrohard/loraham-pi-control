@@ -3,6 +3,8 @@ breadcrumb · header (pill + tabs, no "reload" pill: approved removal) · the pa
 from /api/logpreview/<source> with the page's history depth (?lines=300; the tree's preview stays 30)."""
 from __future__ import annotations
 
+import re
+
 import pytest
 from htmlq import parse
 
@@ -22,7 +24,7 @@ def test_each_static_log_page_has_the_shell(web, url, source):
     [path] = body.find("p", class_="logpath")
     assert path.text.strip() and body.find("pre", class_="logbox")
     assert ">reload<" not in html                                            # the reload pill is gone (approved removal)
-    assert '<script src="/static/logs.js" defer></script>' in html
+    assert re.search(r'<script src="/static/logs\.js\?v=[0-9a-f]{12}" defer></script>', html)   # versioned URL
     if source == "firewall":                                                 # its tmpfs note under the path
         assert "tmpfs" in body.text and html.index("logpath") < html.index("tmpfs")
 

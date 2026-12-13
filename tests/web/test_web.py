@@ -3,6 +3,9 @@ headers, loopback binding, and proof that page loads are read-only."""
 
 from __future__ import annotations
 
+import re
+import shutil
+
 import marker_fixture
 
 
@@ -86,6 +89,56 @@ def test_dashboard_ok_and_headers(web):
     assert "default-src 'self'" in csp and "script-src 'self'" in csp
     assert "connect-src 'self'" in csp   # allows the live-monitor fetch polling
     assert b"LoRaHAM Pi Control" in resp.data
+
+
+_STATIC_REF = re.compile(r'(?:src|href)="(/static/[^"]*)"')
+_VERSIONED = re.compile(r"/static/[\w./-]+\?v=[0-9a-f]{12}")
+_IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+@pytest.mark.parametrize("url", ["/", "/stacks?open=kiss"])
+def test_every_static_ref_on_a_page_is_versioned(web, url):
+    # cache policy: a script, style or icon URL names its file's version, so the browser may keep it until it changes
+    refs = _STATIC_REF.findall(web(guard=ReadOnlyGuard).get(url).get_data(as_text=True))
+    assert refs and [r for r in refs if not _VERSIONED.fullmatch(r)] == [], refs
+
+
+def test_a_versioned_static_url_is_cached_until_it_changes(web):
+    client = web(guard=ReadOnlyGuard)
+    [ref] = {r for r in _STATIC_REF.findall(client.get("/").get_data(as_text=True)) if "/style.css?" in r}
+    resp = client.get(ref)
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == _IMMUTABLE
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"                     # the other headers stay
+
+
+@pytest.mark.parametrize("query", ["", "?v=000000000000"])
+def test_a_static_url_without_the_current_version_revalidates(web, query):
+    resp = web(guard=ReadOnlyGuard).get("/static/style.css" + query)
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-cache"
+
+
+@pytest.mark.parametrize("url, status", [("/", 200), ("/api/system", 200), ("/stacks/nope", 404),
+                                         ("/static/nope.js", 404)])
+def test_pages_data_and_errors_stay_no_store(web, url, status):
+    resp = web(guard=ReadOnlyGuard).get(url)
+    assert resp.status_code == status and resp.headers["Cache-Control"] == "no-store"
+
+
+def test_a_static_file_changed_on_disk_gets_a_new_version(web, tmp_path):
+    client = web(guard=ReadOnlyGuard)
+    static = tmp_path / "static"
+    shutil.copytree(client.application.static_folder, static)
+    client.application.static_folder = str(static)
+
+    def style_ref():
+        [ref] = {r for r in _STATIC_REF.findall(client.get("/").get_data(as_text=True)) if "/style.css?" in r}
+        return ref
+    before = style_ref()
+    (static / "style.css").write_text((static / "style.css").read_text() + "\n/* changed */\n")
+    after = style_ref()
+    assert after != before                                                         # no restart needed
+    assert client.get(after).headers["Cache-Control"] == _IMMUTABLE
+    assert client.get(before).headers["Cache-Control"] == "no-cache"               # the old version revalidates
 
 
 def test_stack_detail_ok(web):
@@ -315,7 +368,7 @@ def test_updating_page_is_static_no_script(monkeypatch, web, csrf):
     r = c.post("/self-update/apply", data={"_csrf": csrf(c), "confirmed": "yes"})
     assert r.status_code == 200
     doc = parse(r.get_data(as_text=True))
-    assert scripts(r) <= shared and not any(s.endswith("updating.js") for s in shared)
+    assert scripts(r) <= shared and not any(s.split("?")[0].endswith("updating.js") for s in shared)
     assert "Return to the console" in doc.text and doc.find("a", href="/")
 
 
@@ -2779,7 +2832,7 @@ def test_the_removed_settings_panel_stays_removed(web):
     c = web(guard=ReadOnlyGuard)
     for path in ("/", "/stacks", "/stacks?open=daemon&cfg=daemon"):
         srcs = [s["src"] or "" for s in parse(c.get(path).get_data(as_text=True)).find("script")]
-        assert srcs and not any(s.endswith("stackparams.js") for s in srcs), path
+        assert srcs and not any(s.split("?")[0].endswith("stackparams.js") for s in srcs), path
 
 
 def test_a_blocked_or_pending_spawn_flashes_and_returns(tmp_path, monkeypatch, web, csrf):

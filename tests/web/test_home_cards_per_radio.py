@@ -132,7 +132,8 @@ def test_every_movable_card_has_one_move_button_outside_its_details(web, tmp_pat
         scope = doc.within(card)
         assert len(scope.find("button", class_="dnd-move")) == 1, card["data-card"]
         assert not any(doc.within(d).find("button", class_="dnd-move") for d in scope.find("details")), card["data-card"]
-    assert [s["src"] for s in doc.find("script") if (s["src"] or "").endswith("/dashdnd.js")] == ["/static/dashdnd.js"]
+    srcs = [s["src"] for s in doc.find("script") if (s["src"] or "").split("?")[0].endswith("/dashdnd.js")]
+    assert len(srcs) == 1 and srcs[0].startswith("/static/dashdnd.js?v="), srcs   # rule-10: a versioned URL: the fixed path and a generated file hash
 
 
 def _none_card(doc):

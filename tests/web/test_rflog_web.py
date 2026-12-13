@@ -50,7 +50,7 @@ def _owner_values(paths):
 
 
 def _scripts(doc):
-    return [s["src"] or "" for s in doc.find("script")]
+    return [(s["src"] or "").split("?")[0] for s in doc.find("script")]      # the path, without the version query
 
 
 # ---- the switches at the bottom of the page ---------------------------------------------------

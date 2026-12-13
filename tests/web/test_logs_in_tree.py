@@ -192,7 +192,7 @@ def test_a_log_entry_is_a_closed_panel_with_reload_and_a_status_line(tmp_path, w
                          r"</noscript>", block), mid                          # without JS: a short note
     page = [a["href"] for a in doc.find("a", class_="pagelink")]
     assert "/logs/meshcom-bridge" in page and "/logs/meshcom-bridge?job=r1/rf-meshcom.log&radio=r1" in page   # #75
-    assert any(s.endswith("/logpanel.js") for s in (x["src"] for x in parse(_html(c, "/stacks")).find("script")
+    assert any(s.split("?")[0].endswith("/logpanel.js") for s in (x["src"] for x in parse(_html(c, "/stacks")).find("script")
                                                     if x["src"]))
 
 

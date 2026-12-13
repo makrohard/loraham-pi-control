@@ -47,7 +47,7 @@ def test_monitor_before_settings_and_the_form_where_it_was(web, tmp_path):
     form = settings.find("form", action="/gps")                             # the form, unchanged
     assert form and doc.within(form[0]).field_default("gps_source") is not None
     assert all(doc.present(i) for i in ("gps-mon-state", "gps-sky", "gps-nmea-body"))
-    assert any((s["src"] or "").endswith("gps.js") for s in doc.find("script"))   # stacks.html loads it
+    assert any((s["src"] or "").split("?")[0].endswith("gps.js") for s in doc.find("script"))   # stacks.html loads it
 
 
 @pytest.mark.contract

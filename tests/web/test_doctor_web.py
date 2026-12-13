@@ -351,7 +351,7 @@ def test_doctor_reissue_shows_its_result_and_the_passphrase_once_on_the_doctor_p
     assert [a["href"] for a in scope.find("a")] == ["/webserver/cert/phone/download"]   # loopback: the download
     assert "Bundle ready — download it now from this loopback session." in scope.text
     assert doc.find("code", id="one-time-passphrase") == [] and pw not in doc.text.replace(pw, "", 1)  # shown once
-    assert "/static/confirm.js" in [s["src"] for s in doc.find("script")]
+    assert any((s["src"] or "").startswith("/static/confirm.js?v=") for s in doc.find("script"))   # rule-10: a versioned URL: the fixed path and a generated file hash
     _r, doc2, block2 = _fix_block(client, path, query)               # the same URL again: nothing left to show
     assert block2 is None and doc2.by_id("controller-doctor") and pw not in doc2.text
 

@@ -52,6 +52,7 @@ from flask import (
 from flask import g as _g
 from flask.globals import request_ctx
 from markupsafe import Markup
+from werkzeug.security import safe_join as _safe_join
 
 from lhpc.adapters.web import submenus as _submenus
 from lhpc.adapters.web.oneshot import OneShot
@@ -250,6 +251,30 @@ _SECURITY_HEADERS = {
         "base-uri 'none'; frame-ancestors 'none'"
     ),
 }
+
+
+# A versioned static URL (`?v=<key>`) is cached by the browser until the file changes; the key is the first 12 hex
+# of the file's sha256, kept per path with the (mtime_ns, size) it was read at, so an update in place gets a new key
+# without a restart. Pages and data stay `no-store` (_SECURITY_HEADERS).
+_STATIC_IMMUTABLE = "public, max-age=31536000, immutable"
+_static_keys: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def _static_key(folder: str | None, filename: str) -> str | None:
+    """The cache key of a static file, or None when it is missing or unreadable (its URL then carries no `v`)."""
+    path = _safe_join(folder, filename) if folder and filename else None
+    if path is None:
+        return None
+    try:
+        st = _os.stat(path)
+        stamp = (st.st_mtime_ns, st.st_size)
+        known = _static_keys.get(path)
+        if known is None or known[0] != stamp:
+            with open(path, "rb") as fh:
+                known = _static_keys[path] = (stamp, _hashlib.sha256(fh.read()).hexdigest()[:12])
+    except OSError:
+        return None
+    return known[1]
 
 
 def _refuse(text: str, status: int) -> NoReturn:
@@ -601,10 +626,22 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         except Exception:
             return {"disk_notice": None}
 
+    @app.url_defaults
+    def _static_version(endpoint, values):
+        if endpoint == "static" and "v" not in values:
+            key = _static_key(app.static_folder, values.get("filename", ""))
+            if key:
+                values["v"] = key
+
     @app.after_request
     def _set_headers(response):
         for key, value in _SECURITY_HEADERS.items():
             response.headers[key] = value
+        if request.endpoint == "static" and response.status_code in (200, 304):
+            # the current version's URL is cached for a year; any other static URL revalidates (ETag -> 304)
+            sent = request.args.get("v")
+            current = _static_key(app.static_folder, (request.view_args or {}).get("filename", ""))
+            response.headers["Cache-Control"] = _STATIC_IMMUTABLE if sent and sent == current else "no-cache"
         return response
 
     @app.before_request
