@@ -49,11 +49,7 @@ class LimitUnavailable(Exception):
 # ---- the limits (§2), read from the product, never restated --------------------------------
 
 def _l1_stall():
-    try:
-        from . import progress  # type: ignore[attr-defined]
-    except ImportError:
-        raise LimitUnavailable("L1 (build stall) is lhpc.core.progress.STALL_S, which this tree "
-                               "does not have (F42)") from None
+    from . import progress
     return float(progress.STALL_S)
 
 
