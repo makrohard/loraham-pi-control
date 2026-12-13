@@ -427,23 +427,24 @@ def test_a_signal_during_a_cleanup_after_the_client_ended_lets_it_finish(tmp_pat
             os.kill(_pid(member), signal.SIGKILL)
 
 
-@pytest.mark.wallclock("a real step shell under a 4 s cleanup bound, signalled 3 s into it; waits bounded at 15 s")
+@pytest.mark.slow                       # ~8 s of real waits
+@pytest.mark.wallclock("a real step shell under an 8 s cleanup bound, signalled 6 s into it; waits bounded at 15 s")
 def test_a_signal_late_in_a_cleanup_keeps_its_one_deadline(tmp_path):
     """G2-TESTSD B3/B6: a TERM that ended the step from inside a client's normal-end cleanup left the name to the EXIT
     cleanup, which started its deadline over: up to twice LHPC_CLEAN_S, past the runner's KILL. The signal is held
     and the cleanup ends by its own deadline (its loop, one last removal and a poll)."""
     member = tmp_path / "member.pid"
     proc = _step(tmp_path, f"lhpc_wait_for {PREFIX}x bash -c '(trap \"\" TERM INT; exec tail -f /dev/null) "
-                           f"& echo $! > {member}; echo started'", mode="exits", LHPC_CLEAN_S="4")
+                           f"& echo $! > {member}; echo started'", mode="exits", LHPC_CLEAN_S="8")
     try:
         _started(proc)
         _wait_calls(tmp_path, "rm -f ", 1)
         first = time.monotonic()                             # wallclock: the cleanup's first removal
-        time.sleep(3)                                        # wallclock: 3 s into its 4 s bound
+        time.sleep(6)                                        # wallclock: 6 s into its 8 s bound (>= 1 s each side)
         proc.send_signal(signal.SIGTERM)
         assert proc.wait(15) == 143
-        took = time.monotonic() - first                      # wallclock: against the bound; a restart takes 7 s
-        assert took < 5.5, f"the cleanup ended {took:.1f} s after its first removal: its deadline started over"
+        took = time.monotonic() - first                      # wallclock: against the bound; a restart takes 14 s
+        assert took < 11, f"the cleanup ended {took:.1f} s after its first removal: its deadline started over"
         assert "was killed" in _rest(proc)
         assert _ended(_pid(member)), "the group's member outlived the cleanup"
     finally:
