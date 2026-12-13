@@ -117,9 +117,9 @@ class FirewallOpsMixin:
         validate the candidate BEFORE persisting anything."""
         cfg = self.config()
         if fwcfg is None:
-            fwcfg = getattr(cfg, "firewall", None)
-        mode = getattr(fwcfg, "mode", "secure-default")
-        selected = set(getattr(fwcfg, "allow_endpoints", ()) or ())
+            fwcfg = cfg.firewall
+        mode = fwcfg.mode
+        selected = set(fwcfg.allow_endpoints or ())
         mapped, _unmapped = self._fw_listener_endpoints()
 
         endpoints = []
@@ -129,10 +129,10 @@ class FirewallOpsMixin:
                                            self._fw_resolve_scope(s, c, e, band=b, inst=i), selected, self._paths)
 
         proxy = self._fw_proxy_ingress(cfg,
-                                       ap_managed=bool(getattr(fwcfg, "ap_enabled", False)))
-        ap = {"enabled": bool(getattr(fwcfg, "ap_enabled", False)),
-              "interface": getattr(fwcfg, "ap_interface", "") or "",
-              "cidr": getattr(fwcfg, "ap_cidr", "") or ""}
+                                       ap_managed=bool(fwcfg.ap_enabled))
+        ap = {"enabled": bool(fwcfg.ap_enabled),
+              "interface": fwcfg.ap_interface or "",
+              "cidr": fwcfg.ap_cidr or ""}
         extra = _op.to_extra_allow(_op.rows_of(fwcfg, self._system.etc_root))
         return {"schema": _fw.CANDIDATE_SCHEMA, "mode": mode, "endpoints": endpoints,
                 "proxy_ingress": proxy, "ap": ap, "extra_allow": extra}
@@ -1161,7 +1161,7 @@ class FirewallOpsMixin:
         id, resolved proto/port, deny flag, selection, whether it exposes non-loopback), the
         locked SSH + proxy-ingress rows, AP controls, foreign-firewall recommendation, and the
         three script paths for the cmdboxes. `st`: the page's own `firewall_status()`, if it has one."""
-        fwcfg = getattr(self.config(), "firewall", None)
+        fwcfg = self.config().firewall
         st = self.firewall_status() if st is None else st
         cand = st.get("candidate") or self.firewall_candidate()   # the status already built it
         rows, seen_ids = [], set()
@@ -1224,7 +1224,7 @@ class FirewallOpsMixin:
         from .config import FirewallConfig
         try:
             with _cfg.config_lock(self._paths):
-                cur = getattr(self.config(), "firewall", None) or FirewallConfig()
+                cur = self.config().firewall
                 try:
                     if mode is not None and mode not in _cfg.FIREWALL_MODES:
                         raise validators.ValidationError(f"invalid firewall mode {mode!r}")
