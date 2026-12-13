@@ -12,7 +12,7 @@ import pytest
 import repo_paths
 
 _EXPORT = ("pyproject.toml", "tests/conftest.py", "tests/repo_paths.py", "tests/band_socket_guard.py",
-           "tests/af_unix_path_guard.py", "tests/ci_env.py")
+           "tests/af_unix_path_guard.py", "tests/ci_env.py", "tests/radios_fixture.py")
 
 
 @pytest.mark.parametrize("ci, outcome", [(None, "skipped"), ("0", "skipped"), ("False", "skipped"),
