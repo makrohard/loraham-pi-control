@@ -15,12 +15,18 @@ WORDS = {
     # word: (census pattern, its home)
     "up states": (r"RunState\.(RUNNING|DEGRADED), RunState\.(DEGRADED|RUNNING)", "lhpc/core/model.py"),
     "radio id": (re.escape("r[1-9][0-9]?"), "lhpc/core/commands.py"),
+    "utc stamp": (re.escape("%Y-%m-%dT%H:%M:%SZ"), "lhpc/core/utcstamp.py"),
     "own rid": (r"getattr\(.+, *['\"]rid['\"], *(''|\"\")\)", "lhpc/core/commands.py"),
 }
 ALLOWED: dict = {
     # word: {(file, stripped line text): count}  # reason
     "up states": {},
     "radio id": {},
+    "utc stamp": {   # module budget at its limit: the import line would wrap (plan R-F): stays
+        ("lhpc/core/service_auto_install.py",
+         'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())'): 2,
+        ("lhpc/core/service_auto_install.py", 'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",'): 1,
+    },
     "own rid": {   # module budget at its limit and no plain `from . import` line to join (plan R-F): stays
         ("lhpc/core/service_identity.py",
          'if band and not getattr(inst, "rid", "") and self.stack_bands(self.stack_of(target) or target):'): 1,

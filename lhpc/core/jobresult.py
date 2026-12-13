@@ -12,42 +12,27 @@ exception after settling the attempt."""
 
 from __future__ import annotations
 
-import calendar
 import contextlib
 import fcntl
 import json
 import re
 import stat as _stat
 import sys
-import time
 
 from . import runtime_fs, validators
 from .paths import PathContainmentError
+from .utcstamp import _TS_RE, parse_epoch, stamp
 
 _DIR = ("state", "jobresults")
 _MARKER_MAX = 64 * 1024
 _OPS = ("build", "test", "install", "start", "restart")
 _STATES = ("starting", "running", "done", "failed", "unsafe")
 _TERMINAL = ("done", "failed", "unsafe")
-_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 _ATTEMPT_RE = re.compile(r"^[0-9a-f]{8,64}$")
 _LOG_RE = re.compile(r"^[0-9A-Za-z._-]{1,120}\.log$")
 _KEY_RE = re.compile(r"^[0-9A-Za-z._:/-]{1,200}$")     # canonical reslock source keys
 _MAX_KEYS = 64
 _MAX_DETAIL = 400
-
-
-def _now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
-def parse_epoch(ts) -> int | None:
-    if not (isinstance(ts, str) and _TS_RE.match(ts)):
-        return None
-    try:
-        return calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ"))
-    except (ValueError, OverflowError):
-        return None
 
 
 def _path(paths, log: str):
@@ -199,7 +184,7 @@ def reserve(paths, log, attempt_id, op, target, stack, source_keys) -> bool:
     keys = sorted({k for k in (source_keys or []) if isinstance(k, str) and _KEY_RE.match(k)})[:_MAX_KEYS]
     d = {"op": op, "target": str(target)[:120], "stack": str(stack)[:120], "log": log,
          "attempt_id": attempt_id, "state": "starting", "startup_unverified": True, "admitted": False,
-         "source_keys": keys, "started_at": _now(), "finished_at": "", "detail": ""}
+         "source_keys": keys, "started_at": stamp(), "finished_at": "", "detail": ""}
     with _locked(paths, log) as ok:
         if not ok:
             return False
@@ -234,7 +219,7 @@ def terminalize(paths, log, attempt_id, state, detail="", driver_ident=None,
         return False
 
     def _f(d):
-        nd = {**d, "state": state, "finished_at": _now(),
+        nd = {**d, "state": state, "finished_at": stamp(),
               "detail": str(detail)[:_MAX_DETAIL], "startup_unverified": False}
         nd.pop("driver_ident", None)
         nd.pop("refusal", None)
@@ -284,7 +269,7 @@ def recover(paths, log, attempt_id) -> bool:
               "detail": ("recovered — " + d.get("detail", ""))[:_MAX_DETAIL]}
         nd.pop("driver_ident", None)
         if not _TS_RE.match(nd.get("finished_at", "")):
-            nd["finished_at"] = _now()
+            nd["finished_at"] = stamp()
         return _write(paths, log, nd)
 
 

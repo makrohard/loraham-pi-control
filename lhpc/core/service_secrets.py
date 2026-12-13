@@ -12,7 +12,7 @@ import stat
 import time
 from pathlib import Path
 
-from . import instances
+from . import instances, utcstamp
 from . import rflog as _rflog
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -167,7 +167,7 @@ class SecretsOpsMixin:
             return ActionResult(False, f"Not enough free space for the backup (about {need // 1024} KiB "
                                 "plus 10 % needed). No backup file was written.")
         meta = {"lhpc_version": version, "hostname": host,
-                "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                "created_utc": utcstamp.stamp()}
         try:
             fd = sb.create_file(dirfd, name)
         except FileExistsError:

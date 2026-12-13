@@ -12,7 +12,7 @@ import secrets as _secrets
 import sys
 import uuid
 
-from . import instances, jobs
+from . import instances, jobs, utcstamp
 from .abortflag import AbortFlag
 from .paths import PathContainmentError
 from .service_base import ActionResult, AdmissionRefused, admission_refusal
@@ -123,8 +123,7 @@ _hmac_abort = AbortFlag()
 
 def _hmac_now_utc() -> str:
     """Canonical persisted UTC timestamp — the SAME format the auto-install marker uses."""
-    import time as _t
-    return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
+    return utcstamp.stamp()
 
 
 class HmacOpsMixin:

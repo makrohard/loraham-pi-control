@@ -45,7 +45,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
 
-from . import netbudget, runtime_fs, source_registry, validators
+from . import netbudget, runtime_fs, source_registry, utcstamp, validators
 from .paths import PathContainmentError, Paths
 
 INDEX_SCHEMA = 3                  # index-v3: a list of entries per stack, newest first
@@ -358,7 +358,7 @@ def _utc_stamp(v) -> bool:
     if not isinstance(v, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", v):
         return False
     try:
-        time.strptime(v, "%Y-%m-%dT%H:%M:%SZ")
+        time.strptime(v, utcstamp.FORMAT)
     except ValueError:
         return False
     return True
@@ -406,7 +406,7 @@ def is_newer(entry: IndexEntry, rec, entries) -> bool | None:
     installed = rec.provenance.get("published_at")
     if _utc_stamp(installed):
         return published > installed
-    bound = min([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(rec.installed_at)),
+    bound = min([utcstamp.stamp(rec.installed_at),
                  *(e.published_at for e in entries if e.sha256 == rec.artifact_sha256 and _utc_stamp(e.published_at))])
     return True if published > bound else None
 

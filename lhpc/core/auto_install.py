@@ -26,7 +26,7 @@ import json
 import re
 import time
 
-from . import runtime_fs
+from . import runtime_fs, utcstamp
 from .paths import PathContainmentError, Paths
 
 RUN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -150,7 +150,7 @@ def write_lease(paths: Paths, run_id: str, pid: int, ident: dict,
                 stacks, source_paths) -> bool:
     body = json.dumps({
         "version": 1, "run_id": run_id, "pid": int(pid),
-        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "started_at": utcstamp.stamp(),
         "ident": {k: ident[k] for k in
                   ("starttime", "pgid", "sid", "exec", "argv_fp", "argv_len")},
         "stacks": sorted(stacks), "source_paths": sorted(source_paths)}, indent=1)
@@ -296,7 +296,7 @@ RES_PHASES = ("spawning", "spawned", "claimed", "orphan-risk")
 def _reservation_body(run_id: str, pid: int, ident: dict, phase: str,
                       child: str = "") -> str:
     d = {"version": 1, "run_id": run_id, "pid": int(pid), "phase": phase,
-         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+         "created_at": utcstamp.stamp(),
          "ident": {k: ident[k] for k in
                    ("starttime", "pgid", "sid", "exec", "argv_fp", "argv_len")}}
     if child:
@@ -390,7 +390,7 @@ def write_orphan_risk(paths: Paths, run_id: str, pid: int, reason: str,
     body = json.dumps({
         "version": 1, "run_id": run_id, "pid": int(pid) if pid else 1,
         "phase": "orphan-risk", "reason": reason,
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "created_at": utcstamp.stamp(),
         "ident": {k: (ident or {}).get(k, "") for k in
                   ("starttime", "pgid", "sid", "exec", "argv_fp", "argv_len")}},
         indent=1)
@@ -416,7 +416,7 @@ def clear_reservation(paths: Paths) -> bool:
 def new_marker(run_id: str, mode: str, source: str, tests: bool, tx: bool,
                stacks: list) -> dict:
     return {"version": 1, "run_id": run_id,
-            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "started_at": utcstamp.stamp(),
             "finished_at": "", "state": "preparing", "mode": mode, "source": source,
             "tests": bool(tests), "tx": bool(tx),
             "log": log_name_for(run_id) + ".log",       # informational only, never opened

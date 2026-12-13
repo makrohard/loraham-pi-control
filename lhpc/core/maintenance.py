@@ -15,7 +15,7 @@ import json
 import time
 from enum import Enum
 
-from . import runtime_fs
+from . import runtime_fs, utcstamp
 from .paths import PathContainmentError
 
 RECORD = ("state", "maintenance.json")
@@ -103,7 +103,7 @@ def run(svc) -> dict:
             outcome, message = Outcome.FAILED, f"{type(exc).__name__}: {exc}"
         out[name] = (outcome, _one_line(message))
     try:
-        record(svc._paths, out, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        record(svc._paths, out, utcstamp.stamp())
     except (OSError, PathContainmentError) as exc:
         out["record"] = (Outcome.FAILED, _one_line(f"{RECORD[-1]} not written: {exc}"))
     return out
@@ -167,7 +167,7 @@ def failing(paths) -> list[tuple[str, str, str]]:
     newest = max((e.get(k, {}).get("at", "") for e in tasks.values()
                   for k in ("last_success", "last_failure")), default="")
     try:
-        age = time.time() - calendar.timegm(time.strptime(newest, "%Y-%m-%dT%H:%M:%SZ"))
+        age = time.time() - calendar.timegm(time.strptime(newest, utcstamp.FORMAT))
     except ValueError:
         age = 0.0                                  # no pass time to judge: nothing more to say
     if state == "ok" and age > STALE_S:

@@ -22,6 +22,7 @@ from . import (
     stable_lane,
     stackupdates,
     task_hide,
+    utcstamp,
     validators,
     web_client,
 )
@@ -1021,7 +1022,7 @@ class MaintenanceOpsMixin:
         """Bounded parse of the canonical persisted UTC timestamp -> epoch seconds, or None."""
         import calendar
         try:
-            return calendar.timegm(time.strptime(str(ts), "%Y-%m-%dT%H:%M:%SZ"))
+            return calendar.timegm(time.strptime(str(ts), utcstamp.FORMAT))
         except (ValueError, TypeError):
             return None
 

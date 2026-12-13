@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from lhpc.core import commands, known_bands
+from lhpc.core import commands, known_bands, utcstamp
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
@@ -369,7 +369,7 @@ class DemoService(ControllerService):
         import time
 
         from lhpc.core import radio_start, rflog
-        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        ts = utcstamp.stamp()
         for sid, rid, band, cid, _pid, _argv, _eps in self._projection():
             logs = {radio_start.start_log_name(cid, band, rid): [
                 f"{ts} [demo] {cid} started for {sid}@{rid} on {band} MHz (simulated; no radio in the browser)",

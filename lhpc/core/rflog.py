@@ -23,10 +23,9 @@ import hashlib
 import json
 import math
 import re
-import time
 from dataclasses import dataclass
 
-from . import commands
+from . import commands, utcstamp
 
 RF_LOG_PARAM = "rf_log"
 RADIO_FILE = "rf-daemon.log"
@@ -281,7 +280,7 @@ def parse_line(line: str) -> dict:
             return rec
         ts = obj.get("timestamp")
         try:
-            iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ts))) if ts else ""
+            iso = utcstamp.stamp(int(ts)) if ts else ""
         except (TypeError, ValueError, OverflowError, OSError):
             iso = ""
 

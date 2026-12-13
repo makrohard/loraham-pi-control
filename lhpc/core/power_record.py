@@ -14,9 +14,8 @@ from __future__ import annotations
 import logging
 import os
 import re
-import time
 
-from . import runtime_fs
+from . import runtime_fs, utcstamp
 from .paths import PathContainmentError, Paths
 
 RECORD = ("logs", "power-actions.log")
@@ -34,7 +33,7 @@ def client_name(dn) -> str:
 
 
 def line(kind: str, client_dn, now: float | None = None) -> str:
-    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() if now is None else now))
+    stamp = utcstamp.stamp(now)
     return f"{stamp} power {kind} requested by client {client_name(client_dn)}"
 
 
