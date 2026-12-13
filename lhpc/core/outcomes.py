@@ -75,11 +75,6 @@ def applied_ok(results) -> bool:
     return bool(results) and all(r.ok and r.verified for r in results)
 
 
-def any_blocking(results) -> bool:
-    """True if any result is a hard non-success (blocks dependent/parent actions)."""
-    return any(r.outcome in _NON_SUCCESS for r in results)
-
-
 # Non-success outcomes that are a genuine PROBLEM (as opposed to MANUAL_REQUIRED, which is the
 # expected result for an interactive/systemd component the operator launches themselves).
 _HARD_NON_SUCCESS = frozenset({
