@@ -2143,7 +2143,7 @@ class WebserverOpsMixin:
         if not hatch_ok:
             return ActionResult(
                 False, "configuration applied, but the bind change needs an nginx restart, which the web "
-                "console cannot do, and the restart watcher is missing or out of date: run "
+                "console cannot do, and the restart watcher could not be verified: run "
                 "`lhpc self-update --repair-integration` once, or `lhpc webserver apply` from a shell.",
                 next_commands=["lhpc self-update --repair-integration", "lhpc webserver apply"])
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)

@@ -1540,7 +1540,7 @@ def test_plumbing_flag_refuses_without_invocation_id(argv, method, unit, use, tm
 
     assert main(argv) == 2
     out = capsys.readouterr().out
-    assert "runs only from" in out and unit in out and use in out and "INVOCATION_ID" in out, out
+    assert f"is for {unit}" in out and unit in out and use in out and "INVOCATION_ID" in out, out
     assert not called                                          # no service call at all
     assert all(r.read_text() == "request\n" for r in requests)  # nothing claimed
     assert nginx_conf.read_bytes() == b"server { listen 0.0.0.0:8443; }\n"  # nginx config untouched

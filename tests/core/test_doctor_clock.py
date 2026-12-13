@@ -31,7 +31,8 @@ def test_doctor_names_why_the_clock_is_not_verified(tmp_path, monkeypatch, state
     # where a time source may already have set the clock and only the verification failed (P1.19
     # round 1: the advice must name that path, not only the clock and its source).
     assert "certificate operations refuse" in line[0]
-    assert "verification" in line[0]
+    remedy = line[0].rsplit("; ", 1)[-1]
+    assert "fix the clock" in remedy and "or its verification" in remedy, line[0]
     assert "until a time source" not in line[0]
 
 

@@ -75,7 +75,7 @@ def _unit_plumbing_refusal(flag: str, unit: str, use: str):
     authentication boundary. Returns the exit code 2 when refused, else None."""
     if os.environ.get("INVOCATION_ID"):
         return None
-    print(f"ERR   {flag} runs only from a systemd service like {unit} (INVOCATION_ID not set). Use {use} instead.")
+    print(f"ERR   {flag} is for {unit} (INVOCATION_ID not set). Use {use} instead.")
     return 2
 
 
@@ -91,7 +91,7 @@ def _web_job_gate(svc, web: str, expected: str, op: str, target: str, aid: str) 
         print(f"web {op}: the job's result name does not match this target — refusing (nothing changed).")
         return 3
     if not webjob_gate.verify_tracked(svc.paths, web, op, target, aid, _os.getpid()):
-        print(f"web {op}: the console did not register this job — refusing (nothing changed).")
+        print(f"web {op}: could not confirm job registration — refusing (nothing changed).")
         return 3
     if not jobresult.mark_gate_passed(svc.paths, web, aid):
         print(f"web {op}: could not mark the job as started — refusing (nothing changed).")
@@ -1072,7 +1072,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws.add_argument("--firewall-boot-gate", action="store_true", help=argparse.SUPPRESS)
     ws_sub = p_ws.add_subparsers(dest="ws_cmd")
     ws_sub.add_parser("status", help="Cached webserver status (read-only)")
-    ws_sub.add_parser("verify", help="Check the webserver setup and save the result")
+    ws_sub.add_parser("verify", help="Check webserver settings and status and save the result.")
     ws_sub.add_parser("apply", help="Validate + activate (reload) the current config")
     ws_sub.add_parser("start-service", help="Generate the config and enable/start nginx (run from a shell, not a unit)")
     ws_sub.add_parser("disable-remote", help="Disable remote exposure (bind loopback)")

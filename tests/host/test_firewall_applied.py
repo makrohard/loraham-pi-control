@@ -834,7 +834,7 @@ def test_a_saved_page_port_conflict_is_never_preopened_and_is_shown(tmp_path, mo
     why = {"console": "meshcom@r1: it is the console's port", "shared": "graywolf@r1, meshcom@r1: the pages share it",
            "listener-later": "meshcom@r1: kiss@r1/loraham-kiss-tnc listens on it"}[case]
     assert len(lines) == 1 and f"page port {port} of {why}" in lines[0] and "not pre-opened" in lines[0] \
-        and "save the page on another port" in lines[0], lines
+        and "existing rules may still allow" in lines[0] and "save the page on another port" in lines[0], lines
     assert (svc._page_ports()["graywolf@r1"] if case != "shared" else svc._page_ports()["meshtastic@r1"]) in rows
 
 
