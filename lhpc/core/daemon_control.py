@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
-from . import known_bands
+from . import commands, known_bands
 from .probes import System
 
 _READ_TIMEOUT = 1.0
@@ -169,16 +169,13 @@ def _prefer_run_socket(run: str, tmp: str) -> str:
         return tmp
 
 
-_RID = re.compile(r"r[1-9][0-9]?")
-
-
 # radio_start.socket_key's "" (ledger L27): a hardware list exists and does not name one radio for the band.
 NO_SOCKET = "no daemon socket: the hardware list names no one radio for this band"
 
 
 def _valid_key(key) -> bool:
     """A daemon key: a band 433/868 (a 0.13.x daemon) or a radio id r1..r99 (stage L5), as conf_socket takes."""
-    return known_bands.is_known(key) or (isinstance(key, str) and _RID.fullmatch(key) is not None)
+    return known_bands.is_known(key) or commands.is_rid(key)
 
 
 def conf_socket(band: str) -> str:
@@ -186,7 +183,7 @@ def conf_socket(band: str) -> str:
     `loraconf-<rid>.sock`, W3-1) or a band 433/868 (a 0.13.x daemon's `loraconf<band>.sock`, which is never
     read as any radio's socket, W3-6). Any other key is refused, so a direct caller can never construct an
     arbitrary path. Each path prefers /run/loraham, else /tmp (W3-3)."""
-    if isinstance(band, str) and _RID.fullmatch(band):
+    if commands.is_rid(band):
         return _prefer_run_socket(f"/run/loraham/loraconf-{band}.sock", f"/tmp/loraconf-{band}.sock")
     if not known_bands.is_known(band):
         raise InvalidBand(f"invalid band {band!r} (allowed: {', '.join(known_bands.ALL)}, or a radio id r1..r99)")

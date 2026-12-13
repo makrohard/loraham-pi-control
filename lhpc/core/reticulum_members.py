@@ -25,7 +25,7 @@ TIMEOUT_S = 20.0                      # one node RPC round (attach / detach / re
 VIEW_TIMEOUT_S = 3.0                  # a page's one interface list (a hung RPC never holds a render)
 RPC_RETRY_S = 2.0                     # the node's RPC after an owner start: retried until the start deadline
 RPC_DEADLINE_S = 60.0                 # = rns's readiness_timeout: the bound of that wait (plan §1c, a25 N2)
-_LISTED = re.compile(r"\[LoRa (r[1-9][0-9]?)\]$")
+_LISTED = re.compile(rf"\[LoRa ({commands.RID_PATTERN})\]$")
 
 
 def _comp(svc):

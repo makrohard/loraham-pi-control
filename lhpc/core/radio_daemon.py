@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
-from . import known_bands
+from . import commands, known_bands
 from . import radios as radios_mod
 from .paths import PathContainmentError
 
@@ -22,7 +22,6 @@ BUSY_PREFIX = "[CH341] refused: BUSY:"       # A:308
 BUSY_DELAYS_S = (2.5, 5.0, 10.0)             # A:308
 SPI_VERIFY_S = 4.0                           # A:301
 DAEMON_BINARY = "loraham_daemon"
-_RID = re.compile(r"r[1-9][0-9]?")
 
 
 class Tri(str, Enum):
@@ -49,7 +48,7 @@ class DaemonProc:
 
 def socket_paths(rid: str, socket_dir: str) -> SocketPaths:
     """A radio's three sockets; ValueError when rid is no r1 … r99 or a path exceeds SOCKET_PATH_MAX bytes."""
-    if not (isinstance(rid, str) and _RID.fullmatch(rid)):
+    if not commands.is_rid(rid):
         raise ValueError(f"{rid!r} is no radio id")
     paths = SocketPaths(*(os.path.join(socket_dir, f"{p}-{rid}.sock") for p in ("loraconf", "lora", "loraf")))
     for p in (paths.conf, paths.data, paths.frame):
@@ -117,7 +116,7 @@ def parse_daemon_proc(pid: int, argv) -> DaemonProc:
         return DaemonProc(pid, "unknown", reason="the command line cannot be read")
     ids, bands = _option(argv, "--id"), _option(argv, "--radio")
     if ids:
-        if len(ids) == 1 and _RID.fullmatch(ids[0]):
+        if len(ids) == 1 and commands.is_rid(ids[0]):
             return DaemonProc(pid, "id", rid=ids[0], band=bands[0] if len(bands) == 1 and known_bands.is_known(bands[0]) else "")
         return DaemonProc(pid, "unknown", reason=f"--id {ids!r} is not exactly one radio id")
     if len(bands) == 1 and known_bands.is_known(bands[0]):
@@ -387,7 +386,7 @@ def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), f
         return _unstartable(state, old_config)
     by_id = {r.id: r for r in state.radios}
     if rid_given:
-        if not _RID.fullmatch(rid):
+        if not commands.is_rid(rid):
             return _refuse(f"{rid!r} is not r1..r99")
         r = by_id.get(rid)
         if r is None:
@@ -430,7 +429,7 @@ def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), f
 
 def stop_targets(rid, procs, owned_pids) -> StopPlan:
     """What a per-rid stop signals (W4-7): only a verified own `--id <rid>` process; the rest is named."""
-    if not (isinstance(rid, str) and _RID.fullmatch(rid)):
+    if not commands.is_rid(rid):
         raise ValueError(f"{rid!r} is not r1..r99")
     owned = {p for p in owned_pids if type(p) is int}
     signal, named = [], []

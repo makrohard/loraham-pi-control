@@ -14,10 +14,12 @@ SKIP = ("lhpc/data/meshcore_host/",)      # a separate package: its own pyprojec
 WORDS = {
     # word: (census pattern, its home)
     "up states": (r"RunState\.(RUNNING|DEGRADED), RunState\.(DEGRADED|RUNNING)", "lhpc/core/model.py"),
+    "radio id": (re.escape("r[1-9][0-9]?"), "lhpc/core/commands.py"),
 }
 ALLOWED: dict = {
     # word: {(file, stripped line text): count}  # reason
     "up states": {},
+    "radio id": {},
 }
 
 

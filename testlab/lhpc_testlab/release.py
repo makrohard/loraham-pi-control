@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from lhpc.core import build_regression as br
+from lhpc.core import commands
 from lhpc.core.assets import asset_path
 from lhpc_testlab import data_path
 from lhpc_testlab.testing import named, run_lhpc
@@ -1027,7 +1028,7 @@ def start_component(env: dict, component: str, timeout: float = 900.0, *,
 def _openhop_dirs(root) -> str:
     """The openHop dirs of THIS runtime root as a regex: the template's `state/openhop` and every listed instance's
     `state/<rid>/openhop` (the repeater's state_dir default `{runtime}/state/{instance_dir}openhop`)."""
-    return re.escape(str(pathlib.Path(root) / "state")) + r"/(?:r[1-9][0-9]?/)?openhop/"
+    return re.escape(str(pathlib.Path(root) / "state")) + rf"/(?:{commands.RID_PATTERN}/)?openhop/"
 
 
 def plugin_managers(root) -> list[tuple[int, pathlib.Path]]:

@@ -12,8 +12,6 @@ import re
 
 from . import commands, known_bands, platforms, radio_models, radios, resources
 
-_RID_RE = re.compile(r"r[1-9][0-9]?")
-
 
 def stack_bands(stack) -> tuple:
     """The bands a stack can run on, from its manifest: a component's `bands`, else its components' fixed bands."""
@@ -734,7 +732,7 @@ def holder_keys(svc, blocker: dict) -> list:
     of the holder on the claim's band, else the holder with `<rid>` for the operator to fill in (a process without an
     ownership record; G1-C60-RE: never a guess)."""
     sid = blocker.get("holder_stack", "")
-    if m := re.search(r"\.(r[1-9][0-9]?)$", str(blocker.get("resource", ""))):
+    if m := re.search(rf"\.({commands.RID_PATTERN})$", str(blocker.get("resource", ""))):
         return [f"{sid}@{m.group(1)}"]
     if (rid := blocker.get("rid", "")) and f"{sid}@{rid}" in running_keys(svc, sid):
         return [f"{sid}@{rid}"]
@@ -748,7 +746,7 @@ def way_out(svc, holder: str, resource: str, band: str, rid: str = "") -> str:
     one for any other key; its stack when none is known), or, for a radio, use another radio."""
     sid = svc.stack_of(holder) or ""
     radio = resource.startswith("loraham.radio.")
-    run, own = ([] if radio else stop_keys(svc, sid)), re.search(r"[.-](r[1-9][0-9]?)$", resource)
+    run, own = ([] if radio else stop_keys(svc, sid)), re.search(rf"[.-]({commands.RID_PATTERN})$", resource)
     keys = (holder_keys(svc, {"holder_stack": sid, "resource": resource, "band": band, "rid": rid}) if radio
             else ([k for k in run if k == f"{sid}@{own.group(1)}"] or [sid]) if own else run) or [sid]
     return f"stop {' and '.join(keys)}" + (" or use another radio" if radio else "")
@@ -1076,7 +1074,7 @@ def instance_rels(paths, stack, rels, keep: int, base: tuple = ()) -> list:
         if key not in on_disk:
             try:
                 on_disk[key] = [n for n, _link in runtime_fs.scandir_nofollow(paths, paths.under(*base, *key))
-                                if commands._RID_RE.fullmatch(n)]
+                                if commands.is_rid(n)]
             except PathContainmentError:
                 on_disk[key] = []
 

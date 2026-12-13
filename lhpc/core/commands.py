@@ -52,7 +52,8 @@ class CommandError(Exception):
 
 
 PORT_STEP, PORT_RADIOS = 133, 64     # DEC-W348: rN's port is base + 133 x (n - 1), for r1..r64
-_RID_RE = re.compile(r"r[1-9][0-9]?")
+RID_PATTERN = r"r[1-9][0-9]?"
+_RID_RE = re.compile(RID_PATTERN)
 
 
 def is_rid(value) -> bool:
@@ -185,7 +186,7 @@ def _param_raw(p, params, inst: Instance) -> str:
     return raw
 
 
-_RFLOG = re.compile(r"\{runtime\}/logs/r[1-9][0-9]?/rf-daemon\.log")
+_RFLOG = re.compile(rf"\{{runtime\}}/logs/{RID_PATTERN}/rf-daemon\.log")
 
 
 def expand_argv(tokens, comp, params, op, runtime: str, source: str,

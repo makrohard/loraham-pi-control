@@ -26,12 +26,13 @@ import re
 import time
 from dataclasses import dataclass
 
+from . import commands
+
 RF_LOG_PARAM = "rf_log"
 RADIO_FILE = "rf-daemon.log"
-_RID = re.compile(r"r[1-9][0-9]?")
 # a radio's own RF log one level under logs/: the daemon's per radio, and a listed instance's of a stack that may run
 # instances (7f: kiss and meshcore write logs/{instance_dir}rf-<x>.log; chat writes none)
-RADIO_JOB = re.compile(r"(r[1-9][0-9]?)/(rf-daemon|rf-kiss|rf-meshcore|rf-meshcom|rf-meshtastic|rf-reticulum)\.log")   # K7: every instance
+RADIO_JOB = re.compile(rf"({commands.RID_PATTERN})/(rf-daemon|rf-kiss|rf-meshcore|rf-meshcom|rf-meshtastic|rf-reticulum)\.log")   # K7: every instance
 GROUP = "RF-Logs"
 ON, OFF = "on", "off"
 MAX_BYTES = 5 * 1024 * 1024         # the writers' cap; LHPC applies it to meshtastic itself
@@ -71,7 +72,7 @@ class Entry:
 
     def radio_job(self, rid) -> str | None:
         """The radio's own job `<rid>/rf-daemon.log` (W7-8a, B4-D23), only for r1..r99 and a per-radio entry."""
-        if self.per_radio and isinstance(rid, str) and _RID.fullmatch(rid):
+        if self.per_radio and commands.is_rid(rid):
             return f"{rid}/{RADIO_FILE}"
         return None
 
@@ -170,7 +171,7 @@ def resolve_job(surface: str, rid: str = "") -> tuple[Entry, str]:
     per_instance = e.per_radio or e.instanced
     if not rid and per_instance:
         raise ValueError(f"'{surface}' logs per radio: name one, lhpc rflog {surface}@<rid>")
-    if job is None or (rid and not per_instance) or (rid and not _RID.fullmatch(rid)):
+    if job is None or (rid and not per_instance) or (rid and not commands.is_rid(rid)):
         raise ValueError(f"'{surface}@{rid}' has no RF log" if rid else f"'{surface}' has no RF log")
     return e, job
 
@@ -359,7 +360,7 @@ def radio_jobs(paths) -> tuple:
     registered band-less jobs (DEC-W384bo). A radio directory that vanishes meanwhile is skipped; an unreadable one is
     named, `rN (reason)` (N4, DEC-W384bs), never a silent success. An absent logs/ has none."""
     try:
-        dirs = sorted(d for d in paths.under("logs").iterdir() if _RID.fullmatch(d.name) and d.is_dir() and not d.is_symlink())
+        dirs = sorted(d for d in paths.under("logs").iterdir() if commands.is_rid(d.name) and d.is_dir() and not d.is_symlink())
     except FileNotFoundError:
         return [], []
     jobs, unreadable = [], []

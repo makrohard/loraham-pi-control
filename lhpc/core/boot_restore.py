@@ -14,12 +14,11 @@ items. Band policy: the ownership record's band, else the manifest's fixed band;
 from __future__ import annotations
 
 import json
-import re
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import known_bands, procident, runtime_fs
+from . import commands, known_bands, procident, runtime_fs
 from .paths import PathContainmentError, Paths
 
 JOURNAL_VERSION = 1
@@ -61,12 +60,9 @@ def new_item(item_id: str, kind: str, *, target: str = "", band: str = "",
             "state": "pending", "result": None, "prune": None, **({"rid": rid} if rid else {})}
 
 
-_RID = re.compile(r"r[1-9][0-9]?")
-
-
 def rid_of(value) -> str:
     """A record's radio id when it is one (r1..r99), else "" (the record then reads as pre-0.14.0)."""
-    return value if isinstance(value, str) and _RID.fullmatch(value) else ""
+    return value if commands.is_rid(value) else ""
 
 
 def instance_key(stack: str, rid: str) -> str:
