@@ -31,7 +31,7 @@
         {% endif %}
         {% if gps_global.running %}
           <p class="depnote depnote-warn">In use by {{ gps_global.running|join(', ') }} — stop it before
-            changing the source; its claims and generated config came from the current one.</p>
+            changing the source.</p>
         {% endif %}
         {% for sid, keys in (gps_global.legacy or {}).items() %}
           <p class="depnote">{{ sid }} still has old per-stack position values

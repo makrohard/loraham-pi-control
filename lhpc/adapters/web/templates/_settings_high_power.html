@@ -4,9 +4,8 @@
     switch admits 21-22 (daemon 1.5.0); unknown: selectable, with a warning. -#}
 <details class="advcfg" id="high-power-daemon">
             <summary>High-power +20 dBm permission · {{ view.high_power[0].rid }}</summary>
-            <p class="muted">Allow <code>POWER=20</code> on an SX127x radio, <code>21</code>–<code>22</code> on a Meshstick. Default off; the radio's daemon
-              must be restarted for a change to take effect, and a running daemon keeps
-              the permission it was started with. <strong>At +20 dBm the transmit duty cycle must
+            <p class="muted">Allow <code>POWER=20</code> on an SX127x radio, <code>21</code>–<code>22</code> on a Meshstick. Default off; a change takes
+              effect when the radio's daemon restarts. <strong>At +20 dBm the transmit duty cycle must
               not exceed 1 %</strong> (SX1276/7/8 datasheet §5.4.3), the antenna VSWR must stay
               ≤ 3:1, and the chip needs suitable supply and cooling. <strong>LHPC does not measure
               or enforce the duty cycle.</strong> Outside-spec operation can damage hardware —

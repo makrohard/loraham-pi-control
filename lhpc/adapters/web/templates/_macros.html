@@ -174,7 +174,7 @@
 {% if g.main %}{% set comp, st = g.main %}
   <span class="col-status"><span class="badge badge-{{ st.run_state.value }}">{{ st.run_state.value }}</span></span>
   {# A fetched-package stack (deb) has no source, so its version cell is free for the deb pill. #}
-  <span class="col-version">{% if st.source_version %}<span class="pill mono"{% if st.source_state.value == "binary" %} title="installed from a verified prebuilt artifact (sha256-checked); build and host tests need the source channel"{% endif %}>{{ st.source_version }}</span>{% elif g.fetched_ver and g.fetched_ver.installed %}<span class="pill" title="fetched package version (from the build marker)">deb {{ g.fetched_ver.installed }}</span>{% endif %}</span>
+  <span class="col-version">{% if st.source_version %}<span class="pill mono"{% if st.source_state.value == "binary" %} title="installed from a verified prebuilt artifact (sha256-checked); build and host tests need the source channel"{% endif %}>{{ st.source_version }}</span>{% elif g.fetched_ver and g.fetched_ver.installed %}<span class="pill" title="installed package version">deb {{ g.fetched_ver.installed }}</span>{% endif %}</span>
 {% else %}
   <span class="col-status"><span class="badge badge-{{ g.state }}">{{ g.state }}</span></span>
 {% endif %}
@@ -291,7 +291,7 @@
    row and a listed copy's settings share (cleanup C7). #}
 {% macro restart_note(rr) %}
   {% if rr.unsafe %}
-    <span class="ver ver-yellow">Restart required (safe-side)</span> — {{ rr.reason }}
+    <span class="ver ver-yellow">Restart required (marker damaged)</span> — {{ rr.reason }}
   {% else %}
     <span class="ver ver-yellow">Restart required</span> — saved
     {{ 'compile-time' if rr.mode == 'build' else 'start-time' }} settings

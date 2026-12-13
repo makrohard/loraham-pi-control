@@ -381,7 +381,7 @@ try:
         ("#1", "/", "r1", True, "LoRaHAM Daemon"),
         ("#2", "/", "r1", True, '<span class="pill">kiss@r1</span>'),
         ("#2", "/", "r1", True, _re.compile(r'value="restart">\s*<input type="hidden" name="target" value="kiss@r1"')),
-        ("#2", "/", "r1", False, "No launch record or argv names the radio"),
+        ("#2", "/", "r1", False, "Cannot tell which radio"),
         ("#3", "/", "r1", True, '<span class="pill">graywolf@r1</span>'),
         ("#17", "/hardware/radio/r1", "", True, "stop graywolf@r1 and stop kiss@r1"),
         ("#3", "/", "r1t", True, "Graywolf APRS station Web UI ↗ running"),   # the web UI pill in the row's box header

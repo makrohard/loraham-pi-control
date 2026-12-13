@@ -97,8 +97,8 @@ def plan_exposure(cfg: WebserverConfig) -> dict:
         # Not exposing: a non-loopback bind is contradictory — refuse it to avoid an
         # accidental listener.
         if bind_is_remote:
-            problems.append("remote_exposed is false but bind is non-loopback; refuse "
-                            "(set bind=127.0.0.1 or enable remote exposure explicitly)")
+            problems.append("remote_exposed is false but bind is non-loopback: set bind=127.0.0.1 "
+                            "or enable remote exposure")
         return {"remote": False, "problems": problems, "danger": "none",
                 "public": False, "cidrs": list(cfg.allowed_cidrs),
                 "no_auth": cfg.access_mode == "no-auth", "cleartext": cfg.scheme == "http"}
@@ -493,14 +493,13 @@ def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: st
             w.append({"level": "warn", "text": "Remote exposure is enabled but the listener is still "
                                                "loopback-only — run Apply to rebind nginx to 0.0.0.0."})
         else:            # "absent" — and `live_scope is None` (nothing proven) honestly lands here too
-            w.append({"level": "warn", "text": "Remote exposure is enabled but no listener is active — "
-                                               "start-service, or apply/repair the webserver."})
+            w.append({"level": "warn", "text": "Remote exposure is enabled but no listener is active — run "
+                                               "`lhpc webserver start-service`, or apply/repair the webserver."})
     elif live_scope == "exposed":
         # Desired disabled, but the LIVE listener is still off-loopback — the common saved-but-not-applied
         # state. Reporting "disabled — loopback only" here would lie about what is actually reachable.
-        w.append({"level": "warn", "text": "Remote exposure is disabled in desired config, but the live "
-                                           f"listener on port {port} is still exposed (off-loopback) — "
-                                           "run Apply to cease it."})
+        w.append({"level": "warn", "text": f"Remote exposure is disabled, but the listener on port {port} "
+                                           "is still exposed — run Apply to close it."})
     else:
         w.append({"level": "info", "text": "Remote exposure is disabled — listening on loopback only."})
     return w
@@ -1079,8 +1078,8 @@ def reload(system, paths: Paths) -> tuple:
     must direct the operator to install/repair (operator context only). Returns one of:
     ('reloaded'|'failed'|'repair_required', message)."""
     if not nginx_master_active(paths):
-        return "repair_required", ("nginx master not active — install/repair the webserver "
-                                   "service in operator context (the web process never starts it)")
+        return "repair_required", ("LHPC nginx master not confirmed active — install or repair the webserver "
+                                   "service from the operator shell")
     conf = str(paths.under(*NGINX_CONF))
     res = system.runner.run(["nginx", "-s", "reload", "-c", conf], _NGINX_VALIDATE_TIMEOUT_S)
     if getattr(res, "not_found", False):

@@ -536,8 +536,8 @@ def test_g1_w2_re_a_radio_the_list_does_not_have_is_said_and_picks_none(tmp_path
     r = c.get("/stacks?radio=r9&open=kiss")
     doc = parse(r.get_data(as_text=True))
     assert r.status_code == 200 and doc.present("radio-refused")
-    assert " ".join(doc.by_id("radio-refused").text.split()) == ("?radio=r9: r9 is not a radio of the hardware list. No "
-                                                                  "radio is picked on this page: choose one in each selector.")
+    why = " ".join(doc.by_id("radio-refused").text.split())
+    assert "r9" in why and "hardware list" in why and "choose one in each selector" in why, why
     selects = [doc.within(s) for s in doc.find("select", name="target")]
     assert selects and all([(o["value"], o.has_attr("disabled")) for o in s.find("option") if o.has_attr("selected")]
                            == [("", True)] for s in selects)

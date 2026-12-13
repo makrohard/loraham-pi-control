@@ -29,7 +29,7 @@
   {% endif %}
 
   {% if not snapshot.runtime_root_exists %}
-    <p class="banner">Runtime root not installed — run this first:</p>
+    <p class="banner">Runtime root is not bootstrapped yet — run this first:</p>
     {{ cmdbox('bootstrap', 'lhpc bootstrap') }}
   {% endif %}
   {% if observed_conflicts %}

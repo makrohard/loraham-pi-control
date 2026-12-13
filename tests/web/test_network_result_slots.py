@@ -91,3 +91,22 @@ def test_a_scanned_networks_join_slot_names_the_network_not_its_place(web, tmp_p
                              {"ssid": "Other", "signal": 60, "security": "WPA2"}]))
     later = dict(join_slots([{"ssid": "Other", "signal": 61, "security": "WPA2"}]))
     assert len(first) == 2 and first["Other"] == later["Other"] and first["Cafe"] != first["Other"], (first, later)
+
+
+def test_network_page_addresses_use_the_configured_scheme_and_port(web, tmp_path):
+    # red on f291e888b: the Current line and the .local address said https://, the phone-friendly ones
+    # https://...:8443
+    from lhpc.core import config as _config
+    c = _client(web, tmp_path, [])
+    _config.save_webserver_config(Paths(runtime_root=tmp_path), scheme="http", port=9443, access_mode="no-auth")
+    for fqdn, n in (("zero2w-ref.home.lan", 2), ("", 3)):
+        view = dict(_view([]), mode="client", active={"name": "HomeNet", "address": "192.168.1.7/24"},
+                    outcome={"uuid": "aaaa-1111", "ok": True, "ssid": "HomeNet", "address": "192.168.1.7/24",
+                             "fqdn": fqdn, "console": "off"})
+        with patch.object(ControllerService, "network_view", lambda self, v=view: v), \
+                patch.object(ControllerService, "network_supported", lambda self: True):
+            body = c.get("/stacks").get_data(as_text=True)
+        shown = [a for a in re.findall(r"<code>(\w+://[^<]*)</code>", body)
+                 if "zero2w-ref" in a or "192.168.1.7" in a]
+        assert len(shown) == n, shown              # the Current line + the last join's address(es)
+        assert all("http://" in a and ":9443" in a and ":8443" not in a for a in shown), shown

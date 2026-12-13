@@ -370,7 +370,7 @@ def test_doctor_reissue_from_a_remote_peer_offers_no_download(web, csrf):
     path, query = _reissue(client, csrf, **far)
     _r, _doc, (_block, scope) = _fix_block(client, path, query, **far)
     assert scope.find("a") == [] and [c.text for c in scope.find("code", class_="doctor-passphrase")] == [given[0][1]]
-    assert "a NEW bundle can be downloaded only from a loopback session" in scope.text
+    assert "downloaded only from a loopback session" in scope.text
 
 
 def test_doctor_reissue_needs_the_revocation_confirmed(web, csrf):

@@ -11,9 +11,8 @@
       {%- if firewall_view.mode == 'secure-default' %}{% for r in firewall_view.open_ports if r.on and r['from'] == 'anywhere' and r is not ssh_row %}
       <span class="pill pill-bad fw-anywhere">{{ r.name }} open to anywhere</span>{% endfor %}{% endif %}</summary>
     <div class="body">
-      <p class="muted">lhpc renders the ruleset; you apply it with one sudo command (the console
-        never runs privileged commands). It never edits your own firewall configuration, and an
-        lhpc allow never guarantees reachability — a foreign chain may still drop.</p>
+      <p class="muted">lhpc writes the ruleset; you apply it with one sudo command. It never edits
+        your own firewall configuration; a foreign firewall chain may still drop what lhpc allows.</p>
 
       {# ---- Policy: read-only view of the EFFECTIVE config right now ---- #}
       <div class="stackrow-wrap">

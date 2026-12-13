@@ -28,7 +28,7 @@
           <tr><th>Access-Point rules</th><td>{% if firewall_view.ap.enabled %}enabled — {{ firewall_view.ap.interface or 'wlan0' }} / {{ firewall_view.ap.cidr }}
             {% else %}<span class="muted">off</span>{% endif %}</td></tr>
         </table>
-        <p class="muted">The raw live ruleset is root-owned; the console cannot read it, so the state
-          above is the configured policy plus the root-written verification (Config/Boot/Live).</p>
+        <p class="muted">The console cannot read the live ruleset: the state
+          above is the saved policy plus its last verification (Config/Boot/Live).</p>
         </section>
       </details>

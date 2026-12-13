@@ -353,8 +353,8 @@
                   {% call(part) comp_row(c, s, "", rfline if c.id == 'loraham-daemon' else '', r.rid, key=key) %}{% if part == 'act' %}
                     {% if c.state in ('running', 'degraded', 'booting', 'starting') and (c.optional or c.interactive) %}{{ comp_act('stop', c.id ~ at, 'Stop') }}{% endif %}
                   {% elif c.interactive and c.state not in ('running', 'degraded') %}{{ interactive_cmd(c, s, "", 'runc-' ~ c.id ~ '-' ~ key, (c.commands or {}).get(r.rid, '')) }}{% endif %}{% endcall %}{% endfor %}</ul>
-                <p class="muted" id="noinst-{{ key }}-{{ s.id }}">No launch record or argv names the radio {{ s.name }}
-                  runs on. Stop asks for {{ s.id }}{{ at }}; a process lhpc does not own is refused, with Kill offered.</p>
+                <p class="muted" id="noinst-{{ key }}-{{ s.id }}">Cannot tell which radio {{ s.name }}
+                  runs on. Stop asks for {{ s.id }}{{ at }}; a process lhpc did not start is refused, with Kill offered.</p>
                 <p class="actrow">{# W370: an orphan keeps its state and its Stop #}
                   <form method="post" action="{{ url_for('action') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -469,7 +469,7 @@
       <div class="wsgroup">
       <div class="wsline fwline">
         <a class="wsname" href="{{ url_for('stacks_overview', open='firewall') ~ '#firewall-row' }}">Firewall</a>
-        <span class="pill pill-{{ firewall.level }}" title="Managed firewall — declared/persistent/live are independent; green needs a verified current-boot live check">{{ firewall.line | replace('Firewall: ', '') }}</span>
+        <span class="pill pill-{{ firewall.level }}" title="Managed firewall — green only when its live rules are verified for this boot">{{ firewall.line | replace('Firewall: ', '') }}</span>
         {% if firewall.foreign %}<span class="pill pill-warn" title="Foreign firewall tables are present — an lhpc allow does not guarantee reachability; a foreign chain may still drop.">foreign rules present</span>{% endif %}
         {% if firewall.has_log %}<a class="logslink hdrlogs" href="{{ url_for('firewall_logs') }}">logs</a>{% endif %}
       </div>
@@ -493,7 +493,7 @@
             {% if w.live_scope == 'absent' %}
               <span class="pill pill-warn wsaddr" title="No process is listening on this port — the service is down; check its logs or restart it.">:{{ w.port }} · listener absent</span>
             {% elif w.live_scope == 'unverified' %}
-              <span class="pill pill-warn wsaddr" title="The service is running, but its live port could not be read from /proc — this is the configured port and may not be the one it is listening on. Restart the service, or check its logs.">:{{ w.port }} · port unverified</span>
+              <span class="pill pill-warn wsaddr" title="The service runs, but its live port could not be read — this is the configured port. Restart the service, or check its logs.">:{{ w.port }} · port unverified</span>
             {% elif w.live_scope == 'exposed' or peer_loopback %}
               <span class="pill pill-{{ w.exposure.level }} wsaddr" title="No authentication — the colour shows who may connect. Copy this address into the client app.">{{ w.addr }} · {{ w.exposure.label }}</span>
             {% else %}

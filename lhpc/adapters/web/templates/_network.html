@@ -3,6 +3,7 @@
    is present (AP-managed box: the lhpc-ap NM profile exists). The id sits on the
    <details class="advcfg"> itself (hash-open JS constraint, see _firewall.html). #}
 {% set nv = network_view %}
+{% set ws_scheme, ws_port = (ws_mon.desired.scheme, ws_mon.desired.port) if ws_mon else ('https', 8443) %}
 <details class="advcfg" id="controller-network"{% if request.args.get('open') == 'network' %} open data-force-open="1"{% endif %}>
   <summary>Network
     {% if nv.mode == 'client' %}<span class="pill pill-ok">{{ nv.active.name }}</span>
@@ -15,12 +16,11 @@
     <p class="muted">This box joins an existing Wi-Fi as a client; its own AP is the safety
       net — back automatically after reboots and whenever the network is unreachable. A
       <strong>preferred</strong> network is re-joined whenever it reappears (the AP drops for
-      up to a minute per retry while it is away). That retry waits while the AP is busy — and for
-      three minutes after it last looked busy — so a phone that briefly drops off does not come
-      back to a missing network. <em>Retry now</em> ignores the wait.</p>
+      up to a minute per retry). Retries wait while the AP is in use and for three minutes
+      after. <em>Retry now</em> ignores the wait.</p>
     <p>Current: <strong>{% if nv.mode == 'client' %}{{ nv.active.name }} ({{ nv.active.address }})
       {% elif nv.mode == 'ap' %}own AP{% else %}no active Wi-Fi{% endif %}</strong>
-      — reachable as <code>https://{{ nv.hostname }}.local:{{ ws_mon.desired.port if ws_mon else 8443 }}</code> on a joined network.</p>
+      — reachable as <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code> on a joined network.</p>
     {% if nv.ap_firewall %}
       <div class="depnote depnote-warn" id="network-ap-firewall">
         {% if nv.ap_firewall.live %}<strong>AP rules not saved:</strong> {{ nv.ap_firewall.line }}{% else %}
@@ -64,12 +64,13 @@
           {% if nv.outcome.ok %}
             joined {{ nv.outcome.ssid or 'network' }} ({{ nv.outcome.address }}).
             {% if nv.outcome.fqdn %}
-              Phone-friendly address: <code>https://{{ nv.outcome.fqdn }}:8443</code> (your
+              Phone-friendly address: <code>{{ ws_scheme }}://{{ nv.outcome.fqdn }}:{{ ws_port }}</code> (your
               router's DNS name — works where .local does not).
             {% else %}
-              Phone-friendly address: <code>https://{{ nv.outcome.address.split('/')[0] }}:8443</code>
+              Phone-friendly address:
+              <code>{{ ws_scheme }}://{{ nv.outcome.address.split('/')[0] }}:{{ ws_port }}</code>
               (your router announced no local DNS domain, so the plain address is the way in
-              from phones; PC/iPhone can use <code>https://{{ nv.hostname }}.local:{{ ws_mon.desired.port if ws_mon else 8443 }}</code>).
+              from phones; PC/iPhone can use <code>{{ ws_scheme }}://{{ nv.hostname }}.local:{{ ws_port }}</code>).
             {% endif %}
             {% if nv.outcome.console == 'applied' %}Console allowed from {{ nv.outcome.cidr }}.{% endif %}
             {% if nv.outcome.console == 'pending' and nv.outcome.firewall_cmd %}

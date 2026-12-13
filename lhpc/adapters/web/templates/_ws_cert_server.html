@@ -7,7 +7,7 @@
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <p class="setting"><label for="ws-tls-clock">Accept unverified clock</label>
             <input id="ws-tls-clock" type="checkbox" name="accept_unverified_clock" value="1">
-            <span class="muted">Only if this box's clock is not synchronised. Certificates will be dated from it. Not the same as confirming a destructive change.</span></p>
+            <span class="muted">Only if this box's clock is not synchronised. Certificates will be dated from it.</span></p>
         <button type="submit" name="_slot" value="slot-ws-renew">Renew server certificate</button>
       </form>
       {{ result_slot('slot-ws-renew') }}

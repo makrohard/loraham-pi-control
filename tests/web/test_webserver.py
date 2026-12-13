@@ -912,7 +912,7 @@ def test_cli_init_status_issue_flow(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "remote_exposed False" in out
     # The exposure-status line now reflects the REAL listener (live /proc): "disabled — loopback only"
-    # when nothing is bound off-loopback, or "disabled in desired config, but the live listener … is
+    # when nothing is bound off-loopback, or "disabled, but the listener … is
     # still exposed" on a machine that happens to have :8443 bound. Both share this stable prefix.
     assert "Remote exposure is disabled" in out
     # issue prints a one-time passphrase, never persisted
@@ -1458,8 +1458,8 @@ def test_monitor_desired_disabled_but_live_listener_exposed_warns(tmp_path):
     # 0.0.0.0, the panel must NOT say "disabled — loopback only" — that is what is actually reachable.
     cfg = WebserverConfig(remote_exposed=False)     # desired disabled…
     view = webserver.monitor_view(_paths(tmp_path), cfg, live_listener_scope="exposed")  # …live exposed
-    assert any(w["level"] == "warn" and "disabled in desired config" in w["text"]
-               and "still exposed" in w["text"] for w in view["warnings"])
+    assert any(w["level"] == "warn" and "disabled" in w["text"] and "still exposed" in w["text"]
+               and "run Apply" in w["text"] for w in view["warnings"])
     assert not any("listens on loopback only" in w["text"] for w in view["warnings"])
     assert view["effective"]["remote_listener"] is True     # honest about what is reachable
 

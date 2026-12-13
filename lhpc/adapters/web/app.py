@@ -1538,7 +1538,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """(rid, band, why) of a page radio `rid` (see `_page_radio`)."""
         row = next((r for r in _radios_mod.load(service.paths).radios if r.id == rid), None) if rid else None
         return ((rid, row.band, "") if row else
-                ("", "", f"{rid} is not a radio of the hardware list") if rid else ("", "", ""))
+                ("", "", f"{rid} is not in the hardware list") if rid else ("", "", ""))
 
     def _stacks_context(*, only_sid=None, bodies=False):
         """The FULL Apps-page render context (all globals every per-stack body/include needs). Shared
@@ -2229,7 +2229,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             _diverged = service.self_update_ff_blocked()
             if st.get("have_upstream") and not st.get("update_available") and not (_dirty or _diverged):
                 # Nothing to update (the panel says "Up to date."): no confirm to stop the console.
-                flash("Already up to date — nothing to update.", "ok")
+                flash("Already up to date.", "ok")
                 return redirect(url_for("stacks_overview") + "#controller-update")
             _ahead, _behind = service.self_update_divergence() if _diverged else (0, 0)
             return _render_stacks(confirm={"dirty": _dirty,
@@ -2616,7 +2616,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 flash(reason or f"{op} could not start.", "warn")
                 return _redirect_for(target, rid)
             if admission == "pending":
-                flash(f"{op} starting — admission not yet confirmed; watch the live output below.", "warn")
+                flash(f"{op} starting — not confirmed running yet; watch the live output below.", "warn")
             elif reason:                                # admitted, with a note (e.g. build-dep-first)
                 flash(reason, "warn")
             else:                                       # admitted
@@ -2632,7 +2632,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if job is None:                             # blocked, or admission_blocked (typed)
                 flash(reason or f"{op} could not start.", "warn")
             elif admission == "pending":
-                flash(f"{op.capitalize()} of '{target}' requested — admission not yet confirmed; "
+                flash(f"{op.capitalize()} of '{target}' requested — not confirmed running yet; "
                       "follow it in the banner.", "warn")
             else:
                 flash(f"{'Restarting' if op == 'restart' else 'Starting'} '{target}' — follow it "
@@ -2720,7 +2720,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if rid is None:
             return ""
         if not any(r.id == rid for r in _radios_mod.load(service.paths).radios):
-            _refuse(f"radio={rid!r} is not a radio of the hardware list", 404 if rid else 400)
+            _refuse(f"radio={rid!r} is not in the hardware list", 404 if rid else 400)
         return rid
 
     @app.get("/logs/<target>")
@@ -3731,8 +3731,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 if peer_is_loopback():
                     flash("Bundle ready — download it now from this loopback session.", "info")
                 else:
-                    flash("Bundle created; a NEW bundle can be downloaded only from a "
-                          "loopback session (remote download is refused).", "warn")
+                    flash("Bundle created; it can be downloaded only from a loopback session.", "warn")
                 return redirect(url_for("stacks_overview", pw=_passphrases.put(pw)) + "#webserver-row")
             flash(r.summary, "err")
         elif op == "reissue":
@@ -3763,8 +3762,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             for line in r.details:
                 flash(line, sev)
             if new and not peer_is_loopback():
-                flash("Bundle created; a NEW bundle can be downloaded only from a loopback session (remote download "
-                      "is refused).", "warn @doctor-fix")
+                flash("Bundle created; it can be downloaded only from a loopback session.", "warn @doctor-fix")
             elif new:
                 flash("Bundle ready — download it now from this loopback session.", "info @doctor-fix")
         return redirect(url_for("menu_page", owner="controller", mid="controller-doctor", fix=f"reissue:{label}",
@@ -3898,10 +3896,9 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
     arm_lease_break_handler()
     if not socket and host not in _LOOPBACK_HOSTS:
         print(
-            f"ERR  refusing to bind '{host}': the operator console is loopback-only "
+            f"ERR  refusing to bind '{host}': the console is loopback-only "
             f"(allowed: {', '.join(sorted(_LOOPBACK_HOSTS))}).\n"
-            "     Non-loopback access would require explicit opt-in, auth and HTTPS\n"
-            "     (or a documented trusted reverse proxy)."
+            "     For remote access run: lhpc webserver expose"
         )
         return 1
     # Productive serving needs Waitress. Refuse FIRST, like the host check above: before the
@@ -3912,10 +3909,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
     except ImportError:
         _waitress_serve = None
     if socket and _waitress_serve is None:
-        print("ERR  waitress is required for productive (Unix-socket) serving but is "
-              "not installed — refusing to start (productive serving must not fall back "
-              "to the Flask development server). Install the declared 'waitress' "
-              "dependency in the venv.")
+        print("ERR  waitress is not installed — refusing to start (the Unix-socket service "
+              "needs it). Install 'waitress' in the venv.")
         return 1
     # Controller-runtime lock (B6): acquire it SHARED, NON-BLOCKING, BEFORE the startup
     # self-check or binding the socket, and hold it for the ENTIRE serving lifetime. If a
@@ -3928,8 +3923,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         _lock_cm = _su.controller_runtime_lock(_resolve_paths(), exclusive=False)
         _lock_cm.__enter__()
     except _su.ControllerRuntimeBusy:
-        print("ERR  a self-update is in progress (controller-runtime lock held) — "
-              "not starting the web server. Retry once self-update finishes.")
+        print("ERR  a self-update is in progress — not starting the web server. "
+              "Retry once it finishes.")
         return 1
     except _su.ControllerRuntimeLockError as exc:
         print(f"ERR  could not acquire the controller-runtime lock ({exc}) — not starting.")
@@ -4057,9 +4052,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         if _waitress_serve is not None:
             _waitress_serve(app, host=host, port=port, threads=8, ident="lhpc")
         else:
-            print("WARN waitress not installed — using the Flask dev server (OK for local "
-                  "interactive use only, NOT the supported productive mode).\n"
-                  "     For the systemd deployment, install 'waitress' in the venv "
+            print("WARN waitress not installed — using the Flask dev server (local use only).\n"
+                  "     For the systemd service, install 'waitress' in the venv "
                   "(see docs/deployment.md).")
             app.run(host=host, port=port, debug=False, use_reloader=False, threaded=True)
         return 0

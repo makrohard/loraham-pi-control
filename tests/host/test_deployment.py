@@ -132,7 +132,8 @@ def test_unit_is_user_service_not_system():
 def test_run_server_refuses_non_loopback(host, capsys):
     rc = run_server(host=host, port=8770)       # must NOT bind; returns 1
     assert rc == 1
-    assert "refusing to bind" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "refusing to bind" in out and "lhpc webserver expose" in out, out
 
 
 # --- one-click self-update units (canonical, sandboxed, escape-proof) -------------------------
