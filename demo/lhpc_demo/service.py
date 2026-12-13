@@ -366,8 +366,6 @@ class DemoService(ControllerService):
         (radio_start.start_log_name; the rflog registry's `<rid>/<file>`), written once and kept after a stop, as a
         box's launches leave them. The log pages tail them through runtime_fs like a box's. Called after every applied
         start/restart and after a state restore."""
-        import time
-
         from lhpc.core import radio_start, rflog
         ts = utcstamp.stamp()
         for sid, rid, band, cid, _pid, _argv, _eps in self._projection():
