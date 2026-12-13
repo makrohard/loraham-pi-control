@@ -65,11 +65,6 @@ def for_member(params, rid: str):
                                                    default="no", hidden=True))
 
 
-def is_lora(params) -> bool:
-    """True when a config file's params render a LoRa interface (the node's file)."""
-    return any(p.section == SECTION for p in params)
-
-
 def section_text(text: str, rid: str) -> str:
     """Interface `rid`'s `[[LoRa <rid>]]` block of a written config, "" when it has none."""
     lines = text.splitlines()
