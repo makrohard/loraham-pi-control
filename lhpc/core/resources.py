@@ -24,7 +24,6 @@ from . import known_bands
 from .model import Component, ResourceClaim, ResourceConflict, ResourceMode
 
 RADIO_KEY_PREFIX = "loraham.radio."
-SOCKET_KEY_PREFIX = "loraham.daemon-socket."
 # A radio key names its band's radio as a template (the shipped manifest) or, in a 0.13.x-shaped manifest, the
 # band itself: both are that band's radio, so neither is ever dropped as "not a radio claim". The pattern takes any
 # number as the band; `_band_radio` keeps only a known band (known_bands.ALL).
