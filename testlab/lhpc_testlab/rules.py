@@ -19,11 +19,6 @@ DENY_BASENAMES = frozenset({
 # Simulated entirely — the real binaries are NEVER reached through the lab runner.
 SIMULATED_BASENAMES = frozenset({"nmcli", "iw", "busctl", "systemctl", "journalctl"})
 
-# Power-trigger detection for the spawn guard: EXACT match against the argv
-# lhpc.core.power composes (single source of truth — power_trigger_argv). A unit
-# test locks the two together, so neither a composition change nor an unrelated argv
-# containing power words can slip past / be hijacked.
-
 
 def classify(argv) -> tuple[str, str]:
     """('deny'|'simulate'|'pass', detail). detail = the offending/simulated basename."""
@@ -40,6 +35,10 @@ def classify(argv) -> tuple[str, str]:
     return ("pass", base)
 
 
+# Power-trigger detection for the spawn guard: EXACT match against the argv
+# lhpc.core.power composes (single source of truth — power_trigger_argv). A unit
+# test locks the two together, so neither a composition change nor an unrelated argv
+# containing power words can slip past / be hijacked.
 def power_kind_in(argv) -> str:
     """The power action a spawned trigger would perform, or '' — EXACT argv match."""
     from lhpc.core.power import power_trigger_argv
