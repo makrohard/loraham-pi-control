@@ -743,7 +743,7 @@ class Lifecycle:
             except OSError:
                 return None                     # unreadable is no proof that it ended
             try:
-                rest = stat[stat.rindex(")") + 2:].split()
+                rest = procident.stat_fields(stat)
                 pg, se, start = int(rest[2]), int(rest[3]), int(rest[19])
             except (ValueError, IndexError):
                 return None
@@ -785,7 +785,7 @@ class Lifecycle:
         """(pgid, sid, starttime) of `pid` read from /proc now, or None when it cannot be read."""
         try:
             stat = Path(f"/proc/{pid}/stat").read_text()
-            rest = stat[stat.rindex(")") + 2:].split()
+            rest = procident.stat_fields(stat)
             return int(rest[2]), int(rest[3]), int(rest[19])
         except (OSError, ValueError, IndexError):
             return None

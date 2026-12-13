@@ -88,7 +88,7 @@ def session_member_details(sid: int, exclude_pid: int) -> list[tuple[int, int]]:
         try:
             with open(f"/proc/{pid}/stat") as fh:
                 data = fh.read()
-            rest = data[data.rindex(")") + 2:].split()   # state ppid pgrp session…
+            rest = procident.stat_fields(data)   # state ppid pgrp session…
             if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first (N4)
                 out.append((pid, int(rest[2])))           # a Z leader with a live thread is a member (DEC-W384bm)
         except (OSError, ValueError, IndexError):
@@ -129,7 +129,7 @@ def session_members(sid: int, exclude_pid: int) -> list[int]:
         try:
             with open(f"/proc/{pid}/stat") as fh:
                 data = fh.read()
-            rest = data[data.rindex(")") + 2:].split()   # after comm: state ppid pgrp session…
+            rest = procident.stat_fields(data)   # after comm: state ppid pgrp session…
             if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first (N4)
                 out.append(pid)                           # dead -> already ceased (procident.pid_dead, DEC-W384bm)
         except (OSError, ValueError, IndexError):
@@ -145,7 +145,7 @@ def capture_session_token(pid: int) -> SessionToken | None:
     try:
         with open(f"/proc/{pid}/stat") as fh:
             data = fh.read()
-        rest = data[data.rindex(")") + 2:].split()   # after comm: state ppid pgrp session…
+        rest = procident.stat_fields(data)   # after comm: state ppid pgrp session…
         pgid, sid, start = int(rest[2]), int(rest[3]), int(rest[19])
     except (OSError, ValueError, IndexError):
         return None

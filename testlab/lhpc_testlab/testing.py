@@ -15,6 +15,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from lhpc.core import procident
 from lhpc.core.paths import Paths
 
 from . import reaper
@@ -277,7 +278,7 @@ def serial_held_by_ancestor() -> bool:
             return True
         try:
             with open(f"/proc/{p}/stat") as fh:
-                p = int(fh.read().rsplit(")", 1)[1].split()[1])
+                p = int(procident.stat_fields(fh.read())[1])
         except (OSError, IndexError, ValueError):
             return False
     return False

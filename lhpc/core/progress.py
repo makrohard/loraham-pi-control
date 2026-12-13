@@ -114,7 +114,7 @@ class SessionSampler:
             except OSError:
                 raise _Unknown from None
             try:
-                rest = data[data.rindex(")") + 2:].split()   # state ppid pgrp session…
+                rest = procident.stat_fields(data)   # state ppid pgrp session…
                 if int(rest[3]) != self._sid or procident.pid_dead(pid, data, procident.task_list(pid, self._proc)):
                     continue
                 cpu = sum(int(rest[i]) for i in (11, 12, 13, 14))   # utime stime cutime cstime

@@ -15,11 +15,17 @@ import time
 from pathlib import Path
 
 
+def stat_fields(text: str) -> list[str]:
+    """The fields of a /proc/<pid>/stat text after "(comm)", from "state" on (comm may hold spaces and ")").
+    ValueError without ")"."""
+    return text[text.rindex(")") + 2:].split()
+
+
 def proc_identity(pid: int) -> dict | None:
     """Reuse-resistant identity of a LIVE pid from /proc, or None if it is gone."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
-        rest = stat[stat.rindex(")") + 2:].split()
+        rest = stat_fields(stat)
         pgid, sid, starttime = int(rest[2]), int(rest[3]), int(rest[19])
     except (OSError, ValueError, IndexError):
         return None
