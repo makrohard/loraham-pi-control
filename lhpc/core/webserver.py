@@ -953,7 +953,7 @@ http {{
 
 # --------------------------------------------------------------------------- validation (nginx -t)
 
-def validate_config(system, paths: Paths, conf_path: str) -> tuple:
+def validate_config(system, conf_path: str) -> tuple:
     """Run `nginx -t -c <conf_path>` through the injected runner. Returns (ok, message).
     Validation ALWAYS precedes activation; a config that fails `nginx -t` is never loaded."""
     res = system.runner.run(["nginx", "-t", "-c", conf_path], _NGINX_VALIDATE_TIMEOUT_S)
@@ -989,7 +989,7 @@ def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()
     runtime_fs.atomic_write(paths, paths.under(*_UPDATING_PAGE), _UPDATING_PAGE_HTML, mode=0o644)
     staged = paths.under(*NGINX_CONF_STAGED)
     runtime_fs.atomic_write(paths, staged, render_nginx_config(paths, cfg, stack_webs), mode=0o644)
-    ok, msg = validate_config(system, paths, str(staged))
+    ok, msg = validate_config(system, str(staged))
     return ok, msg, staged
 
 

@@ -1947,38 +1947,38 @@ def test_plan_exposure_flags_contradictory_remote_bind_when_not_exposed():
     assert p["remote"] is False and any("non-loopback" in x for x in p["problems"])
 
 
-def test_validate_config_ok(tmp_path):
+def test_validate_config_ok():
     fake = FakeSystem(commands={
         ("nginx", "-t", "-c", "/x/lhpc.conf"): CommandResult(0, "", "nginx: configuration test is successful"),
     })
-    ok, msg = webserver.validate_config(fake.system, _paths(tmp_path), "/x/lhpc.conf")
+    ok, msg = webserver.validate_config(fake.system, "/x/lhpc.conf")
     assert ok and "successful" in msg
     assert ["nginx", "-t", "-c", "/x/lhpc.conf"] in fake.calls
 
 
-def test_validate_config_failure(tmp_path):
+def test_validate_config_failure():
     fake = FakeSystem(commands={
         ("nginx", "-t", "-c", "/x/lhpc.conf"): CommandResult(1, "", "nginx: [emerg] bad thing"),
     })
-    ok, msg = webserver.validate_config(fake.system, _paths(tmp_path), "/x/lhpc.conf")
+    ok, msg = webserver.validate_config(fake.system, "/x/lhpc.conf")
     assert not ok and "bad thing" in msg
 
 
-def test_validate_config_surfaces_emerg_cause_not_generic_tail(tmp_path):
+def test_validate_config_surfaces_emerg_cause_not_generic_tail():
     # Real rootless failure: the '[emerg] mkdir…' CAUSE precedes a generic 'test failed' tail. The
     # message must carry the cause, not the useless last line (the bug behind the opaque error).
     stderr = ('nginx: [emerg] mkdir() "/r/state/run/nginx/body" failed (2: No such file or directory)\n'
               "nginx: configuration file /r/config/nginx/lhpc.conf.staged test failed")
     fake = FakeSystem(commands={("nginx", "-t", "-c", "/x/lhpc.conf"): CommandResult(1, "", stderr)})
-    ok, msg = webserver.validate_config(fake.system, _paths(tmp_path), "/x/lhpc.conf")
+    ok, msg = webserver.validate_config(fake.system, "/x/lhpc.conf")
     assert not ok
     assert "[emerg]" in msg and "mkdir()" in msg          # the actual cause
     assert "test failed" not in msg                       # not the generic tail
 
 
-def test_validate_config_nginx_absent(tmp_path):
+def test_validate_config_nginx_absent():
     fake = FakeSystem()      # unknown command -> not_found default
-    ok, msg = webserver.validate_config(fake.system, _paths(tmp_path), "/x/lhpc.conf")
+    ok, msg = webserver.validate_config(fake.system, "/x/lhpc.conf")
     assert not ok and "not installed" in msg and "sudo apt install -y nginx" in msg
 
 
