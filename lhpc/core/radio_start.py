@@ -1082,17 +1082,6 @@ def _mark_restart(svc, row, changed) -> str:
     return ""
 
 
-def view_radio(svc, band: str, rid: str) -> tuple:
-    """Item 16 batch 2 (DEC-W53): (the socket key, "") of a radio-addressed daemon view: radio `rid`, an enabled radio
-    of the hardware list on `band`; no rid gives the band's key, as before. ("", why) when rid is not one."""
-    if not rid:
-        return daemon_key(svc, band), ""
-    _inst, rband, why = daemon_radio(svc, rid)
-    if not why and rband != band:
-        why = f"{rid} is on {rband} MHz, not {band} MHz"
-    return ("", why) if why else (rid, "")
-
-
 def view_radios(paths) -> list:
     """Every enabled radio of the hardware list as (rid, name, band), by rid: the per-radio views' chooser."""
     return [(r.id, r.name, r.band) for r in sorted(radios.load(paths).radios, key=lambda r: commands.rid_number(r.id)) if r.enabled]
@@ -1605,11 +1594,10 @@ def radio_endpoints(paths, specs) -> list:
             for s in specs for rid in (rids if "{rid}" in s.address else ("",))]
 
 
-def client_instance(svc, comp, band: str, inst=None, out=None) -> tuple:
+def client_instance(svc, comp, band: str, inst=None) -> tuple:
     """(instance, refusal) for a component's start (W3, stage L5; item 7c2). The instance `inst` (its radio) is used as
     given. Without one (a band caller until K6), a daemon client (a run param whose value template names `{rid}`)
-    runs on the band's first enabled radio; any other component keeps the manifest's template values. `out` is
-    kept for the callers' signature (every entry names its radio)."""
+    runs on the band's first enabled radio; any other component keeps the manifest's template values."""
     if inst is not None and inst.rid:
         return inst, ""
     if not any("{rid}" in str(getattr(p, "default", "") or "") for p in getattr(comp, "run_params", ())):

@@ -82,9 +82,8 @@ def test_a_band_caller_takes_the_bands_first_radio(box):
     box((R1, R2, R3))
     svc = cli.ControllerService()
     comp = next(c for c in svc.stack("kiss").components if c.id == "loraham-kiss-tnc")
-    out = []
-    inst, why = radio_start.client_instance(svc, comp, "433", None, out)
-    assert (inst.rid, why, out) == ("r1", "", [])
+    inst, why = radio_start.client_instance(svc, comp, "433", None)
+    assert (inst.rid, why) == ("r1", "")
 
 
 def test_the_cli_refuses_an_instance_on_no_radio_of_the_list(box, capsys):
