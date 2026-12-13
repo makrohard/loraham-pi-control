@@ -26,12 +26,27 @@ def both(**cats: float) -> dict:
 
 
 def test_a_score_below_its_row_fails_and_an_equal_or_higher_one_passes():
-    scores = {"/a": both(performance=0.9)}
-    assert run.compare({"/a": both(performance=0.9)}, scores, ["/a"]) == []
-    assert run.compare({"/a": both(performance=0.95)}, scores, ["/a"]) == []
-    below = run.compare({"/a": {"mobile": scores_of(performance=0.89), "desktop": scores_of(performance=0.9)}},
-                        scores, ["/a"])
-    assert below == ["/a mobile: performance 0.89 below recorded 0.9"]
+    scores = {"/a": both(seo=0.9)}
+    assert run.compare({"/a": both(seo=0.9)}, scores, ["/a"]) == []
+    assert run.compare({"/a": both(seo=0.95)}, scores, ["/a"]) == []
+    below = run.compare({"/a": {"mobile": scores_of(seo=0.89), "desktop": scores_of(seo=0.9)}}, scores, ["/a"])
+    assert below == ["/a mobile: seo 0.89 below recorded 0.9"]
+
+
+def test_a_performance_drop_of_any_size_passes_and_is_shown_and_the_other_categories_stay_exact(tmp_path):
+    scores = {"/a": both(performance=0.9, accessibility=0.9, best_practices=0.9, seo=0.9)}
+    level = {"accessibility": 0.9, "best_practices": 0.9, "seo": 0.9}
+    for perf in (0.89, 0.5, 0.0):
+        assert run.compare({"/a": both(performance=perf, **level)}, scores, ["/a"]) == []
+    for cat in level:
+        got = run.compare({"/a": both(performance=0.9, **{**level, cat: 0.89})}, scores, ["/a"])
+        name = cat.replace("_", "-")
+        assert got == [f"/a {form}: {name} 0.89 below recorded 0.9" for form in run.FORMS]
+    shown = run.table_md({"/a": both(performance=0.5, **level)}, scores, ["/a"], [])
+    assert shown.splitlines()[:3] == [
+        "| page | form | performance | accessibility | best-practices | seo | recorded | verdict |",
+        "|---|---|---|---|---|---|---|---|",
+        "| /a | mobile | 0.5 | 0.9 | 0.9 | 0.9 | 0.9/0.9/0.9/0.9 | ok |"]
 
 
 def test_a_reason_never_excuses_a_further_drop():
@@ -93,12 +108,15 @@ def test_merge_command_writes_the_record_and_judges_the_whole_list(tmp_path):
 
 
 def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monkeypatch, tmp_path):
-    runs = iter([0.8, 0.95, 0.9, 1.0, 0.7, 0.9, 0.8])
+    runs = iter([0.8, 0.95, 0.9, 1.0, 0.7, 0.9, 0.8, 0.5])
+    monkeypatch.setattr(run, "one_run", lambda url, form, chrome, work: scores_of(seo=next(runs)))
+    row = scores_of(seo=0.9)
+    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(seo=0.9)  # 0.8 .95 .9
+    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(seo=1.0)  # one run
+    assert run.measure("u", "mobile", "chrome", None, True, tmp_path) == scores_of(seo=0.8)  # record: 3
     monkeypatch.setattr(run, "one_run", lambda url, form, chrome, work: scores_of(performance=next(runs)))
-    row = scores_of(performance=0.9)
-    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=0.9)  # 0.8 .95 .9
-    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=1.0)  # one run
-    assert run.measure("u", "mobile", "chrome", None, True, tmp_path) == scores_of(performance=0.8)  # record: 3
+    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=0.5)
+    assert next(runs, "all used") == "all used"  # a performance drop alone takes no more runs
 
 
 @pytest.mark.parametrize("record, runs", [
@@ -110,8 +128,8 @@ def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monke
 def test_a_failed_run_among_the_runs_a_page_form_needs_is_no_result(monkeypatch, tmp_path, record, runs):
     left = iter(runs)
     monkeypatch.setattr(run, "one_run", lambda url, form, chrome, work:
-                        None if (v := next(left)) is None else scores_of(performance=v))
-    assert run.measure("u", "mobile", "chrome", scores_of(performance=0.99), record, tmp_path) is None
+                        None if (v := next(left)) is None else scores_of(seo=v))
+    assert run.measure("u", "mobile", "chrome", scores_of(seo=0.99), record, tmp_path) is None
     assert next(left, "all used") == "all used"
 
 

@@ -352,11 +352,12 @@ per page route), mobile and desktop, served by the lab console in the simulated 
 with `release-verify`'s triggers: a push to `main` and a dispatch with `release_verify=true`.
 
 - Each page and form is compared with its row in `testlab/lighthouse/scores.json` (performance,
-  accessibility, best practices, SEO). A score below its recorded one fails. A page below its row
-  gets two more runs and the median of the three counts. A Lighthouse run that fails gives no
-  result, and that page and form fails. A row's `reason` says why its recorded score is below
-  1.00; it never excuses a further drop. A lower score is accepted only through a reviewed
-  re-record of that row.
+  accessibility, best practices, SEO). An accessibility, best practices or SEO score below its
+  recorded one fails. Performance depends on the host: it is recorded and shown in the table, never
+  judged. A page below its row in a judged category gets two more runs and the median of the three
+  counts. A Lighthouse run that fails gives no result, and that page and form fails. A row's
+  `reason` says why its recorded score is below 1.00; it never excuses a further drop. A lower
+  judged score is accepted only through a reviewed re-record of that row.
 - `lighthouse` runs on x86_64 in four shards (shard i takes the lines i, i+4, ... of
   `pages.txt`), 60 minutes each; a red shard does not cancel the others. When a shard nears its
   limit, add a shard to the job's matrix.
@@ -365,8 +366,9 @@ with `release-verify`'s triggers: a push to `main` and a dispatch with `release_
   `testlab/lighthouse/chrome-version`. A shard refuses a Chrome binary whose `--version` is not that
   version.
 - `lighthouse-merge` joins the shards into one table, the release record: its job summary and the
-  artifact `lighthouse-record`. It fails when a page is in no shard or in two, or a score is below
-  its row. The check is green when every shard and `lighthouse-merge` are green.
+  artifact `lighthouse-record`. It fails when a page is in no shard or in two, or an accessibility,
+  best practices or SEO score is below its row. The check is green when every shard and
+  `lighthouse-merge` are green.
 - `tests/repo/test_lighthouse_pages.py` fails when a GET page route of the console has no line in
   `pages.txt`, or a line matches no page route or does not answer 200 (a level id the console does not have).
   It also fails when `scores.json` has no row for a listed page and form, a row for a page not

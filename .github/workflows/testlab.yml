@@ -452,7 +452,8 @@ jobs:
   lighthouse:
     # The Lighthouse release check (docs/testlab.md "Lighthouse release check"): every console page in
     # testlab/lighthouse/pages.txt, mobile and desktop, served by the simulated lab, against its recorded row in
-    # testlab/lighthouse/scores.json; a score below its row fails. The same triggers as release-verify. x86_64:
+    # testlab/lighthouse/scores.json; an accessibility, best-practices or SEO score below its row fails (performance
+    # is recorded and shown, never judged; rule in docs/testlab.md). The same triggers as release-verify. x86_64:
     # Chrome for Testing has no linux-arm64 build. Shard i takes the pages.txt lines i, i+n, ... (n = the matrix
     # size; raise it when a shard nears its timeout); fail-fast off, so a red shard never cancels the others and
     # lighthouse-merge still gets every shard's rows. A dispatch with `lighthouse_record=true` records the
@@ -540,7 +541,7 @@ jobs:
   lighthouse-merge:
     # The release record of the Lighthouse check: the shards' rows joined into one table (job summary + artifact)
     # and, in a record dispatch, into the one scores.json. Red when a page is in no shard or in two, or (compare
-    # mode) below its row. It follows lighthouse's `if` (skipped with it) and runs after a red shard. The gate is
+    # mode) a judged score below its row. It follows lighthouse's `if` (skipped with it) and runs after a red shard. The gate is
     # every lighthouse shard green AND this job green.
     needs: lighthouse
     if: ${{ !cancelled() && needs.lighthouse.result != 'skipped' }}

@@ -2,12 +2,13 @@
 
 One shard (`--shard i/n`) takes the pages.txt lines i, i+n, ... and writes OUT/results.json + OUT/table.md;
 `--merge DIR` joins the shards' results.json files below DIR into one table (the release record) and, with
-`--record`, into scores.json. Check mode: one run per page-form, a page-form below its recorded row gets two more
-runs and the median of the three counts. Record mode: three runs, the median is recorded. A failed run is no result:
-the page-form then has none and fails.
+`--record`, into scores.json. Check mode: one run per page-form, a page-form below its recorded row in a judged
+category gets two more runs and the median of the three counts. Record mode: three runs, the median is recorded.
+A failed run is no result: the page-form then has none and fails.
 
-Compare rule: a score below its recorded one fails; a row's reason only says why the RECORDED score is below 1.00 and
-never excuses a further drop. A lower score is accepted only through a reviewed re-record of scores.json.
+Compare rule: an accessibility, best-practices or SEO score below its recorded one fails. Performance depends on the
+host: it is recorded and shown, never judged. A row's reason only says why the RECORDED score is below 1.00 and never
+excuses a further drop. A lower judged score is accepted only through a reviewed re-record of scores.json.
 """
 from __future__ import annotations
 
@@ -23,10 +24,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CATS = ("performance", "accessibility", "best-practices", "seo")
 FORMS = ("mobile", "desktop")
+JUDGED = ("accessibility", "best-practices", "seo")  # performance depends on the host: recorded + shown, never judged
 
 
 def compare(results: dict, scores: dict, kinds: list[str]) -> list[str]:
-    """Failures of the shard's own kinds: a missing row, a missing result, a score below its row."""
+    """Failures of the shard's own kinds: a missing row, a missing result, a judged score below its row."""
     failures = []
     for kind in kinds:
         for form in FORMS:
@@ -38,7 +40,7 @@ def compare(results: dict, scores: dict, kinds: list[str]) -> list[str]:
                 failures.append(f"{kind} {form}: no result")
             else:
                 failures += [f"{kind} {form}: {cat} {got[cat]} below recorded {row[cat]}"
-                             for cat in CATS if got[cat] < row[cat]]
+                             for cat in JUDGED if got[cat] < row[cat]]
     return failures
 
 
@@ -83,10 +85,10 @@ def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
 
 
 def measure(url: str, form: str, chrome: str, row: dict | None, record: bool, work: Path) -> dict | None:
-    """Record: median of 3 runs. Check: 1 run, 2 more when it fell below the row, median of the 3. A failed run makes
-    the page-form no result (None)."""
+    """Record: median of 3 runs. Check: 1 run, 2 more when a judged score fell below the row, median of the 3.
+    A failed run makes the page-form no result (None)."""
     runs = [one_run(url, form, chrome, work) for _ in range(3 if record else 1)]
-    if not record and runs[0] is not None and row is not None and any(runs[0][c] < row[c] for c in CATS):
+    if not record and runs[0] is not None and row is not None and any(runs[0][c] < row[c] for c in JUDGED):
         runs += [one_run(url, form, chrome, work) for _ in range(2)]
     if None in runs:
         return None
