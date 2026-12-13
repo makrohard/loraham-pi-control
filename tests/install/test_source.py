@@ -1976,6 +1976,7 @@ def test_adopt_blocks_when_recovery_required(tmp_path, installer):
     (tmp_path / "rt" / "app-src").mkdir(parents=True)
     action = inst.adopt_source(comp, force=True)
     assert action.status == "failed" and "recovery-required" in action.detail
+    assert "source operation blocked" in action.detail, action.detail
     assert (d / "app.json").exists()                  # journal retained, source untouched
 
 
