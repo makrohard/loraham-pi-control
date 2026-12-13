@@ -184,7 +184,7 @@ class IdentityMixin:
         param model, addressed to the instance (K8, W308/W310: a band caller's band names its band's instance).
         Every displayed remedy (hints AND resolution problem text) renders through here, so
         a correction always targets the exact field and instance that was refused."""
-        kind = "run" if rec["kind"] == "run" else "file"
+        kind = rec["kind"]
         key = self._param_key(target, kind, rec["comp"], rec["name"])
         if band and not getattr(inst, "rid", "") and self.stack_bands(self.stack_of(target) or target):
             inst = _instances.store_inst(self, self.stack_of(target) or target, band, inst)
@@ -193,7 +193,7 @@ class IdentityMixin:
     def _identity_bundle_key(self, target: str, rec: dict) -> str:
         """The `save_config_bundle` key for one identity field — THE single spelling used by the
         extractor, the policy and the writer."""
-        kind = "run" if rec["kind"] == "run" else "file"
+        kind = rec["kind"]
         key = self._param_key(target, kind, rec["comp"], rec["name"])
         return key if kind == "run" else f"file_{key}"
 
@@ -272,7 +272,7 @@ class IdentityMixin:
         out = []
         global_call = str(self.config().operator.callsign or "").strip()
         for rec in self._identity_fields(target, inst):
-            kind = "run" if rec["kind"] == "run" else "file"
+            kind = rec["kind"]
             explicit = self._stored_param_value(target, kind, rec["comp"], rec["name"],
                                                 band, inst).strip()
             validate = validators._NAMED.get(rec["validator"])
