@@ -31,7 +31,6 @@ from .procident import PID_MAX_LIMIT  # the kernel's highest possible pid
 # output shapes anyway (a PTY for meshtasticd, a UNIX socket for MeshCom's QEMU UART1).
 CONSUMER_MESHTASTIC = "meshtastic"
 CONSUMER_MESHCOM = "meshcom"
-CONSUMER_GRAYWOLF = "graywolf"
 CONSUMER_MESHCORE = "meshcore"
 
 # How the bridge hands the position to a consumer.
@@ -580,11 +579,6 @@ def classify_sentence(line: bytes) -> tuple[bool, bool]:
         return False, False                          # truncated -> not usable evidence
 
 
-def carries_position(line: bytes) -> bool:
-    """True when the sentence carries a VALID position. See `classify_sentence`."""
-    return classify_sentence(line)[1]
-
-
 # ================================================================== the NMEA snapshot parser
 # ONE parser for both places that watch a direct receiver: the bridge's monitor socket (a
 # `source=nmea` feed that owns the device) and the console's one bounded idle sample. Pure —
@@ -603,7 +597,6 @@ _STATE_LABELS = {
     "ambiguous": "several position sources", "unavailable": "gpsd unavailable",
     "fixed": "fixed position (configured)", "off": "no position source",
     "auto-off": "auto: no gpsd on this box — no position", "held": "held",
-    "via-feed": "via the GPS feed",
 }
 
 

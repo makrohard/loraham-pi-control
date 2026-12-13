@@ -44,7 +44,6 @@ from .gps import (
     _nmea_coord,
     bridge_endpoint_path,
     bridge_state_dir,
-    carries_position,  # noqa: F401 -- re-exported for the tests
     classify_sentence,
 )
 
@@ -503,7 +502,7 @@ def _bounded(partial: bytes) -> bytes:
     return partial if len(partial) <= _MAX_PARTIAL else b""
 
 
-# The NMEA classifier (`nmea_checksum_ok`, `classify_sentence`, `carries_position`) lives in
+# The NMEA classifier (`nmea_checksum_ok`, `classify_sentence`) lives in
 # gps.py now, shared with the monitor parser; imported above. Behaviour unchanged.
 
 

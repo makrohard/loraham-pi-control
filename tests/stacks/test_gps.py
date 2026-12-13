@@ -2431,9 +2431,9 @@ def test_a_directly_running_reader_keeps_its_receiver_claim(tmp_path):
     (b"not nmea at all", False, "not a sentence"),
 ])
 def test_only_a_sentence_with_a_valid_fix_counts_as_position(line, positional, why):
-    """`carries_position` is what separates "the source is talking" from "position is flowing"."""
-    from lhpc.core.gps_bridge import carries_position
-    assert carries_position(line) is bool(positional), why
+    """The fix flag of `classify_sentence` is what separates "the source is talking" from "position is flowing"."""
+    from lhpc.core.gps import classify_sentence
+    assert classify_sentence(line)[1] is bool(positional), why
 
 
 def test_a_source_that_talks_without_a_fix_is_reachable_not_live(tmp_path):
@@ -2537,16 +2537,16 @@ def test_a_cold_receiver_sending_real_navigation_is_still_admitted(tmp_path):
 ])
 def test_a_malformed_sentence_is_never_a_position(line, why):
     """Readiness is a claim about the source; it must not rest on values a garbled line invented."""
-    from lhpc.core.gps_bridge import carries_position
-    assert carries_position(_nmea(line)) is False, why
+    from lhpc.core.gps import classify_sentence
+    assert classify_sentence(_nmea(line))[1] is False, why
 
 
 def test_a_corrupt_sentence_is_never_a_position():
     """Same sentence, one flipped checksum digit — the payload is no longer trustworthy."""
-    from lhpc.core.gps_bridge import carries_position
+    from lhpc.core.gps import classify_sentence
     good = _nmea(b"$GPGGA,120000.00,5128.6740,N,00000.0900,W,1,08,0.9,45.0,M,46.9,M,,")
-    assert carries_position(good) is True
-    assert carries_position(good[:-2] + b"00") is False, "a bad checksum must not be believed"
+    assert classify_sentence(good)[1] is True
+    assert classify_sentence(good[:-2] + b"00")[1] is False, "a bad checksum must not be believed"
 
 
 def test_a_partial_line_cannot_grow_without_bound():
