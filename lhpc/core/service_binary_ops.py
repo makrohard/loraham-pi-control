@@ -337,7 +337,7 @@ class BinaryOpsMixin:
                 if _hc is not None and (_set := list(self._mesh_passwords(stack_id, _hc.id))):
                     raise bi.BinaryInstallError(f"the mesh password of {', '.join(_set)} was set during the install: install again")
                 if not bi.commit(self._paths):        # THE commit point
-                    raise bi.BinaryInstallError("could not mark the binary install finished in state/binary/install.journal.json")
+                    raise bi.BinaryInstallError("could not finish the binary install — check state/binary/install.journal.json")
             except Exception as exc:
                 # A failure AFTER publish (probe, missing proof path, unwritable receipt) must not
                 # leave published files behind: with no receipt nothing would ever remove them, and

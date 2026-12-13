@@ -225,7 +225,7 @@ def remove_bound(parent_fd: int, name: str, ident, *, allow_ipc: bool = False) -
             for child in os.listdir(fd):
                 _rmtree_fd(fd, child, allow_ipc=allow_ipc)   # contents via the BOUND fd only
             if os.listdir(fd):
-                return False, "contents could not be fully removed (remainder retained)"
+                return False, "contents could not be fully removed (remainder kept)"
         except (OSError, PathContainmentError) as exc:
             # A refused leaf must be a TYPED failure, never an exception escaping into a
             # caller that reports it as "managed source parent is unsafe".
@@ -343,7 +343,7 @@ class ManagedSourceTransaction:
         if _stat.S_ISLNK(st.st_mode):
             return SourceLeafHandle(name, "symlink", -1, st.st_dev, st.st_ino,
                                     target=os.readlink(name, dir_fd=self.fd))
-        raise PathContainmentError(f"{name!r} is a special file (not a file, folder or symlink) — refused")
+        raise PathContainmentError(f"{name!r} is neither a folder nor a symlink — refused")
 
     def verify_leaf(self, handle: SourceLeafHandle, name: str | None = None) -> bool:
         """Leaf `name` (default the captured name) is STILL the captured leaf — the identity
@@ -556,7 +556,7 @@ def carry_extras(src_fd: int, dst_fd: int, rels) -> str:
                 return f"{rel}: local file could not be read ({exc})"
             if not (_stat.S_ISREG(st.st_mode) or _stat.S_ISLNK(st.st_mode)):
                 # git never lists these, so reaching here means the tree changed under us.
-                return f"{rel} is a special file (not a file, folder or symlink) — refused (mode {oct(st.st_mode)})"
+                return f"{rel}: cannot carry this entry (mode {oct(st.st_mode)})"
             pfd, why = _carry_parent(dst_fd, tuple(parts), rel)
             if why:
                 return why
@@ -641,8 +641,7 @@ def _same_leaf(sfd: int, dfd: int, leaf: str, sst, rel: str) -> str:
             return f"{rel}: symlink target could not be compared ({exc})"
         return ""
     if not _stat.S_ISREG(sst.st_mode):
-        return (f"{rel}: a special file cannot be proven preserved "
-                f"(mode {oct(sst.st_mode)})")
+        return f"{rel}: cannot verify preservation (mode {oct(sst.st_mode)})"
     if not _stat.S_ISREG(dst.st_mode):
         return f"{rel}: is not a regular file in the active source"
     if (sst.st_mode & 0o777) != (dst.st_mode & 0o777):
@@ -900,7 +899,7 @@ def capture_leaf(paths: Paths, path: Path) -> SourceLeafHandle:
         if _stat.S_ISLNK(st.st_mode):
             return SourceLeafHandle(name, "symlink", -1, st.st_dev, st.st_ino,
                                     target=os.readlink(name, dir_fd=parent_fd))
-        raise PathContainmentError(f"{path.name!r} is a special file (not a file, folder or symlink) — refused")
+        raise PathContainmentError(f"{path.name!r} is neither a folder nor a symlink — refused")
 
 
 def detach_and_remove(paths: Paths, path: Path, handle: SourceLeafHandle,

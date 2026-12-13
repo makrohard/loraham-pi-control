@@ -634,7 +634,7 @@ def test_another_stacks_install_leaves_a_checkout_whose_source_transaction_is_op
     state["pending"] = lambda: [] if calls.append(1) or len(calls) == 1 else ["src/meshcom-qemu-raspi.journal"]
     res = svc.install("daemon", apply=True, source="binary")
     assert not res.ok and "a binary install of 'meshcom'" in res.summary and "busy now" in res.summary, res.summary
-    assert "unfinished source update" in res.summary, res.summary
+    assert "blocked" in res.summary and "state/source-txn/" in res.summary, res.summary
     assert state["adopted"] == [] and bi.read_journal(svc._paths)[1] == "valid"
 
 

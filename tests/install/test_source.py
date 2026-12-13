@@ -2194,7 +2194,7 @@ def test_retained_journal_blocks_every_source_op(tmp_path):
     # A SOURCED stack's start is blocked too (chat -> src/LoRaHAM_Daemon); meshtastic declares
     # no source, so it has no source transaction to be blocked by.
     rs = svc.start("chat", apply=True)
-    assert not rs.ok and "unfinished source update" in rs.summary.lower()
+    assert not rs.ok and "blocked" in rs.summary.lower() and "state/source-txn/" in rs.summary
 
 
 def test_source_guard_holds_index_during_handoff(tmp_path):
@@ -3121,8 +3121,8 @@ def test_recovery_retains_an_occupied_destination(installer):
     dest, prev = _prior_archived_crash(inst)
     dest.mkdir(); (dest / "foreign").write_text("injected occupant")
     msgs = inst.recover_source_activations()
-    assert any("recovery-required" in m and ("occupies the source path" in m or "archived prior still exists" in m)
-               for m in msgs)
+    assert any("recovery-required" in m and "is not this update's" in m
+               and "archived prior still exists" in m for m in msgs)
     assert (dest / "foreign").exists()                                  # occupant retained
     assert (prev / "m").read_text() == "PRIOR"                          # prior retained
     assert inst._journal_path(dest).exists()                            # journal retained

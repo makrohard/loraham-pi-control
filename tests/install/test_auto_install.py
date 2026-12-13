@@ -1440,7 +1440,8 @@ def test_orphan_risk_persistence_failure_leaves_blocking_residual(tmp_path, monk
     ln, err = svc.spawn_auto_install_job(_sel(svc))
     monkeypatch.undo()
     assert ln is None
-    assert "ORPHAN RISK" in err and "inspect/terminate" not in err
+    assert "ORPHAN RISK" in err and "record not saved" in err.lower()
+    assert "inspect/terminate" in err.lower() and "acknowledge" in err.lower()
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "spawning"          # residual record
     assert res.get("child") == "uncertain"

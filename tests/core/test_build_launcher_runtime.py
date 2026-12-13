@@ -413,7 +413,7 @@ def test_detached_launcher_blocks_on_pending_journal(tmp_path):
     marker = tmp_path / "ran"
     launcher = _render_launcher(tmp_path, marker, with_journal=True)
     r = _launch(launcher, LHPC_BUILD_LOCK_WAIT_S="0.4")
-    assert r.returncode == 3 and "unfinished source update" in r.stderr
+    assert r.returncode == 3 and "blocked" in r.stderr and "state/source-txn/" in r.stderr
     assert not marker.exists()                    # never touched the source
 
 

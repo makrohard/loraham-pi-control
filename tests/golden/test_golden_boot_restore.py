@@ -143,7 +143,7 @@ def test_refused_before_the_hook_stays_pending(kiss_box, prior_boot, run_op,
     run = run_op(box.root, box.svc.boot_restore_run)
     assert run.fields == _fields("Boot restore: 0 restored, 1 pending (stopped early — systemctl --user "
                                  "restart lhpc-boot-restore to continue; kiss@r1 not attempted — "
-                                 "Cannot start 'kiss': an unfinished source update is left in state/source-txn/ — resolve it "
+                                 "Cannot start 'kiss': source operation blocked — check state/source-txn/ and resolve it "
                                  "before starting).", ok=False)
     assert run.phases == DRIVER + ["journal:running[kiss@r1=pending]", "config-stable",
                                    "lock:source-txn-index", "journal:failed[kiss@r1=pending]"]

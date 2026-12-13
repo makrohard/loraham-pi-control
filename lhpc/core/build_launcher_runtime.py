@@ -313,9 +313,9 @@ def run(spec: dict) -> None:
                     sys.stderr.write(f"blocked: unsafe source-transaction directory ({e})\n")
                     raise SystemExit(3) from None
                 if any(n.endswith(".json") for n, _is_link in entries):
-                    detail[0] = "blocked: an unfinished source update is pending"
-                    sys.stderr.write("blocked: an unfinished source update is pending "
-                                     "— resolve it first (see lhpc status)\n")
+                    detail[0] = "blocked: check state/source-txn/"
+                    sys.stderr.write("source operation blocked — check state/source-txn/ "
+                                     "and resolve it first (see lhpc status)\n")
                     raise SystemExit(3)
 
             # Hold the source-path lock(s) for the FULL job lifetime BEFORE touching the source:

@@ -187,7 +187,7 @@ class AutoInstallOpsMixin:
         from . import procident, reslock
         ident = procident.proc_identity(os.getpid()) or {}
         if not procident.identity_complete(ident):
-            return "auto-install refused: this process's identity (pid, start time) could not be read"
+            return "auto-install refused: incomplete process identity"
         try:
             with reslock.operation_lock(self._paths, "auto-install-start", "auto-install", ""):
                 rstate, res = ai_mod.read_reservation(self._paths)
@@ -632,7 +632,7 @@ class AutoInstallOpsMixin:
                 run_id = uuid.uuid4().hex
                 ident = procident.proc_identity(os.getpid()) or {}
                 if not procident.identity_complete(ident):
-                    return None, "auto-install refused: this process's identity (pid, start time) could not be read"
+                    return None, "auto-install refused: incomplete process identity"
                 # Plan written UNDER the held lock, immediately BEFORE the reservation, so two
                 # concurrent starts can never overwrite the single fixed plan file.
                 if not ai_mod.write_plan(self._paths, run_id, norm):
@@ -672,8 +672,9 @@ class AutoInstallOpsMixin:
                     if not ai_mod.write_orphan_risk(
                             self._paths, run_id, pid0 or 0,
                             msg, cident):
-                        return (msg + " — ORPHAN RISK; new auto-install runs stay "
-                                "blocked; acknowledge (recover) with the confirmation")
+                        return (msg + " — ORPHAN RISK: record not saved; new runs blocked. "
+                                "Inspect/terminate any remaining process, then "
+                                "acknowledge (recover) with confirmation.")
                     return (msg + " — ORPHAN RISK; new auto-install runs stay blocked; "
                             "inspect/terminate the process, then acknowledge "
                             "(recover) with the confirmation")
@@ -1850,7 +1851,7 @@ class AutoInstallOpsMixin:
             ident = procident.proc_identity(os.getpid()) or {}
             if not procident.identity_complete(ident):
                 raise SourceTxnBlocked(
-                    "auto-install refused: this process's identity (pid, start time) could not be read")
+                    "auto-install refused: incomplete process identity")
             if not ai_mod.write_lease(self._paths, run_id, os.getpid(), ident,
                                         stacks, source_paths):
                 raise SourceTxnBlocked("auto-install refused: state/auto-install-lease.json could not be written")

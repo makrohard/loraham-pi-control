@@ -711,8 +711,8 @@ class Installer:
                 if outcome == "recovery-required":
                     action.status = "failed"
                     action.detail = prev_why.get("unrecorded") or (
-                        "recovery-required: the update did not finish — its record in "
-                        "state/source-txn/ and both source versions are kept")
+                        "recovery-required: the update did not finish cleanly — check "
+                        "state/source-txn/")
                     return action
                 if outcome != "activated":         # "failed-clean": no journal, safe to drop
                     self._cleanup_owned_staging(txn, handle, staging.name)   # handle-safe
@@ -794,8 +794,7 @@ class Installer:
         # the replacement and do NOT recreate a candidate through this flow — fail closed.
         if self._cleanup_owned_staging(txn, handle, staging.name) == "identity-lost":
             action.status, action.detail = "failed", (
-                "recovery-required: the staged new version was replaced by something else "
-                "(kept for inspection)")
+                "recovery-required: could not safely remove the staged version")
             return None, None
         # The record still names the removed candidate's inode; it names none before the next one
         # exists, so a stop between that creation and its record leaves an UNRECORDED candidate,
@@ -1909,8 +1908,8 @@ class Installer:
                     source_fs.race_seam("pre-recovery-rollback-delete", dest.name)
                     ok, _w = source_fs.remove_bound(txn.fd, dest.name, cand_ident)
                     if not ok:
-                        return (f"recovery-required for {dest.name}: the active source is not "
-                                "this update's new version (everything retained)")
+                        return (f"recovery-required for {dest.name}: rollback could not finish "
+                                "(journal kept)")
                     txn.rename_noreplace(prev.name, dest.name)
                     txn.fsync()
                     if not txn.usable(dest.name):
@@ -1922,8 +1921,8 @@ class Installer:
                     source_fs.race_seam("pre-recovery-rollback-delete", dest.name)
                     ok, _w = source_fs.remove_bound(txn.fd, dest.name, cand_ident)
                     if not ok:
-                        return (f"recovery-required for {dest.name}: the active source is not "
-                                "this update's new version (everything retained)")
+                        return (f"recovery-required for {dest.name}: rollback could not finish "
+                                "(journal kept)")
                     txn.fsync()
                     if txn.leaf_kind(dest.name) != "absent":
                         return (f"recovery-required for {dest.name}: fresh-install rollback "
