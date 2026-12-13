@@ -620,7 +620,7 @@ def test_a_no_path_box_send_is_not_run_for_that_reason(tmp_path):
     # red-before (d7f86ac8): row 12's NO-PATH box -> peer was NOT RUN as "form not confirmed: rt_send"; the reason now names
     # the box's own RX of the PC's announce (here not heard: DRY_PCANNMISS)
     from test_rf_proof_guards import dry
-    r = dry(tmp_path, LANE="full", DRY_NOPATH="12-box-send", DRY_PCANNMISS="12")
+    r = dry(tmp_path, LANE="full", ROWS_ONLY="5 12", DRY_NOPATH="12-box-send", DRY_PCANNMISS="12")
     assert r.returncode == 0, r.stderr[-1500:]
     (leg,) = _leg(r, 12, "box -> peer")
     assert leg.endswith(" | NOT RUN: PC-ANNOUNCE NOT heard by the box (9999-12-31T23:59:59.500Z), so the node had no path to "
@@ -686,12 +686,12 @@ def test_a_no_path_box_send_after_the_box_heard_the_pcs_announce_is_a_fail(tmp_p
     # plan F2: heard by the box and still no path = a path defect (FAIL); not heard = the send could not be tried (NOT RUN,
     # by that reason); a sent message is judged by its delivery as before, the check recorded
     from test_rf_proof_guards import dry
-    r = dry(tmp_path, LANE="full", DRY_NOPATH="12-box-send")
+    r = dry(tmp_path, LANE="full", ROWS_ONLY="5 12", DRY_NOPATH="12-box-send")
     assert r.returncode == 0, r.stderr[-1500:]
     (leg,) = _leg(r, 12, "box -> peer")
     assert leg.endswith(" | FAIL: row 12 box -> peer: PC-ANNOUNCE heard by the box (9999-12-31T23:59:59.500Z), yet the box's "
                         "node had no path to the PC (a path defect)"), leg
-    ok = dry(tmp_path, LANE="full")
+    ok = dry(tmp_path, LANE="full", ROWS_ONLY="5 12")
     assert _leg(ok, 12, "box -> peer")[0].endswith(" | DRY-PASS")
     assert "data: row 12: PC-ANNOUNCE heard by the box (9999-12-31T23:59:59.500Z)" in ok.stdout.splitlines()
     assert "data: row 5: PC-ANNOUNCE heard by the box (9999-12-31T23:59:59.500Z)" in ok.stdout.splitlines()
@@ -701,7 +701,7 @@ def test_a_delivered_box_send_passes_whatever_the_aired_check_found(tmp_path):
     # G2 280 B2, the rule (handler: option b): a delivered box -> peer send proves the box's path to the PC by itself; the
     # aired check is the NO-PATH diagnostic only, recorded here as a data line
     from test_rf_proof_guards import dry
-    r = dry(tmp_path, LANE="full", DRY_PCANNMISS="12")
+    r = dry(tmp_path, LANE="full", ROWS_ONLY="5 12", DRY_PCANNMISS="12")
     assert r.returncode == 0, r.stderr[-1500:]
     assert _leg(r, 12, "box -> peer")[0].endswith(" | DRY-PASS")
     assert "data: row 12: PC-ANNOUNCE NOT heard by the box (9999-12-31T23:59:59.500Z)" in r.stdout.splitlines()
