@@ -17,8 +17,6 @@
   var notice = document.getElementById("rf-notice");
   var COLS = ["ts", "dir", "rssi", "snr", "len", "outcome", "summary", "hex", "ascii"];
   if (canDecrypt) COLS.push("decoded");
-  var LABEL = {ts: "time", dir: "dir", rssi: "rssi", snr: "snr", len: "len", outcome: "outcome",
-               summary: "summary", hex: "hex", ascii: "ascii", decoded: "decoded"};
   var state = {cols: {}, sort: "ts", desc: false, raw: false, decrypt: false};
   COLS.forEach(function (c) { state.cols[c] = (c === "dir" || c === "ascii" || c === "decoded"); });
   var KEY = "lhpc.rflog2." + job;
