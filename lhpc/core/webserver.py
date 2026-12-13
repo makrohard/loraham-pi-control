@@ -24,7 +24,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import pki
+from . import commands, pki
 from .config import WebserverConfig
 from .paths import Paths
 
@@ -230,7 +230,7 @@ def bind_fields(scopes, live: bool) -> dict:
 def raw_link(stack, comp, inst, pages) -> dict:
     """A raw-port row's label and link (U3, K2): "<stack> @rN", linked to the page of the same component on that radio,
     else to that radio's Settings; a row with no attributed instance gets no radio (none is invented, G2-B3)."""
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     page = next((p for p in pages if rid and p.component_id == comp.id and p.page_id.partition("@")[2] == rid), None)
     return {"name": f"{stack.name} @{rid}" if rid else stack.name, "rid": rid, "component": comp.id,
             "cfg": "" if page else stack.id, "anchor": page.anchor if page else f"#stack-settings-{stack.id}"}

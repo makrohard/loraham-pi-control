@@ -15,11 +15,20 @@ WORDS = {
     # word: (census pattern, its home)
     "up states": (r"RunState\.(RUNNING|DEGRADED), RunState\.(DEGRADED|RUNNING)", "lhpc/core/model.py"),
     "radio id": (re.escape("r[1-9][0-9]?"), "lhpc/core/commands.py"),
+    "own rid": (r"getattr\(.+, *['\"]rid['\"], *(''|\"\")\)", "lhpc/core/commands.py"),
 }
 ALLOWED: dict = {
     # word: {(file, stripped line text): count}  # reason
     "up states": {},
     "radio id": {},
+    "own rid": {   # module budget at its limit and no plain `from . import` line to join (plan R-F): stays
+        ("lhpc/core/service_identity.py",
+         'if band and not getattr(inst, "rid", "") and self.stack_bands(self.stack_of(target) or target):'): 1,
+        ("lhpc/core/service_restart_marker.py",
+         'mkey = _instances.key(sid, inst if getattr(inst, "rid", "") else _instances.copy_of(self, sid, band=cfg_band)[0])'
+         '  # K5'): 1,
+        ("lhpc/core/service_restart_marker.py", 'rid = getattr(inst, "rid", "")'): 1,
+    },
 }
 
 

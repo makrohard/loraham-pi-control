@@ -4,7 +4,7 @@ The service's public entries (mark_shown, interactive_shown, dismiss_interactive
 here."""
 from __future__ import annotations
 
-from . import instances, runtime_fs, validators
+from . import commands, instances, runtime_fs, validators
 from .model import UP_STATES
 
 
@@ -28,7 +28,7 @@ def shown(svc, stack_id: str, inst=None) -> dict:
     from . import radios
     state = radios.load(svc._paths)
     rows, listed = {r.id: r.band for r in state.radios}, state.kind != radios.ABSENT
-    rid = getattr(inst, "rid", "")
+    rid = commands.own_rid(inst)
     out = {}
     for f in ([marker(svc, stack_id, inst)] if rid else [f for f in markers(svc, stack_id) if not listed or "@" in f.stem]):
         try:

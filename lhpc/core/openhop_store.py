@@ -22,6 +22,7 @@ import json
 import subprocess
 from pathlib import Path
 
+from . import commands
 from . import config as cfgmod
 from . import meshcore_identity as _mci
 from .meshcore_mode import NODE_ID, STACK_ID
@@ -221,7 +222,7 @@ def ensure(svc, legacy, airtime_default: str, inst) -> None:
         for name, (key, _scale) in ROWS.items():
             if have.get(key) is not None:
                 continue
-            rid = getattr(inst, "rid", "")
+            rid = commands.own_rid(inst)
             # a secret row: the instance's OWN file config/secrets/<rid>/ (where the CHANGELOG step moves a 0.13.x
             # one), never the shared legacy one (DEC-W384p); kept on disk
             value = ((_mci.read_secret(svc._paths, _SECRET_ROWS[name], rid) if rid else "") if name in _SECRET_ROWS

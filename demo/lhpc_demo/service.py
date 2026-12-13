@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from lhpc.core import known_bands
+from lhpc.core import commands, known_bands
 from lhpc.core.service_base import ActionResult
 from lhpc.core.services import ControllerService
 
@@ -287,7 +287,7 @@ class DemoService(ControllerService):
         whose `@rid` the console strips before the call) by the hardware list; "" for neither."""
         from lhpc.core import radios
         b = str((k or {}).get("band") or "")
-        rid = getattr((k or {}).get("inst"), "rid", "") or ""
+        rid = commands.own_rid((k or {}).get("inst"))
         return b if b in known_bands.ALL else next((r.band for r in radios.load(self.paths).radios
                                                   if rid and r.id == rid), "")
 

@@ -103,7 +103,7 @@ def _same_process(rec, own) -> bool:
 def joining(svc, inst) -> str:
     """The radio a start of `inst` joins to the running node: its saved member_of names the running owner (and it is
     not that owner), else "". A join attaches its rns step and starts none of the node's clients."""
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     owner = instances.member_of(svc, STACK_ID, rid) if rid else ""
     own = owner_record(svc) if owner else None
     return rid if own is not None and own.get("rid") == owner != rid else ""
@@ -268,7 +268,7 @@ def _file_values(merged: dict) -> dict:
 def save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> str:
     """Why a save of a node member's settings is refused ("" = fine): while its node runs, its would-be section must pass
     the interface's own check BEFORE the save commits (plan §1c (b)); a node that does not run checks at its start."""
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     owner = str(merged.get(instances.MEMBER_OF, "") or "") if sid == STACK_ID and rid else ""
     own = owner_record(svc) if owner and _file_values(merged) != _file_values(current) else None
     if own is None or own.get("rid") != owner:
@@ -325,7 +325,7 @@ def after_save(svc, target: str, inst) -> list[str]:
     """The detail lines of a saved member's live reload (none when it is no live member), under the node lock: a busy node
     leaves it saved, not reloaded."""
     from .reslock import ResourceBusy
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     if svc.stack_of(target) != STACK_ID or not rid or member_record(svc, rid) is None:
         return []
     try:
@@ -339,7 +339,7 @@ def after_save(svc, target: str, inst) -> list[str]:
 def save_join(svc, sid: str, inst) -> tuple[bool, str]:
     """Connect, step 1 (`lhpc stack start reticulum@<rid> --join`, the card's [Connect]): save `member_of` = the running
     owner, so the ordinary start of the instance joins the node (`joining`). (ok, why not)."""
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     own = owner_record(svc)
     if sid != STACK_ID or not rid:
         return False, "--join connects a radio to the running Reticulum node: reticulum@<rid>"

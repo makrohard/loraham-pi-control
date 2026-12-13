@@ -2118,9 +2118,9 @@ def _stack_config_path(paths: Paths, stack_id: str, inst=None) -> Path:
     # never read or written (13.8).
     # Defence in depth: the id and the rid are single path components. The result is
     # then proven to stay inside config/stacks/ (rejects any symlink/escape).
-    from . import validators
+    from . import commands, validators
     sid = validators.path_component(stack_id, field="stack id")
-    key = str(getattr(inst, "rid", "") or "")
+    key = str(commands.own_rid(inst))
     from .commands import _RID_RE
     if key and not _RID_RE.fullmatch(key):
         raise validators.ValidationError(f"radio id must be r1..r99, got {key!r}")

@@ -41,7 +41,7 @@ def _port(svc, st, comp, ep, inst, saved: bool, overrides) -> int | None:
     """The port `inst` listens on at `ep`: a saved instance at its own bases (a save's value for it in `overrides`
     {(component, param, rid): value} first), a template instance at the manifest's; None when it is no port."""
     name = ep.firewall.port_param if ep.firewall is not None else ""
-    raw = overrides.get((comp.id, name, instances.own_rid(inst))) if name and saved else None
+    raw = overrides.get((comp.id, name, commands.own_rid(inst))) if name and saved else None
     try:
         if inst is None:                                 # no hardware list: the stack's own store, r1's port
             raw = raw if raw is not None else (svc._resolved_param_value(comp.id, "run", comp.id, name) if name else None)
@@ -125,7 +125,7 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
     list): each changed port param whose base, or whose port on its instance's radio, is outside 1024..65535 (W409s:
     a saved base sets its own instance's port only), or whose port is already another owner's (`stack_listeners`, `nginx_listeners`: exact ports, DEC-W409p).
     `changes` are config_save Changes (kind, component, param, value)."""
-    rid = instances.own_rid(inst)
+    rid = commands.own_rid(inst)
     overrides = {(ch.comp.id, ch.param.name, rid): str(ch.value) for ch in changes if ch.kind == "r"}
     if not overrides:
         return []

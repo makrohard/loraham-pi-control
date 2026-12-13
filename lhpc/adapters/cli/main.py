@@ -17,7 +17,7 @@ import argparse
 import os
 import sys
 
-from lhpc.core import known_bands
+from lhpc.core import commands, known_bands
 from lhpc.core.services import ActionResult, ControllerService
 from lhpc.version import __version__
 
@@ -310,7 +310,7 @@ def _config_list(svc, stack: str, inst=None) -> int:
     if not groups:
         print(f"OK    '{stack}' has no configurable parameters")
         return 0
-    print(f"OK    {stack}" + (f"@{inst.rid}" if getattr(inst, "rid", "") else "") + " settings:")
+    print(f"OK    {stack}" + (f"@{inst.rid}" if commands.own_rid(inst) else "") + " settings:")
     has_identity = False
     for g in groups:
         print(f"  [{g['name']}]")

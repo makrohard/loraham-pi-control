@@ -5,12 +5,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from . import (
-    config_save,
-    daemon_control,
-    listeners,
-    validators,
-)
+from . import commands, config_save, daemon_control, listeners, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
@@ -194,7 +189,7 @@ class ParamsConfigMixin:
         from . import daemon_params
         s = self.stack(self._owner_stack_id(target))
         return (s is not None and s.id in daemon_params.SAVE_ONLY
-                and _instances.access(self, s, getattr(inst, "rid", "") or "") == "daemon")
+                and _instances.access(self, s, commands.own_rid(inst)) == "daemon")
 
     def _shown_file_params(self, target: str, comp, inst) -> list:
         """`comp`'s config-file params the Config page shows for instance `inst`: not hidden, not the daemon panel's."""
@@ -407,8 +402,8 @@ class ParamsConfigMixin:
         its band's first radio); the list is read only for a param with pin defaults, a radio power or an
         `spi_radio_default` (instances.static_default: that radio's model decides)."""
         if getattr(p, "spi_radio_default", ""):
-            return _instances.static_default(self._paths, p, getattr(inst, "rid", "") or "")   # as backend_of: a radio's
-        rid = getattr(inst, "rid", "") or _instances.band_radio(self._paths, band) if getattr(p, "preset_defaults", ()) or getattr(p, "radio_power", False) else ""
+            return _instances.static_default(self._paths, p, commands.own_rid(inst))   # as backend_of: a radio's
+        rid = commands.own_rid(inst) or _instances.band_radio(self._paths, band) if getattr(p, "preset_defaults", ()) or getattr(p, "radio_power", False) else ""
         return band_default(p, band, *((_radio_start.row_preset(self._paths, rid), _radio_start.power_window(self, rid)[0]) if rid else ("", None)))
 
     def _param_default_canon(self, p, cfg_band: str, band: str, inst=None) -> str:
@@ -1019,7 +1014,7 @@ class ParamsConfigMixin:
             return self._unknown_stack(target)
         inst = _instances.saved_inst(self, target, self._config_band(target, band), inst)   # K6: a band caller's
         cfg_band = self._config_band(target, band, inst)
-        own = _instances.own_rid(inst)
+        own = commands.own_rid(inst)
         if not own and not _instances.saved_insts(self, target):     # a list, but no radio of its bands (G1-K6C-RE 3)
             return ActionResult(False, f"Config not reset: {target}: no radio of its bands in the hardware list")
         label = f"'{_instances.key(target, inst)}'" if own else f"'{target}'" + (f" ({cfg_band})" if cfg_band else "")

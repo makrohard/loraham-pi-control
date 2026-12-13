@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import ClassVar
 
-from . import gps, instances, procident, runtime_fs
+from . import commands, gps, instances, procident, runtime_fs
 from . import meshcore_mode as _meshcore_mode
 from .config import ConfigError
 from .gps import USE_GPS_PARAM
@@ -46,12 +46,12 @@ class GpsOpsMixin:
                 # continuously, so pointing it at the hardware would put two readers on one
                 # receiver. The bridge owns the device (and holds the exclusive claim) and
                 # republishes it. Empty for `fixed`, which needs no feed at all.
-                device = (bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHCORE, getattr(inst, "rid", ""))
+                device = (bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHCORE, commands.own_rid(inst))
                           if plan.needs_bridge(CONSUMER_MESHCORE) else "")
             elif plan.source == "nmea":
                 device = plan.device
             elif owner == CONSUMER_MESHTASTIC and plan.needs_bridge(CONSUMER_MESHTASTIC):
-                device = bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHTASTIC, getattr(inst, "rid", ""))  # K7
+                device = bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHTASTIC, commands.own_rid(inst))  # K7
         return {
             "{gps_source}": plan.source,
             "{gps_host}": plan.host or "127.0.0.1",
@@ -905,7 +905,7 @@ class GpsOpsMixin:
         consumer = consumer_for_component(comp.id)
         if not consumer:
             return {}
-        marker = Path(bridge_state_dir(self._paths.runtime_root, consumer, getattr(inst, "rid", ""))) / "readiness.json"   # K7
+        marker = Path(bridge_state_dir(self._paths.runtime_root, consumer, commands.own_rid(inst))) / "readiness.json"   # K7
         try:
             raw = runtime_fs.read_text_regular(self._paths, marker, max_bytes=4096)
             got = runtime_fs.loads_json(raw)

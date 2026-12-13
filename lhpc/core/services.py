@@ -21,6 +21,7 @@ from pathlib import Path
 from . import binary_install as binary_install_mod
 from . import (
     build_plan,
+    commands,
     instance_liveness,
     instances,
     jobresult,
@@ -823,7 +824,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
             sig = (st.st_ino, st.st_size, st.st_mtime_ns)
         except OSError:
             sig = None
-        return self._request_memo(("stack-config", stack_id, band, instances.own_rid(inst), sig),
+        return self._request_memo(("stack-config", stack_id, band, commands.own_rid(inst), sig),
                                   lambda: load_stack_config(self._paths, stack_id, band, inst))
 
     # ---- read-only operations --------------------------------------------
@@ -1954,7 +1955,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         else:
             return None
         order, seen = [], set()
-        rid = getattr(inst, "rid", "") or ""
+        rid = commands.own_rid(inst)
 
         def visit(cid: str):
             if cid in seen or cid not in idx:

@@ -9,6 +9,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import commands, runtime_fs, spi_mode, validators
 from . import instances as _instances
 from . import meshcore_mode as _meshcore_mode
 from . import openhop_store as _openhop_store
@@ -16,11 +17,6 @@ from . import radio_start as _radio_start
 from . import reticulum_interfaces as _reticulum_interfaces
 from . import reticulum_node as _reticulum_node
 from . import rflog as _rflog
-from . import (
-    runtime_fs,
-    spi_mode,
-    validators,
-)
 from . import web_client as _web_client
 from .config import (
     ConfigError,
@@ -62,7 +58,7 @@ class ConfigFilesMixin:
         position" — a live source is fed by the meshcore-gps bridge instead — and the
         coordinate keys are then omitted, which also strips a stale pair from an earlier start. Without an instance (a
         band caller until K6) the files are its band's instance's (K4b: written where that instance reads them)."""
-        inst = inst if getattr(inst, "rid", "") else _instances.copy_of(self, self.stack_of(target) or target, band=band)[0] or inst
+        inst = inst if commands.own_rid(inst) else _instances.copy_of(self, self.stack_of(target) or target, band=band)[0] or inst
         cfg = self.config()
         op = cfg.operator
         runtime = str(self._paths.runtime_root)
@@ -97,7 +93,7 @@ class ConfigFilesMixin:
         # consumer needs no device (`fixed` uses the app's own fixed-position support), and the
         # param is `omit_if_empty`, so the key then vanishes rather than being written blank.
         tokens = {**self._gps_config_values(target, inst),            # K7: its instance's feed; M2d: rN's own MAC
-                  "{instance_mac}": _instances.instance_mac(self, getattr(inst, "rid", "") or "")}
+                  "{instance_mac}": _instances.instance_mac(self, commands.own_rid(inst))}
 
         # W3-13, K8d: a client's socket keys name its instance's radio; without one the token stays and the launch refuses
 
@@ -182,11 +178,11 @@ class ConfigFilesMixin:
                 if getattr(p, "from_panel", "") and self._panel_owned(target, inst):
                     # reti B2: a daemon radio's value is its panel's (one source, plan §1b R7); on spi the ordinary
                     # value (a hidden one's is blank: left out)
-                    if panel is None and (getattr(inst, "rid", "") or "") in (_panel or {}):
+                    if panel is None and (commands.own_rid(inst)) in (_panel or {}):
                         panel = _panel[inst.rid]        # B2b: a panel Save's would-be section (render only, its check)
                     if panel is None:
                         panel, secret_error = _radio_start.panel_section(self, self._owner_stack_id(target),
-                                                                         getattr(inst, "rid", "") or "")
+                                                                         commands.own_rid(inst))
                         if secret_error:
                             break
                     values[p.name] = panel.get(p.key, "")
@@ -195,7 +191,7 @@ class ConfigFilesMixin:
                     values[p.name] = bv                 # B1 from_backend / only_backend: the instance's backend decides
                     continue
                 if getattr(p, "panel_power", False):    # RADIO-POWER 3c: the panel's POWER; none refuses (never `power=`)
-                    values[p.name], secret_error = _radio_start.panel_power(self, self._owner_stack_id(target), getattr(inst, "rid", ""))
+                    values[p.name], secret_error = _radio_start.panel_power(self, self._owner_stack_id(target), commands.own_rid(inst))
                     if secret_error:
                         break
                     continue
@@ -205,12 +201,12 @@ class ConfigFilesMixin:
                     # omitted). Never `over`, never `stored`: the switch is the only input.
                     values[p.name], secret_error = _radio_start.meshtastic_trace(   # K7: own switch, file and dir
                         self, runtime, _rflog.is_on(self._resolved_param_value(
-                            target, "run", c.id, _rflog.RF_LOG_PARAM, band, inst=inst)), getattr(inst, "rid", ""))
+                            target, "run", c.id, _rflog.RF_LOG_PARAM, band, inst=inst)), commands.own_rid(inst))
                     continue
                 default = inst.subst(p.default_template) if inst is not None and inst.rid and p.default_template else p.default
                 raw = over.get(p.name, stored.get(p.name, p.default))
                 raw = default if raw == p.default else raw        # 7d: a listed instance's own controller paths
-                raw, default = (v.replace("{rid}", getattr(inst, "rid", "") or "{rid}") if isinstance(v, str) else v for v in (raw, default))   # the default too: the fallback below
+                raw, default = (v.replace("{rid}", commands.own_rid(inst) or "{rid}") if isinstance(v, str) else v for v in (raw, default))   # the default too: the fallback below
                 if c.id == _web_client.DAEMON and p.key == "RootPath":     # Track F C3
                     raw = _web_client.current_root(raw, runtime, p.default)
                 try:

@@ -142,7 +142,7 @@ class LifecycleOpsMixin:
         conflicts = resources_mod.interpret_conflicts([*self._keyed(instances.off_radio(self, running, inst), inst), target], running_ids | {comp.id}, lambda b: radio_start.radio_name(self._paths, b))
         # Advisory conflicts (e.g. the Companion client slot) never block a start: arbitration is at runtime (the WebUI
         # yields to a running CLI via a lock), so admission lets it through; observed_conflicts() shows them (banner).
-        return [f"{c.message}; {instances.way_out(self, next(h for h in c.holders if h != comp.id), c.resource_key, band, getattr(inst, 'rid', ''))}"
+        return [f"{c.message}; {instances.way_out(self, next(h for h in c.holders if h != comp.id), c.resource_key, band, commands.own_rid(inst))}"
                 for c in conflicts if comp.id in c.holders and c.observed and not c.advisory]
 
     def _meshcore_node_live(self) -> bool:
@@ -308,7 +308,7 @@ class LifecycleOpsMixin:
         # not socket reachability.
         served = self._daemon_claimed_bands()
         blockers, seen = [], set()
-        elsewhere = instances.elsewhere(self, getattr(inst, "rid", "") or "")     # K6: one app stack per radio
+        elsewhere = instances.elsewhere(self, commands.own_rid(inst))     # K6: one app stack per radio
 
         def add(stack_id, holder, resource, rid=""):
             key = (stack_id, resource)
@@ -373,7 +373,7 @@ class LifecycleOpsMixin:
                         and sid != self.stack_of(self.DAEMON_ID)
                         and comp_bands & needed_bands and not on_other_radio):
                     add(sid, c.id,
-                        f"radio {'/'.join(sorted(comp_bands & needed_bands))} MHz", getattr(inst, "rid", "") or "")
+                        f"radio {'/'.join(sorted(comp_bands & needed_bands))} MHz", commands.own_rid(inst))
         return blockers
 
     def _spi_shared_warning(self, target: str, band: str = "", radio: str = "", inst=None) -> str | None:
@@ -773,7 +773,7 @@ class LifecycleOpsMixin:
         op_band = self.operation_band(target, band)
         _sid = self.stack_of(target) or target    # K5: an instance runs on its radio's band (the one-band rule is gone)
         # K7 (DEC-W384h): fixed ports only (Reticulum's one node, W391): one instance at a time, by the running ones
-        _rid = getattr(inst, "rid", "")             # on the owner's own radio its live members are the same node
+        _rid = commands.own_rid(inst)             # on the owner's own radio its live members are the same node
         _mine = {instances.key(_sid, commands.Instance(m)) for m in _rm.owner_members(self, _rid)} if _sid == _ri.STACK_ID else set()
         if (not self._is_daemon_target(_sid) and instances.fixed_ports_only(self.stack(_sid))
                 and (_run := [k for k in instances.running_keys(self, _sid) if k != instances.key(_sid, inst) and k not in _mine])
@@ -862,7 +862,7 @@ class LifecycleOpsMixin:
         target, band, order, radio, tx, cfg_band = (prep.target, prep.band, prep.order,
                                                     prep.radio, prep.tx, prep.cfg_band)
         details = []
-        commands = []   # copyable commands the operator must run themselves
+        cmds = []   # copyable commands the operator must run themselves
         for _stack, comp in order:
             if comp.id == self.DAEMON_ID:
                 kept, owned = self._daemon_arbitrated_bands(radio)
@@ -872,7 +872,7 @@ class LifecycleOpsMixin:
                     details.append(f"  [daemon] start/ensure --radio {served} ({skips} — skipped)"
                                    + (f", TXMODE={tx}" if tx else ""))
                 else:
-                    _r = getattr(prep.inst, "rid", "") if self._is_daemon_target(target) else ""   # K8d: one radio's daemon
+                    _r = commands.own_rid(prep.inst) if self._is_daemon_target(target) else ""   # K8d: one radio's daemon
                     _on = f"{radio_start.daemon_radio(self, _r)[1]} --id {_r}" if _r else (radio or "all bands")
                     details.append(f"  [daemon] start/ensure --radio {_on}" + (f", TXMODE={tx}" if tx else ""))
             elif comp.interactive:
@@ -894,12 +894,12 @@ class LifecycleOpsMixin:
                 details.append(f"  [manual] {comp.id} is interactive — the daemon is "
                                "ensured, then run it yourself in a terminal:")
                 details.append(f"    {cmd}")
-                commands.append(cmd)
+                cmds.append(cmd)
             elif comp.units and not comp.run_argv:
                 cmd = f"sudo systemctl start {comp.units[0].name}"
                 details.append(f"  [manual] {comp.id} is a system service — start it with:")
                 details.append(f"    {cmd}")
-                commands.append(cmd)
+                cmds.append(cmd)
             elif comp.gui_optional and (
                     comp.id in self.gui_unavailable_components(_stack)
                     or (self.needs_display(comp) and not self.display_available())):
@@ -928,7 +928,7 @@ class LifecycleOpsMixin:
                             details=details,
                             next_commands=[f"lhpc stack start {instances.named(self, target, prep.inst, band)} --yes"],
                             data={"changes": len(order), "blockers": blockers,
-                                  "commands": commands})
+                                  "commands": cmds})
 
     def _execute_start(self, prep, run):
         """PHASE 3 EXECUTE in explicit order: conflicting owners stopped (`stop_owners`; one that
@@ -1014,7 +1014,7 @@ class LifecycleOpsMixin:
         # SCOPED to the band set the lock bundle covers — a 433 client clears 433 only, an
         # all-active daemon start every arbitrated band, a non-radio start nothing.
         for _b in sorted(self._operation_bands(target, band, radio, "start")):   # G1-C21 note 1: the start's radio
-            self.clear_daemon_feed(_b, getattr(prep.inst, "rid", "") or "")    # its radio's window; none named: the band's radios
+            self.clear_daemon_feed(_b, commands.own_rid(prep.inst))    # its radio's window; none named: the band's radios
 
         snap = self.build_snapshot()
         st_index = snap.component_states()
@@ -1091,7 +1091,7 @@ class LifecycleOpsMixin:
                 dlines, dok, dgate = self._ensure_daemon(life, stack, comp, running, radio,
                                                          start_sid, requested_target=_req_target,
                                                          start_scope=_req_scope,
-                                                         rid=getattr(prep.inst, "rid", "") or "")   # its radio; none: each radio of the band
+                                                         rid=commands.own_rid(prep.inst))   # its radio; none: each radio of the band
                 daemon_launched |= {r["band"] for r in life.owned_records(comp.id)
                                     if r["launch_id"] not in _known}
                 out.extend(dlines)
@@ -1244,7 +1244,6 @@ class LifecycleOpsMixin:
                 # variant resolves its shared loraham_voice.conf from dirname(argv0), so
                 # without its `config/files` symlink the command we print here fails with ENOENT.
                 if comp.pre_steps:
-                    from . import commands
                     try:
                         commands.run_pre_steps(comp.pre_steps, str(self._paths.runtime_root),     # K4b: its instance's
                                                str(life.source_dir(comp)), cfg_band, inst=prep.inst or commands.TEMPLATE)
@@ -1396,7 +1395,7 @@ class LifecycleOpsMixin:
                 summary += f"; {post_summary}"
             record(comp, stack, Outcome.VERIFIED, summary)          # K5: no per-stack band marker (13.12.5)
         self.clear_stale_interactive(keep=instances.key(self.stack_of(target) or target, prep.inst))   # its own marker
-        if (not run.joined and getattr(prep.inst, "rid", "") and any(
+        if (not run.joined and commands.own_rid(prep.inst) and any(
                 r.component == _ri.NODE_ID and r.outcome == Outcome.VERIFIED for r in results)):
             # B5: THE reconcile after every owner start (manual and boot): each intended member attached, or named
             for rid, why in _rm.reconcile(self, prep.inst.rid, time.monotonic() + _rm.RPC_DEADLINE_S):
@@ -1485,7 +1484,7 @@ class LifecycleOpsMixin:
                 summary=f"{results[i].summary}; rolled back: {cr.summary}")
             note(cr)
         if daemon_launched and self.DAEMON_ID in by_id:
-            rid = joined or getattr(inst, "rid", "") or None    # a joined member or the start's radio: its records only
+            rid = joined or commands.own_rid(inst) or None    # a joined member or the start's radio: its records only
             residual = sorted(c.id for _, c in order
                               if c.id != self.DAEMON_ID and life.owned_records(c.id, rid=rid))
             why = residual_reason(residual, rolled, results)
@@ -1652,7 +1651,7 @@ class LifecycleOpsMixin:
                        f"(lhpc stack start {instances.named(self, stack.id, inst)})")
                 continue
             cfg_band = self.launch_band(stack.id) if self.stack_bands(stack.id) else (band or "")
-            notes, unverified = life._cancel_post_runners(comp, cfg_band or None, rid=getattr(inst, "rid", "") or None)
+            notes, unverified = life._cancel_post_runners(comp, cfg_band or None, rid=commands.own_rid(inst) or None)
             out.extend(f"    {n}" for n in notes)
             if unverified:
                 record(comp, stack, Outcome.UNVERIFIED,
@@ -1929,7 +1928,7 @@ class LifecycleOpsMixin:
         """Remember that the operator asked to run an interactive app (so the dash shows its terminal-command block):
         the instance's own marker (K7; `band` is stored only for a stack without a hardware list). Returns False if
         the marker could not be persisted."""
-        return self._safe_marker_write(self._interactive_marker(stack_id, inst), "" if getattr(inst, "rid", "") else band)
+        return self._safe_marker_write(self._interactive_marker(stack_id, inst), "" if commands.own_rid(inst) else band)
 
     def interactive_shown(self, stack_id: str, inst=None) -> dict:
         """{rid: band} of the stack's shown instances, {} when none is (interactive_markers.shown)."""
@@ -1938,7 +1937,7 @@ class LifecycleOpsMixin:
     @invalidates_snapshot
     def dismiss_interactive(self, stack_id: str, inst=None) -> None:
         """An instance's own marker; without one, every marker of the stack (K7)."""
-        for f in ([self._interactive_marker(stack_id, inst)] if getattr(inst, "rid", "")
+        for f in ([self._interactive_marker(stack_id, inst)] if commands.own_rid(inst)
                   else self._interactive_markers(stack_id)):
             self._safe_unlink(f)
 
@@ -1992,7 +1991,7 @@ class LifecycleOpsMixin:
         `_band_owner_is_up` probe is a full system scan — expensive on a Pi Zero) and built
         only when a marker actually mismatches.
         """
-        if not band or getattr(inst, "rid", ""):
+        if not band or commands.own_rid(inst):
             return None
         _sid = self.stack_of(target) or target
         snap = None

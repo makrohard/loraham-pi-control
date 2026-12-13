@@ -103,7 +103,7 @@ def support_warnings(svc, sid: str, inst) -> list:
     if stack is None:
         return []
     why = platforms.unsupported(platforms.kernel_arch(svc._system.fs), sid,
-                                radio_backend(svc, stack, getattr(inst, "rid", "") or ""))
+                                radio_backend(svc, stack, commands.own_rid(inst)))
     return [f"{sid}: {why}"] if why else []
 
 
@@ -166,7 +166,7 @@ def backend_value(svc, sid: str, comp, p, inst):
     """File param `p`'s value from the backend instance `inst` of keyed `comp` runs (None: `p` follows no backend):
     `from_backend` = that backend's value (a `{rid}` socket names THIS radio; without one it is blank), `only_backend`
     on another backend = "" (the key is left out, config.omits)."""
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     if getattr(p, "from_backend", ()):
         v = dict(p.from_backend).get(backend_of(svc, sid, comp, rid), "")
         return "" if "{rid}" in v and not rid else (inst.subst(v) if rid else commands.TEMPLATE.subst(v))
@@ -254,7 +254,7 @@ def first_start(svc, sid: str, inst, apply: bool):
     per-instance save; a dry run reads that value (first_start_view) and writes nothing. Then the marker refusal on
     the backend it runs. Yields the refusal (an ActionResult) or None; the start runs inside the block."""
     from .service_base import ActionResult
-    rid = getattr(inst, "rid", "") or ""
+    rid = commands.own_rid(inst)
     first = first_start_backend(svc, sid, rid)
     with first_start_view(svc, sid, rid, first) if first and not apply else contextlib.nullcontext():
         res = save_each(svc, sid, [(inst, {BACKEND: first}, {})]) if first and apply else None
@@ -292,7 +292,7 @@ def backend_save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> st
     """Why a save of `<sid>@<rid>`'s settings (`current` -> `merged`, read under the config lock) must be refused
     ("" = fine): a changed `backend` while that instance runs (it takes effect at its next start, so what runs and
     what is saved never differ), or `spi` on a radio that is no SPI model."""
-    stack, rid = svc.stack(sid), getattr(inst, "rid", "") or ""
+    stack, rid = svc.stack(sid), commands.own_rid(inst)
     comp = next((c for c in stack.components if keyed(c)), None) if stack is not None and rid else None
     if comp is None:
         return ""
@@ -598,7 +598,7 @@ def _record_bases(raw) -> dict | None:
 
 def rid_order(inst) -> int:
     """r1, r2, ... r10: the box's order; no radio last."""
-    return commands.rid_number(inst.rid) if getattr(inst, "rid", "") else 1 << 30
+    return commands.rid_number(commands.own_rid(inst)) if commands.own_rid(inst) else 1 << 30
 
 
 def stored_insts(svc, sid: str) -> list:
@@ -663,7 +663,7 @@ def named(svc, target: str, inst=None, band: str = "") -> str:
         return target
     sid = target if svc.stack(target) is not None else (svc.stack_of(target) or "")
     stack = svc.stack(sid) if sid else None
-    cands = ([inst.rid] if getattr(inst, "rid", "") else [] if stack is None else
+    cands = ([inst.rid] if commands.own_rid(inst) else [] if stack is None else
              [r.id for r in radios.load(svc._paths).radios if r.enabled and r.band == band] if band else
              [k.partition("@")[2] for k in running_keys(svc, sid)] or can_run_on(svc, stack))
     return f"{target}@{cands[0] if len(cands) == 1 else '<rid>'}"
@@ -767,7 +767,7 @@ def marker_keys(svc, target: str, inst=None) -> list:
     other target its instance key."""
     if target != (svc.stack_of(svc.DAEMON_ID) or "daemon"):
         return [key(target, inst)]
-    if getattr(inst, "rid", ""):
+    if commands.own_rid(inst):
         return [f"{target}@{inst.rid}"]
     return [target, *(f"{target}@{r.id}" for r in radios.load(svc._paths).radios)]
 
@@ -916,12 +916,6 @@ def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
 
 
 
-def own_rid(inst) -> str:
-    """The radio whose own settings file `config/stacks/<sid>@<rid>.toml` the instance reads (DEC-W60, K6: every
-    instance); "" without one (the stack's global `<sid>.toml`)."""
-    return inst.rid if inst is not None and inst.rid else ""
-
-
 def elsewhere(svc, target_rid: str):
     """K6, one app stack per RADIO (W286/W322, triage T9) -> predicate(stack_id, comp): the running `comp` of
     `stack_id` is told on radios that are not `target_rid`'s, so it does not block that instance. A radio not told (a
@@ -973,7 +967,7 @@ def apart(svc, conflict) -> bool:
 def off_radio(svc, running, inst) -> list:
     """Q6c, one stack per radio inside the run too: `running` with the radio claims dropped of each component that
     `elsewhere` tells on radios other than `inst`'s (the pre-start rule of run_blockers); one not told keeps them."""
-    other = elsewhere(svc, getattr(inst, "rid", "") or "")
+    other = elsewhere(svc, commands.own_rid(inst))
     return [resources.limit_radio_claims(c, set()) if other(svc.stack_of(c.id) or "", c) else c for c in running]
 
 
@@ -992,7 +986,7 @@ def port_of_default(svc, p, inst) -> str:
     listens on its saved base (the param whose default is `{port:BASE}`, in its own store) else BASE, + 133 x
     (n - 1); "" for any other default or without a radio. A saved value of `p` wins (the caller's)."""
     m = commands._PORT_OF_RE.fullmatch(getattr(p, "default_template", "") or "")
-    other = svc.stack(m.group(1)) if m and getattr(inst, "rid", "") else None
+    other = svc.stack(m.group(1)) if m and commands.own_rid(inst) else None
     if other is None:
         return ""
     return str(with_bases(svc, other.id, commands.Instance(inst.rid, band=inst.band)).port(int(m.group(2))))
@@ -1026,14 +1020,14 @@ def _saved_bases(svc, stack, inst) -> dict:
 def store_inst(svc, sid: str, band: str = "", inst=None):
     """The instance whose own settings a caller means: its own; a band caller (no radio; the web's ?band= until W5)
     its band's instance (copy_of: the running radio, else the band's first); TEMPLATE-like (no rid) without a list."""
-    return inst if getattr(inst, "rid", "") else (copy_of(svc, sid, band=band)[0] or inst)
+    return inst if commands.own_rid(inst) else (copy_of(svc, sid, band=band)[0] or inst)
 
 
 def saved_inst(svc, sid: str, band: str = "", inst=None):
     """store_inst for a save or a reset: a bare instance with its radio's band (G1-K6C N5: its band's defaults are
     what a value is compared with)."""
     inst = store_inst(svc, sid, band, inst)
-    return (copy_of(svc, sid, inst.rid)[0] or inst) if getattr(inst, "rid", "") and not inst.band else inst
+    return (copy_of(svc, sid, inst.rid)[0] or inst) if commands.own_rid(inst) and not inst.band else inst
 
 
 
@@ -1285,7 +1279,7 @@ def stop_instance(svc, life, sid: str, comp, inst, band: str):
     and own endpoints; the daemon: its radio's process, as service_stop does); without an instance the whole
     component."""
     if comp.id == svc.DAEMON_ID:
-        return life.stop(comp, band=band, rid=getattr(inst, "rid", "") or None)
+        return life.stop(comp, band=band, rid=commands.own_rid(inst) or None)
     return life.stop(comp, band=band, **stop_scope(svc, sid, comp, inst, band))
 
 
@@ -1344,7 +1338,7 @@ def settings_choice(svc, sid: str, band: str, inst=None) -> dict:
     stack = svc.stack(sid)
     rids = radios_of(stack, svc._paths) if not svc._is_daemon_target(sid) else ()     # the daemon: its panel; G2 2
     rows = [r for rid in rids for r in radios.load(svc._paths).radios if r.id == rid]
-    shown = own_rid(store_inst(svc, sid, band, inst)) if rows else ""
+    shown = commands.own_rid(store_inst(svc, sid, band, inst)) if rows else ""
     out = [{"label": f"{r.id} · {r.band}", "radio": r.id, "band": "", "sel": r.id == shown, "disabled": False}
            for r in rows]
     return {"radio": shown, "radio_choices": out if len(out) > 1 else []}
@@ -1359,6 +1353,6 @@ def plan_hash(svc, op: str, target: str, inst=None, band: str = "", plan=None) -
     row = [dataclasses.asdict(r) for r in radios.load(svc._paths).radios if inst is not None and r.id == inst.rid]
     plan = dataclasses.asdict(plan or svc.run_action(op, target, apply=False, band=band, inst=inst))
     cfg, first = svc.stack_config(target, band, inst), first_start_backend(svc, svc._owner_stack_id(target),
-                                                                          getattr(inst, "rid", "") or "")
+                                                                          commands.own_rid(inst))
     blob = json.dumps([plan, {**cfg, BACKEND: first} if first else cfg, row], sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()

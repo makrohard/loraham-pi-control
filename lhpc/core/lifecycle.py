@@ -870,7 +870,7 @@ class Lifecycle:
         """The currently VERIFIED main (role="") ownership record of this component+band and instance (its radio),
         or None. A detached post-runner is bound to this exact launch so it can never act for
         a later one, nor for another instance's."""
-        for rec in self.owned_records(comp_id, band, role="", rid=getattr(inst, "rid", "") or None):
+        for rec in self.owned_records(comp_id, band, role="", rid=commands.own_rid(inst) or None):
             ok, _why = self.verify_owned(rec)
             if ok:
                 return rec
@@ -940,7 +940,7 @@ class Lifecycle:
         except (OSError, PathContainmentError) as exc:
             return PostStartSchedule(False, f"launcher spawn/log setup failed: {exc}")
         ident = self._capture_identity(pid)
-        rid = getattr(inst, "rid", "") or ""             # its radio, for an instance's booting badge (G1-B1-PLAN N8)
+        rid = commands.own_rid(inst)             # its radio, for an instance's booting badge (G1-B1-PLAN N8)
         if self.record_launch(stack, comp, pid, band, ident=ident, role="post", binding=binding,
                               extra={"post_uid": uid, "result_path": str(result), "launcher_path": str(launcher),
                                      "log_path": str(log), **({"rid": rid} if rid else {})}):
@@ -959,7 +959,7 @@ class Lifecycle:
                     pass
             if armed:
                 return PostStartSchedule(True, "scheduled", log_path=str(log))
-            notes, unverified = self._cancel_post_runners(comp, band, rid=getattr(inst, "rid", "") or None)
+            notes, unverified = self._cancel_post_runners(comp, band, rid=commands.own_rid(inst) or None)
             if unverified:
                 return PostStartSchedule(False, "post-start runner could not be armed AND could not "
                                          "be verified stopped/removed — ownership retained ("

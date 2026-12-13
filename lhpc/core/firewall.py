@@ -374,7 +374,7 @@ def endpoint_rows(stack, bands, resolve, selected, paths=None) -> list:
     rows, on = [], {r.id: r.band for r in radios.load(paths).radios} if paths is not None else {}
     for inst in commands.stack_instances(stack, paths):              # item 7: each instance
         per_scope = {}
-        for band in ([on[inst.rid]] if getattr(inst, "rid", "") in on else bands):   # K4b: an instance, its radio's band
+        for band in ([on[inst.rid]] if commands.own_rid(inst) in on else bands):   # K4b: an instance, its radio's band
             sc = resolve(band, inst)
             if sc["loopback"] and not sc["deny"]:
                 continue

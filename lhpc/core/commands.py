@@ -67,6 +67,12 @@ def rid_number(rid: str) -> int:
     return int(rid[1:])
 
 
+def own_rid(inst) -> str:
+    """The radio whose own settings file `config/stacks/<sid>@<rid>.toml` the instance reads (DEC-W60, K6: every
+    instance); "" without one (the stack's global `<sid>.toml`)."""
+    return getattr(inst, "rid", "") or ""
+
+
 _PORT_RE = re.compile(r"\{port:(\d{1,5})\}")
 _PORT_OF_RE = re.compile(r"\{port_of:([a-z][a-z0-9_-]*):(\d{1,5})\}")
 

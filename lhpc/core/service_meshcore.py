@@ -3,9 +3,9 @@
 Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
 from __future__ import annotations
 
+from . import commands, runtime_fs
 from . import instances as _instances
 from . import meshcore_mode as _meshcore_mode
-from . import runtime_fs
 from .config import ConfigError
 from .paths import PathContainmentError
 from .service_params import MESHCORE_COMPONENT
@@ -25,7 +25,7 @@ class MeshcoreModeMixin:
             return ()
         out = []
         inst = self._meshcore_inst(inst)
-        rid = getattr(inst, "rid", "")
+        rid = commands.own_rid(inst)
         own = inst.subst(fc.path_template) if rid and fc.path_template else fc.path
         # the shared base is one file for every radio: two instances could adopt one key (moved by hand, DEC-W384i)
         for raw, is_base in ((own, False),) + (() if rid else ((fc.base, True),)):
@@ -140,14 +140,14 @@ class MeshcoreModeMixin:
         fc = getattr(hit[1], "config_file", None) if hit else None
         if fc is None or not any(p.name == "mode" for p in fc.params):
             return _mm.DEFAULT_MODE
-        if _instances.own_rid(inst):          # 7f: an instance's own store's mode (DEC-W52)
+        if commands.own_rid(inst):          # 7f: an instance's own store's mode (DEC-W52)
             return _mm.normalize(self.file_config_values(_mm.NODE_ID, "", inst).get("mode", _mm.DEFAULT_MODE))
         return _mm.normalize(self._resolved_param_value(_mm.STACK_ID, "file", _mm.NODE_ID, "mode"))
 
     def _meshcore_inst(self, inst=None):
         """The MeshCore instance whose files a caller means: its own; without a radio (a band caller until K6) the one
         write_config_files writes for (instances.copy_of: its running radio, else the band's first)."""
-        if getattr(inst, "rid", ""):
+        if commands.own_rid(inst):
             return inst
         return _instances.copy_of(self, _meshcore_mode.STACK_ID, band=getattr(inst, "band", "") or "")[0] or inst
 
@@ -160,7 +160,7 @@ class MeshcoreModeMixin:
         inst = self._meshcore_inst(inst)
         if fc is not None:
             try:
-                dest = self._resolve_config_dest(hit[1], inst.subst(fc.path_template) if getattr(inst, 'rid', '') and fc.path_template else fc.path, for_base=False)   # the instance's own file
+                dest = self._resolve_config_dest(hit[1], inst.subst(fc.path_template) if commands.own_rid(inst) and fc.path_template else fc.path, for_base=False)   # the instance's own file
                 if dest.status == "ok" and dest.path is not None:
                     raw = runtime_fs.read_bytes(self._paths, dest.path)
                     role = (tomllib.loads(raw.decode("utf-8", "replace"))

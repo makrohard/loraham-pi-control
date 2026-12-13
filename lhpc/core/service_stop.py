@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from . import instances, known_bands, radio_start, reslock
+from . import commands, instances, known_bands, radio_start, reslock
 from . import openhop_store as _ohs
 from . import restart_required as _rr
 from . import reticulum_interfaces as _ri
@@ -77,7 +77,7 @@ class StopOpsMixin:
         for the daemon stack itself or a non-daemon-dependent stack. A band-switchable client (KISS/
         Voice) thus releases only the band it ran on, never both."""
         daemon_sid = next((s.id for s in self.stacks() if s.main == self.DAEMON_ID), None)
-        rid = getattr(inst, "rid", "")      # K8f D3 B5: an instance's client releases its radio's daemon, by ITS backend
+        rid = commands.own_rid(inst)      # K8f D3 B5: an instance's client releases its radio's daemon, by ITS backend
         stk = instances.stack_as(self, stk, (lambda s, st, c: {instances.backend_of(s, st.id, c, rid)}) if rid
                                  else instances.live)                 # B1 note C3: else the backends it runs with
         if stk is None or not daemon_sid or sid == daemon_sid:
@@ -87,7 +87,7 @@ class StopOpsMixin:
         release = []
         for b in sorted(bb for bb in active_bands if bb in known_bands.ALL):
             others = [d for d in self.stop_dependents(daemon_sid, bands={b}) if d not in exclude and ((d != sid and not rid) or (rid and (
-                (ri := instances.running_insts(self, d)) is None or any(getattr(i, "rid", "") == rid for i in ri if d != sid))))]
+                (ri := instances.running_insts(self, d)) is None or any(commands.own_rid(i) == rid for i in ri if d != sid))))]
             if not others and self.daemon_view(b, rid).reachable:
                 release.append(b)
         return daemon_sid, release
@@ -141,7 +141,7 @@ class StopOpsMixin:
         """Public, LOCKED entry — acquires the lifecycle bundle (incl. dependents on cascade) so a DIRECT call gets the same coordination as CLI/web. `release_daemon=False`
         is the INTERNAL cascade path: a client stopped as part of a daemon cascade must not itself
         release the daemon (the outer daemon stop is the sole owner of daemon teardown)."""
-        band = band or (inst.band if getattr(inst, "rid", "") and self._is_daemon_target(target) else "")   # K8f: rN's
+        band = band or (inst.band if commands.own_rid(inst) and self._is_daemon_target(target) else "")   # K8f: rN's
         if (_r := self._controller_refusal(target) or self.band_refusal(target, band, "stop")) is not None:
             return _r
         if auto_install_ctx is not None:
@@ -233,7 +233,7 @@ class StopOpsMixin:
         dependents = radio_start.daemon_dependents(self, _sid or target, (band if _daemon_band_stop else "") if target_is_daemon else None, inst, stopped_bands)
         if _node_rides and target_is_daemon:   # R5: a daemon restart's stop leg leaves the Reticulum node as it is
             dependents = [d for d in dependents if d.partition("@")[0] != _ri.STACK_ID]
-        _rid = getattr(inst, "rid", "") or ""
+        _rid = commands.own_rid(inst)
         # B5: a node member's stop detaches it (never a signal: its process is the owner's); the owner's ends the node's
         # memberships after its verified cessation (below)
         _member = bool(_rid) and self.stack_of(target) == _ri.STACK_ID and bool(    # or no node record of its own (the
@@ -370,7 +370,7 @@ class StopOpsMixin:
             # owned instance(s) serving that band (with the instance's rid, that radio's alone). Record-driven +
             # identity-verified inside Lifecycle.stop, which returns a typed result.
             if comp.id == self.DAEMON_ID and band in known_bands.ALL:
-                cr = life.stop(comp, band=band, rid=getattr(inst, "rid", "") or None)       # item 16: `--radio rN` alone
+                cr = life.stop(comp, band=band, rid=commands.own_rid(inst) or None)       # item 16: `--radio rN` alone
             elif _member and comp.id == _ri.NODE_ID:
                 _was = _rm.member_record(self, _rid) is not None
                 _why = _rm.teardown(self, _rid, clear_intent=_operator)   # B7: a member's restart rejoins
@@ -380,7 +380,7 @@ class StopOpsMixin:
                                                  else f"{_rid} removed from the Reticulum node (it was not connected)"))
             else:
                 cr = life.stop(comp, **instances.stop_scope(self, self.stack_of(target) or target, comp, inst, band))   # 7c2b
-                if (cr.outcome in (Outcome.ALREADY_STOPPED, Outcome.STOPPED) and getattr(inst, "rid", "")
+                if (cr.outcome in (Outcome.ALREADY_STOPPED, Outcome.STOPPED) and commands.own_rid(inst)
                         and comp.process is not None       # K8, G1-K8A 5: after its own stop too, never a silent stop
                         and (note := instances.orphan_note(self, comp, inst, cr.pid))):
                     cr = CompResult(component=comp.id, stack=cr.stack, action="stop", outcome=Outcome.MANUAL_REQUIRED,
@@ -419,7 +419,7 @@ class StopOpsMixin:
             for dep_sid in self._dep_stacks_to_release(_stk, sid):
                 dep_stk = self.stack(dep_sid)
                 rres = self.stop(dep_sid, apply=True, _operator=False,     # K7: the dependency on the same radio
-                                 inst=instances.resolve(self, f"{dep_sid}@{inst.rid}")[1] if getattr(inst, "rid", "") else None)
+                                 inst=instances.resolve(self, f"{dep_sid}@{inst.rid}")[1] if commands.own_rid(inst) else None)
                 results.append(CompResult(
                     component=(dep_stk.main if dep_stk else dep_sid), stack=dep_sid,
                     action="stop",
@@ -436,7 +436,7 @@ class StopOpsMixin:
             daemon_sid, release = self._daemon_bands_to_release(_stk, sid, active_bands, inst)
             for b in release:
                 dres = self.stop(daemon_sid, apply=True, band=b, _operator=False,
-                                 inst=radio_start.daemon_inst(inst.rid) if getattr(inst, "rid", "") else None)
+                                 inst=radio_start.daemon_inst(inst.rid) if commands.own_rid(inst) else None)
                 results.append(CompResult(component=self.DAEMON_ID, stack=daemon_sid, action="stop",
                     outcome=Outcome.STOPPED if dres.ok else Outcome.UNVERIFIED,
                     summary=(f"released {daemon_sid} {b} (no other stack needs it)" if dres.ok
@@ -464,7 +464,7 @@ class StopOpsMixin:
         if target_is_daemon and own_ok:
             for _b in ({band, *other_bands} if band in known_bands.ALL
                        else set(self.radio_bands())):
-                self.clear_daemon_feed(_b, getattr(inst, "rid", ""))       # `--radio rN`: that radio's window alone
+                self.clear_daemon_feed(_b, commands.own_rid(inst))       # `--radio rN`: that radio's window alone
         # ok only when every result (dependents + own + daemon release) is a verified stop.
         ok = applied_ok(results) if results else True
         summary = (f"Stop applied for '{target}'." if ok else
