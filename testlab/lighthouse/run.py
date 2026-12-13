@@ -57,8 +57,8 @@ def merge(tables: list[dict], kinds: list[str]) -> tuple[dict, list[str]]:
 
 
 def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
-    """The four category scores of one Lighthouse run, or None when it failed or another Chrome than the pinned
-    one (chrome-version) ran. Lighthouse takes its Chrome from CHROME_PATH; it has no flag for it."""
+    """The four category scores of one Lighthouse run, or None when it failed. Lighthouse takes its Chrome from
+    CHROME_PATH (it has no flag for it) and falls back to the system Chrome when that is not an executable file."""
     raw = work / "raw.json"
     raw.unlink(missing_ok=True)
     args = [str(HERE / "node_modules" / ".bin" / "lighthouse"), url, "--quiet", "--output=json",
@@ -67,17 +67,13 @@ def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
             "--chrome-flags=--headless=new --no-sandbox"]
     if form == "desktop":
         args.append("--preset=desktop")
-    pinned = "Chrome/" + (HERE / "chrome-version").read_text().strip()
     try:
         subprocess.run(args, timeout=180, capture_output=True, check=True, env={**os.environ, "CHROME_PATH": chrome})
-        report = json.loads(raw.read_text())
-        got = {cat: report["categories"][cat]["score"] for cat in CATS}
-        user_agent = report["environment"]["hostUserAgent"]
+        cats = json.loads(raw.read_text())["categories"]
+        got = {cat: cats[cat]["score"] for cat in CATS}
     except (subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
-        print(f"{form} {url}: run failed: {exc}", file=sys.stderr)
-        return None
-    if pinned not in user_agent:
-        print(f"{form} {url}: ran {user_agent}, not the pinned {pinned}", file=sys.stderr)
+        tail = (getattr(exc, "stderr", None) or b"").decode(errors="replace").strip().splitlines()[-3:]
+        print(f"{form} {url}: run failed: {exc}", *tail, sep="\n  ", file=sys.stderr)
         return None
     return None if None in got.values() else got
 
@@ -116,8 +112,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chrome-path")
     ap.add_argument("--merge", type=Path, metavar="DIR", help="join the shards' results.json files below DIR")
     a = ap.parse_args(argv)
-    if not a.merge and not (a.chrome_path and os.path.isfile(a.chrome_path) and os.access(a.chrome_path, os.X_OK)):
-        ap.error(f"--chrome-path {a.chrome_path!r} is not an executable file")   # Lighthouse would take another
+    if not a.merge:          # the pinned Chrome or none: Lighthouse would take the system Chrome without a word
+        if not (a.chrome_path and os.path.isfile(a.chrome_path) and os.access(a.chrome_path, os.X_OK)):
+            ap.error(f"--chrome-path {a.chrome_path!r} is not an executable file")
+        pinned = (HERE / "chrome-version").read_text().strip()
+        version = subprocess.run([a.chrome_path, "--version"], timeout=30, capture_output=True, text=True,
+                                 check=False).stdout      # judged by its text below
+        print(f"Chrome: {version.strip()}", file=sys.stderr)
+        if version.split()[-1:] != [pinned]:
+            ap.error(f"--chrome-path {a.chrome_path} is {version.strip()!r}, not the pinned {pinned}")
     kinds = [line.strip() for line in a.pages.read_text().splitlines() if line.strip()]
     scores = {} if a.record else json.loads(a.scores.read_text())
     a.out.mkdir(parents=True, exist_ok=True)

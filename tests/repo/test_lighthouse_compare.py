@@ -6,6 +6,8 @@ import importlib.util
 import json
 import subprocess
 
+import pytest
+
 import repo_paths
 
 _spec = importlib.util.spec_from_file_location("lighthouse_run", repo_paths.REPO / "testlab" / "lighthouse" / "run.py")
@@ -102,32 +104,44 @@ def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monke
 PINNED = (repo_paths.REPO / "testlab" / "lighthouse" / "chrome-version").read_text().strip()
 
 
-def fake_lighthouse(user_agent: str, seen: dict):
+def fake_lighthouse(seen: dict):
     """subprocess.run as Lighthouse: writes the report to --output-path; `seen` keeps the CHROME_PATH it was given."""
     def fake_run(args, **kw):
         seen["chrome"] = kw["env"]["CHROME_PATH"]
         out = next(a.split("=", 1)[1] for a in args if a.startswith("--output-path="))
-        report = {"categories": {c: {"score": 1.0} for c in run.CATS}, "environment": {"hostUserAgent": user_agent}}
+        report = {"categories": {c: {"score": 1.0} for c in run.CATS}}
         open(out, "w").write(json.dumps(report))
         return subprocess.CompletedProcess(args, 0)
     return fake_run
 
 
-def test_lighthouse_runs_the_pinned_chrome_and_a_different_one_is_no_result(monkeypatch, tmp_path):
+def test_lighthouse_is_given_the_chrome_in_chrome_path(monkeypatch, tmp_path):
     seen: dict = {}
-    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse(f"Mozilla/5.0 HeadlessChrome/{PINNED} Safari", seen))
+    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse(seen))
     assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) == FULL
     assert seen["chrome"] == "/opt/cft/chrome"
-    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse("Mozilla/5.0 HeadlessChrome/1.0.0.0 Safari", seen))
-    assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) is None
+
+
+def fake_chrome(path, version: str):
+    path.write_text(f"#!/bin/sh\necho 'Google Chrome for Testing {version}'\n")
+    path.chmod(0o755)
+    return path
+
+
+def test_a_shard_refuses_a_chrome_that_is_not_the_pinned_one(tmp_path):
+    pages = tmp_path / "pages.txt"
+    pages.write_text("/a\n")
+    same_major = PINNED.rsplit(".", 1)[0] + ".99999"            # a system Chrome of the same major, another build
+    for chrome in (fake_chrome(tmp_path / "other", same_major), tmp_path / "missing"):
+        with pytest.raises(SystemExit) as stop:
+            run.main(["--pages", str(pages), "--record", "--chrome-path", str(chrome), "--out", str(tmp_path / "o")])
+        assert stop.value.code == 2
 
 
 def test_a_shard_measures_its_own_lines_and_a_record_without_a_result_fails(monkeypatch, tmp_path):
     pages = tmp_path / "pages.txt"
     pages.write_text("/a\n/b\n/c\n/d\n")
-    chrome = tmp_path / "chrome"
-    chrome.write_text("")
-    chrome.chmod(0o755)
+    chrome = fake_chrome(tmp_path / "chrome", PINNED)
     measured = []
 
     def fake_one_run(url, form, chrome, work):

@@ -347,8 +347,8 @@ meshtastic from their amd64 binaries.
 ## Lighthouse release check
 
 The CI jobs `lighthouse` and `lighthouse-merge` in `.github/workflows/testlab.yml` run Lighthouse
-on every console page in `testlab/lighthouse/pages.txt`, mobile and desktop, served by the lab
-console in the simulated lab. They run with `release-verify`'s triggers: a push to `main` and a
+on the console pages listed in `testlab/lighthouse/pages.txt` (one page of each kind, at least one
+per page route), mobile and desktop, served by the lab console in the simulated lab. They run with `release-verify`'s triggers: a push to `main` and a
 dispatch with `release_verify=true`.
 
 - Each page and form is compared with its row in `testlab/lighthouse/scores.json` (performance,
@@ -361,12 +361,13 @@ dispatch with `release_verify=true`.
   limit, add a shard to the job's matrix.
 - Lighthouse and its browser installer come at the exact versions of
   `testlab/lighthouse/package-lock.json`, Chrome for Testing at the version in
-  `testlab/lighthouse/chrome-version`. A run whose report names another Chrome counts as no result.
+  `testlab/lighthouse/chrome-version`. A shard refuses a Chrome binary whose `--version` is not that
+  version.
 - `lighthouse-merge` joins the shards into one table, the release record: its job summary and the
   artifact `lighthouse-record`. It fails when a page is in no shard or in two, or a score is below
   its row. The check is green when every shard and `lighthouse-merge` are green.
-- `tests/repo/test_lighthouse_pages.py` fails when a GET page of the console has no line in
-  `pages.txt` or a line is no page.
+- `tests/repo/test_lighthouse_pages.py` fails when a GET page route of the console has no line in
+  `pages.txt` or a line matches no page route.
 
 Record the scores (a new page, a Chrome bump) on the runner, never on a PC:
 
