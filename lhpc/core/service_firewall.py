@@ -789,8 +789,8 @@ class FirewallOpsMixin:
         ingress, proven against the root-owned receipt.
 
         Proving the DELTA beats proving the state: the previous version of this check trusted
-        `state/webserver.json` — `desired_snapshot.remote_exposed` is an INTENT that
-        `webserver verify` writes without activating anything, the file carries no boot binding,
+        `state/webserver.json` — the desired remote exposure there was an INTENT that
+        `webserver verify` wrote without activating anything, the file carries no boot binding,
         and bare port numbers ignore address, family and CIDRs. It could therefore let a genuinely
         new listener through on stale evidence.
 

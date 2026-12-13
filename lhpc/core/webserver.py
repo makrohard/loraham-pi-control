@@ -416,9 +416,9 @@ def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
 
     Recorded ONLY by the Apply path, and only after the config was promoted, the reload/restart
     succeeded AND the listener-match gate passed. `verify()` never writes it: validating the
-    desired config proves it COULD be loaded, not that it IS. Kept beside `desired_snapshot`
-    rather than replacing it — the two differ exactly in the saved-but-not-applied window that
-    `posture_for` exists to render honestly."""
+    desired config proves it COULD be loaded, not that it IS. The saved config and this record
+    differ exactly in the saved-but-not-applied window that `posture_for` exists to render
+    honestly."""
     return {
         "console": {"bind": cfg.bind, "port": int(cfg.port), "scheme": cfg.scheme,
                     "access_mode": cfg.access_mode,
@@ -1449,10 +1449,6 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         "checks": checks,
         "effective": effective,
         "stack_proxies": proxies,
-        "desired_snapshot": {
-            "bind": cfg.bind, "port": cfg.port, "access_mode": cfg.access_mode,
-            "remote_exposed": cfg.remote_exposed, "scheme": cfg.scheme,
-        },
     }
     if prior.get("applied_snapshot") is not None:
         evidence["applied_snapshot"] = prior["applied_snapshot"]

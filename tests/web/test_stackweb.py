@@ -1119,7 +1119,6 @@ def test_verify_surfaces_the_stack_proxies_as_evidence(tmp_path):
     ev = svc.webserver_verify().data
     assert [p["stack_id"] for p in ev["stack_proxies"]] == ["meshcom@r1"]
     assert ev["stack_proxies"][0]["upstream"] == "127.0.0.1:18083"
-    assert ev["desired_snapshot"]["scheme"] == "https"
 
 
 def test_verify_reports_a_stack_config_problem_as_a_config_failure(tmp_path):
