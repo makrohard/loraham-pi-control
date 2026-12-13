@@ -367,7 +367,7 @@ dispatch with `release_verify=true`.
   artifact `lighthouse-record`. It fails when a page is in no shard or in two, or a score is below
   its row. The check is green when every shard and `lighthouse-merge` are green.
 - `tests/repo/test_lighthouse_pages.py` fails when a GET page route of the console has no line in
-  `pages.txt` or a line matches no page route.
+  `pages.txt`, or a line matches no page route or does not answer 200 (a level id the console does not have).
 
 Record the scores (a new page, a Chrome bump) on the runner, never on a PC:
 
