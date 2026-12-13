@@ -312,8 +312,8 @@ def test_start_fails_when_ownership_record_cannot_persist(tmp_path, monkeypatch)
 
 # --- truthful cleanup + complete-identity ownership ---------------------
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_incomplete_identity_blocks_ownership(tmp_path, reaper, monkeypatch):
+def test_incomplete_identity_blocks_ownership(tmp_path, reaper, monkeypatch, fake_clock):
+    _lifecycle_clock(monkeypatch, fake_clock)
     # An OBSERVED process whose /proc identity is incomplete must not be recorded.
     life = _life(tmp_path)
     p = _leader(reaper)
@@ -323,8 +323,7 @@ def test_incomplete_identity_blocks_ownership(tmp_path, reaper, monkeypatch):
     assert life.owned_records("loraham-daemon") == []
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_terminate_unobserved_returns_false_when_still_alive(tmp_path, reaper, monkeypatch):
+def test_terminate_unobserved_returns_false_when_still_alive(tmp_path, reaper, monkeypatch, fake_clock):
     # If the residual process does NOT cease, cleanup must report False (not a lie).
     life = _life(tmp_path)
     p = _leader(reaper)
@@ -334,7 +333,9 @@ def test_terminate_unobserved_returns_false_when_still_alive(tmp_path, reaper, m
     import os as _os
     monkeypatch.setattr(_os, "killpg", lambda *a: None)
     life.OBSERVE_POLL_S = 0.0
-    assert life._terminate_unobserved(p.pid, ident) is False
+    t0 = fake_clock.monotonic()
+    assert life._terminate_unobserved(p.pid, ident, sleep=fake_clock.sleep) is False   # its injected clock
+    assert fake_clock.monotonic() - t0 >= 2.5                     # it waited out its whole bound first
 
 
 def test_terminate_unobserved_true_when_gone(tmp_path, reaper):
@@ -351,8 +352,8 @@ def test_record_launch_rejects_none_identity(tmp_path, reaper, monkeypatch):
     assert life.record_launch(STACK, COMP, p.pid, band="433") is False
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_record_launch_rejects_empty_exec(tmp_path, reaper, monkeypatch):
+def test_record_launch_rejects_empty_exec(tmp_path, reaper, monkeypatch, fake_clock):
+    _lifecycle_clock(monkeypatch, fake_clock)
     life = _life(tmp_path)
     p = _leader(reaper)
     monkeypatch.setattr(type(life), "_proc_identity", staticmethod(
@@ -429,8 +430,8 @@ def test_proc_ceased_transient_read_failure_is_not_cessation(tmp_path, reaper, m
     assert life._proc_ceased(p.pid) is False     # transient failure != ceased
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_empty_cmdline_argv_rejected_despite_nonempty_digest(tmp_path, reaper, monkeypatch):
+def test_empty_cmdline_argv_rejected_despite_nonempty_digest(tmp_path, reaper, monkeypatch, fake_clock):
+    _lifecycle_clock(monkeypatch, fake_clock)
     import hashlib
     life = _life(tmp_path)
     p = _leader(reaper)
