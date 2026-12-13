@@ -23,16 +23,20 @@ ALLOWED: dict = {
 }
 
 
-def spelled_out(pattern: str, home: str) -> collections.Counter:
-    """(file, stripped line) -> count of every line of lhpc/**/*.py outside `home` that matches `pattern`."""
+def spelled_out(pattern: str) -> collections.Counter:
+    """(file, stripped line) -> count of every line of lhpc/**/*.py that matches `pattern`."""
     rx, hits = re.compile(pattern), collections.Counter()
     for path in sorted((ROOT / "lhpc").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
-        if rel != home and not rel.startswith(SKIP):
+        if not rel.startswith(SKIP):
             hits.update((rel, line.strip()) for line in path.read_text().splitlines() if rx.search(line))
     return hits
 
 
 @pytest.mark.parametrize("word", sorted(WORDS))
 def test_a_shared_word_is_spelled_out_only_in_its_home(word):
-    assert spelled_out(*WORDS[word]) == collections.Counter(ALLOWED[word])
+    pattern, home = WORDS[word]
+    hits = spelled_out(pattern)
+    outside = collections.Counter({k: n for k, n in hits.items() if k[0] != home})
+    assert outside == collections.Counter(ALLOWED[word])
+    assert any(f == home for f, _ in hits), f"anchor: the scan finds the word in its home {home}"
