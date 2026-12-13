@@ -8,7 +8,7 @@
     running" (F8). `dv`: {id, rid, kind, label[, page]}; `radio`. -#}
 {%- if dv.page %}
 <div class="daemonview" id="{{ dv.id }}" data-rid="{{ dv.rid }}" data-kind="{{ dv.kind }}" data-up="{{ '1' if radio.reachable else '0' }}">
-  <h4 class="daemonview-head">{{ dv.label }}</h4>
+  <h3 class="daemonview-head">{{ dv.label }}</h3>
 {%- else %}
 <details class="advcfg dblock daemonview" id="{{ dv.id }}" data-rid="{{ dv.rid }}" data-kind="{{ dv.kind }}">
   <summary>{{ dv.label }}</summary>

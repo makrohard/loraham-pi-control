@@ -89,7 +89,7 @@
 
       {% if nv.stored %}
         <section class="cfgsec">
-          <h4>Stored networks</h4>
+          <h3>Stored networks</h3>
           <table class="paramgrid dptab">
             {% for c in nv.stored %}
               <tr>
@@ -130,7 +130,7 @@
       {% endif %}
 
       <section class="cfgsec">
-        <h4>Join a network</h4>
+        <h3>Join a network</h3>
         {# Manual entry — while this box hosts its own AP the radio cannot survey other
            channels (scans see only the AP itself), so typing the name is THE
            commissioning path and the Scan button renders only in client mode (operator

@@ -75,7 +75,7 @@ def test_the_monitor_page_shows_the_pins_and_one_view_of_the_chosen_kind_and_rad
             panels = doc.find("div", class_="daemonview")
             assert [(p["id"], p["data-rid"], p["data-kind"]) for p in panels] == [(_mid(kind), rid, kind)], kind
             assert panels[0]["data-up"] == "1" and doc.find("div", class_="menupage")[0]["data-fullpage"] == "1"
-            head = doc.within(panels[0]).find("h4", class_="daemonview-head")[0]
+            head = doc.within(panels[0]).find("h3", class_="daemonview-head")[0]
             assert _text(head) == f"{name} · {rid}"                              # Q8 A heading; F15: no pin after it
             [pin] = doc.find("span", class_="dbadge")                             # F15: the page's ONE pin,
             [summary] = doc.within(doc.by_id(_MON)).find("summary")               # the Monitor node's
@@ -147,7 +147,7 @@ def test_the_monitor_holds_five_own_closed_view_nodes_in_order(tmp_path, web):
             assert len(box.find("button", class_="daemonview-reload")) == 1
             assert len(box.find("p", class_="dstate-down")) == 1 and len(box.find("pre", class_="stream22")) == 1
             assert not box.find("a")
-        assert not doc.within(monitor).find("h4")
+        assert not doc.within(monitor).find("h3", class_="daemonview-head")
 
 
 def test_an_offline_radio_has_its_monitor_paused(tmp_path, web):

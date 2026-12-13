@@ -53,7 +53,7 @@ def test_forgetting_a_network_never_puts_its_result_under_the_next_one(web, csrf
         r = c.post("/network/forget", data={"_csrf": csrf(c), "uuid": "aaaa-1111",
                                              "_slot": _slot(page, "Forget NetA")}, follow_redirects=True)
         body = r.get_data(as_text=True)
-    stored = body[body.index("<h4>Stored networks</h4>"):]
+    stored = body[body.index("<h3>Stored networks</h3>"):]
     assert "Forgot NetA" in stored[stored.index("</table>"):stored.index("</section>")]   # right under the list
     assert "Forgot NetA" not in _row(body, "NetB")                 # never under the network that took its place
 
