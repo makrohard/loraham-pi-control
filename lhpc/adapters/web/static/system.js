@@ -508,11 +508,11 @@
   } catch (e) { /* private mode */ }
   box.addEventListener("toggle", function () {
     try { localStorage.setItem(PERSIST, box.open ? "1" : "0"); } catch (e) { /* private mode */ }
-    box.open ? start() : stop();
+    box.open && !document.hidden ? start() : stop();   // a restore on a hidden tab waits until it shows
   });
   document.addEventListener("visibilitychange", function () {
     if (!box.open) return;
     if (document.hidden) stop(); else start();      // visible again: fresh baseline
   });
-  if (box.open) start();   // belt-and-braces: the id-keyed restore may have opened it already
+  if (box.open && !document.hidden) start();   // the id-keyed restore may have opened it; a hidden tab waits
 })();

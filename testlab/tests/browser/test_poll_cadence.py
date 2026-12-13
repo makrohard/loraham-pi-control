@@ -1,6 +1,7 @@
 """The console's slow polls, in a real browser: the dashboard asks whether anything structural
 changed every 10 s (every 2 s while an interactive start is pending), and a log page asks for new
-lines every 3 s (UI-REORG c6; was 5 s).
+lines every 3 s (UI-REORG c6; was 5 s). A live page asks nothing while its tab is hidden and once at once when
+it shows.
 
 Each poll is counted at its route; time is Playwright's clock, advanced by the test and never
 slept through. What is asserted is the number of requests in a window.
@@ -8,6 +9,7 @@ slept through. What is asserted is the number of requests in a window.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
@@ -155,3 +157,62 @@ def test_a_log_page_asks_nothing_while_its_tab_is_hidden_and_once_at_once_when_s
     page.clock.run_for(200)
     _settle(page)
     assert seen["n"] == 3
+
+
+def _hidden_counted(path, init=""):
+    """An init script: the tab is hidden from the start and each fetch of `path` is counted (`__polls`) at the call
+    itself, so a count needs no network round trip."""
+    return (init + "Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
+            " window.__polls = 0; var realFetch = window.fetch;"
+            " window.fetch = function (u) { if (String(u).startsWith(" + json.dumps(path) + ")) window.__polls++;"
+            " return realFetch.apply(this, arguments); };")
+
+
+def _hidden_then_shown(page, ms):
+    """`ms` of the page's time with the tab hidden -> no request; shown -> exactly one request at once."""
+    now = page.evaluate("() => Date.now()") / 1000
+    page.clock.pause_at(now + 1)
+    page.clock.run_for(ms)
+    assert page.evaluate("() => window.__polls") == 0                   # nothing while hidden, the load included
+    page.evaluate(_HIDE, False)                                         # in front again
+    assert page.evaluate("() => window.__polls") == 1                   # one request at once
+
+
+def test_a_live_auto_install_asks_nothing_while_its_tab_is_hidden_and_once_when_shown(tmp_path, flask_page):
+    from lhpc.core import auto_install as ai_mod
+    from lhpc.core import procident
+    from lhpc.core.paths import Paths
+    ok, _ = ai_mod.write_reservation(Paths(runtime_root=tmp_path), "7" * 32, os.getpid(),
+                                     procident.proc_identity(os.getpid()), phase="spawned")
+    assert ok
+    page, _posts = flask_page(path="/auto-install", api={"/api/auto-install": {"run_id": "", "spawn_live": True}},
+                              clock=True, init_script=_hidden_counted("/api/auto-install"))
+    _hidden_then_shown(page, 6000)                                      # three 2 s ticks
+
+
+def test_a_live_hmac_run_asks_nothing_while_its_tab_is_hidden_and_once_when_shown(tmp_path, monkeypatch, flask_page):
+    from lhpc.core import runtime_fs
+    from lhpc.core.paths import Paths
+    from lhpc.core.services import ControllerService
+    paths = Paths(runtime_root=tmp_path)
+    svc = ControllerService(paths=paths)
+    runtime_fs.mkdir(paths, "state")
+    runtime_fs.atomic_write(paths, paths.under("state", "hmac_apply.json"), json.dumps(
+        {"run_id": "a" * 32, "sid": "meshcom", "action": "renew", "phase": "running", "finished": False,
+         "steps": svc._hmac_initial_steps()}), 0o600)
+    monkeypatch.setattr(ControllerService, "log_running", lambda self, *a, **k: True)
+    page, _posts = flask_page(path="/stacks/meshcom/hmac/renew",
+                              api={"/api/hmac-apply": {"run_id": "a" * 32, "state": {"phase": "running"}}},
+                              clock=True, init_script=_hidden_counted("/api/hmac-apply"))
+    assert page.get_attribute("#hmac-run", "data-run") == "a" * 32     # the live run's page
+    _hidden_then_shown(page, 6000)                                      # six 1 s ticks
+
+
+def test_a_remembered_system_box_on_a_hidden_tab_asks_once_when_shown(page):
+    # the box opens from its remembered state at load; a hidden tab asks nothing, and shown it asks at once
+    page.clock.install()
+    page.add_init_script(_hidden_counted("/api/system", "localStorage.setItem('lhpc:sysbox', '1');"))
+    page.goto(page.lab_base + "/", wait_until="load")
+    assert page.evaluate("() => document.getElementById('sysbox').open")
+    _hidden_then_shown(page, 6000)                                      # three 2 s polls
+

@@ -134,7 +134,7 @@
 
     var inFlight = false;                              // one request in flight: a tick while it is out asks nothing
     function tick() {
-      if (inFlight || (level && !level.open)) return;    // still out, or the level is closed: no request
+      if (inFlight || document.hidden || (level && !level.open)) return;   // still out, tab hidden, level closed: none
       inFlight = true;
       fetch("/api/auto-install?offset=" + offset + "&ci=" + ci + "&co=" + co,
             {cache: "no-store"})
@@ -145,6 +145,7 @@
     }
 
     timer = setInterval(tick, interval);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // shown: one now
     tick();
   }
 

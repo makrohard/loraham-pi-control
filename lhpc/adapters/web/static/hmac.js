@@ -86,7 +86,7 @@
 
   var inFlight = false;                               // one request in flight: a tick while it is out asks nothing
   function tick() {
-    if (inFlight) return;
+    if (inFlight || document.hidden) return;          // still out, or the tab is hidden: no request
     inFlight = true;
     fetch("/api/hmac-apply?offset=" + offset + "&ci=" + ci + "&co=" + co, {cache: "no-store"})
       .then(function (r) { return r.json(); })
@@ -98,5 +98,6 @@
   // 1 s poll (smoother than auto-install's 2 s): the poller runs ONLY while the run is live, then reloads
   // once to the collapsed historical view — so the faster cadence never outlives the run.
   timer = setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // shown: one now
   tick();
 })();

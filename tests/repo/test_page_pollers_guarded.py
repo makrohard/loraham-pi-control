@@ -1,7 +1,7 @@
 """Every console script that asks the server again on a timer keeps one request in flight: a file under static/ that
 holds both a timer (`setInterval` / `setTimeout`) and a `fetch(` is listed here with the guard it uses, and that guard
 is in the file. On a box whose network calls hang, an unguarded poller filled the console's workers with the calls of
-one page.
+one page. PAUSES lists each one's hidden-tab check the same way: a hidden tab asks nothing.
 
 A whole-directory census no driven path can prove for every script (tests/README.md rule 1, exception): a new polling
 script fails here until it is guarded and listed. Its behavioural twins are the browser tests
@@ -16,11 +16,23 @@ GUARDED = {                                   # file -> each poller's guard chec
     "daemoncfg.js": ("if (panel.dvBusy)",),
     "dash.js": ("if (document.hidden || inFlight) return;", "|| r.polling ||"),   # structural check + radio cards
     "gps.js": ("|| monInFlight) return;", "|| nmeaInFlight) return;"),
-    "hmac.js": ("if (inFlight) return;",),
+    "hmac.js": ("if (inFlight || document.hidden) return;",),
     "logs.js": ("if (inFlight) return;",),
     "rflog.js": ("if (outGen === gen) return;",),
     "system.js": ("if (inflightCtl) return;",),
     "taskbanner.js": ("if (polling) return;",),
+}
+PAUSES = {                                    # file -> each poller's hidden-tab check, as it stands in the file
+    "auto_install.js": ("if (inFlight || document.hidden || ", "if (!document.hidden) tick();"),
+    "daemoncfg.js": ("if (!shown(panel)) { stop(panel); return; }",),           # lhpcShown: false on a hidden tab
+    "dash.js": ("if (document.hidden || inFlight) return;", "return hosts.some(window.lhpcShown);"),
+    "gps.js": ("return window.lhpcShown(mon);", "if (document.hidden) stop();"),
+    "hmac.js": ("if (inFlight || document.hidden) return;", "if (!document.hidden) tick();"),
+    "logs.js": ("if (!document.hidden) { poll();",),
+    "rflog.js": ("if (!document.hidden) { poll();",),
+    "system.js": ("if (document.hidden) stop(); else start();", "if (box.open && !document.hidden) start();",
+                  "box.open && !document.hidden ? start() : stop();"),
+    "taskbanner.js": ("if (reloading || document.hidden) return;",),
 }
 TIMER = re.compile(r"\bset(Interval|Timeout)\(")
 
@@ -32,3 +44,11 @@ def test_every_script_that_polls_keeps_one_request_in_flight():
     unguarded = [(name, check) for name, checks in GUARDED.items() for check in checks
                  if check not in (STATIC / name).read_text(encoding="utf-8")]
     assert unguarded == []
+
+
+def test_every_script_that_polls_asks_nothing_while_the_tab_is_hidden():
+    # a hidden tab's page asks the server nothing; its behavioural twin is testlab/tests/browser/test_poll_cadence.py
+    assert sorted(PAUSES) == sorted(GUARDED), "a polling script has no hidden-tab check listed"
+    missing = [(name, check) for name, checks in PAUSES.items() for check in checks
+               if check not in (STATIC / name).read_text(encoding="utf-8")]
+    assert missing == []
