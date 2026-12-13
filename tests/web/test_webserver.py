@@ -236,7 +236,8 @@ def test_apply_web_context_without_hatch_units_falls_back_typed(tmp_path, monkey
                       listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8443, inode=1),
                                  Listener(family="ipv4", ip="127.0.0.1", port=8444, inode=2)])
     r = ControllerService(system=fake.system, paths=paths).webserver_apply()
-    assert not r.ok and "console cannot" in r.summary and "restart watcher is not installed" in r.summary, r.summary
+    assert not r.ok and "console cannot" in r.summary and "restart watcher" in r.summary, r.summary
+    assert "repair-integration" in r.summary, r.summary
     assert "lhpc self-update --repair-integration" in (r.next_commands or [])
     assert "lhpc webserver apply" in (r.next_commands or [])
     assert not any(c[:1] == ["systemctl"] for c in fake.calls)   # the doomed restart is never tried
