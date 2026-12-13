@@ -892,16 +892,14 @@ class Installer:
             # FROZEN auto-install IDENTITY: the copy/local fallback may activate ONLY at exactly
             # the frozen commit, for EVERY selector — branch/tag/artifact shortcuts never
             # substitute. A non-Git tree has no verifiable identity: refuse.
-            head = run(["git", "-C", str(local), "rev-parse", "HEAD"], 5.0)
-            return head.returncode == 0 and head.stdout.strip() == expected_pin
+            return source_registry.head(self.system.runner, local) == expected_pin
         if spec.artifact:
             return True
         if source == "pinned":
             pin = expected_pin or spec.pin_commit
             if not pin:                           # no provable expectation -> cannot prove
                 return False
-            head = run(["git", "-C", str(local), "rev-parse", "HEAD"], 5.0)
-            return head.returncode == 0 and head.stdout.strip() == pin
+            return source_registry.head(self.system.runner, local) == pin
         if source == "stable":
             if not spec.pin_tag:                  # no configured tag -> cannot prove
                 return False
