@@ -17,5 +17,5 @@ REPO = next(p for p in pathlib.Path(__file__).resolve().parents
 TESTS = REPO / "tests"
 DATA = TESTS / "data"                 # recorded real-world payloads (nft dumps, manifests)
 FIXTURES = TESTS / "fixtures"         # rendered pages and other captured artefacts
-# every GitHub workflow file: GitHub runs both extensions
-WORKFLOWS = sorted(p for p in (REPO / ".github" / "workflows").iterdir() if p.suffix in (".yml", ".yaml"))
+# every GitHub workflow file: GitHub runs both extensions (an export without .github has none)
+WORKFLOWS = sorted(p for ext in ("*.yml", "*.yaml") for p in (REPO / ".github" / "workflows").glob(ext))
