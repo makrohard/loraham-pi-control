@@ -1,17 +1,15 @@
 {% from "_menu.html" import page_actions -%}
-{# Per-stack Settings section Included by _stack_body.html on the Apps (/stacks) list. Requires `stack`, `view`, `config_groups`; optional `settings_id` (default
-   'stack-settings' — pass a per-stack id when several are rendered on one page). Collapsed by
-   default; opens when `?cfg=<stack id>` names THIS stack. #}
+{# Per-stack Settings section Included by _stack_body.html on the Apps (/stacks) list. Requires `stack`, `view`, `config_groups` and
+   `settings_id` (the section's id, per stack: several are rendered on one page). Collapsed by default; opens when `?cfg=<stack id>` names THIS stack. #}
 {% from "_macros.html" import action_btn, restart_note %}
 {% from "_radio_switch.html" import radio_switch %}
-{% set _sid = settings_id | default('stack-settings') %}
 {# `?bad=<field>[,<field>]` (a start refused over the saved identity) marks those rows — only
    when this stack's section is the one the link opened. #}
 {#- F31: only while the page shows the refusal itself (a warn/err result): a reload or a hand-typed bad= marks nothing -#}
 {% set _bad = (request.args.get('bad') or '').split(',') if request.args.get('cfg') == stack.id and result_shown() else [] %}
 {# #70: the daemon's Daemon radio parameters stand in its Settings; their Save/Apply/Reset (`dp=<stack>`) reopen it #}
 {% set _dp_here = g is defined and g.daemon_params and params_in_settings(stack.id) %}
-<details class="advcfg settings" id="{{ _sid }}"{% if request.args.get('cfg') == stack.id or (_dp_here and request.args.get('dp') == stack.id) %} open data-force-open="1"{% endif %}>
+<details class="advcfg settings" id="{{ settings_id }}"{% if request.args.get('cfg') == stack.id or (_dp_here and request.args.get('dp') == stack.id) %} open data-force-open="1"{% endif %}>
   <summary>Settings</summary>
   <div class="body">
     {% if view.radio_choices %}
