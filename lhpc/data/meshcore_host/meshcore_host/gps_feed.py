@@ -141,7 +141,6 @@ class GpsFeed:
             try:
                 reader, writer = await asyncio.open_unix_connection(self._socket_path)
             except (OSError, ConnectionError):
-                self._maybe_stale_disconnect()
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, _RECONNECT_MAX_S)
                 continue
@@ -172,11 +171,6 @@ class GpsFeed:
                 except Exception:
                     pass
             logger.info("GPS feed disconnected; retrying")
-            self._maybe_stale_disconnect()
+            # The stale timer keeps running while disconnected, so an unreachable
+            # bridge clears the position after stale_after_s just like silence does.
             await asyncio.sleep(delay)
-
-    def _maybe_stale_disconnect(self) -> None:
-        # The stale timer keeps running while disconnected, so an unreachable
-        # bridge clears the position after stale_after_s just like silence does.
-        # Nothing extra to do here; the hook exists for symmetry/clarity.
-        return
