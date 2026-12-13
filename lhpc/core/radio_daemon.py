@@ -1,6 +1,5 @@
 """The daemon per radio (plan A §2.7, stage L5): socket paths, the daemon's params, the /proc scan's decisions, the
-start-time checks of its STATUS, the exit-code actions, the serial launch order, the old-config banner state and the
-boot-restore plan. Pure functions over the hardware list (`lhpc/core/radios.py`); the lifecycle calls them.
+start-time checks of its STATUS, the old-config banner state and the boot-restore plan. Pure functions over the hardware list (`lhpc/core/radios.py`); the lifecycle calls them.
 
 Every answer that can be "cannot tell" is an explicit `Tri` (QUALITY-RULES-v1 rule 2); every pattern is matched whole.
 """
@@ -9,7 +8,6 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
@@ -18,9 +16,6 @@ from . import radios as radios_mod
 from .paths import PathContainmentError
 
 SOCKET_PATH_MAX = 107                        # bytes, daemon v10 §8 (S1)
-BUSY_PREFIX = "[CH341] refused: BUSY:"       # A:308
-BUSY_DELAYS_S = (2.5, 5.0, 10.0)             # A:308
-SPI_VERIFY_S = 4.0                           # A:301
 DAEMON_BINARY = "loraham_daemon"
 
 
@@ -55,18 +50,6 @@ def socket_paths(rid: str, socket_dir: str) -> SocketPaths:
         if len(p.encode()) > SOCKET_PATH_MAX:
             raise ValueError(f"{rid}: the socket path {p} is {len(p.encode())} bytes, more than {SOCKET_PATH_MAX}")
     return paths
-
-
-def check_sockets(radios, socket_dir: str) -> list:
-    """Every enabled radio's socket paths fit (S1); run at save and at start, never by load."""
-    out = []
-    for r in radios:
-        if r.enabled:
-            try:
-                socket_paths(r.id, socket_dir)
-            except ValueError as exc:
-                out.append(str(exc))
-    return out
 
 
 def daemon_params(radio, model, settings, *, rf_log: str, usb_port: str = "") -> dict:
@@ -187,47 +170,6 @@ def check_bound(status: dict, radio, model, port: str = "") -> str | None:
     return f"wrong stick at start: expected {want}, got {raw if raw is not None else 'missing'}"
 
 
-def start_exit_action(code: int, stdout_tail: str, attempt: int) -> tuple:
-    """(action, delay, line) for a daemon that exited during its start; total over every code (D5, D11, D12)."""
-    line = next((ln.strip() for ln in reversed((stdout_tail or "").splitlines()) if ln.strip()), "")
-    if code == 4 and line.startswith(BUSY_PREFIX):
-        return ("retry", BUSY_DELAYS_S[attempt], "") if 0 <= attempt < len(BUSY_DELAYS_S) else ("fail", 0.0, line)
-    if code == 3:
-        return ("fail", 0.0, "this radio's daemon already runs elsewhere")
-    if code < 0:
-        return ("fail", 0.0, f"the daemon was killed by signal {-code}")
-    if code == 0:
-        return ("fail", 0.0, "the daemon exited (0) during its start")
-    if not line:
-        return ("fail", 0.0, f"the daemon exited ({code}) without a refusal line")
-    if code in (1, 4, 5):
-        return ("fail", 0.0, line)
-    return ("fail", 0.0, f"the daemon exited ({code}): {line}")
-
-
-def verify_bound_s(transport: str, n_usb: int) -> float:
-    """How long a start waits for READY (D8, A:301-305)."""
-    if transport == "spi":
-        return SPI_VERIFY_S
-    if transport == "usb-ch341":
-        return round(5.4 * max(n_usb, 1) + 6.2, 3)
-    raise ValueError(f"unknown transport {transport!r}")
-
-
-def run_starts(radios, launch: Callable) -> tuple:
-    """Start the enabled radios one at a time in numeric id order; a failure is reported and the next starts anyway
-    (D1, D2). An Exception from `launch` is that radio's failure; KeyboardInterrupt and SystemExit propagate."""
-    lines, ok_all = [], True
-    for r in sorted((r for r in radios if r.enabled), key=lambda r: commands.rid_number(r.id)):
-        try:
-            ok, line = launch(r)
-        except Exception as exc:
-            ok, line = False, f"{r.id}: {type(exc).__name__}: {exc}"
-        lines.append(line)
-        ok_all = ok_all and bool(ok)
-    return lines, ok_all
-
-
 def old_config_state(paths) -> Tri:
     """Whether the W12 banner applies (M1): the old `[radio]` table in config/local.toml and no hardware list."""
     try:
@@ -294,13 +236,6 @@ class Target:
 
 
 SEVERAL = "several"
-
-
-@dataclass(frozen=True)
-class StopPlan:
-    signal: tuple                   # pids to signal: only verified own `--id <rid>` processes
-    named: tuple                    # ((pid, reason), …): present, related, NOT signalled
-    ok: bool                        # False when anything is named
 
 
 _KINDS = ("id", "no-id", "unknown")
@@ -425,26 +360,6 @@ def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), f
         notes.append(f"the interactive marker's {fallback_rid} is not a candidate (ignored)")
     t = _pick(cands, where)
     return Target(t.outcome, t.rid, "; ".join([t.reason, *notes]), t.candidates, t.next_command, t.kind)   # L20
-
-
-def stop_targets(rid, procs, owned_pids) -> StopPlan:
-    """What a per-rid stop signals (W4-7): only a verified own `--id <rid>` process; the rest is named."""
-    if not commands.is_rid(rid):
-        raise ValueError(f"{rid!r} is not r1..r99")
-    owned = {p for p in owned_pids if type(p) is int}
-    signal, named = [], []
-    for p in procs:
-        if not isinstance(p, DaemonProc) or p.kind not in _KINDS:
-            named.append((getattr(p, "pid", None), "unrecognised process entry"))
-            continue
-        if p.kind == "unknown":
-            named.append((p.pid, f"a daemon process cannot be identified: {p.reason}"))
-        elif p.kind == "id" and p.rid == rid:
-            if type(p.pid) is int and p.pid in owned:
-                signal.append(p.pid)
-            else:
-                named.append((p.pid, f"an unverified process claims {rid}"))
-    return StopPlan(tuple(signal), tuple(named), not named)
 
 
 def settings_save_refusals(old, new, users, procs=(), owned_pids=frozenset()) -> list:

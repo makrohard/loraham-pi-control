@@ -17,7 +17,6 @@ from lhpc.core.manifest import load_manifest
 
 MODELS = radio_models.load()
 RT, SRC = "/rt", "/rt/src/x"
-BUSY = "[CH341] refused: BUSY:"
 
 
 def _radios():
@@ -131,12 +130,6 @@ def test_s1_a_socket_path_longer_than_107_bytes_is_refused():
     assert len(_rd().socket_paths("r99", ok_dir).conf.encode()) == 107
     with pytest.raises(ValueError):
         _rd().socket_paths("r99", ok_dir + "d")
-    assert _rd().check_sockets([_r("r99")], ok_dir) == []
-    assert _rd().check_sockets([_r("r99")], ok_dir + "d")
-
-
-def test_s1_check_sockets_skips_disabled_radios():
-    assert _rd().check_sockets([_r("r99", enabled=False)], "/" + "d" * 200) == []
 
 
 # ---- daemon_entry: is this /proc entry the daemon? (S6, D6) ----------------------------------------
@@ -261,72 +254,6 @@ def test_h10_bound_after_ready(case):
     assert (got is None) == ok, (bound, got)
 
 
-# ---- exits, verify bound, start order (D1, D2, D5, D8, D11, D12) ---------------------------------
-
-@pytest.mark.parametrize("attempt,delay", [(0, 2.5), (1, 5.0), (2, 10.0)])
-def test_d11_busy_is_retried_after_2_5_5_10_seconds(attempt, delay):
-    act = _rd().start_exit_action(4, f"some line\n{BUSY} stick 1-1.3\n", attempt)
-    assert act[0] == "retry" and act[1] == delay
-
-
-def test_d11_busy_after_the_third_retry_fails_with_the_line():
-    act = _rd().start_exit_action(4, f"{BUSY} stick 1-1.3\n", 3)
-    assert act[0] == "fail" and BUSY in act[2]
-
-
-def test_d11_busy_only_on_the_last_line_and_only_with_exit_4():
-    assert _rd().start_exit_action(4, f"{BUSY} earlier\nanother refusal\n", 0)[0] == "fail"
-    assert _rd().start_exit_action(5, f"{BUSY} x\n", 0)[0] == "fail"
-
-
-@pytest.mark.parametrize("code", [4, 5, 1])
-def test_d12_other_exits_fail_at_once_with_the_daemon_line(code):
-    act = _rd().start_exit_action(code, "noise\n[CH341] refused: no stick on 1-1.3\n\n", 0)
-    assert act[0] == "fail" and act[2] == "[CH341] refused: no stick on 1-1.3"
-
-
-@pytest.mark.parametrize("code,tail", [(3, ""), (0, ""), (2, "x\n"), (7, ""), (-9, ""), (4, ""), (5, "\n\n")])
-def test_every_other_exit_fails_with_a_line_never_retries(code, tail):
-    """B4-D4: exit 0 / other codes / a signal / an empty tail each fail with the stated line."""
-    act = _rd().start_exit_action(code, tail, 0)
-    assert act[0] == "fail" and act[1] == 0.0 and act[2].strip()
-
-
-def test_d5_exit_3_is_never_retried():
-    assert _rd().start_exit_action(3, f"{BUSY} x\n", 0)[0] == "fail"
-
-
-@pytest.mark.parametrize("transport,n,want", [("spi", 0, 4.0), ("spi", 3, 4.0), ("usb-ch341", 0, 11.6),
-                                              ("usb-ch341", 1, 11.6), ("usb-ch341", 3, 22.4)])
-def test_d8_verify_bound(transport, n, want):
-    assert _rd().verify_bound_s(transport, n) == pytest.approx(want)
-
-
-def test_d1_d2_a_failed_radio_does_not_stop_the_next():
-    seen = []
-
-    def launch(r):
-        seen.append(r.id)
-        if r.id == "r2":
-            return False, "no READY after 4.0 s"
-        if r.id == "r10":
-            raise RuntimeError("boom")
-        return True, ""
-    radios = [_r("r10", band="433"), _r("r2", band="868"), _r("r3", model="waveshare-sx1262", band="868"),
-              _r("r4", model="uputronics", band="433", ce="ce1", enabled=False)]
-    lines, ok_all = _rd().run_starts(radios, launch)
-    assert seen == ["r2", "r3", "r10"]                           # numeric id order, enabled only
-    assert ok_all is False and len(lines) == 3
-
-
-def test_run_starts_lets_an_interrupt_through():
-
-    def launch(r):
-        raise KeyboardInterrupt
-    with pytest.raises(KeyboardInterrupt):
-        _rd().run_starts([_r("r1")], launch)
-
-
 # ---- per-radio settings: fields on the row (B4-D3a), resolution at start (M7, B4-D1, B4-D4) ----------
 
 DEFAULTS = {"txmode": "managed", "cadmon": "off", "cadrssi": "-90", "hipower": "off", "ocp": "auto"}
@@ -425,7 +352,7 @@ def test_w7_8_any_other_rf_log_path_is_refused(value):
 
 
 # ---- the wiring functions (INTERFACE-B4-W5 b2beded0, confirmed by the code role) ----------------------
-# W1-1..W1-11 resolve_target, W4-7 stop_targets, W5-8/H3/H4 settings_save_refusals.
+# W1-1..W1-11 resolve_target, W5-8/H3/H4 settings_save_refusals.
 
 def _state(*radios, kind=None, reasons=()):
     rad = _radios()
@@ -613,33 +540,8 @@ def test_a_radio_of_a_missing_model_refuses_the_band_rule():
     assert _refuses(t) and "r1" in t.reason
 
 
-# W4-7: stop_targets
 def _P(pid, kind, rid="", band="", reason=""):
     return _rd().DaemonProc(pid=pid, kind=kind, rid=rid, band=band, reason=reason)
-
-
-def test_w4_7_only_the_verified_own_daemon_is_signalled():
-    rd = _rd()
-    procs = [_P(10, "id", rid="r2"), _P(11, "id", rid="r2"), _P(12, "unknown", reason="cmdline unreadable"),
-             _P(13, "id", rid="r1"), _P(14, "no-id", band="868")]
-    plan = rd.stop_targets("r2", procs, {10})
-    assert plan.signal == (10,)
-    named = {pid for pid, _ in plan.named}
-    assert named == {11, 12} and plan.ok is False
-    assert rd.stop_targets("r2", [_P(10, "id", rid="r2")], {10}).ok is True
-
-
-def test_w4_7_a_bool_pid_never_matches_and_odd_entries_are_named():
-    rd = _rd()
-    plan = rd.stop_targets("r1", [_P(True, "id", rid="r1")], {1})
-    assert plan.signal == () and plan.ok is False
-    plan = rd.stop_targets("r1", ["not a proc", _P(5, "zombie")], set())
-    assert plan.signal == () and len(plan.named) == 2 and plan.ok is False
-
-
-def test_w4_7_an_invalid_rid_raises():
-    with pytest.raises(ValueError):
-        _rd().stop_targets("r0", [], set())
 
 
 # W5-8 / H3 / H4: settings_save_refusals
