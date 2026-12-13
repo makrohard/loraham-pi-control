@@ -488,7 +488,7 @@ Production webserver (HTTPS / mTLS) control: [webserver](webserver.md). Access m
 
 ```
 lhpc webserver status                  # cached status (read-only)
-lhpc webserver verify                  # check the live webserver state and save the result
+lhpc webserver verify                  # check the webserver setup and save the result
 lhpc webserver apply                   # validate + activate (reload) the current config
 lhpc webserver start-service           # generate the config + enable/start nginx (from a shell)
 lhpc webserver init [--dns D ...] [--ip I ...] [--confirm-recreate]   # bootstrap PKI (CAs + server cert + CRL)
