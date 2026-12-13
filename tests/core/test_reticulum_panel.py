@@ -119,7 +119,7 @@ def test_on_spi_the_section_keeps_the_config_values_and_no_daemon_keys(tmp_path)
 def test_mode_is_lora_only(tmp_path):
     svc = _svc(tmp_path)
     res = svc.save_daemon_params("reticulum", {"MODE": "FSK"}, rid="r2")
-    assert not res.ok and "MODE is LORA for reticulum" in res.summary
+    assert not res.ok and "not saved" in res.summary and "LORA" in res.summary, res.summary
 
 
 # ---- one runtime applier (RED-2) --------------------------------------------------------------------------------------

@@ -140,9 +140,9 @@ def test_r1_control_two_enabled_radios_on_a_band_each_gets_its_own_row(tmp_path,
     assert sets == [(sock, f"SET CADWAIT={row}"), (sock, "SET CADIDLE=250")]
 
 
-@pytest.mark.parametrize("case,why", [pytest.param("no list", "hardware list",
+@pytest.mark.parametrize("case,why", [pytest.param("no list", "not in the hardware list",
                                                    marks=pytest.mark.no_default_hardware),   # really absent
-                                      ("invalid list", "hardware list"),
+                                      ("invalid list", "not in the hardware list"),
                                       ("radio disabled", "disabled")])
 def test_r2_r3_r5_control_a_radio_the_list_does_not_hold_enabled_is_refused(tmp_path, case, why):
     """CONTROL: no hardware list, a list that does not load, or the radio disabled: refused by name, nothing sent —
@@ -169,7 +169,7 @@ def test_k1_a_radio_the_list_does_not_hold_is_refused_never_remapped(tmp_path, s
     _write(tmp_path, [_radios().Radio("r1", "b", "uputronics", "868", ce="ce1")])
     fake = _ConfDaemon(serve={"/tmp/loraconf-r1.sock": _status("r1", "868"), "/tmp/loraconf868.sock": _status("-", "868")})
     res = ControllerService(system=fake.system, paths=p).apply_daemon_params("daemon", rid="r2")
-    assert not res.ok and "r2" in res.summary and "hardware list" in res.summary, res.summary
+    assert not res.ok and "r2" in res.summary and "not in the hardware list" in res.summary, res.summary
     assert fake.sent == []
 
 

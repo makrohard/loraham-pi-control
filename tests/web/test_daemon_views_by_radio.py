@@ -42,11 +42,11 @@ def test_each_radio_of_a_shared_band_answers_on_its_own_socket(client, rid):
 def test_a_band_is_no_radio(client, path):
     c, _fake = client
     r = c.get(path)
-    assert r.status_code == 404 and "433" in r.get_json()["error"] and "hardware list" in r.get_json()["error"], r.get_json()
+    assert r.status_code == 404 and "433" in r.get_json()["error"] and "not in the hardware list" in r.get_json()["error"], r.get_json()
 
 
 @pytest.mark.parametrize("sub", ["", "/feed", "/socket"])
-@pytest.mark.parametrize("rid, why", [("r4", "disabled"), ("r9", "hardware list")])
+@pytest.mark.parametrize("rid, why", [("r4", "disabled"), ("r9", "not in the hardware list")])
 def test_a_rid_that_is_no_enabled_radio_is_a_404_naming_why(client, sub, rid, why):
     c, fake = client
     r = c.get(f"/api/daemon/{rid}{sub}")
@@ -74,7 +74,7 @@ def test_a_live_setting_plans_and_applies_on_that_radio_only(client, csrf):
 def test_a_live_setting_of_a_band_or_a_disabled_radio_is_a_404(client, csrf):
     c, fake = client
     token = csrf(c)
-    for path, rid, why in (("/radio/433/set", "433", "hardware list"), ("/radio/r4/set", "r4", "disabled")):
+    for path, rid, why in (("/radio/433/set", "433", "not in the hardware list"), ("/radio/r4/set", "r4", "disabled")):
         r = c.post(path, data={"_csrf": token, "key": "TXMODE", "value": "DIRECT", "confirmed": "yes"})
         assert r.status_code == 404 and rid in r.get_json()["error"] and why in r.get_json()["error"], r.get_json()
     assert not [p for p, payload in fake.sent if payload[:4] == b"SET "]

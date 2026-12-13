@@ -231,7 +231,7 @@ def test_a_render_without_a_radio_names_no_socket(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     monkeypatch.setattr(instances, "copy_of", lambda *a, **k: [None])
     writes = [w for w in svc.write_config_files("rns", "868", inst=commands.Instance("")) if w.component == "rns"]
-    assert [w.status for w in writes] == ["failed"] and "hardware list" in writes[0].detail
+    assert [w.status for w in writes] == ["failed"] and "not in the hardware list" in writes[0].detail
     assert not (tmp_path / "state" / "reticulum" / "config").exists()
 
 

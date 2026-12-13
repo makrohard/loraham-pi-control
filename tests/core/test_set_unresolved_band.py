@@ -42,7 +42,7 @@ def _svc(tmp_path, rows):
 def test_a_set_on_a_radio_the_list_does_not_hold_is_refused_and_sends_nothing(tmp_path, apply):
     svc, fs = _svc(tmp_path, ONLY_433)
     res = svc.daemon_set("r2", "TXMODE", "DIRECT", apply=apply)
-    assert not res.ok and "r2" in res.summary and "hardware list" in res.summary, res.summary
+    assert not res.ok and "r2" in res.summary and "not in the hardware list" in res.summary, res.summary
     assert fs.seen == []
 
 

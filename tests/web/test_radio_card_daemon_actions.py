@@ -187,7 +187,7 @@ def test_the_start_child_refuses_a_radio_not_on_the_list(tmp_path, monkeypatch):
     assert main(["_stack-start", "daemon", "--web-result", "web-start-daemon-r9.log", "--attempt-id", _A,
                  "--radio", "r9"]) == 1
     rec = jobresult.read_one(svc._paths, "web-start-daemon-r9.log")
-    assert calls == [] and rec["state"] == "failed" and "r9" in rec["detail"] and "hardware list" in rec["detail"]
+    assert calls == [] and rec["state"] == "failed" and "r9" in rec["detail"] and "not in the hardware list" in rec["detail"]
 
 
 _READY = b"STATUS ID=r2 BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1\n"

@@ -109,7 +109,7 @@ def test_a_rid_that_is_no_enabled_radio_of_the_band_is_a_404_and_writes_nothing(
     _c, post, _fake, tmp_path = box
     before = (tmp_path / "config" / "radios.toml").read_bytes()
     r = post(path, radio="r9", dp_FREQ="433.600")
-    assert r.status_code == 404 and "r9" in r.get_json()["error"] and "hardware list" in r.get_json()["error"], r.get_json()
+    assert r.status_code == 404 and "r9" in r.get_json()["error"] and "not in the hardware list" in r.get_json()["error"], r.get_json()
     assert (tmp_path / "config" / "radios.toml").read_bytes() == before
 
 

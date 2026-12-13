@@ -72,7 +72,7 @@ def test_a_failed_launch_does_not_stop_the_next_radio(ensure):
 def test_a_failed_verify_does_not_stop_the_next_radio(ensure):
     calls, lines, ok = ensure(fail_verify={"r1"})
     assert calls == [("launch", "433"), ("verify", "r1"), ("launch", "868"), ("verify", "r2")]
-    assert not ok and any("433 CONF socket never came up" in ln for ln in lines)
+    assert not ok and any("[fail]" in ln and "433" in ln and "did not get ready" in ln for ln in lines), lines
 
 
 @pytest.mark.parametrize("reply, refused", [
