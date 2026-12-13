@@ -366,12 +366,11 @@ class ConfigFilesMixin:
         return self._read_source_base(c, dest.detail_path)
 
     @contextmanager
-    def _open_source_parent(self, c, rel_path: str, *, create: bool):
+    def _open_source_parent(self, c, rel_path: str):
         """Descriptor-anchored descent under the managed source root, immune to a symlink-
         swap race: each path component is opened RELATIVE TO ITS PARENT fd with
         `O_DIRECTORY|O_NOFOLLOW` (a component that is — or was just swapped to — a symlink
-        or non-directory is refused at the syscall). With `create=True` intermediate dirs
-        are created one component at a time. Yields (parent_fd, leaf_name)."""
+        or non-directory is refused at the syscall. Yields (parent_fd, leaf_name)."""
         # Walk EVERY component from the runtime root — including the source path's own
         # parts (`src`, `<comp>`) — each opened O_NOFOLLOW relative to its parent fd, so a
         # symlink swapped in at an INTERMEDIATE dir (e.g. `src` -> /elsewhere) is refused
@@ -388,11 +387,6 @@ class ConfigFilesMixin:
         fds = [os.open(str(self._paths.runtime_root), os.O_RDONLY | os.O_DIRECTORY)]
         try:
             for comp in parts[:-1]:
-                if create:
-                    try:
-                        os.mkdir(comp, 0o755, dir_fd=fds[-1])
-                    except FileExistsError:
-                        pass
                 try:
                     fds.append(os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
                                        dir_fd=fds[-1]))
@@ -411,7 +405,7 @@ class ConfigFilesMixin:
     def _read_source_base(self, c, rel_path: str) -> str:
         """Read a managed-source base file with O_NOFOLLOW at the leaf, anchored to its
         parent directory fd — no check-then-open."""
-        with self._open_source_parent(c, rel_path, create=False) as (parent_fd, leaf):
+        with self._open_source_parent(c, rel_path) as (parent_fd, leaf):
             fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
             with os.fdopen(fd, "rb") as fh:
                 return fh.read().decode("utf-8")
