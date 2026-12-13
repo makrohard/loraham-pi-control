@@ -615,12 +615,12 @@ def _rflog_decrypt(svc, e, job: str, lines: int, follow: bool) -> int:
     if not recs:
         print("(no output yet)")
     try:
-        return _rflog_print_loop(svc, e, job, lines, follow, recs, seen, batch)
+        return _rflog_print_loop(lines, follow, recs, seen, batch)
     except KeyboardInterrupt:
         return 0
 
 
-def _rflog_print_loop(svc, e, job, lines, follow, recs, seen, batch) -> int:
+def _rflog_print_loop(lines, follow, recs, seen, batch) -> int:
     import time as _t
     while True:
         for r in recs:
