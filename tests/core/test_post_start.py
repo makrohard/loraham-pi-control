@@ -195,7 +195,7 @@ def test_detached_runner_requires_verified_main_binding(tmp_path):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     gated, summary = svc._run_post_start(life, stack, comp, {}, "")
     assert gated is False and "post-start failed" in summary, summary           # gates VERIFIED
-    assert "main process is not recorded as started" in summary, summary     # the missing-main reason
+    assert "main process could not be verified" in summary, summary         # the missing-main reason
 
 
 def test_optional_post_start_containment_failure_is_typed(tmp_path):
