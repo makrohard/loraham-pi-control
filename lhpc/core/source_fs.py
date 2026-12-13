@@ -20,25 +20,6 @@ from typing import Self
 from . import runtime_fs
 from .paths import PathContainmentError, Paths
 
-__all__ = [
-    "AtomicRenameUnavailable",
-    "CandidateHandle",
-    "ManagedSourceTransaction",
-    "PathContainmentError",
-    "SourceLeafHandle",
-    "capture_leaf",
-    "carry_extras",
-    "detach_and_remove",
-    "extras_preserved",
-    "leaf_kind",
-    "quarantine_siblings",
-    "race_seam",
-    "remove_bound",
-    "require_atomic_rename",
-    "rmtree_at",
-    "verify_leaf_path",
-]
-
 
 def race_seam(point: str, path: str = "") -> None:
     """DETERMINISTIC TEST SEAM — a no-op hook invoked at defined points between an identity
@@ -370,11 +351,6 @@ class ManagedSourceTransaction:
         """Leaf `name` (default the captured name) is STILL the captured leaf — the identity
         proof every irreversible archive/detach/removal re-runs at its own step."""
         return _verify_leaf_at(self.fd, name or handle.name, handle)
-
-    def rmtree(self, name: str) -> None:
-        """Descriptor-anchored recursive removal of child `name` relative to the held fd
-        (no-follow recurse; special leaf fails closed; symlink leaf unlinked, not followed)."""
-        _rmtree_fd(self.fd, name)
 
     def create_candidate(self, name: str) -> CandidateHandle:
         """Exclusively create empty candidate directory `name` relative to the held fd (any
@@ -912,17 +888,6 @@ def quarantine_siblings(paths: Paths, path: Path) -> list:
     except PathContainmentError:
         return ["(source parent unsafe)"]
     return [n for n, _ in entries if is_quarantine_name(path.name, n)]
-
-
-def verify_leaf_path(paths: Paths, path: Path, handle: SourceLeafHandle) -> bool:
-    """Module-level re-proof: the leaf at `path` is STILL the captured `handle` (no-follow
-    parent walk + kind/dev/ino[/readlink] comparison). Used to re-prove a handle immediately
-    before persisting state derived from it (e.g. an ownership record)."""
-    try:
-        with runtime_fs._walk_parent(paths, path, create=False) as (parent_fd, name):
-            return _verify_leaf_at(parent_fd, name, handle)
-    except (OSError, PathContainmentError):
-        return False
 
 
 def capture_leaf(paths: Paths, path: Path) -> SourceLeafHandle:

@@ -678,15 +678,12 @@ def test_transaction_swapped_parent_blocks_at_enter(tmp_path):
             pass
 
 
-def test_transaction_rmtree_and_pinned_path(tmp_path):
+def test_transaction_pinned_path(tmp_path):
     paths, root = _paths(tmp_path)
     src = root / "src"; src.mkdir(parents=True)
-    (src / "cand").mkdir(); (src / "cand" / "f").write_text("x")
     with source_fs.ManagedSourceTransaction(paths, src) as txn:
         assert txn.pinned_path() == f"/proc/{os.getpid()}/fd/{txn.fd}"   # controller-pinned
-        txn.rmtree("cand")
         txn.fsync()
-    assert not (src / "cand").exists()
 
 
 def _new_txn_candidate(tmp_path):
