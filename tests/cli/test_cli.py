@@ -1562,8 +1562,7 @@ def test_plumbing_flag_runs_with_invocation_id(argv, method, unit, use, tmp_path
 
 
 @pytest.mark.safety("config-transaction")
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys):
+def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys, monkeypatch):
     """EAGER CLEANUP, not the invariant (that is `config_lock`, tests/core/test_config.py): a
     journal a crashed process left behind is finished and reported when the next `lhpc` process
     starts; with the config lock busy the start goes on and leaves it for `config_lock`."""
@@ -1582,6 +1581,7 @@ def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys):
          "existed": True, "mode": 0o600}]})
     journal.write_text(body)
 
+    monkeypatch.setattr(config, "WEB_SESSION_LOCK_S", 0.05)  # the start's bounded wait, shortened
     with config._config_flock(paths):                       # held elsewhere: start is not stalled
         assert config.recover_config_journal_at_startup(paths) is None
     assert journal.exists()

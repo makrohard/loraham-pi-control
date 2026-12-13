@@ -547,8 +547,7 @@ def test_secure_default_apply_never_depends_on_sshd(tmp_path):
     assert [a for a in sysx.calls if a[0] in ("sshd", "ss")] == []
 
 
-@pytest.mark.slow                   # timed wait (M0: most of its time is a real wait)
-def test_check_verdicts_and_busy_leaves_receipt_untouched(tmp_path):
+def test_check_verdicts_and_busy_leaves_receipt_untouched(tmp_path, monkeypatch):
     import json as _json
     from lhpc.core import firewall_helper as fh
     etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
@@ -574,6 +573,9 @@ def test_check_verdicts_and_busy_leaves_receipt_untouched(tmp_path):
     before = (tmp_path / "run" / "check.json").read_text()
     lock = fh.OperationLock(f"{etc}/.firewall.lock")
     assert lock.acquire(wait=True)
+    real_acquire = fh.OperationLock.acquire              # the real lock, a 0.05 s wait (the default
+    monkeypatch.setattr(fh.OperationLock, "acquire",    # timeout is bound at definition time)
+                        lambda self, wait=True, timeout=None: real_acquire(self, wait, 0.05))
     try:
         assert fh.op_check(sysx, etc_dir=etc, run_dir=run) == fh.EXIT_BUSY
     finally:
@@ -2153,18 +2155,17 @@ def test_reset_interruption_recovers_forward(tmp_path):
 
 # --- FW logs + anchor ------------------------------------------------------------------------
 
-@pytest.mark.slow                   # timed wait (CPU share 0.10 of 2.79 s serial)
 def test_helper_appends_to_firewall_log(tmp_path):
     from lhpc.core import firewall_helper as fh
     run = str(tmp_path / "run")
     fh.write_receipt(_FakeSys(), "verified", "", "IH", "MH", ["ip:custom"], run_dir=run)
     log = (tmp_path / "run" / "firewall.log").read_text()
     assert "verdict=verified" in log and "foreign=ip:custom" in log
-    # bounded to ~200 lines
-    for i in range(250):
-        fh.append_log(run, f"line {i}")
+    # bounded to the last 200 lines: a full log plus one append drops exactly the oldest line
+    (tmp_path / "run" / "firewall.log").write_text("".join(f"line {i}\n" for i in range(200)))
+    fh.append_log(run, "line 200")
     lines = (tmp_path / "run" / "firewall.log").read_text().splitlines()
-    assert len(lines) <= 200 and lines[-1] == "line 249"
+    assert len(lines) == 200 and lines[0] == "line 1" and lines[-1] == "line 200"
 
 
 def test_firewall_log_tail_reader(tmp_path, monkeypatch):
