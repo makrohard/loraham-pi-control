@@ -64,11 +64,24 @@ def _probed(fake):
     return any("ls-remote" in " ".join(call) for call in fake.calls)
 
 
+def _nearest_wrap(wraps, el):
+    """The innermost div.stackrow-wrap holding `el`, or None (htmlq: a subtree runs index..end)."""
+    holding = [w for w in wraps if w.index < el.index <= w.end]
+    return max(holding, key=lambda w: w.index) if holding else None
+
+
 def test_every_top_level_row_has_an_actions_overlay(web):
     # The logs / "Update" links live in a .row-actions overlay OUTSIDE each row's <summary>
-    # (a11y). Every top-level row (controller + each stack) has one.
-    doc = htmlq.parse(web().get("/stacks").get_data(as_text=True))
-    assert len(doc.find("div", class_="row-actions")) >= 2      # controller row + at least one stack
+    # (a11y). Every top-level row (controller + each stack) has exactly one, its own. Out of scope: the controller
+    # row's sub-rows (wraps nested in its body) and their overlays.
+    doc = htmlq.parse(web(installed=("kiss", "meshcom")).get("/stacks").get_data(as_text=True))
+    wraps = doc.find("div", class_="stackrow-wrap")
+    top = [w for w in wraps if _nearest_wrap(wraps, w) is None]
+    rows = [doc.within(w).find("details")[0]["id"] for w in top]
+    assert rows == ["controller-row", "stackrow-kiss", "stackrow-meshcom"], rows
+    overlays = doc.find("div", class_="row-actions")
+    for w in top:
+        assert len([o for o in overlays if _nearest_wrap(wraps, o) is w]) == 1, doc.within(w).find("details")[0]["id"]
 
 
 def test_get_stacks_never_probes_even_with_a_populated_cache(web, tmp_path):
