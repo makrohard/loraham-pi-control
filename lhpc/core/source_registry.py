@@ -201,7 +201,7 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
         except PathContainmentError as exc:
             return None, f"source parent unsafe: {exc}"
     if kind != "dir":
-        return None, (f"identity drift: the source path is now a {kind}, not a directory "
+        return None, (f"identity drift: expected a directory, found {kind} "
                       "— refusing")
     proven = False
     # Remote checks: the recorded remote AND the current effective remote must both match

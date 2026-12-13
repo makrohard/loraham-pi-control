@@ -263,7 +263,7 @@ def test_poststart_contends_typed(held_admission, set_call):
 def test_hmac_cli_contends_typed(held_admission):
     msgs = []
     rc = held_admission.hmac_apply_cli("meshcom", "enable", emit=msgs.append)
-    assert rc == 1 and len(msgs) == 1 and "already starting" in msgs[0], msgs
+    assert rc == 1 and len(msgs) == 1 and "HMAC" in msgs[0] and "busy" in msgs[0], msgs
 
 
 def test_self_update_apply_contends_typed(held_admission):

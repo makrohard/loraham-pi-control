@@ -511,7 +511,7 @@ class HmacOpsMixin:
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except reslock.ResourceBusy:
-            return ActionResult(False, "An HMAC apply is already starting.")
+            return ActionResult(False, "HMAC apply blocked — another task is busy.")
 
     def _hmac_verify_tracked(self, stack_id: str, run_id: str, emit) -> int:
         """DETACHED-driver admission GATE: prove the parent identity-tracked THIS process BEFORE any
@@ -624,7 +624,7 @@ class HmacOpsMixin:
             emit(_adm.reason)
             return 1
         except reslock.ResourceBusy:
-            emit("An HMAC apply is already starting.")
+            emit("HMAC apply blocked — another task is busy.")
             return 1
 
     # ---- abort / recover ------------------------------------------------------------------------

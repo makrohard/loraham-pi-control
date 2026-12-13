@@ -932,7 +932,7 @@ class SelfUpdateOpsMixin:
 
         # Changes named (a dirty refusal, or an up-to-date HEAD a cut cleanup left them on): the paths a force would
         # discard. `message` stays single-line (it is flashed verbatim); the evidence rides in details.
-        refusal = (["These paths an overwrite would discard:", *(f"  {ln}" for ln in res["changes"])]
+        refusal = (["An overwrite would discard these paths:", *(f"  {ln}" for ln in res["changes"])]
                    if res.get("changes") else [])
         if not res["ok"]:                                    # git failure: dirty refusal / diverged / fetch
             nxt = []

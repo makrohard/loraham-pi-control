@@ -425,7 +425,7 @@ def test_the_cli_retry_after_a_cut_cleanup_names_what_is_left_and_the_overwrite(
     capsys.readouterr()
     assert main(["self-update", "--apply", "--yes"]) == 1        # a clean finish unconfirmed: no success
     out = capsys.readouterr().out
-    assert "discard" in out and "b.txt" in out, out
+    assert "would discard these paths:" in out and "b.txt" in out, out
     assert "lhpc self-update --apply --overwrite" in out, out
 
 
