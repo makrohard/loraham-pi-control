@@ -478,15 +478,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         app.secret_key = _secrets.token_bytes(32)
     # Cookie hardening. Secure is OFF here so the bare interactive http mode and the test clients
     # round-trip the session; run_server() turns it on for productive socket serving when the
-    # configured listener scheme is https. (e.g. the bare
-    # interactive TCP mode / tests) so an http test client still round-trips the session.
+    # configured listener scheme is https.
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                       SESSION_COOKIE_SECURE=False)
     # The p12 passphrase, shown once: never in the session cookie (oneshot.py).
-    _passphrases = app.extensions["lhpc_passphrases"] = OneShot()
+    _passphrases = OneShot()
     # The backup restore's plan, digest and password between its two steps (30 min); the staged
     # upload of an earlier console run is removed at start.
-    _restores = app.extensions["lhpc_restores"] = OneShot(ttl_s=1800.0)
+    _restores = OneShot(ttl_s=1800.0)
     _sb.drop_upload(_Path(service.runtime_root) / "state")
 
     def _csrf_token() -> str:
@@ -1740,7 +1739,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return url_for("rflog_records_api", target=args["target"], job=args["job"])
         return url_for("logs_api", **args)
 
-    app.jinja_env.globals["own_page_url"] = _own_page_url
     app.jinja_env.globals["level_url"] = _level_url
 
     def _level_url_if(owner: str, mid: str, radio=None) -> str:
