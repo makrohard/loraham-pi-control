@@ -243,7 +243,7 @@ import os, time
 pid = os.fork()
 if pid == 0:
     os._exit(0)
-time.sleep(0.3)
+os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)   # waits for the exit and leaves the child unreaped: a zombie
 print(pid, flush=True)
 while True: time.sleep(0.05)
 """
