@@ -25,7 +25,6 @@ from __future__ import annotations
 
 MODES = ("chat", "chat+repeater", "repeater")
 DEFAULT_MODE = "chat"
-BEHAVIOURS = ("forward", "monitor", "no_tx")     # upstream's own repeater `mode`
 
 STACK_ID = "meshcore"
 NODE_ID = "meshcore-node"
