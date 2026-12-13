@@ -11,6 +11,7 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 - [Scenarios and the Test Lab panel](#scenarios-and-the-test-lab-panel)
 - [Running the verification lanes](#running-the-verification-lanes)
 - [The x86 leg](#the-x86-leg)
+- [Lighthouse release check](#lighthouse-release-check)
 - [Codespaces costs](#codespaces-costs)
 
 ## Quick start
@@ -342,6 +343,39 @@ meshtastic from their amd64 binaries.
   ```sh
   gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="release-verify-x86")|.conclusion'
   ```
+
+## Lighthouse release check
+
+The CI jobs `lighthouse` and `lighthouse-merge` in `.github/workflows/testlab.yml` run Lighthouse
+on every console page in `testlab/lighthouse/pages.txt`, mobile and desktop, served by the lab
+console in the simulated lab. They run with `release-verify`'s triggers: a push to `main` and a
+dispatch with `release_verify=true`.
+
+- Each page and form is compared with its row in `testlab/lighthouse/scores.json` (performance,
+  accessibility, best practices, SEO). A score below its recorded one fails. A page below its row
+  gets two more runs and the median counts. A row's `reason` says why its recorded score is below
+  1.00; it never excuses a further drop. A lower score is accepted only through a reviewed
+  re-record of that row.
+- `lighthouse` runs on x86_64 in four shards (shard i takes the lines i, i+4, ... of
+  `pages.txt`), 60 minutes each; a red shard does not cancel the others. When a shard nears its
+  limit, add a shard to the job's matrix.
+- Lighthouse and its browser installer come at the exact versions of
+  `testlab/lighthouse/package-lock.json`, Chrome for Testing at the version in
+  `testlab/lighthouse/chrome-version`. A run whose report names another Chrome counts as no result.
+- `lighthouse-merge` joins the shards into one table, the release record: its job summary and the
+  artifact `lighthouse-record`. It fails when a page is in no shard or in two, or a score is below
+  its row. The check is green when every shard and `lighthouse-merge` are green.
+- `tests/repo/test_lighthouse_pages.py` fails when a GET page of the console has no line in
+  `pages.txt` or a line is no page.
+
+Record the scores (a new page, a Chrome bump) on the runner, never on a PC:
+
+```sh
+gh workflow run testlab.yml --ref <ref> -f release_verify=true -f lighthouse_record=true
+```
+
+The `lighthouse-record` artifact of that run then holds `scores.json`; commit it with a `reason`
+on every row below 1.00.
 
 ## Codespaces costs
 

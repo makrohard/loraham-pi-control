@@ -58,7 +58,9 @@ identity-proves every stack a pin release may move, on pushes to `main` and on d
 ([testlab.md](testlab.md#running-the-verification-lanes)); `slow-build`, on the same triggers
 and only after `testlab` passed, is the slow-target build row below; `release-verify-x86` runs
 `release-verify`'s steps on x86_64, only on dispatch with `pc_verify=true`, in a run of its own
-([testlab.md](testlab.md#the-x86-leg)). On a `cons/*` branch (run by
+([testlab.md](testlab.md#the-x86-leg)); `lighthouse` and `lighthouse-merge`, on `release-verify`'s
+triggers, compare every console page's Lighthouse scores with their recorded rows
+([testlab.md](testlab.md#lighthouse-release-check)). On a `cons/*` branch (run by
 dispatch only), a newer run of `ci`, `testlab` or `pages` cancels that branch's older run of it (a PC check only an
 older PC check); nothing else is cancelled.
 
