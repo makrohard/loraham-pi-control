@@ -38,7 +38,7 @@ def device_for(cs: int, kernel: bool, dev: Path = Path("/dev")) -> str:
     if not kernel:
         return str(dev / "spidev0.0")
     if cs not in (8, 7):
-        raise DetectRefused(f"kernel chip selects own BCM 8 and 7 only; this radio's CS is BCM {cs}")
+        raise DetectRefused(f"the kernel owns the chip selects (BCM 8 and 7) and this radio's CS is BCM {cs}")
     return str(dev / f"spidev0.{0 if cs == 8 else 1}")
 
 
@@ -138,7 +138,8 @@ def _binding(name: str, package: str):
         return importlib.import_module(name)
     except ImportError:
         raise DetectRefused(f"the console's Python does not see the system {name} binding ({package}): its venv "
-                            "venv/lhpc must include the system site packages (the 0.14.0 CHANGELOG upgrade step)") from None
+                            "venv/lhpc must include the system site packages (include-system-site-packages = true in "
+                            "venv/lhpc/pyvenv.cfg)") from None
 
 
 def _spidev_open(node: str):

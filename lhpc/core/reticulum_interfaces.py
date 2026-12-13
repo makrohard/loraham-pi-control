@@ -51,8 +51,7 @@ def endpoint_problem(values) -> str:
     if not missing:
         return ""
     return (f"the Internet interface is enabled but its endpoint is incomplete "
-            f"({', '.join(missing)} not set) — RNS builds the interface at start and would "
-            f"fail there. The console saves the whole form at once; from the CLI set "
+            f"({', '.join(missing)} not set). From the CLI set "
             f"{HOST} and {PORT} first, then {ENABLED} — or set {ENABLED} back to 'no' "
             f"({_CONFIG_HINT})")
 
@@ -66,8 +65,8 @@ def ifac_problem(values) -> str:
     if bool(name) == bool(key):
         return ""
     if name:
-        return (f"the Internet interface has an IFAC network name but no passphrase — RNS "
-                f"would build an IFAC from the name alone and the link would pass nothing. "
+        return (f"the Internet interface has an IFAC network name but no passphrase — "
+                f"the link would pass nothing. "
                 f"Set [reticulum] {NETKEY} in config/secrets.toml, or clear the network name "
                 f"({_CONFIG_HINT})")
     return (f"the Internet interface has an IFAC passphrase in config/secrets.toml but no "

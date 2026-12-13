@@ -119,7 +119,7 @@ def _block(svc, owner, rid: str, overrides=None, panel=None) -> tuple[str, str]:
     block = reticulum_node.section_text(text, rid)
     why = next((w.detail for w in writes if w.component == NODE_ID and w.status == "member-skipped" and w.path == rid),
                "") or next((w.detail for w in writes if w.component == NODE_ID and w.status in ("failed", "no-base")), "")
-    return block, ("" if block else why or f"{rid}'s section does not render")
+    return block, ("" if block else why or f"no interface section could be made for {rid}")
 
 
 def _node_file(svc):

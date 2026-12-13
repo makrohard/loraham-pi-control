@@ -215,7 +215,7 @@ def check(radios, models: dict | None = None, retired: tuple = ()) -> list:
         elif r.id in ids:
             out.append(f"{r.id}: the id is used twice")
         elif r.id in retired:
-            out.append(f"{r.id}: the id is reserved: a removed radio's id is never given again (DEC-W39)")
+            out.append(f"{r.id}: the id is reserved: a removed radio's id is never given again")
         ids.setdefault(r.id, r)
         if not (isinstance(r.name, str) and _NAME.fullmatch(r.name)):
             out.append(f"{r.id}: the name {r.name!r} must be 1-12 characters of letters, digits, space . _ -")
@@ -241,7 +241,7 @@ def _model_checks(r, models):
     if m.transport == "usb-ch341":
         if r.usb_serial and not _SERIAL.fullmatch(r.usb_serial):
             out.append(f"{r.id}: usb_serial must be {SERIAL_PREFIX}-64 characters, each a byte 0x21-0x7E other than "
-                       "{ and } (the daemon compares the first 8 bytes)")
+                       "{ and }")
         if r.usb_serial and r.usb_port:
             out.append(f"{r.id}: usb_port is recorded only for a stick without a serial")
         if not r.usb_serial and not r.usb_port:

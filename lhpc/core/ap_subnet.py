@@ -36,7 +36,7 @@ def validate(value: object) -> ipaddress.IPv4Network:
         if ipaddress.IPv4Interface(value).ip != net.network_address:
             raise ApSubnetError(f"network.ap_cidr {value} has host bits set: "
                                 f"the network is {normalised}")
-        raise ApSubnetError(f"network.ap_cidr {value} is not written canonically: {normalised}")
+        raise ApSubnetError(f"network.ap_cidr {value}: write it as {normalised}")
     _check(net)
     return net
 

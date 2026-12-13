@@ -96,7 +96,7 @@ def test_apply_set_radio_param_cannot_be_confirmed():
     # (ok=True but confirmed=False; the caller must never present this as "applied").
     fake = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS TXMODE=MANAGED\n"})
     ok, confirmed, detail = dc.apply_set(fake.system, "433", "SF", "12")
-    assert ok and not confirmed and "UNCONFIRMED" in detail
+    assert ok and not confirmed and "does not report it back" in detail
 
 
 def test_apply_set_unreachable_socket():
@@ -177,7 +177,7 @@ def test_a_well_formed_reply_keeps_its_meaning():
     ok, _c, detail = dc.apply_set(_stub_system(b"ERR BAD\x07 VALUE\n"), "433", "SF", "12")
     assert not ok and "(ERR BAD VALUE)" in detail
     ok, confirmed, detail = dc.apply_set(_stub_system(b"OK\r\n"), "433", "SF", "12")
-    assert ok and not confirmed and "SENT but UNCONFIRMED" in detail
+    assert ok and not confirmed and "does not report it back" in detail
     status = b"STATUS RADIO=READY TXMODE=DIRECT\n"
     ok, confirmed, _d = dc.apply_set(_stub_system(b"OK\r\n", status), "433", "TXMODE", "DIRECT")
     assert ok and confirmed

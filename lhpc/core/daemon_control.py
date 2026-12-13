@@ -607,7 +607,7 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     line (bounded, 1 s); only an "OK" goes on — to the read-back for a key the daemon reports
     back, which then decides. Returns (ok, confirmed, detail):
       * OK, read-back matches                 -> (True,  True,  "… confirmed")
-      * OK, key the daemon never reports back -> (True,  False, "… SENT but UNCONFIRMED …")
+      * OK, key the daemon never reports back -> (True,  False, "… sent (OK), but … does not report it back …")
       * OK, read-back mismatch / not reported -> (False, False, "NOT applied — daemon reports …")
       * ERR <WHY>                             -> (False, False, "… refused by the daemon (ERR …)")
       * timeout / empty                       -> (False, False, "… SET unconfirmed — no valid OK …")
@@ -641,9 +641,8 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     if key in _RADIO_VERIFY:
         return _confirm_radio(system, band, key, value)
     if key not in _VERIFY:
-        return True, False, (f"{key}={value} SENT but UNCONFIRMED — accepted (OK), but a radio "
-                             "param the daemon does not report back, so it cannot be verified "
-                             "over the socket (check the daemon log)")
+        return True, False, (f"{key}={value} sent (OK), but the daemon does not report it back "
+                             "— check the daemon log")
     cmd, field = _VERIFY[key]
     prefix = cmd.split()[1].decode("ascii")     # b"GET STATUS\n" -> "STATUS"
     try:
@@ -668,9 +667,8 @@ def _confirm_radio(system: System, band: str, key: str, value: str) -> tuple[boo
     except OSError:
         status = {}
     if "RADIOERR" not in status:
-        return True, False, (f"{key}={value} SENT but UNCONFIRMED — accepted (OK), but a radio "
-                             "param this daemon does not report back (before 1.5.0), so it cannot be "
-                             "verified over the socket (check the daemon log)")
+        return True, False, (f"{key}={value} sent (OK), but this daemon (before 1.5.0) does not report "
+                             "it back — check the daemon log")
     radio = read_radio(system, band, status)
     if not radio:
         return True, False, (f"{key}={value} sent (OK), but the read-back is unavailable "

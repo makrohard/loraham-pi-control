@@ -269,8 +269,8 @@ class DaemonParamsMixin:
             if not err:
                 view = daemon_control.read_view(self._system, rid)
                 err = (self._live_power_error(band, value, view.status, rid) if view.reachable
-                       else f"POWER={value}: the daemon of {rid} is not running — a live POWER is "
-                            "checked against the running daemon; start it first")
+                       else f"POWER={value}: the daemon of {rid} is not running — "
+                            "start it first")
         else:
             err = daemon_control.validate_set(key, value, self.radio_chip_family(rid))
         if err:
@@ -280,8 +280,8 @@ class DaemonParamsMixin:
         if not apply:
             note = ("This changes live daemon behaviour (non-RF tuning)."
                     if confirmable else
-                    "This is a radio param: a daemon 1.5.0 reports it back (GET RADIO) and "
-                    "confirms it; an older daemon does not, so it is SENT but NOT confirmed.")
+                    "This is a radio param: daemon 1.5.0 or later confirms it; an older "
+                    "daemon gets it SENT but NOT confirmed.")
             return ActionResult(
                 True,
                 f"Will apply SET {key.upper()}={value.upper()} to the daemon of {rid} ({band} MHz, live).",

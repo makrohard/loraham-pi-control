@@ -431,7 +431,7 @@ def _reconverge(reconverge: Callable[[], bool] | None, out, err) -> bool:
     Returns True ONLY when reconvergence is PROVEN. A KeyboardInterrupt propagates so run() renders a
     clean 130; any other failure returns False (never masked as success)."""
     if reconverge is None:
-        err.write("\nWARN  no reconvergence hook — reassert manually:\n"
+        err.write("\nWARN  LHPC cannot reassert region/name/GPS here — run:\n"
                   "  lhpc stack poststart meshtastic@<rid>\n")
         return False
     try:

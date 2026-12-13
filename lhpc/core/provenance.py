@@ -121,7 +121,7 @@ def evaluate(runner, dest: str, spec, source: str,
             return ProvenanceResult(UNVERIFIED_BLOCKED, False, True,
                                     f"HEAD {head[:9]} differs from the "
                                     f"planned commit {expected_commit[:9]} — "
-                                    "refusing (frozen plan is authoritative)")
+                                    "refusing")
         frozen_note = (f"; exact planned commit {expected_commit[:9]} verified")
     if getattr(spec, "artifact", False):
         # A declared single-file/artifact-style source: EVERY selector resolves to the same
