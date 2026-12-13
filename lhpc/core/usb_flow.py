@@ -529,15 +529,6 @@ def radio_presence(radio, model, found) -> Presence:
     return Presence(Probe.ABSENT)
 
 
-def detect_allowed(library) -> Verdict:
-    """Detect (D-6) runs only with libusb PRESENT; the sysfs scan is never gated by it."""
-    if not isinstance(library, Library):
-        return _refuse(f"libusb cannot be judged: {library!r} is no library state")
-    if library.state is Probe.PRESENT:
-        return _proceed()
-    return _refuse(f"libusb is {library.state.value}: {library.detail}")
-
-
 # ---- Table K: the hotplug note and its offset record -----------------------------------------------------
 
 def _count_ok(value) -> bool:

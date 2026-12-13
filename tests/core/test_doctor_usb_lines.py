@@ -1,5 +1,5 @@
 """The doctor's USB and host lines (B5-WIRING-TABLES-v1 Table D; INTERFACE-B5-W1 `doctor_usb_lines`,
-`radio_presence`, `detect_allowed`, the `UsbProbes` record).
+`radio_presence`, the `UsbProbes` record).
 
 The doctor only shows. Line texts are fixed templates the code role quotes from a rendered output, so these tests
 assert which lines appear and what they name, never a whole text, except the two the contract fixes:
@@ -180,16 +180,6 @@ def test_d8_a_found_device_with_an_unreadable_neighbour_notes_it():
     assert p.state is ua.Probe.PRESENT and p.note
 
 
-# ---- D-6: detect_allowed ------------------------------------------------------------------------
-
-def test_d6_detect_is_allowed_only_with_libusb_present():
-    ua, uf = _ua(), _uf()
-    assert uf.detect_allowed(ua.Library(ua.Probe.PRESENT, "libusb-1.0.so.0")).outcome == "proceed"
-    for state in (ua.Probe.ABSENT, ua.Probe.UNKNOWN):
-        v = uf.detect_allowed(ua.Library(state, "cannot load libusb-1.0.so.0"))
-        assert v.outcome == "refuse" and "cannot load libusb-1.0.so.0" in v.reason
-
-
 # ---- the line templates (INTERFACE-B5-W1-NOTE-1 §3, §4) ------------------------------------------------
 
 def _template_regexes():
@@ -288,9 +278,3 @@ def test_d8_a_serialless_presence_carries_the_port_only_when_present():
     assert not gone.note                        # ABSENT is a judgement, not an excuse
     lost = _presence(_r("r1", usb_port="1-1.3"), _scan(listing=P.UNKNOWN))
     assert lost.state is P.UNKNOWN and lost.note and not lost.port
-
-
-@pytest.mark.parametrize("library", [None, "PRESENT", True, ("present", "libusb")])
-def test_d6_a_library_state_that_is_no_library_refuses(library):
-    v = _uf().detect_allowed(library)
-    assert v.outcome == "refuse" and v.reason
