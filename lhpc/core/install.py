@@ -896,7 +896,7 @@ class Installer:
         if spec.artifact:
             return True
         if source == "pinned":
-            pin = expected_pin or spec.pin_commit
+            pin = spec.pin_commit
             if not pin:                           # no provable expectation -> cannot prove
                 return False
             return source_registry.head(self.system.runner, local) == pin
@@ -2600,30 +2600,20 @@ class Installer:
             # Latest stable is resolved by the plan (`stable_ref`) and arrives as `expected_pin`; without it the
             # remote could not be read: no clone (the local fallback may still satisfy it).
             ok = False
-        else:
-            # full clone so an arbitrary tag/commit can be checked out
-            if clone(["git", "clone", remote, str(dest)],
-                     timeout=self._CLONE_TIMEOUT_S).returncode == 0 \
-                    and dest.exists():
-                if source == "pinned":
-                    # 'Known working' REQUIRES an exact expected commit — the planned one,
-                    # else the manifest pin — and must resolve EXACTLY to it; never a silent
-                    # adoption of the default branch.
-                    pin = expected_pin or spec.pin_commit
-                    if not pin:
-                        ok = False
-                    else:
-                        ok = step(["git", "-C", str(dest), "checkout", pin],
-                                  self._CHECKOUT_TIMEOUT_S, f"checkout {pin[:12]}").returncode == 0
-                        if ok:
-                            head = step(["git", "-C", str(dest), "rev-parse", "HEAD"], 15.0,
-                                        "rev-parse")
-                            ok = head.returncode == 0 and head.stdout.strip() == pin
-                else:                       # dev
-                    ref = spec.dev_branch or ""
-                    ok = (not ref or
-                          step(["git", "-C", str(dest), "checkout", ref],
-                               self._CHECKOUT_TIMEOUT_S, f"checkout {ref}").returncode == 0)
+        elif source == "pinned" and clone(["git", "clone", remote, str(dest)],
+                                          timeout=self._CLONE_TIMEOUT_S).returncode == 0 and dest.exists():
+            # full clone so the pin can be checked out. 'Known working' REQUIRES an exact expected
+            # commit — the manifest pin (a planned one took the branch above) — and must resolve
+            # EXACTLY to it; never a silent adoption of the default branch.
+            pin = spec.pin_commit
+            if not pin:
+                ok = False
+            else:
+                ok = step(["git", "-C", str(dest), "checkout", pin],
+                          self._CHECKOUT_TIMEOUT_S, f"checkout {pin[:12]}").returncode == 0
+                if ok:
+                    head = step(["git", "-C", str(dest), "rev-parse", "HEAD"], 15.0, "rev-parse")
+                    ok = head.returncode == 0 and head.stdout.strip() == pin
         # On failure the CALLER (`_stage_and_activate`) discards the real `staging` leaf via
         # the descriptor-safe path — `dest` here is the controller-pinned `/proc/<pid>/fd/…`
         # path, which is NOT a runtime-root path, so cleaning it here would be a no-op. Leave
