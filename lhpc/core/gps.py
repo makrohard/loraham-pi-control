@@ -23,6 +23,7 @@ import threading as _threading
 import time
 from dataclasses import dataclass
 
+from . import commands
 from .procident import PID_MAX_LIMIT  # the kernel's highest possible pid
 
 # Consumers that can be fed a device-shaped NMEA stream by the bridge. Each gets its OWN
@@ -421,7 +422,7 @@ def feed_state_dirs(paths, consumer: str) -> list:
     from pathlib import Path
 
     from . import radios
-    rids = sorted((r.id for r in radios.load(paths).radios), key=lambda r: int(r[1:]))
+    rids = sorted((r.id for r in radios.load(paths).radios), key=commands.rid_number)
     return [d for d in (Path(bridge_state_dir(paths.runtime_root, consumer, rid)) for rid in ("", *rids)) if d.is_dir()]
 
 

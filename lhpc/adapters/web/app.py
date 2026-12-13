@@ -58,6 +58,7 @@ from lhpc.adapters.web.oneshot import OneShot
 from lhpc.core import attention as _attention
 from lhpc.core import (
     auto_install_form,
+    commands,
     jobresult,
     known_bands,
     stackupdates,
@@ -1221,7 +1222,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         list, the daemon: its global settings)."""
         if service._is_daemon_target(stack.id):
             return None
-        running = sorted(_instances.recorded(service, stack.id), key=lambda r: int(r[1:]))
+        running = sorted(_instances.recorded(service, stack.id), key=commands.rid_number)
         return next((c for rid in (*running, *_instances.can_run_on(service, stack)) if (c := _settings_copy(stack.id, rid))),
                     None)
 
@@ -1319,7 +1320,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # W250: a running stack's tools; a radio's page lists them only while the stack runs on THAT radio
             _tool_comps = [c for c in stack.components if c.interactive and c.id != stack.main]
             _run_on = sorted(set(_instances.can_run_on(service, stack)) | {k.partition("@")[2] for k in
-                             _instances.running_keys(service, stack.id)}, key=lambda r: int(r[1:]))
+                             _instances.running_keys(service, stack.id)}, key=commands.rid_number)
             _page_rid = _page_radio()[0]
             _tools_here = bool(_tool_comps and rollup[stack.id] in _RUNNING and (
                 not _page_rid or f"{stack.id}@{_page_rid}" in _instances.running_keys(service, stack.id)))
@@ -1670,7 +1671,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         rid = radio if radio in rids else ""
         if d.rf:
             e = _submenus.rf_entry(d.rf)
-            rid = rid or min(_instances.recorded(service, owner), key=lambda r: int(r[1:]), default="")
+            rid = rid or min(_instances.recorded(service, owner), key=commands.rid_number, default="")
             if e.per_radio or e.instanced:   # #75: a stack's RF log is its radio's file too, never the band-less one
                 rid = rid or (rids[0] if rids else "")
                 job = e.radio_job(rid or "r1") if e.per_radio else f"{rid or 'r1'}/{e.job()}"

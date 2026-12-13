@@ -315,7 +315,7 @@ def list_jobs(radios) -> tuple:
     ("daemon r1 (433)"). Pure: the caller reads the hardware list."""
     e = next(x for x in REGISTRY if x.per_radio)
     return tuple(Job(r.id, e.radio_job(r.id), f"{e.surface} {r.id} ({r.band})")
-                 for r in sorted(radios, key=lambda r: int(r.id[1:])) if r.enabled and e.radio_job(r.id))
+                 for r in sorted(radios, key=lambda r: commands.rid_number(r.id)) if r.enabled and e.radio_job(r.id))
 
 
 def prune_targets(entries, keep_rule) -> list:

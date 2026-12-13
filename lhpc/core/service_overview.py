@@ -3,7 +3,7 @@
 Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
 from __future__ import annotations
 
-from . import daemon_control, instances, known_bands, radio_start, radios
+from . import commands, daemon_control, instances, known_bands, radio_start, radios
 from . import reticulum_members as _rm
 from .model import UP_STATES
 from .status import component_note
@@ -196,7 +196,7 @@ class OverviewOpsMixin:
         if strays is not None:
             strays.extend(radio_start.strays(all_))
         bands = {e["band"]: e for e in all_}                           # a stray band has no enabled radio to look it up
-        rows = sorted((r for r in radios.load(self._paths).radios if r.enabled), key=lambda r: int(r.id[1:]))
+        rows = sorted((r for r in radios.load(self._paths).radios if r.enabled), key=lambda r: commands.rid_number(r.id))
         return [radio_start.overview_entry(self, row, bands[row.band]) for row in rows if row.band in bands]
 
     def stray_daemons(self) -> list[dict]:

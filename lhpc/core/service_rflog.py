@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 
-from . import instances, radio_start, runtime_fs, validators
+from . import commands, instances, radio_start, runtime_fs, validators
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
 from . import rflog as _rflog
@@ -156,7 +156,7 @@ class RflogOpsMixin:
             elif e.instanced:
                 rec = instances.recorded_bands(self, self.stack_of(e.writer) or e.surface)
                 out += [{"label": f"{e.surface} {r}", "target": e.writer, "job": f"{r}/{e.job()}", "stack": self.stack_of(e.writer) or e.surface}
-                        for r in sorted(rec, key=lambda r: int(r[1:])) if rec[r] == band]
+                        for r in sorted(rec, key=commands.rid_number) if rec[r] == band]
             elif e.surface in up:
                 out.append({"label": e.surface, "target": e.writer, "job": e.job(), "stack": self.stack_of(e.writer) or e.surface})
         return out

@@ -418,7 +418,7 @@ def radios_of(stack, paths, disabled: str = "") -> tuple:
     bands = stack_bands(stack)                     # a stack without bands runs on every radio
     return tuple(r.id for r in sorted((r for r in radios.load(paths).radios
                                        if (r.enabled or r.id == disabled) and (not bands or r.band in bands)),
-                                      key=lambda r: int(r.id[1:])))
+                                      key=lambda r: commands.rid_number(r.id)))
 
 
 # ---- item 7c2: addressing an instance -------------------------------------------------------------------
@@ -464,7 +464,7 @@ def running_keys(svc, sid: str) -> list:
     its own argv token (instance_processes; W323: a bare stop or restart names them)."""
     rids = recorded(svc, sid) | {rid for s, rid, _c, _p in instance_processes(svc, svc._system.procfs.cmdlines())
                                  if s == sid and rid}
-    return [f"{sid}@{r}" for r in sorted(rids, key=lambda x: int(x[1:]))]
+    return [f"{sid}@{r}" for r in sorted(rids, key=commands.rid_number)]
 
 
 def lacks_rid(svc, target: str, verb: str) -> bool:
@@ -598,7 +598,7 @@ def _record_bases(raw) -> dict | None:
 
 def rid_order(inst) -> int:
     """r1, r2, ... r10: the box's order; no radio last."""
-    return int(inst.rid[1:]) if getattr(inst, "rid", "") else 1 << 30
+    return commands.rid_number(inst.rid) if getattr(inst, "rid", "") else 1 << 30
 
 
 def stored_insts(svc, sid: str) -> list:
@@ -629,7 +629,7 @@ def observed_insts(stack, live_ports) -> list:
         if base.isdigit():
             rids |= {f"r{(p - int(base)) // commands.PORT_STEP + 1}" for p in live_ports if isinstance(p, int)
                      and 0 <= p - int(base) < commands.PORT_STEP * commands.PORT_RADIOS and (p - int(base)) % commands.PORT_STEP == 0}
-    return [commands.Instance(r) for r in sorted(rids, key=lambda x: int(x[1:]))]
+    return [commands.Instance(r) for r in sorted(rids, key=commands.rid_number)]
 
 
 def recorded(svc, sid: str) -> set:
@@ -983,7 +983,7 @@ def saved_insts(svc, sid: str) -> list:
     hardware list; [] for a list without a radio of its bands (G1-K6C-RE 3: the caller refuses, never the global file)."""
     state, bands = radios.load(svc._paths), stack_bands(svc.stack(sid))
     return [None] if state.kind == radios.ABSENT else [
-        commands.Instance(r.id, band=r.band) for r in sorted(state.radios, key=lambda r: int(r.id[1:]))
+        commands.Instance(r.id, band=r.band) for r in sorted(state.radios, key=lambda r: commands.rid_number(r.id))
         if not bands or r.band in bands]
 
 
@@ -1092,7 +1092,7 @@ def band_radio(paths, band: str) -> str:                     # transitional: the
     """The band's first enabled radio by rid order ("" when it has none): the instance a band-addressed caller means
     until K6 (the CLI and console name `<stack>@<rid>` already). Without a band (a stack without bands runs on any
     radio): the first enabled radio."""
-    return next((r.id for r in sorted(radios.load(paths).radios, key=lambda r: int(r.id[1:]))
+    return next((r.id for r in sorted(radios.load(paths).radios, key=lambda r: commands.rid_number(r.id))
                  if r.enabled and (r.band == band or not band)), "")
 
 
@@ -1316,7 +1316,7 @@ def status_endpoints(svc, table, owned) -> dict:
             loose = bool(unclaimed_pids(svc, comp, table, procs)) or any((comp.id, p) not in claimed
                                                                            for p in owned.get(comp.id, ()))
             rids = by_comp.get(comp.id) or (set() if loose else every)
-            eps = [e for r in sorted(rids, key=lambda x: int(x[1:])) if (i := copy_of(svc, stack.id, r)[0]) is not None
+            eps = [e for r in sorted(rids, key=commands.rid_number) if (i := copy_of(svc, stack.id, r)[0]) is not None
                    for e in (node_endpoints(svc, [i]) if comp.id == _mm.NODE_ID
                              else endpoints_for(comp.endpoints, _based(svc, stack.id, i)))]
             if rids:

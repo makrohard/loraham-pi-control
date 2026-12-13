@@ -13,7 +13,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import gps, procident, source_cache
+from . import commands, gps, procident, source_cache
 from .model import (
     UP_STATES,
     Component,
@@ -365,7 +365,7 @@ class StatusProber:
             rid = rid if _RID_RE.fullmatch(rid) and _Path(state) == _Path(gps.bridge_state_dir(
                 self._paths.runtime_root, consumer, rid)) else ""
             found[rid] = _Path(gps.bridge_state_dir(self._paths.runtime_root, consumer, rid))
-        return [found[r] for r in sorted(found, key=lambda r: int(r[1:]) if r else 0)]
+        return [found[r] for r in sorted(found, key=lambda r: commands.rid_number(r) if r else 0)]
 
     def _gps_marker_verdict(self, marker) -> tuple[bool, str, str]:
         """`_gps_feed_verdict` for one feed's readiness marker."""

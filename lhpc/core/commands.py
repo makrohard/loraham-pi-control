@@ -60,6 +60,13 @@ def is_rid(value) -> bool:
     """`value` is an instance's radio id (r1..r99), the one rule an Instance is built under. A launch record's rid is
     read through it: a record with another rid is no instance's (STATUS-DEAD-SOCKET: a malformed one crashed status)."""
     return isinstance(value, str) and bool(_RID_RE.fullmatch(value))
+
+
+def rid_number(rid: str) -> int:
+    """rN's number N, the box's radio order (r2 before r10). Raises on "" like the int(rid[1:]) it names."""
+    return int(rid[1:])
+
+
 _PORT_RE = re.compile(r"\{port:(\d{1,5})\}")
 _PORT_OF_RE = re.compile(r"\{port_of:([a-z][a-z0-9_-]*):(\d{1,5})\}")
 
@@ -97,7 +104,7 @@ class Instance:
 
 def instance_index(rid: str) -> int:
     """rN's helper instance number, N - 1 (r1 and no radio: 0, a helper's single-instance layout; K7)."""
-    return int(rid[1:]) - 1 if rid else 0
+    return rid_number(rid) - 1 if rid else 0
 
 
 def instance_mac(machine_id: str, rid: str) -> str:
@@ -162,7 +169,7 @@ def _paths_subst(text: str, runtime: str, source: str, band: str, inst: Instance
 def rid_port(port: int, rid: str) -> int:
     """rN's port derived from the base (r1's, a saved or static port): + 133 x (n - 1) (DEC-W348); r1 and no radio keep
     it. A radio above r64, or a derived port that leaves 1024..65535, is refused by name (B3-D15)."""
-    n = int(rid[1:]) if rid else 1
+    n = rid_number(rid) if rid else 1
     if n > PORT_RADIOS:
         raise CommandError(f"radio {rid} has no ports: an instance with listeners runs on r1..r{PORT_RADIOS} "
                            f"(base + {PORT_STEP} x (n - 1))")

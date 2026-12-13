@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import instances
+from . import commands, instances
 from .model import ComponentKind
 
 RUNNING, DEGRADED, NOT_RUNNING = "running", "degraded", "not running"
@@ -46,7 +46,7 @@ def rows(svc, snap) -> dict:
                          f"lhpc stack start {ss.stack.id}@{rid}, or stop it to clear this")
                 for rid, rec in gone.items()]
             if found:
-                out[comp.id] = sorted(found, key=lambda x: int(x.rid[1:]))
+                out[comp.id] = sorted(found, key=lambda x: commands.rid_number(x.rid))
     return out
 
 

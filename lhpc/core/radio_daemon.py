@@ -218,7 +218,7 @@ def run_starts(radios, launch: Callable) -> tuple:
     """Start the enabled radios one at a time in numeric id order; a failure is reported and the next starts anyway
     (D1, D2). An Exception from `launch` is that radio's failure; KeyboardInterrupt and SystemExit propagate."""
     lines, ok_all = [], True
-    for r in sorted((r for r in radios if r.enabled), key=lambda r: int(r.id[1:])):
+    for r in sorted((r for r in radios if r.enabled), key=lambda r: commands.rid_number(r.id)):
         try:
             ok, line = launch(r)
         except Exception as exc:
@@ -312,7 +312,7 @@ def _refuse(reason: str, candidates=(), next_command: str = "", kind: str = "") 
 
 
 def _order(radios):
-    return sorted(radios, key=lambda r: int(r.id[1:]))
+    return sorted(radios, key=lambda r: commands.rid_number(r.id))
 
 
 # W12 (A:201): the one wording of the old-config case, for the start refusal and the console banner alike.

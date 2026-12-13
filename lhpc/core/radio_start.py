@@ -1095,7 +1095,7 @@ def view_radio(svc, band: str, rid: str) -> tuple:
 
 def view_radios(paths) -> list:
     """Every enabled radio of the hardware list as (rid, name, band), by rid: the per-radio views' chooser."""
-    return [(r.id, r.name, r.band) for r in sorted(radios.load(paths).radios, key=lambda r: int(r.id[1:])) if r.enabled]
+    return [(r.id, r.name, r.band) for r in sorted(radios.load(paths).radios, key=lambda r: commands.rid_number(r.id)) if r.enabled]
 
 
 def daemon_values(svc, stack_id: str, inst) -> dict:
@@ -1211,7 +1211,7 @@ def radio_dependents(svc, band: str, inst=None):
         if instances.fixed_ports_only(stk):      # the one node: its owner and each live member on the daemon, members
             own, cfg = instances.recorded_radio(svc._paths, stk.id, rids), svc.stack(stk.id)          # first (R6)
             insts = tuple(commands.Instance(r) for r in sorted({i.rid for i in insts} | instances.recorded(svc, stk.id),
-                                                               key=lambda r: (r == own, int(r[1:])))
+                                                               key=lambda r: (r == own, commands.rid_number(r)))
                           if instances.access(svc, cfg, r) == "daemon")
         for i in insts:
             if i.rid in rids and any(instances.instance_runs(svc, c, i, band) for c in stk.components if c.process):
@@ -1227,7 +1227,7 @@ def daemon_units(svc, bands, rid: str = "") -> tuple:
     rows = radios.load(svc._paths).radios
     out = []
     for b in bands:
-        on = [r.id for r in sorted(rows, key=lambda r: int(r.id[1:])) if r.enabled and r.band == b]
+        on = [r.id for r in sorted(rows, key=lambda r: commands.rid_number(r.id)) if r.enabled and r.band == b]
         out += [(b, rid)] if rid in on else [] if rid else [(b, x) for x in on] or [(b, "")]
     if rid and not out:
         return [], f"{rid} is no enabled radio of {' or '.join(bands)} MHz"

@@ -620,7 +620,7 @@ class WebserverOpsMixin:
         graywolf 8444, meshcom 8445, meshtastic 8446, reticulum 8447; then r2's from 8448)."""
         def at(p):                               # (radio number, further page, id); the template's pages first
             rid = p.page_id.partition("@")[2]
-            return int(rid[1:]) if rid else 0, not p.primary, p.page_id
+            return commands.rid_number(rid) if rid else 0, not p.primary, p.page_id
         return [p.page_id for p in sorted(self.web_pages(), key=at)]
 
     def web_page(self, page_id: str):
