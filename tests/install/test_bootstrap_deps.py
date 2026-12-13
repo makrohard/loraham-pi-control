@@ -1477,7 +1477,7 @@ def test_no_systemctl_on_path_is_refused_before_any_systemd_call(tmp_path):
     # L56 (self-audit row 29): `command -v systemctl` fails -> the L1 refusal, exit 8, before any service call or mutation.
     r, _cfg, apt, um = _run(tmp_path, ["--spi-mode", "soft-cs"], no_systemctl=True)
     assert r.returncode == 8
-    assert "ERROR: cannot inspect systemd unit files" in r.stderr
+    assert "ERROR: cannot inspect systemd unit files (is this a systemd system?)" in r.stderr
     assert "attempt(s)" not in r.stderr and "a systemctl call could not be run" not in r.stderr   # no call was tried
     assert apt == "" and um == ""
     assert _DONE not in r.stdout
