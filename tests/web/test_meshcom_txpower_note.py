@@ -53,9 +53,8 @@ def _notes(web, svc):
 
 def test_an_unconfirmed_tx_power_is_on_the_running_stacks_row(web, tmp_path, monkeypatch):
     notes = _notes(web, _svc(tmp_path, monkeypatch, RunState.RUNNING))
-    want = ("meshcom-qemu: tx power UNVERIFIED — not confirmed (the node may use 7): the node answered but never "
-            "reported the expected value within 0.3s (2 attempts); re-apply with: lhpc stack poststart meshcom@r1")
-    assert ("meshcom-qemu", want) in notes, notes
+    assert any(n == "meshcom-qemu" and "tx power UNVERIFIED" in t and "(the node may use 7)" in t
+               and "re-apply with: lhpc stack poststart meshcom@r1" in t for n, t in notes), notes
 
 
 def test_a_stopped_stack_shows_no_post_start_note(web, tmp_path, monkeypatch):

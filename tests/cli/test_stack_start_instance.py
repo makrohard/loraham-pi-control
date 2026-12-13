@@ -145,7 +145,7 @@ def test_a_running_copy_the_start_pass_reaches_is_judged_at_its_own_port(box, mo
     monkeypatch.setattr(instances, "already_healthy", lambda *a, **k: False)
     run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3")}, ports=(8267,))
     rc, out, launches = run("start", "kiss@r3")
-    assert "readiness evidence is absent" not in out and "already running" in out, out
+    assert "running but not ready" not in out and "already running" in out, out
     assert rc == 0 and not [x for x in launches if x[0] == "loraham-kiss-tnc"], (launches, out)
 
 

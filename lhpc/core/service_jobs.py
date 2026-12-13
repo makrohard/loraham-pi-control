@@ -146,7 +146,7 @@ class JobsOpsMixin:
             return None, "blocked", _adm.reason
         except reslock.ResourceBusy:
             _adm_stack.close()
-            return None, "blocked", "a task is starting right now (admission contended) — retry"
+            return None, "blocked", "a task is starting right now — retry"
         try:
             _sid = self.stack_of(target) or target
             if op == "install":
@@ -387,7 +387,7 @@ class JobsOpsMixin:
                  *(d.strip() for d in res.details)])
         except reslock.ResourceBusy:
             _adm.close()
-            return None, "blocked", "a task is starting right now (admission contended) — retry"
+            return None, "blocked", "a task is starting right now — retry"
         try:
             name = f"web-{op}-{target}" + (f"-{rid}" if rid else "")
             log, aid = name + ".log", uuid.uuid4().hex
@@ -622,11 +622,10 @@ class JobsOpsMixin:
         killed = life._terminate_unobserved(pid, ident)
         if killed:
             return jobs.TrackOutcome.TERMINATED, (
-                f"{op} '{cid}' spawned but its job marker could not be persisted; "
-                "the process was terminated (not left orphaned).")
+                f"{op} '{cid}' started but could not be tracked; it was stopped.")
         return jobs.TrackOutcome.TERMINATION_UNVERIFIED, (
-            f"{op} '{cid}' spawned but its job marker could not be persisted AND the "
-            "process could NOT be confirmed stopped — ORPHAN RISK; check `ps` and kill it.")
+            f"{op} '{cid}' started but could not be tracked and may still be running — "
+            "ORPHAN RISK; check `ps` and kill it.")
 
     def active_jobs(self, cleanup: bool = True, *, include_unsafe: bool = False) -> list[dict]:
         """Build/test jobs whose ORIGINAL process is still alive (identity-verified).
@@ -722,7 +721,7 @@ class JobsOpsMixin:
                 continue
             details.append(f"[{comp.id}] {path} (last {len(tail)} lines):")
             details.extend(f"  {ln}" for ln in tail)
-        return ActionResult(True, f"Logs for '{target}' (bounded tail).", details=details,
+        return ActionResult(True, f"Logs for '{target}' (last lines).", details=details,
                             next_commands=[f"lhpc status {target}"])
 
     def _read_job_marker(self, job: str) -> dict | None:

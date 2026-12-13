@@ -18,7 +18,7 @@ def test_outside_root_unix_ready_endpoint_cannot_gate(tmp_path):
     comp = Component(id="c", name="c", kind=ComponentKind.SERVICE, readiness="endpoint",
                      endpoints=(EndpointSpec(kind="unix", address="/tmp/evil.sock", ready=True),))
     ok, ev = svc._ready_endpoints_present(comp)
-    assert not ok and any("not runtime-contained" in e for e in ev)
+    assert not ok and any("rejected" in e and "outside the lhpc runtime folder" in e for e in ev), ev
 
 
 def test_runtime_contained_unix_ready_endpoint_probes(tmp_path):

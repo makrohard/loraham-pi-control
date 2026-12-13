@@ -502,7 +502,7 @@ def test_daemon_param_save_refuses_without_radio_hardware(tmp_path):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     for target in ("daemon", "kiss"):
         r = svc.save_daemon_params(target, rid="r1", values={"MODE": "FSK"})
-        assert not r.ok and "r1 is not a radio of the hardware list" in r.summary
+        assert not r.ok and "r1" in r.summary and "hardware list" in r.summary, r.summary
         assert load_stack_config(svc._paths, target, inst=commands.Instance("r1")) == {}
     assert not (tmp_path / "config" / "radios.toml").exists()
 

@@ -196,8 +196,7 @@ class LifecycleOpsMixin:
                         # A ready endpoint must be runtime-contained unless explicitly
                         # external — an outside-root endpoint can never gate.
                         present = False
-                        ev.append(f"{e.address}: rejected (ready endpoint not "
-                                  "runtime-contained)")
+                        ev.append(f"{e.address}: rejected (outside the lhpc runtime folder)")
                     elif e.kind == "unix":
                         present = probe_socket(self._system, addr).is_socket
                         ev.append(f"{addr}: {'present' if present else 'absent'}")
@@ -1082,7 +1081,7 @@ class LifecycleOpsMixin:
                         record(comp, stack, Outcome.ALREADY_HEALTHY, f"already running ({ev})")
                         continue
                 record(comp, stack, Outcome.BLOCKED, "running but DEGRADED (a ready "
-                       "endpoint is missing) — stop it (verified) and re-run")
+                       "endpoint is missing) — stop it and re-run")
                 continue
             if comp.id == self.DAEMON_ID:
                 # The daemon bands THIS start launched: the ownership records the ensure added
@@ -1126,8 +1125,8 @@ class LifecycleOpsMixin:
                 if str(getattr(comp, "readiness", "")) == "endpoint" and not all(
                         e.present for e in instances.endpoint_statuses(self, st_index[comp.id], prep.inst)):
                     record(comp, stack, Outcome.BLOCKED,
-                           "a process is running but its readiness evidence is absent "
-                           "(foreign or half-started) — stop it (verified) and re-run")
+                           "a process is running but not ready "
+                           "(foreign or half-started) — stop it and re-run")
                     continue
                 record(comp, stack, Outcome.ALREADY_HEALTHY, "already running")
                 continue
@@ -1254,8 +1253,8 @@ class LifecycleOpsMixin:
                 marked = self.mark_shown(stack.id, prep.inst, cfg_band)
                 blocker = self.install_blocker(comp)
                 marker_note = ("" if marked else
-                               " (note: interactive marker could not be persisted — the "
-                               "dashboard may not show its command block)")
+                               " (note: could not save the start command — the "
+                               "dashboard may not show it)")
                 if blocker:
                     _refuse(comp, stack, f"interactive but {blocker}")
                 else:
@@ -1362,7 +1361,7 @@ class LifecycleOpsMixin:
                     record(comp, stack, Outcome.UNVERIFIED,
                            f"GPS feed never reached its source ({ev}); cleanup: "
                            + ("stopped" if cleanup.outcome == Outcome.STOPPED
-                              else "cessation NOT verified — ownership retained"))
+                              else "stop NOT confirmed — it may still be running"))
                     continue
                 summary = f"started; {ev}"
             elif comp.readiness == "endpoint":
@@ -1374,7 +1373,7 @@ class LifecycleOpsMixin:
                            + self._conflicting_service_hint(comp)
                            + "; cleanup: "
                            + ("stopped" if cleanup.outcome == Outcome.STOPPED
-                              else "cessation NOT verified — ownership retained"))
+                              else "stop NOT confirmed — it may still be running"))
                     continue
                 summary = f"started; ready endpoint(s) up ({'; '.join(ev)})"
             else:
@@ -1389,7 +1388,7 @@ class LifecycleOpsMixin:
                 record(comp, stack, Outcome.UNVERIFIED,
                        f"required post-start failed: {post_summary}; cleanup: "
                        + ("stopped" if cleanup.outcome == Outcome.STOPPED
-                          else "cessation NOT verified — ownership retained"))
+                          else "stop NOT confirmed — it may still be running"))
                 continue
             if post_summary:
                 summary += f"; {post_summary}"
@@ -1537,7 +1536,7 @@ class LifecycleOpsMixin:
         if getattr(sched, "unverified", False):
             # Lifecycle-INTEGRITY failure: a spawned runner we can neither own nor prove stopped.
             # This GATES the main VERIFIED result (unlike an ordinary optional transport failure).
-            return False, f"post-start runner integrity failure: {sched.detail}"
+            return False, f"post-start helper could not be confirmed stopped: {sched.detail}"
         return (False if strict else None), \
             f"optional post-start could NOT be scheduled: {sched.detail}"
 
@@ -2207,7 +2206,7 @@ class LifecycleOpsMixin:
             elif oc == "unverified":
                 held = f"the node may use {self._safe_label(st['reported'], '?')}" if "reported" in st else "its own value unknown"
                 refused = f"; it refused: '{self._safe_label(st['refusal'], '?', 64)}'" if "refusal" in st else ""
-                lines.append(f"post-start: {label} UNVERIFIED — not confirmed ({held}): the node answered but never reported the expected value within {el}s ({n} attempts){refused}; re-apply with: lhpc stack poststart {instances.named(self, stack_hint, inst)}")
+                lines.append(f"post-start: {label} UNVERIFIED ({held}): the node never reported the expected value within {el}s ({n} attempts){refused}; re-apply with: lhpc stack poststart {instances.named(self, stack_hint, inst)}")
             elif oc == "ok":
                 lines.append(f"post-start: {label} applied after {el}s")
             elif oc == "failed":
@@ -2219,8 +2218,8 @@ class LifecycleOpsMixin:
             elif oc == "ready":
                 lines.append(f"post-start: {label} endpoint ready after {el}s")
             elif oc == "main-gone":
-                lines.append(f"post-start: {label} aborted — main process was "
-                             "replaced/stopped mid-window")
+                lines.append(f"post-start: {label} aborted — the main process "
+                             "stopped or restarted meanwhile")
             elif isinstance(oc, str) and self._OUTCOME_RE.fullmatch(oc):
                 # A future/unknown outcome must be VISIBLE, never silently dropped.
                 lines.append(f"post-start: {label} outcome '{oc}' (see {log_hint})")

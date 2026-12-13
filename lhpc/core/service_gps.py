@@ -561,7 +561,7 @@ class GpsOpsMixin:
                                "under this source; a fixed station's coordinates belong to "
                                "its beacons (set them in graywolf's web UI)")
             if not v["valid"]:
-                det.append(f"  INVALID: {v['reason']} — position is DISABLED (fail closed)")
+                det.append(f"  INVALID: {v['reason']} — position is DISABLED")
             elif not v.get("plan_valid", True):
                 det.append(f"  UNUSABLE: {v['plan_reason']} — no stack can start with GPS on")
             for sid, keys in self.legacy_gps_values().items():

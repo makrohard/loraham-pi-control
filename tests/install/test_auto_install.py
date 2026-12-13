@@ -896,7 +896,7 @@ def test_job_tracking_failure_sigterm_proven(tmp_path, monkeypatch):
                         lambda paths, *a, **k: False)              # tracking fails
     sent = _record_signals(monkeypatch)
     ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None and "terminated" in err
+    assert ln is None and "was stopped" in err, err
     import signal as _signal
     assert _signal.SIGKILL not in sent
     kids[0].wait(timeout=5)

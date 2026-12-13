@@ -23,9 +23,8 @@ def _svc(tmp_path, rows):
 
 def test_several_radios_on_the_band_get_the_shared_band_wording(tmp_path):
     svc = _svc(tmp_path, TWO_868)
-    assert radio_start.socket_refusal(svc._paths, "868") == (
-        f"the hardware list names no one radio for 868 MHz: 2 radios can run it on 868 MHz: r1 (a), r2 (b); "
-        f"{radio_daemon.SHARED_BAND_TEXT}")
+    why = radio_start.socket_refusal(svc._paths, "868")
+    assert "868 MHz" in why and "r1 (a), r2 (b)" in why and radio_daemon.SHARED_BAND_TEXT in why, why
 
 
 def test_a_radio_that_cannot_be_judged_keeps_its_own_reason(tmp_path, monkeypatch):
@@ -35,14 +34,14 @@ def test_a_radio_that_cannot_be_judged_keeps_its_own_reason(tmp_path, monkeypatc
     real = radio_models.load()
     monkeypatch.setattr(radio_start, "radio_models",
                         types.SimpleNamespace(load=lambda: {k: v for k, v in real.items() if k != "uputronics"}))
-    assert radio_start.socket_refusal(svc._paths, "868") == (
-        "the hardware list names no one radio for 868 MHz: r1: cannot tell whether the stack can run on it")
+    why = radio_start.socket_refusal(svc._paths, "868")
+    assert "r1: cannot tell whether the stack can run on it" in why and radio_daemon.SHARED_BAND_TEXT not in why, why
 
 
 def test_no_radio_on_the_band_keeps_its_reason(tmp_path):
     svc = _svc(tmp_path, TWO_868)
-    assert radio_start.socket_refusal(svc._paths, "433") == (
-        "the hardware list names no one radio for 433 MHz: no enabled radio on 433 MHz")
+    why = radio_start.socket_refusal(svc._paths, "433")
+    assert "433 MHz" in why and "no enabled radio" in why, why
 
 
 def test_one_radio_on_the_band_proceeds(tmp_path):

@@ -751,8 +751,7 @@ class ParamsConfigMixin:
             if _blockers:
                 raise ConfigError(
                     f"cannot change use_gps while {', '.join(_blockers)} "
-                    f"{'is' if len(_blockers) == 1 else 'are'} running — its feed, claims and "
-                    f"generated config came from the CURRENT setting (" + "; ".join(f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)) + ")")
+                    f"{'is' if len(_blockers) == 1 else 'are'} running — stop it first (" + "; ".join(f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)) + ")")
         # The stack file is written as a MERGE rendered INSIDE the transaction lock: overlay the
         # override keys (keeping daemon-profile dp_*, other bands + unrelated manual scalars), then
         # drop the at-default keys. A raise here (unsupported manual value) rolls the transaction back.

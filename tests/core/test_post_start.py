@@ -194,7 +194,7 @@ def test_detached_runner_requires_verified_main_binding(tmp_path):
     assert life.owned_records("pr", role="post") == []           # nothing spawned/owned
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     gated, summary = svc._run_post_start(life, stack, comp, {}, "")
-    assert gated is False and "integrity failure" in summary      # gates VERIFIED
+    assert gated is False and "could not be confirmed stopped" in summary      # gates VERIFIED
 
 
 def test_optional_post_start_containment_failure_is_typed(tmp_path):
@@ -1853,7 +1853,7 @@ def test_daemon_both_fails_when_one_band_never_comes_up(tmp_path, monkeypatch, r
                         lambda s: _fake_life_factory(real_spawn, s))
     res = svc.start("daemon", apply=True)              # --radio both (default)
     assert not res.ok
-    assert any("868 CONF socket never came up" in d for d in res.details)
+    assert any("[fail]" in d and "868" in d and "did not get ready" in d for d in res.details), res.details
 
 
 def test_start_ok_when_daemon_serving_both(tmp_path, monkeypatch, real_spawn):

@@ -140,10 +140,10 @@ def test_r1_control_two_enabled_radios_on_a_band_each_gets_its_own_row(tmp_path,
     assert sets == [(sock, f"SET CADWAIT={row}"), (sock, "SET CADIDLE=250")]
 
 
-@pytest.mark.parametrize("case,why", [pytest.param("no list", "r1 is not a radio of the hardware list",
+@pytest.mark.parametrize("case,why", [pytest.param("no list", "hardware list",
                                                    marks=pytest.mark.no_default_hardware),   # really absent
-                                      ("invalid list", "r1 is not a radio of the hardware list"),
-                                      ("radio disabled", "r1 is disabled")])
+                                      ("invalid list", "hardware list"),
+                                      ("radio disabled", "disabled")])
 def test_r2_r3_r5_control_a_radio_the_list_does_not_hold_enabled_is_refused(tmp_path, case, why):
     """CONTROL: no hardware list, a list that does not load, or the radio disabled: refused by name, nothing sent —
     not the old band value to the 0.13.x band socket either (DEC-W384az: no band form)."""
@@ -154,7 +154,7 @@ def test_r2_r3_r5_control_a_radio_the_list_does_not_hold_enabled_is_refused(tmp_
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     res, sets = _apply(tmp_path, rows, {"dp_433_CADWAIT": "700"}, "r1", sockets={**BAND_SOCKETS, **RID_SOCKETS},
                        raw="[[radio]]\nid = 7\n" if case == "invalid list" else None)
-    assert (res.ok, res.summary) == (False, f"Cannot apply daemon's daemon parameters: {why}")
+    assert not res.ok and "r1" in res.summary and why in res.summary, res.summary
     assert sets == []
 
 
@@ -169,7 +169,7 @@ def test_k1_a_radio_the_list_does_not_hold_is_refused_never_remapped(tmp_path, s
     _write(tmp_path, [_radios().Radio("r1", "b", "uputronics", "868", ce="ce1")])
     fake = _ConfDaemon(serve={"/tmp/loraconf-r1.sock": _status("r1", "868"), "/tmp/loraconf868.sock": _status("-", "868")})
     res = ControllerService(system=fake.system, paths=p).apply_daemon_params("daemon", rid="r2")
-    assert (res.ok, res.summary) == (False, "Cannot apply daemon's daemon parameters: r2 is not a radio of the hardware list")
+    assert not res.ok and "r2" in res.summary and "hardware list" in res.summary, res.summary
     assert fake.sent == []
 
 

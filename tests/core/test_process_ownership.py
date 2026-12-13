@@ -635,7 +635,7 @@ def test_untracked_job_spawn_is_terminated_not_orphaned(tmp_path, reaper, monkey
     monkeypatch.setattr(runtime_fs, "write_marker",
                         lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
     outcome, err = svc._track_or_terminate(life, "build-x", p.pid, "x", "build")
-    assert outcome is jobs.TrackOutcome.TERMINATED and "could not be persisted" in err
+    assert outcome is jobs.TrackOutcome.TERMINATED and "was stopped" in err, err
     _ended_within(p.pid)
     assert not life._proc_alive(p.pid)                   # the untracked process was killed
     assert svc.active_jobs() == []                        # and never recorded as a job

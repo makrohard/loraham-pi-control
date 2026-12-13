@@ -372,7 +372,7 @@ def remove_plan(svc, rid: str) -> dict:
             f"its own daemon settings (the settings on {rid}'s row)"]
     goes += [f"{r.get('stack') or '?'} will not be restored at the next boot: radio {rid} no longer exists"
              for r in _restore_records(svc, rid)]
-    stays = [f"the id {rid} stays reserved, so logs and ports stay unambiguous (DEC-W39)",
+    stays = [f"the id {rid} stays reserved, so logs and ports stay unambiguous",
              *([f"kept folder {k}" + (" (its RF logs already written)" if k.endswith(f"/logs/{rid}") else "")
                 for k in _kept_folders(svc, rid)] or [f"no folder of {rid} is on disk"]),
              "the stick itself: plugged in, it shows up again as a new stick",
@@ -758,7 +758,7 @@ def daemon_radio(svc, rid: str) -> tuple:
     or (None, "", why) when rN is not an enabled radio of the hardware list."""
     row = next((r for r in radios.load(svc._paths).radios if r.id == rid), None)
     if row is None or not row.enabled:
-        return None, "", f"{rid} is " + ("not a radio of the hardware list" if row is None else "disabled")
+        return None, "", f"{rid} is " + ("not in the hardware list" if row is None else "disabled")
     return daemon_inst(rid), row.band, ""
 
 
@@ -956,7 +956,7 @@ def save_params(svc, target: str, rid: str, values: dict):
     if is_daemon:
         return set_row_dp(svc, rid, None, (target, values))
     if sid in daemon_params.SAVE_ONLY and str(values.get("MODE", "")).strip().upper() not in ("", "LORA"):
-        return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: MODE is LORA for {sid}")
+        return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: MODE stays LORA for {sid}")
     edits, err = dp_updates(svc, sid, band, values, chip_family(svc, rid) or "", effective_high_power(svc, rid),
                             inherited=inherited_dp(svc, sid, rid), pwin=power_window(svc, rid))
     if err:
@@ -1166,7 +1166,7 @@ def mark_ceiling_restart(svc, rid: str, sids, apply, params=("dp_POWER",)) -> st
         if targets:
             apply(svc._paths, targets)
     except (OSError, cfgmod.ConfigError) as exc:
-        return f"the restart-required marker failed ({exc})"
+        return f"could not mark the stack for restart ({exc})"
     return ""
 
 
@@ -1247,7 +1247,7 @@ def ensure_radio(svc, life, stack, comp, unit, label: str, lines: list, *, reque
         return False
     lines.append(f"  [ok] {base}")
     if not svc._verify_band_up(rid):
-        lines.append(f"  [fail] {label} CONF socket never came up — the daemon failed to init on {label} "
+        lines.append(f"  [fail] {label}: the daemon did not get ready "
                      "(radio/SPI busy or a stale lock); see its log.")
         return False
     if why := verify_identity(svc, rid):                                    # W3-7: refused, never signalled
@@ -1305,7 +1305,7 @@ def socket_refusal(paths, band: str, rid: str = "") -> str:
     t = radio_daemon.resolve_target(state, radio_models.load(), lambda _r, _m: True, band=band)
     reason = t.reason.removesuffix("; name one") + (f"; {radio_daemon.SHARED_BAND_TEXT}"
                                                     if t.kind == radio_daemon.SEVERAL else "")
-    return f"the hardware list names no one radio for {band} MHz: {reason}"
+    return f"the hardware list has no single radio for {band} MHz: {reason}"
 
 
 def key_for(paths, band: str) -> str:

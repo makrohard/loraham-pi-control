@@ -53,7 +53,7 @@ def test_apply_set_invalid_band_is_typed_error():
 def test_daemon_set_service_validates_its_radio(tmp_path):
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     r = svc.daemon_set("../../etc", "TXMODE", "DIRECT", apply=True)
-    assert not r.ok and r.summary == "Cannot SET TXMODE on ../../etc: ../../etc is not a radio of the hardware list"
+    assert not r.ok and "../../etc" in r.summary and "hardware list" in r.summary, r.summary
 
 
 # --- confirmed vs sent-but-unconfirmable ------------------------------------

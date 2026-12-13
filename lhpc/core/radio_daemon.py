@@ -124,7 +124,7 @@ def start_refusal(radio, procs) -> str | None:
             return f"this radio's daemon already runs elsewhere (pid {p.pid})"
     for p in procs:
         if p.kind == "no-id" and p.band == radio.band:
-            return (f"a daemon without --id runs on band {radio.band} (pid {p.pid}, left from 0.13.x): stop it first")
+            return (f"a daemon without --id runs on band {radio.band} (pid {p.pid}): stop it first")
     for p in procs:
         if p.kind == "unknown":
             return f"a daemon process cannot be identified (pid {p.pid}: {p.reason})"

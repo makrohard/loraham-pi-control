@@ -116,7 +116,7 @@ def ensure_dir(paths: Paths, path: Path) -> Path:
             pass
         st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         if not _stat.S_ISDIR(st.st_mode):
-            raise PathContainmentError(f"runtime dir leaf is not a directory: {path}")
+            raise PathContainmentError(f"runtime path is not a directory: {path}")
     return path
 
 
@@ -142,7 +142,7 @@ def atomic_write_bytes(paths: Paths, path: Path, data: bytes, mode: int = 0o600)
     escaping/symlinked-parent path. Used for secret-bearing artifacts (e.g. PKCS#12); defaults 0600."""
     with _walk_parent(paths, path, create=True) as (parent_fd, name):
         if _is_symlink_leaf(parent_fd, name):
-            raise PathContainmentError(f"refusing to write through a symlink leaf: {path}")
+            raise PathContainmentError(f"refusing to write through a symlink: {path}")
         # COLLISION-SAFE temp leaf: a unique random nonce + O_CREAT|O_EXCL|O_NOFOLLOW, so we
         # never TRUNCATE/consume an existing temp (e.g. another same-process write to the
         # same leaf). Bounded retry on the astronomically-unlikely FileExistsError.
@@ -466,7 +466,7 @@ def _require_regular_fd(fd: int, path) -> None:
     the open so a FIFO leaf can't block the open() before this check runs."""
     if not _stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-        raise OSError(f"refusing a non-regular runtime leaf: {path}")
+        raise OSError(f"refusing a non-regular runtime file: {path}")
 
 
 def _read_fd_bounded(fd: int, max_bytes: int, path) -> bytes:
@@ -482,7 +482,7 @@ def _read_fd_bounded(fd: int, max_bytes: int, path) -> bytes:
         chunks.append(b)
         got += len(b)
     if got > max_bytes:
-        raise OSError(f"runtime leaf {path} exceeds the {max_bytes}-byte limit")
+        raise OSError(f"runtime file {path} exceeds the {max_bytes}-byte limit")
     return b"".join(chunks)
 
 
@@ -585,7 +585,7 @@ def read_text_regular(paths: Paths, path: Path, *, max_bytes: int = 1 << 20) -> 
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
         try:
             if not _stat.S_ISREG(os.fstat(fd).st_mode):
-                raise OSError(f"refusing to read a non-regular runtime leaf: {path}")
+                raise OSError(f"refusing to read a non-regular runtime file: {path}")
             # Bounded read that REJECTS oversize (reads one byte past the cap) rather than returning a
             # truncated-but-valid-looking prefix of a marker/config.
             return _read_fd_bounded(fd, max_bytes, path).decode("utf-8", "replace")
@@ -602,7 +602,7 @@ def tail(paths: Paths, path: Path, lines: int = 200, max_bytes: int = 256 * 1024
             with os.fdopen(fd, "rb") as fh:
                 st = os.fstat(fh.fileno())
                 if not _stat.S_ISREG(st.st_mode):     # a FIFO/device/socket log leaf is never valid
-                    raise OSError("non-regular log leaf")
+                    raise OSError("log is not a regular file")
                 size = st.st_size
                 if size > max_bytes:
                     fh.seek(size - max_bytes)
@@ -625,7 +625,7 @@ def tail_since(paths: Paths, path: Path, floor: int, lines: int = 200,
             with os.fdopen(fd, "rb") as fh:
                 st = os.fstat(fh.fileno())
                 if not _stat.S_ISREG(st.st_mode):     # a FIFO/device/socket log leaf is never valid
-                    raise OSError("non-regular log leaf")
+                    raise OSError("log is not a regular file")
                 size = st.st_size
                 start = floor if 0 < floor <= size else 0
                 if size - start > max_bytes:      # keep the LAST max_bytes of the post-floor span
@@ -764,7 +764,7 @@ def publish_symlink(paths: Paths, path: Path, target: str) -> None:
             st = None
         if st is not None and not _stat.S_ISLNK(st.st_mode):
             raise PathContainmentError(
-                f"refusing to publish over a non-symlink leaf: {path}")
+                f"refusing to publish over a non-symlink: {path}")
         tmp = None
         for _ in range(64):
             cand = f".{name}.tmp-{os.getpid()}-{os.urandom(8).hex()}"
@@ -819,7 +819,7 @@ def unlink(paths: Paths, path: Path) -> None:
     try:
         with _walk_parent(paths, path, create=False) as (parent_fd, name):
             if _is_symlink_leaf(parent_fd, name):
-                raise PathContainmentError(f"refusing to unlink a symlink leaf: {path}")
+                raise PathContainmentError(f"refusing to unlink a symlink: {path}")
             try:
                 os.unlink(name, dir_fd=parent_fd)
             except FileNotFoundError:
@@ -871,7 +871,7 @@ def rename_leaf(paths: Paths, src: Path, dst: Path, *, replace: bool = True) -> 
         raise ValueError("rename_leaf requires src and dst in the same directory")
     with _walk_parent(paths, src, create=False) as (parent_fd, src_name):
         if _is_symlink_leaf(parent_fd, src_name):
-            raise PathContainmentError(f"refusing to rename a symlink leaf: {src}")
+            raise PathContainmentError(f"refusing to rename a symlink: {src}")
         if replace:
             os.rename(src_name, dst.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
         elif not _renameat2_noreplace(parent_fd, src_name, dst.name):
@@ -894,7 +894,7 @@ def link_leaf(paths: Paths, src: Path, dst: Path) -> None:
         raise ValueError("link_leaf requires src and dst in the same directory")
     with _walk_parent(paths, src, create=False) as (parent_fd, src_name):
         if _is_symlink_leaf(parent_fd, src_name):
-            raise PathContainmentError(f"refusing to link a symlink leaf: {src}")
+            raise PathContainmentError(f"refusing to link a symlink: {src}")
         os.link(src_name, dst.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd,
                 follow_symlinks=False)
 
@@ -916,9 +916,9 @@ def chmod(paths: Paths, path: Path, mode: int, *, create_dir: bool = False) -> N
             st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
             if not _stat.S_ISDIR(st.st_mode):
                 raise PathContainmentError(
-                    f"mkdir pre-step leaf exists and is not a directory: {path}")
+                    f"mkdir pre-step: {path} exists and is not a directory")
         if _is_symlink_leaf(parent_fd, name):
-            raise PathContainmentError(f"refusing to chmod through a symlink leaf: {path}")
+            raise PathContainmentError(f"refusing to chmod through a symlink: {path}")
         # follow_symlinks=False: even if the leaf is (racily) a symlink, never chmod its
         # target; on a regular file/dir this sets the leaf's own mode. If the leaf IS a symlink
         # at syscall time (the narrow race past the check above), CPython raises ValueError
@@ -927,7 +927,7 @@ def chmod(paths: Paths, path: Path, mode: int, *, create_dir: bool = False) -> N
         try:
             os.chmod(name, mode, dir_fd=parent_fd, follow_symlinks=False)
         except (ValueError, NotImplementedError) as exc:
-            raise PathContainmentError(f"refusing to chmod through a symlink leaf: {path}") from exc
+            raise PathContainmentError(f"refusing to chmod through a symlink: {path}") from exc
         try:
             os.fsync(parent_fd)
         except OSError:
