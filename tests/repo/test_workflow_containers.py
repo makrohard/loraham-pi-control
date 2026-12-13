@@ -21,10 +21,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+import repo_paths
+
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / ".github" / "scripts" / "containers.sh"
 SOURCE = ". .github/scripts/containers.sh"
-WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+WORKFLOWS = repo_paths.WORKFLOWS
 PROBE = re.compile(r'lhpc_start "\$name" docker run -d --name "\$name" .*')   # the disk probe's start, and no other
 RUN = {"GITHUB_RUN_ID": "7", "GITHUB_RUN_ATTEMPT": "1"}
 PREFIX = "lhpc-ci-7-1-"

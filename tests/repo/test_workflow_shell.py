@@ -16,7 +16,7 @@ import pytest
 
 import repo_paths
 
-WORKFLOWS = sorted((repo_paths.REPO / ".github" / "workflows").glob("*.yml"))
+WORKFLOWS = repo_paths.WORKFLOWS
 
 
 def _run_blocks(text: str):
