@@ -1,6 +1,5 @@
 """The consumers of the USB library (`usb_access`): the start pre-check, the bootstrap's USB block and its
-copybox, the doctor's USB host lines, the hotplug note of a start's log segment and the Hardware section's USB
-choices and bind (INTERFACE-B5-W1 a7f4b2dd, with the binding answers of INTERFACE-B5-W1-NOTE-1).
+copybox, the doctor's USB host lines and the Hardware section's USB choices and bind (INTERFACE-B5-W1 a7f4b2dd, with the binding answers of INTERFACE-B5-W1-NOTE-1).
 
 Every decision here is pure: it reads no file and runs no command unless its docstring says so. The service
 and web wiring that calls it stays outside. Tri-state answers are `usb_access.Probe`; UNKNOWN is never taken
@@ -46,10 +45,6 @@ BLOCK_EXIT = 13                 # the USB block's own file or command failure (B
 GROUPS_EXIT_LINE = '[ -z "$_GROUPS_FAILED" ] || exit 7'      # NOTE-2: rc 0 on success, 7 on a failed grant
 SETUP_FILE = ("state", "usb-setup", "usb-setup.sh")
 BOUND_CAP = 64                  # bytes of input bound_text writes
-OFFSET_RE = re.compile(r"([0-9]+) ([0-9]+) ([0-9]+) ([0-9a-f-]{36})\n")
-BOOT_ID_RE = re.compile(r"[0-9a-f-]{36}")
-HOTPLUG_ACTIVE = "[CH341] unplug-wait active: a lost stick is waited for (libusb hotplug)"
-HOTPLUG_NONE = "[CH341] note: libusb offers no usable hotplug here; a lost stick exits 5 as before"
 _COPYBOX_PATH_RE = re.compile(r"[A-Za-z0-9._/+-]+")    # a path the copybox line can quote as it stands
 _ENV_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
 
@@ -527,76 +522,6 @@ def radio_presence(radio, model, found) -> Presence:
     if unreadable:
         return Presence(Probe.UNKNOWN, note="a device is unreadable")
     return Presence(Probe.ABSENT)
-
-
-# ---- Table K: the hotplug note and its offset record -----------------------------------------------------
-
-def _count_ok(value) -> bool:
-    return type(value) is int and value >= 0
-
-
-def offset_record(offset: int, pid: int, start_ticks: int, boot_id: str) -> str:
-    """The record `<offset> <pid> <start ticks> <boot id>\\n` of a start's log segment; ValueError for any other
-    input (exact ints >= 0, a boot id as read)."""
-    if not all(_count_ok(v) for v in (offset, pid, start_ticks)):
-        raise ValueError("offset, pid and start ticks must be integers >= 0")
-    if type(boot_id) is not str or not BOOT_ID_RE.fullmatch(boot_id):
-        raise ValueError(f"{boot_id!r} is not a boot id")
-    line = f"{offset} {pid} {start_ticks} {boot_id}\n"
-    if not OFFSET_RE.fullmatch(line):
-        raise ValueError(f"{line!r} is not an offset record")
-    return line
-
-
-def _record_path(log_path) -> Path:
-    log = Path(log_path)
-    return log.with_name(log.name + ".offset")
-
-
-def write_offset_record(log_path, line) -> Probe:
-    """Write `<log>.offset` with a temp file and a rename: PRESENT when written, UNKNOWN when not. Never raises."""
-    try:
-        if type(line) is not str or not OFFSET_RE.fullmatch(line):
-            return Probe.UNKNOWN
-        _write_atomic(_record_path(log_path), line.encode("ascii"))
-        return Probe.PRESENT
-    except Exception:
-        return Probe.UNKNOWN
-
-
-def _running_ok(running) -> bool:
-    return (type(running) is tuple and len(running) == 3 and _count_ok(running[0]) and _count_ok(running[1])
-            and type(running[2]) is str)
-
-
-def hotplug_note(log_path, running) -> Probe:
-    """The daemon's hotplug note in this start's log segment: PRESENT (unplug-wait active), ABSENT (no usable
-    hotplug), the last one winning; UNKNOWN when this start cannot be told apart or printed neither. `running` is
-    (pid, start ticks, boot id) of the radio's verified running daemon, or None. Never raises."""
-    try:
-        if not _running_ok(running):
-            return Probe.UNKNOWN
-        m = OFFSET_RE.fullmatch(_record_path(log_path).read_bytes().decode("ascii"))
-        if m is None:
-            return Probe.UNKNOWN
-        offset, pid, ticks, boot = int(m[1]), int(m[2]), int(m[3]), m[4]
-        if (pid, ticks, boot) != running:
-            return Probe.UNKNOWN
-        with open(log_path, "rb") as f:
-            if offset > os.fstat(f.fileno()).st_size:
-                return Probe.UNKNOWN
-            f.seek(offset)
-            segment = f.read().decode("utf-8", errors="replace")
-        note = Probe.UNKNOWN
-        for raw in segment.split("\n")[:-1]:         # whole lines only: the last piece has no newline yet
-            line = raw.removesuffix("\r")
-            if line == HOTPLUG_ACTIVE:
-                note = Probe.PRESENT
-            elif line == HOTPLUG_NONE:
-                note = Probe.ABSENT
-        return note
-    except Exception:
-        return Probe.UNKNOWN
 
 
 # ---- Table U: the Hardware section's USB choices and bind -------------------------------------------------
