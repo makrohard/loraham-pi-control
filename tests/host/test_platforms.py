@@ -1,5 +1,5 @@
 """The platform table (lhpc/core/platforms.py): which machine + distribution is which platform, and the
-bootstrap script's shell lines deciding exactly as the Python lookup does."""
+bootstrap script's shell lines deciding each row."""
 import subprocess
 
 import pytest
@@ -26,22 +26,7 @@ ROWS = [
 
 
 @pytest.mark.parametrize("machine, os_release, expected", ROWS)
-def test_detect_names_the_platform_row(machine, os_release, expected):
-    found = platforms.detect(machine, os_release)
-    assert (found.id if found else None) == expected
-
-
-@pytest.mark.parametrize("machine", [None, 64, b"x86_64"])
-def test_detect_of_a_machine_that_is_not_a_str_is_unsupported(machine):
-    assert platforms.detect(machine, DEBIAN13) is None
-
-
-def test_the_x86_set_is_the_table_s_pc_rows():
-    assert platforms.SUPPORTED_X86 == (("debian", "13"), ("ubuntu", "26.04"))
-
-
-@pytest.mark.parametrize("machine, os_release, expected", ROWS)
-def test_the_bootstrap_lines_decide_as_detect_does(tmp_path, machine, os_release, expected):
+def test_the_bootstrap_lines_decide_each_row(tmp_path, machine, os_release, expected):
     """The shell case is rendered from the same table; run it with the two seams and compare. Unsupported is a
     warning on stderr and the script goes on."""
     osr = tmp_path / "os-release"

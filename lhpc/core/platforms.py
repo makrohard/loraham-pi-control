@@ -32,8 +32,6 @@ PLATFORMS = (
 # Raspberry Pi archive and not in Debian or Ubuntu for x86 (measured 11-28 on Debian 13 amd64).
 PI_ONLY_PACKAGES = ("liblgpio-dev",)
 
-SUPPORTED_X86 = tuple(p.distro for p in PLATFORMS if not p.pi)
-
 # The support list: the stack backends a PC cannot run, with the reason. Keyed by stack AND backend, so another
 # backend of the same stack (one through the daemon's USB radio) is never on it.
 PI_ONLY = (("meshtastic", "spi", "needs SPI"), ("reticulum", "spi", "needs SPI"))
@@ -64,35 +62,6 @@ def doctor_lines(machine) -> list:
     """The doctor's support-list findings for this machine: one per row that applies here."""
     return [Finding("hardware", "platform-support", "info", f"{s} {b} backend: {why}")
             for s, b, _ in PI_ONLY if (why := unsupported(machine, s, b))]
-
-
-def os_release_id(text) -> tuple[str, str] | None:
-    """(ID, VERSION_ID) from the text of /etc/os-release, quotes removed; None when either key is missing,
-    given twice, or the text is not a str."""
-    if type(text) is not str:
-        return None
-    seen = {}
-    for line in text.splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key in ("ID", "VERSION_ID"):
-            if key in seen:
-                return None
-            value = value.strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-                value = value[1:-1]
-            seen[key] = value
-    if len(seen) != 2:
-        return None
-    return seen["ID"], seen["VERSION_ID"]
-
-
-def detect(machine, os_release) -> Platform | None:
-    """The platform row for this CPU (`uname -m`) and /etc/os-release text, or None when unsupported."""
-    distro = os_release_id(os_release)
-    for p in PLATFORMS:
-        if machine in p.machines and p.distro in (None, distro):
-            return p
-    return None
 
 
 def platform_sh() -> str:
