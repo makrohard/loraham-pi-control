@@ -152,4 +152,4 @@ def test_g1_k4b_4_an_unclaimed_dependent_is_kept_though_another_radio_has_a_clai
 def test_k8_a_band_option_on_a_radio_stop_is_refused_by_name(cli):
     # K8 (W308/W310): the stop takes the radio alone; a --band beside it is refused by name, nothing stopped
     got, out, calls = cli("stop", "daemon", "--radio", "r2", "--band", "433", "--yes")
-    assert (got, calls) == (2, []) and out.out.split(":", 1)[0] == "ERR   --band is gone (W308/W310)"
+    assert (got, calls) == (2, []) and "ERR   --band is gone" in out.out

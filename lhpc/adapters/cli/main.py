@@ -34,9 +34,10 @@ _TOPICS = {
         "explicit confirmation (or --yes for unattended use)."
     ),
     "resources": (
-        "Resource safety: one active stack owns one physical LoRa band (and the\n"
-        "shared SPI bus) at a time. Conflicting starts are rejected with the\n"
-        "current owner and the stop/status commands to resolve it."
+        "Resource safety: each LoRa band (and the shared SPI bus) has one owner\n"
+        "at a time — a stack, or the daemon its client stacks share.\n"
+        "Conflicting starts are rejected with the current owner and the\n"
+        "stop/status commands to resolve it."
     ),
     "profiles": (
         "Source versions: the 'Known working' install/update selector\n"
@@ -74,8 +75,7 @@ def _unit_plumbing_refusal(flag: str, unit: str, use: str):
     authentication boundary. Returns the exit code 2 when refused, else None."""
     if os.environ.get("INVOCATION_ID"):
         return None
-    print(f"ERR   {flag} is unit plumbing, meant to run from {unit}; refused because the systemd "
-          f"invocation marker (INVOCATION_ID) is absent. Use {use} instead.")
+    print(f"ERR   {flag} runs only from {unit} (INVOCATION_ID not set). Use {use} instead.")
     return 2
 
 
@@ -88,13 +88,13 @@ def _web_job_gate(svc, web: str, expected: str, op: str, target: str, aid: str) 
 
     from lhpc.core import jobresult, webjob_gate
     if web != expected:
-        print(f"web {op}: result name is not bound to this target — refusing.")
+        print(f"web {op}: the job's result name does not match this target — refusing (nothing changed).")
         return 3
     if not webjob_gate.verify_tracked(svc.paths, web, op, target, aid, _os.getpid()):
-        print(f"web {op}: parent tracking not confirmed — refusing (no mutation).")
+        print(f"web {op}: the console did not register this job — refusing (nothing changed).")
         return 3
     if not jobresult.mark_gate_passed(svc.paths, web, aid):
-        print(f"web {op}: could not clear the startup flag — refusing (no mutation).")
+        print(f"web {op}: could not mark the job as started — refusing (nothing changed).")
         return 3
     return None
 
@@ -677,7 +677,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_explain = sub.add_parser("explain", help="Explain a stack and its components")
-    p_explain.add_argument("stack", help="Stack id (e.g. loraham, meshcom, meshcore)")
+    p_explain.add_argument("stack", help="Stack id (e.g. daemon, meshcom, meshcore)")
 
     sub.add_parser("doctor",
                    help="Bounded health checks (local; contacts a configured gpsd only)")
@@ -689,7 +689,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_boot = sub.add_parser("bootstrap", help="Create the runtime root and default config")
     p_boot.add_argument("--yes", action="store_true", help="Apply without confirmation")
 
-    p_install = sub.add_parser("install", help="Adopt/verify managed sources into the runtime root")
+    p_install = sub.add_parser("install", help="Install or verify managed sources in the runtime root")
     p_install.add_argument("stack", nargs="?", help="Limit to one stack")
     p_install.add_argument("--check", action="store_true", help="Dry run (plan only)")
     p_install.add_argument("--yes", action="store_true", help="Apply without confirmation")
@@ -711,20 +711,18 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Channel for every stack (default: each stack's own — binary where "
                            "published, else pinned)")
     p_ia.add_argument("--tests", action="store_true",
-                      help="Run host tests (OFF by default, matching the web Auto-install page)")
+                      help="Run host tests (off by default)")
     p_ia.add_argument("--tx", action="store_true",
                       help="After the run, start the daemon TEMPORARILY and transmit ONE "
                            "bounded test frame per ready band (REAL RF — dummy loads!); implies --tests")
     p_ia.add_argument("--status", action="store_true",
                       help="Show the auto-install run state and any recovery required, then exit")
     p_ia.add_argument("--recover", action="store_true",
-                      help="Acknowledge a crashed/interrupted run and clear ALL its leftover state "
-                           "(reservation + lease + run marker) in one action, so a new run can start "
-                           "— the CLI equivalent of the web console's recover button")
+                      help="Acknowledge a crashed/interrupted run and clear its leftover state so a new run "
+                           "can start")
     p_ia.add_argument("--confirm-orphan", action="store_true",
-                      help="With --recover: explicitly acknowledge a run whose spawned child's "
-                           "termination could NOT be proven (ORPHAN RISK) — inspect/terminate any "
-                           "such process FIRST, then confirm")
+                      help="With --recover: confirm a run whose child process may still be running "
+                           "(ORPHAN RISK) — find and stop it FIRST")
     p_ia.add_argument("--run-id", default="", help=argparse.SUPPRESS)
 
     p_hmac = sub.add_parser("hmac",
@@ -814,7 +812,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # The operator's hard stop (A §2.12): SIGTERM, 5 s, SIGKILL over one instance's processes.
     p_kill = sub.add_parser("kill", help="Hard-stop a stack, or one component of it (SIGKILL after 5 s)")
-    p_kill.add_argument("target", metavar="stack@rid", help="<stack>@<rid>: the stack's instance on radio rid (W323)")
+    p_kill.add_argument("target", metavar="stack@rid", help="<stack>@<rid>: the stack's instance on radio rid")
     p_kill.add_argument("component", nargs="?", default="", help="Only this component of the stack")
     p_kill.add_argument("--yes", action="store_true", help="Apply without confirmation")
 
@@ -832,7 +830,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument("--yes", action="store_true", help="Apply --reset without confirmation")
     p_cfg.add_argument("--daemon-param", metavar="KEY=VALUE", action="append", dest="daemon_param",
                        help="Save a daemon parameter of this instance, e.g. TXMODE=DIRECT (repeatable); "
-                            "daemon@<rid>: the radio's own, applied under every instance's own")
+                            "daemon@<rid>: the radio's default, each instance's own overrides it")
     p_cfg.add_argument("--apply-daemon", action="store_true", dest="apply_daemon",
                        help="Apply this instance's saved daemon parameters to its radio's running daemon")
     p_cfg.add_argument("--reset-daemon", action="store_true", dest="reset_daemon",
@@ -957,7 +955,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw.add_argument("--allow-endpoints",
                       help="Endpoint ids allowed DIRECT access, comma/space separated; \"\" = none")
     p_fw.add_argument("--recommended", action="store_true",
-                      help="Safe preset: secure-default, no direct access, AP off, overrides cleared")
+                      help="Safe preset: secure-default, no direct access, AP off, only switched-on SSH rows kept")
     # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
     p_op = p_fw.add_subparsers(dest="fw_cmd").add_parser(
@@ -998,9 +996,7 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--source", choices=("pinned", "dev", "stable", "binary"),
                             default="",
                             help="Version to fetch: prebuilt binary / latest dev / latest stable / pinned (default: "
-                                 "the installed lane, per source: binary while binary-installed, else the selector each "
-                                 "source was installed from, pinned without a record; graywolf: binary = its pinned "
-                                 "release, stable = the newest upstream release)")
+                                 "the channel each source was installed from; pinned if unknown)")
             # The old name of `--source stable` for a fetched package (graywolf); kept, unlisted.
             sp.add_argument("--upstream", action="store_true", help=argparse.SUPPRESS)
 
@@ -1061,7 +1057,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--host", default="127.0.0.1", help="Bind host (loopback only)")
     p_web.add_argument("--port", type=int, default=8770, help="Bind port")
     p_web.add_argument("--socket", action="store_true",
-                       help="Productive mode: serve on the protected Unix socket behind nginx "
+                       help="Production mode: serve on the protected Unix socket behind nginx "
                             "(no TCP listener; requires waitress)")
 
     # Webserver (controller-owned): production Nginx + Waitress + TLS/mTLS control.
@@ -1076,9 +1072,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws.add_argument("--firewall-boot-gate", action="store_true", help=argparse.SUPPRESS)
     ws_sub = p_ws.add_subparsers(dest="ws_cmd")
     ws_sub.add_parser("status", help="Cached webserver status (read-only)")
-    ws_sub.add_parser("verify", help="Verify effective state + persist evidence")
+    ws_sub.add_parser("verify", help="Check the live webserver state and save the result")
     ws_sub.add_parser("apply", help="Validate + activate (reload) the current config")
-    ws_sub.add_parser("start-service", help="Operator-context: generate config + enable/start nginx")
+    ws_sub.add_parser("start-service", help="Generate the config and enable/start nginx (run from a shell, not a unit)")
     ws_sub.add_parser("disable-remote", help="Disable remote exposure (bind loopback)")
     ws_sub.add_parser("reset-defaults", help="Reset desired config to safe defaults")
     p_ws_tls = ws_sub.add_parser("tls-renew", help="Renew the HTTPS server certificate")
@@ -1107,8 +1103,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws_exp.add_argument("--access-mode", "--auth", choices=_WS_MODES,
                           help="Client-certificate policy: " + " | ".join(_WS_MODES))
     p_ws_exp.add_argument("--confirm-phrase", default="",
-                          help="Type 'enable-remote' to confirm; 'enable-remote-danger' for the "
-                               "elevated case (public 0.0.0.0/0 or a no-auth remote mode)")
+                          help="Type 'enable-remote' to confirm; 'enable-remote-danger' for public "
+                               "0.0.0.0/0, no-auth or plain HTTP")
     p_ws_exp.add_argument("--replace-certificate", action="store_true",
                           help="Consent, without a prompt, to replacing the installed server "
                                "certificate when this host's LAN address is not among its names")
@@ -1236,7 +1232,7 @@ def _run(argv: list[str] | None = None) -> int:
     if raw and raw[0].partition("@")[0] == "meshtastic":
         return _cmd_meshtastic(raw[0], raw[1:])
     if any(t == GONE_BAND or t.startswith(GONE_BAND + "=") for t in raw):     # G1-K8A 7: in any position
-        print(f"ERR   {GONE_BAND} is gone (W308/W310): name the instance, `<stack>@<rid>` "
+        print(f"ERR   {GONE_BAND} is gone: name the instance, `<stack>@<rid>` "
               "(e.g. lhpc config kiss@r2 …, lhpc rflog daemon@r1); `lhpc hardware` lists the radios")
         return 2
     parser = build_parser()
@@ -1639,7 +1635,7 @@ def _run(argv: list[str] | None = None) -> int:
         # argparse's --help action calls sys.exit(0), so routing a usage error through
         # it exited 0 and `lhpc stack || handle_error` silently passed. Every sibling
         # (config, logs, build, daemon, ...) exits 2 on a missing argument; match them.
-        print("usage: lhpc stack <action> <stack> [--yes]\n"
+        print("usage: lhpc stack <action> <stack>@<rid> [--yes]\n"
               "lhpc stack: an action is required (start|stop|restart|poststart)",
               file=sys.stderr)
         return 2
@@ -1853,8 +1849,8 @@ def _run(argv: list[str] | None = None) -> int:
         rid = args.rid                          # K8 (W308/W310): a radio's daemon, never a band
         _inst, band, why = radio_start.daemon_radio(svc, rid)
         if why:
-            print("ERR   a band is gone (W308/W310): lhpc daemon takes a radio, lhpc daemon <rid> (lhpc hardware lists "
-                  "them)" if known_bands.is_known(rid) else f"ERR   {why}")
+            print("ERR   lhpc daemon takes a radio id, not a band: lhpc daemon <rid> (lhpc hardware "
+                  "lists them)" if known_bands.is_known(rid) else f"ERR   {why}")
             return 2
         if args.set_kv:
             key, _, value = args.set_kv.partition("=")

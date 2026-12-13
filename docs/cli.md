@@ -155,7 +155,7 @@ the stacks a self-update reports. A refused target (unknown, exit 1) prints no l
 
 ### install
 `lhpc install [<stack>] [--check] [--source binary|pinned|dev|stable] [--yes]`
-— download the published **binary** artifact, or adopt/verify managed sources into the runtime
+— download the published **binary** artifact, or install or verify managed sources in the runtime
 root. Channels and defaults: [provenance](provenance.md#selections); the binary channel in
 operation: [operations](operations.md#install-channels).
 
@@ -488,9 +488,9 @@ Production webserver (HTTPS / mTLS) control: [webserver](webserver.md). Access m
 
 ```
 lhpc webserver status                  # cached status (read-only)
-lhpc webserver verify                  # verify effective state + persist evidence
+lhpc webserver verify                  # check the live webserver state and save the result
 lhpc webserver apply                   # validate + activate (reload) the current config
-lhpc webserver start-service           # operator context: generate config + enable/start nginx
+lhpc webserver start-service           # generate the config + enable/start nginx (from a shell)
 lhpc webserver init [--dns D ...] [--ip I ...] [--confirm-recreate]   # bootstrap PKI (CAs + server cert + CRL)
 lhpc webserver configure [--bind B] [--port P] [--access-mode M] [--dns D ...] [--ip I ...]
 lhpc webserver expose [--cidr C ...] [--access-mode M] [--confirm-phrase P] [--replace-certificate]   # remote exposure (opt-in)

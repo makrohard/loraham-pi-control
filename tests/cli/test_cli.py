@@ -705,7 +705,8 @@ def test_k3_the_band_form_is_gone(monkeypatch, capsys, verb):
     calls = []
     monkeypatch.setattr(ControllerService, "run_action", lambda self, op, target, **kw: calls.append(op))
     assert main(["stack", verb, "kiss@r1", "--band", "433", "--yes"]) == 2
-    assert calls == [] and "--band is gone (W308/W310): name the instance, `<stack>@<rid>`" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert calls == [] and "--band is gone" in out and "name the instance, `<stack>@<rid>`" in out, out
 
 
 @pytest.mark.contract
@@ -932,10 +933,8 @@ def test_update_source_help_names_the_real_default(capsys):
 
     update = help_of("update")
     assert "keep the stack's current channel" not in update
-    assert ("--source {pinned,dev,stable,binary} Version to fetch: prebuilt binary / latest dev / latest stable / "
-            "pinned (default: the installed lane, per source: binary while binary-installed, else the selector each "
-            "source was installed from, pinned without a record; graywolf: binary = its pinned release, stable = the "
-            "newest upstream release)") in update, update                  # U2: a bare update keeps the lane
+    assert "--source {pinned,dev,stable,binary}" in update and "each source was installed from" in update \
+        and "pinned if unknown" in update, update                         # U2: a bare update keeps the lane
     # K1b: auto-install's --source help named "else dev"; default_channel() returns binary where
     # published, else pinned.
     auto = help_of("auto-install")
@@ -1366,7 +1365,8 @@ def test_k8_a_band_option_anywhere_is_refused_by_name(tmp_path, monkeypatch, cap
     # K8 (W308/W310, DEC-W384ab): every command refuses `--band` by name and shows the instance form; nothing runs
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
     assert main(argv) == 2
-    assert "--band is gone (W308/W310): name the instance, `<stack>@<rid>`" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "--band is gone" in out and "name the instance, `<stack>@<rid>`" in out, out
     assert not (tmp_path / "rt" / "config" / "stacks").exists()
 
 
@@ -1540,7 +1540,7 @@ def test_plumbing_flag_refuses_without_invocation_id(argv, method, unit, use, tm
 
     assert main(argv) == 2
     out = capsys.readouterr().out
-    assert "unit plumbing" in out and unit in out and use in out and "INVOCATION_ID" in out
+    assert "runs only from" in out and unit in out and use in out and "INVOCATION_ID" in out, out
     assert not called                                          # no service call at all
     assert all(r.read_text() == "request\n" for r in requests)  # nothing claimed
     assert nginx_conf.read_bytes() == b"server { listen 0.0.0.0:8443; }\n"  # nginx config untouched
@@ -1622,7 +1622,8 @@ def test_g1_k8a_lhpc_daemon_of_a_band_is_refused_by_name(tmp_path, monkeypatch, 
     # handler W290 (4): `lhpc daemon <band>` is gone with --band (W308/W310): the same named refusal, the radio form
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path / "rt"))
     assert main(["daemon", band]) == 2
-    assert "ERR   a band is gone (W308/W310): lhpc daemon takes a radio, lhpc daemon <rid>" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "ERR" in out and "not a band" in out and "lhpc daemon <rid>" in out, out
 
 
 def test_g1_k8a_the_daemon_monitors_next_names_its_radio(capsys):
