@@ -427,8 +427,8 @@ System-dependencies panel and `lhpc doctor` show the command, as does a refusal 
 Apply records a short-lived pending marker that refuses every new task until the trigger
 fires (an unreadable marker is named in the refusal; delete it yourself — a stale one is removed
 automatically); failures after
-authorization land only in `logs/power-<kind>.log`. Before the trigger is spawned, LHPC appends one
-line to `logs/power-actions.log` (time, action, the client certificate's name, `-` without one); a
+authorization land only in `logs/power-<kind>.log`. Before the trigger is spawned, LHPC tries to append
+one line to `logs/power-actions.log` (time, action, the client certificate's name, `-` without one); a
 failed write never blocks the action.
 
 ## Network
