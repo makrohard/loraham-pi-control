@@ -562,7 +562,7 @@ ORPHAN.bind(("127.0.0.1", 0))
 ADDRESS = "127.0.0.1:%d" % ORPHAN.getsockname()[1]
 rel.lab_endpoints = lambda env: [("kiss", "loraham-kiss-tnc", "tcp", ADDRESS)]
 import lhpc_testlab.release_lane as _lane   # the orphan never closes: a short deadline gives the same verdict
-_lane.lab_leftovers = lambda env: rel.lab_leftovers(env, timeout=0.5)
+_lane.lab_leftovers = lambda env, timeout=0.5: rel.lab_leftovers(env, timeout=timeout)
 """) + """
 def test_release_kiss(env):
     STATE["kiss"] = "running"
