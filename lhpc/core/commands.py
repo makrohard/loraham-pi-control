@@ -334,9 +334,8 @@ def build_env(env_items, runtime: str, source: str, band: str = "", *, inst: Ins
 def normalize_pre_steps(steps, runtime: str, source: str, band: str = "", *,
                         inst: Instance = TEMPLATE) -> list:
     """Resolve typed pre-steps into execution-ready tuples (paths substituted) — the ONE
-    form consumed by the shared safe engine (`wrapper_runtime.apply_steps`). This is used
-    both for an in-process controller start and for serializing a generated wrapper, so a
-    wrapper and a normal start run byte-identical steps. Raises CommandError on a bad spec."""
+    form consumed by the shared safe engine (`wrapper_runtime.apply_steps`). Raises
+    CommandError on a bad spec."""
     out = []
     for s in (steps or ()):
         k = s.get("kind")
@@ -358,8 +357,8 @@ def normalize_pre_steps(steps, runtime: str, source: str, band: str = "", *,
 
 
 def run_pre_steps(steps, runtime: str, source: str, band: str = "", *, inst: Instance = TEMPLATE) -> None:
-    """Execute typed controller-owned pre-steps through the SAME execution-time-safe
-    engine the generated wrappers use (`wrapper_runtime.apply_steps`) — never a shell.
+    """Execute typed controller-owned pre-steps through the shared execution-time-safe
+    pre-step engine (`wrapper_runtime.apply_steps`) — never a shell.
     Raises CommandError on failure (which blocks the launch)."""
     from . import wrapper_runtime
     from .paths import PathContainmentError, Paths

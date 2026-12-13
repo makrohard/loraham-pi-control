@@ -1,12 +1,12 @@
-"""Runtime helper imported by generated manual wrappers (Workstream C).
+"""The execution-time-safe pre-step engine behind a controller start.
 
-A generated wrapper must not blindly perform `os.makedirs`/`os.chmod`/`os.symlink`
-on paths frozen when the wrapper was written — the filesystem may have changed since
-(a leaf or parent may now be a symlink escaping the runtime root). This helper
-reconstructs `Paths(runtime_root)` AT EXECUTION TIME and revalidates every mutable
-destination with the same safe path API the controller uses, immediately before each
-mutation. It fails closed: any containment/no-follow violation raises, so the wrapper
-exits non-zero BEFORE exec rather than mutating an unsafe path.
+Pre-step paths are resolved before they run, and the filesystem may change in between
+(a leaf or parent may now be a symlink escaping the runtime root), so a blind
+`os.makedirs`/`os.chmod`/`os.symlink` is unsafe. This helper reconstructs
+`Paths(runtime_root)` AT EXECUTION TIME and revalidates every mutable destination with
+the safe path API immediately before each mutation. It fails closed: any
+containment/no-follow violation raises, so the start is blocked BEFORE exec rather than
+mutating an unsafe path.
 """
 
 from __future__ import annotations
@@ -18,17 +18,17 @@ from .paths import Paths
 
 
 def apply_steps(paths: Paths, steps) -> None:
-    """THE single execution-time-safe pre-step engine, shared by controller starts and
-    generated wrappers (no shell). `steps` are normalized tuples (paths already
-    substituted): ("mkdir", path, mode) | ("chmod", path, mode) | ("symlink", src, dst).
+    """THE single execution-time-safe pre-step engine of controller starts (no shell).
+    `steps` are normalized tuples (paths already substituted):
+    ("mkdir", path, mode) | ("chmod", path, mode) | ("symlink", src, dst).
 
     Every mutation is DESCRIPTOR-ANCHORED (runtime_fs): each runtime parent is walked from
     the runtime-root fd with O_DIRECTORY|O_NOFOLLOW and the leaf is mutated relative to the
-    held parent fd — never a pathname check-then-mutate. Policy (identical for both
-    callers): a symlinked/swapped runtime parent, or a `mkdir`/`chmod` through a symlink
-    leaf, or a `symlink` over a REAL directory, fails closed with PathContainmentError. So
-    a controller start blocks and a generated wrapper exits non-zero BEFORE exec — the
-    revalidation happens at execution time, inside the syscall walk, with no TOCTOU gap."""
+    held parent fd — never a pathname check-then-mutate. Policy: a symlinked/swapped
+    runtime parent, or a `mkdir`/`chmod` through a symlink leaf, or a `symlink` over a REAL
+    directory, fails closed with PathContainmentError. So a controller start blocks BEFORE
+    exec — the revalidation happens at execution time, inside the syscall walk, with no
+    TOCTOU gap."""
     for step in steps:
         kind = step[0]
         if kind == "mkdir":

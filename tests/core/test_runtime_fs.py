@@ -827,11 +827,11 @@ def test_mkdir_with_mode_and_symlink_replace_work(tmp_path):
     assert ln.is_symlink() and ln.resolve() == target
 
 
-def test_controller_and_wrapper_identical_safe_and_unsafe(tmp_path):
+def test_controller_and_shared_engine_identical_safe_and_unsafe(tmp_path):
     paths, root = _paths(tmp_path)
     raw = [{"kind": "mkdir", "path": str(root / "config" / "files"), "mode": "0755"}]
     src = str(tmp_path / "src")
-    # SAFE: controller path creates it; wrapper path (same normalized steps) is idempotent.
+    # SAFE: controller path creates it; the shared engine (same normalized steps) is idempotent.
     run_pre_steps(raw, str(root), src)                         # controller
     assert (root / "config" / "files").is_dir()
     wrapper_runtime.apply_steps(paths, normalize_pre_steps(raw, str(root), src))
@@ -842,7 +842,7 @@ def test_controller_and_wrapper_identical_safe_and_unsafe(tmp_path):
     os.symlink(outside, root / "config")
     with pytest.raises(CommandError):                          # controller wraps as CommandError
         run_pre_steps(raw, str(root), src)
-    with pytest.raises(PathContainmentError):                  # wrapper raises the typed error
+    with pytest.raises(PathContainmentError):                  # engine raises the typed error
         wrapper_runtime.apply_steps(paths, normalize_pre_steps(raw, str(root), src))
     assert list(outside.iterdir()) == []                       # unchanged in both cases
 

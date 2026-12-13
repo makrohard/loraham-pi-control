@@ -1,5 +1,5 @@
 """One shared, execution-time-safe pre-step engine: the in-process controller start
-(commands.run_pre_steps) and the generated wrapper (wrapper_runtime.apply_steps)
+(commands.run_pre_steps) and a direct call of the shared engine (wrapper_runtime.apply_steps)
 use the SAME normalizer + mutation core, with identical containment/symlink policy."""
 
 import os
@@ -15,13 +15,13 @@ def test_normalizer_feeds_the_shared_engine(tmp_path):
     assert tuples == [("mkdir", str(tmp_path / "d"), "755")]
 
 
-def test_controller_and_wrapper_produce_identical_tree(tmp_path):
+def test_controller_and_shared_engine_produce_identical_tree(tmp_path):
     steps = [{"kind": "mkdir", "path": "{runtime}/shared", "mode": "750"},
              {"kind": "symlink", "src": "{source}/x", "dst": "{runtime}/shared/link"}]
     a = tmp_path / "a"; a.mkdir(); b = tmp_path / "b"; b.mkdir()
     commands.run_pre_steps(steps, str(a), str(a), "")              # controller path
     tuples = commands.normalize_pre_steps(steps, str(b), str(b))
-    wrapper_runtime.apply_steps(Paths(runtime_root=b), tuples)    # wrapper path
+    wrapper_runtime.apply_steps(Paths(runtime_root=b), tuples)    # shared engine
     for root in (a, b):
         assert (root / "shared").is_dir()
         assert (root / "shared" / "link").is_symlink()
