@@ -268,7 +268,8 @@ def test_a_round_lock_that_cannot_be_opened_blocks_the_job_before_any_step(tmp_p
     with pytest.raises(SystemExit) as e:
         blr.run(spec)
     assert e.value.code == 3
-    assert len(recorded) == 1 and recorded[0][0] == "failed" and "blocked" in recorded[0][1], recorded
+    assert len(recorded) == 1 and recorded[0][0] == "failed" and "blocked" in recorded[0][1] \
+        and "lock" in recorded[0][1], recorded
     assert not ran.exists()
 
 

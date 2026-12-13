@@ -890,7 +890,8 @@ def test_the_plan_of_an_interrupted_install_claims_nothing_the_recovery_decides(
     plan = svc.install("meshcom", apply=False, source="binary")
     assert plan.ok and plan.data["changes"] == 1, (plan.summary, plan.details)
     assert "interrupted binary install of 'meshcom' is open" in plan.summary, plan.summary
-    assert len(plan.details) == 1 and "recovery" in plan.details[0] and entry['filename'] in plan.details[0], \
+    assert len(plan.details) == 1 and "recovery" in plan.details[0] and entry['filename'] in plan.details[0] \
+        and "if still needed" in plan.details[0], \
         plan.details
     res = svc.install("meshcom", apply=True, source="binary")
     if served == "newer":
