@@ -3,6 +3,8 @@ offers the self-update first and the source channel second, and never a way over
 (`--accept-pin-mismatch` is removed, decision D1); the stack page shows a job's typed refusal and,
 from a receipt an older LHPC wrote, an acceptance still in force."""
 
+import json
+
 import pytest
 from htmlq import parse
 
@@ -92,6 +94,44 @@ def test_self_update_offer_only_when_an_update_is_available(web, csrf, published
     update_available(available)
     doc = _post(web(), csrf, op="install", target="daemon", source="binary")
     assert (doc.by_id("pin-selfupdate") is not None) == available
+
+
+def _index_entry(target, smoke):
+    pins = ControllerService()._binary_pins("daemon")
+    name = f"daemon-{'a' * 64}.tar.zst"
+    return {"filename": name, "url": f"https://example.invalid/{name}",
+            "sha256": "a" * 64, "size": 10, "built_from": "b" * 40, "components": pins,
+            "lhpc_commit": "c" * 40, "builder_commit": "d" * 40, "target": target, "os": "trixie",
+            "container_digest": "debian@sha256:" + "e" * 64, "runtime_deps": [],
+            "smoke": {"mode": "mandatory", "result": smoke}, "extract_to": "runtime-root",
+            "inputs": {}, "published_at": "2026-10-16T08:00:00Z"}
+
+
+_INDEXES = {    # the HTTP body of each case, the refusal it shows, True = the typed refusal `none_compatible`
+    "nothing published": (lambda: {"schema": 3, "stacks": {}}, "no binary is published", True),
+    "another target": (lambda: {"schema": 3, "stacks": {"daemon": [_index_entry("armhf-trixie", "passed")]}},
+                       "no binary is published", True),
+    "smoke test failed": (lambda: {"schema": 3, "stacks": {"daemon": [_index_entry("aarch64-trixie", "failed")]}},
+                          "did not pass a mandatory smoke test", False),
+    "unreadable index": (lambda: {"schema": 9, "stacks": {}}, "schema", False),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_INDEXES))
+def test_a_real_index_refusal_offers_the_self_update_only_when_it_is_none_compatible(
+        web, csrf, monkeypatch, update_available, case):
+    """The real index parser and selection run (only the HTTP read is stubbed): nothing published for
+    this box is the typed refusal (self-update offered); any other refusal offers the source only."""
+    index, why, typed = _INDEXES[case]
+    body = json.dumps(index()).encode()
+    monkeypatch.setattr(ControllerService, "binary_target", lambda self: "aarch64-trixie")
+    monkeypatch.setattr(bi, "_http_get", lambda url, max_bytes: body)
+    monkeypatch.setattr(bi, "require_zstd", lambda: None)
+    monkeypatch.setattr(bi, "download_artifact", lambda *a, **k: pytest.fail("must not download"))
+    update_available(True)
+    doc = _post(web(), csrf, op="install", target="daemon", source="binary")
+    assert why in doc.text and "cannot proceed" in doc.text and _source_form(doc) is not None
+    assert (doc.by_id("pin-selfupdate") is not None) == typed
 
 
 @pytest.mark.parametrize("op", ["install", "update"])
