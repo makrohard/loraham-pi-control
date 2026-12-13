@@ -19,7 +19,6 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from lhpc.core.platforms import PI_MACHINES, SUPPORTED_X86, X86_MACHINES, os_release_id
 from lhpc.core.radio_models import TRANSPORTS
 
 RULES_PATH = "/etc/udev/rules.d/90-lhpc-usb-radio.rules"
@@ -425,22 +424,3 @@ def line_groups(transports) -> LineGroups:
         return LineGroups(Probe.UNKNOWN, Probe.UNKNOWN)
     return LineGroups(Probe.PRESENT if USB_TRANSPORT in seen else Probe.ABSENT,
                       Probe.PRESENT if "spi" in seen else Probe.ABSENT)
-
-
-def x86_distro(os_release) -> Probe:
-    """An x86 install's distribution (the text of /etc/os-release) is in SUPPORTED_X86 (the platform table):
-    PRESENT, ABSENT, or UNKNOWN when ID or VERSION_ID is missing or given twice."""
-    distro = os_release_id(os_release)
-    if distro is None:
-        return Probe.UNKNOWN
-    return Probe.PRESENT if distro in SUPPORTED_X86 else Probe.ABSENT
-
-
-def spi_gpio_grant(machine) -> Probe:
-    """The bootstrap's spi,gpio grant applies: PRESENT on a Pi architecture, ABSENT on x86 (no SPI radios
-    there), UNKNOWN on any other value."""
-    if type(machine) is str and machine in PI_MACHINES:
-        return Probe.PRESENT
-    if type(machine) is str and machine in X86_MACHINES:
-        return Probe.ABSENT
-    return Probe.UNKNOWN

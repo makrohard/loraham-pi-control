@@ -40,8 +40,6 @@ CONTENTS = {
 VALUES = {"bool": True, "int": 1, "float": 1.5, "str": "x", "null": None, "list": ["plugdev"],
           "object": {"plugdev": 1}, "deep": [[[[["plugdev"]]]]], "duplicate": ("plugdev", "plugdev"),
           "bytes": b"plugdev", "bom": "\ufeffplugdev"}
-class Text(str):
-    """A str subclass: equal to a str, but not of type str (strict type checks refuse it)."""
 
 
 # The grammar of each identity file (the design table's type axis), held here independently of the library.
@@ -652,42 +650,6 @@ def test_usb_lines_only_with_a_usb_radio_and_spi_lines_only_with_an_spi_radio(tr
                                         ["spi", 1]])
 def test_line_groups_of_an_unknown_transport_are_unknown(transports):
     assert ua.line_groups(transports) == ua.LineGroups(Probe.UNKNOWN, Probe.UNKNOWN)
-
-
-# --- install differences (X1, X2) ---
-
-@pytest.mark.parametrize("text, expected", [
-    ('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nID=debian\nVERSION_ID="13"\n', Probe.PRESENT),
-    ("ID=ubuntu\nID_LIKE=debian\nVERSION_ID='26.04'\n", Probe.PRESENT),
-    ("ID=ubuntu\nVERSION_ID=24.04\n", Probe.ABSENT),
-    ("ID=fedora\nVERSION_ID=41\n", Probe.ABSENT),
-    ("ID=debian\nVERSION_ID=12\n", Probe.ABSENT),
-    ("ID=ubuntu\nVERSION_ID=24.10\n", Probe.ABSENT),
-    ("ID=Debian\nVERSION_ID=13\n", Probe.ABSENT),
-    ("ID=debian\n", Probe.UNKNOWN),
-    ("", Probe.UNKNOWN),
-    ("ID=debian\nVERSION_ID=13\nID=fedora\n", Probe.UNKNOWN),          # duplicate key
-    ("ID=debian\nVERSION_ID=13\nVERSION_ID=13\n", Probe.UNKNOWN),
-])
-def test_x86_distro_in_the_supported_set(text, expected):
-    """X1 proposal: REFUSE outside SUPPORTED_X86 before any write; the library gives the value."""
-    assert ua.x86_distro(text) is expected
-
-
-@pytest.mark.parametrize("kind", [k for k in sorted(VALUES) if type(VALUES[k]) is not str])
-def test_x86_distro_of_the_wrong_type_is_unknown(kind):
-    assert ua.x86_distro(VALUES[kind]) is Probe.UNKNOWN
-
-
-@pytest.mark.parametrize("machine, expected", [
-    ("x86_64", Probe.ABSENT), ("amd64", Probe.ABSENT), ("aarch64", Probe.PRESENT), ("arm64", Probe.PRESENT),
-    ("armv7l", Probe.PRESENT), ("armv6l", Probe.PRESENT), ("riscv64", Probe.UNKNOWN), ("X86_64", Probe.UNKNOWN),
-    ("", Probe.UNKNOWN), *[(v, Probe.UNKNOWN) for v in VALUES.values() if v != "x"],
-    (Text("aarch64"), Probe.UNKNOWN), (Text("x86_64"), Probe.UNKNOWN),
-])
-def test_the_spi_gpio_grant_applies_on_a_pi_and_not_on_x86(machine, expected):
-    """X2 proposal: PROCEED without the spi,gpio grant on x86."""
-    assert ua.spi_gpio_grant(machine) is expected
 
 
 # --- injected read errors (Table G) ---
