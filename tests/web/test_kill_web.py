@@ -63,10 +63,10 @@ def test_a_failed_stop_offers_the_whole_stack_kill(web, csrf, tmp_path):
 
 def test_a_failed_stop_over_an_unverifiable_process_lists_it_and_offers_no_kill(web, csrf, tmp_path):
     # Part K0 (red-before 8d8a90e2: "Yes, kill" over a candidate the kill never signals): the page names it, no form
-    c = web(cmdlines={999999: _kiss_argv(tmp_path)})
+    c = web(cmdlines={radios_fixture.NO_PID: _kiss_argv(tmp_path)})
     r = c.post("/action", data={"_csrf": csrf(c), "op": "stop", "target": "kiss@r1", "confirmed": "yes"})
     page = r.get_data(as_text=True)
-    assert r.status_code == 200 and 'id="stop-failed"' in page and "[unverifiable] pid 999999" in page
+    assert r.status_code == 200 and 'id="stop-failed"' in page and f"[unverifiable] pid {radios_fixture.NO_PID}" in page
     assert 'id="kill-form"' not in page and 'id="kill-cancel"' in page
 
 
