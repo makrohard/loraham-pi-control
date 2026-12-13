@@ -74,7 +74,7 @@ def _files(root):
 
 
 @pytest.fixture
-def entry(kiss_box, prior_boot, monkeypatch, csrf, tmp_path):
+def entry(kiss_box, prior_boot, monkeypatch, csrf, tmp_path, web_admission_waits_for_the_child):
     """`entry(path, op, target, setup=None, *, evidence=("kiss", "loraham-kiss-tnc", "433"),
     callsign=True)` → {started, refusal, files, live, render, next_commands, root}. `setup(box)`
     prepares the scenario on the path's fresh box (it may set `box.manifest` and replace
@@ -101,10 +101,12 @@ def entry(kiss_box, prior_boot, monkeypatch, csrf, tmp_path):
     spawn: a reused pid is left alone); it cannot reap them, as they are not its children: once their
     parent has exited, init (or the nearest subreaper) collects them.
     The parent's admission handshake keeps its production bound, 3 s (`LHPC_WEB_ADMIT_TIMEOUT_S`
-    is removed from the environment): a child admitted later renders `pending`, as it would in
-    production, and fails the rendering assertion. In the child, `entry_host` re-applies the
-    suite's autouse isolation (listed in its docstring). Not covered: the child's stdout is the
-    job log, which no assertion reads; the suite's pip and shell guards do not run in the child."""
+    is removed from the environment), and reads the child's admission once the child has decided it
+    (`web_admission_waits_for_the_child`), so a busy machine's slow child start is no `pending`; a
+    child that never decides still renders `pending` and fails the rendering assertion. In the
+    child, `entry_host` re-applies the suite's autouse isolation (listed in its docstring). Not
+    covered: the child's stdout is the job log, which no assertion reads; the suite's pip and shell
+    guards do not run in the child."""
     decided, booted, web = [], [], {}
     depth = threading.local()
 

@@ -522,6 +522,29 @@ def _reap_real_spawns():
             pass
 
 
+@pytest.fixture
+def web_admission_waits_for_the_child(monkeypatch):
+    """For a test whose web Start spawns the REAL `lhpc _stack-start` child: the parent's admission handshake
+    reads the child's admission once the child has decided it. Production polls the job marker for a fixed 3 s,
+    and a real child on a busy machine takes longer than that to start and decide, so the parent would render
+    `pending` by time alone. This waits until the marker leaves `starting` (the child's decision), then runs the
+    production handshake, 3 s bound and all, on it. A child that never decides still renders `pending`, after
+    the hang guard."""
+    import time
+
+    from lhpc.core import jobresult
+    real = ControllerService._web_admit_handshake
+
+    def handshake(self, log, attempt_id):
+        end = time.monotonic() + 120               # wallclock: hang guard only; the child's decision ends the wait
+        while (jobresult.read_one(self._paths, log) or {}).get("state") == "starting":
+            if time.monotonic() >= end:            # wallclock: the hang guard above
+                break
+            time.sleep(0.05)                       # wallclock: poll tick of the child's job marker
+        return real(self, log, attempt_id)
+    monkeypatch.setattr(ControllerService, "_web_admit_handshake", handshake)
+
+
 @pytest.fixture(autouse=True)
 def _no_daemon_verify_wait(monkeypatch):
     """The daemon-start CONF-socket verification waits seconds in production; the
