@@ -3,9 +3,8 @@
     <summary>LHPC Webserver</summary>
     <section class="cfgsec">
       {% if mon.desired.scheme == 'http' %}
-        <p class="depnote depnote-warn"><strong>Unencrypted listener.</strong> Client certificates are
-          presented during the TLS handshake, so <code>http</code> cannot authenticate anyone — the
-          access mode must be <code>no-auth</code>.</p>
+        <p class="depnote depnote-warn"><strong>Unencrypted listener.</strong> <code>http</code> cannot check client
+          certificates — the access mode must be <code>no-auth</code>.</p>
       {% endif %}
       {# Single "Apply": saves ALL fields then validates + reloads. remote_exposed follows `bind`
          (0.0.0.0 → remote); a remote/public/no-auth/http config needs the typed confirmation below. #}
@@ -47,9 +46,8 @@
               <code>enable-remote-danger</code> for public <code>0.0.0.0/0</code>, no-auth, or http remote</td></tr>
           <tr><th>Accept unverified clock</th>
             <td><input aria-label="Accept unverified clock" type="checkbox" name="accept_unverified_clock" value="1"></td>
-            <td class="dphelp muted">Only if this box's clock is not synchronised. Exposure reissues
-              the server certificate, which would be dated from it. Separate from the confirmation
-              above — that one confirms exposure, this one accepts the clock</td></tr>
+            <td class="dphelp muted">Only if this box's clock is not verified: exposure reissues
+              the server certificate, dated from it.</td></tr>
         </table>
         <button type="submit" name="_slot" value="slot-ws-apply">Apply</button>
       </form>
@@ -61,7 +59,7 @@
         <button type="submit" name="_slot" value="slot-ws-reset">Reset to defaults</button>
       </form>
       {{ result_slot('slot-ws-reset') }}
-      <p class="muted">Reset keeps HTTPS on, sets loopback:8443, local unauthenticated, remote off; it
-        never deletes CAs, certificates, CRL, revocation history, exports, or the session secret.</p>
+      <p class="muted">Reset sets HTTPS on loopback:8443, local unauthenticated, remote off, and turns off every
+        stack web proxy; it never deletes CAs, certificates, CRL, revocation history, exports, or the session secret.</p>
     </section>
   </details>

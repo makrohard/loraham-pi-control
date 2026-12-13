@@ -4,8 +4,8 @@
         <section class="cfgsec">
           {% if firewall_view.recommend_compatibility %}
             <p class="depnote depnote-warn">A foreign firewall configuration was detected —
-              <strong>Compatibility</strong> mode is recommended (it adds only lhpc-owned drops).
-              Secure-default is still selectable but adds an effective default-deny over the whole box.</p>
+              <strong>Compatibility</strong> mode is recommended: it adds only LHPC-owned drops;
+              Secure default blocks traffic not explicitly allowed across the box.</p>
           {% endif %}
           <form method="post" action="{{ url_for('firewall_configure') }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
@@ -14,7 +14,7 @@
               <label><input type="radio" name="mode" value="compatibility" {{ 'checked' if firewall_view.mode == 'compatibility' }}> Compatibility — only block unwanted stack ports (no default-drop)</label>
             </fieldset>
             <table class="paramgrid dptab">
-              <tr><th>Auto-allowed</th><td class="muted">the external Webserver/proxy ingress you exposed</td></tr>
+              <tr><th>Auto-allowed</th><td class="muted">the Webserver and stack web proxies you opened to the network</td></tr>
               {% for e in firewall_view.endpoints %}
               <tr>
                 <th>{{ e.id }}</th>

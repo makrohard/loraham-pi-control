@@ -7,13 +7,12 @@
     {% if st and st.unsafe %}
       The auto-install run state is unreadable or malformed ({{ st.reason }}).
     {% elif st and st.state == 'interrupted' %}
-      The previous auto-install run ended unexpectedly — incomplete. Its state and lease are
-      retained as evidence.
+      The previous auto-install run ended unexpectedly — incomplete.
     {% else %}
       {{ recovery }}
     {% endif %}
-    A new run is blocked until you acknowledge: LHPC verifies the old run is dead and no
-    source transaction is pending, then archives the state.
+    A new run is blocked until you acknowledge: LHPC checks the old run has ended,
+    then archives its state.
     <form method="post" action="{{ url_for('auto_install_ack') }}" class="inline">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       {% if in_tree %}<input type="hidden" name="from" value="tree">{% endif %}
@@ -49,7 +48,7 @@
       {% if dep_preflight and dep_preflight.block %}
         <div class="depnote depnote-warn">
           <strong>{{ dep_preflight.block|length }} stack(s) will be SKIPPED — missing mandatory
-          dependencies.</strong> Install the commands below and re-run, or start anyway to skip them.
+          dependencies.</strong> Run the commands below and re-run, or start anyway to skip them.
           <p class="muted">Commands are <strong>not executed by LHPC</strong> — run them yourself.</p>
           {% for s in dep_preflight.block %}
             <p><strong>{{ s.name }}</strong> ({{ s.stack }}):</p>
@@ -136,7 +135,7 @@
   <div class="card" id="ai-run" data-run="" data-run-expect="{{ starting_run }}">
     <header><h2>Run starting…
       <span class="badge badge-running" id="ai-status">launching</span></h2></header>
-    <div class="body"><p class="muted">The auto-install run was spawned and is initializing —
+    <div class="body"><p class="muted">The auto-install run is starting —
       the task table appears in a moment (this page updates automatically).</p>
       <pre class="logbox logbox-tall" id="ai-logbox"></pre></div>
   </div>
@@ -151,7 +150,7 @@
   {% if collapsed %}
   <details class="card" id="ai-run" data-run="{{ st.run_id }}">
     <summary>Last run {{ st.run_id[:8] }} — {{ st.state }}, finished
-      {{ st.finished_at or '?' }} (historical result — expand to view)</summary>
+      {{ st.finished_at or '?' }} (expand to view)</summary>
   {% else %}
   <div class="card" id="ai-run" data-run="{{ st.run_id }}">
     <header>

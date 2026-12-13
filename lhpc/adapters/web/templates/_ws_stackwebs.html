@@ -5,9 +5,8 @@
     <summary>Web Proxies All Stacks</summary>
     <section class="cfgsec">
       <p class="muted">Applies the selected policy to <strong>every</strong> stack web proxy below.
-        Ports remain individual per-stack settings: existing ports are kept, a stack without one
-        gets its normal suggested default. Each stack's own Proxy entry remains available for
-        individual exceptions.</p>
+        Existing ports are kept; a stack without one gets its default.
+        Set exceptions in a stack's own Proxy entry.</p>
       {% if ws_stackwebs.stacks %}
         {# PROXY-AFFECT-LIST: one row per stack proxy, in columns as wide as the panel allows (style.css .affectlist) #}
         <p class="muted affecthead">Will affect:</p>

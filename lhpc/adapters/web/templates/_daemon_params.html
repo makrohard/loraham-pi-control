@@ -6,8 +6,8 @@
   <details class="advcfg dparams" id="stack-daemon-params-{{ stack_id }}"{% if request.args.get('dp') == stack_id %} open data-force-open="1"{% endif %}>
     <summary>Daemon radio parameters</summary>
     {% if daemon_params.save_only %}
-    <p class="muted">This radio's settings, all in one place: its interface sends them to the daemon, with the values
-      it was started with. <em>Save</em> checks and stores them: a radio joined to the running Reticulum node reloads
+    <p class="muted">Reticulum's interface sends these settings to the daemon.
+      <em>Save</em> checks and stores them: a radio joined to the running Reticulum node reloads
       them at once, the node's own radio takes them at the node's restart (marked restart required); <em>Reset</em>
       restores defaults.</p>
     {% elif daemon_params.app_applied %}

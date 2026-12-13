@@ -12,8 +12,8 @@
           <span class="muted">Device label; prints a one-time bundle passphrase</span></p>
         <p class="setting"><label for="ws-issue-clock">Accept unverified clock</label>
           <input id="ws-issue-clock" type="checkbox" name="accept_unverified_clock" value="1">
-          <span class="muted">Only if this box's clock is not synchronised. The certificate will be
-            dated from it. Not the same as confirming a destructive change.</span></p>
+          <span class="muted">Only if this box's clock is not verified: the certificate is
+            dated from it.</span></p>
         <button type="submit" name="_slot" value="slot-ws-issue">Issue</button>
       </form>
       {{ result_slot('slot-ws-issue') }}
@@ -53,7 +53,7 @@
                 <input aria-label="Confirm" name="confirm_phrase" placeholder="type '{{ c.label }}'" size="10" autocomplete="off">
                 {# Revocation rebuilds the CRL from this clock, so it is gated like issuance. The
                    typed label confirms the DESTRUCTION; this confirms the CLOCK. #}
-                <label class="muted" title="Only if this box's clock is not synchronised — the CRL
+                <label class="muted" title="Only if this box's clock is not verified — the CRL
                   will be dated from it"><input type="checkbox" name="accept_unverified_clock"
                   value="1"> unverified clock</label>
                 <button type="submit" name="_slot" value="slot-ws-revoke-{{ c.label | lower }}">Revoke</button>

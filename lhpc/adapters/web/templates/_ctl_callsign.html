@@ -5,7 +5,7 @@
               {% if operator_callsign_legacy %}
                 <p class="depnote depnote-warn"><strong>Not a base callsign.</strong>
                   <code>{{ operator_callsign }}</code> is not a bare base callsign — licensed
-                  stacks can no longer inherit it. Move the SSID/suffix to the stack(s) that
+                  stacks do not inherit it. Move the SSID/suffix to the stack(s) that
                   need it and save your base callsign here
                   {% if operator_callsign_suggestion %}(e.g. <code>{{ operator_callsign_suggestion }}</code>){% else %}(your bare base callsign){% endif %}.</p>
               {% endif %}

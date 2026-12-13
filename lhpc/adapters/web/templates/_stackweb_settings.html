@@ -5,9 +5,8 @@
       <summary>Settings</summary>
       <div class="body">
         {% if sw.cfg.scheme == 'http' %}
-          <p class="depnote depnote-warn"><strong>Unencrypted listener.</strong> Client certificates are
-            presented during the TLS handshake, so <code>http</code> cannot authenticate anyone —
-            the access mode must be <code>no-auth</code>.</p>
+          <p class="depnote depnote-warn"><strong>Unencrypted listener.</strong> <code>http</code> cannot check client
+            certificates — the access mode must be <code>no-auth</code>.</p>
         {% endif %}
         <form method="post" action="{{ url_for('stack_web_configure', stack_id=g.stack.id) }}">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}

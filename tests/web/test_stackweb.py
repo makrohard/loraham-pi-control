@@ -1410,6 +1410,17 @@ def test_reset_disables_enabled_stack_proxies(tmp_path):
     assert svc.config().stackweb["meshcom@r1"].allowed_cidrs == ("192.168.0.0/24",)
 
 
+def test_reset_note_on_the_page_says_stack_proxies_are_turned_off(web):
+    # The page's note under "Reset to defaults" tells what the reset does (the test above): it also
+    # turns every stack web proxy off, so the note must say so next to what it never deletes.
+    doc = parse(web().get("/stacks").get_data(as_text=True))
+    block = doc.by_id("webserver-row--lhpc-webgui")
+    assert block is not None
+    notes = [" ".join(p.text.split()) for p in doc.within(block).find("p") if "never deletes" in p.text]
+    assert len(notes) == 1, notes
+    assert "turns off every stack web proxy" in notes[0], notes[0]
+
+
 def test_reset_evidence_does_not_claim_cessation_while_a_remote_proxy_would_bind(tmp_path, monkeypatch):
     # If the disable write somehow does NOT take effect, reset must stay honest rather than assert
     # a remote listener is gone. Simulate that by making the disable loop a no-op.

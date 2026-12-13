@@ -22,9 +22,10 @@ def test_the_block_shows_the_text_the_create_form_and_the_upload_form(web, monke
     seg = doc.within(block)
     assert [s.text.strip() for s in seg.find("summary")] == ["Backup"]
     assert not seg.find("pre") and "not executed by LHPC" not in seg.text
-    assert " ".join(seg.find("p")[0].text.split()) == (
-        "Backup all stack settings, logs and secrets of this box (refused while a stack runs). "
-        "With a password it is encrypted (.tar.gpg); a lost password cannot be recovered.")
+    text = " ".join(seg.find("p")[0].text.split())       # what it holds, when it refuses, the password
+    for part in ("certificates", "secrets", "identities", "settings", "radio logs",
+                 "refused while a stack runs", ".tar.gpg", "cannot be recovered"):
+        assert part in text, (part, text)
     down, up = seg.find("form")
     assert [(f.attrs["method"], f.attrs["action"], f.attrs.get("enctype")) for f in (down, up)] == [
         ("post", "/backup/download", None), ("post", "/backup/upload", "multipart/form-data")]

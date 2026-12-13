@@ -40,8 +40,8 @@
     <header><h2>HMAC Password — {{ action_label }}</h2></header>
     <div class="body">
       <p class="depnote depnote-warn"><strong>This takes several minutes and interrupts the link.</strong>
-        {{ warning }} The MeshCom firmware is rebuilt and the bridge/node are restarted; the meshcom link is
-        down until it finishes. The run continues if you leave this page.</p>
+        {{ warning }} The MeshCom firmware is rebuilt and the bridge/node are restarted.
+        The run continues if you leave this page.</p>
       <ul class="muted">
         <li>Update the password secret</li>
         <li>Rebuild the MeshCom firmware (the long step)</li>
@@ -73,7 +73,7 @@
     <summary>Last run {{ st.run_id[:8] }} — HMAC {{ st.action }},
       {{ 'done' if st.phase == 'done' else
          ('ended unexpectedly — incomplete' if st.phase == 'interrupted' else 'failed') }}{% if st.finished_at %},
-      finished {{ st.finished_at }}{% endif %} (historical result — expand to view)</summary>
+      finished {{ st.finished_at }}{% endif %} (expand to view)</summary>
   {% else %}
   <div class="card" id="hmac-run" data-run="{{ st.run_id }}" data-sid="{{ st.sid }}">
     <header>
