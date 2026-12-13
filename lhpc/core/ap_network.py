@@ -1,16 +1,11 @@
-"""NA: the access point's IPv4 subnet as ONE setting (`[network] ap_cidr`), its apply, and the AP start's C9 gate.
+"""The access point's IPv4 subnet as one setting (`[network] ap_cidr`), its apply, and the AP start's firewall gate.
 
-Plain functions over the service (tests/README rule 13: new behaviour in a plain module, not the service family).
 The setting drives the AP profile's `ipv4.addresses` (<first host>/<prefix>), the firewall's AP subnet and the
-"open https://<first host>:8443" hint.
-
-C9 (INTERFACE-NAUX-v3): the one apply moves `[firewall] ap_cidr` with the setting when it equals the PREVIOUS
-effective setting, and keeps a value that differs from it. An earlier AP start saved the profile's subnet there,
-and a 0.13.x box has the default saved, so both follow. A subnet chosen with `lhpc firewall --ap-cidr` that
-differs is kept; one that happens to equal the old setting moves with it, because nothing records who saved it.
-The AP start's own firewall step saves the candidate only when nothing is saved. Its gate then requires the saved
-firewall AP subnet == the candidate AND the rules live for it, before the profile is modified. A refusal changes
-nothing.
+"open https://<first host>:8443" hint. The apply moves `[firewall] ap_cidr` with the setting when it equals the
+previous effective setting and keeps one that differs; one that happens to equal it moves too, because nothing
+records who saved it. The AP start saves the candidate to the firewall only when nothing is saved; its gate then
+requires the saved firewall AP subnet to equal the candidate, with the rules live, before the profile is modified.
+A refusal changes nothing.
 """
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ def effective(svc) -> str:
 
 
 def fw_ap_live(svc, iface: str, cidr: str) -> bool:
-    """(Moved from service_network, unchanged.) The AP rules for (iface, cidr) are in force: the root helper's fresh, verified receipt
+    """The AP rules for (iface, cidr) are in force: the root helper's fresh, verified receipt
     is for the candidate it accepted, and that candidate enables exactly this AP. Unrelated
     firewall changes (a saved intent not yet applied, a stale helper revision) do not count
     against the AP, and every unreadable or mismatched piece reads as not live."""
@@ -61,7 +56,7 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         cfg = svc.config()
     except cfgmod.ConfigError as exc:
         return _recover(svc, value, exc)        # only the default, from a broken state: the recovery needs no gate
-    if not (svc.network_supported() and svc._network_authorized()):        # G1-C10: the gate of every network write
+    if not (svc.network_supported() and svc._network_authorized()):        # the gate of every network write
         return ActionResult(False, "Not changed: network controls are not available on this box",
                             data={"reason": "not-authorized"})
     if not cfg.network.valid:
@@ -84,7 +79,7 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
     if fw.ap_cidr and fw.ap_cidr == previous:
         res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
         svc._invalidate_config()
-        if not res.ok:                          # G1-C10: the setting goes back, so the two never disagree
+        if not res.ok:                          # the setting goes back, so the two never disagree
             try:
                 cfgmod.set_network(svc._paths, ap_cidr="default" if previous == ap_subnet.DEFAULT else previous)
             except (ap_subnet.ApSubnetError, cfgmod.ConfigError) as exc:
@@ -138,7 +133,7 @@ def _ap_interface(svc) -> str:
 
 
 def ap_start_gate(svc) -> ActionResult | None:
-    """C9 for the AP start: the firewall step for the candidate, the gate, then the profile modify. None when
+    """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
     the switch may go on (the profile now carries the candidate), else the refusal; a refusal changes nothing."""
     cfg = svc.config()
     if not cfg.network.valid:
@@ -159,7 +154,7 @@ def ap_start_gate(svc) -> ActionResult | None:
                                 details=[f"  {cmd}", "  then make the firewall's AP rules live"],
                                 next_commands=[cmd, *svc._fw_apply_lines()], data={"reason": REASON_DIFFERS})
         if not iface or saved != cand or not svc._fw_ap_live(iface, cand):
-            gap = svc.ap_firewall_gap()          # the profile already on the candidate: today's CO-16 wording
+            gap = svc.ap_firewall_gap()          # the profile already on the candidate
             line = (f"{gap['line']} — the box stays on its current network" if gap and gap["cidr"] == cand
                     else f"the firewall's AP rules are not saved and live for {cand}")
             return ActionResult(False, f"Cannot switch to AP: {line}",

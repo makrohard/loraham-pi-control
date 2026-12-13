@@ -18,14 +18,10 @@ def stderr_line(line: str) -> None:
 
 def best_effort(fn: Callable[[], T], *, what: str,
                 log: Callable[[str], object] = stderr_line) -> T | None:
-    """Run the side action `fn` and return its result. An ordinary `Exception` from it is logged as
-    the one line "<what>: <Class>: <msg>" (without ": <msg>" when its __str__ raises an ordinary
-    Exception; a BaseException from it propagates) and None is returned; the exception text is
-    flattened to one line: runs of whitespace, including newlines, become one space, and leading or
-    trailing whitespace is dropped. An ordinary Exception from `log` is ignored (a closed stderr). A
-    `BaseException` (KeyboardInterrupt, SystemExit) from `fn` or `log` propagates. Called inside an
-    `except` block it leaves the handled exception untouched: a bare `raise` after it re-raises the
-    original."""
+    """Run the side action `fn` and return its result, or None after logging an ordinary Exception from it as the
+    one line "<what>: <Class>: <msg>" (whitespace runs become one space). An ordinary Exception from `log` is
+    ignored; a BaseException from `fn` or `log` propagates. Inside an `except` block a bare `raise` after it still
+    re-raises the original."""
     try:
         return fn()
     except Exception as exc:

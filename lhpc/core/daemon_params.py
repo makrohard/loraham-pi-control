@@ -1,15 +1,13 @@
 """Per-stack daemon radio-parameter catalogue and view logic (pure, no I/O).
 
-Per-stack daemon radio-parameter catalogue and view logic (pure, no I/O). Which params are app-owned vs operator-owned, when lhpc applies them and where the defaults come from is documented in `docs/stacks/daemon.md`; values are validated by `daemon_control` before any apply., after
-the daemon is up and before the stack's own components start. radio parameters (MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC, POWER, TXMODE) — so those are marked
-**app-owned**: lhpc still applies them, but the app overwrites them on connect (the panel greys
-them only as a visual hint). The LBT/CAD tuning (OPERATOR_PARAMS) is operator-owned:
-the app does not touch it, so it sticks.
+LHPC applies a stack's radio parameters (MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC, POWER, TXMODE) after
+the daemon is up and before the stack's own components start. Those a client app sets again on connect are
+**app-owned**: LHPC still applies them, the app overwrites them (the panel greys them only as a hint). The LBT/CAD
+tuning (OPERATOR_PARAMS) is operator-owned: the app does not touch it, so it sticks.
 
-Every value here is editable and persists per stack+band; the app-owned DEFAULTS are taken from
-each app's ORIGINAL source (cross-checked against upstream) so lhpc's values match what the app
-sets — see `docs/stacks/daemon.md`. Values are validated by `daemon_control` before any apply; this
-module is data + selection only and performs no I/O.
+Every value is editable and persists per stack+band; the app-owned defaults follow each app's own source, so LHPC's
+values match what the app sets. Ownership, apply time and defaults: `docs/stacks/daemon.md`. Values are validated by
+`daemon_control` before any apply.
 """
 
 from __future__ import annotations
@@ -24,12 +22,12 @@ ALL_PARAMS = RADIO_PARAMS + LBT_PARAMS
 # Operator-owned params: the client app never SETs these, so they are never greyed/overwritten.
 OPERATOR_PARAMS = ("CADWAIT", "CADIDLE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADTXAFTERTIMEOUT")
 
-# RADIO-POWER (his P4; plan audit B1): the stacks whose POWER the operator owns (the app takes LHPC's: never greyed),
+# The stacks whose POWER the operator owns (the app takes LHPC's: never greyed),
 # and of those the ones whose app puts its start-time POWER back on every frequency switch or reconnect, so a POWER
 # change takes effect at their next start (Apply live leaves it out).
 POWER_OWNED = frozenset({"chat", "kiss", "meshtastic"})
 POWER_AT_START = frozenset({"kiss"})
-# Reticulum on the daemon (plan reti v21 §1b R7, §1d RED-2): its interface is the one runtime applier — it sends the
+# Reticulum on the daemon: its interface is the one runtime applier — it sends the
 # panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
 # operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
 SAVE_ONLY = frozenset({"reticulum"})
@@ -90,8 +88,7 @@ def numeric_range(name: str, family: str = "",
     """Bounds for a numeric param, narrowed to the chip family where the chip matters.
 
     Delegates POWER to `daemon_control.int_range` so the input the operator sees and the gate
-    that admits the SET cannot drift apart — showing 0..20 beside a gate that refuses 0 is the
-    defect this exists to prevent. `family` "" keeps the union. With the band's high-power
+    that admits the SET cannot drift apart. `family` "" keeps the union. With the band's high-power
     switch saved on, the SX127x upper bound shown is 20 (the disjoint extra the switch unlocks);
     18 and 19 inside that span are still refused by the server gate, which the row's
     description says. A model's raised top (`power_top`, the Meshstick's 22) is shown only with the switch on.
@@ -99,14 +96,13 @@ def numeric_range(name: str, family: str = "",
     if name == "POWER":
         from . import daemon_control
         lo, hi = daemon_control.int_range("POWER", family)
-        hi = max(hi, power_top) if power_top is not None and high_power else hi   # Meshstick 21-22: its grant (1.5.0)
+        hi = max(hi, power_top) if power_top is not None and high_power else hi   # Meshstick 21-22: its grant
         if high_power:
             extra = daemon_control._POWER_EXTRA.get(family, frozenset())
             if extra:
                 hi = max([hi, *extra])
         return (str(lo), str(hi))
     return NUMERIC_RANGE.get(name)
-# SYNC is free text (hex or decimal byte).
 
 # Short per-field help shown next to each input.
 PARAM_DESC = {
@@ -160,9 +156,8 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
         "433": {"FREQ": "433.175", "SF": "10", "BW": "125.0", "CR": "6", "POWER": "17"},
     },
     "meshcore": {
-        # PREAMBLE 16 / POWER 14 are what every preset in the MeshCore host actually
-        # applies on connect (eu_uk_long/medium/narrow all do). Declaring 8/20 made the daemon
-        # start on a preamble and a power the app then overwrote — a mismatch.
+        # PREAMBLE 16 / POWER 14: what every preset in the MeshCore host applies on connect
+        # (eu_uk_long/medium/narrow), so the daemon starts on the values the app then sets.
         "868": {"TXMODE": "MANAGED", "FREQ": "869.618", "SF": "8", "BW": "62.5", "CR": "8",
                 "CRC": "1", "LDRO": "AUTO", "PREAMBLE": "16", "SYNC": "0x12", "POWER": "14"},
     },
@@ -171,8 +166,6 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
     # config). Never greyed. FREQ / CADWAIT / CADIDLE come from _BASE.
     "daemon": {"*": {"TXMODE": "MANAGED", "SF": "12", "BW": "125.0", "CR": "5",
                      "CRC": "1", "PREAMBLE": "8", "SYNC": "0x12", "POWER": "17"}},
-    # The Reticulum profile (plan reti v21 §1b). No PREAMBLE: without a saved one the interface derives it (the RNode
-    # preamble for the SF/BW with RNode framing, else 8). POWER = the band cap. 868 only: Reticulum runs on 868 only.
     # Meshtastic LongFast, as its bridge SETs it (firmware RadioInterface.cpp: the EU_433 / EU_868 regions, the preset's
     # SF11 / BW250 / CR5, preamble 16, sync 0x2B; the default slot's centre). POWER = the bridge's ceiling. Send after a
     # CAD timeout and a 1 s CAD wait: meshtasticd does not resend a frame the daemon refused (Meshtastic only).
@@ -182,6 +175,8 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
         "433": {"FREQ": "433.875"},
         "868": {"FREQ": "869.525"},
     },
+    # The Reticulum profile. No PREAMBLE: without a saved one the interface derives it (the RNode preamble for the
+    # SF/BW with RNode framing, else 8). POWER = the band cap. 868 only: Reticulum runs on 868 only.
     "reticulum": {
         "*": {"MODE": "LORA", "TXMODE": "MANAGED", "SF": "8", "BW": "125.0", "CR": "5", "CRC": "1", "LDRO": "AUTO",
               "SYNC": "0x12", "TXQUEUE": "1", "CADIDLE": "50", "CADTXAFTERTIMEOUT": "0"},

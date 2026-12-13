@@ -1,5 +1,5 @@
 """`lhpc doctor`'s findings: one record per line doctor reports, with its group, severity and fixes. The CLI text is
-`render()` of the findings (exactly the lines doctor printed before this model), the web reads `as_data()`; the
+`render()` of the findings, the web reads `as_data()`; the
 line text lives once, in the finding. No imports from the rest of lhpc."""
 from __future__ import annotations
 

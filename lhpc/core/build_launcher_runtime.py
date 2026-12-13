@@ -14,9 +14,8 @@ tested rather than embedded in a generated string:
 * process-tree termination via the shared `proctree` session-token helper;
 * fail-closed blocking before any source access when a lock/journal leaf is unsafe.
 
-`run()` raises `SystemExit(code)` on any blocking/failed condition (the thin launcher lets it
-propagate), mirroring the exit codes the previous inline launcher used: 3 = lock/journal
-blocked, 1 = pkg-config failure, first failing step's own return code otherwise.
+`run()` raises `SystemExit(code)` on any blocking or failed condition (the thin launcher lets it propagate):
+3 = lock/journal blocked, 1 = pkg-config failure, else the first failing step's own return code.
 """
 
 from __future__ import annotations
@@ -84,9 +83,8 @@ def _bias_child_oom() -> None:
             fh.write(f"{adj}\n")
     except OSError:
         pass
-    # CPU-deprioritize the detached build child too (mirror of the streaming runner's build nice):
-    # sustained full-tilt compiles have killed a Pi Zero 2W's brcmfmac Wi-Fi. Never fatal; only
-    # build steps run through this launcher — run/start services are unaffected.
+    # CPU-deprioritize the build child too: sustained full-speed compiles can kill a Pi Zero 2W's brcmfmac Wi-Fi.
+    # Never fatal; only build steps run through this launcher.
     try:
         os.nice(10)
     except OSError:
@@ -142,12 +140,9 @@ def _run_step(argv: list, cwd: str, env: dict, timeout: float, stall_s: float | 
     `reason` is "stalled"/"budget" for a stopped step, else ""; `unverified=True` ONLY when that
     termination was NOT proven (`Termination` not `.ok`: a build/test process may still hold the
     checkout)."""
-    # LIVE log streaming: PYTHONUNBUFFERED un-buffers python tools (pip, PlatformIO) —
-    # the dominant chunkiness source. Deliberately NO stdbuf/LD_PRELOAD wrapping: this
-    # launcher also runs HOST-TEST steps, and an inherited LD_PRELOAD alters the pipe
-    # buffering of the programs UNDER TEST (the daemon suite's single-read capture then
-    # races line-buffered output and fails under load). glibc tools keep their own
-    # ~4 KB block flushes — still live via the fd redirect, just coarser.
+    # Live log streaming: PYTHONUNBUFFERED un-buffers python tools (pip, PlatformIO). No stdbuf/LD_PRELOAD: this
+    # launcher also runs host-test steps, and an inherited LD_PRELOAD changes the output buffering of the programs
+    # under test. glibc tools keep their ~4 KB block flushes.
     env = {**env, "PYTHONUNBUFFERED": "1"}
     # Bias the build child toward the OOM killer (preexec, in the child) so memory pressure reaps
     # it before the lhpc-web controller. start_new_session already isolates the process group.
@@ -205,14 +200,10 @@ def _stop_words(reason: str, stall_s, timeout: float) -> str:
 
 
 def run(spec: dict) -> None:
-    """Execute the build/test job described by `spec` (keys: `steps`, `cwd`, `runtime_root`,
-    `lock_names`, `index_lock_name`). Lock/journal access is DESCRIPTOR-SAFE: `Paths` is
-    rebuilt from `runtime_root` and every lock is opened via `runtime_fs.open_lock` (a full
-    parent NO-FOLLOW walk) and the journal scanned via `runtime_fs.scandir_nofollow`, so a
-    symlinked/replaced parent ANYWHERE in the lock/journal path fails closed BEFORE source
-    access. Index-lock → journal-preflight → source-locks handoff; every acquired fd is
-    released in `finally` (including partial-acquisition/failure paths). Raises SystemExit on
-    any blocked/failed condition."""
+    """Execute the build/test job described by `spec` (keys: `steps`, `cwd`, `runtime_root`, `lock_names`,
+    `index_lock_name`). Every lock and the journal are opened no-follow from the runtime root, so a symlinked or
+    replaced parent fails closed before source access; every acquired fd is released in `finally`. Raises
+    SystemExit on any blocked or failed condition."""
     from pathlib import Path
 
     from . import runtime_fs

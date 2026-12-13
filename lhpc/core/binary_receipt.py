@@ -1,27 +1,18 @@
-"""Binary-channel receipt — LHPC's record of a stack installed from a PREBUILT artifact.
+"""Binary-channel receipt: LHPC's record of a stack installed from a prebuilt artifact.
 
-One JSON record per stack under `state/binary/`, written LAST in the binary install
-transaction (binary_install.py): while a receipt is valid, the stack's covered components are
-"installed from binary" — no clone, no build, no build marker of their own in the general case.
+One JSON record per stack under `state/binary/`, written last in the binary install transaction. While it is
+valid, the stack's covered components count as installed from binary (no clone, no build). States:
 
-Receipt state is FOUR-valued and deliberately cheap to compute on a status read:
+  * absent      - no receipt (the stack is source-managed);
+  * valid       - well formed, every proof path present, and every covered source path's registry transaction
+                  id equal to the baseline recorded at install;
+  * superseded  - a covered path's transaction id differs from the baseline: a source adoption took ownership;
+  * unsafe      - malformed or unreadable, or a covered path's registry record is unsafe or removed. Never read
+                  as absent: it blocks destructive work.
 
-  * absent      — no receipt (the stack is source-managed as before);
-  * valid       — structure OK, every proof path still present, and every covered source path's
-                  ownership-registry identity still matches the baseline recorded at install;
-  * superseded  — a covered source path's registry TRANSACTION ID differs from the recorded
-                  baseline (recorded absent -> now present, or A -> B): a source adoption has
-                  taken ownership, so the binary install is history;
-  * unsafe      — malformed/unreadable receipt, OR a covered path's registry record is itself
-                  unsafe/was removed. NEVER equivalent to absent: an unreadable receipt must
-                  block destructive work rather than silently look source-managed.
-
-Transaction ids are OPAQUE identifiers: supersession is DIFFERENCE from the baseline, never
-"newer than", and never a timestamp comparison (clocks and ordering are not evidence).
-
-The per-file hashes recorded here are NOT re-checked on ordinary status reads (that would make
-every dashboard render hash a QEMU tree). They are verified by `verify_files` only before
-destructive work: binary replacement, switching to a source channel, uninstall and clean.
+Transaction ids are opaque: supersession is a difference from the baseline, never "newer than". File hashes are
+checked only by `verify_files`, before destructive work (replacement, channel switch, uninstall, clean), never on a
+status read.
 """
 
 from __future__ import annotations
@@ -64,7 +55,7 @@ class BinaryReceipt:
     owned_dirs: tuple[str, ...] = ()
     installed_at: float = field(default_factory=time.time)
     version: int = RECEIPT_VERSION
-    # (U10a) The `override` key an older lhpc recorded (the removed `--accept-pin-mismatch`) is not read.
+    # An `override` key in a stored receipt is not read.
 
 
 def receipt_dir(paths: Paths) -> Path:
@@ -268,9 +259,8 @@ def sha256_file(paths: Paths, rel: str) -> str:
 
 
 def verify_files(paths: Paths, rec: BinaryReceipt) -> tuple[bool, list]:
-    """STRICT pre-destructive check: every recorded regular file must still hash as recorded.
-    Returns (ok, mismatches). Deliberately NOT part of `receipt_state` — hashing a QEMU tree
-    on every dashboard render is exactly the cost the four-state read avoids."""
+    """Strict check before destructive work: every recorded regular file must still hash as recorded.
+    Returns (ok, mismatches). Not part of `receipt_state`, so a status read never hashes."""
     bad = []
     for rel, want in sorted(rec.file_hashes.items()):
         got = sha256_file(paths, rel)

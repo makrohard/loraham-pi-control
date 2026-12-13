@@ -77,7 +77,7 @@ def normalize_values(values: dict, resolve, *, own_ids, optional_ids, stack_of,
             continue
         if not _own(c, key):
             continue
-        if (why := refused(c, p)):                      # a run param (HMAC) or a derived file row (DEC-W384q)
+        if (why := refused(c, p)):                      # a run param (HMAC) or a derived file row
             errors.append(why)                          # never clearable via generic config
             continue
         v = str(value)
@@ -153,8 +153,8 @@ def plan_store(changes, autostart: dict, *, key_of, default_of, switches, stacks
                sid: str, auto_on=frozenset()) -> tuple[dict, set, dict]:
     """Which stored keys the save sets and clears in the instance's own file → (stack_set, stack_remove, switched),
     with each touched switch name → (wanted, default). `key_of(change)` is the persisted key, `default_of(change)` the
-    canonical default it is compared with. K6 (K6-SCOPE-v2, DEC-W384k): the switches are the instance's own, and so
-    are the auto-start ticks (Q-09 C: one tick per radio)."""
+    canonical default it is compared with. The switches and the auto-start ticks (one per radio) are the instance's
+    own."""
     to_set: dict = {}
     to_remove: set = set()
     for change in changes:
@@ -167,11 +167,8 @@ def plan_store(changes, autostart: dict, *, key_of, default_of, switches, stacks
     for sw in switches:
         now, want = False, ""
         for _k in [k for k in to_set if sw.matches(k)]:
-            # The WANTED state comes from the VALUE, never from which bucket the key landed in.
-            # Reading it as "in to_set => on" made `use_gps=""` — an override that differs from
-            # the default and so lands in to_set — look like "on": it matched the current "on",
-            # was seen as no change, skipped the running-stack refusal, and then disabled GPS,
-            # because every reader compares against the literal "on".
+            # The wanted state comes from the value, never from the bucket: `use_gps=""` lands in to_set (it
+            # differs from the default) but means off, and every reader compares against the literal "on".
             now = True
             want = sw.kept if str(to_set.pop(_k)).strip().lower() == sw.kept else sw.other
         default = sw.default(stacks, sid)

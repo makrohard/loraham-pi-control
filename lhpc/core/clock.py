@@ -1,17 +1,15 @@
 """Clock policy, from explicit inputs (the kernel's sync state, `now`). It reads no file or host
 (the kernel probe is `service_system.read_kernel_time_state`); it reads the clock only when `now`
-is not given, and only after the kernel checks — the order the old function had."""
+is not given, and only after the kernel checks."""
 from __future__ import annotations
 
 import time
 
 from .doctor_findings import Finding
 
-# Nothing lhpc writes can predate the commit that introduced this check. A realtime clock reading
-# before this is not merely unsynchronised, it is demonstrably wrong.
-# The earliest date this software can plausibly run. PUBLIC and purpose-named because it is
-# shared: the clock gate below, the Time row's "bad" floor, and provisional PKI issuance (pki.py),
-# which uses it as the fixed notBefore of material minted while the clock is unverified.
+# The earliest date this software can run: a clock reading before it is wrong, not just unsynchronised.
+# Shared by the clock gate below, the Time row's "bad" floor and provisional PKI issuance (pki.py), which
+# uses it as the fixed notBefore of material minted while the clock is unverified.
 PKI_NOT_BEFORE = 1_735_689_600   # 2025-01-01T00:00:00Z
 GREEN_MAXERROR_US = 1_000_000    # <= 1 s of estimated error: the gate's bound, the Time row's green
 
@@ -37,18 +35,11 @@ def verdict(kernel: dict | None, now: float | None = None) -> tuple[bool, str]:
       2. maxerror is inside GREEN_MAXERROR_US -- the same bound the Time row calls green;
       3. the clock is at or above PKI_NOT_BEFORE -- a STABLE compile-time lower bound.
 
-    **File mtimes are deliberately NOT an input, and this is the correction that matters.** An
-    earlier version took the newest mtime among the runtime and PKI paths as a floor, reasoning
-    that the clock cannot legitimately read earlier than something this box has written. That is
-    circular: those timestamps were produced by the same possibly-wrong clock. A CRL minted while
-    the clock was a year fast has a file mtime a year in the future, so the floor then rejects the
-    CORRECTED time -- and CRL repair, which needs a verified clock, refuses to replace the very
-    file that is locking the operator out. The box stays locked out until the erroneous future
-    date, and no operator override helps because the watchdog is unattended.
-
-    A floor is only useful if it is independent of the thing being checked. `PKI_NOT_BEFORE` is;
-    mtimes are not. They remain fine as DIAGNOSTICS -- the Time row still uses its write floor to
-    label an obviously implausible clock -- but they must not authorise issuance or repair.
+    File mtimes are NOT an input: they were written by the same possibly-wrong clock. A CRL minted while
+    the clock was a year fast has an mtime a year ahead, so an mtime floor would reject the corrected time,
+    and CRL repair (which needs a verified clock) could never replace the file locking the operator out.
+    `PKI_NOT_BEFORE` is independent of the clock being checked; mtimes stay diagnostics only (the Time
+    row's write floor labels an implausible clock).
 
     _CLOCK_EPOCH_FLOOR from the GPS time source is deliberately NOT an input: this must hold on a
     box that never re-ran bootstrap and has no such floor.
@@ -69,12 +60,9 @@ def verdict(kernel: dict | None, now: float | None = None) -> tuple[bool, str]:
     return True, ""
 
 
-# The operator's way past it. ONE-SHOT and NON-PERSISTENT by construction: it is a parameter on
-# the call, never a stored setting, so it cannot leak into the next operation. It is also
-# separate from every destructive confirmation in the codebase -- "yes, replace my certificates"
-# and "yes, I accept that this box's clock is unverified" are different statements, and treating
-# one as the other is how an operator ends up with certificates dated to 1970 they never agreed
-# to. The flag is named for what the operator accepts.
+# The operator's way past the gate: a parameter on the call, never a stored setting, so it cannot leak into
+# the next operation. It is separate from every destructive confirmation ("replace my certificates" is not
+# "I accept this box's clock is unverified"); the flag names what the operator accepts.
 CLOCK_OVERRIDE_FLAG = "--accept-unverified-clock"
 
 
@@ -90,10 +78,9 @@ def _gps_time(severity, what):
 
 
 def gps_time_line(runner) -> list:
-    """The doctor's GPS-time finding (F2): [] when there is nothing to say. Read-only: `chronyc -n -c sources` (the `#`
+    """The doctor's GPS-time finding: [] when there is nothing to say. Read-only: `chronyc -n -c sources` (the `#`
     row named GPS; field 5 is its reach), `pgrep -x gpsd` (a gpsd process) and `systemctl is-active gpsd.service`.
-    - reach 0, a gpsd process, the unit not active: the trap of the 11-02 field boot, a gpsd started by hand as a
-      user; it serves positions but cannot write chrony's root-only SHM, so the clock never follows the GPS;
+    - reach 0, a gpsd process, the unit not active: a gpsd started by hand as a user; it serves positions but cannot write chrony's root-only SHM, so the clock never follows the GPS;
     - reach 0 with the unit active: chrony has no GPS samples yet (a receiver without a fix);
     - unreadable chronyc: "not known", never "fine"; no chronyc at all (exit 127), no GPS refclock, samples arriving,
       or no gpsd running: nothing to say."""

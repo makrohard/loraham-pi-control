@@ -1,10 +1,7 @@
-"""Locate packaged data assets (the tracked TOML manifest, defaults, profile
-catalogue and config templates) so they resolve identically from a source checkout
-and from an installed wheel.
+"""Locate packaged data assets under ``lhpc/data/`` (manifest, defaults, profile catalogue, config templates).
 
-These files live under ``lhpc/data/`` and are shipped as package data, loaded via
-``importlib.resources`` — never via ``Path(__file__).parents[...]`` to an assumed
-repository root (which does not exist once the package is installed).
+They load through ``importlib.resources``, never ``Path(__file__).parents[...]``: an installed wheel has no
+repository root.
 """
 
 from __future__ import annotations
@@ -28,21 +25,16 @@ def asset_text(name: str) -> str:
     return (resources.files(_PACKAGE) / _DATA / name).read_text(encoding="utf-8")
 
 
-# Not the asset: what the interpreter and pip leave INSIDE a directory they consume. pip builds a
-# local directory IN PLACE (since 21.3), so `pip install {asset}/meshcore_host` drops `build/` and
-# `meshcore_host.egg-info/` into the package data it just read — the digest recorded before the
-# install would never match the one recomputed after it, and every such component would read
-# NOT built the moment it was built. The repo's own .gitignore names exactly these as non-content.
+# Not the asset: what the interpreter and pip leave inside a directory they consume. pip (since 21.3) builds a
+# local directory in place, leaving `build/` and `*.egg-info/` in the package data, so a digest taken before the
+# install would never match the one after it.
 _DIGEST_SKIP_DIRS = frozenset({"__pycache__", "build", "dist"})
 _DIGEST_SKIP_DIR_SUFFIXES = (".egg-info", ".dist-info")
 _DIGEST_SKIP_SUFFIXES = (".pyc", ".pyo")
 
-# digest cache: resolved asset path -> (stat fingerprint, sha256). `is_built` is consulted on
-# rendered pages (the stacks overview) and on every start, so the digest of a 12 MB web dist must
-# not be a 12 MB read each time: it is recomputed only when a stat walk says the content may have
-# changed. The trade-off: an in-place edit that keeps every size and mtime is not noticed until the
-# process restarts — package data is never edited that way in production, and a controller update
-# restarts the console.
+# digest cache: resolved asset path -> (stat fingerprint, sha256). `is_built` runs on rendered pages and every
+# start, so a large web dist is digested again only when a stat walk says it may have changed. An in-place edit
+# that keeps every size and mtime goes unnoticed until restart; package data is never edited that way.
 _digest_cache: dict = {}
 
 
@@ -77,17 +69,12 @@ def clear_digest_cache() -> None:
 
 
 def asset_digest(name: str) -> str:
-    """sha256 of a packaged asset's CONTENT — what a build step that consumes it actually gets.
+    """sha256 of a packaged asset's content: what a build step that consumes it gets.
 
-    A file digests as its bytes. A directory (a pip-installable package shipped as package data,
-    a pre-built web dist) digests as every regular file under it in sorted relative-path order,
-    each as `<relative path> NUL <bytes> NUL`, so a rename, an added file and a changed byte all
-    change the digest. Python bytecode caches are skipped: they are a side effect of importing
-    the controller, not part of what ships, and differ per interpreter. Symlinks are skipped for
-    the same reason `_asset_token` reads package data only: what they point at is not the asset.
-
-    Raises FileNotFoundError for an asset that does not exist — the caller decides whether that
-    is "not built" (a status read) or a failed build (a build)."""
+    A file digests as its bytes; a directory as each regular file under it in sorted relative-path order, as
+    `<relative path> NUL <bytes> NUL`, so a rename, an added file and a changed byte all change it. Bytecode
+    caches and symlinks are skipped: they are not what ships. Raises FileNotFoundError for a missing asset; the
+    caller decides whether that is "not built" or a failed build."""
     root = asset_path(name)
     if root.is_symlink() or not (root.is_file() or root.is_dir()):
         raise FileNotFoundError(f"packaged asset not found: {name!r}")

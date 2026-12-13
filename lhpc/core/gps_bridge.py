@@ -11,7 +11,7 @@ different output shapes (a PTY for meshtasticd, a UNIX socket for MeshCom's QEMU
 line-JSON Unix server socket for MeshCore),
 and a shared process would have to outlive whichever stack stopped first.
 
-Two behaviours here are not optional, both learned on hardware:
+Two behaviours here are not optional:
 
 * **The PTY must be drained.** meshtasticd does not merely read NMEA — it PROBES the chip
   (`$PDTINFO`, `$PCAS06`, `$PAIR021`, `$PMTK605`, sweeping baud rates) and expects replies.
@@ -291,8 +291,7 @@ class UnixClientOutput(_Output):
             # NOT a broken link. The socket is non-blocking, so this only means the guest has
             # not drained its buffer yet — QEMU's emulated UART is slow and back-pressures
             # constantly. Dropping the sentence is right for a position feed (the next one
-            # supersedes it); reconnecting on it churned the connection on every busy moment
-            # and was visible on a real node as connect/fail/reconnect loops.
+            # supersedes it); reconnecting on it would churn the connection at every busy moment.
             pass
         except OSError as exc:
             _log(f"UART write failed ({type(exc).__name__}); reconnecting")
@@ -653,9 +652,8 @@ class Readiness:
 
         READY means position is flowing — not merely that bytes parse as NMEA. A receiver left
         in UBX binary mode by gpsd still emits a startup `$GPTXT`, and one with no fix still
-        emits GSV/GSA and a GGA with fix-quality 0. Counting those as "live" reported
-        `position source live (1 sentences)` for a feed that delivered no position at all
-        (found on hardware). They mean the source is REACHABLE, which is a different state.
+        emits GSV/GSA and a GGA with fix-quality 0: those mean the source is REACHABLE, a different
+        state, never "live".
         """
         now = time.time()
         self.sentences += count
@@ -686,10 +684,8 @@ class Readiness:
         if self.state == "ready" and (time.time() - self.last_ok) > _READY_STALE_S:
             self.degrade("stale", f"no position for {int(time.time() - self.last_ok)}s")
         # HEARTBEAT, regardless of state. `updated` is what proves this feed is still the one
-        # running; readers treat an unrefreshed marker as belonging to a previous run. Refreshing
-        # only when sentences ARRIVE meant a source that is connected but not yet delivering — a
-        # cold receiver with no fix, which is normal for minutes — stopped touching the marker and
-        # was reported DEGRADED purely for being patient.
+        # running; readers treat an unrefreshed marker as belonging to a previous run. It is refreshed
+        # whether or not sentences arrive: a cold receiver with no fix (normal for minutes) is not degraded.
         elif (time.time() - self._written_at) >= _READY_REFRESH_S:
             self.write()
 
@@ -749,9 +745,9 @@ def _pump_gpsd(host: str, port: int, out: _Output, ready: Readiness, stop) -> No
                 delay = _RECONNECT_MIN_S
                 # A COMPLETED TCP HANDSHAKE IS NOT A POSITION SOURCE. gpsd accepts connections
                 # whether or not it owns a receiver — after a restart it commonly reports
-                # `devices: []` and sends nothing at all. Announcing `connected` here admitted
-                # that: the start gate accepts `connected`, and the heartbeat then kept it alive
-                # indefinitely, so the stack came up position-blind against an empty gpsd. Only
+                # `devices: []` and sends nothing at all. The start gate accepts `connected` and the
+                # heartbeat keeps it alive, so announcing it here would start the stack
+                # position-blind against an empty gpsd. Only
                 # checksum-valid navigation traffic may promote this (see `note_data`).
                 ready.degrade("starting", "waiting for sentences")
                 buf = b""
@@ -853,9 +849,7 @@ def _pump_nmea(device: str, baud: int, out: _Output, ready: Readiness, stop,
                 # The feed would otherwise sit at "waiting for sentences" forever while bytes
                 # streamed past — reporting healthy-ish and delivering nothing.
                 # Keyed on NAVIGATION sentences, not on any `$` line: a u-blox in UBX mode
-                # still emits a `$GPTXT` banner, and counting that as "NMEA is arriving"
-                # disabled this detector permanently — the feed then sat in `connected`
-                # forever while binary streamed past.
+                # still emits a `$GPTXT` banner, and counting that would disable this detector.
                 if (not nav_seen and raw_seen > 512
                         and (time.monotonic() - since) > _BINARY_GRACE_S):
                     ready.degrade("source-lost",
@@ -962,17 +956,16 @@ def _pump(sig: _StopSignal, fn, *args, **kwargs) -> None:
 def run(consumer: str, paths, stop=None, state: str = "") -> int:
     """Serve one consumer until stopped. Reads `[gps]` DIRECTLY — no rendered string, so
     no saved or ephemeral user value can become the source. `state` is the instance's state
-    dir from its argv (`--state`, its process identity, A §2.3); it must be the dir this
+    dir from its argv (`--state`, its process identity); it must be the dir this
     consumer's state lives in, so the token names the bridge truthfully."""
     from .config import load_config
     from .gps import bridge_state_dir, plan_from_config
 
-    # DERIVED from the one feed mapping — a private list here is exactly how a declared,
-    # selected, running feed was still refused as an unknown consumer.
+    # Derived from the one feed mapping, so a declared feed is never refused as an unknown consumer.
     if consumer not in FEED_COMPONENTS:
         _log(f"unknown consumer {consumer!r}")
         return EXIT_CONFIG
-    # K7: an instance's token is state/<rid>/gps/<consumer>, and its files live there (one feed per instance);
+    # An instance's token is state/<rid>/gps/<consumer>, and its files live there (one feed per instance);
     # the bare state/gps/<consumer> is a feed without a radio
     from .commands import _RID_RE
     st = os.path.normpath(state or ".")

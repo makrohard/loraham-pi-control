@@ -76,9 +76,7 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
     `build_free(component_id) -> bool` reports that a component's build is provided by a
     prebuilt artifact (the binary channel). Its BUILD prerequisites are then not merely
     satisfied-by-other-means, they are IRRELEVANT: `build` is refused on that channel, so a
-    missing compiler input is nothing the operator can or should act on. Without this the
-    dashboard demanded a RadioLib checkout and PlatformIO on a box that had installed the
-    daemon and MeshCom as binaries.
+    missing compiler input is nothing the operator can or should act on.
 
     `source_of(component) -> str` is the install source a component's requirements are judged on (the start gate's
     `requirement_source`); a requirement that does not hold on it (`Requirement.holds_on`) is left out. Absent:
@@ -155,7 +153,7 @@ def stack_report(lifecycle, paths, stacks, stack_id: str, comp_index: dict,
                     # binary channel, so it is nothing the operator can or should act on.
                     sat, detail = True, "not needed — this component came from a binary artifact"
                 elif verdict == "artifact-missing":
-                    # The artifact was supposed to deliver this and it is gone. Cheap receipt
+                    # The artifact should deliver this and it is gone. Cheap receipt
                     # validation only restats proof paths, so nothing else would notice — and the
                     # remedy is NOT the source-build command the manifest carries.
                     detail = _artifact_note or detail
@@ -242,8 +240,8 @@ _DISABLE_UNIT_RE = _re.compile(r"systemctl\s+disable\s+(?:--now\s+)?([A-Za-z0-9@
 # generated `--dry-run` guard. GUI-opt-in packages are installed only behind --with-gui and are
 # deliberately NOT part of that verdict.
 # NOT denied: ALSA (`libasound`). Voice's ncurses terminal variant is a first-class headless
-# component, so libasound2-dev is part of the DEFAULT transaction this guard vets — denying it
-# made the dry run reject its own declared package set. ALSA is a kernel-level sound API, not a
+# component, so libasound2-dev is part of the DEFAULT transaction this guard vets (denying it would
+# reject the dry run's own declared package set). ALSA is a kernel-level sound API, not a
 # desktop audio server; PulseAudio (`libpulse`) stays denied.
 _DENY_RE = (r"^(libgtk-|libgdk-|python3-tk|tk[0-9]|libsdl|libx11|libxcb|libxext|libxrandr"
             r"|libxcursor|libxi[0-9]|libxfixes|libxss|xserver-|xwayland|x11-common|xauth"
@@ -388,8 +386,8 @@ def fake_hwclock_default_text() -> str:
     i.e. it would step a Pi 5's correct RTC time back to the last save after every reboot; with
     FORCE=true it sets the clock only when the saved time is ahead. (The package names the
     variable after `save`'s "time travel" override; for `load` it is the forward-only switch.)
-    Its 0.14 man page describes `FORCE` the other way round; the script is what runs, and this
-    was checked against the script and measured, so do not "correct" it to the man page."""
+    Its man page (0.14) describes `FORCE` the other way round; the script is what runs (measured), so
+    this follows the script, not the man page."""
     return (
         "# Installed by LoRaHAM Pi Control.\n"
         "# FORCE=true: `fake-hwclock load` only moves the clock FORWARD, never back.\n"
@@ -858,10 +856,8 @@ def time_source_offer(gps_source: str, user: str = "") -> tuple[bool, str]:
     Returns the paste-ready command, or a refusal. Two things are refused, for the same reason:
     a box configured for direct NMEA, and a box whose configuration could not be read at all.
 
-    The second case used to render an installable command, on the reasoning that the standalone
-    script would catch it later. It would not: the copybox does not invoke the standalone script,
-    it runs `apt install` directly a few lines below its own caution. Uncertainty about receiver
-    ownership fails safe here exactly as it does in the bootstrap pre-flight (audit).
+    The second case is refused because the copybox runs `apt install` directly, not the standalone
+    script that would catch it: unknown receiver ownership fails safe here as in the bootstrap pre-flight.
     """
     source = (gps_source or "").strip().lower()
     if source == TIME_SOURCE_SOURCE_UNKNOWN:
@@ -888,7 +884,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     disk swap) and cannot be provisioned, the script exits 4; `--no-swapfile` is the way to proceed
     without it. Output is deterministic (packages sorted) so the shipped snapshot is stable.
     lhpc NEVER runs these."""
-    # W226: the USB step; loading deps alone never loads usb_access, rendering the script does
+    # The USB step; loading deps alone never loads usb_access, rendering the script does
     from . import radio_models, usb_flow
 
     usb_models = radio_models.load()
@@ -1314,9 +1310,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     # conflicting boot config at the config.txt step, an unqueryable systemd at the disable step)
     # after apt has installed ~70 packages and the system nginx has been disabled. They
     # run HERE, in the up-front validation block before ANY apt / service / config / swap /
-    # group mutation, so a refusal leaves the system COMPLETELY untouched. Exit codes are unchanged
-    # (3 = conflicting SPI config, 8 = systemd not inspectable). The SPI section below now only
-    # APPENDS its idempotent lines; the conflict DETECTION lives here.
+    # group mutation, so a refusal leaves the system COMPLETELY untouched. Exit codes: 3 = conflicting
+    # SPI config, 8 = systemd not inspectable. The SPI section below only APPENDS its idempotent lines;
+    # the conflict DETECTION lives here.
     out("# --- read-only pre-flight: reject a conflicting/blocked environment BEFORE any mutation ------",
         'CONFIG_TXT="${CONFIG_TXT:-/boot/firmware/config.txt}"',
         'case "$SPI_MODE" in',
@@ -1394,7 +1390,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     if groups_csv:
         out(*_op_lines, "")
     else:
-        out('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_USB" ]; then')   # W226: the USB grant needs $OP
+        out('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_USB" ]; then')   # the USB grant needs $OP
         out(*("\t" + ln for ln in _op_lines))
         out("fi", "")
 
@@ -1414,7 +1410,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     #      fails we return 2 (inspection failed) and the caller ABORTS rather than assuming absence.
     #
     # Returns: 0 present · 1 genuinely absent · 2 inspection failed · 12 the helper's plumbing. Both listings are
-    # bounded, retried calls whose status is kept (rows 12-14): absent is only the measured "rc 1 with nothing".
+    # bounded, retried calls whose status is kept: absent is only the measured "rc 1 with nothing".
     out("unit_present() {",
         '\tsvc_present "$1"',
         "}",
@@ -1514,14 +1510,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "")
 
     if gps_pkgs:
-        # --with-gps is a COMPATIBILITY NO-OP, and that is now true of the code and not only of
-        # the documentation. gpsd is installed by the default-on time-source scope ($TIME_PKGS),
-        # which is the ONE boundary that asks whether this box reads the receiver directly.
-        #
-        # The old block installed gpsd independently of that boundary, so a direct-NMEA box could
-        # still lose its u-blox to `--with-gps`, and `--no-time-source --with-gps` installed the
-        # very package --no-time-source promises not to install. A second installer is a second
-        # ownership decision, and there must only be one.
+        # --with-gps is a compatibility no-op: gpsd is installed by the default-on time-source scope
+        # ($TIME_PKGS), the ONE place that asks whether this box reads the receiver directly. A second
+        # installer would be a second ownership decision.
         out("# --- GPS (compatibility) --------------------------------------------------------------------",
             "# --with-gps used to install gpsd here. gpsd is now part of the default time-source",
             "# scope, which is the only place that checks whether lhpc reads the receiver directly",
@@ -1557,9 +1548,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         out(line)
     out("LHPC_TIME_SOURCE",
         # The setup exits nonzero when a promise it makes could not be established on a box that
-        # CAN establish it (see TS_FAILED). Announcing success over that is the exact failure the
-        # live matrix caught: the box had no time daemon and the script said so was fine.
-        # A 12 is the helper's only when the marker says so (row 28); any other nonzero is the time source's.
+        # CAN establish it (see TS_FAILED); the script never announces success over that.
+        # A 12 is the helper's only when the marker says so; any other nonzero is the time source's.
         '\t_mark=""; if [ -f "$TS_MARK" ] && [ ! -L "$TS_MARK" ]; then _mark=$(cat "$TS_MARK"); fi',
         '\tif [ "$ts_rc" -eq 12 ] && { [ "$_mark" = plumb ] || [ "$_mark" = "$(printf \'plumb\\nfailed\')" ]; }; then',
         '\t\techo "ERROR: systemctl calls could not run in the time-source step (exit 12 at the end)." >&2',
@@ -1813,7 +1803,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "")
 
     # --- Wi-Fi power-save: default-DISABLE only when the install runs over Wi-Fi -------------------
-    # Live finding on a Pi Zero 2W: the brcmfmac Wi-Fi firmware drops (the wlan interface can vanish
+    # On a Pi Zero 2W the brcmfmac Wi-Fi firmware drops (the wlan interface can vanish
     # until reboot) under a long build's sustained -j1 CPU load with power-save ON — which stalls a
     # headless install over Wi-Fi. Default: disable power-save via ONE NetworkManager drop-in — but
     # ONLY when Wi-Fi actually carries the install: a default route classified TYPE!=wifi means LAN is
@@ -1927,7 +1917,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "fi",
             "")
 
-    # USB radios (W226): the udev rule for each USB model's vid:pid and the plugdev grant, from the SAME source the
+    # USB radios: the udev rule for each USB model's vid:pid and the plugdev grant, from the SAME source the
     # Hardware section's copybox renders (usb_flow.usb_setup_text). No module blacklist: the daemon's CH341 library
     # detaches the kernel driver of the sticks it opens. Opt-out --no-usb-setup; the block's own failure exits 13, a failed
     # grant joins _GROUPS_FAILED (exit 7 at the end, like the hardware groups).

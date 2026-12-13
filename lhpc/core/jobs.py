@@ -135,11 +135,9 @@ def run_job(
         # without the capability (fakes) keep the buffered write-at-end path.
         run_streaming = getattr(runner, "run_streaming", None)
         if run_streaming is not None:
-            # NO stdbuf here (LIVE FINDING): run_job also executes HOST TESTS, and
-            # stdbuf's LD_PRELOAD propagates into the programs under test — the daemon
-            # suite's single-read pipe capture then races line-buffered output and
-            # fails under load ("CLI accepts --radio help"). The log still streams
-            # (fd redirect); only the tools' own block buffering remains.
+            # No stdbuf here: run_job also runs host tests, and stdbuf's LD_PRELOAD reaches the programs
+            # under test (the daemon suite's single-read pipe capture then races line-buffered output).
+            # The log still streams (fd redirect); only the tools' own block buffering remains.
             result = run_streaming(argv, timeout=timeout, log_fh=log_fh,
                                    cwd=cwd, env={**(env or {}), "PYTHONUNBUFFERED": "1"},
                                    redactor=redactor, should_cancel=should_cancel,
@@ -231,7 +229,7 @@ def run_job(
 def tail_log(log_path: Path, lines: int = 200, max_bytes: int = 256 * 1024) -> list[str]:
     """Bounded TAIL read of a log, opened with O_NOFOLLOW so a swapped-in symlink leaf is
     refused (never followed). Reads at most the last `max_bytes`, returns the last
-    `lines` lines. Kept for manifest-declared `log_paths` reads (none in the shipped
+    `lines` lines. For manifest-declared `log_paths` reads (none in the shipped
     manifest — LHPC reads no external logs); runtime-owned logs
     tail through `runtime_fs.tail` (containment-checked)."""
     try:
@@ -301,8 +299,7 @@ def prune_ephemeral_launchers(paths: Paths, keep: int) -> int:
     """Keep only the newest `keep` transient launcher scripts (`state/jobs/<uid>.py`,
     `state/post/<uid>.py`); remove the rest, returning the count removed. A launcher is created
     for every build/start and Python reads it wholly at interpreter start, so once its process
-    runs the file is no longer needed — unpruned they were unbounded inode growth and, before the
-    secrets-at-exec fix, a resting place for baked secrets.
+    runs the file is no longer needed; unpruned they grow without bound.
 
     FULLY FAIL-CLOSED: path CONSTRUCTION (`under` raises PathContainmentError for an escaping/
     symlinked `state/jobs`|`state/post`), no-follow enumeration, descriptor-safe metadata, and
@@ -315,8 +312,8 @@ def prune_post_results(paths: Paths, keep: int, protected: frozenset = frozenset
     """Keep only the newest `keep` post-start result sidecars (`state/post/*.result.json`: the
     per-runner `<uid>.result.json` and the required run's `required-<hash>.result.json`), and
     NEVER one in `protected` — the leaves a live launch still reads for its status. A sidecar of
-    a finished launch is never looked up again (a new launch writes a new leaf), so without this
-    they grew without bound. Same fail-closed rules as the launcher pruning."""
+    a finished launch is never looked up again (a new launch writes a new leaf), so unpruned they
+    grow without bound. Same fail-closed rules as the launcher pruning."""
     return _prune_regular_files(paths, ("state", "post"), ".result.json", keep, protected)
 
 

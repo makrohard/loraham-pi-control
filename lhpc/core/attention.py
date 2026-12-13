@@ -1,4 +1,4 @@
-"""W272/W273: what needs the operator's attention, read from what the pages already compute (no probe of its own),
+"""What needs the operator's attention, read from what the pages already compute (no probe of its own),
 and the Home banner's one ✕.
 
 Every condition also shows in its own row (a radio's on the Hardware list, a stack's on the Apps page); the banner
@@ -9,7 +9,7 @@ lists the important ones, one line each, linked to that row:
 - a stack whose main component is degraded or failed (a stack the operator stopped is STOPPED, so never listed);
 - an unsafe task (the task banner's unsafe items).
 The ✕ stores the identity of the set the page showed (state/attention-dismissed); a changed or empty set clears it, so a
-fault that recovers and returns shows again (gate 1 C23).
+fault that recovers and returns shows again.
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def closed(svc) -> str:
 
 def banner(svc) -> list:
     """The lines Home shows: every condition, unless the operator closed this very set; then the sticky ones only. A set
-    that changed or emptied since the ✕ clears it (C23 B1)."""
+    that changed or emptied since the ✕ clears it."""
     from . import runtime_fs
     items, shut = conditions(svc), closed(svc)
     if shut and shut != set_key(items):
@@ -90,7 +90,7 @@ def banner(svc) -> list:
 
 
 def dismiss(svc, shown: str) -> bool:
-    """The ✕: store the identity of the set the page showed (C23 B2), never one computed now; True when it is stored."""
+    """The ✕: store the identity of the set the page showed, never one computed now; True when it is stored."""
     from . import runtime_fs
     if not re.fullmatch(r"attention:[0-9a-f]{16}", shown or ""):
         return False

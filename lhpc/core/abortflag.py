@@ -1,14 +1,11 @@
-"""Signal-safe cooperative-abort flag — the single tested implementation shared by every
-detached-driver feature (HMAC apply, auto-install), so the flag/handler/poll trio is never
-copied per feature."""
+"""Signal-safe cooperative-abort flag shared by every detached-driver feature (HMAC apply, auto-install)."""
 
 from __future__ import annotations
 
 
 class AbortFlag:
-    """Signal-safe cooperative-abort flag: the handler ONLY sets a bool (no locks/I/O — Python
-    forbids sync primitives in signal handlers); the runner POLLS it. One instance per detached-
-    driver feature, so features abort independently."""
+    """The signal handler only sets a bool (a handler must not take locks or do I/O); the runner polls it.
+    One instance per feature, so features abort independently."""
     __slots__ = ("_v",)
 
     def __init__(self):

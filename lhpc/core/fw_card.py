@@ -1,4 +1,4 @@
-"""F23: what the Home card may say about a client address and the managed firewall."""
+"""What the Home card may say about a client address and the managed firewall."""
 from __future__ import annotations
 
 

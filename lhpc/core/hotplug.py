@@ -1,4 +1,4 @@
-"""W248/W249: ONE dashboard banner listing the radio hardware's hotplug changes since its ✕ was last pressed.
+"""One dashboard banner listing the radio hardware's hotplug changes since its ✕ was last pressed.
 
 Each dashboard render compares the USB scan (usb_access.scan: the sticks of the model table's USB rows) with what
 was seen at the previous render, and adds one short line per change: a new stick no radio holds, a bound stick
@@ -6,7 +6,7 @@ unplugged, back, or moved. No process watches USB: a change between two renders 
 `state/hotplug.json` keeps what was seen and the lines not yet closed (the last 20); it is the one store, and its
 writers hold its own lock (`hotplug.json.lock`, a flock taken without waiting: a dashboard GET never contends with a
 config save; a busy lock skips that write and the render still shows the stored lines). The lock is a file of its
-own because the store is replaced by rename, and a flock on a replaced file locks nothing (DEC-W42). With no file,
+own because the store is replaced by rename, and a flock on a replaced file locks nothing. With no file,
 "seen" starts from the hardware list, each radio's stick at its binding, so the first render names the sticks no
 radio holds and the radios whose stick is missing. The ✕ deletes exactly the lines it was shown from the list; a
 later change shows only its own line. A listing that was not read, or a stick whose serial cannot be read, changes
@@ -32,7 +32,7 @@ class Busy(Exception):
 
 @contextmanager
 def _locked(paths):
-    """The store's own lock, without waiting (DEC-W42): Busy when it is held."""
+    """The store's own lock, without waiting: Busy when it is held."""
     fh = runtime_fs.open_lock(paths, paths.under(FILE[0], FILE[1] + ".lock"))
     try:
         try:
@@ -51,7 +51,7 @@ def _ident(serial: str, port: str) -> str:
 
 def observe(scan, models, rows=()) -> dict | None:
     """{ident: (port, serial)} of the sticks of a USB model on this scan; None when it cannot be trusted. A stick on
-    the port a port-bound radio names is that port's, whatever serial it reports (G1-C9)."""
+    the port a port-bound radio names is that port's, whatever serial it reports."""
     from .usb_access import Probe
     if scan.listing is not Probe.PRESENT:
         return None
@@ -95,7 +95,7 @@ def _new_stick(port: str, serial: str) -> str:
 
 
 def unlisted(seen_now: dict, rows) -> dict:
-    """{ident: (port, serial)} of the sticks attached now that no radio of the list holds (A27)."""
+    """{ident: (port, serial)} of the sticks attached now that no radio of the list holds."""
     return {i: v for i, v in seen_now.items() if not _holder(rows, i)}
 
 
@@ -109,7 +109,7 @@ def changes(seen: dict, now: dict, rows) -> list:
     lost = [(i, _holder(rows, i)) for i in gone if i.startswith("port:") and _holder(rows, i)]
     fresh = [i for i in came if i.startswith("port:") and not _holder(rows, i)]
     if len(lost) == 1 and len(fresh) == 1:                  # maybe a port-bound radio's stick on another port: no
-        (old, rid), new = lost[0], fresh[0]                 # serial proves it (G1-B3-PLAN-RE B1)
+        (old, rid), new = lost[0], fresh[0]                 # serial proves it
         lines.append((now[new][0], f"{rid}'s stick left port {seen[old][0]}; a stick with no serial appeared on port "
                                    f"{now[new][0]} — re-bind {rid} if it is its stick", ""))
         moved = {old, new}
@@ -165,7 +165,7 @@ def _write(paths, state) -> bool:
 
 def banner(svc, scan=None, now=None) -> dict:
     """The dashboard's banner: {"lines": [{"id", "at", "line", "ids"}]}: the changes not yet closed, then one line per
-    attached stick no radio holds (A27; hidden when an undismissed event names the same stick, which then shows the
+    attached stick no radio holds (hidden when an undismissed event names the same stick, which then shows the
     stick's current port and whose ✕ carries its "u:<identity>" too; `quiet` until it is unplugged or listed); [] = no
     banner.
     It never raises: it renders on the home page, so a source that fails (the scan, the model table, the hardware
@@ -178,8 +178,8 @@ def banner(svc, scan=None, now=None) -> dict:
 
 def _banner(svc, scan, now) -> dict:
     """Scans, compares and records this render's changes under the store's own lock, so a scan is never recorded
-    after a newer one (G1-C9); a busy lock records nothing this time, and a render with nothing to record writes
-    nothing. A hardware list that does not read back skips the comparison: its radios cannot be told (G1-C9)."""
+    after a newer one; a busy lock records nothing this time, and a render with nothing to record writes
+    nothing. A hardware list that does not read back skips the comparison: its radios cannot be told."""
     from . import usb_access
     derived = {}
     try:
