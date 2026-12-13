@@ -19,8 +19,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from . import scenarios, supervisor  # noqa: F401  (re-exported for ops/provider)
-
 ENV_KEY = "LHPC_TESTLAB"
 
 
