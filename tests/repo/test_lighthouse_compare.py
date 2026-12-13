@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 
 import repo_paths
 
@@ -91,8 +92,50 @@ def test_merge_command_writes_the_record_and_judges_the_whole_list(tmp_path):
 
 def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monkeypatch, tmp_path):
     runs = iter([0.8, 0.95, 0.9, 1.0, 0.7, 0.9, 0.8])
-    monkeypatch.setattr(run, "one_run", lambda *_: scores_of(performance=next(runs)))
+    monkeypatch.setattr(run, "one_run", lambda url, form, chrome, work: scores_of(performance=next(runs)))
     row = scores_of(performance=0.9)
     assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=0.9)  # 0.8 .95 .9
     assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=1.0)  # one run
     assert run.measure("u", "mobile", "chrome", None, True, tmp_path) == scores_of(performance=0.8)  # record: 3
+
+
+PINNED = (repo_paths.REPO / "testlab" / "lighthouse" / "chrome-version").read_text().strip()
+
+
+def fake_lighthouse(user_agent: str, seen: dict):
+    """subprocess.run as Lighthouse: writes the report to --output-path; `seen` keeps the CHROME_PATH it was given."""
+    def fake_run(args, **kw):
+        seen["chrome"] = kw["env"]["CHROME_PATH"]
+        out = next(a.split("=", 1)[1] for a in args if a.startswith("--output-path="))
+        report = {"categories": {c: {"score": 1.0} for c in run.CATS}, "environment": {"hostUserAgent": user_agent}}
+        open(out, "w").write(json.dumps(report))
+        return subprocess.CompletedProcess(args, 0)
+    return fake_run
+
+
+def test_lighthouse_runs_the_pinned_chrome_and_a_different_one_is_no_result(monkeypatch, tmp_path):
+    seen: dict = {}
+    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse(f"Mozilla/5.0 HeadlessChrome/{PINNED} Safari", seen))
+    assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) == FULL
+    assert seen["chrome"] == "/opt/cft/chrome"
+    monkeypatch.setattr(run.subprocess, "run", fake_lighthouse("Mozilla/5.0 HeadlessChrome/1.0.0.0 Safari", seen))
+    assert run.one_run("http://x/a", "mobile", "/opt/cft/chrome", tmp_path) is None
+
+
+def test_a_shard_measures_its_own_lines_and_a_record_without_a_result_fails(monkeypatch, tmp_path):
+    pages = tmp_path / "pages.txt"
+    pages.write_text("/a\n/b\n/c\n/d\n")
+    chrome = tmp_path / "chrome"
+    chrome.write_text("")
+    chrome.chmod(0o755)
+    measured = []
+
+    def fake_one_run(url, form, chrome, work):
+        measured.append((url, form))
+        return None if (url, form) == ("http://lab/d", "desktop") else scores_of()
+
+    monkeypatch.setattr(run, "one_run", fake_one_run)
+    shard = ["--pages", str(pages), "--shard", "1/2", "--base-url", "http://lab", "--chrome-path", str(chrome)]
+    assert run.main([*shard, "--record", "--out", str(tmp_path / "rec")]) == 1
+    assert sorted(set(measured)) == [(f"http://lab{k}", f) for k in ("/b", "/d") for f in ("desktop", "mobile")]
+    assert json.loads((tmp_path / "rec" / "results.json").read_text()) == {"/b": both(), "/d": {"mobile": FULL}}

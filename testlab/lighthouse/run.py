@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -56,21 +57,27 @@ def merge(tables: list[dict], kinds: list[str]) -> tuple[dict, list[str]]:
 
 
 def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
-    """The four category scores of one Lighthouse run, or None when it failed."""
+    """The four category scores of one Lighthouse run, or None when it failed or another Chrome than the pinned
+    one (chrome-version) ran. Lighthouse takes its Chrome from CHROME_PATH; it has no flag for it."""
     raw = work / "raw.json"
     raw.unlink(missing_ok=True)
     args = [str(HERE / "node_modules" / ".bin" / "lighthouse"), url, "--quiet", "--output=json",
-            f"--output-path={raw}", f"--chrome-path={chrome}", f"--only-categories={','.join(CATS)}",
+            f"--output-path={raw}", f"--only-categories={','.join(CATS)}",
             # --no-sandbox: Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox needs.
-            f"--chrome-flags=--headless=new --no-sandbox --user-data-dir={work / 'profile'}"]
+            "--chrome-flags=--headless=new --no-sandbox"]
     if form == "desktop":
         args.append("--preset=desktop")
+    pinned = "Chrome/" + (HERE / "chrome-version").read_text().strip()
     try:
-        subprocess.run(args, timeout=180, capture_output=True, check=True)
-        cats = json.loads(raw.read_text())["categories"]
-        got = {cat: cats[cat]["score"] for cat in CATS}
+        subprocess.run(args, timeout=180, capture_output=True, check=True, env={**os.environ, "CHROME_PATH": chrome})
+        report = json.loads(raw.read_text())
+        got = {cat: report["categories"][cat]["score"] for cat in CATS}
+        user_agent = report["environment"]["hostUserAgent"]
     except (subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
         print(f"{form} {url}: run failed: {exc}", file=sys.stderr)
+        return None
+    if pinned not in user_agent:
+        print(f"{form} {url}: ran {user_agent}, not the pinned {pinned}", file=sys.stderr)
         return None
     return None if None in got.values() else got
 
@@ -78,7 +85,7 @@ def one_run(url: str, form: str, chrome: str, work: Path) -> dict | None:
 def measure(url: str, form: str, chrome: str, row: dict | None, record: bool, work: Path) -> dict | None:
     """Record: median of 3 runs. Check: 1 run, 2 more when it failed or fell below the row, median of all."""
     runs = [one_run(url, form, chrome, work) for _ in range(3 if record else 1)]
-    if not record and (runs[0] is None or row is None or any(runs[0][c] < row[c] for c in CATS)):
+    if not record and (runs[0] is None or (row is not None and any(runs[0][c] < row[c] for c in CATS))):
         runs += [one_run(url, form, chrome, work) for _ in range(2)]
     ok = [r for r in runs if r is not None]
     return {cat: statistics.median(r[cat] for r in ok) for cat in CATS} if ok else None
@@ -91,7 +98,7 @@ def table_md(results: dict, scores: dict, kinds: list[str], failures: list[str])
         for form in FORMS:
             got = results.get(kind, {}).get(form) or {}
             row = scores.get(kind, {}).get(form) or {}
-            bad = any(f.startswith(f"{kind} {form}:") for f in failures)
+            bad = any(f.startswith((f"{kind} {form}:", f"{kind}:")) for f in failures)
             lines.append(f"| {kind} | {form} | " + " | ".join(str(got.get(c, "-")) for c in CATS)
                          + " | " + "/".join(str(row.get(c, "-")) for c in CATS)
                          + f" | {'FAIL' if bad else 'ok'} |")
@@ -109,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chrome-path")
     ap.add_argument("--merge", type=Path, metavar="DIR", help="join the shards' results.json files below DIR")
     a = ap.parse_args(argv)
+    if not a.merge and not (a.chrome_path and os.path.isfile(a.chrome_path) and os.access(a.chrome_path, os.X_OK)):
+        ap.error(f"--chrome-path {a.chrome_path!r} is not an executable file")   # Lighthouse would take another
     kinds = [line.strip() for line in a.pages.read_text().splitlines() if line.strip()]
     scores = {} if a.record else json.loads(a.scores.read_text())
     a.out.mkdir(parents=True, exist_ok=True)
