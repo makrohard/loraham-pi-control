@@ -29,7 +29,7 @@ from . import (
 )
 from . import config as cfgmod
 from .config import ConfigError
-from .model import RunState, SourceState
+from .model import UP_STATES, RunState, SourceState
 from .paths import PathContainmentError
 from .service_base import ActionResult
 
@@ -1550,7 +1550,7 @@ def shown_signature(svc, snap) -> str:
     rows = [(f"{stk.id}@{inst.rid}/{c.id}", _instance_state(svc, c, live[c.id], inst, listeners, False)[0]
              if c.id in up else "stopped") for stk, inst, up in insts for c in stk.components]
     rows += [(cid, shown_state(svc, ss.stack.component(cid), st.run_state, st.endpoints)) for ss in snap.stacks
-             for cid, st in ss.components.items() if st.run_state in (RunState.RUNNING, RunState.DEGRADED)]
+             for cid, st in ss.components.items() if st.run_state in UP_STATES]
     return ",".join(sorted({f"{k}={state}" for k, state in rows if state != "running"}))
 
 
@@ -1629,7 +1629,7 @@ def stack_installed(svc, stack, statuses) -> bool:
     """`stack` is installed (the Apps page rows, a radio card's Start dropdown): a component runs, its main's source or
     binary is on the box (`unknown`, a failed probe, counts), or a source-less main's fetched artifact is on disk.
     `statuses` = {component id: ComponentStatus}; a sourced main without a status is not installed."""
-    if any(statuses[c.id].run_state in (RunState.RUNNING, RunState.DEGRADED) for c in stack.components if c.id in statuses):
+    if any(statuses[c.id].run_state in UP_STATES for c in stack.components if c.id in statuses):
         return True
     main = stack.main_component
     if main is None or not main.source:

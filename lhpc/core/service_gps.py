@@ -11,7 +11,7 @@ from . import gps, instances, procident, runtime_fs
 from . import meshcore_mode as _meshcore_mode
 from .config import ConfigError
 from .gps import USE_GPS_PARAM
-from .model import ComponentKind, RunState
+from .model import UP_STATES, ComponentKind, RunState
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -100,7 +100,7 @@ class GpsOpsMixin:
     # A GPS change is blocked by any of these. UNKNOWN is included deliberately: lhpc represents
     # a probe that could not answer as UNKNOWN, not as an exception, so treating it as "not
     # running" is precisely the fail-open this guards against.
-    _GPS_LIVE_STATES: ClassVar[tuple] = (RunState.RUNNING, RunState.DEGRADED, RunState.UNKNOWN)
+    _GPS_LIVE_STATES: ClassVar[tuple] = (*UP_STATES, RunState.UNKNOWN)
 
     def gps_liveness_blockers(self, stack_ids, snap=None, require_enabled: bool = False) -> list:
         """Components that must stop before a GPS setting may change, from ONE snapshot.

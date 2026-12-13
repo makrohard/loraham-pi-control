@@ -7,7 +7,7 @@ import time
 
 from . import daemon_control, known_bands, radio_start, radios
 from . import resources as resources_mod
-from .model import ResourceMode, RunState
+from .model import UP_STATES, ResourceMode
 
 
 class DaemonOpsMixin:
@@ -78,7 +78,7 @@ class DaemonOpsMixin:
             for c in ss.stack.components:
                 if c.id == self.DAEMON_ID:
                     continue                             # the daemon PROVIDES the radio; not a direct owner
-                if ss.components[c.id].run_state not in (RunState.RUNNING, RunState.DEGRADED):
+                if ss.components[c.id].run_state not in UP_STATES:
                     continue
                 if multi:
                     active = self._live_bands(sid, c.band)

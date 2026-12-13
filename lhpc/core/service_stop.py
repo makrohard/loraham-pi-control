@@ -10,7 +10,7 @@ from . import openhop_store as _ohs
 from . import restart_required as _rr
 from . import reticulum_interfaces as _ri
 from . import reticulum_members as _rm
-from .model import ComponentKind, RunState
+from .model import UP_STATES, ComponentKind
 from .outcomes import CompResult, Outcome, applied_ok
 from .paths import PathContainmentError
 from .service_base import ActionResult, AdmissionRefused, SourceTxnBlocked
@@ -28,12 +28,11 @@ class StopOpsMixin:
         if tstack is None:
             return []
         member_ids = {c.id for c in tstack.components}
-        up = (RunState.RUNNING, RunState.DEGRADED)
         out = []
         for ss in self.build_snapshot().stacks:
             if ss.stack.id == tstack.id:
                 continue
-            run_comps = [c for c in ss.stack.components if ss.components[c.id].run_state in up]
+            run_comps = [c for c in ss.stack.components if ss.components[c.id].run_state in UP_STATES]
             if not run_comps:
                 continue
             if not any(d in member_ids for c in ss.stack.components for d in c.depends_on):
@@ -53,14 +52,13 @@ class StopOpsMixin:
         if tstack is None:
             return []
         member_ids = {c.id for c in tstack.components}
-        up = (RunState.RUNNING, RunState.DEGRADED)
         want = set(bands) if bands else None
         out = []
         for ss in self.build_snapshot().stacks:
             if ss.stack.id == tstack.id:
                 continue
             run_comps = [c for c in ss.stack.components
-                         if ss.components[c.id].run_state in up]
+                         if ss.components[c.id].run_state in UP_STATES]
             if not run_comps:
                 continue
             if not any(d in member_ids for c in ss.stack.components for d in c.depends_on):
@@ -125,11 +123,10 @@ class StopOpsMixin:
                 if (dsid and dsid not in dep_sids and dsid != sid and dsid != daemon_sid
                         and self.stack(dsid) is not None):
                     dep_sids.append(dsid)
-        up = (RunState.RUNNING, RunState.DEGRADED)
         out = []
         for dsid in dep_sids:
             ss = next((s for s in self.build_snapshot().stacks if s.stack.id == dsid), None)
-            if ss is None or not any(ss.components[c.id].run_state in up
+            if ss is None or not any(ss.components[c.id].run_state in UP_STATES
                                      for c in ss.stack.components):
                 continue                               # dependency not running -> nothing to do
             if [d for d in self.stop_dependents(dsid) if d != sid]:
@@ -803,14 +800,13 @@ class StopOpsMixin:
         s = self.stack(target)
         if s is None:
             return []
-        up = (RunState.RUNNING, RunState.DEGRADED)
         planned = {c.id for _, c in (self._run_order(s.id, inst) or [])}   # its radio's ticks (Q-09 C)
         for ss in self.build_snapshot().stacks:
             if ss.stack.id == s.id:
                 return [c.id for c in s.components
                         if c.optional and c.run_argv and not c.interactive
                         and c.kind == ComponentKind.SERVICE and c.id not in planned
-                        and (st := ss.components.get(c.id)) is not None and st.run_state in up]
+                        and (st := ss.components.get(c.id)) is not None and st.run_state in UP_STATES]
         return []
 
     def _still_running_hints(self, stack_ids) -> list[str]:
@@ -828,7 +824,7 @@ class StopOpsMixin:
             if ss.stack.id not in (stack_ids or ()):
                 continue
             for cid, st in ss.components.items():
-                if st.run_state not in (RunState.RUNNING, RunState.DEGRADED):
+                if st.run_state not in UP_STATES:
                     continue
                 pids = [p for p in (getattr(st, "pids", None) or []) if p]
                 out.append(f"kill {pids[0]} to stop {cid}" if pids

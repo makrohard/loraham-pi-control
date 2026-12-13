@@ -45,6 +45,7 @@ from .config import (
 from .install import Installer, Plan
 from .lifecycle import GUI_MISSING_HINT, Lifecycle
 from .model import (
+    UP_STATES,
     ComponentKind,
     RunState,
     Stack,
@@ -574,8 +575,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         and must not be described as proving a transmission. Only licensed stacks, only
         UNKNOWN -> ENABLED. DISABLED is authoritative and is NEVER upgraded. Fail-soft like the
         sibling overlays — status must not break because this inference failed."""
-        from .model import RunState, TxState
-        up = (RunState.RUNNING, RunState.DEGRADED)
+        from .model import TxState
         # /proc scan is LAZY: cmdlines() lists /proc and reads a file per PID, and this overlay
         # runs on every build_snapshot (CLI `lhpc status` too). Most boxes have no licensed stack
         # running, and those must not pay for it.
@@ -619,7 +619,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 # snapshot-wide; `ss.components` alone would report every cross-stack member as
                 # absent and no such stack could ever be proven.
                 st = ss.components.get(c.id) or comp_status.get(c.id)
-                if st is None or st.run_state not in up:
+                if st is None or st.run_state not in UP_STATES:
                     proven = False                      # chain incomplete
                     break
                 toks = [t for t in (_argvs().get(pid) for pid in (st.pids or ())) if t]
@@ -643,7 +643,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                 continue
             for c in ss.stack.components:
                 st = ss.components.get(c.id)
-                if (c.tx_capable and st is not None and st.run_state in up
+                if (c.tx_capable and st is not None and st.run_state in UP_STATES
                         and st.tx_state is TxState.UNKNOWN):
                     st.tx_state = TxState.ENABLED
 
@@ -679,11 +679,10 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         component the snapshot already reports as running: a daemon that IS up whose band cannot
         be read from argv serves whatever it was started for, so both bands count (it is running
         — inventing a band mismatch would deny a chain that is demonstrably complete)."""
-        from .model import RunState
         bands: set = set()
         for ss in snap.stacks:
             st = ss.components.get(self.DAEMON_ID)
-            if st is None or st.run_state not in (RunState.RUNNING, RunState.DEGRADED):
+            if st is None or st.run_state not in UP_STATES:
                 continue
             seen: set = set()
             for pid in (st.pids or ()):
@@ -769,15 +768,13 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         referenced component's overlaid value, so "depends on X: running on N MHz" states the band X
         is ACTUALLY running on. STOPPED components keep the manifest label (the overlay is gated on
         run_state, so a stale marker never leaks)."""
-        from .model import RunState
-        live = (RunState.RUNNING, RunState.DEGRADED)
         for ss in snap.stacks:
             marker = self.launch_band(ss.stack.id)
             if not marker:
                 continue
             for comp in ss.stack.components:
                 st = ss.components.get(comp.id)
-                if st is not None and comp.band and st.run_state in live:
+                if st is not None and comp.band and st.run_state in UP_STATES:
                     st.band = marker
         band_of = {cid: st.band for ss in snap.stacks for cid, st in ss.components.items() if st.band}
         for ss in snap.stacks:
@@ -1988,7 +1985,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         inside one start is cheap.
         """
         snap = self.build_snapshot()
-        idx = {c.id: ss.components[c.id] for ss in snap.stacks for c in ss.stack.components}
+        idx = snap.component_states()
         return self._all_components_healthy(order, idx, radio)
 
     def _all_components_healthy(self, order, st_index, radio: str, rid: str = "") -> bool:

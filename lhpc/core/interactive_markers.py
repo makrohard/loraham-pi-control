@@ -5,7 +5,7 @@ here."""
 from __future__ import annotations
 
 from . import instances, runtime_fs, validators
-from .model import RunState
+from .model import UP_STATES
 
 
 def marker(svc, stack_id: str, inst=None):
@@ -57,7 +57,6 @@ def clear_stale(svc, keep: str = "") -> list[str]:
     idir = svc._paths.runtime_root / "state" / "interactive"
     if not idir.exists():
         return []
-    up = (RunState.RUNNING, RunState.DEGRADED)
     live = {cid: st.run_state for ss in svc.build_snapshot().stacks for cid, st in ss.components.items()}
     cleared = []
     for f in idir.glob("*.show"):
@@ -73,7 +72,7 @@ def clear_stale(svc, keep: str = "") -> list[str]:
             main = s.main_component
             comp = main if (main and main.interactive) else next((c for c in s.components if c.interactive), None)
         running = set(instances.running_keys(svc, sid)) if rid else set()
-        if not (comp and live.get(comp.id) in up and (not rid or f.stem in running or not running)):
+        if not (comp and live.get(comp.id) in UP_STATES and (not rid or f.stem in running or not running)):
             svc._safe_unlink(f)
             cleared.append(f.stem)
     return cleared

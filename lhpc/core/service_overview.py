@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from . import daemon_control, instances, known_bands, radio_start, radios
 from . import reticulum_members as _rm
-from .model import RunState
+from .model import UP_STATES
 from .status import component_note
 
 
@@ -50,7 +50,7 @@ class OverviewOpsMixin:
         for ss in self.build_snapshot().stacks:
             if ss.stack.id == s.id:
                 st = ss.components.get(main.id)
-                return bool(st and st.run_state in (RunState.RUNNING, RunState.DEGRADED))
+                return bool(st and st.run_state in UP_STATES)
         return False
 
     def dash_signature(self, restart_required=None) -> str:
@@ -60,9 +60,8 @@ class OverviewOpsMixin:
         full reload when it changes, so live-monitor fields (RSSI/feed/…) update in
         place without the whole page reflowing. Excludes fast-changing telemetry."""
         snap = self.build_snapshot(sources=False)            # run states only: no git per poll
-        up = (RunState.RUNNING, RunState.DEGRADED)
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
-                         if st.run_state in up)
+                         if st.run_state in UP_STATES)
         # D: = bands with a USABLE radio (RADIO=READY), NOT merely reachable — a FAILED or
         # UNINITIALIZED daemon must never appear "served".
         usable = [b for b in known_bands.ALL if self.daemon_view(b, stats=False).ready]
@@ -210,10 +209,9 @@ class OverviewOpsMixin:
         (`entries` by id, running, startable, interactive), its RF logs and daemon dict; then the stray bands."""
         snap = self.build_snapshot()
         live = {cid: st for ss in snap.stacks for cid, st in ss.components.items()}
-        up = (RunState.RUNNING, RunState.DEGRADED)
         dstat = live.get(self.DAEMON_ID)
         daemon_proc = dstat.run_state.value if dstat else "unknown"
-        daemon_up = bool(dstat and dstat.run_state in up)
+        daemon_up = bool(dstat and dstat.run_state in UP_STATES)
         daemon_installed = self._daemon_installed(dstat)
         dvs = {b: self.daemon_view(b) for b in known_bands.ALL}
         # LIVERSSI only, and this renders on every dashboard load -> the PASSIVE read. A scan here
@@ -237,7 +235,7 @@ class OverviewOpsMixin:
                 if band not in sbands:
                     continue
                 multi = bool(self.stack_bands(s.id))
-                running_up = any(c.id in live and live[c.id].run_state in up
+                running_up = any(c.id in live and live[c.id].run_state in UP_STATES
                                  for c in s.components if c.band or c.bands)
                 # A MULTI-band stack runs on exactly ONE band at a time, so "is a
                 # band-carrying component up?" is not enough — that answer is the same
@@ -255,7 +253,7 @@ class OverviewOpsMixin:
                     comps.append(radio_start.component_row(
                         self, c, note=component_note(live.get(c.id)), version=radio_start.row_version(self, c, live.get(c.id)),
                         state=radio_start.shown_state(self, c, live[c.id].run_state, live[c.id].endpoints)
-                        if c.id in live and live[c.id].run_state in up else (live[c.id].run_state.value if c.id in live else "unknown"),
+                        if c.id in live and live[c.id].run_state in UP_STATES else (live[c.id].run_state.value if c.id in live else "unknown"),
                         interfaces=self._client_interfaces(live.get(c.id), s.id),
                         commands=radio_start.commands_by_radio(self, c, band_rids) if c.interactive else {}))
                 entry = {"id": s.id, "name": s.name, "main": s.main, "license": s.license,    # F32; no F30 ident: no instance
@@ -313,7 +311,7 @@ class OverviewOpsMixin:
                 elif multi:
                     is_up = False     # not running -> startable on every allowed band
                 else:
-                    is_up = any(c.id in live and live[c.id].run_state in up
+                    is_up = any(c.id in live and live[c.id].run_state in UP_STATES
                                 for c in s.components if c.band == band)
                 (running if is_up else startable).append(entry)
             out.append({

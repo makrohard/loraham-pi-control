@@ -9,7 +9,7 @@ from . import instances, radio_start, runtime_fs, validators
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
 from . import rflog as _rflog
-from .model import RunState
+from .model import UP_STATES
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -138,7 +138,7 @@ class RflogOpsMixin:
         for ss in self.build_snapshot(sources=False).stacks:     # a run state: no git per poll
             st = ss.components.get(e.writer)
             if st is not None:
-                return st.run_state in (RunState.RUNNING, RunState.DEGRADED)
+                return st.run_state in UP_STATES
         return False
 
     def _rflog_entries(self) -> list:

@@ -493,13 +493,12 @@ class BinaryOpsMixin:
     def _binary_running_components(self, stack_id: str) -> list:
         """Components of `stack_id` that are RUNNING/DEGRADED right now — the gate every binary
         mutation checks under its held locks."""
-        from .model import RunState
+        from .model import UP_STATES
         st = self.stack(stack_id)
         ids = {c.id for c in (st.components if st else ())}
         snap = self.build_snapshot(fresh=True)   # UNDER the locks: never a cached read
-        up = (RunState.RUNNING, RunState.DEGRADED)
         return sorted(cid for ss in snap.stacks for cid, cs in ss.components.items()
-                      if cid in ids and cs.run_state in up)
+                      if cid in ids and cs.run_state in UP_STATES)
 
     @invalidates_snapshot
     def binary_recover(self, *, sources_locked: bool = False) -> tuple[bool, str]:

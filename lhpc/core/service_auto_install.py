@@ -15,7 +15,7 @@ from . import binary_extras, instances, jobs, runtime_fs, stable_lane, validator
 from . import lifecycle as lifecycle_mod
 from .abortflag import AbortFlag
 from .lifecycle import GUI_MISSING_HINT
-from .model import RunState
+from .model import UP_STATES
 from .paths import PathContainmentError
 from .service_base import (
     ActionResult,
@@ -1586,10 +1586,9 @@ class AutoInstallOpsMixin:
 
     def _auto_install_running_components(self, scope) -> list:
         snap = self.build_snapshot(fresh=True)             # safety running-check: never a cached read
-        up = (RunState.RUNNING, RunState.DEGRADED)
         ids = {c.id for st, _ in scope for c in st.components}
         return sorted(cid for ss in snap.stacks for cid, cst in ss.components.items()
-                      if cid in ids and cst.run_state in up)
+                      if cid in ids and cst.run_state in UP_STATES)
 
     def _auto_install_running_refusal(self, running) -> ActionResult:
         owners = sorted({self._owner_stack_id(cid) for cid in running})

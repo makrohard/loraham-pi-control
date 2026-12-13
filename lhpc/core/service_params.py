@@ -30,7 +30,7 @@ from .config import (
     render_stack_config,
 )
 from .gps import USE_GPS_PARAM, use_gps_default
-from .model import RunState, band_default
+from .model import UP_STATES, band_default
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -502,9 +502,8 @@ class ParamsConfigMixin:
         stored = self._stack_config_cached(target, "", inst)
         live = {cid: st.run_state for ss in self.build_snapshot().stacks
                 for cid, st in ss.components.items()}
-        up = (RunState.RUNNING, RunState.DEGRADED)
         def runs(c) -> bool:
-            return live.get(c.id) in up and (inst is None or _instances.instance_runs(self, c, inst, cfg_band))
+            return live.get(c.id) in UP_STATES and (inst is None or _instances.instance_runs(self, c, inst, cfg_band))
         # `optional_role` decides the row: hidden (library/firmware/feed/fixture), listed (run on
         # demand, no auto-start control) or tickable (the `autostart_<id>` checkbox).
         optional = [{"id": c.id, "name": c.name, "purpose": c.purpose,

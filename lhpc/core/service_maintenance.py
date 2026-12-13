@@ -26,7 +26,7 @@ from . import (
     web_client,
 )
 from .install import new_source_active
-from .model import RunState
+from .model import UP_STATES, RunState
 from .paths import PathContainmentError
 from .service_base import (
     TXN_BLOCKED_REMEDY,
@@ -1460,9 +1460,8 @@ class MaintenanceOpsMixin:
         for p in paths:
             affected |= consumers.get(p, set())
         snap = self.build_snapshot(fresh=True)
-        up = (RunState.RUNNING, RunState.DEGRADED)
         return sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
-                      if cid in affected and st.run_state in up)
+                      if cid in affected and st.run_state in UP_STATES)
 
     def _meshcore_plugins_refusal(self, action: str, component_ids) -> ActionResult | None:
         """The MeshCore plugin-manager gate for a destructive/source-changing operation over
@@ -1480,7 +1479,7 @@ class MaintenanceOpsMixin:
         try:
             snap = self.build_snapshot(fresh=True)
             live = any(cid == _meshcore_mode.NODE_ID
-                       and st.run_state in (RunState.RUNNING, RunState.DEGRADED)
+                       and st.run_state in UP_STATES
                        for ss in snap.stacks for cid, st in ss.components.items())
         except Exception:
             live = False
@@ -1927,7 +1926,6 @@ class MaintenanceOpsMixin:
             return self._uninstall_prep_locked()
 
     def _uninstall_prep_locked(self) -> ActionResult:
-        LIVE = (RunState.RUNNING, RunState.DEGRADED)
         # 1) a controller self-update in flight is incompatible with tearing the controller down
         try:
             req = self.classify_request()
@@ -1989,9 +1987,9 @@ class MaintenanceOpsMixin:
         #    verified stopped returns IMMEDIATELY — the daemon is never stopped.
         details = []
         clients = [ss.stack.id for ss in snap.stacks if ss.stack.main != self.DAEMON_ID
-                   and any(cs.run_state in LIVE for cs in ss.components.values())]
+                   and any(cs.run_state in UP_STATES for cs in ss.components.values())]
         daemons = [ss.stack.id for ss in snap.stacks if ss.stack.main == self.DAEMON_ID
-                   and any(cs.run_state in LIVE for cs in ss.components.values())]
+                   and any(cs.run_state in UP_STATES for cs in ss.components.values())]
         for sid, key in [(s, k) for s in clients for k in instances.stop_keys(self, s) or [s]]:   # K7: each instance
             res = self.stop(sid, apply=True, _operator=False, inst=instances.resolve(self, key)[1] if "@" in key else None)
             details.append(f"  stop {key}: {res.summary}")
@@ -2023,7 +2021,7 @@ class MaintenanceOpsMixin:
                                 "to uninstall.", data={"prep_blocked": "snapshot"})
         still = [f"{ss.stack.id}/{cid}={cs.run_state.value}" for ss in snap2.stacks
                  for cid, cs in ss.components.items()
-                 if cs.run_state in LIVE or cs.run_state == RunState.UNKNOWN]
+                 if cs.run_state in UP_STATES or cs.run_state == RunState.UNKNOWN]
         if still:
             return ActionResult(False, "Some components are still running/degraded/unknown after stop — "
                                 "refusing to remove controller state.",
@@ -2159,9 +2157,8 @@ class MaintenanceOpsMixin:
 
         # 1) Refuse while any target component is running.
         snap = self.build_snapshot()
-        up = (RunState.RUNNING, RunState.DEGRADED)
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
-                         if cid in guard_ids and st.run_state in up)
+                         if cid in guard_ids and st.run_state in UP_STATES)
         if running:
             return ActionResult(
                 False, f"Refusing to uninstall '{target or 'all'}': component(s) running.",
@@ -2211,7 +2208,7 @@ class MaintenanceOpsMixin:
                 snap = self.build_snapshot(fresh=True)     # UNDER locks: never a cached read
                 running = sorted(cid for ss in snap.stacks
                                  for cid, st in ss.components.items()
-                                 if cid in guard_ids and st.run_state in up)
+                                 if cid in guard_ids and st.run_state in UP_STATES)
                 if running:
                     return ActionResult(
                         False, f"Refusing to uninstall '{target or 'all'}': component(s) "
@@ -2301,9 +2298,8 @@ class MaintenanceOpsMixin:
         comp_ids = {c.id for c in stack.components}
 
         snap = self.build_snapshot()
-        up = (RunState.RUNNING, RunState.DEGRADED)
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
-                         if cid in comp_ids and st.run_state in up)
+                         if cid in comp_ids and st.run_state in UP_STATES)
         if running:
             return ActionResult(False, f"Refusing to clean '{sid}': component(s) running.",
                                 details=[f"  running: {', '.join(running)} — stop them first"],
@@ -2419,7 +2415,7 @@ class MaintenanceOpsMixin:
                 snap = self.build_snapshot(fresh=True)   # UNDER locks: never a cached read
                 running = sorted(cid for ss in snap.stacks
                                  for cid, st in ss.components.items()
-                                 if cid in comp_ids and st.run_state in up)
+                                 if cid in comp_ids and st.run_state in UP_STATES)
                 if running:
                     return ActionResult(
                         False, f"Refusing to clean '{sid}': component(s) started while "

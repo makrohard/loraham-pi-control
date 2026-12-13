@@ -1135,7 +1135,7 @@ def already_healthy(svc, target: str, order, radio: str, inst, band: str) -> boo
         return svc._order_already_healthy(order, radio)
     inst = with_bases(svc, {s.id for s, _c in order}, inst)     # DEC-W384ac: its endpoints at its saved ports
     snap = svc.build_snapshot()
-    idx = {c.id: ss.components[c.id] for ss in snap.stacks for c in ss.stack.components}
+    idx = snap.component_states()
     for _s, comp in order:
         cs = idx.get(comp.id)
         if cs is None or comp.id == svc.DAEMON_ID or comp.process is None:
@@ -1185,7 +1185,7 @@ def instance_state(svc, comp, inst, band: str, snap_state, cs=None):
     """A component's run state for one instance: RUNNING when it runs as that instance (its own endpoints judge
     DEGRADED, endpoint_statuses), the snapshot's when a process of the spec runs that no instance claims, else
     STOPPED. The daemon, a library/firmware/oneshot and a component without a process spec keep the snapshot's."""
-    from .model import ComponentKind, RunState
+    from .model import UP_STATES, ComponentKind, RunState
     if (comp.id == svc.DAEMON_ID or comp.process is None
             or comp.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE, ComponentKind.ONESHOT)):
         return snap_state
@@ -1203,7 +1203,7 @@ def instance_state(svc, comp, inst, band: str, snap_state, cs=None):
         return RunState.DEGRADED if snap_state == RunState.DEGRADED and _alone(svc, comp, inst) else RunState.RUNNING
     # Fail-safe (G1-C48): a process of the spec that no instance claims (hand-started, no token, no record) keeps the
     # snapshot's state, so a start judges it (its own endpoints, else "foreign") and never launches a second one.
-    return snap_state if snap_state in (RunState.RUNNING, RunState.DEGRADED) and unclaimed(svc, comp) else RunState.STOPPED
+    return snap_state if snap_state in UP_STATES and unclaimed(svc, comp) else RunState.STOPPED
 
 
 def _alone(svc, comp, inst) -> bool:

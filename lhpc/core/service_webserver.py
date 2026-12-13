@@ -31,7 +31,7 @@ from .config import (
     StackWebConfig,
     WebserverConfig,
 )
-from .model import RunState, web_pages
+from .model import UP_STATES, web_pages
 from .paths import PathContainmentError
 from .reslock import ResourceBusy
 from .service_base import ActionResult
@@ -891,7 +891,6 @@ class WebserverOpsMixin:
         the request-scoped reached address. A running-but-not-proxied web UI carries `direct_port`/
         `direct_scheme`; a `kind="port"` row carries `exposure` (level+label from its bind allow-list)
         and `logs_component` for a per-service log link."""
-        up = (RunState.RUNNING, RunState.DEGRADED)
         try:
             # ONE /proc/net/tcp read for the whole REQUEST (shared with the component pins)
             snap = self._request_memo(("tcp-listeners",), self._system.procfs.tcp_listeners)
@@ -929,7 +928,7 @@ class WebserverOpsMixin:
             # G2-UIU3-R3 H6: a stack with no snapshot entry or no main component reads as not started
             comps = ss.components if ss is not None else {}
             mst = comps.get(stk.main_component.id) if stk.main_component is not None else None
-            started = mst is not None and mst.run_state in up   # not started: only what still listens (home_rows)
+            started = mst is not None and mst.run_state in UP_STATES   # not started: only what still listens (home_rows)
             insts = instances.running_insts(self, stk.id) if started else None   # K8f S4-4b1 (D3 B3): per running instance
             configured, evidence = instances.listener_insts(self, stk, insts, started, {lis.port for lis in snap})
             pages = self.stack_web_pages(stk.id)               # one row per proxied page; F3b: its component's state
@@ -1109,7 +1108,7 @@ class WebserverOpsMixin:
         ep = instances.endpoints_for([ep], inst)[0] if inst is not None else ep
         level, label, has_bind = self._bind_exposure(stk.id, comp, inst)
         static = ep.address.rsplit(":", 1)[-1] if ":" in ep.address else ep.address
-        live = comp_state is not None and comp_state.run_state in (RunState.RUNNING, RunState.DEGRADED)
+        live = comp_state is not None and comp_state.run_state in UP_STATES
         pids = instances.instance_pids(self, stk.id, inst, comp.id, get_argvs, comp_state.pids or ()) if live else []
         port, verified = self._endpoint_live_port(comp, ep, pids, get_argvs)
 

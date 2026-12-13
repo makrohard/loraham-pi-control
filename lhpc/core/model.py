@@ -33,6 +33,9 @@ class RunState(str, Enum):
     NOT_INSTALLED = "not-installed"     # source/runtime artifact absent
 
 
+UP_STATES = (RunState.RUNNING, RunState.DEGRADED)   # "is it up": a component that runs, healthy or not
+
+
 class SourceState(str, Enum):
     """State of a component's local source checkout vs its pinned commit."""
 

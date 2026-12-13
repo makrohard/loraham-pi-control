@@ -28,7 +28,7 @@ from . import resources as resources_mod
 from . import restart_required as _rr
 from . import reticulum_interfaces as _ri
 from . import reticulum_members as _rm
-from .model import ComponentKind, ResourceMode, RunState
+from .model import UP_STATES, ComponentKind, ResourceMode, RunState
 from .outcomes import CompResult, Outcome
 from .paths import PathContainmentError
 from .service_base import (
@@ -95,7 +95,7 @@ class LifecycleOpsMixin:
         running, running_ids = [], set()
         for ss in snap.stacks:
             for c in ss.stack.components:
-                if ss.components[c.id].run_state not in (RunState.RUNNING, RunState.DEGRADED):
+                if ss.components[c.id].run_state not in UP_STATES:
                     continue
                 if c.id == self.DAEMON_ID:
                     eff = served
@@ -152,7 +152,7 @@ class LifecycleOpsMixin:
         for ss in (snap.stacks if snap is not None else ()):
             if ss.stack.id == _mm.STACK_ID:
                 st = ss.components.get(_mm.NODE_ID)
-                return getattr(st, "run_state", None) in (RunState.RUNNING, RunState.DEGRADED)
+                return getattr(st, "run_state", None) in UP_STATES
         return False
 
     def _meshcore_mode_refusal(self, target: str, inst=None):
@@ -222,7 +222,7 @@ class LifecycleOpsMixin:
     def _radio_not_ready_hint(self, band: str) -> str:
         """Why a reachable daemon can report RADIO=FAILED, ordered by what we can actually observe.
         Bounded and GET-safe: one snapshot read, no subprocess."""
-        from .model import ResourceKind, RunState
+        from .model import ResourceKind
         try:
             snap = self.build_snapshot()
             # Anything LIVE that drives the radio hardware itself — the SPI bus or a band — except
@@ -231,12 +231,11 @@ class LifecycleOpsMixin:
             # the process is running with an endpoint/readiness missing, and it still holds the
             # hardware — the same rule every other ownership path here applies.
             hw = (ResourceKind.SPI_BUS, ResourceKind.RADIO_BAND)
-            live = (RunState.RUNNING, RunState.DEGRADED)
             spi_users = sorted({
                 c.id for s in snap.stacks for c in s.stack.components
                 if c.id != "loraham-daemon"
                 and (st := s.components.get(c.id)) is not None
-                and st.run_state in live
+                and st.run_state in UP_STATES
                 and any(r.kind in hw for r in (getattr(c, "resources", ()) or ()))})
         except Exception:
             spi_users = []
@@ -328,7 +327,7 @@ class LifecycleOpsMixin:
             for c in ss.stack.components:
                 if c.id in order_ids:
                     continue
-                if ss.components[c.id].run_state not in (RunState.RUNNING, RunState.DEGRADED):
+                if ss.components[c.id].run_state not in UP_STATES:
                     continue
                 on_other_radio = elsewhere(sid, c)
                 # Which radio band(s) is THIS running component actually using?
@@ -392,8 +391,7 @@ class LifecycleOpsMixin:
         if any(c.id == self.DAEMON_ID for _, c in order) and "433" in self._daemon_bands(radio):
             for ss in self.build_snapshot().stacks:
                 for c in ss.stack.components:
-                    if unlocked(c) and ss.components[c.id].run_state in (
-                            RunState.RUNNING, RunState.DEGRADED) and "868" in (
+                    if unlocked(c) and ss.components[c.id].run_state in UP_STATES and "868" in (
                             self._live_bands(ss.stack.id, c.band)
                             if self.stack_bands(ss.stack.id) else {c.band}):
                         return SPI_SHARED_WARNING
@@ -1019,8 +1017,7 @@ class LifecycleOpsMixin:
             self.clear_daemon_feed(_b, getattr(prep.inst, "rid", "") or "")    # its radio's window; none named: the band's radios
 
         snap = self.build_snapshot()
-        st_index = {c.id: ss.components[c.id]
-                    for ss in snap.stacks for c in ss.stack.components}
+        st_index = snap.component_states()
         out = run.out
         out.extend(prelude)
         results = run.results            # TYPED per-component outcomes (source of truth)
@@ -1611,8 +1608,7 @@ class LifecycleOpsMixin:
     def _poststart_impl(self, target: str, order, band: str, require_all: bool = False, inst=None) -> ActionResult:
         life = self._lifecycle()
         snap = self.build_snapshot()
-        st_index = {c.id: ss.components[c.id]
-                    for ss in snap.stacks for c in ss.stack.components}
+        st_index = snap.component_states()
         out: list[str] = []
         results: list[CompResult] = []
 
@@ -2026,13 +2022,12 @@ class LifecycleOpsMixin:
     def _band_owner_is_up(self, stack_id: str, snap=None) -> bool:
         """Whether a band-carrying component of this stack is running right now.
         `snap` reuses a caller-built snapshot; None probes fresh (a full system scan)."""
-        up = (RunState.RUNNING, RunState.DEGRADED)
         for ss in (snap or self.build_snapshot(fresh=True)).stacks:
             if ss.stack.id != stack_id:
                 continue
             for c in ss.stack.components:
                 st = ss.components.get(c.id)
-                if (c.band or c.bands) and st is not None and st.run_state in up:
+                if (c.band or c.bands) and st is not None and st.run_state in UP_STATES:
                     return True
         return False
 

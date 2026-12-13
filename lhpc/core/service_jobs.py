@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from . import binary_extras, jobs, procident, runtime_fs, validators, web_client
 from . import rflog as _rflog
-from .model import RunState
+from .model import UP_STATES
 from .paths import PathContainmentError
 from .service_base import ActionResult, AdmissionRefused, admission_refusal
 from .snapshot_memo import invalidates_snapshot
@@ -767,5 +767,5 @@ class JobsOpsMixin:
         for ss in self.build_snapshot(sources=False).stacks:     # a run state: no git per poll
             st = ss.components.get(cid)
             if st is not None:
-                return st.run_state in (RunState.RUNNING, RunState.DEGRADED)
+                return st.run_state in UP_STATES
         return False

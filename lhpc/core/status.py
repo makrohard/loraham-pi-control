@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 from . import gps, procident, source_cache
 from .model import (
+    UP_STATES,
     Component,
     ComponentKind,
     ComponentStatus,
@@ -58,6 +59,10 @@ class Snapshot:
             if s.stack.id == stack_id:
                 return s
         return None
+
+    def component_states(self) -> dict:
+        """{component id: its status} over the components of every stack (a component without a status: KeyError)."""
+        return {c.id: ss.components[c.id] for ss in self.stacks for c in ss.stack.components}
 
 
 
@@ -173,7 +178,7 @@ class StatusProber:
                     )
 
         running = {cid for cid, s in index.items()
-                   if s.run_state in (RunState.RUNNING, RunState.DEGRADED)}
+                   if s.run_state in UP_STATES}
         snap.conflicts = resources_mod.interpret_conflicts(
             all_components, running, lambda b: _radio_start.radio_name(self._paths, b))   # W4-4: radios by id
         return snap
@@ -248,7 +253,7 @@ class StatusProber:
         # authoritative and the overlay never touches it. Do not "simplify" UNKNOWN away.
         if not comp.tx_capable:
             status.tx_state = TxState.DISABLED
-        elif status.run_state in (RunState.RUNNING, RunState.DEGRADED):
+        elif status.run_state in UP_STATES:
             status.tx_state = TxState.UNKNOWN
         else:
             status.tx_state = TxState.DISABLED
@@ -548,7 +553,7 @@ def rollup_states(snapshot: Snapshot) -> dict[str, str]:
         # interactive main never runs under lhpc, so it cannot trigger this.
         main = next((c for c in ss.stack.components if c.id == ss.stack.main), None)
         main_st = ss.components.get(ss.stack.main)
-        if (worst in (RunState.RUNNING, RunState.DEGRADED)               # a helper is still live
+        if (worst in UP_STATES               # a helper is still live
                 and main is not None and not main.interactive
                 and main_st is not None and main_st.run_state in (RunState.STOPPED, RunState.NOT_INSTALLED)):
             worst = RunState.FAILED
