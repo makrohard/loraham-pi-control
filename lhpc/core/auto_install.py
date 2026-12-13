@@ -187,8 +187,6 @@ def clear_lease(paths: Paths) -> bool:
     try:
         runtime_fs.unlink(paths, paths.under(*LEASE))
         return True
-    except FileNotFoundError:
-        return True
     except (OSError, PathContainmentError):
         return False
 
@@ -242,8 +240,6 @@ def clear_plan(paths: Paths, run_id: str) -> bool:
         return True                                   # not ours — leave it
     try:
         runtime_fs.unlink(paths, paths.under(*PLAN))
-        return True
-    except FileNotFoundError:
         return True
     except (OSError, PathContainmentError):
         return False
