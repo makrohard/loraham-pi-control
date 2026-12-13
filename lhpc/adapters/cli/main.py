@@ -1072,7 +1072,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws.add_argument("--firewall-boot-gate", action="store_true", help=argparse.SUPPRESS)
     ws_sub = p_ws.add_subparsers(dest="ws_cmd")
     ws_sub.add_parser("status", help="Cached webserver status (read-only)")
-    ws_sub.add_parser("verify", help="Check webserver settings and status and save the result.")
+    ws_sub.add_parser("verify", help="Check webserver settings and status and save the result")
     ws_sub.add_parser("apply", help="Validate + activate (reload) the current config")
     ws_sub.add_parser("start-service", help="Generate the config and enable/start nginx (run from a shell, not a unit)")
     ws_sub.add_parser("disable-remote", help="Disable remote exposure (bind loopback)")
