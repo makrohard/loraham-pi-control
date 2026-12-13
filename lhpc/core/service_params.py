@@ -1020,7 +1020,7 @@ class ParamsConfigMixin:
         label = f"'{_instances.key(target, inst)}'" if own else f"'{target}'" + (f" ({cfg_band})" if cfg_band else "")
         # The generic Config form's run params: the HMAC-managed password_file is never reset here.
         run_names = {p.name for c in self.stack(target).components for p in self._form_run_params(c)}
-        files = [inst] if own else [None]                # A29 B: one radio's own file, its ticks included
+        file_inst = inst if own else None                # A29 B: one radio's own file, its ticks included
         cleared: list = []
         _gps_busy: dict = {}
 
@@ -1059,8 +1059,8 @@ class ParamsConfigMixin:
         try:
             # ONE transaction for the instance's file and the marker: both are written, or neither is.
             apply_config_transaction(self._paths, [
-                ("stack", _stack_config_path(self._paths, target, i),
-                 lambda pth, i=i: _render_reset(pth, i), 0o644) for i in files] + [
+                ("stack", _stack_config_path(self._paths, target, file_inst),
+                 lambda pth: _render_reset(pth, file_inst), 0o644),
                 self._restart_marker_target(target, target, band, cfg_band, params, set(), {}, inst)])
             if cleared:
                 self._invalidate_config()
