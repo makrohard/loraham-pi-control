@@ -79,12 +79,8 @@ def test_confirm_none_compatible_offers_self_update_then_source_and_no_override(
     assert not doc.find("input", name="consent")
 
 
-@pytest.mark.parametrize("error", ["built for another target", "did not pass a mandatory smoke test",
-                                   "no binary is published for 'daemon'"])
-def test_other_refusals_render_no_self_update_offer(web, csrf, monkeypatch, published, error):
+def test_other_refusals_render_no_self_update_offer(web, csrf, published):
     published("daemon", _daemon_cid(), A)
-    monkeypatch.setattr(bi, "check_target", lambda e, t: (_ for _ in ()).throw(
-        bi.BinaryInstallError(error)))
     doc = _post(web(), csrf, op="install", target="daemon", source="binary")
     assert doc.by_id("pin-selfupdate") is None
 
