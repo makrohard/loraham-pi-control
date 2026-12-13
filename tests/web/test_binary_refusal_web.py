@@ -79,7 +79,7 @@ def test_confirm_none_compatible_offers_self_update_then_source_and_no_override(
     assert not doc.find("input", name="consent")
 
 
-def test_other_refusals_render_no_self_update_offer(web, csrf, published):
+def test_none_compatible_without_an_update_renders_no_self_update_offer(web, csrf, published):
     published("daemon", _daemon_cid(), A)
     doc = _post(web(), csrf, op="install", target="daemon", source="binary")
     assert doc.by_id("pin-selfupdate") is None

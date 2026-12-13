@@ -577,8 +577,8 @@ class NetworkOpsMixin:
             import sys
             argv = [sys.executable, "-m", "lhpc", "_network-finalize",
                     "--uuid", uuid, "--op-id", op_id, "--delay", "1.5"]
-            # RE-AUDIT: pwfile and allow_console travel ONLY in the pending record (the
-            # helper ignores argv for both) — no secrets-adjacent path in a command line.
+            # RE-AUDIT: pwfile and allow_console come only from the pending record, never
+            # from the command line — no secrets-adjacent path in a command line.
             log_path = self._paths.under("logs", "network-connect.log")
             try:
                 pid = self._lifecycle()._spawn(argv, log_path)
@@ -650,7 +650,7 @@ class NetworkOpsMixin:
                 or isinstance(up0, bool) or not isinstance(up0, (int, float))
                 or not (0.0 <= now_up - float(up0) < self.NET_PENDING_TTL_S)):
             return 1                          # stale / other-boot / malformed: never act
-        # RE-AUDIT: the record is the SOLE authority (argv is ignored), so its shape is
+        # RE-AUDIT: the record is the only source of pwfile and allow_console, so its shape is
         # validated strictly — no coercion (bool("false") is True), no record-supplied
         # secrets path (it rides nmcli and gets unlinked; only the canonical per-op path
         # this service itself writes is acceptable), and only the two known ops.

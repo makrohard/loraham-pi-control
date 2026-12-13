@@ -1086,6 +1086,12 @@ class Installer:
 
     _VALID_STATES = ("planned", "prior-archived", "carrying", "activated", "prior-dirty-retained")
 
+    def _valid_journal(self, j) -> bool:
+        """The one test status and recovery read a journal by: v5, a known state, valid ownership metadata and
+        leaf-identity evidence. Anything else (an older generation too) is invalid: retained, recovery-required."""
+        return (isinstance(j, dict) and j.get("version") == 5 and j.get("state") in self._VALID_STATES
+                and self._valid_meta(j.get("meta")) and self._valid_idents(j.get("idents")))
+
     def _txn_dir(self) -> Path:
         return self.paths.under("state", "source-txn")
 
@@ -1297,6 +1303,8 @@ class Installer:
                     raise ValueError("a symlink")
                 j = json.loads(runtime_fs.read_text_regular(self.paths, d / name,
                                                             max_bytes=1 << 20))
+                if not self._valid_journal(j):
+                    raise ValueError("not a valid v5 journal")
                 dest = self._resolve_rel(j["source_rel"])
                 prev = self._resolve_rel(j["prev_rel"])
                 staging = self._resolve_rel(j["candidate_rel"])
@@ -1580,14 +1588,9 @@ class Installer:
         try:
             try:
                 j = json.loads(marker.read())                  # read THROUGH the retained fd
-                if j.get("version") != 5 or j.get("state") not in self._VALID_STATES:
-                    raise ValueError("bad version/state")
-                meta = j.get("meta")
-                if not self._valid_meta(meta):
-                    raise ValueError("bad ownership metadata")
-                idents = j.get("idents")
-                if not self._valid_idents(idents):
-                    raise ValueError("bad leaf-identity evidence")
+                if not self._valid_journal(j):
+                    raise ValueError("not a valid v5 journal")
+                meta, idents = j["meta"], j["idents"]
                 dest = self._resolve_rel(j["source_rel"])
                 prev = self._resolve_rel(j["prev_rel"])
                 staging = self._resolve_rel(j["candidate_rel"])

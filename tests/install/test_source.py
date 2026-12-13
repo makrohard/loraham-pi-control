@@ -1190,7 +1190,9 @@ def test_v2_journal_recovery_is_generation_blocked(tmp_path, make_repo, installe
         "prev_rel": rel(dest.with_name(".app.prev")), "candidate_rel": cand_rel,
         "txn_id": inst._txn_id(cand_rel)}))
     msgs = inst.recover_source_activations()
-    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
+    assert any(m.startswith("recovery-required") and "invalid activation journal" in m and "retained" in m
+               for m in msgs)
+    assert [w for _r, w, _h in inst.pending_states()] == ["recovery-required"]   # status agrees
     assert (dest / "marker").read_text() == "LIVE"                      # nothing touched
     assert inst._journal_path(dest).exists()                            # journal retained
     assert _rec(inst) is None                                           # no fabricated ownership
@@ -2781,7 +2783,9 @@ def test_v3_journal_generation_blocked_with_substituted_leaves(tmp_path, install
         "meta": {"selector": "dev", "resolved_commit": "a" * 40, "remote": "",
                  "strategy": "", "components": ["app"], "had_prior": True}}))
     msgs = inst.recover_source_activations()
-    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
+    assert any(m.startswith("recovery-required") and "invalid activation journal" in m and "retained" in m
+               for m in msgs)
+    assert [w for _r, w, _h in inst.pending_states()] == ["recovery-required"]   # status agrees
     assert (dest / "m").read_text() == "SUBSTITUTED DEST"       # nothing touched
     assert (prev / "m").read_text() == "SUBSTITUTED PRIOR"
     assert (staging / "m").read_text() == "SUBSTITUTED CANDIDATE"
@@ -2827,7 +2831,9 @@ def test_v4_journal_retained_as_unprovable_not_restored(tmp_path, installer):
     staging = src / ".app.candidate-1-2"
     _journal(inst, dest, prev, staging, "prior-archived", version=4)
     msgs = inst.recover_source_activations()
-    assert any("invalid activation journal" in m and "retained" in m for m in msgs)
+    assert any(m.startswith("recovery-required") and "invalid activation journal" in m and "retained" in m
+               for m in msgs)
+    assert [w for _r, w, _h in inst.pending_states()] == ["recovery-required"]   # status agrees
     assert not dest.exists()                                   # NOT restored (v4 untrusted)
     assert (prev / "m").read_text() == "PRIOR"                 # retained
     assert inst._journal_path(dest).exists()                   # journal retained
