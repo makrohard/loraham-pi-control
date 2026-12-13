@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- OS images build again: with LHPC 0.16.10 the first-boot firewall step could not load its renderer, so
+  every image build stopped there.
+
 ## 0.16.10
 
 0.16.10 is a patch release; nothing breaks.

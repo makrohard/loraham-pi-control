@@ -20,8 +20,6 @@ import hashlib
 import os
 import re
 
-from . import commands
-
 # Live receipt freshness window (seconds, CLOCK_BOOTTIME). ~3 checker periods (60s): a couple
 # of missed ticks is tolerated, a stale/absent checker is not (the receipt ages out -> Live ✗).
 FRESH_WINDOW_S = 200
@@ -359,6 +357,8 @@ def instance_eid(comp_id: str, static_port, inst) -> str:
 
 def base_id(eid: str) -> str:
     """The base id of an instance row's id: `<component>-<rid>.tcp-<base>` -> `<component>.tcp-<base>`."""
+    # imported here, not at the top: the image's first-boot copy has only this file and the helper
+    from . import commands
     return re.sub(rf"-{commands.RID_PATTERN}(\.tcp-\d+)$", r"\1", eid)
 
 
