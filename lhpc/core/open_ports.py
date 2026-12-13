@@ -172,10 +172,10 @@ def status_text(rows) -> tuple[str, bool]:
 
 def rows_of(fwcfg, etc_root) -> list[dict]:
     """The box's rows: the saved ones, else (not written yet) the rows seeded from the old keys and sshd."""
-    saved = getattr(fwcfg, "open_ports", None)
+    saved = fwcfg.open_ports
     if saved is not None:
         return list(saved)
-    return initial_rows(getattr(fwcfg, "ssh_ports", ()) or (), getattr(fwcfg, "extra_allow", ()) or (),
+    return initial_rows(fwcfg.ssh_ports or (), fwcfg.extra_allow or (),
                         sshd_config_ports(etc_root))
 
 
@@ -191,13 +191,13 @@ def status_part(cfg, mode, etc_root) -> tuple[str, bool]:
     """`status_text` of the box's rows; nothing in compatibility mode (its policy lets every port in)."""
     if mode != "secure-default":
         return "", False
-    return status_text(rows_of(getattr(cfg, "firewall", None), etc_root))
+    return status_text(rows_of(cfg.firewall, etc_root))
 
 
 def write_once(paths, cfg, etc_root) -> bool:
     """The rows' first write (after an update): True when written; best effort, the next start retries."""
-    fwcfg = getattr(cfg, "firewall", None)
-    if fwcfg is None or fwcfg.open_ports is not None:
+    fwcfg = cfg.firewall
+    if fwcfg.open_ports is not None:
         return False
     from .config import save_firewall_config
     try:
