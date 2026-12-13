@@ -109,8 +109,6 @@ class HostConfig:
     chat_node_id: str = ""           # pure repeater: the chat key's handle (openhop_file.key_id)
     restart_argv: list = field(default_factory=list)   # LHPC's own restart of this stack
 
-    extra: dict = field(default_factory=dict)
-
     @property
     def repeater_on(self) -> bool:
         return self.mode != "chat"
