@@ -224,11 +224,6 @@ HW_PRESET_LABELS = {
 }
 
 
-def hw_preset_label(preset: str) -> str:
-    """Friendly name for a `--hw` wire preset (falls back to the raw value if unknown)."""
-    return HW_PRESET_LABELS.get(preset, preset)
-
-
 # Chip family per `--hw` wire preset. NOT a guess: these are the `p->family` assignments in the
 # daemon's own `loraham_daemon/hardware_profile.cpp`, which is the only thing that decides which
 # driver — and therefore which limits — a preset gets. Keep the two in step when a preset is added.
@@ -631,8 +626,6 @@ class Config:
     gps: GpsConfig = field(default_factory=GpsConfig)   # THE position source for every stack
     sources: dict = field(default_factory=dict)   # per-component runtime overrides
     remotes: dict = field(default_factory=dict)   # per-component GitHub remote overrides
-    local_path: Path | None = None
-    secrets_path: Path | None = None
     diagnostics: list = field(default_factory=list)   # config-parse problems (non-fatal)
 
     def get(self, section: str, key: str, default=None):
@@ -1035,8 +1028,6 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
         gps=gps,
         sources=sources,
         remotes=remotes,
-        local_path=local_path,
-        secrets_path=paths.runtime_root / "config" / "secrets.toml",
         diagnostics=diagnostics,
     )
 

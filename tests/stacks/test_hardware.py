@@ -288,12 +288,6 @@ def test_footer_has_no_radio_hardware_line(tmp_path, configured):
     assert "GitHub" in footer.text and foot.find("a", class_="ver")
 
 
-def test_hw_preset_label_is_friendly_never_legacy():
-    assert config.hw_preset_label("loraham") == "LoRaHAM"
-    assert config.hw_preset_label("waveshare-sx1262") == "Waveshare SX1262"
-    assert config.hw_preset_label("uputronics-ce0") == "Uputronics CE0"
-
-
 def test_dashboard_is_wide_in_single_and_dual_radio_setups(tmp_path):
     # no dash-narrow page any more; one radio is one column of the wide grid
     from lhpc.adapters.web.app import create_app
