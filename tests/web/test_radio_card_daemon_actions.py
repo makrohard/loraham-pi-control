@@ -85,8 +85,8 @@ def test_an_unknown_or_disabled_rid_is_refused_and_nothing_runs(tmp_path, monkey
     for op in ("start", "stop"):
         r = c.post("/action", data={"_csrf": csrf(c), "op": op, "target": "daemon@r9", "from": "dash"},
                    follow_redirects=True)
-        page = r.get_data(as_text=True)
-        assert f"Cannot {op} daemon@r9: daemon@r9: r9 " in page and "hardware list" in page
+        flash = [p.text for p in parse(r.get_data(as_text=True)).find("p", class_="flash")]
+        assert any(f"Cannot {op} daemon@r9: daemon@r9: r9 " in m and "hardware list" in m for m in flash), flash
     assert spawns == [] and stops == []
 
 
@@ -100,8 +100,8 @@ def test_a_rid_on_a_stack_with_no_such_instance_is_refused_and_on_another_operat
     r = c.post("/action", data={"_csrf": csrf(c), "op": "start", "target": "meshcom@r2"}, follow_redirects=True)
     assert "Cannot start meshcom@r2: meshcom@r2: meshcom runs on 433 MHz, r2 is on 868 MHz." in r.get_data(as_text=True)
     r = c.post("/action", data={"_csrf": csrf(c), "op": "start", "target": "kiss@r9"}, follow_redirects=True)
-    page = r.get_data(as_text=True)
-    assert "Cannot start kiss@r9: kiss@r9: r9 " in page and "hardware list" in page
+    flash = [p.text for p in parse(r.get_data(as_text=True)).find("p", class_="flash")]
+    assert any("Cannot start kiss@r9: kiss@r9: r9 " in m and "hardware list" in m for m in flash), flash
     assert c.post("/action", data={"_csrf": csrf(c), "op": "install", "target": "daemon", "rid": "r1"}).status_code == 400
     assert spawns == [] and stops == []
 

@@ -94,8 +94,8 @@ def test_a_target_on_a_radio_off_the_list_is_refused_and_nothing_runs(tmp_path, 
     spawns = _spy_spawns(monkeypatch)
     r = c.post("/action", data={"_csrf": csrf(c), "op": "restart", "target": "kiss@r9", "from": "dash"},
                follow_redirects=True)
-    page = r.get_data(as_text=True)
-    assert spawns == [] and "Cannot restart kiss@r9: kiss@r9: r9 " in page and "hardware list" in page
+    flash = [p.text for p in parse(r.get_data(as_text=True)).find("p", class_="flash")]
+    assert spawns == [] and any("Cannot restart kiss@r9: kiss@r9: r9 " in m and "hardware list" in m for m in flash), flash
 
 
 

@@ -794,7 +794,7 @@ def test_the_admission_wait_is_its_deadline_on_the_injected_clock(tmp_path, cloc
     svc = _svc(tmp_path, {})
     monkeypatch.setattr(reslock, "operation_lock", _busy(lambda: {"pid": os.getpid()}))
     res = kill.kill(svc, "kiss", apply=True)
-    assert not res.ok and "in time" in res.summary and clock.t < svc._SELF_LOCK_WAIT_S + 0.05
+    assert not res.ok and "did not finish in time" in res.summary and clock.t < svc._SELF_LOCK_WAIT_S + 0.05
 
 
 @pytest.mark.parametrize("running, says", [

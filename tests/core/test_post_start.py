@@ -1636,7 +1636,7 @@ def test_required_post_start_refuses_without_a_verified_main_binding(tmp_path):
     life = _real_life(tmp_path)
     jr = life.run_required_post_start(STK, _req_comp())
     assert jr.state == JobState.FAILED and not jr.ok
-    assert any("not recorded as started" in t for t in jr.tail)
+    assert any("could not be verified" in t for t in jr.tail)
 
 
 def test_required_sidecar_leaf_is_unique_per_launch():

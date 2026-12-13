@@ -1194,8 +1194,8 @@ def op_check(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
                           list_foreign_tables(sysx) or [], run_dir=run_dir)
             return EXIT_FAIL
         if snap.get("protocol") != PROTOCOL_VERSION:
-            write_receipt(sysx, "error", "the installed firewall helper does not match this LHPC "
-                          "— setup/update required", "", "", [], run_dir=run_dir)
+            write_receipt(sysx, "error", "helper/model protocol mismatch — setup/update "
+                          "required", "", "", [], run_dir=run_dir)
             return EXIT_PROTOCOL
         verdict, detail = _verify_snapshot_live(sysx, snap)
         write_receipt(sysx, verdict, detail, snap["intent_hash"], snap["model_hash"],
@@ -1284,14 +1284,14 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         if mstate == "present-invalid":
             # Corrupt ownership metadata: NEVER mint a fresh id over it (that would strand the
             # existing owned table). Fail closed with zero writes.
-            print("ownership metadata is present but unreadable — refusing")
+            print("ownership metadata is present but unreadable — refusing (fail closed)")
             return EXIT_INTERNAL
         if mstate == "absent":
             # Mint a new ownership id ONLY after proving the live table is ALSO absent — otherwise
             # a pre-existing owned/foreign inet lhpc table would be orphaned or clobbered.
             st0, _ = live_table_state(sysx, "lhpc-owned:")     # empty id matches no real table
             if st0 == "error":
-                print("could not inspect the live table — refusing")
+                print("could not inspect the live table — refusing (fail closed)")
                 return EXIT_INTERNAL
             if st0 != "absent":
                 print("a table inet lhpc exists but there is no ownership metadata — refusing")
@@ -1300,7 +1300,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             os.makedirs(etc_dir, exist_ok=True)
             atomic_write(p["meta"], json.dumps(meta, sort_keys=True), 0o644)
         if meta.get("protocol") != PROTOCOL_VERSION:
-            print("the installed firewall helper does not match this LHPC — setup/update required")
+            print("helper/model protocol mismatch — setup/update required")
             return EXIT_PROTOCOL
         comment = f"lhpc-owned:{meta['ownership_id']}"
         state, _listing = live_table_state(sysx, comment)
@@ -1316,7 +1316,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             # failed apply would take the first-install branch and DESTROY the existing owned table
             # instead of restoring the ruleset it was supposed to hold. Refuse at entry (zero
             # writes) — never trade restorable state for a teardown.
-            print("accepted snapshot is present but unreadable — refusing apply")
+            print("accepted snapshot is present but unreadable — refusing apply (fail closed)")
             return EXIT_INTERNAL
         if state == "ours" and sstate == "absent":
             # An LHPC-OWNED live table with NO accepted snapshot is an inconsistent state (a prior
@@ -1353,8 +1353,8 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         for name, text in (("snapshot", snap_json), ("journal", journal)):
             size = len(text.encode("utf-8"))
             if size > MAX_SNAPSHOT_BYTES:      # its reader could not read it back: refuse, nothing changed
-                print(f"candidate refused: the {name} would be {size} bytes, over the "
-                      f"{MAX_SNAPSHOT_BYTES}-byte limit — nothing was changed")
+                print(f"candidate refused: the {name} would be {size} bytes, over MAX_SNAPSHOT_BYTES "
+                      f"({MAX_SNAPSHOT_BYTES}) — nothing was changed")
                 return EXIT_CANDIDATE
         atomic_write(p["journal"], json.dumps({**jrec, "phase": "begin"}, sort_keys=True), 0o600)
         atomic_write(staged, snap_json, 0o644)
@@ -1403,8 +1403,8 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
                       list_foreign_tables(sysx) or [], transitional=transitional,
                       run_dir=run_dir)
         _durable_unlink(p["journal"])
-        print("applied and live-verified" + (" (TRANSITIONAL — after the listener move, run the "
-              "firewall cleanup command shown on the Firewall page)" if transitional else ""))
+        print("applied and live-verified" + (" (TRANSITIONAL — run the cleanup apply "
+              "after the listener move completes)" if transitional else ""))
         return EXIT_OK
     return _locked(sysx, p, True, _run)
 
@@ -1417,7 +1417,7 @@ def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     def _run():
         mstate, meta = _read_json_state(p["meta"])
         if mstate == "present-invalid":
-            print("ownership metadata is present but unreadable — refusing reset")
+            print("ownership metadata is present but unreadable — refusing reset (fail closed)")
             return EXIT_INTERNAL
         # Ownership check covers the missing-metadata case too: without a metadata ownership id
         # the comment can't match any real table, so a live inet lhpc table reads 'not-owned'
@@ -1428,7 +1428,7 @@ def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
             print("live table inet lhpc is NOT provably lhpc's — refusing to delete it")
             return EXIT_NOT_OWNED
         if state == "error":
-            print("could not inspect the live table — refusing reset")
+            print("could not inspect the live table — refusing reset (fail closed)")
             return EXIT_INTERNAL
         atomic_write(p["journal"], json.dumps(
             {"op": "reset", "phase": "begin", "meta": meta}, sort_keys=True), 0o600)

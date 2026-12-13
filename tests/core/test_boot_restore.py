@@ -602,7 +602,7 @@ def test_driver_hook_never_ran_leaves_item_pending(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "start", _stub_start(calls, ok=False, call_hook=False))
     res = svc.boot_restore_run()
     assert res.ok is False and res.data.get("driver_completed") is True
-    assert "pending" in res.summary and "restart lhpc-boot-restore" in res.summary
+    assert "pending" in res.summary and "systemctl --user restart lhpc-boot-restore" in res.summary
     assert path.exists()                                  # NOT consumed
     j = _journal_on_disk(tmp_path)
     assert [i["state"] for i in j["items"]] == ["pending"]
@@ -1990,7 +1990,7 @@ def test_a_start_refused_before_the_claim_names_its_reason(tmp_path, monkeypatch
     monkeypatch.setattr(ControllerService, "start",
                         _stub_start(calls, ok=False, call_hook=False, summary="Cannot start kiss: busy"))
     res = svc.boot_restore_run()
-    assert not res.ok and "1 pending" in res.summary and "restart lhpc-boot-restore" in res.summary
+    assert not res.ok and "1 pending" in res.summary and "systemctl --user restart lhpc-boot-restore" in res.summary
     assert "kiss@r1 not attempted — Cannot start kiss: busy" in res.summary
     (item,) = _journal_on_disk(tmp_path)["items"]
     assert item["state"] == "pending" and item["result"] == {"ok": False,

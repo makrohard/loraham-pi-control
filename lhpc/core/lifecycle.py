@@ -910,7 +910,7 @@ class Lifecycle:
         # failure that gates the main VERIFIED result.
         binding = self._binding_for(comp.id, band, inst)
         if binding is None:
-            return PostStartSchedule(False, "the main process is not recorded as started — "
+            return PostStartSchedule(False, "main process could not be verified — "
                                      "post-start not run", unverified=True)
         # Unique runtime-owned launcher so concurrent post-start actions never
         # overwrite each other (written via the safe no-follow path API). The uid-scoped
@@ -1063,7 +1063,7 @@ class Lifecycle:
         binding = self._binding_for(comp.id, band, inst)
         if binding is None:
             return JobResult(name=f"post-{comp.id}", state=JobState.FAILED, returncode=1,
-                             log_path="", tail=["the main process is not recorded as started — "
+                             log_path="", tail=["main process could not be verified — "
                                                 "post-start not run"])
         result = self.paths.under("state", "post", self.required_result_leaf(binding))
         try:
