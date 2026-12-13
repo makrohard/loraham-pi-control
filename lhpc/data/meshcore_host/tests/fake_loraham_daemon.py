@@ -104,8 +104,6 @@ class FakeLoRaHAMDaemon:
         # lets a virtual ether cross-link two fake daemons into a two-node link.
         self.on_tx = None
         self._tx_condition = asyncio.Condition()
-        self._data_connected = asyncio.Event()
-        self._config_connected = asyncio.Event()
 
     async def start(self):
         for path in (self.data_socket, self.config_socket):
@@ -172,14 +170,6 @@ class FakeLoRaHAMDaemon:
         self.config_writer.write(line.encode("ascii"))
         await self.config_writer.drain()
 
-    async def set_status(self, *, tx=None, cad=None):
-        if tx is not None:
-            self.tx = tx
-            await self._send_config_line(f"TX={1 if tx else 0}\n")
-        if cad is not None:
-            self.cad = cad
-            await self._send_config_line(f"CAD={1 if cad else 0}\n")
-
     def set_tx_result(self, *, status=None, flags=None, respond=None,
                       payload_len=None):
         if status is not None:
@@ -209,20 +199,6 @@ class FakeLoRaHAMDaemon:
         self.data_writer.write(frame)
         await self.data_writer.drain()
 
-    async def send_tx_result(self, *, status=0, flags=0, seq=0):
-        # Server-side unsolicited TX_RESULT (e.g. a late result), delivered
-        # daemon -> client so it reaches the client's _data_reader_loop().
-        if self.data_writer is None:
-            return
-        payload = bytes([
-            status & 0xFF,
-            flags & 0xFF,
-            seq & 0xFF,
-            (seq >> 8) & 0xFF,
-        ])
-        self.data_writer.write(self._frame(FRAMED_DATA_TYPE_TX_RESULT, payload))
-        await self.data_writer.drain()
-
     async def send_raw(self, data):
         """Inject raw bytes into the data stream (malformed-frame tests)."""
         if self.data_writer is None:
@@ -233,7 +209,6 @@ class FakeLoRaHAMDaemon:
     async def drop_data_connection(self):
         """Close the daemon side of the data socket (socket-loss tests)."""
         writer, self.data_writer = self.data_writer, None
-        self._data_connected.clear()
         if writer is not None:
             writer.close()
             try:
@@ -247,12 +222,6 @@ class FakeLoRaHAMDaemon:
                 self._tx_condition.wait_for(lambda: payload in self.tx_packets),
                 timeout=timeout,
             )
-
-    async def wait_data_connection(self, timeout=1.0):
-        await asyncio.wait_for(self._data_connected.wait(), timeout=timeout)
-
-    async def wait_config_connection(self, timeout=1.0):
-        await asyncio.wait_for(self._config_connected.wait(), timeout=timeout)
 
     async def _send_tx_result(self):
         if self.data_writer is None:
@@ -275,7 +244,6 @@ class FakeLoRaHAMDaemon:
 
     async def _handle_config(self, reader, writer):
         self.config_writer = writer
-        self._config_connected.set()
         buffer = bytearray()
 
         try:
@@ -304,7 +272,6 @@ class FakeLoRaHAMDaemon:
         finally:
             if self.config_writer is writer:
                 self.config_writer = None
-                self._config_connected.clear()
             writer.close()
             try:
                 await writer.wait_closed()
@@ -313,7 +280,6 @@ class FakeLoRaHAMDaemon:
 
     async def _handle_data(self, reader, writer):
         self.data_writer = writer
-        self._data_connected.set()
 
         try:
             while True:
@@ -342,7 +308,6 @@ class FakeLoRaHAMDaemon:
         finally:
             if self.data_writer is writer:
                 self.data_writer = None
-                self._data_connected.clear()
             writer.close()
             try:
                 await writer.wait_closed()
