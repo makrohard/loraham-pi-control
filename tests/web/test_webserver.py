@@ -1564,7 +1564,6 @@ def test_verify_static_checks_and_persists_evidence(tmp_path):
     assert c["client_ca"] == "ok" and c["crl"] == "ok"
     # live effective checks are honestly unproven; remote is NOT reported active
     assert ev["effective"]["remote_listener"] is False
-    assert ev["effective"]["revocation_enforced"] is None
     # persisted + surfaced through monitor
     assert webserver.read_evidence(paths)["checked_at"] == ev["checked_at"]
     assert webserver.monitor_view(paths, cfg)["last_verified"] == ev["checked_at"]

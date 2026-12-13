@@ -1428,7 +1428,7 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
     # The console's listener scope IS provable here — from /proc/net/tcp (local evidence, NOT a
     # network/subprocess probe), the same source already used for the stack-proxy upstreams above.
     # HTTPS-cert presentation / mTLS behaviour / revocation enforcement still need a real client
-    # handshake, so those stay null (honestly unproven without opt-in integration).
+    # handshake, so they are not recorded (the note says so).
     console_scope = listener_scope(system, cfg.port)         # "exposed" | "loopback" | "absent"
     # F3: the DESIRED remote-exposure MUST match the EFFECTIVE listener EXACTLY. A bind change
     # applied via `nginx -s reload` cannot rebind a socket the old worker still holds, so the master
@@ -1442,9 +1442,6 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
     effective = {
         "remote_listener": console_scope == "exposed",       # bound off-loopback == remotely reachable
         "listener_scope": console_scope,
-        "https_presented_expected_cert": None,
-        "access_mode_verified": None,
-        "revocation_enforced": None,
         "note": "listener scope proven from /proc; HTTPS cert / mTLS / revocation require integration proof",
     }
     evidence = {
