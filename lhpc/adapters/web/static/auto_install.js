@@ -96,7 +96,7 @@
         if (log.offset < offset) { offset = 0; logbox.textContent = ""; }
         if (log.data) {
           var stick = atBottom();
-          if (log.offset - (log.data ? log.data.length : 0) === 0 && offset !== 0) {
+          if (log.offset - log.data.length === 0 && offset !== 0) {
             logbox.textContent = "";                 // server restarted the cursor
           }
           logbox.textContent += log.data;
