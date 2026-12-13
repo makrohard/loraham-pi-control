@@ -517,7 +517,7 @@ def test_config_path_cannot_escape_via_band_or_id(tmp_path):
 def test_get_daemon_config_is_read_only(tmp_path, web):
     # ReadOnlyGuard refuses daemon_set (a marked writer); loading the daemon's Settings must never call it.
     r = _daemon_client(web, tmp_path, guard=True).get("/stacks?cfg=daemon")
-    assert r.status_code == 200 and 'id="stack-settings-daemon' in r.get_data(as_text=True)   # Settings rendered
+    assert r.status_code == 200 and parse(r.get_data(as_text=True)).present("stack-settings-daemon")   # Settings rendered
 
 
 def test_multi_band_config_stored_per_radio(web, csrf):

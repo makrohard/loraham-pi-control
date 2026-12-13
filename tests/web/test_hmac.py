@@ -75,6 +75,7 @@ def test_secret_value_never_appears_in_action_results(tmp_path):
     # each action is checked against its own token, over the whole result (summary, details, data, next commands)
     for action in ("enable", "renew"):
         r = svc.hmac_set_secret("meshcom", action)
+        assert r.ok, action
         token = xr.read_text().strip()
         assert token and token not in repr(r), action
 

@@ -31,7 +31,7 @@ def test_interactive_console_rejects_rebinding_host(tmp_path, web):
 
 
 def test_post_cannot_mutate_config_through_hostile_host(tmp_path, web, csrf):
-    c = _client(web, tmp_path, guard=True)            # a writing entry reached = AssertionError
+    c = _client(web, tmp_path, guard=True)            # a writing entry reached = test failure
     token = csrf(c)                            # obtained via a legitimate (localhost) request
     r = c.post("/action", data={"_csrf": token, "op": "start", "target": "daemon"},
                headers={"Host": "attacker.rebind"})
