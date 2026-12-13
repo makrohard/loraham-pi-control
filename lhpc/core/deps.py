@@ -558,8 +558,8 @@ def time_source_setup_sh() -> str:
         + fake_hwclock_default_text()
         + "LHPC_FAKE_HWCLOCK\n"
         "if ! command -v fake-hwclock >/dev/null 2>&1; then\n"
-        "  echo \"[bootstrap-deps] ERROR: fake-hwclock is not installed, so the clock falls back to\" >&2\n"
-        "  echo \"[bootstrap-deps]        a fixed old date at every reboot: sudo apt install fake-hwclock\" >&2\n"
+        "  echo \"[bootstrap-deps] ERROR: fake-hwclock is missing; the clock may be wrong after reboot. "
+        "Run: sudo apt install fake-hwclock\" >&2\n"
         "  TS_FAILED=1\n"
         "fi\n"
         "\n"

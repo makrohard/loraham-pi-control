@@ -738,8 +738,7 @@ install -D -m 0644 /dev/stdin "$FAKE_HWCLOCK_DEFAULT" <<'LHPC_FAKE_HWCLOCK'
 FORCE=true
 LHPC_FAKE_HWCLOCK
 if ! command -v fake-hwclock >/dev/null 2>&1; then
-  echo "[bootstrap-deps] ERROR: fake-hwclock is not installed, so the clock falls back to" >&2
-  echo "[bootstrap-deps]        a fixed old date at every reboot: sudo apt install fake-hwclock" >&2
+  echo "[bootstrap-deps] ERROR: fake-hwclock is missing; the clock may be wrong after reboot. Run: sudo apt install fake-hwclock" >&2
   TS_FAILED=1
 fi
 

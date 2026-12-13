@@ -1753,7 +1753,7 @@ def test_time_source_keeps_the_last_known_time_forward_only(tmp_path):
 def test_a_missing_fake_hwclock_fails_the_time_source_setup(tmp_path):
     r, _cfg, _apt, _um = _run(tmp_path, _ARGS, fake_hwclock_absent=True)
     assert r.returncode != 0
-    assert "fake-hwclock is not installed" in r.stderr
+    assert "fake-hwclock is missing" in r.stderr
 
 
 def test_time_source_is_idempotent(tmp_path):
