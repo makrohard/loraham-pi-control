@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.10
+
+0.16.10 is a patch release; nothing breaks.
+
+- No change in how LHPC works on a box or PC (internal clean-up only).
+
 ## 0.16.9
 
 0.16.9 is a patch release; nothing breaks.
