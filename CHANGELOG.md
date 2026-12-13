@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- MeshCore: after this update the stack page says *Rebuild available* (the bundled host's code was tidied, no
+  change in behaviour); MeshCore still starts as built, and Build picks the change up.
+
 ## 0.16.8
 
 0.16.8 is a patch release; nothing breaks.

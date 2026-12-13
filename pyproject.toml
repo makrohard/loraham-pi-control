@@ -104,10 +104,8 @@ markers = [
 
 [tool.ruff]
 # The MeshCore host application shipped as package data is a SEPARATE installable
-# package (its own pyproject, installed into the stack venv, style aligned with its
-# openhop_core dependency, target Python >=3.10). It is linted as its own project,
-# not against lhpc's frozen rule set.
-extend-exclude = ["lhpc/data/meshcore_host"]
+# package (its own pyproject, installed into the stack venv, target Python >=3.10). It is
+# linted with lhpc's rules by CI's `ruff check lhpc` (two host exceptions: per-file-ignores).
 
 [tool.ruff.lint]
 # The rule set is FROZEN EXPLICITLY so the ruff version can float without CI going red — a ruff
@@ -180,3 +178,6 @@ ignore = [
 # The detached post-start runner, moved as it is from a string in commands.py (stdlib only, run by the
 # system python3): style in a script whose written text stays as it is.
 "lhpc/core/post_runner.py" = ["UP031", "E731", "E401", "I001", "PIE810", "PLW1510"]
+# The MeshCore host: UP041 off because it supports Python 3.10, where asyncio.TimeoutError is not the
+# builtin TimeoutError; TRY400 off because its error lines stay one line, no traceback in its log.
+"lhpc/data/meshcore_host/**" = ["UP041", "TRY400"]

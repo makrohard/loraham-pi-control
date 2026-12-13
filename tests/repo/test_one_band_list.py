@@ -12,7 +12,7 @@ import repo_paths
 
 ROOT = repo_paths.REPO
 SCANNED = ("lhpc", "demo/lhpc_demo", "testlab/lhpc_testlab")
-SKIP = ("lhpc/data/meshcore_host/",)                 # a separate package (pyproject [tool.ruff] extend-exclude)
+SKIP = ("lhpc/data/meshcore_host/",)                 # a separate package: its own pyproject, tests and Python floor
 _Q = "[\"']"                                         # either quote
 PATTERNS = (re.compile(rf"{_Q}433{_Q}\s*,\s*{_Q}868{_Q}|{_Q}868{_Q}\s*,\s*{_Q}433{_Q}"),
             re.compile(r"433\|868|868\|433"),
