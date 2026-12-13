@@ -135,7 +135,8 @@ def _named(job: dict, name: str) -> dict:
 
 def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_runs():
     jobs = _jobs()
-    assert set(jobs) == {"testlab", "testlab-x86", "release-verify", "release-verify-x86", "slow-build"}
+    assert set(jobs) == {"testlab", "testlab-x86", "release-verify", "release-verify-x86", "slow-build",
+                         "lighthouse", "lighthouse-merge"}
     arm, x86 = jobs["testlab"], jobs["testlab-x86"]
     assert (arm["runs-on"], arm["timeout-minutes"]) == ("ubuntu-24.04-arm", 120)
     assert not {"if", "continue-on-error", "strategy"} & set(arm), sorted(arm)
@@ -148,7 +149,7 @@ def test_the_x86_leg_runs_the_testlab_steps_on_an_x86_runner_outside_release_run
     assert release, jobs["release-verify"]["if"]
     assert x86["if"] == "${{ !(" + release.group(1) + ") }}"
     assert [n for n, j in jobs.items() if "continue-on-error" in j] == ["testlab-x86"]
-    assert [n for n, j in jobs.items() if "strategy" in j] == []
+    assert [n for n, j in jobs.items() if "strategy" in j] == ["lighthouse"]      # its page shards
     assert jobs["slow-build"]["needs"] == "testlab"
 
 

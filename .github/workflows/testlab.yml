@@ -33,6 +33,10 @@ on:
         description: "run the PC check: the release-verification steps on an x86_64 runner, in a run of their own"
         type: boolean
         default: false
+      lighthouse_record:
+        description: "with release_verify: the Lighthouse check records the runner's scores (lighthouse-record artifact) instead of comparing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -444,6 +448,135 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps: *release-steps
+
+  lighthouse:
+    # The Lighthouse release check (docs/testlab.md "Lighthouse release check"): every console page in
+    # testlab/lighthouse/pages.txt, mobile and desktop, served by the simulated lab, against its recorded row in
+    # testlab/lighthouse/scores.json; a score below its row fails. The same triggers as release-verify. x86_64:
+    # Chrome for Testing has no linux-arm64 build. Shard i takes the pages.txt lines i, i+n, ... (n = the matrix
+    # size; raise it when a shard nears its timeout); fail-fast off, so a red shard never cancels the others and
+    # lighthouse-merge still gets every shard's rows. A dispatch with `lighthouse_record=true` records the
+    # runner's own scores instead of comparing (the reviewed scores.json comes from lighthouse-merge's artifact).
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.release_verify }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - name: Install LHPC, Lighthouse and Chrome for Testing (transfer backoff)
+        # Exact versions: Lighthouse and the browser installer from package-lock.json, Chrome from chrome-version.
+        run: |
+          . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          backoff python -m pip install .
+          cd testlab/lighthouse
+          backoff npm ci --no-audit --no-fund
+          backoff npx @puppeteer/browsers install "chrome@$(cat chrome-version)" --path "$RUNNER_TEMP/browsers"
+          chrome=$(find "$RUNNER_TEMP/browsers" -path '*/chrome-linux64/chrome' -type f)
+          if [ "$(printf '%s\n' "$chrome" | wc -l)" != 1 ] || [ ! -x "$chrome" ]; then
+            echo "::error::no single Chrome binary: $chrome"
+            exit 1
+          fi
+          echo "LH_CHROME=$chrome" >> "$GITHUB_ENV"
+
+      - name: Start the lab console
+        run: |
+          root="$RUNNER_TEMP/labroot"
+          {
+            echo "PYTHONPATH=$GITHUB_WORKSPACE/testlab"
+            echo "LHPC_SYSTEM_PROVIDER=lhpc_testlab.provider:build"
+            echo "LHPC_TESTLAB=1"
+            echo "LHPC_RUNTIME_ROOT=$root"
+            echo "LHPC_BOOT_ID_FILE=$root/state/testlab/host/boot_id"
+            echo "LHPC_FW_PATH_PREFIX=$root/state/testlab/host"
+          } >> "$GITHUB_ENV"
+          export PYTHONPATH="$GITHUB_WORKSPACE/testlab" LHPC_SYSTEM_PROVIDER=lhpc_testlab.provider:build LHPC_TESTLAB=1 \
+            LHPC_RUNTIME_ROOT="$root" LHPC_BOOT_ID_FILE="$root/state/testlab/host/boot_id" \
+            LHPC_FW_PATH_PREFIX="$root/state/testlab/host"
+          python -m lhpc_testlab init
+          python -m lhpc_testlab reset
+          nohup python -m lhpc_testlab web --port 8790 > "$RUNNER_TEMP/web.log" 2>&1 &
+          for _ in $(seq 90); do
+            curl -fs -o /dev/null http://127.0.0.1:8790/healthz && exit 0
+            sleep 1
+          done
+          echo "::error::the lab console did not answer /healthz in 90 s"; tail -n 30 "$RUNNER_TEMP/web.log"; exit 1
+
+      - name: Lighthouse, shard ${{ strategy.job-index }} of ${{ strategy.job-total }}
+        run: >-
+          python testlab/lighthouse/run.py --shard "${{ strategy.job-index }}/${{ strategy.job-total }}"
+          --base-url http://127.0.0.1:8790 --chrome-path "$LH_CHROME" --out lighthouse
+          ${{ inputs.lighthouse_record && '--record' || '' }}
+
+      - name: Shard table to the job summary
+        if: ${{ !cancelled() }}
+        run: cat lighthouse/table.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the shard's rows
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse-shard-${{ strategy.job-index }}
+          path: |
+            lighthouse/results.json
+            lighthouse/table.md
+          if-no-files-found: warn
+          retention-days: 14
+
+  lighthouse-merge:
+    # The release record of the Lighthouse check: the shards' rows joined into one table (job summary + artifact)
+    # and, in a record dispatch, into the one scores.json. Red when a page is in no shard or in two, or (compare
+    # mode) below its row. It follows lighthouse's `if` (skipped with it) and runs after a red shard. The gate is
+    # every lighthouse shard green AND this job green.
+    needs: lighthouse
+    if: ${{ !cancelled() && needs.lighthouse.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Download the shards' rows
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lighthouse-shard-*
+          path: shards
+
+      - name: Merge the shards
+        run: python testlab/lighthouse/run.py --merge shards --out lighthouse ${{ inputs.lighthouse_record && '--record' || '' }}
+
+      - name: Release record table to the job summary
+        if: ${{ !cancelled() }}
+        run: cat lighthouse/table.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the release record
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse-record
+          path: lighthouse/
+          if-no-files-found: warn
+          retention-days: 90
 
   slow-build:
     # Row C of the slow-target build proof (docs/maintenance.md, the slow-target build row): every
