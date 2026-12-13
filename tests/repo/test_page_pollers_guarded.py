@@ -4,8 +4,11 @@ is in the file. On a box whose network calls hang, an unguarded poller filled th
 one page. PAUSES lists each one's hidden-tab check the same way: a hidden tab asks nothing.
 
 A whole-directory census no driven path can prove for every script (tests/README.md rule 1, exception): a new polling
-script fails here until it is guarded and listed. Its behavioural twins are the browser tests
-testlab/tests/browser/test_poller_in_flight.py and test_dash_polling.py, which hold a request and count the next ones."""
+script fails here until it is guarded and listed. It proves only that each listed check is in the file, not that the
+script pauses and resumes right; that is shown by the behavioural twins in testlab/tests/browser:
+test_poller_in_flight.py and test_dash_polling.py (one request in flight), test_poll_cadence.py (hidden from the load,
+shown again, the cadence after it), test_gps_poll_rule.py and test_install_stacks_level.py (a closed block around it,
+an open NMEA pane after a hidden spell)."""
 import re
 
 import repo_paths
@@ -20,19 +23,21 @@ GUARDED = {                                   # file -> each poller's guard chec
     "logs.js": ("if (inFlight) return;",),
     "rflog.js": ("if (outGen === gen) return;",),
     "system.js": ("if (inflightCtl) return;",),
-    "taskbanner.js": ("if (polling) return;",),
+    "taskbanner.js": ("if (polling || document.hidden) return;",),
 }
 PAUSES = {                                    # file -> each poller's hidden-tab check, as it stands in the file
-    "auto_install.js": ("if (inFlight || document.hidden || ", "if (!document.hidden) tick();"),
+    "auto_install.js": ("if (inFlight || document.hidden || (level && !window.lhpcShown(level)))",
+                        "if (!document.hidden) { tick(); timer = setInterval(tick, interval); }"),
     "daemoncfg.js": ("if (!shown(panel)) { stop(panel); return; }",),           # lhpcShown: false on a hidden tab
     "dash.js": ("if (document.hidden || inFlight) return;", "return hosts.some(window.lhpcShown);"),
-    "gps.js": ("return window.lhpcShown(mon);", "if (document.hidden) stop();"),
-    "hmac.js": ("if (inFlight || document.hidden) return;", "if (!document.hidden) tick();"),
+    "gps.js": ("return window.lhpcShown(mon);", "if (document.hidden) stop();",
+               "else if (nmeaOpen() && nmeaTimer === null && !nmeaInFlight) nmeaTick();"),   # shown: NMEA restarts
+    "hmac.js": ("if (inFlight || document.hidden) return;", "if (!document.hidden && !reloaded) { tick();"),
     "logs.js": ("if (!document.hidden) { poll();",),
     "rflog.js": ("if (!document.hidden) { poll();",),
     "system.js": ("if (document.hidden) stop(); else start();", "if (box.open && !document.hidden) start();",
                   "box.open && !document.hidden ? start() : stop();"),
-    "taskbanner.js": ("if (reloading || document.hidden) return;",),
+    "taskbanner.js": ("if (reloading || document.hidden) return;", "if (polling || document.hidden) return;"),
 }
 TIMER = re.compile(r"\bset(Interval|Timeout)\(")
 

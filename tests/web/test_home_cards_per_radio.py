@@ -3,6 +3,7 @@ its radio's own (radio_overview), then the §6 stray band daemons (stray_daemons
 listed but none enabled the banner says so (the former per-band card hint, DEC-W384cl); without a radio the "No radio
 configured" card says it, alone. Driven through the rendered page."""
 import dataclasses
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -133,7 +134,7 @@ def test_every_movable_card_has_one_move_button_outside_its_details(web, tmp_pat
         assert len(scope.find("button", class_="dnd-move")) == 1, card["data-card"]
         assert not any(doc.within(d).find("button", class_="dnd-move") for d in scope.find("details")), card["data-card"]
     srcs = [s["src"] for s in doc.find("script") if (s["src"] or "").split("?")[0].endswith("/dashdnd.js")]
-    assert len(srcs) == 1 and srcs[0].startswith("/static/dashdnd.js?v="), srcs   # rule-10: a versioned URL: the fixed path and a generated file hash
+    assert len(srcs) == 1 and re.fullmatch(r"/static/dashdnd\.js\?v=[0-9a-f]{12}", srcs[0]), srcs   # rule-10: a versioned URL: the fixed path and a generated file hash
 
 
 def _none_card(doc):

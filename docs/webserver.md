@@ -28,7 +28,7 @@ itself: [operations](operations.md).
 `bind = 127.0.0.1`, `port = 8443`, HTTPS, loopback clients need no client certificate, remote
 exposure off. Change the port with `lhpc webserver configure --port <n>` (accepted `1–65535`;
 the rootless nginx can bind only `≥ 1024`). This page uses `8443`. Nginx compresses the answers
-under `/static/` (scripts and styles); pages and data go out uncompressed.
+under `/static/` (scripts, styles and a missing file's error page); pages and data go out uncompressed.
 
 ## First-time bootstrap
 

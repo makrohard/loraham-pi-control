@@ -97,7 +97,11 @@
 
   // 1 s poll (smoother than auto-install's 2 s): the poller runs ONLY while the run is live, then reloads
   // once to the collapsed historical view — so the faster cadence never outlives the run.
-  timer = setInterval(tick, 1000);
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // shown: one now
-  tick();
+  function run() {                                    // shown (or loaded): one now, then a fresh interval from it
+    clearInterval(timer);
+    timer = null;
+    if (!document.hidden && !reloaded) { tick(); timer = setInterval(tick, 1000); }
+  }
+  document.addEventListener("visibilitychange", run);
+  run();
 })();

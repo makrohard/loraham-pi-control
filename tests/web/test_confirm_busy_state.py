@@ -7,6 +7,8 @@ hands the script, for every op whose confirm page renders the form.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 from htmlq import parse
 
@@ -44,7 +46,7 @@ def test_the_confirmed_form_names_its_busy_label(web, csrf, op):
 @pytest.mark.parametrize("op", sorted(OPS))
 def test_the_confirm_page_loads_the_busy_script(web, csrf, op):
     doc = _confirm_page(web, csrf, op, OPS[op][0])
-    assert any((s["src"] or "").startswith("/static/confirm.js?v=") for s in doc.find("script"))   # rule-10: a versioned URL: the fixed path and a generated file hash
+    assert any(re.fullmatch(r"/static/confirm\.js\?v=[0-9a-f]{12}", s["src"] or "") for s in doc.find("script"))   # rule-10: a versioned URL: the fixed path and a generated file hash
 
 
 def test_control_cancel_stays_a_link_outside_the_busy_form(web, csrf):

@@ -49,6 +49,7 @@
                                  ? "several GPS data sources — combined NMEA not shown"
                                  : "no NMEA stream in this state");
     else if (d.source === "nmea" && nmeaOpen()) renderNmeaLines(d.nmea || []);
+    else if (nmeaOpen() && nmeaTimer === null && !nmeaInFlight) nmeaTick();   // shown again: restart the stopped stream
   }
 
   function renderSky(d) {

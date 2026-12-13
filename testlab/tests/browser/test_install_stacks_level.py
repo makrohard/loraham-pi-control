@@ -58,6 +58,13 @@ def test_the_level_body_is_wired_on_its_open_and_polls_only_while_open(tmp_path,
     page.click(f"{LEVEL} > summary")                             # reopened: the next tick asks again
     with page.expect_request("**/api/auto-install*"):
         page.clock.run_for(2000)
+    page.click("#controller-install > summary")                  # the level around it closed (G2 883 B5): the
+    assert page.eval_on_selector(LEVEL, "d => d.open")           # level keeps its own open flag, but is not shown
+    page.evaluate("() => 0")
+    n = len(polls)
+    page.clock.run_for(10000)
+    page.evaluate("() => 0")
+    assert len(polls) == n, polls[n:]                            # a level inside a closed one asks nothing
 
 
 def test_a_start_from_the_level_returns_to_it_open_with_its_message(tmp_path, monkeypatch, flask_page):

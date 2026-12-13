@@ -163,19 +163,30 @@ def _hidden_counted(path, init=""):
     """An init script: the tab is hidden from the start and each fetch of `path` is counted (`__polls`) at the call
     itself, so a count needs no network round trip."""
     return (init + "Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});"
-            " window.__polls = 0; var realFetch = window.fetch;"
-            " window.fetch = function (u) { if (String(u).startsWith(" + json.dumps(path) + ")) window.__polls++;"
-            " return realFetch.apply(this, arguments); };")
+            " window.__polls = 0; window.__done = 0; var realFetch = window.fetch;"
+            " window.fetch = function (u) { var p = realFetch.apply(this, arguments);"
+            " if (String(u).startsWith(" + json.dumps(path) + ")) {"
+            " window.__polls++; p.then(function () { window.__done++; }, function () { window.__done++; }); }"
+            " return p; };")
 
 
-def _hidden_then_shown(page, ms):
-    """`ms` of the page's time with the tab hidden -> no request; shown -> exactly one request at once."""
-    now = page.evaluate("() => Date.now()") / 1000
-    page.clock.pause_at(now + 1)
+def _hidden_then_shown(page, ms, cadence=None):
+    """On a clock paused before the load: `ms` of the page's time with the tab hidden -> no request; shown -> exactly
+    one request at once, and (`cadence`) the next only a full cadence after it: `ms` is off the load's grid, so an
+    interval kept from the load would ask sooner (G2 883 B2)."""
     page.clock.run_for(ms)
     assert page.evaluate("() => window.__polls") == 0                   # nothing while hidden, the load included
     page.evaluate(_HIDE, False)                                         # in front again
     assert page.evaluate("() => window.__polls") == 1                   # one request at once
+    if cadence is None:
+        return
+    page.wait_for_function("() => window.__done === 1", timeout=15000)  # its answer is back
+    page.route("**/__settled__", lambda route: route.fulfill(status=204, body=""))
+    _settle(page)                                                       # and handled: the request is no longer out
+    page.clock.run_for(cadence - 100)
+    assert page.evaluate("() => window.__polls") == 1                   # no second request before the full cadence
+    page.clock.run_for(200)
+    assert page.evaluate("() => window.__polls") == 2
 
 
 def test_a_live_auto_install_asks_nothing_while_its_tab_is_hidden_and_once_when_shown(tmp_path, flask_page):
@@ -186,8 +197,8 @@ def test_a_live_auto_install_asks_nothing_while_its_tab_is_hidden_and_once_when_
                                      procident.proc_identity(os.getpid()), phase="spawned")
     assert ok
     page, _posts = flask_page(path="/auto-install", api={"/api/auto-install": {"run_id": "", "spawn_live": True}},
-                              clock=True, init_script=_hidden_counted("/api/auto-install"))
-    _hidden_then_shown(page, 6000)                                      # three 2 s ticks
+                              clock="paused", init_script=_hidden_counted("/api/auto-install"))
+    _hidden_then_shown(page, 6700, cadence=2000)                        # three 2 s ticks, shown off their grid
 
 
 def test_a_live_hmac_run_asks_nothing_while_its_tab_is_hidden_and_once_when_shown(tmp_path, monkeypatch, flask_page):
@@ -203,16 +214,25 @@ def test_a_live_hmac_run_asks_nothing_while_its_tab_is_hidden_and_once_when_show
     monkeypatch.setattr(ControllerService, "log_running", lambda self, *a, **k: True)
     page, _posts = flask_page(path="/stacks/meshcom/hmac/renew",
                               api={"/api/hmac-apply": {"run_id": "a" * 32, "state": {"phase": "running"}}},
-                              clock=True, init_script=_hidden_counted("/api/hmac-apply"))
+                              clock="paused", init_script=_hidden_counted("/api/hmac-apply"))
     assert page.get_attribute("#hmac-run", "data-run") == "a" * 32     # the live run's page
-    _hidden_then_shown(page, 6000)                                      # six 1 s ticks
+    _hidden_then_shown(page, 6700, cadence=1000)                        # six 1 s ticks, shown off their grid
 
 
 def test_a_remembered_system_box_on_a_hidden_tab_asks_once_when_shown(page):
     # the box opens from its remembered state at load; a hidden tab asks nothing, and shown it asks at once
-    page.clock.install()
+    _paused_clock(page)
     page.add_init_script(_hidden_counted("/api/system", "localStorage.setItem('lhpc:sysbox', '1');"))
     page.goto(page.lab_base + "/", wait_until="load")
     assert page.evaluate("() => document.getElementById('sysbox').open")
     _hidden_then_shown(page, 6000)                                      # three 2 s polls
+
+
+def test_the_task_banner_on_a_hidden_tab_asks_nothing_from_the_load_on_and_once_when_shown(page):
+    # G2 883 B3: the banner's first check at load is a request too; a page loaded in a background tab asks nothing
+    _paused_clock(page)
+    page.add_init_script(_hidden_counted("/api/tasks"))
+    page.goto(page.lab_base + "/", wait_until="load")
+    assert page.locator("script[src^='/static/taskbanner.js']").count() == 1   # Home carries the banner
+    _hidden_then_shown(page, 31000)                                     # two 15 s checks
 

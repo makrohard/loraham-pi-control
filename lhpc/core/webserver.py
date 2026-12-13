@@ -944,6 +944,7 @@ http {{
         location /static/ {{
             if ($lhpc_need_auth) {{ return 403; }}
             gzip on;
+            gzip_vary on;
             gzip_types text/css text/javascript application/javascript;
             proxy_pass http://lhpc_waitress;
 {_PROXY_TO_APP}        }}

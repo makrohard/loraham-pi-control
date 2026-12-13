@@ -1898,7 +1898,8 @@ def test_only_scripts_and_styles_go_out_compressed(tmp_path, kw):
     conf = _render(tmp_path, **kw)
     locs = dict(_console_locations(conf))
     static, root = locs["/static/"], locs["/"]
-    assert static == [_GATE, "gzip on;", _GZIP_TYPES, "proxy_pass http://lhpc_waitress;"] + root[3:]   # gated as `/`
+    assert static == [_GATE, "gzip on;", "gzip_vary on;", _GZIP_TYPES,              # Vary: Accept-Encoding, so a
+                      "proxy_pass http://lhpc_waitress;"] + root[3:]   # cache keeps both forms apart; gated as `/`
     assert conf.count("gzip on;") == 1 and conf.count("gzip_types") == 1        # pages, data and stacks: never
 
 

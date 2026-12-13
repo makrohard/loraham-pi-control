@@ -9,12 +9,12 @@ _PAGE = "/stacks?open=gps"                       # the controller row, the GPS p
 _GPS = {"source": "gpsd", "state": "3d", "label": "3D fix", "lat": 48.1, "lon": 11.6}
 
 
-def _serve(page):
+def _serve(page, gps=_GPS):
     seen = {"n": 0}
 
     def handler(route):
         seen["n"] += 1
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(_GPS))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(gps))
 
     now = page.evaluate("() => Date.now()") / 1000      # the real time, in SECONDS (Python Playwright's unit)
     page.clock.install(time=now - 60)    # a minute back: a busy runner's stall cannot put the pause below in the past
@@ -60,3 +60,32 @@ def test_a_closed_controller_row_or_a_hidden_tab_stops_the_gps_poll_and_showing_
                       " document.dispatchEvent(new Event('visibilitychange')); }", False)   # in front: at once
     settled()
     assert seen["n"] == n + 1
+
+
+_HIDE = ("h => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => h});"
+         " document.dispatchEvent(new Event('visibilitychange')); }")
+
+
+def test_an_open_nmea_pane_streams_again_when_the_tab_is_shown(flask_page):
+    # G2 883 B4: hiding stops the Monitor and the NMEA pane; shown, the Monitor's first answer restarts the open pane
+    page, _posts = flask_page(path=_PAGE)
+    nmea = {"n": 0}
+
+    def answer(route):
+        nmea["n"] += 1
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"lines": ["$GPGGA,1"]}))
+    page.route("**/api/gps/nmea", answer)
+    _seen, settled = _serve(page, dict(_GPS, nmea_ok=True))
+    with page.expect_request("**/api/gps/nmea", timeout=15000):
+        page.click("#gps-nmea-btn")                                  # the gpsd NMEA pane opened: it streams
+    settled()
+    page.evaluate(_HIDE, True)                                       # a background tab
+    settled()
+    n = nmea["n"]
+    page.clock.run_for(9000)
+    settled()
+    assert nmea["n"] == n                                            # no NMEA request while hidden
+    with page.expect_request("**/api/gps/nmea", timeout=15000):      # in front: the Monitor asks, then the pane
+        page.evaluate(_HIDE, False)
+    settled()
+    assert nmea["n"] == n + 1

@@ -173,7 +173,8 @@ def flask_page(browser, tmp_path, monkeypatch):
         answers is up); `api`: {path: JSON} answered in place of the app (a live poll's reply); `cmdlines` and
         `listeners`: the fake processes and TCP listeners (a running stack). `context_options`: extra browser context
         options (a touch device: has_touch, is_mobile, viewport); `clock`: the page's clock installed before it loads
-        (the test then pauses and moves it); `installed`: stack ids seeded installed (seed_installed); `init_script`: a
+        (the test then pauses and moves it; "paused": already paused before the load, so the load's timers start on a
+        known grid); `installed`: stack ids seeded installed (seed_installed); `init_script`: a
         script run in each document before the page's own (a hidden tab, a request count). Returns (page, posts): `posts` collects each POST the page sends;
         `run_posts` hands each POST to the app too (its answer or redirect is served), else it is captured, not run."""
         import json
@@ -230,7 +231,11 @@ def flask_page(browser, tmp_path, monkeypatch):
         contexts.append(context)
         context.route("http://127.0.0.1:9/**", handle)
         page = context.new_page()
-        if clock:
+        if clock == "paused":                # only the test moves the page's time, from before the load on
+            now = page.evaluate("() => Date.now()") / 1000   # the real time, in SECONDS (Playwright's unit)
+            page.clock.install(time=now - 60)    # a minute back: a runner's stall cannot put the pause in the past
+            page.clock.pause_at(now + 1)
+        elif clock:
             page.clock.install()
         if init_script:
             page.add_init_script(init_script)

@@ -224,7 +224,7 @@
     // its own: tick() is also reachable from the Recover button and from becoming visible, either
     // of which can fire while a request is already outstanding. A call that arrives mid-flight does
     // nothing — the in-flight request finishes and schedules normally.
-    if (polling) return;
+    if (polling || document.hidden) return;   // hidden (also the first load in a background tab): no request
     polling = true;
     var seq = ++sent;
     fetch("/api/tasks", {cache: "no-store"})

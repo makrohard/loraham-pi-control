@@ -134,7 +134,7 @@
 
     var inFlight = false;                              // one request in flight: a tick while it is out asks nothing
     function tick() {
-      if (inFlight || document.hidden || (level && !level.open)) return;   // still out, tab hidden, level closed: none
+      if (inFlight || document.hidden || (level && !window.lhpcShown(level))) return;   // out, hidden, level or a block around it closed
       inFlight = true;
       fetch("/api/auto-install?offset=" + offset + "&ci=" + ci + "&co=" + co,
             {cache: "no-store"})
@@ -144,9 +144,13 @@
         .then(function () { inFlight = false; });
     }
 
-    timer = setInterval(tick, interval);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });   // shown: one now
-    tick();
+    function run() {                                  // shown (or loaded): one now, then a fresh interval from it
+      clearInterval(timer);
+      timer = null;
+      if (!document.hidden) { tick(); timer = setInterval(tick, interval); }
+    }
+    document.addEventListener("visibilitychange", run);
+    run();
   }
 
   /* Selection-table assistance (convenience only — the server does the authoritative refuse+warn):
