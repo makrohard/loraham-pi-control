@@ -17,7 +17,6 @@ changes, so an external truncate (the controller's Clear) is tolerated
 (O_APPEND). One writer per process.
 """
 
-import errno
 import os
 import threading
 import time
@@ -79,10 +78,6 @@ class RfLog:
     def active(self):
         return self._fd is not None
 
-    @property
-    def path(self):
-        return self._path
-
     def open(self, path):
         # Absolute only: the controller names the file; this process never
         # resolves a relative path against a directory it did not choose.
@@ -141,11 +136,7 @@ class RfLog:
                 except OSError:
                     pass
             while raw:
-                try:
-                    n = os.write(self._fd, raw)
-                except InterruptedError:
-                    continue
+                n = os.write(self._fd, raw)     # an interrupted write is retried by Python (PEP 475)
                 raw = raw[n:]
-        except OSError as exc:
-            if exc.errno != errno.EINTR:
-                return          # a lost line is not worth blocking the reader loop
+        except OSError:
+            pass                # a lost line is not worth blocking the reader loop
