@@ -247,7 +247,7 @@ def test_a_spent_budget_starts_neither_the_verifier_nor_the_rerender(tmp_path, m
     ok_units, why_units = svc._refresh_units_post_update()     # the private IS the seam: what it starts
     ok_proxy, why_proxy = proxy_rerender.after_update(svc._paths)
     assert seen == [] and not ok_units and not ok_proxy, (seen, why_units, why_proxy)
-    assert "time budget is spent" in why_units and "time budget is spent" in proxy_rerender.pending(svc._paths)
+    assert "time budget is spent" in why_units and "ran out of time" in proxy_rerender.pending(svc._paths)
 
 
 def _advancing_svc(tmp_path, monkeypatch, op_svc):

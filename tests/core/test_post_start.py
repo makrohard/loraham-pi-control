@@ -869,7 +869,7 @@ def test_spawn_record_fail_verified_cleanup_leaves_no_runner(tmp_path, monkeypat
     monkeypatch.setattr(life, "_binding_for", lambda cid, band, inst=None: dict(_FAKE_BINDING))
     monkeypatch.setattr(life, "record_launch", lambda *a, **k: False)     # persistence fails
     sched = life.spawn_post_start(stack, comp, {}, "")
-    assert sched.ok is False and "terminated" in sched.detail and not sched.unverified
+    assert sched.ok is False and "stopped" in sched.detail and "nothing applied" in sched.detail and not sched.unverified
 
 
 def test_spawn_record_fail_unverified_cleanup_is_typed(tmp_path, monkeypatch):
@@ -1636,7 +1636,7 @@ def test_required_post_start_refuses_without_a_verified_main_binding(tmp_path):
     life = _real_life(tmp_path)
     jr = life.run_required_post_start(STK, _req_comp())
     assert jr.state == JobState.FAILED and not jr.ok
-    assert any("no verified main launch" in t for t in jr.tail)
+    assert any("not recorded as started" in t for t in jr.tail)
 
 
 def test_required_sidecar_leaf_is_unique_per_launch():

@@ -89,7 +89,7 @@ def test_a_1_5_0_daemon_confirms_a_radio_set_by_get_radio():
 def test_a_daemon_before_1_5_0_stays_sent_but_unconfirmed_and_is_never_asked_get_radio():
     sys, d = _system(status=_ST142)
     ok, confirmed, detail = dc.apply_set(sys, "433", "FREQ", "433.175")
-    assert (ok, confirmed) == (True, False) and "UNCONFIRMED" in detail, detail
+    assert (ok, confirmed) == (True, False) and "does not report it back" in detail, detail
     assert b"GET RADIO\n" not in d.sent
 
 

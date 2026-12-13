@@ -286,7 +286,7 @@ def test_start_log_omits_unconfirmed_boilerplate(short_tmp_path, set_call):
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=short_tmp_path))
     set_call(svc)
     text = "\n".join(svc.start("meshcom", apply=True).details)
-    assert "UNCONFIRMED" not in text and "does not report back" not in text
+    assert "UNCONFIRMED" not in text and "does not report it back" not in text
     assert "SF=10 sent" in text                          # concise radio-param line instead
 
 

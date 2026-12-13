@@ -2194,7 +2194,7 @@ def test_retained_journal_blocks_every_source_op(tmp_path):
     # A SOURCED stack's start is blocked too (chat -> src/LoRaHAM_Daemon); meshtastic declares
     # no source, so it has no source transaction to be blocked by.
     rs = svc.start("chat", apply=True)
-    assert not rs.ok and "unresolved" in rs.summary.lower()
+    assert not rs.ok and "unfinished source update" in rs.summary.lower()
 
 
 def test_source_guard_holds_index_during_handoff(tmp_path):
