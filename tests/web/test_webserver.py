@@ -1890,6 +1890,25 @@ def test_only_the_server_ca_certificate_skips_the_client_cert_gate(tmp_path, kw)
     assert ca_body[1:] == root_body[3:]                                           # same Host + evidence headers
 
 
+_GZIP_TYPES = "gzip_types text/css text/javascript application/javascript;"
+
+
+@pytest.mark.parametrize("kw", [{}, {"access_mode": "no-auth"}])
+def test_only_scripts_and_styles_go_out_compressed(tmp_path, kw):
+    conf = _render(tmp_path, **kw)
+    locs = dict(_console_locations(conf))
+    static, root = locs["/static/"], locs["/"]
+    assert static == [_GATE, "gzip on;", _GZIP_TYPES, "proxy_pass http://lhpc_waitress;"] + root[3:]   # gated as `/`
+    assert conf.count("gzip on;") == 1 and conf.count("gzip_types") == 1        # pages, data and stacks: never
+
+
+@pytest.mark.parametrize("name", ["theme.js", "style.css"])
+def test_the_type_the_console_sends_for_a_script_or_style_is_compressed(tmp_path, web, name):
+    [types] = re.findall(r"gzip_types ([^;]+);", _render(tmp_path))
+    mimetype = web().get(f"/static/{name}").mimetype
+    assert mimetype in types.split(), mimetype
+
+
 def test_not_exposed_forces_loopback_listen_even_with_stale_bind(tmp_path):
     conf = _render(tmp_path, bind="0.0.0.0", remote_exposed=False, port=8443)
     assert "listen 127.0.0.1:8443 ssl;" in conf

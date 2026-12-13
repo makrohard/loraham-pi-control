@@ -939,6 +939,15 @@ http {{
             proxy_pass http://lhpc_waitress/webserver/ca.crt;
 {_PROXY_TO_APP}        }}
 
+        # Scripts and styles go out compressed (pages and data do not); the same gate and upstream as `/`.
+        # Both spellings of the script type: Python names .js text/javascript from 3.12 on.
+        location /static/ {{
+            if ($lhpc_need_auth) {{ return 403; }}
+            gzip on;
+            gzip_types text/css text/javascript application/javascript;
+            proxy_pass http://lhpc_waitress;
+{_PROXY_TO_APP}        }}
+
         location / {{
             # Access-mode enforcement (revoked client cert => FAILED => rejected here).
             if ($lhpc_need_auth) {{ return 403; }}
