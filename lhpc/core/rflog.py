@@ -170,7 +170,7 @@ def resolve_job(surface: str, rid: str = "") -> tuple[Entry, str]:
     per_instance = e.per_radio or e.instanced
     if not rid and per_instance:
         raise ValueError(f"'{surface}' logs per radio: name one, lhpc rflog {surface}@<rid>")
-    if job is None or (rid and not per_instance) or (rid and not commands.is_rid(rid)):
+    if job is None or (rid and not commands.is_rid(rid)):
         raise ValueError(f"'{surface}@{rid}' has no RF log" if rid else f"'{surface}' has no RF log")
     return e, job
 
@@ -232,9 +232,6 @@ _LINE_RE = re.compile(
     r"^(?P<ts>\S+) (?P<dir>RX|TX) rssi=(?P<rssi>-?[\d.]+|-) snr=(?P<snr>-?[\d.]+|-) len=(?P<len>\d+)"
     r"(?: outcome=(?P<outcome>\S+))?(?: band=(?P<band>\S+))?(?: tnc2=\"(?P<tnc2>[^\"]*)\")?"
     r" hex=(?P<hex>[0-9a-f]*) ascii=\"(?P<ascii>.*)\"$")
-
-RECORD_FIELDS = ("key", "raw", "ts", "dir", "rssi", "snr", "len", "outcome", "band", "summary",
-                 "hex", "ascii")
 
 
 def record_key(raw: str) -> str:
