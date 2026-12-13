@@ -221,12 +221,14 @@ def test_no_test_raises_the_web_admission_bound():
     """A test whose web Start spawns the real `lhpc _stack-start` child waits for the child's decision through
     the `web_admission_waits_for_the_child` fixture (tests/conftest.py), never by raising the parent's 3 s
     admission bound: a bound wide enough for a busy machine still decides by time alone. Lowering it (a fake
-    child that is meant to render `pending`) stays allowed. A line scan of each value a test sets the variable to."""
-    raised = []
+    child that is meant to render `pending`) stays allowed. A line scan of each value a test sets the variable to;
+    the scan is anchored on a known lowering (tests/web/test_webjob.py, 0.2), so a scan that finds nothing fails."""
+    seen = []
     for top in ("tests", "testlab"):
         for p in sorted((repo_paths.REPO / top).rglob("*.py")):
             if "__pycache__" not in p.parts:
-                raised += [f"{p.relative_to(repo_paths.REPO)}:{n} = {m.group(1)}"
-                           for n, line in enumerate(p.read_text().splitlines(), 1)
-                           for m in _ADMIT_BOUND.finditer(line) if float(m.group(1)) >= 3.0]
-    assert raised == [], raised
+                seen += [(str(p.relative_to(repo_paths.REPO)), n, m.group(1))
+                         for n, line in enumerate(p.read_text().splitlines(), 1)
+                         for m in _ADMIT_BOUND.finditer(line)]
+    assert any(path == "tests/web/test_webjob.py" and value == "0.2" for path, _n, value in seen), seen
+    assert [s for s in seen if float(s[2]) >= 3.0] == [], seen
