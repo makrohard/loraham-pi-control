@@ -32,18 +32,6 @@ class Finding:
     block: bool = False  # the CLI prints an empty line before it
     fixes: tuple = ()
 
-    @property
-    def name(self) -> str:
-        return self.text.split(": ", 1)[0]
-
-    @property
-    def value(self) -> str:
-        return self.text.split(": ", 1)[1] if ": " in self.text else ""
-
-    @property
-    def why(self) -> str:
-        return "\n".join(self.more)
-
 
 _RUN = re.compile(r"lhpc (build|install|update) (\S+)")
 
