@@ -502,8 +502,7 @@ def _bounded(partial: bytes) -> bytes:
     return partial if len(partial) <= _MAX_PARTIAL else b""
 
 
-# The NMEA classifier (`classify_sentence`) lives in
-# gps.py now, shared with the monitor parser; imported above. Behaviour unchanged.
+# The bridge and monitor share classify_sentence from gps.py.
 
 
 class MonitorServer:
