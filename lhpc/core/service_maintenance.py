@@ -2538,7 +2538,6 @@ class MaintenanceOpsMixin:
                 out.append("  [removed] state markers")
                 # 4) logs (never an active job's — live evidence is preserved)
                 protected = {j.get("log") for j in self.active_jobs() if j.get("log")}
-                protected = {f"{n}.log" for n in protected} | protected
                 removed_logs = 0
                 try:
                     entries = runtime_fs.scandir_nofollow(self._paths,
