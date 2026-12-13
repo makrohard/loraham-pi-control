@@ -367,7 +367,7 @@
                    "stale": "stale", "gpsd-no-data": "no data", "no-data": "no data",
                    "no-device": "no GPS", "auto-off": "no GPS", "off": "off",
                    "unavailable": "no gpsd", "fixed": "fixed", "held": "held",
-                   "via-feed": "feed", "ambiguous": "ambiguous" };
+                   "ambiguous": "ambiguous" };
   function renderGps(d) {
     var pos = !!d && num(d.lat) && num(d.lon);
     var pill = document.getElementById("sys-gps-state");
