@@ -3,8 +3,8 @@
 
     check_houserules.py <base>..<head> [--fact LITERAL]...
 
-One line per rule (changelog, docs, tests, patterns, markers, wallclock, attribution, ids, modules), each ending in
-OK, WARN or HARD, then `VERDICT PASS|FAIL`. Exit 1 when a line is HARD, 2 on a usage or git error.
+One line per rule (changelog, docs, tests, patterns, markers, wallclock, attribution, ids, code-ids, modules), each
+ending in OK, WARN or HARD, then `VERDICT PASS|FAIL`. Exit 1 when a line is HARD, 2 on a usage or git error.
 The exact conditions: tests/README.md rule 13 and the plan of this tool. WARN lines are judged by
 the reviewer; HARD lines block.
 
@@ -63,6 +63,18 @@ INTERNAL_IDS = {
                            r"|\bPLAN-[A-Za-z0-9][A-Za-z0-9-]*[ \t]+[0-9a-f]{7,40}\b"),
     "mutant id": re.compile(r"\b(?i:mutant)[ \t]+[A-Z]\d+\b"),
 }
+# Local plan and review ids on an added line of code (comment, docstring or string alike) are HARD. A section ref
+# directly after the name of an external document (a datasheet, an RFC with its number, a standard) is not one; the
+# other ids are matched on the whole line.
+CODE_IDS = {
+    "W-id": re.compile(r"\bW\d{2,4}\b"),
+    "decision id": re.compile(r"\bDEC-[A-Z0-9][A-Z0-9-]*"),
+    "finding id": re.compile(r"\bG[12]-[A-Z]+\d+\b"),
+    "section ref": re.compile(r"§\d+(\.\d+)*"),
+}
+CODE_IDS_EXEMPT = re.compile(r"\b(?:datasheet|RFC ?\d+|standard) §\d+(?:\.\d+)*", re.IGNORECASE)
+CODE_SUFFIXES = (".py", ".sh", ".c", ".h", ".cpp", ".html", ".js", ".css", ".toml")
+CODE_IDS_SKIP = ("lhpc/data/meshchat-dist/", "lhpc/data/meshcore-webui-dist/")    # vendored builds
 WORDS = re.compile(r"\b(" + "ag" + "ent" + "|" + "ses" + "sion" + r")\b", re.IGNORECASE)
 # Product tokens that contain those words and are not attribution: an HTTP header, pytest's fixture
 # scope, the suite's marker, the POSIX process term and Flask's request object used as code (an
@@ -732,11 +744,17 @@ def check(base: str, head: str, facts: list[str], correction: bool = False) -> l
                  + (f"; AI name at {', '.join(named)}" if named else "") + f"; words {words}"
                  + (f" at {', '.join(where for where, _ in hits)}" if hits else ""), v))
 
-    # ids: commit messages only (a file may name an id; the reviewer reads it there)
+    # ids: the commit messages; code-ids: the added lines of code files
     ids = [f'{sha[:8]} {kind} "{m.group(0)}"' for sha, _, msg in commits
            for kind, rx in INTERNAL_IDS.items() for m in rx.finditer(msg)]
     rows.append(("ids", f"{len(ids)} in commit messages" + (f" at {'; '.join(ids)}" if ids else ""),
                  "HARD" if ids else "OK"))
+    code_ids = [f'{p}:{n} {kind} "{m.group(0)}"' for p, n, t in added
+                if p.endswith(CODE_SUFFIXES) and not p.startswith(CODE_IDS_SKIP)
+                for kind, rx in CODE_IDS.items()
+                for m in rx.finditer(CODE_IDS_EXEMPT.sub("", t) if kind == "section ref" else t)]
+    rows.append(("code-ids", f"{len(code_ids)} on added code lines"
+                 + (f" at {'; '.join(code_ids)}" if code_ids else ""), "HARD" if code_ids else "OK"))
 
     # modules
     table, base_table = (budgets(show(head, BUDGET_FILE)), budgets(show(base, BUDGET_FILE))) if BUDGET_FILE else (None, None)

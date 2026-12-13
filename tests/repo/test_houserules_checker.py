@@ -79,7 +79,7 @@ def _run(repo, *extra, ci=None):
     return p.returncode, rows
 
 
-LINES = ("changelog", "docs", "tests", "patterns", "markers", "wallclock", "attribution", "ids", "modules")
+LINES = ("changelog", "docs", "tests", "patterns", "markers", "wallclock", "attribution", "ids", "code-ids", "modules")
 
 
 def _others(line):
@@ -133,6 +133,15 @@ HARD = {
     "ids-plan-part": ({"notes.txt": "neutral\n"}, RED + "plan D9 0123abcd\n", "ids"),
     "ids-plan-seven-hex": ({"notes.txt": "neutral\n"}, RED + "plan 0123abc\n", "ids"),
     "ids-mutant-letter": ({"notes.txt": "neutral\n"}, RED + "mutant K9\n", "ids"),
+    # Local plan and review ids on an added line of a code file; assembled, so that this file passes its own guard.
+    "code-ids-w-id": ({"tools/x.py": "# see " + "W" + "323\n"}, RED, "code-ids"),
+    "code-ids-decision": ({"tools/x.py": "# per " + "DEC-" + "K6\n"}, RED, "code-ids"),
+    "code-ids-finding": ({"tools/x.py": '"""Fixes ' + "G1" + '-B1."""\n'}, RED, "code-ids"),
+    "code-ids-section": ({"tools/x.py": "# plan " + "§" + "1d\n"}, RED, "code-ids"),
+    "code-ids-shell": ({"tools/x.sh": "# see " + "W" + "323\n"}, RED, "code-ids"),
+    "code-ids-w-id-beside-a-document": ({"tools/x.py": "# SX1276 datasheet (" + "W" + "323) " + "§" + "5.4.3\n"}, RED,
+                                        "code-ids"),
+    "code-ids-section-after-a-word": ({"tools/x.py": "# Standard retry path, see plan " + "§" + "2\n"}, RED, "code-ids"),
 }
 
 
@@ -238,6 +247,34 @@ def test_an_internal_id_on_an_added_file_line_passes(repo):
     _commit(repo, {"notes.txt": "G2 999, plan v9 0123abcd, mutant M99\n"})
     rc, rows = _run(repo)
     assert (rc, rows.get("ids")) == (0, "OK")
+
+
+@pytest.mark.parametrize("files", [
+    {"tools/x.py": "# SX1276 datasheet " + "§" + "5.4.3, RFC 1035 " + "§" + "4.1.1\n"},   # an external document's ref
+    {"tools/x.py": "sock.settimeout(1.0)\nsl" + "eep(0.5)\nW = 323\n"},                 # plain code
+    {"lhpc/data/meshchat-dist/x.js": "// " + "W" + "323\n"},                              # a vendored build
+    {"notes.txt": "W" + "323\n"},                                                          # not a code file
+])
+def test_code_without_a_local_id_passes(repo, files):
+    """Red before: no code-ids row."""
+    _commit(repo, files)
+    rc, rows = _run(repo)
+    assert (rc, rows.get("code-ids")) == (0, "OK")
+
+
+def test_an_id_on_an_unchanged_line_passes_and_on_an_added_line_is_named(repo):
+    """Only added lines count. Red before: no code-ids row."""
+    _commit(repo, {"tools/x.py": "# see " + "W" + "323\nA = 1\n"})
+    _git(repo, "tag", "-f", "base")
+    _commit(repo, {"tools/x.py": "# see " + "W" + "323\nA = 2\n"})
+    rc, rows = _run(repo)
+    assert (rc, rows.get("code-ids")) == (0, "OK")
+
+    _commit(repo, {"tools/x.py": "# see " + "W" + "323\nA = 2\n# and the plan " + "§" + "2, datasheet aside\n"})
+    p = subprocess.run([sys.executable, str(CHECKER), "base..HEAD"], cwd=repo, capture_output=True, text=True,
+                       check=False)
+    row = [x for x in p.stdout.splitlines() if x.startswith("code-ids ")]
+    assert p.returncode == 1 and row and 'tools/x.py:3 section ref "' + "§" + '2"' in row[0], p.stdout
 
 
 @pytest.mark.parametrize("per_commit, verdict", [((1, 1, 1), "OK"), ((1, 1), "OK"), ((3,), "HARD")])

@@ -88,6 +88,8 @@ enforce](docs/maintenance.md#what-ci-does-not-enforce)); don't let it drop when 
   by the [docs rules](docs/maintenance.md#docs-and-changelog).
 - **No architecture change without a discussion first.** Open an issue; the
   [architecture](docs/architecture.md) doc is the model to argue against.
+- **Short comments.** Comments say why the code is right now, in one or two lines: no history, no
+  internal plan or review ids.
 - **Prefer deletion.** Compatibility shims, feature flags and do-nothing knobs are not taken.
 
 ## Adding a stack

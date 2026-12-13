@@ -124,7 +124,7 @@ through `interrupts.py`: its module pins the operation's durable writes and fail
     methods of `services.py` and every `service_*` module it imports relatively (a repository
     invariant, so it may read their source). Review rules the test does not check: new behaviour
     goes into a plain function module, not a mixin; an item that touches the family removes at
-    least what it adds; a budget is raised only with `# <item id>: <reason>` on its line. Lowering a
+    least what it adds; a budget is raised only with `# <what>: <reason>` on its line. Lowering a
     budget is free; the test enforces fixed caps and never lowers one by itself.
 
 **Exemptions.** `tools/check_houserules.py` counts a WARN pattern's hit on a test line unless the line's comment
@@ -311,7 +311,7 @@ in full, the line links to it. The mark after a rule says what enforces it:
 
 ### H. Mechanical checks
 
-What a machine enforces today. The checker's other rows (changelog, docs, attribution, ids, profile) are not test rules.
+What a machine enforces today. The checker's other rows (changelog, docs, attribution, ids, code-ids, profile) are not test rules.
 
 | check | fails on | severity |
 |---|---|---|
