@@ -364,8 +364,7 @@ class FirewallOpsMixin:
         return path, data.splitlines()[-lines:]
 
     def firewall_has_log(self) -> bool:
-        return bool(self.firewall_log_tail(1)[1]) or os.path.exists(
-            _fw.RECEIPT_PATH.rsplit("/", 1)[0] + "/firewall.log")
+        return os.path.exists(_fw.RECEIPT_PATH.rsplit("/", 1)[0] + "/firewall.log")
 
     def _fw_receipt_fresh(self, receipt) -> bool:
         """Fresh iff same boot AND CLOCK_BOOTTIME age within the window. Boot-relative time
