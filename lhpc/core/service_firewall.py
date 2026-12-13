@@ -32,7 +32,7 @@ class FirewallOpsMixin:
         stack+component. A TCP listener WITHOUT metadata is surfaced as `unmapped` (fail
         closed — no allow derived) so a newly added listener can never be silently exposed."""
         mapped, unmapped = [], []
-        for stk in self.stacks() if hasattr(self, "stacks") else []:     # the manifest's, no status
+        for stk in self.stacks():     # the manifest's, no status
             for comp in stk.components:
                 for ep in comp.endpoints:
                     if ep.kind != "tcp" or ep.role != "listener":
@@ -53,10 +53,9 @@ class FirewallOpsMixin:
         # binary-installed stack runs the bridge OPEN — the firewall model must not treat that
         # listener as password-protected (the checkbox warning depends on this being honest).
         _auth = meta.auth
-        if _auth == "password" and getattr(self, "binary_covers", None) and \
-                self.binary_covers(comp.id):
+        if _auth == "password" and self.binary_covers(comp.id):
             _auth = "none"
-        band = self._config_band(stk.id, band or "") if hasattr(self, "_config_band") else ""
+        band = self._config_band(stk.id, band or "")
         static_host, _, static_port = str(ep.address).rpartition(":")
         port = _fw.instance_port(self._fw_param_int(stk, comp, meta.port_param, band, static_port, inst), inst)
         bind = self._fw_param_str(stk, comp, meta.bind_param, band, static_host, inst)   # the copy's own values
@@ -125,7 +124,7 @@ class FirewallOpsMixin:
 
         endpoints = []
         for stk, comp, ep in mapped:                  # rows per instance and band: _fw.endpoint_rows
-            bands = (self.stack_bands(stk.id) if hasattr(self, "stack_bands") else ()) or ("",)
+            bands = self.stack_bands(stk.id) or ("",)
             endpoints += _fw.endpoint_rows(stk, bands, lambda b, i, s=stk, c=comp, e=ep:
                                            self._fw_resolve_scope(s, c, e, band=b, inst=i), selected, self._paths)
 
