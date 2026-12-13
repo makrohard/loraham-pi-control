@@ -5,7 +5,7 @@
 - OS images build again: with LHPC 0.16.10 the first-boot firewall step could not load its renderer, so
   every image build stopped there.
 - Console: pages open faster after the first visit (scripts and styles are sent compressed and cached until the
-  next update), hidden tabs stop asking for live data.
+  next update), hidden tabs stop asking for live data, and greyed settings are easier to read.
 
 ## 0.16.10
 
