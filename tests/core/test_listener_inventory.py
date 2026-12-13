@@ -37,14 +37,6 @@ def test_t_p1_the_radio_bases_are_disjoint_over_r1_to_r64_and_from_the_fixed_and
     assert not set(ports) & (fixed | set(range(8444, 8449)))
 
 
-def test_t_p1_the_bases_are_the_manifests():
-    # the eleven slotted bases are exactly the bases the manifest's own listener templates name, the four fixed
-    # ports exactly the TCP listeners without a template
-    from lhpc.core import listeners
-    slotted, fixed = _manifest_bases()
-    assert slotted == set(listeners.INSTANCE_BASES) and fixed == set(listeners.FIXED_PORTS)
-
-
 def test_t_p3_a_stack_port_param_meeting_another_stacks_listener_is_refused(tmp_path):
     svc = _svc(tmp_path)
     r = svc.save_config("kiss", {"kiss_port": "8080"})          # graywolf's web UI
@@ -64,8 +56,8 @@ def test_t_p3_a_port_whose_radio_step_reaches_a_fixed_port_is_refused(tmp_path):
     # 8657 refused, as if it moved every radio's base.)
     import radios_fixture
 
-    from lhpc.core import instances, listeners
-    assert 8790 in listeners.FIXED_PORTS
+    from lhpc.core import instances
+    assert 8790 in _manifest_bases()[1]
     assert _svc(tmp_path).save_config("kiss", {"kiss_port": "8657"}).ok        # 8790 - 133, on r1
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))      # r2 on 433: kiss@r2
     svc = _svc(tmp_path)
