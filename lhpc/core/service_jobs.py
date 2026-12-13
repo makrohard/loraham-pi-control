@@ -479,7 +479,6 @@ class JobsOpsMixin:
         from .paths import PathContainmentError
         from .updater_units import CONTROLLER_LOGS
         protected = {j.get("log") for j in self.active_jobs() if j.get("log")}
-        protected = {f"{n}.log" for n in protected} | set(protected)
         # Housekeeping: drop `done` job-result markers older than the banner expiry (failed/unsafe stay),
         # and PROTECT the log of every undismissed failed/unsafe/incomplete-derived result so its banner's
         # View → /logs link is never dead. Naturally bounded — result markers reuse the finite job-log
