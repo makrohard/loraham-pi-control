@@ -104,7 +104,7 @@ GPS follows what a start **actually brings up**. Naming a component (`lhpc stack
 meshcom-qemu@<rid>`) resolves to the stack's switch and the feed its plan
 needs. Components that read no position (the MeshCom bridge and firmware, Reticulum without
 Sideband) bring up no feed, claim no receiver and are never refused over GPS. `lhpc stack start
-meshcom-gps` is refused unless the current plan uses that feed.
+meshcom-gps@<rid>` is refused unless the current plan uses that feed.
 
 ## Choosing a source
 

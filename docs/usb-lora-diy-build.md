@@ -301,7 +301,7 @@ when the host needs it). The build needs no driver blacklist.
    is 0–20, [radio parameters](stacks/daemon.md#radio-parameters)).
 3. **Start the daemon:** `lhpc stack start daemon@<rid>` (`restart` if it already runs). The start must
    print an `[ok] 433: POWER=2 …` line (an SX1262: `[ok] 868: POWER=0 …`): `confirmed by the daemon`, or
-   `sent` from a daemon that does not report its power back. A `[keep]` line (a client stack
+   `sent` ([what `sent` means](stacks/daemon.md#radio-parameters)). A `[keep]` line (a client stack
    still runs), a `[warn]` or no such line means the lowest power is not applied: do not transmit. The radio must then reach READY (`lhpc status daemon`),
    which is the SPI check. The reference build's own check read the RFM98PW's version register (0x42)
    as `0x12`; an SX1262 has no such register.

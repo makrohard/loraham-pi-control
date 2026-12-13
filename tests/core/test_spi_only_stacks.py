@@ -17,7 +17,7 @@ import radios_fixture
 from htmlq import parse
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import commands, instances, manifest, radio_models, radios
+from lhpc.core import commands, instances, kill, manifest, radio_models, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ActionResult, ControllerService
@@ -175,6 +175,8 @@ def box(tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(ControllerService, "run_action", lambda self, op, target, **kw: (
         calls.append((op, target, getattr(kw.get("inst"), "rid", None))), ActionResult(True, "ok", data={"changes": 1}))[1])
+    monkeypatch.setattr(kill, "kill", lambda svc, target, component="", apply=False: (    # `lhpc kill`'s entry point
+        calls.append(("kill", target, None)), ActionResult(True, "ok", data={"changes": 1}))[1])
 
     def run(*argv, rows=BOX_H, write=True):
         if write:

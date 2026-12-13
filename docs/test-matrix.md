@@ -45,7 +45,7 @@ t() { local s=$(date +%s); "$@"; echo "[timer] $* -> $(( $(date +%s) - s )) s"; 
 t lhpc clean <stack> --purge --yes            # 1. purge: sources, config, state, identities, logs
 t lhpc install <stack> --source <chan> --yes  # 2. install on the channel under test
 t lhpc build <stack> --yes                    # 3. build (refused on the binary channel; graywolf's fetches its .deb)
-t lhpc stack start <stack>@<rid> --yes        # 4. start on the band the radio budget allows
+t lhpc stack start <stack>@<rid> --yes        # 4. start on the radio the radio budget allows
 lhpc status <stack>                           # 5. verify: the row's evidence column
 t lhpc stack stop <stack>@<rid> --yes         # 6. stop; `lhpc status` shows nothing left running
 ```
@@ -176,7 +176,7 @@ Wi-Fi can drop under a long compile):
 | 5. identity, then the rest | `lhpc config operator --callsign <CALL>`, then the remaining stacks' first start with the saved defaults | every stack starts; Meshtastic / MeshCore still need their own node names, as documented |
 | 6. passwords | after each stack's first start, its Password section on the stack page | the stored value is shown and equals the file (graywolf admin, MeshCore repeater dashboard, MeshCom HMAC via Renew) |
 | 7. auto-install from the web console | Apps › LoRaHAM Pi Control › Install › Install Stacks with All ticked, the other defaults kept (binary where published, else `pinned`; no tests, no TX) | every mandatory stack installed and built; the run's total time; **no GTK / X11 / Wayland package installed** (`dpkg -l` count before and after) |
-| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs | every stack starts and stops with the typed outcomes; a radio or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
+| 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs, the second start without `--yes` and answered no | every stack starts and stops with the typed outcomes; a radio or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, the first owner still running, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
 
 Remote exposure with mTLS and the managed firewall needs the operator's printed `sudo` line
 ([firewall](firewall.md), [webserver](webserver.md)); it is the last from-zero step when the
@@ -189,7 +189,7 @@ Note the first three when the live run hits them.
 
 | refusal | pinned by |
 |---|---|
-| a second owner of a radio (meshtastic while MeshCore or Reticulum holds the same 868 radio) | `tests/core/test_run_order.py`, `tests/stacks/test_reticulum_stack.py` |
+| a second owner of a radio (meshtastic while MeshCore or Reticulum holds the same 868 radio), a start without `--yes` | `tests/core/test_run_order.py`, `tests/stacks/test_reticulum_stack.py` |
 | meshtastic with Reticulum on the bus (`spi.bus.0.unlocked`) | `tests/stacks/test_reticulum_stack.py` |
 | a start with a missing identity (Meshtastic / MeshCore node name, MeshCom callsign) — plan and apply, CLI and web | `tests/core/test_identity.py` |
 | a source update while a consumer runs; a checkout with upstream changes is not overwritten | `tests/core/test_uninstall_safety.py`, `tests/install/test_source.py` |

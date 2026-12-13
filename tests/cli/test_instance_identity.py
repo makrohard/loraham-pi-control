@@ -7,7 +7,7 @@ import pytest
 import radios_fixture
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import commands, instances, radios
+from lhpc.core import commands, instances, kill, radios
 from lhpc.core.services import ActionResult, ControllerService
 
 R1 = radios.Radio("r1", "low", "loraham", "433")
@@ -20,6 +20,8 @@ def box(tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(ControllerService, "run_action", lambda self, op, target, **kw: (
         calls.append((op, target, getattr(kw.get("inst"), "rid", None))), ActionResult(True, "ok", data={"changes": 1}))[1])
+    monkeypatch.setattr(kill, "kill", lambda svc, target, component="", apply=False: (    # `lhpc kill`'s entry point
+        calls.append(("kill", target, None)), ActionResult(True, "ok", data={"changes": 1}))[1])
 
     def run(rows, *argv):
         radios_fixture.write(tmp_path, rows)
@@ -45,6 +47,14 @@ def test_a_bare_stop_or_kill_names_the_running_instances(box, monkeypatch, argv)
     monkeypatch.setattr(instances, "running_keys", lambda svc, sid: ["kiss@r1", "kiss@r3"], raising=False)
     rc, out, calls = box((R1, R3), *argv)
     assert (rc, calls) == (2, []) and "kiss runs as kiss@r1 and kiss@r3: name one (kiss@r1)" in out.err
+
+
+@pytest.mark.parametrize("argv", [("stack", "stop", "kiss", "--yes"), ("kill", "kiss", "--yes")])
+def test_a_bare_stop_or_kill_of_an_instance_whose_radio_was_disabled_is_a_usage_error(box, monkeypatch, argv):
+    # It still runs, but no enabled radio is left to list: the running instance alone makes it exit 2.
+    monkeypatch.setattr(instances, "running_keys", lambda svc, sid: ["kiss@r1"], raising=False)
+    rc, out, calls = box((radios.Radio("r1", "low", "loraham", "433", enabled=False),), *argv)
+    assert (rc, calls) == (2, []) and out.err == "ERR   kiss runs as kiss@r1: name one (kiss@r1)\n"
 
 
 @pytest.mark.parametrize("argv,why", [
