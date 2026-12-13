@@ -422,6 +422,7 @@ def require_prerequisite(env: dict, *stacks: str, left_by: str) -> None:
         f"under test here, and nothing about this stack was proved either way.")
 
 
+# `br.TYPED_BUILD_FAILURE`, which install_build and _step_text match:
 # LHPC's OWN typed per-component build failure, as `lhpc build` renders it from the component's
 # JobState:  "  [failed] build loraham-kiss-tnc (rc 1, log …/logs/build-loraham-kiss-tnc.log)".
 # `succeeded` and `timeout` are the only other states, and every REFUSAL (not installed, GUI
@@ -430,19 +431,6 @@ def require_prerequisite(env: dict, *stacks: str, left_by: str) -> None:
 # `Lifecycle.build` logs step `i` of a multi-step component as `build-<component>-<i>` — which is
 # the consumer half of the attribution contract below. A refusal typed before any step ran
 # carries no log path, so this pattern does not match it either.
-_TYPED_BUILD_FAILURE = br.TYPED_BUILD_FAILURE
-
-
-def _own_recipe_step_logs(svc, stack: str) -> set:
-    """The log names of the build steps this stack's recipe declares as its OWN.
-
-    The rule itself lives in `lhpc.core.build_regression`, because the binary builder applies the
-    same one to the same `lhpc build` output inside its container. Two copies of it would drift,
-    and the direction they drift in is "freeze an upstream pin over a broken package index".
-    """
-    return br.own_step_logs(svc.stack(stack))
-
-
 def install_build(env, svc, stack: str, *, build: bool = True,
                   timeout: float = 1800.0) -> None:
     """Install on the DEFAULT channel (binary where published, else the pin) and build.
@@ -491,10 +479,10 @@ def install_build(env, svc, stack: str, *, build: bool = True,
         f"downloads, so this is as likely to be the network as the stack: "
         f"{r.stdout[-2000:]}\n{r.stderr[-800:]}")
     if build and not on_binary(env, stack):
-        own = _own_recipe_step_logs(svc, stack)
+        own = br.own_step_logs(svc.stack(stack))     # the binary builder's rule too: one copy, never two
 
         def attributable(res):
-            return next((m for m in _TYPED_BUILD_FAILURE.finditer(res.stdout)
+            return next((m for m in br.TYPED_BUILD_FAILURE.finditer(res.stdout)
                          if Path(m.group(2)).name in own), None)
         r, ext = transfer(f"build:{stack}",
                           lambda: run_lhpc(env, "build", stack, "--yes", timeout=timeout),
@@ -540,14 +528,14 @@ TRANSFER_TOTAL = 1800                        # of waits stays within this (docs/
 def _step_text(res) -> str:
     """The text a failed build is judged by: the log of the step LHPC typed as failed when it
     can be read (its own output), else what `lhpc build` printed."""
-    found = list(_TYPED_BUILD_FAILURE.finditer(res.stdout))
+    found = list(br.TYPED_BUILD_FAILURE.finditer(res.stdout))
     m = found[-1] if found else None
     if m:
         with contextlib.suppress(OSError):
             return Path(m.group(2)).read_text(encoding="utf-8", errors="replace")[-20000:]
     # LHPC's own `[failed] build …` summary is not the step's output: it would always be "last".
     return "\n".join(ln for ln in f"{res.stdout}\n{res.stderr}".splitlines()
-                     if not _TYPED_BUILD_FAILURE.search(ln))
+                     if not br.TYPED_BUILD_FAILURE.search(ln))
 
 
 def transfer(what: str, run, *, decisive_text=lambda res: f"{res.stdout}\n{res.stderr}",
