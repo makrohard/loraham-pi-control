@@ -98,8 +98,8 @@ def record_state(paths: Paths, source_rel: str) -> tuple:
     except FileNotFoundError:
         return "absent", None, ""
     except (OSError, PathContainmentError, ValueError) as exc:
-        return "unsafe", None, (f"ownership record for {source_rel!r} is present but "
-                                f"unreadable/unsafe ({exc}) — resolve it manually")
+        return "unsafe", None, (f"ownership record for {source_rel!r} is unreadable or "
+                                f"unsafe ({exc}) — resolve it manually")
     try:
         d = json.loads(raw)
     except (ValueError, TypeError):
@@ -201,8 +201,8 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
         except PathContainmentError as exc:
             return None, f"source parent unsafe: {exc}"
     if kind != "dir":
-        return None, (f"identity drift: recorded a managed directory but the leaf is "
-                      f"{kind} — refusing")
+        return None, (f"identity drift: the source path is now a {kind}, not a directory "
+                      "— refusing")
     proven = False
     # Remote checks: the recorded remote AND the current effective remote must both match
     # the tree's actual origin (where non-empty) — a changed remote is identity drift.
