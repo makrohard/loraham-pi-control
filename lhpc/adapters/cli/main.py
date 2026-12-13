@@ -90,10 +90,10 @@ def _web_job_gate(svc, web: str, expected: str, op: str, target: str, aid: str) 
     if web != expected:
         print(f"web {op}: result name is not bound to this target — refusing.")
         return 3
-    if not webjob_gate.verify_tracked(svc._paths, web, op, target, aid, _os.getpid()):
+    if not webjob_gate.verify_tracked(svc.paths, web, op, target, aid, _os.getpid()):
         print(f"web {op}: parent tracking not confirmed — refusing (no mutation).")
         return 3
-    if not jobresult.mark_gate_passed(svc._paths, web, aid):
+    if not jobresult.mark_gate_passed(svc.paths, web, aid):
         print(f"web {op}: could not clear the startup flag — refusing (no mutation).")
         return 3
     return None
@@ -424,7 +424,7 @@ def _cmd_config(svc, args) -> int:
             if inst is None or why:
                 print(f"ERR   {why or f'{stack}@{rids[0]} cannot be addressed'}")
                 return 1
-        elif radios.load(svc._paths).kind != radios.ABSENT:
+        elif radios.load(svc.paths).kind != radios.ABSENT:
             # G1-G4W B1 (DEC-W384dd): a list on which no radio can run it has no instance whose settings these are;
             # never the global file (instances.saved_insts, G1-K6C-RE 3). Without a list, the global settings stay.
             print(f"ERR   {stack} can run on no radio of the hardware list: add or enable one on the Hardware page")
@@ -1367,9 +1367,9 @@ def _run(argv: list[str] | None = None) -> int:
             rc = 1                                         # a blocked dep-gate is a real (never-admitted) failure
         else:
             res = svc.install(args.stack, apply=True, source=_wchan,
-                              on_admit=lambda: jobresult.mark_running(svc._paths, web, aid))
+                              on_admit=lambda: jobresult.mark_running(svc.paths, web, aid))
             rc = _render(res)
-        jobresult.terminalize(svc._paths, web, aid, "done" if rc == 0 else "failed",
+        jobresult.terminalize(svc.paths, web, aid, "done" if rc == 0 else "failed",
                               detail="" if rc == 0 else "install failed",
                               refusal=jobresult.refusal_from(res))
         return rc
@@ -1533,7 +1533,7 @@ def _run(argv: list[str] | None = None) -> int:
                 inst, why = instances.copy_of(svc, svc.stack_of(args.target) or args.target, args.radio)
             if why or inst is None:
                 print(f"web {op}: {why or 'no such copy'}", flush=True)    # the job log (spawn_start_job), before its end
-                jobresult.terminalize(svc._paths, web, aid, "failed", detail=(why or "no such copy")[:400])
+                jobresult.terminalize(svc.paths, web, aid, "failed", detail=(why or "no such copy")[:400])
                 return 1
 
         if args.join:                               # Connect: the intent first (`lhpc stack start ... --join`)
@@ -1541,7 +1541,7 @@ def _run(argv: list[str] | None = None) -> int:
             if not ok:
                 why = f"Cannot connect {args.target}@{args.radio}: {why}"
                 print(why, flush=True)
-                jobresult.terminalize(svc._paths, web, aid, "failed", detail=why[:400])
+                jobresult.terminalize(svc.paths, web, aid, "failed", detail=why[:400])
                 return 1
 
         def _admitted():
@@ -1549,7 +1549,7 @@ def _run(argv: list[str] | None = None) -> int:
             if args.plan_hash is not None and args.plan_hash != instances.plan_hash(svc, op, args.target, inst):
                 return _AR(False, f"Cannot {op} '{args.target}': the plan changed since it was confirmed — check it "
                                   "and confirm again (nothing was run).")
-            if jobresult.mark_running(svc._paths, web, aid):
+            if jobresult.mark_running(svc.paths, web, aid):
                 return None
             return _AR(False, f"Cannot {op} '{args.target}': this web attempt was "
                               "superseded — nothing was changed.")
@@ -1566,7 +1566,7 @@ def _run(argv: list[str] | None = None) -> int:
             reticulum_members.drop_join(svc, inst)                     # a failed Connect leaves nothing behind
         notes = svc.start_notes(res)
         detail = " ".join([res.summary, *notes]).strip()
-        jobresult.terminalize(svc._paths, web, aid, "done" if ok else "failed", detail=detail[:400])
+        jobresult.terminalize(svc.paths, web, aid, "done" if ok else "failed", detail=detail[:400])
         return 0 if ok else (rc or 1)
     if args.command == "_hmac-apply":
         # Detached driver: stdout/stderr are captured to the run log by spawn_job, so `print`
@@ -1750,7 +1750,7 @@ def _run(argv: list[str] | None = None) -> int:
         return _render(svc.set_gps(**fields))
     if args.command == "_gps-bridge":
         from lhpc.core import gps_bridge as _gpsb
-        return _gpsb.run(args.consumer, svc._paths, state=args.state)
+        return _gpsb.run(args.consumer, svc.paths, state=args.state)
     if args.command == "network":
         return _render(svc.network_set_ap_cidr(args.ap_cidr, args.confirm_phrase))
     if args.command == "firewall":
@@ -1842,10 +1842,10 @@ def _run(argv: list[str] | None = None) -> int:
         web, aid = args.web_result, args.attempt_id or ""
         if (_g := _web_job_gate(svc, web, f"build-{args.target}.log", "build", args.target, aid)) is not None:
             return _g
-        res = svc.build(args.target, apply=True, on_admit=lambda: jobresult.mark_running(svc._paths, web, aid))
+        res = svc.build(args.target, apply=True, on_admit=lambda: jobresult.mark_running(svc.paths, web, aid))
         rc = _render(res)
         # No detail: a failed build's banner names its log, which holds the cause (service_maintenance).
-        jobresult.terminalize(svc._paths, web, aid, "done" if rc == 0 else "failed", refusal=jobresult.refusal_from(res))
+        jobresult.terminalize(svc.paths, web, aid, "done" if rc == 0 else "failed", refusal=jobresult.refusal_from(res))
         return rc
     if args.command == "logs":
         return _render(svc.logs(args.target, lines=args.lines))

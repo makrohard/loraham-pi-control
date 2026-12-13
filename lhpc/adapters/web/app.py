@@ -567,7 +567,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         except Exception:
             apply_pending = False
         try:
-            render_pending = proxy_rerender.pending(service._paths)
+            render_pending = proxy_rerender.pending(service.paths)
         except Exception:
             render_pending = ""
         return {"ws_apply_pending": apply_pending, "ws_render_pending": render_pending}
@@ -578,13 +578,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # Tri-state: an unreadable old config is its own notice, never "no old config". Fails closed to a notice.
         from lhpc.core import radio_daemon
         try:
-            st = radio_daemon.old_config_state(service._paths)
+            st = radio_daemon.old_config_state(service.paths)
         except Exception:
             st = radio_daemon.Tri.UNKNOWN
         text = {radio_daemon.Tri.YES: radio_daemon.OLD_CONFIG_TEXT,
                 radio_daemon.Tri.UNKNOWN: radio_daemon.OLD_CONFIG_UNREADABLE}.get(st, "")
         from lhpc.core import radio_start
-        no_list = "" if text else radio_start.no_list_notice(service._paths)     # DEC-W384g: never silently empty
+        no_list = "" if text else radio_start.no_list_notice(service.paths)     # DEC-W384g: never silently empty
         return {"old_radio_notice": text[:1].upper() + text[1:] if text else "", "no_list_notice": no_list}
 
     @app.context_processor
@@ -794,7 +794,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         restart_required = service.restart_required_stacks()      # read once: box + signature
         try:                           # the maintenance tasks whose last pass failed (file read)
             from lhpc.core import maintenance as _maintenance
-            maintenance_failing = _maintenance.failing(service._paths)
+            maintenance_failing = _maintenance.failing(service.paths)
         except Exception as exc:       # never shown as healthy: the read failure is the row
             maintenance_failing = [("record", "", f"{type(exc).__name__}: {exc}")]
         return render_template(
@@ -816,7 +816,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             welcome_dismissed=service.welcome_note_dismissed(),
             tasks=tasks,
             hardware_configured=service.hardware_configured(),
-            radios_listed=bool((_rl := _radios_mod.load(service._paths)).radios),   # DEC-W384cl: radios, none enabled
+            radios_listed=bool((_rl := _radios_mod.load(service.paths)).radios),   # DEC-W384cl: radios, none enabled
             # read fine, no radio (no list: none): Home's "No radio configured" card, which then stands alone (no banner)
             radio_none=_rl.kind != _radios_mod.INVALID and not _rl.radios,
             hardware_changes=_hotplug.banner(service),            # W249/DEC-W42: the one hotplug banner
@@ -882,7 +882,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # yet — show a 'starting' card immediately (never a blank page after the POST),
         # also over the previous run's TERMINAL marker, whose outcome is then not the current one.
         from lhpc.core import auto_install as ai_mod
-        starting_run = ai_mod.starting_run(service._paths, st)
+        starting_run = ai_mod.starting_run(service.paths, st)
         starting = bool(starting_run)
         # A spawned run that ended BEFORE claiming (typed preflight refusal): show its
         # actual output instead of silently falling back to the old run's card.
@@ -1080,7 +1080,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # writing its marker (e.g. the running-components preflight refusal).
         from lhpc.core import auto_install as ai_mod
         from lhpc.core import procident
-        rstate, res = ai_mod.read_reservation(service._paths)
+        rstate, res = ai_mod.read_reservation(service.paths)
         out["spawn_live"] = bool(
             rstate == "valid"
             and res.get("phase") in ("spawning", "spawned", "claimed")
@@ -1238,7 +1238,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         and row actions show, and its body comes from the lazy route when it is opened. `bodies` builds
         every row's body fields (the U4 tree page lists each row's submenus)."""
         from lhpc.core import radio_start as _radio_start
-        _live_radios = _radio_start.view_radios(service._paths)        # W3: one read of the enabled radios per render
+        _live_radios = _radio_start.view_radios(service.paths)        # W3: one read of the enabled radios per render
         snapshot = service.build_snapshot()  # fresh, read-only evidence each load
         rollup = rollup_states(snapshot)
         from lhpc.core import instance_liveness as _liveness
@@ -1498,7 +1498,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _radio_of(rid) -> tuple:
         """(rid, band, why) of a page radio `rid` (see `_page_radio`)."""
-        row = next((r for r in _radios_mod.load(service._paths).radios if r.id == rid), None) if rid else None
+        row = next((r for r in _radios_mod.load(service.paths).radios if r.id == rid), None) if rid else None
         return ((rid, row.band, "") if row else
                 ("", "", f"{rid} is not a radio of the hardware list") if rid else ("", "", ""))
 
@@ -2681,7 +2681,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         rid = request.values.get("radio")
         if rid is None:
             return ""
-        if not any(r.id == rid for r in _radios_mod.load(service._paths).radios):
+        if not any(r.id == rid for r in _radios_mod.load(service.paths).radios):
             _refuse(f"radio={rid!r} is not a radio of the hardware list", 404 if rid else 400)
         return rid
 
@@ -3038,7 +3038,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         from lhpc.core import radio_models, radio_start
         models, sticks, view = radio_models.load(), {}, radio_start.hardware_view(service)
         # the first stick is added here (it writes the list); an unreadable list or an old [radio] offers nothing
-        valid = view["kind"] == "valid" or radio_start.usb_first_list_ok(service._paths)
+        valid = view["kind"] == "valid" or radio_start.usb_first_list_ok(service.paths)
         for mid, c in view["addable"] if valid else ():
             sticks.setdefault(c.port, {"port": c.port, "label": c.label, "models": []})["models"].append(models[mid])
         boards = []                     # (model:variant, label): a variant is named only where the band does not pick it
@@ -3079,7 +3079,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         parts = _internal_url(back)
         if parts is None:
             return ""
-        listed = {r.id for r in radios.load(service._paths).radios}
+        listed = {r.id for r in radios.load(service.paths).radios}
         if not parts.query and not parts.fragment:
             pages = {url_for("hardware_view"), url_for("hardware_add_page")}
             pages |= {url_for("hardware_radio", rid=rid) for rid in listed}
@@ -3124,7 +3124,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(msg + (" — run the USB setup on the Hardware page to give this account access" if box else ""),
               "ok" if ok else "warn")
         from lhpc.core import radios
-        known = rid in {r.id for r in radios.load(service._paths).radios}      # C23: never a redirect to a 404
+        known = rid in {r.id for r in radios.load(service.paths).radios}      # C23: never a redirect to a 404
         return redirect(url_for("hardware_view") + "#usb-setup" if box
                         else url_for("hardware_radio", rid=rid) if known else url_for("hardware_view"))
 
@@ -3416,7 +3416,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             can = _instances.can_run_on(service, service.stack(stack_id))
             if not can:
                 from lhpc.core import radio_start as _rs
-                flash(_rs.no_list_notice(service._paths)
+                flash(_rs.no_list_notice(service.paths)
                       or f"{stack_id} can run on no enabled radio of the hardware list: add one on the Hardware page", "err")
                 return redirect(url_for("stacks_overview") + "#stackrow-" + stack_id)
             page_id = f"{page_id}@{can[0]}"

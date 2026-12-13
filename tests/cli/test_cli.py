@@ -622,6 +622,7 @@ def test_config_ambiguous_param_refuses_without_mutating(monkeypatch):
 
     class _Fake:
         _paths = None
+        paths = None
 
         def __init__(self):
             self.saved = []
