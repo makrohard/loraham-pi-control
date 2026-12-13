@@ -164,14 +164,14 @@ def test_only_an_optional_part_no_other_is_built_from_is_skippable():
     assert not any(s.skippable(c.id) for s in stacks.values() for c in s.components if not c.optional)
 
 
-def test_the_web_start_childs_refusal_is_in_its_job_log_file(tmp_path, monkeypatch):
+def test_the_web_start_childs_refusal_is_in_its_job_log_file(tmp_path, monkeypatch,
+                                                              web_admission_waits_for_the_child):
     # G1 N1 (A2's log-file proof): the real detached child of a Start on a disabled radio writes its refusal into the
     # job log the console's card opens. Red before (fbba5e1a): the log file is empty.
     import radios_fixture
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"),
                                     radios.Radio("r3", "b", "uputronics", "433", ce="ce1", enabled=False)))
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
-    monkeypatch.setenv("LHPC_WEB_ADMIT_TIMEOUT_S", "60")      # a loaded runner: the handshake returns at the child's end
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     log, admission, reason = svc.spawn_start_job("start", "kiss", rid="r3")    # the real child, its refusal handed back
     assert (log, admission, reason) == (None, "blocked", "kiss@r3: r3 is disabled")

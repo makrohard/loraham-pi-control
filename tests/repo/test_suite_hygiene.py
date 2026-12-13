@@ -212,3 +212,21 @@ def test_a_real_waitress_server_in_a_test_is_served_through_one_helper():
                 hits += [f"{p.relative_to(repo_paths.REPO)}:{n}"
                          for n, line in enumerate(p.read_text().splitlines(), 1) if _WAITRESS_SERVER.search(line)]
     assert [h.rsplit(":", 1)[0] for h in hits] == ["tests/web/test_console_offline.py"], hits   # the helper's one
+
+
+_ADMIT_BOUND = re.compile(r"LHPC_WEB_ADMIT_TIMEOUT_S['\"]\s*,\s*['\"]([^'\"]*)")
+
+
+def test_no_test_raises_the_web_admission_bound():
+    """A test whose web Start spawns the real `lhpc _stack-start` child waits for the child's decision through
+    the `web_admission_waits_for_the_child` fixture (tests/conftest.py), never by raising the parent's 3 s
+    admission bound: a bound wide enough for a busy machine still decides by time alone. Lowering it (a fake
+    child that is meant to render `pending`) stays allowed. A line scan of each value a test sets the variable to."""
+    raised = []
+    for top in ("tests", "testlab"):
+        for p in sorted((repo_paths.REPO / top).rglob("*.py")):
+            if "__pycache__" not in p.parts:
+                raised += [f"{p.relative_to(repo_paths.REPO)}:{n} = {m.group(1)}"
+                           for n, line in enumerate(p.read_text().splitlines(), 1)
+                           for m in _ADMIT_BOUND.finditer(line) if float(m.group(1)) >= 3.0]
+    assert raised == [], raised
