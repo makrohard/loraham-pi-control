@@ -1,0 +1,98 @@
+"""The Lighthouse release check's verdicts (testlab/lighthouse/run.py): a shard judges only its own pages against
+their recorded rows, and the merge joins the shards into one record that loses no page and counts none twice."""
+from __future__ import annotations
+
+import importlib.util
+import json
+
+import repo_paths
+
+_spec = importlib.util.spec_from_file_location("lighthouse_run", repo_paths.REPO / "testlab" / "lighthouse" / "run.py")
+run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run)
+
+FULL = {"performance": 1.0, "accessibility": 1.0, "best-practices": 1.0, "seo": 1.0}
+
+
+def scores_of(**cats: float) -> dict:
+    return {**FULL, **{c.replace("_", "-"): v for c, v in cats.items()}}
+
+
+def both(**cats: float) -> dict:
+    return {form: scores_of(**cats) for form in run.FORMS}
+
+
+def test_a_score_below_its_row_fails_and_an_equal_or_higher_one_passes():
+    scores = {"/a": both(performance=0.9)}
+    assert run.compare({"/a": both(performance=0.9)}, scores, ["/a"]) == []
+    assert run.compare({"/a": both(performance=0.95)}, scores, ["/a"]) == []
+    below = run.compare({"/a": {"mobile": scores_of(performance=0.89), "desktop": scores_of(performance=0.9)}},
+                        scores, ["/a"])
+    assert below == ["/a mobile: performance 0.89 below recorded 0.9"]
+
+
+def test_a_reason_never_excuses_a_further_drop():
+    row = {**scores_of(accessibility=0.96), "reason": "lab page greys its disabled rows"}
+    scores = {"/lab": {"mobile": row, "desktop": row}}
+    assert run.compare({"/lab": both(accessibility=0.96)}, scores, ["/lab"]) == []
+    got = run.compare({"/lab": both(accessibility=0.95)}, scores, ["/lab"])
+    assert got == [f"/lab {form}: accessibility 0.95 below recorded 0.96" for form in run.FORMS]
+
+
+def test_a_page_of_the_shard_without_a_recorded_row_fails():
+    got = run.compare({"/new": both()}, {}, ["/new"])
+    assert got == [f"/new {form}: no recorded row in scores.json" for form in run.FORMS]
+
+
+def test_a_recorded_page_of_the_shard_without_a_result_fails():
+    got = run.compare({"/a": {"mobile": scores_of()}}, {"/a": both()}, ["/a"])
+    assert got == ["/a desktop: no result"]
+
+
+def test_rows_of_other_shards_are_not_judged():
+    scores = {"/a": both(), "/other": both()}
+    assert run.compare({"/a": both()}, scores, ["/a"]) == []
+
+
+def test_merge_joins_the_shards_into_one_record():
+    kinds = ["/a", "/b", "/c", "/d"]
+    tables = [{kind: both(seo=0.9)} for kind in kinds]
+    merged, errors = run.merge(tables, kinds)
+    assert errors == []
+    assert merged == {kind: both(seo=0.9) for kind in kinds}
+
+
+def test_merge_fails_on_a_lost_shard_and_on_a_page_in_two_shards():
+    kinds = ["/a", "/b", "/c"]
+    _, errors = run.merge([{"/a": both()}, {"/b": both()}], kinds)
+    assert errors == [f"/c {form}: in no shard" for form in run.FORMS]
+    _, errors = run.merge([{"/a": both(), "/b": both()}, {"/b": both()}, {"/c": both()}], kinds)
+    assert errors == ["/b: in more than one shard"]
+
+
+def test_merge_command_writes_the_record_and_judges_the_whole_list(tmp_path):
+    pages = tmp_path / "pages.txt"
+    pages.write_text("/a\n/b\n")
+    for i, kind in enumerate(["/a", "/b"]):
+        (tmp_path / "shards" / f"lighthouse-{i}").mkdir(parents=True)
+        (tmp_path / "shards" / f"lighthouse-{i}" / "results.json").write_text(json.dumps({kind: both(seo=0.9)}))
+    rec = tmp_path / "rec"
+    assert run.main(["--pages", str(pages), "--record", "--merge", str(tmp_path / "shards"), "--out", str(rec)]) == 0
+    recorded = json.loads((rec / "scores.json").read_text())
+    assert recorded == {"/a": both(seo=0.9), "/b": both(seo=0.9)}
+    (tmp_path / "scores.json").write_text(json.dumps({**recorded, "/b": both()}))
+    check = ["--pages", str(pages), "--scores", str(tmp_path / "scores.json"), "--merge", str(tmp_path / "shards")]
+    assert run.main([*check, "--out", str(tmp_path / "chk")]) == 1
+    rows = [[c.strip() for c in line.split("|")[1:-1]]
+            for line in (tmp_path / "chk" / "table.md").read_text().splitlines() if line.startswith("| /")]
+    assert {(r[0], r[1]): r[-1] for r in rows} == {("/a", "mobile"): "ok", ("/a", "desktop"): "ok",
+                                                   ("/b", "mobile"): "FAIL", ("/b", "desktop"): "FAIL"}
+
+
+def test_a_page_below_its_row_is_measured_twice_more_and_the_median_counts(monkeypatch, tmp_path):
+    runs = iter([0.8, 0.95, 0.9, 1.0, 0.7, 0.9, 0.8])
+    monkeypatch.setattr(run, "one_run", lambda *_: scores_of(performance=next(runs)))
+    row = scores_of(performance=0.9)
+    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=0.9)  # 0.8 .95 .9
+    assert run.measure("u", "mobile", "chrome", row, False, tmp_path) == scores_of(performance=1.0)  # one run
+    assert run.measure("u", "mobile", "chrome", None, True, tmp_path) == scores_of(performance=0.8)  # record: 3
