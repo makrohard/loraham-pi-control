@@ -1911,6 +1911,7 @@ def test_a_journal_path_that_cannot_be_examined_refuses_the_writer(tmp_path, mon
     with pytest.raises(cfgmod.ConfigRecoveryRequired) as exc:
         cfgmod.save_hardware_setup(paths, "loraham")
     assert exc.value.reason == "recovery-required"
+    assert "cannot check state/config-txn.json" in str(exc.value)
     assert local.read_text() == "# untouched\n"
 
 

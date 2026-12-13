@@ -409,8 +409,8 @@ class Installer:
                 self._recover_scan()
                 if self._pending_journals():
                     action.status = "failed"
-                    action.detail = ("recovery-required: an unfinished source update is left in "
-                                     "state/source-txn/ — resolve it before any source operation")
+                    action.detail = ("recovery-required: source operation blocked — check "
+                                     "state/source-txn/ and resolve it before any source operation")
                     return action
                 with reslock.operation_lock(self.paths, self._source_lock_key(spec.path),
                                             "update", comp.id):

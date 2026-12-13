@@ -1967,7 +1967,8 @@ def _finish_pending_journal(paths: Paths) -> str | None:
     except PathContainmentError:
         pass                            # cannot be safely located: recovery-required, never absent
     except OSError as exc:              # EACCES/EIO/...: presence unknown -> never "absent"
-        raise ConfigRecoveryRequired(f"{refusal} (state/config-txn.json unreadable: {exc})") from exc
+        raise ConfigRecoveryRequired(f"recovery-required: cannot check state/config-txn.json ({exc}) "
+                                     "— resolve it before saving again") from exc
     try:
         outcome, note = recover_config_transaction(paths)
     except ConfigLockBusy:
