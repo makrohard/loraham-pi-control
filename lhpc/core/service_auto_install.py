@@ -529,8 +529,6 @@ class AutoInstallOpsMixin:
                 # once the session is PROVEN ceased; escaped-or-output / unknown-scope / an
                 # unreconstructable identity need the explicit post-inspection confirmation.
                 if st and not st.get("unsafe") and st.get("state") == "unsafe":
-                    import os
-
                     from . import proctree
                     token = proctree.reconstruct_token(st.get("session_ident"))
                     if st.get("unsafe_scope") == "session-unverified" and token is not None:
@@ -1024,7 +1022,7 @@ class AutoInstallOpsMixin:
             # through the finally, never orphaning it). `--run-id`/web → load+validate the plan file;
             # else use the passed selection, else build a uniform one from the global flags.
             sel = selection
-            if res is None and load_plan:
+            if load_plan:
                 sel, why = self._auto_install_load_plan(run_id, scope)
                 if why:
                     res = ActionResult(False, f"Refusing the auto-install run: {why}")
