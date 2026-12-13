@@ -360,7 +360,7 @@ def _is_loopback_host(host: str) -> bool:
 
 
 def _gps_off(diagnostics: list, reason: str) -> GpsConfig:
-    diagnostics.append(f"[gps] {reason}; position source DISABLED (fail closed)")
+    diagnostics.append(f"[gps] {reason}; position source DISABLED")
     return GpsConfig(source="off", valid=False, reason=reason)
 
 
@@ -1000,15 +1000,13 @@ def load_config(paths: Paths, defaults_path: Path | None = None) -> Config:
     # back to the default-ON. Every other consumer keeps the fail-soft defaults.
     if local_layer_failed:
         boot = BootConfig(restore=False, valid=False,
-                          reason="local config unreadable/malformed — boot restore disabled "
-                                 "(fail closed)")
+                          reason="local config unreadable/malformed — boot restore disabled")
         # `[gps]` lives in that same unreadable layer, so its ABSENCE from `merged` means
         # "could not be read", not "not configured". Reporting a clean `off` would be a lie
         # with consequences: a stack whose GPS is enabled would start believing there is
         # simply no source, instead of refusing because the setting is unknown.
         gps = GpsConfig(source="off", valid=False,
-                        reason="local config unreadable/malformed — position source unknown "
-                               "(fail closed)")
+                        reason="local config unreadable/malformed — position source unknown")
 
     return Config(
         values=merged,
@@ -1689,8 +1687,8 @@ def _reject_http_with_cert_auth(paths: Paths, patch: dict, what: str,
     access_mode = patch.get("access_mode", current.access_mode)
     if scheme == "http" and access_mode != "no-auth":
         raise ConfigError(
-            f"{what}: scheme=http cannot do client-certificate authentication (a client cert is "
-            f"presented during the TLS handshake); access_mode must be 'no-auth', got "
+            f"{what}: scheme=http cannot do client-certificate authentication; "
+            f"access_mode must be 'no-auth', got "
             f"{access_mode!r}")
 
 
@@ -1951,7 +1949,7 @@ def recover_config_transaction(paths: Paths) -> tuple[ConfigRecovery, str]:
     except (OSError, PathContainmentError):
         return ConfigRecovery.BLOCKED, ""  # journal could not be removed -> recovery-required
     return (ConfigRecovery.RECOVERED,
-            f"recovered a pending config transaction ({len(resolved)} file(s))")
+            f"recovered an unfinished config save ({len(resolved)} file(s))")
 
 
 def _finish_pending_journal(paths: Paths) -> str | None:
@@ -1960,8 +1958,8 @@ def _finish_pending_journal(paths: Paths) -> str | None:
     be finished (journal retained) — a recovery that raises included, never the raw exception.
     Only ENOENT/ENOTDIR on the journal path mean "no journal": an lstat that fails otherwise
     (EACCES, EIO) cannot tell, so it refuses too."""
-    refusal = ("recovery-required: a pending config journal could not be recovered; resolve it "
-               "before saving config again")
+    refusal = ("recovery-required: an unfinished config save (state/config-txn.json) could not "
+               "be recovered; resolve it first")
     try:
         os.lstat(_txn_journal(paths))   # no-follow: a dangling/escaping symlink leaf is pending too
     except (FileNotFoundError, NotADirectoryError):
@@ -1969,7 +1967,7 @@ def _finish_pending_journal(paths: Paths) -> str | None:
     except PathContainmentError:
         pass                            # cannot be safely located: recovery-required, never absent
     except OSError as exc:              # EACCES/EIO/...: presence unknown -> never "absent"
-        raise ConfigRecoveryRequired(f"{refusal} (journal unreadable: {exc})") from exc
+        raise ConfigRecoveryRequired(f"{refusal} (state/config-txn.json unreadable: {exc})") from exc
     try:
         outcome, note = recover_config_transaction(paths)
     except ConfigLockBusy:
@@ -2022,13 +2020,13 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
     `apply_config_transaction()`, which acquires the lock. Steps: recover/block any pending journal; journal each pre-image; atomically replace; roll back
     all on failure; remove the journal on success."""
     if recover_config_transaction(paths)[0] is ConfigRecovery.BLOCKED:
-        raise ConfigError("recovery-required: a pending config journal could not be "
-                          "recovered; resolve it before saving config again")
+        raise ConfigError("recovery-required: an unfinished config save (state/config-txn.json) "
+                          "could not be recovered; resolve it first")
     jp = _txn_journal(paths)
     journal = {"version": _JOURNAL_VERSION, "targets": []}
     for kind, p, _content, mode in targets:
         if p.is_symlink():
-            raise ConfigError(f"refusing a symlink-leaf config target: {p}")
+            raise ConfigError(f"refusing a symlinked config file: {p}")
         rel = os.path.relpath(str(p), str(paths.runtime_root))
         from . import runtime_fs
         try:
@@ -2077,19 +2075,19 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
                     runtime_fs.unlink(paths, p)   # descriptor-anchored, no-follow
             except (OSError, PathContainmentError) as exc:
                 raise ConfigError(f"recovery-required: rollback failed ({exc}); "
-                                  "journal retained") from exc
+                                  "state/config-txn.json kept") from exc
         try:
             runtime_fs.unlink(paths, jp)          # rolled back cleanly
         except (OSError, PathContainmentError) as exc:
             raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
-                              "journal retained") from exc
+                              "state/config-txn.json kept") from exc
         raise ConfigError("config transaction failed and was rolled back: "
                           f"{failure}", reason=getattr(failure, "reason", "")) from failure
     try:
         runtime_fs.unlink(paths, jp)              # success — remove the journal
     except (OSError, PathContainmentError) as exc:
         raise ConfigError(f"recovery-required: journal cleanup failed ({exc}); "
-                          "journal retained") from exc
+                          "state/config-txn.json kept") from exc
 
 
 
@@ -2119,7 +2117,7 @@ def _stack_config_path(paths: Paths, stack_id: str, inst=None) -> Path:
     # a symlink leaf here so it surfaces as a typed "unsafe config" refusal to the caller rather than
     # a silent default (a no-follow read would otherwise ELOOP and be swallowed as an empty config).
     if resolved.is_symlink():
-        raise validators.ValidationError(f"config path is a symlink leaf: {name!r}")
+        raise validators.ValidationError(f"config path is a symlink: {name!r}")
     return resolved
 
 

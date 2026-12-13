@@ -62,6 +62,6 @@ def test_a_running_stack_without_a_told_instance_is_not_restarted_by_guess(tmp_p
     svc, calls = _svc(tmp_path, monkeypatch, keys)
     r = svc._graywolf_upstream_update_locked("graywolf", svc.stack("graywolf").main_component)
     assert calls == [] and not r.ok
-    assert "  [restart] not attempted: a running process no instance names — restart it by name" in r.details
+    assert any("matches no instance" in d and "restart it by name" in d for d in r.details), r.details
     assert "FAILED" not in r.summary and "not every running instance was restarted" in r.summary, r.summary  # N1 (B)
     assert r.next_commands == ["lhpc status graywolf"]

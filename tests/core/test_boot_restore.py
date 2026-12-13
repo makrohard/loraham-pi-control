@@ -393,7 +393,7 @@ def test_boot_config_default_on(tmp_path):
     pytest.param('[boot]\nrestore = "true"\n', "non-boolean", id="non-bool-fails-closed"),
     # A local.toml that cannot be parsed loses the operator's switch — the autonomous starter
     # must NOT fall back to the default-ON (plan §3; every other consumer stays fail-soft).
-    pytest.param("this is { not toml", "fail closed", id="malformed-toml-fails-closed"),
+    pytest.param("this is { not toml", "unreadable/malformed", id="malformed-toml-fails-closed"),
 ])
 def test_boot_config_off_or_fails_closed(tmp_path, toml_text, reason_fragment):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)

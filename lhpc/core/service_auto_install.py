@@ -160,7 +160,7 @@ class AutoInstallOpsMixin:
                     "(recover) it before starting a new run")
         if lstate == "valid":
             if procident.identity_matches(lease.get("ident", {}), lease.get("pid", -1)):
-                return "an auto-install run is already in progress (lease held)"
+                return "an auto-install run is already in progress"
             return ("a previous auto-install run died while holding its operation lease — "
                     "acknowledge (recover) it before starting a new run")
         st = self.auto_install_status()
@@ -175,7 +175,7 @@ class AutoInstallOpsMixin:
             return ("the previous auto-install run was interrupted — acknowledge (recover) it "
                     "before starting a new run")
         if st["state"] == "unsafe":
-            return ("the previous auto-install run stopped with process cessation UNPROVEN — "
+            return ("the previous auto-install run stopped UNSAFE (a process may still run) — "
                     "acknowledge (recover) it before starting a new run")
         return ""
 
@@ -187,7 +187,7 @@ class AutoInstallOpsMixin:
         from . import procident, reslock
         ident = procident.proc_identity(os.getpid()) or {}
         if not procident.identity_complete(ident):
-            return "auto-install run refused: process identity incomplete"
+            return "auto-install refused: this process's identity (pid, start time) could not be read"
         try:
             with reslock.operation_lock(self._paths, "auto-install-start", "auto-install", ""):
                 rstate, res = ai_mod.read_reservation(self._paths)
@@ -228,7 +228,7 @@ class AutoInstallOpsMixin:
                                                      phase="claimed")
                 return "" if ok else f"auto-install run refused: {why}"
         except reslock.ResourceBusy:
-            return "an auto-install start is already in progress (start lock contended)"
+            return "an auto-install start is already in progress"
 
     def auto_install_recovery_reason(self) -> str:
         """SAFE-SIDE recovery signal for GET rendering: the typed reason acknowledgement
@@ -517,8 +517,7 @@ class AutoInstallOpsMixin:
                         and procident.identity_matches(
                         res.get("ident", {}), res.get("pid", -1)):
                     return ActionResult(False, "Cannot acknowledge: the auto-install start is "
-                                        "still alive (reservation held by a live "
-                                        "process).")
+                                        "still alive.")
                 st = self.auto_install_status()
                 if st and not st.get("unsafe") and st["state"] in ("preparing",
                                                                    "running"):
@@ -633,7 +632,7 @@ class AutoInstallOpsMixin:
                 run_id = uuid.uuid4().hex
                 ident = procident.proc_identity(os.getpid()) or {}
                 if not procident.identity_complete(ident):
-                    return None, "auto-install start refused: process identity incomplete"
+                    return None, "auto-install refused: this process's identity (pid, start time) could not be read"
                 # Plan written UNDER the held lock, immediately BEFORE the reservation, so two
                 # concurrent starts can never overwrite the single fixed plan file.
                 if not ai_mod.write_plan(self._paths, run_id, norm):
@@ -673,10 +672,8 @@ class AutoInstallOpsMixin:
                     if not ai_mod.write_orphan_risk(
                             self._paths, run_id, pid0 or 0,
                             msg, cident):
-                        return (msg + " — ORPHAN RISK; the orphan-risk record could "
-                                "not be persisted either; the residual reservation "
-                                "blocks new runs; acknowledge (recover) with the "
-                                "confirmation")
+                        return (msg + " — ORPHAN RISK; new auto-install runs stay "
+                                "blocked; acknowledge (recover) with the confirmation")
                     return (msg + " — ORPHAN RISK; new auto-install runs stay blocked; "
                             "inspect/terminate the process, then acknowledge "
                             "(recover) with the confirmation")
@@ -689,7 +686,7 @@ class AutoInstallOpsMixin:
                                                            "uncertain"):
                         # cannot durably record spawn INTENT -> do not spawn at all
                         return None, settle_gone(
-                            "auto-install start refused: spawn intent could not be recorded")
+                            "auto-install start refused: its start record could not be written")
                     life = self._lifecycle()
                     ln, pid = life.spawn_job(ai_mod.log_name_for(run_id), argv,
                                              str(self._paths.runtime_root))
@@ -710,19 +707,18 @@ class AutoInstallOpsMixin:
                         if tracked is jobs.TrackOutcome.TERMINATION_UNVERIFIED:
                             return None, settle_unproven(
                                 pid, child_ident,
-                                "job tracking failed and cessation is unproven")
+                                "job tracking failed and the run may still be running")
                         return None, settle_gone(err)
                     # identity capture or bind failed: SIGTERM-ONLY containment via the
                     # identity-verified primitive (never a signal to an unproven pid,
                     # never SIGKILL); cessation is either PROVEN or truthfully not.
                     if life._terminate_unobserved(pid, child_ident):
                         return None, settle_gone(
-                            "spawned auto-install run could not be identity-bound — SIGTERM "
-                            "sent and child exit PROVEN")
+                            "the started auto-install run could not be tracked — it was stopped")
                     return None, settle_unproven(
                         pid, child_ident,
-                        "child identity could not be captured/bound after spawn and "
-                        f"cessation is unproven (pid {pid})")
+                        "the started auto-install run could not be tracked and may "
+                        f"still be running (pid {pid})")
                 except Exception as exc:
                     if pid is None:
                         return None, settle_gone(
@@ -734,12 +730,12 @@ class AutoInstallOpsMixin:
                         proven = False
                     if proven:
                         return None, settle_gone(
-                            f"auto-install start failed ({exc}) — SIGTERM sent and child "
-                            "exit PROVEN")
+                            f"auto-install start failed ({exc}) — the started run was "
+                            "stopped")
                     return None, settle_unproven(
                         pid, child_ident,
-                        f"auto-install start failed ({exc}) and child cessation is unproven "
-                        f"(pid {pid})")
+                        f"auto-install start failed ({exc}); the started run may still "
+                        f"be running (pid {pid})")
         except AdmissionRefused as _adm:
             return None, _adm.reason
         except reslock.ResourceBusy:
@@ -985,7 +981,7 @@ class AutoInstallOpsMixin:
                                    + (f" — run: {cmds}" if cmds else ""))
             if blocked_any:
                 details.append("  NOTE: the [blocked] stacks above will be SKIPPED — abort (answer "
-                               "N) and install their commands first, or continue to skip them.")
+                               "N) and run their commands first, or continue to skip them.")
             if not self._paths.runtime_root_exists:
                 details.append("  NOTE: runtime root is not bootstrapped yet — apply "
                                "requires 'lhpc bootstrap' first")
@@ -1008,7 +1004,7 @@ class AutoInstallOpsMixin:
             return admission_refusal(_adm)
         except reslock.ResourceBusy:
             _adm_stack.close()
-            return ActionResult(False, "A task is starting right now (admission contended) — retry the "
+            return ActionResult(False, "A task is starting right now — retry the "
                                 "auto-install.", data={"contended": True})
         claim_err = self._auto_install_claim(run_id)
         if claim_err:
@@ -1120,8 +1116,7 @@ class AutoInstallOpsMixin:
 
         def bw() -> None:
             if not ai_mod.write_marker(self._paths, marker):
-                emit("FATAL: run marker could not be persisted — stopping (no work "
-                     "without durable progress evidence)")
+                emit("FATAL: the run's progress record could not be written — stopping")
                 raise _Abort()
 
         def register_log(title: str, log: str) -> None:
@@ -1137,14 +1132,13 @@ class AutoInstallOpsMixin:
             # blocking evidence exists before any source lock is released. `_safe_ident` keeps only
             # {pid,starttime,pgid,sid} — sanitized, yet exactly SessionToken's fields for recovery.
             from .jobresult import _safe_ident
-            r["status"], r["detail"] = "fail", f"{what} stopped — process cessation UNPROVEN"
+            r["status"], r["detail"] = "fail", f"{what} stopped — a process may still be running"
             marker["state"] = "unsafe"
             marker["unsafe_scope"] = data.get("unsafe_scope", "")
             marker["session_ident"] = _safe_ident(data.get("session_ident"))
             marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            marker["error"] = (f"{what} stopped but process cessation UNPROVEN "
-                               f"({marker['unsafe_scope']}) — a process may still hold the checkout; "
-                               "acknowledge (recover) before the next run")
+            marker["error"] = (f"{what} stopped but a process may still hold the checkout "
+                               f"({marker['unsafe_scope']}) — acknowledge (recover) before the next run")
             bw()                                     # durable BEFORE the boundary releases the locks
             raise _Unsafe()
 
@@ -1175,7 +1169,7 @@ class AutoInstallOpsMixin:
                 if (not self.log_running("all", job=job)
                         and not jobs.write_job_marker(self._paths, job, os.getpid(), "all", self.AUTO_INSTALL_OP)):
                     return ActionResult(False, "Refusing: the auto-install run could not be "
-                                        "identity-tracked (job marker not persisted).")
+                                        "recorded (job marker not written).")
                 # ONE immutable global plan (frozen selectors/remotes) + reconciliation —
                 # conflicts refuse BEFORE any marker/candidate/source mutation.
                 items = [(st, c) for st, w in scope for c in w.source]
@@ -1547,11 +1541,11 @@ class AutoInstallOpsMixin:
         except _Unsafe:
             # The unsafe marker was ALREADY written inside the boundary (mark_unsafe), before locks
             # released — nothing more to persist here.
-            return ActionResult(False, "auto-install run stopped UNSAFE (process cessation unproven) "
-                                "— acknowledge (recover) before the next run.")
+            return ActionResult(False, "auto-install run stopped UNSAFE (a process may still run) "
+                                "— recover it before the next run.")
         except _Abort:
-            return ActionResult(False, "auto-install run ABORTED: durable progress evidence "
-                                "could not be persisted.")
+            return ActionResult(False, "auto-install run ABORTED: its progress record "
+                                "could not be written.")
         except SourceTxnBlocked as blocked:
             return ActionResult(False, f"auto-install run refused: {blocked}")
         except reslock.ResourceBusy as busy:
@@ -1630,7 +1624,7 @@ class AutoInstallOpsMixin:
             fail_tx("operator callsign not configured — set it in Settings; refusing to "
                     "transmit unidentified", ran=False)
             return
-        emit("==== TX phase: starting the daemon TEMPORARILY (disclosed; real RF) ====")
+        emit("==== TX phase: starting the daemon temporarily (real RF) ====")
         marker["tx_phase"] = {"status": "running", "detail": ""}
         bw()
         started = False
@@ -1695,7 +1689,7 @@ class AutoInstallOpsMixin:
                                    "run uninstall to clear the orphaned record")
             return "install", ""
         if kind in ("file", "special"):
-            return "blocked", f"unexpected {kind} leaf at the managed source path"
+            return "blocked", f"unexpected {kind} at the managed source path"
         if rec_state != "valid":
             return "blocked", ("present but UNOWNED (no ownership record) — LHPC never "
                                "overwrites an unmanaged tree; move it away or Clean")
@@ -1830,12 +1824,10 @@ class AutoInstallOpsMixin:
         if auto_install_ctx is None:
             return ""
         if auto_install_ctx is not self._current_auto_install_ctx():
-            return ("auto-install operation context is not the active boundary of this thread — "
-                    "refusing (locks not provably held)")
+            return "the auto-install run's lock context does not match"
         if not auto_install_ctx.covers(source_paths):
             missing = sorted(set(source_paths) - set(auto_install_ctx.source_paths))
-            return ("auto-install operation context does not cover source path(s) "
-                    f"{', '.join(missing)} — refusing (locks not provably held)")
+            return f"the auto-install run's lock context does not cover {', '.join(missing)}"
         return ""
 
     @contextmanager
@@ -1858,11 +1850,10 @@ class AutoInstallOpsMixin:
             ident = procident.proc_identity(os.getpid()) or {}
             if not procident.identity_complete(ident):
                 raise SourceTxnBlocked(
-                    "auto-install lease refused: own process identity incomplete")
+                    "auto-install refused: this process's identity (pid, start time) could not be read")
             if not ai_mod.write_lease(self._paths, run_id, os.getpid(), ident,
                                         stacks, source_paths):
-                raise SourceTxnBlocked("auto-install lease could not be persisted — refusing "
-                                       "to operate without durable evidence")
+                raise SourceTxnBlocked("auto-install refused: state/auto-install-lease.json could not be written")
             ctx = ai_mod.AutoInstallOperationContext(run_id, source_paths)
             self._lock_state.auto_install_ctx = ctx
             try:

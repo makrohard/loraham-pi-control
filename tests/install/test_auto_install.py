@@ -200,7 +200,7 @@ def test_marker_write_failure_stops_run(tmp_path, monkeypatch):
     lines = []
     r = svc.auto_install(apply=True, emit=lines.append)
     assert not r.ok and "ABORTED" in r.summary
-    assert any("durable progress evidence" in ln or "not be persisted" in ln
+    assert any("progress record could not be written" in ln
                for ln in lines)
 
 
@@ -316,7 +316,7 @@ def test_auto_install_ctx_validation_fails_closed(tmp_path):
     svc = _svc(tmp_path)
     foreign = ai_mod.AutoInstallOperationContext("d" * 32, ["src/loraham-kiss-tnc"])
     r = svc.update("kiss", apply=True, source="dev", auto_install_ctx=foreign)
-    assert not r.ok and "not the active boundary" in r.summary + " ".join(r.details)
+    assert not r.ok and "lock context does not match" in r.summary
     with svc._auto_install_boundary("e" * 32, ["kiss"], ["src/loraham-kiss-tnc"]) as ctx:
         r2 = svc.update("daemon", apply=True, source="dev", auto_install_ctx=ctx)
         assert not r2.ok and "does not cover" in r2.summary      # uncovered paths refuse
@@ -845,7 +845,7 @@ def test_bind_persist_failure_sigterm_proven_clears_reservation(tmp_path, monkey
                         lambda *a, **k: False)                   # persist fails
     sent = _record_signals(monkeypatch)
     ln, err = svc.spawn_auto_install_job(_sel(svc))
-    assert ln is None and "PROVEN" in err
+    assert ln is None and "was stopped" in err
     import signal as _signal
     assert _signal.SIGKILL not in sent                           # NEVER SIGKILL
     assert _signal.SIGTERM in sent
@@ -1165,7 +1165,7 @@ def test_orphan_risk_phase_requires_confirmed_ack(tmp_path, monkeypatch):
     assert ln is None and "ORPHAN RISK" in err
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "orphan-risk"       # terminal phase
-    assert res["pid"] == kids[0].pid and "unproven" in res["reason"]
+    assert res["pid"] == kids[0].pid and "may still be running" in res["reason"]
     gate = svc._auto_install_gate()
     assert "ORPHAN RISK" in gate and "acknowledge" in gate       # never "in progress"
     assert "ORPHAN RISK" in svc.auto_install_recovery_reason()           # page exposes it
@@ -1420,7 +1420,7 @@ def test_tracker_exception_settles(tmp_path, monkeypatch):
     assert ln is None and "auto-install start failed" in err
     assert _signal.SIGKILL not in sent
     # SIGTERM-cooperative child + identity was bound -> containment proves the exit
-    assert "PROVEN" in err
+    assert "was stopped" in err
     kids[0].wait(timeout=5)
     assert ai_mod.read_reservation(svc._paths)[0] == "absent"
 
@@ -1440,7 +1440,7 @@ def test_orphan_risk_persistence_failure_leaves_blocking_residual(tmp_path, monk
     ln, err = svc.spawn_auto_install_job(_sel(svc))
     monkeypatch.undo()
     assert ln is None
-    assert "could not be persisted either" in err
+    assert "ORPHAN RISK" in err and "inspect/terminate" not in err
     st, res = ai_mod.read_reservation(svc._paths)
     assert st == "valid" and res["phase"] == "spawning"          # residual record
     assert res.get("child") == "uncertain"

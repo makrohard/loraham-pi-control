@@ -346,7 +346,7 @@ class MaintenanceOpsMixin:
             a2.detail = (f"dev unreachable ({a.detail}) — FELL BACK to "
                          f"{fb[1]}: {a2.detail}")
         else:
-            a2.detail = (f"dev failed ({a.detail}); manifest-pin fallback also "
+            a2.detail = (f"dev failed ({a.detail}); pinned fallback also "
                          f"failed: {a2.detail}")
         return a2
 
@@ -639,9 +639,8 @@ class MaintenanceOpsMixin:
                 # A rebooting AP box "looks shut down" from the outside — the AP
                 # vanishes for a minute or two and phones/PCs silently fall back to another
                 # network instead of re-joining. Say so before the operator concludes failure.
-                details.append("  [note] this box's Wi-Fi AP disappears for a minute or two "
-                               "during the reboot — your device may fall back to another "
-                               "network; re-join the AP afterwards")
+                details.append("  [note] if you are on this box's Wi-Fi AP, it disappears for a "
+                               "minute or two during the reboot — re-join it afterwards")
             return ActionResult(True, f"{verb} this box?", details=details)
         from . import reslock
         try:
@@ -660,8 +659,7 @@ class MaintenanceOpsMixin:
         from .lifecycle import current_boot_id
         boot_id = current_boot_id()
         if not boot_id:
-            return ActionResult(False, f"Cannot {kind}: the boot id is unavailable — the "
-                                       "pending-action guard cannot be scoped to this boot")
+            return ActionResult(False, f"Cannot {kind}: the boot id is unavailable")
         # SYNCHRONOUS authorization handshake: logind answers yes/no/challenge/na without
         # side effects — the same verdict the visibility cache trusts.
         verdict = self._power_verdict(kind)
@@ -683,8 +681,7 @@ class MaintenanceOpsMixin:
         try:
             up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
         except (OSError, ValueError, IndexError):
-            return ActionResult(False, f"Cannot {kind}: /proc/uptime is unreadable — the "
-                                       "pending-action guard cannot be timed")
+            return ActionResult(False, f"Cannot {kind}: /proc/uptime is unreadable")
         try:
             runtime_fs.atomic_write(self._paths, marker,
                                     power.pending_marker_payload(kind, boot_id, up0), 0o600)
@@ -699,11 +696,11 @@ class MaintenanceOpsMixin:
             pid = self._lifecycle()._spawn(argv, log_path)
         except (OSError, PathContainmentError) as exc:
             self._safe_unlink(marker)
-            return ActionResult(False, f"Cannot {kind}: the trigger could not be spawned "
-                                       f"({exc}) — the pending guard was cleared")
+            return ActionResult(False, f"Cannot {kind}: the trigger could not be started "
+                                       f"({exc}) — nothing was triggered")
         if pid is None:
             self._safe_unlink(marker)
-            return ActionResult(False, f"Cannot {kind}: the trigger could not be spawned — the pending guard was cleared")
+            return ActionResult(False, f"Cannot {kind}: the trigger could not be started — nothing was triggered")
         notes = [f"  [running] {sid}" for sid in running] + [f"  [warn] power record not written ({rec_err})"] * bool(rec_err)
         notes.append(f"  [log] failures after authorization land ONLY in {log_path}")
         if kind == "reboot":
@@ -857,7 +854,7 @@ class MaintenanceOpsMixin:
             avail = " — refetch/reinstall to record it"
         if not _write(tag, ""):
             return ActionResult(False, f"observed upstream {tag} ({inst_txt}"
-                                       f"{avail}) but could NOT record it — the pill may not persist across a reload",
+                                       f"{avail}) but could NOT record it — it may not show after a reload",
                                 next_commands=[f"lhpc status {target}"])
         return ActionResult(True, f"upstream latest is {tag}; {inst_txt}{avail}",
                             next_commands=[f"lhpc status {target}"])
@@ -946,7 +943,7 @@ class MaintenanceOpsMixin:
         restart_ok, ks, done, bad, gone = True, [], [], [], []
         # Re-sampled after a fetch of minutes: an operator stop meanwhile (no admission) stays.
         if was_running and not self.stack_running(target):
-            notes.append("  [restart] skipped — the stack was stopped during the fetch (operator stop preserved)")
+            notes.append("  [restart] skipped — the stack was stopped during the fetch")
         elif was_running:           # K8f D3 B7: each running instance by its key; none told = refused by name, no guess
             ks = instances.running_keys(self, target)
             for k in ks:            # G1-K8F-S4-4C N1, -RE N3: done / failed / its radio gone (not attempted)
@@ -960,7 +957,7 @@ class MaintenanceOpsMixin:
             restart_ok = bool(ks) and not bad and not gone
             parts = [(done, f"ok for {', '.join(done)}"), (bad, f"FAILED for {', '.join(bad)} — restart it by name"),
                      (gone, f"not attempted for {', '.join(gone)}: it names no radio now"),
-                     (not ks, "not attempted: a running process no instance names — restart it by name")]
+                     (not ks, "not attempted: the running process matches no instance — restart it by name")]
             notes += ["  [restart] ok"] if restart_ok else [f"  [restart] {t}" for c, t in parts if c]
         # A failed restart leaves the station OFFLINE: not ok (non-zero exit, a console warning).
         return ActionResult(restart_ok, f"'{target}' updated to {version}" + ("." if restart_ok else
@@ -1033,7 +1030,7 @@ class MaintenanceOpsMixin:
         ("test", "done"): "Ready.",
         ("build", "failed"): "Build failed — open the log to see the error.",
         ("*", "incomplete"): "Ended unexpectedly — check the log.",
-        ("*", "unsafe"): "The build may still be running — inspect processes (ps).",
+        ("*", "unsafe"): "It may still be running — check its processes (ps).",
     }
 
     def _project_job(self, rec: dict, log: str):
@@ -1165,7 +1162,7 @@ class MaintenanceOpsMixin:
                 # `no_dismiss`: the ✕ is suppressed — a truncation is resolved by the restart
                 # remedy, never dismissed (task_dismiss refuses it server-side as well).
                 out.append({**_base, "state": "failed", "no_dismiss": True,
-                            "hint": "run truncated — remainder restorable: systemctl --user restart lhpc-boot-restore"})
+                            "hint": "Boot restore stopped early — restore the rest: systemctl --user restart lhpc-boot-restore"})
             elif _state in ("unsafe", "blocked"):
                 # `blocked` = LIVE integrity condition (unreadable current boot id): red like
                 # unsafe, never dismissible, the reason is the whole story.
@@ -1173,14 +1170,14 @@ class MaintenanceOpsMixin:
                             "hint": _bounded_reason(brs.get("reason"))})
             elif _state == "failed" and _base["run_id"] not in dismissed:
                 out.append({**_base, "state": "failed",
-                            "hint": f"{_c.get('failed', 0)} stack(s) failed — evidence consumed; "
+                            "hint": f"{_c.get('failed', 0)} stack(s) failed — "
                                     "restart them with lhpc stack start <stack>@<rid>",
                             **_failed_extra_epoch(brs.get("finished_at"))})
             elif _state in ("done", "disabled", "no-plan"):
                 fin = _done_within_epoch(brs.get("finished_at"))
                 if fin is not None:
                     label = {"done": f"Restored {_c.get('succeeded', 0)} stack(s) after reboot",
-                             "disabled": "Boot restore disabled — old evidence retired",
+                             "disabled": "Boot restore is off — nothing was restored",
                              "no-plan": "Boot restore: nothing to restore"}[_state]
                     out.append({**_base, "label": label, "state": "done", **fin})
 
@@ -1788,8 +1785,8 @@ class MaintenanceOpsMixin:
         dest = self._paths.resolve_source(path)
         stale = source_fs.quarantine_siblings(self._paths, dest)
         if stale:
-            return False, [f"  [refused] {path}: quarantine evidence from an interrupted "
-                           f"removal exists ({', '.join(stale)}) — inspect and remove it "
+            return False, [f"  [refused] {path}: leftovers of an interrupted "
+                           f"removal exist ({', '.join(stale)}) — inspect and remove them "
                            "manually before retrying"]
         handle = None
         try:
@@ -1826,9 +1823,9 @@ class MaintenanceOpsMixin:
             # an incomplete/recovery outcome with truthful evidence, never silent success.
             try:
                 if source_fs.leaf_kind(self._paths, dest) != "absent":
-                    return False, [f"  [fail] {path}: destination was reoccupied during "
-                                   "removal — ownership record retained; inspect the new "
-                                   "leaf before retrying (recovery required)"]
+                    return False, [f"  [fail] {path}: something re-appeared at this path during "
+                                   "removal — ownership record kept; inspect the new "
+                                   "entry at this path before retrying (recovery required)"]
             except PathContainmentError as exc:
                 return False, [f"  [fail] {path}: destination unsafe after removal ({exc})"]
             return True, [f"  [removed] src/{path.split('/')[-1]}"]
@@ -1918,7 +1915,7 @@ class MaintenanceOpsMixin:
             try:
                 self._acquire_key(adm, self.ADMISSION_KEY, "uninstall-prep", "")
             except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now (admission lock contended) — "
+                return ActionResult(False, "A task is starting right now — "
                                     "retry the uninstall.", data={"prep_blocked": "busy"})
             except AdmissionRefused as _adm:
                 # The power-pending gate lives INSIDE _acquire_key (one choke point): a
@@ -2365,7 +2362,7 @@ class MaintenanceOpsMixin:
                    self._stop_intent_path(sid), *sorted(self._paths.under("state", "stop-intent").glob(f"{sid}@r*.json"))]
 
         details = [f"  [remove] src/{p.split('/')[-1]}" for p, _ in src_remove]
-        details += [f"  [keep — shared] src/{p.split('/')[-1]} (used by {', '.join(r)})"
+        details += [f"  [keep — shared] src/{p.split('/')[-1]} still used by {', '.join(r)}"
                     for p, r in src_keep]
         details += [f"  [cleanup] orphaned ownership record for {p} (source already absent)"
                     for p in orphans]

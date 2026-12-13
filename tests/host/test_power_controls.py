@@ -266,7 +266,7 @@ def test_spawn_failure_removes_the_marker(tmp_path, monkeypatch):
     _busctl(svc, monkeypatch)
     _spawn_spy(monkeypatch, raise_exc=OSError("no fds"))
     res = svc.power_action("reboot", apply=True)
-    assert not res.ok and "pending guard was cleared" in res.summary
+    assert not res.ok and "nothing was triggered" in res.summary
     assert not svc._power_pending_path().exists()
 
 

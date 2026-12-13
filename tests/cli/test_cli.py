@@ -1589,7 +1589,7 @@ def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys, monkeyp
 
     assert main(["list"]) == 0
     assert not journal.exists()
-    assert "recovered a pending config transaction" in capsys.readouterr().err
+    assert "recovered an unfinished config save" in capsys.readouterr().err
 
 
 def test_hardware_ocp_saves_the_radios_limit_and_refuses_with_a_setup(tmp_path, monkeypatch, capsys):

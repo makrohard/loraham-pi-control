@@ -3045,7 +3045,7 @@ def test_orphan_quarantine_evidence_blocks_and_is_retained(tmp_path):
     (q / "evidence").write_text("crash remainder")
     res = svc.uninstall("kiss", apply=True)
     assert not res.ok
-    assert any("quarantine evidence" in d for d in res.details)
+    assert any("leftovers of an interrupted removal" in d for d in res.details)
     assert (q / "evidence").exists()                                    # retained
     assert dest.exists()                                                # source untouched
 
