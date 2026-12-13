@@ -7,6 +7,7 @@ owned by LHPC — stop it yourself: kill <pytest>"), status read that pytest as 
 `lhpc kill meshcore` named it. Boundary: one LHPC install per box; components whose argv[0] is relative or bare
 (meshcore-node, meshchat, meshcom-gps-relay) are identified by `entry` alone."""
 import pytest
+from radios_fixture import NO_PID
 
 from lhpc.core import kill
 from lhpc.core.manifest import ManifestError, parse_manifest
@@ -61,7 +62,7 @@ IDS = [c[0] for c in CASES]
 
 
 def _svc(tmp_path, argv):
-    return ControllerService(system=FakeSystem(cmdlines_data={4242: argv}).system, paths=Paths(runtime_root=tmp_path))
+    return ControllerService(system=FakeSystem(cmdlines_data={NO_PID: argv}).system, paths=Paths(runtime_root=tmp_path))
 
 
 def _own(tmp_path, comp, argv):
@@ -71,12 +72,12 @@ def _own(tmp_path, comp, argv):
 
 
 def _seen(svc, stack, comp):
-    """(the stop's outcome, the snapshot's run state, whether a bare kill names pid 4242) for `comp`."""
+    """(the stop's outcome, the snapshot's run state, whether a bare kill names the made-up pid) for `comp`."""
     cr = next(r for r in svc.stop(stack, apply=True).results if r.component == comp)
     state = next(s for s in svc.build_snapshot().stacks if s.stack.id == stack).components[comp].run_state
     plan = kill.kill(svc, stack, comp)                        # the dry run: names the processes, signals none
     # a candidate is a target or, its /proc identity unreadable here (a fake pid), an unresolved one
-    named = 4242 in plan.data["pids"] or any(u.startswith("pid 4242 ") for u in plan.data.get("unresolved", []))
+    named = NO_PID in plan.data["pids"] or any(u.startswith(f"pid {NO_PID} ") for u in plan.data.get("unresolved", []))
     return cr, state, named
 
 
@@ -93,7 +94,7 @@ def test_a_process_that_is_not_the_component_is_not_matched(tmp_path, cid, comp,
 def test_control_the_components_own_argv_still_matches(tmp_path, cid, comp, stack, other, real):
     # control (passes before and after the fix): the real argv, unrecorded, is still the component
     cr, state, named = _seen(_svc(tmp_path, _own(tmp_path, comp, real)), stack, comp)
-    assert cr.outcome is Outcome.MANUAL_REQUIRED and cr.summary.endswith("kill 4242"), cr.summary
+    assert cr.outcome is Outcome.MANUAL_REQUIRED and cr.summary.endswith(f"kill {NO_PID}"), cr.summary
     assert state in (RunState.RUNNING, RunState.DEGRADED)
     assert named
 

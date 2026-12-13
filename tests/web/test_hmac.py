@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from radios_fixture import NO_PID
 
 from lhpc.core import model, runtime_fs
 from lhpc.core import jobs
@@ -572,7 +573,7 @@ def test_apply_start_spawns_and_records_the_run(tmp_path, monkeypatch):
     class _Life:
         def spawn_job(self, name, argv, cwd, env=None):
             assert argv[:5] == [__import__("sys").executable, "-u", "-m", "lhpc", "_hmac-apply"]
-            return name + ".log", 4242
+            return name + ".log", NO_PID
     monkeypatch.setattr(type(svc), "_lifecycle", lambda self: _Life())
     monkeypatch.setattr(type(svc), "_track_or_terminate",
                         lambda self, *a, **k: (jobs.TrackOutcome.TRACKED, ""))
@@ -596,7 +597,7 @@ def test_hmac_disable_start_proceeds_with_confirm(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     monkeypatch.setattr(type(svc), "_lifecycle",
                         lambda self: type("L", (), {"spawn_job":
-                            lambda self, name, argv, cwd, env=None: (name + ".log", 4242)})())
+                            lambda self, name, argv, cwd, env=None: (name + ".log", NO_PID)})())
     monkeypatch.setattr(type(svc), "_track_or_terminate",
                         lambda self, *a, **k: (jobs.TrackOutcome.TRACKED, ""))
     r = svc.hmac_apply_start("meshcom", "disable", confirm=True)
@@ -607,7 +608,7 @@ def test_hmac_enable_and_renew_start_are_not_gated(tmp_path, monkeypatch):
     svc = _svc(tmp_path)
     monkeypatch.setattr(type(svc), "_lifecycle",
                         lambda self: type("L", (), {"spawn_job":
-                            lambda self, name, argv, cwd, env=None: (name + ".log", 4242)})())
+                            lambda self, name, argv, cwd, env=None: (name + ".log", NO_PID)})())
     monkeypatch.setattr(type(svc), "_track_or_terminate",
                         lambda self, *a, **k: (jobs.TrackOutcome.TRACKED, ""))
     assert svc.hmac_apply_start("meshcom", "enable").ok        # confirm defaults False, still starts
@@ -655,7 +656,7 @@ def test_hmac_disable_web_starts_with_the_correct_phrase(tmp_path, monkeypatch, 
     tok = csrf(client)
     monkeypatch.setattr(type(svc), "_lifecycle",
                         lambda self: type("L", (), {"spawn_job":
-                            lambda self, name, argv, cwd, env=None: (name + ".log", 4242)})())
+                            lambda self, name, argv, cwd, env=None: (name + ".log", NO_PID)})())
     monkeypatch.setattr(type(svc), "_track_or_terminate",
                         lambda self, *a, **k: (jobs.TrackOutcome.TRACKED, ""))
     client.post("/stacks/meshcom/hmac/disable/apply",
