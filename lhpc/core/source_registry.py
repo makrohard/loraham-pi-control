@@ -230,7 +230,7 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
     # source update path; STABLE-LANE R11/R-1; then the origin match above is the proof), else at exactly the recorded
     # resolved commit: a confirmed HEAD is never stood in for by the record (G2-STABLELANE-S2 B1).
     if rec.resolved_commit:
-        actual_head = _head(system, git_dest)
+        actual_head = head(system.runner, git_dest)
         if actual_head != (accept_head or rec.resolved_commit):
             return None, (f"identity drift: HEAD {actual_head[:12] or '(unknown)'} != "
                           f"{'confirmed ' + accept_head[:12] if accept_head else 'recorded ' + rec.resolved_commit[:12]}"
@@ -250,8 +250,9 @@ def _rel(paths: Paths, dest: Path) -> str:
     return os.path.relpath(str(dest), str(paths.runtime_root))
 
 
-def _head(system, dest: Path) -> str:
-    r = system.runner.run(["git", "-C", str(dest), "rev-parse", "HEAD"], 5.0)
+def head(runner, dest, timeout: float = 5.0) -> str:
+    """`dest`'s checked-out commit (`git rev-parse HEAD`, stripped), "" when git fails."""
+    r = runner.run(["git", "-C", str(dest), "rev-parse", "HEAD"], timeout)
     return (r.stdout or "").strip() if r.returncode == 0 else ""
 
 

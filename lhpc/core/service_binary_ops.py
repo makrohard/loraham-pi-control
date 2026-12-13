@@ -23,7 +23,7 @@ import tempfile
 import time
 import traceback
 
-from . import binary_extras, instances, reslock, runtime_fs, web_client
+from . import binary_extras, instances, reslock, runtime_fs, source_registry, web_client
 from . import binary_install as bi
 from . import binary_receipt as brx
 from .best_effort import best_effort
@@ -712,8 +712,7 @@ class BinaryOpsMixin:
     # ---- switch to a source channel --------------------------------------------------------
 
     def _switch_head(self, dest) -> str:
-        r = self._system.runner.run(["git", "-C", str(dest), "rev-parse", "HEAD"], 5.0)
-        return (r.stdout or "").strip() if getattr(r, "returncode", 1) == 0 else ""
+        return source_registry.head(self._system.runner, dest)
 
     def _artifact_only_dir(self, rel_dir: str, owned: set) -> bool:
         """True when every file under a source path belongs to the BINARY RECEIPT.

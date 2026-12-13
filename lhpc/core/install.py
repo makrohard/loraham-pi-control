@@ -1030,10 +1030,9 @@ class Installer:
         """The ownership metadata carried by the journal — the AUTHORITY recovery uses to
         complete the registry record. `git_path` points at the staged tree (candidate FD-pinned
         path)."""
-        head = self.system.runner.run(["git", "-C", git_path, "rev-parse", "HEAD"], 5.0)
         return {
             "selector": source,
-            "resolved_commit": (head.stdout or "").strip() if head.returncode == 0 else "",
+            "resolved_commit": source_registry.head(self.system.runner, git_path),
             "remote": self.config.remotes.get(comp.id) or spec.remote or "",
             # LIVE membership merge: an updated shared checkout factually serves every
             # DECLARED consumer again, PLUS whoever the existing record already lists —
@@ -1888,8 +1887,7 @@ class Installer:
             None (no commit recorded — unprovable, no judgement possible)."""
             if not meta.get("resolved_commit"):
                 return None
-            head = self.system.runner.run(["git", "-C", str(dest), "rev-parse", "HEAD"], 5.0)
-            actual = (head.stdout or "").strip() if head.returncode == 0 else ""
+            actual = source_registry.head(self.system.runner, dest)
             return actual == meta["resolved_commit"]
 
         def _record_ok(ours) -> bool:

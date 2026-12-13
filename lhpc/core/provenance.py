@@ -23,6 +23,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import source_registry
+
 # A GPG v4 primary-key fingerprint is 40 hex chars (spaces allowed as visual grouping).
 _FPR_RE = re.compile(r"[0-9A-F]{40}")
 
@@ -76,11 +78,6 @@ class ProvenanceResult:
         return self.status == SIGNATURE_VERIFIED
 
 
-def _head_commit(runner, dest: str) -> str | None:
-    r = runner.run(["git", "-C", dest, "rev-parse", "HEAD"], timeout=10)
-    return r.stdout.strip() if r.returncode == 0 else None
-
-
 def verify_signature(runner, dest: str, ref: str, trusted_fingerprints,
                      is_tag: bool = False) -> tuple[bool, str]:
     """Verify a commit/tag GPG signature via git. A signature counts ONLY when git exits 0
@@ -115,14 +112,14 @@ def evaluate(runner, dest: str, spec, source: str,
         # FROZEN auto-install IDENTITY: the plan's exact commit is authoritative for EVERY
         # selector — branch membership, tag names, or artifact status never substitute
         # for commit equality. A tree without a verifiable Git identity cannot comply.
-        head = runner.run(["git", "-C", dest, "rev-parse", "HEAD"], 5.0)
-        if head.returncode != 0 or not head.stdout.strip():
+        head = source_registry.head(runner, dest)
+        if not head:
             return ProvenanceResult(UNVERIFIED_BLOCKED, False, True,
                                     "no verifiable immutable identity (not a Git "
                                     "checkout) — refusing under a planned commit")
-        if head.stdout.strip() != expected_commit:
+        if head != expected_commit:
             return ProvenanceResult(UNVERIFIED_BLOCKED, False, True,
-                                    f"HEAD {head.stdout.strip()[:9]} differs from the "
+                                    f"HEAD {head[:9]} differs from the "
                                     f"planned commit {expected_commit[:9]} — "
                                     "refusing (frozen plan is authoritative)")
         frozen_note = (f"; exact planned commit {expected_commit[:9]} verified")
@@ -156,7 +153,7 @@ def evaluate(runner, dest: str, spec, source: str,
         return ProvenanceResult(UNVERIFIED_BLOCKED, False, False,
                                 "no configured pin commit — not production-safe; choose "
                                 "'dev' or 'stable' explicitly to use a mutable branch")
-    head = _head_commit(runner, dest)
+    head = source_registry.head(runner, dest, 10)
     if head != pin:
         return ProvenanceResult(UNVERIFIED_BLOCKED, False, False,
                                 f"HEAD {head or '?'} != {label} {pin} (not at the pin)"
