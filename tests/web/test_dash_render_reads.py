@@ -73,16 +73,13 @@ def test_a_same_size_rewrite_under_the_old_timestamp_is_seen_on_the_next_render(
 def test_each_model_table_read_is_its_own_and_a_change_to_one_never_reaches_the_next():
     first = radio_models.load()
     usb_model = next(m for m in first.values() if m.usb)
-    direct_model = next(m for m in first.values() if m.direct)
     pinned = next(m for m in first.values() if any(v.pins for v in m.variants))
-    keep = (usb_model.usb["vid"], direct_model.direct["module"], dict(pinned.variants[0].pins))
+    keep = (usb_model.usb["vid"], dict(pinned.variants[0].pins))
     usb_model.usb["vid"] = "ffff"                          # a caller changes what it was given
-    direct_model.direct["module"] = "other"
     pinned.variants[0].pins.clear()
     first.pop(usb_model.id)
     second = radio_models.load()
-    assert (second[usb_model.id].usb["vid"], second[direct_model.id].direct["module"],
-            dict(second[pinned.id].variants[0].pins)) == keep
+    assert (second[usb_model.id].usb["vid"], dict(second[pinned.id].variants[0].pins)) == keep
 
 
 def test_the_save_checks_run_with_the_callers_models_on_every_read():

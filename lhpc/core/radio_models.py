@@ -19,7 +19,7 @@ TRANSPORTS = ("spi", "usb-ch341")
 CHIPS = ("sx127x", "sx1262")
 PIN_FIELDS = ("cs", "irq", "rst", "gpio", "aux", "txen", "rxen", "led_pin")   # the daemon profile's names
 _MODEL_KEYS = {"id", "label", "short", "transport", "chip", "bands", "power_default_dbm", "power_max_dbm",
-               "high_power_switch", "variant", "usb", "direct"}
+               "high_power_switch", "variant", "usb"}
 # The only per-model POWER top: an SX1262 board whose maker rates it above the chip table's 20 (the Meshstick, 22),
 # equal to its daemon preset's ceiling. Every other model's range is its chip's (daemon_control.int_range).
 _RAISED_TOP = {"sx1262": range(21, 23)}
@@ -55,7 +55,6 @@ class RadioModel:
     high_power_switch: bool
     variants: tuple
     usb: dict | None = None
-    direct: dict | None = None
     power_max_dbm: int | None = None      # a raised POWER top (Meshstick 22), None = the chip range
 
     def variant(self, key: str) -> Variant:
@@ -113,7 +112,7 @@ def _model(row: dict) -> RadioModel:
     need(bool(variants), "variant", "is required")
     need(len({v.key for v in variants}) == len(variants), "variant", "keys must differ")
     return RadioModel(row["id"], row["label"], row["short"], row["transport"], row["chip"], tuple(bands),
-                      row["power_default_dbm"], row["high_power_switch"], variants, _copy(usb), _copy(row.get("direct")), top)
+                      row["power_default_dbm"], row["high_power_switch"], variants, _copy(usb), top)
 
 
 def _copy(table):
