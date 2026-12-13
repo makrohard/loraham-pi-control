@@ -290,7 +290,6 @@ def make_decoder(prefs: str):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runtime", required=True)
     ap.add_argument("--prefs", required=True)
     a = ap.parse_args()
     _proto.run(make_decoder(a.prefs))

@@ -337,7 +337,6 @@ def make_decoder(mode: str, secrets: str, store: str, repeater_store: str):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runtime", required=True)
     ap.add_argument("--mode", default="chat")
     ap.add_argument("--secrets", required=True)
     ap.add_argument("--store", required=True)

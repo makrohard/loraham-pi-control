@@ -313,7 +313,6 @@ def make_decoder(configdir: str, meshchat: str, driver: str = "", interface: str
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--runtime", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--meshchat", required=True)
     ap.add_argument("--driver", default="")        # the LoRa driver's source checkout (RNode framing)

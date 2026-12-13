@@ -302,7 +302,6 @@ class RflogOpsMixin:
     def _rflog_decoder_argv_inner(self, e, rid: str = "") -> tuple:
         from pathlib import Path as _P
         script = _P(__file__).resolve().parent.parent / "data" / "rfdecode" / f"decode_{e.decoder}.py"
-        rt = str(self._paths.runtime_root)
         if e.decoder == "meshtastic":
             from . import meshtastic_tool
             # The venv's `bin/python` is a symlink to the system interpreter by design, so this
@@ -344,7 +343,7 @@ class RflogOpsMixin:
             return (), f"{e.surface} is not built — nothing to decode with ({py})"
         if missing := self._rflog_identity_missing(e, extra, rid):     # after "not built": the decoder exists, its key not
             return (), missing
-        return (str(py), str(script), "--runtime", rt, *extra), ""
+        return (str(py), str(script), *extra), ""
 
     @staticmethod
     def _rflog_identity_missing(e, extra: list, rid: str) -> str:

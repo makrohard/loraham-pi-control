@@ -76,7 +76,7 @@ def test_meshtastic_argv_is_the_managed_cli_interpreter_and_the_prefs_dir(tmp_pa
     py.write_text("")
     argv, err = svc._rflog_decoder_argv(e)
     assert err == "" and argv[0] == str(py) and argv[1].endswith("/rfdecode/decode_meshtastic.py")
-    assert argv[2:] == ("--runtime", str(tmp_path), "--prefs", str(tmp_path / "state" / "meshtasticd" / "prefs"))
+    assert argv[2:] == ("--prefs", str(tmp_path / "state" / "meshtasticd" / "prefs"))
 
 
 @pytest.mark.parametrize("surface,rel,tail", [
@@ -96,7 +96,7 @@ def test_source_stacks_use_their_own_venv_and_name_only_paths(tmp_path, surface,
     py.write_text("")
     argv, err = svc._rflog_decoder_argv(e)
     assert err == "" and argv[0] == str(py) and argv[1].endswith(f"decode_{surface}.py")
-    assert argv[4:] == tuple(x.replace("{rt}", str(tmp_path)) for x in tail)
+    assert argv[2:] == tuple(x.replace("{rt}", str(tmp_path)) for x in tail)
     assert os.path.isfile(argv[1])                                        # shipped package data
     if surface == "reticulum":
         # The LoRa driver's checkout joins the argv once it is installed: the decoder imports
