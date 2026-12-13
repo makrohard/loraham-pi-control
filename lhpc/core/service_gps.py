@@ -81,14 +81,12 @@ class GpsOpsMixin:
         for sid in ("reticulum",):
             try:
                 cfg = self._stack_config_cached(sid)
-            except ConfigError as exc:
+            except (ConfigError, OSError) as exc:
                 # `load_stack_config` is FAIL-CLOSED: a malformed/unreadable stack file raises
                 # ConfigError, which is NOT an OSError or ValueError. Catching the wrong types
                 # let it escape into a status GET and the console's settings view as a
                 # traceback/500. Report it as a named diagnostic instead — the operator needs
                 # to know the file is broken, and nothing here may fall back to defaults.
-                found[sid] = [f"unreadable stack config: {exc}"]
-            except OSError as exc:
                 found[sid] = [f"unreadable stack config: {exc}"]
             else:
                 keys = sorted(k for k in self._LEGACY_GPS_KEYS
@@ -453,8 +451,7 @@ class GpsOpsMixin:
                             (f" ({detail})" if detail else "") +
                             " — use the gpsd source to monitor a receiver gpsd owns")
             return held
-        key = f"claim.{plan.device_key}" if plan.device_key.startswith("gps.") \
-            else f"claim.gps.{plan.device_key}"
+        key = f"claim.gps.{plan.device_key}"
         try:
             with reslock.operation_lock(self._paths, key, self.GPS_MONITOR_OP, "gps"):
                 # the re-check under the claim: a start may have begun between the first check
@@ -695,9 +692,8 @@ class GpsOpsMixin:
         from .gps import use_gps_default
         return use_gps_default(self.stacks(), stack_id) == "on"
 
-    # The GPS switch param. A stack is GPS-capable IFF one of its components declares it —
-    # see _gps_stacks(); there is deliberately no second list to keep in sync.
-    GPS_PARAM: ClassVar[str] = USE_GPS_PARAM
+    # A stack is GPS-capable IFF one of its components declares the GPS switch param
+    # (USE_GPS_PARAM) — see _gps_stacks(); there is deliberately no second list to keep in sync.
 
     def _gps_stacks(self) -> frozenset:
         """Stacks whose components can consume a position: those declaring the `use_gps` param.
@@ -717,7 +713,7 @@ class GpsOpsMixin:
             self._gps_stacks_cache = frozenset(
                 s.id for s in self.stacks()
                 for c in s.components
-                if any(p.name == self.GPS_PARAM for p in c.run_params))
+                if any(p.name == USE_GPS_PARAM for p in c.run_params))
         return self._gps_stacks_cache
 
     def gps_owner_stack(self, target: str) -> str:
@@ -756,7 +752,7 @@ class GpsOpsMixin:
         plan = self.gps_plan(target, inst)
         if not plan.enabled:
             return set()
-        cid = self._production_feeds().get(target)
+        cid = gps.FEED_COMPONENTS.get(target)
         if not cid or not plan.needs_bridge(target):
             return set()
         # Only admit a component the stack actually declares — a manifest without the feed
@@ -764,14 +760,9 @@ class GpsOpsMixin:
         s = self.stack(target)
         return {cid} if s and any(c.id == cid for c in s.components) else set()
 
-    def _production_feeds(self) -> dict:
-        """Stack id -> the component that carries its PRODUCTION position feed."""
-        from .gps import FEED_COMPONENTS
-        return dict(FEED_COMPONENTS)
-
     def _all_gps_feed_ids(self) -> set:
         """Every production feed component id — what a direct start must be checked against."""
-        return set(self._production_feeds().values())
+        return set(gps.FEED_COMPONENTS.values())
 
     def _gps_consumer_ids(self) -> frozenset:
         """Components that actually READ a position — `reads_position = true` in the manifest.
@@ -841,7 +832,6 @@ class GpsOpsMixin:
         and the run-order admission both derive it from here (one rule, so a stale FIXTURE tick
         can never replay a synthetic position and no surface offers a tick another never shows).
         Non-optional -> "hidden"."""
-        from .model import ComponentKind
         if (not c.optional or c.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE)
                 or c.test_fixture or c.id in self._all_gps_feed_ids()
                 or any(c.id in deps for st in self.stacks() for o in st.components for _b, deps in o.backend_depends)):
