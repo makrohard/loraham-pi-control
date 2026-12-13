@@ -467,7 +467,7 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                         break                # the schedule is over: no NEW attempt
                     n = i + 1
                     if not _main_ok():
-                        sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop (no send)\n"
+                        sys.stderr.write("tcp_send %s:%s: main process gone/replaced -> stop (no send)\n"
                                          % (s["host"], s["port"]))
                         _done(s, t0, "main-gone", i)
                         # exit WITHOUT sending — never hit a restarted main; a required send failed,
@@ -568,7 +568,7 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                         if wait > 0:
                             time.sleep(wait)
                 if not _main_ok():           # a probe or ack read takes up to 30 s: no result counts for a main gone since
-                    sys.stderr.write("tcp_send %s:%s: bound main gone/replaced -> stop\n" % (s["host"], s["port"]))
+                    sys.stderr.write("tcp_send %s:%s: main process gone/replaced -> stop\n" % (s["host"], s["port"]))
                     _done(s, t0, "main-gone", n)
                     _main_gone(s, _si)
                 if skipped:

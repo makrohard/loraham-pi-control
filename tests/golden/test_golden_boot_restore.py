@@ -141,9 +141,9 @@ def test_refused_before_the_hook_stays_pending(kiss_box, prior_boot, run_op,
     prior_boot(box.root)
     interrupted_install(box.root)
     run = run_op(box.root, box.svc.boot_restore_run)
-    assert run.fields == _fields("Boot restore: 0 restored, 1 pending (run truncated — restart "
-                                 "the unit to continue; kiss@r1 not attempted — Cannot start 'kiss': "
-                                 "an unresolved source-transaction journal is present — resolve it "
+    assert run.fields == _fields("Boot restore: 0 restored, 1 pending (stopped early — systemctl --user "
+                                 "restart lhpc-boot-restore to continue; kiss@r1 not attempted — "
+                                 "Cannot start 'kiss': an unfinished source update is left in state/source-txn/ — resolve it "
                                  "before starting).", ok=False)
     assert run.phases == DRIVER + ["journal:running[kiss@r1=pending]", "config-stable",
                                    "lock:source-txn-index", "journal:failed[kiss@r1=pending]"]
@@ -160,7 +160,7 @@ def test_failed_after_the_hook_consumes_the_evidence(kiss_box, prior_boot, run_o
     prior_boot(box.root)
     box.endpoint_never_up()
     run = run_op(box.root, box.svc.boot_restore_run)
-    assert run.fields == _fields("Boot restore: 0 restored, 1 failed (evidence consumed — lhpc "
+    assert run.fields == _fields("Boot restore: 0 restored, 1 failed (restart them with lhpc "
                                  "stack start <stack>@<rid>).", ok=False, heads=())
     assert run.res.details == [
         "kiss@r1: loraham-kiss-tnc unverified — ready endpoint(s) never came up (127.0.0.1:8001: "

@@ -115,7 +115,7 @@ def test_refused_by_interrupted_install(kiss_box, run_op, interrupted_install):
     assert run.fields == {
         "ok": False, "data_keys": [], "next_commands": ["lhpc status kiss"], "heads": [],
         "outcomes": [],
-        "summary": "Cannot start 'kiss': an unresolved source-transaction journal is present — "
+        "summary": "Cannot start 'kiss': an unfinished source update is left in state/source-txn/ — "
                    "resolve it before starting"}
     assert run.phases == ["admission", "lock:controller-task-admission", "config-stable",
                           "lock:source-txn-index"]

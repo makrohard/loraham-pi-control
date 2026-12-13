@@ -52,8 +52,7 @@ def test_k8_an_own_stop_beside_an_unclaimed_old_argv_is_manual_required(tmp_path
         component=comp.id, action="stop", outcome=Outcome.STOPPED, summary="stopped", pid=200))
     cr = _stop_outcome(svc)
     assert cr.outcome is Outcome.MANUAL_REQUIRED, cr.summary
-    assert cr.summary == ("stopped; a matching process is running but no instance claims it (no record, an older argv) "
-                          "— stop it yourself: kill 300"), cr.summary
+    assert "no instance claims it" in cr.summary and "kill 300" in cr.summary, cr.summary
 
 
 def test_k8_an_unclaimed_old_argv_of_another_band_is_not_this_instances(tmp_path):

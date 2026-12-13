@@ -141,10 +141,10 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
     → (pid, identity to terminate, "") for a start of this stack, else (pid or 0, None, why).
     No record, or a corrupt one, is an unverifiable holder: refused, never waited on."""
     if not isinstance(holder, dict) or not holder:      # ResourceBusy gives {} for none
-        return 0, None, "unverifiable holder (no readable owner record)"
+        return 0, None, "another task is running and its record cannot be read"
     pid = holder.get("pid")
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-        return 0, None, "unverifiable holder (corrupt owner record)"
+        return 0, None, "another task is running and its record is corrupt"
     try:
         argv = [t for t in Path(f"/proc/{pid}/cmdline").read_bytes().decode(
             "utf-8", "replace").split("\0") if t]
@@ -156,15 +156,15 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
     # never a later one at the same pid (G1-B2-RG N1). A record without it (an earlier writer) proves nothing.
     took = holder.get("ident")
     if not procident.identity_complete(took):
-        return pid, None, f"unverifiable holder {named}: its owner record carries no process identity"
+        return pid, None, f"another task is running ({named}) and its record has no process identity"
     if not procident.identity_matches(took, pid):
-        return pid, None, f"the task admission's owner record names another process than pid {named} now"
+        return pid, None, f"the running task's record no longer matches pid {named}"
     sid, _, rid = key.partition("@")
     def same(target) -> bool:            # a start of this copy (G1-C35 (3)): its stack and its radio, `<stack>@<rid>`
         t_sid, _, t_rid = str(target).partition("@")
         return svc.stack_of(t_sid) == sid and t_rid == rid
     if holder.get("operation") not in ("start", "restart") or not same(holder.get("target", "")):
-        return pid, None, f"the task admission is held by {named}"
+        return pid, None, f"another task is running: {named}"
     # A web start of this stack: its job marker carries the identity of its process.
     for job in svc.active_jobs(cleanup=False):
         raw = svc._read_job_marker(job.get("log") or "")
@@ -176,7 +176,7 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
     if (any(posixpath.basename(t) == "lhpc" for t in argv[:3]) and len(verb) == 2
             and verb[0] in ("start", "restart") and same(verb[1])):
         return pid, took, ""
-    return pid, None, f"the task admission is held by {named}, not verifiable as a start of {key}"
+    return pid, None, f"another task is running: {named}, not provably a start of {key}"
 
 
 def _admission(svc, stack, key: str, notes: list) -> str:
@@ -199,18 +199,18 @@ def _admission(svc, stack, key: str, notes: list) -> str:
                     return f"refused: {why}"
                 if pid not in ended:
                     if ended:               # turnover: no second grace
-                        return (f"refused: another start (pid {pid}) took the task admission after pid "
+                        return (f"refused: another start (pid {pid}) began after pid "
                                 f"{min(ended)} was ended")
                     deadline += _TERM_BUDGET_S
                     if not svc._lifecycle()._terminate_unobserved(
                             pid, ident, kill_after=GRACE_S, sleep=sleep):
-                        return (f"refused: the start holding the task admission (pid {pid}) "
+                        return (f"refused: the start in progress (pid {pid}) "
                                 "could not be ended")
                     ended.add(pid)
                     notes.append(f"pid {pid}: the in-flight start of {key} ended")
                     svc.active_jobs(cleanup=True)      # clears the dead start's job marker
             if deadline - monotonic() < 0.05:          # less than half a poll step left
-                return "refused: the task admission was not freed in time"
+                return "refused: the running task did not finish in time"
             sleep(0.1)                  # the kernel frees the flock with the process
             continue
         counts = svc._held_counts()

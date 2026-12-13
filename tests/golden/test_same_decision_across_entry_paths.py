@@ -437,7 +437,7 @@ def test_interrupted_install(entry, interrupted_install):
     """intended: an unresolved source-transaction journal refuses the start on every path, under
     the index lock, before the hook — nothing written (the boot item stays pending)."""
     res = _all(entry, "start", "kiss", lambda b: interrupted_install(b.root))
-    _same(res, refusal="Cannot start 'kiss': an unresolved source-transaction journal is present "
+    _same(res, refusal="Cannot start 'kiss': an unfinished source update is left in state/source-txn/ "
                        "— resolve it before starting", **REFUSED_NOTHING)
     assert _renders(res) == {
         "cli": {"rc": 1},

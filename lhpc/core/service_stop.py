@@ -220,8 +220,8 @@ class StopOpsMixin:
             uncertain = self._uncertain_daemon_dependents(_sid or target)
             if uncertain:
                 results = [CompResult(component=d, stack=d, action="stop", outcome=Outcome.BLOCKED,
-                    summary="active radio band unknown (no running-band marker) — cannot safely "
-                            "scope a per-band daemon stop; stop it explicitly first")
+                    summary="active radio band unknown — cannot safely stop the daemon "
+                            "for one band; stop it explicitly first")
                     for d in uncertain]
                 det = [f"  [blocked] dependent '{d}': active radio band unknown — daemon and all "
                        "dependents left untouched" for d in uncertain]

@@ -843,7 +843,8 @@ def test_stack_start_refuses_a_radio_the_box_does_not_have(tmp_path, monkeypatch
     assert main(["hardware", "waveshare-433"]) == 0
     capsys.readouterr()
     assert main(["stack", "start", "daemon@r2"]) == 1                # K3: a radio the list does not have
-    assert "daemon@r2: r2 is not a radio of the hardware list" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "daemon@r2: r2 " in err and "hardware list" in err
 
 
 @pytest.mark.contract

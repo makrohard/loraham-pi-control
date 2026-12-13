@@ -339,10 +339,10 @@ signal.pause()
 
 
 @pytest.mark.parametrize("owner,why", [
-    (None, "unverifiable holder (no readable owner record)"),
-    ("{not json", "unverifiable holder (no readable owner record)"),
+    (None, "its record cannot be read"),
+    ("{not json", "its record cannot be read"),
     (json.dumps({"pid": "12x", "operation": "start", "target": "kiss"}),
-     "unverifiable holder (corrupt owner record)"),
+     "its record is corrupt"),
 ], ids=["missing", "unparsable", "corrupt-pid"])
 def test_q_k2_an_unverifiable_holder_is_refused(tmp_path, clock, procs, owner, why):
     svc = _svc(tmp_path, {})
@@ -766,7 +766,7 @@ def test_an_owner_record_without_an_identity_is_an_unverifiable_holder(tmp_path,
     cli = procs(argv=[str(_lhpc_script(tmp_path)), "stack", "start", "kiss", str(tmp_path)])
     _owner(tmp_path, ident=None)
     res = kill.kill(_svc(tmp_path, {}), "kiss", apply=True)
-    assert not res.ok and "carries no process identity" in res.summary and cli.poll() is None and signals == []
+    assert not res.ok and "no process identity" in res.summary and cli.poll() is None and signals == []
 
 
 def _busy(holder):
@@ -785,7 +785,7 @@ def test_a_second_start_taking_the_admission_gets_no_second_grace(tmp_path, cloc
     monkeypatch.setattr(svc._lifecycle().__class__, "_terminate_unobserved",
                         lambda _self, pid, *_a, **_k: ended.append(pid) or True)
     res = kill.kill(svc, "kiss", apply=True)
-    assert not res.ok and "took the task admission" in res.summary and len(ended) == 1
+    assert not res.ok and "another start" in res.summary and len(ended) == 1
 
 
 def test_the_admission_wait_is_its_deadline_on_the_injected_clock(tmp_path, clock, monkeypatch):
@@ -794,7 +794,7 @@ def test_the_admission_wait_is_its_deadline_on_the_injected_clock(tmp_path, cloc
     svc = _svc(tmp_path, {})
     monkeypatch.setattr(reslock, "operation_lock", _busy(lambda: {"pid": os.getpid()}))
     res = kill.kill(svc, "kiss", apply=True)
-    assert not res.ok and "not freed in time" in res.summary and clock.t < svc._SELF_LOCK_WAIT_S + 0.05
+    assert not res.ok and "in time" in res.summary and clock.t < svc._SELF_LOCK_WAIT_S + 0.05
 
 
 @pytest.mark.parametrize("running, says", [

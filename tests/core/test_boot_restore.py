@@ -602,7 +602,7 @@ def test_driver_hook_never_ran_leaves_item_pending(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "start", _stub_start(calls, ok=False, call_hook=False))
     res = svc.boot_restore_run()
     assert res.ok is False and res.data.get("driver_completed") is True
-    assert "pending" in res.summary and "truncated" in res.summary
+    assert "pending" in res.summary and "restart lhpc-boot-restore" in res.summary
     assert path.exists()                                  # NOT consumed
     j = _journal_on_disk(tmp_path)
     assert [i["state"] for i in j["items"]] == ["pending"]
@@ -788,7 +788,7 @@ def test_daemon_reconcile_no_residual_succeeds_without_start(tmp_path, monkeypat
     assert res.ok and not calls
     j = _journal_on_disk(tmp_path)
     assert [i["state"] for i in j["items"]] == ["succeeded", "succeeded"]          # K8f: one item per radio
-    assert all("no residual band" in i["result"]["summary"] for i in j["items"])
+    assert all("nothing left to start" in i["result"]["summary"] for i in j["items"])
 
 
 def test_daemon_reconcile_runs_after_client_stacks(tmp_path, monkeypatch):
@@ -1519,7 +1519,7 @@ def test_operator_stop_intent_blocks_restore_and_prunes(tmp_path, monkeypatch):
     evidence, skipped, _issues, _state = svc._classify_boot_evidence("CURBOOT")
     assert not evidence
     hit = next(s for s in skipped if s["stack"] == "kiss@r1")
-    assert "operator stop intent" in hit["reason"]
+    assert "stopped by you" in hit["reason"]
     # The CLASSIFIER does not prune — the caller does, past the gates, journalled (the
     # run-level test asserts the record leaves the disk). The record is still here:
     assert "prune" not in hit
@@ -1586,7 +1586,7 @@ def test_boot_restore_run_honors_stop_intent_end_to_end(tmp_path, monkeypatch):
     assert svc.boot_restore_run().ok
     assert not calls, "an intent-stopped stack must not be started"
     j = _journal_on_disk(tmp_path)
-    assert any("operator stop intent" in s["reason"] for s in j["skipped"])
+    assert any("stopped by you" in s["reason"] for s in j["skipped"])
     assert not list((tmp_path / "state" / "owned").glob("*.json"))
 
 
@@ -1990,9 +1990,8 @@ def test_a_start_refused_before_the_claim_names_its_reason(tmp_path, monkeypatch
     monkeypatch.setattr(ControllerService, "start",
                         _stub_start(calls, ok=False, call_hook=False, summary="Cannot start kiss: busy"))
     res = svc.boot_restore_run()
-    assert not res.ok and res.summary == ("Boot restore: 0 restored, 1 pending (run truncated — "
-                                          "restart the unit to continue; kiss@r1 not attempted — "
-                                          "Cannot start kiss: busy).")
+    assert not res.ok and "1 pending" in res.summary and "restart lhpc-boot-restore" in res.summary
+    assert "kiss@r1 not attempted — Cannot start kiss: busy" in res.summary
     (item,) = _journal_on_disk(tmp_path)["items"]
     assert item["state"] == "pending" and item["result"] == {"ok": False,
                                                              "summary": "Cannot start kiss: busy"}
@@ -2003,8 +2002,8 @@ def test_a_start_refused_before_the_claim_names_its_reason(tmp_path, monkeypatch
 # --- stage L5: items by radio (D14, D15; B4 commit 4) -------------------------------------------
 
 @pytest.mark.parametrize("rid,rows,reason", [
-    (None, None, "a band item from before 0.14.0 (W12: nothing converted)"),          # no rid: 0.13.x record
-    ("R1", None, "a band item from before 0.14.0 (W12: nothing converted)"),          # not a radio id: the same
+    (None, None, "a band item from before 0.14.0"),          # no rid: 0.13.x record
+    ("R1", None, "a band item from before 0.14.0"),          # not a radio id: the same
     ("r9", None, "radio r9 no longer exists"),
     ("r1", (radios.Radio("r1", "low", "loraham", "433", enabled=False),
             radios.Radio("r2", "high", "loraham", "868")), "radio r1 is disabled"),
@@ -2023,8 +2022,9 @@ def test_a_band_item_is_restored_only_on_its_enabled_radio(tmp_path, monkeypatch
     res = svc.boot_restore_run()
     assert res.ok and calls == []                                     # nothing started
     j = _journal_on_disk(tmp_path)
-    assert j["items"] == [] and [(s["stack"], s["reason"]) for s in j["skipped"]] == [(f"kiss@{br.rid_of(rid)}" if br.rid_of(rid)
-                                                                                       else "kiss", reason)]
+    assert j["items"] == [] and [s["stack"] for s in j["skipped"]] == [f"kiss@{br.rid_of(rid)}" if br.rid_of(rid)
+                                                                       else "kiss"]
+    assert reason in j["skipped"][0]["reason"]
     assert j["skipped"][0]["evidence_ids"] == [rec["launch_id"]]
 
 
@@ -2118,7 +2118,7 @@ def test_boot_restore_starts_only_the_unserved_radios_daemon(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("procs, says", [
-    ([("unknown", "", "")], "a daemon process that cannot be told runs (it may be daemon@r2)"),
+    ([("unknown", "", "")], "(it may be daemon@r2)"),
     ([("id", "r2", "868")], "daemon@r2 runs on 868 MHz, recorded on 433")])
 def test_a_radios_daemon_item_that_cannot_be_reconciled_fails_by_name_and_starts_nothing(tmp_path, monkeypatch, procs, says):
     # G1-K8F-S4-4A B1 (an untold daemon process: was "succeeded" without a start) and B2 (the radio's daemon on

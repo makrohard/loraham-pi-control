@@ -811,7 +811,7 @@ def parse_instance(svc, stack, name: str, at: str, rid: str, verb: str):
             t = radio_daemon._unstartable(state, radio_daemon.old_config_state(svc._paths))
             why = f"{name}@{rid}: {t.reason} (next: {t.next_command})"
         else:
-            why = f"{name}@{rid}: {rid or '(no radio)'} is not a radio of the hardware list"
+            why = f"{name}@{rid}: {rid or '(no radio)'} is not in the hardware list"
     return sid, inst, inst.band if inst is not None else "", why
 
 
@@ -1235,7 +1235,7 @@ def orphan_note(svc, comp, inst, own_pid=None) -> str:
     pids = [p for p in unclaimed_pids(svc, comp, band=inst.band) if p != own_pid]
     if not pids:
         return ""
-    head, rids = "a matching process is running but no instance claims it (no record, an older argv) — ", \
+    head, rids = "a matching process is running but no instance claims it — ", \
         radios_able(svc, svc.stack_of(comp.id) or comp.id, inst.band)
     if len(rids) > 1:
         return head + (f"its radio is unknown ({inst.band} MHz has {', '.join(rids)}): check pid "

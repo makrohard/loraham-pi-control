@@ -32,11 +32,9 @@ from .snapshot_memo import invalidates_snapshot
 class BootRestoreOpsMixin:
     DAEMON_STACK_ID = "daemon"
         # ONE string: written at classification, shown in the journal's skipped list.
-    INTENT_SKIP_REASON = ("operator stop intent stands — stopped after the recorded launch, "
-                          "not restored")
+    INTENT_SKIP_REASON = "stopped by you after its last start — not restored"
     # Never pruned: the evidence must survive for a boot that can read the intents again.
-    INTENTS_UNREADABLE_REASON = ("operator stop intents unreadable — no stack can be shown to be "
-                                 "free of a stop, nothing restored")
+    INTENTS_UNREADABLE_REASON = "saved stop requests unreadable — nothing restored"
 
     # ---- gates ----------------------------------------------------------------------------------
 
@@ -230,10 +228,10 @@ class BootRestoreOpsMixin:
         if any((it.get("prune") or {}).get("ok") is not True
                for it in boot_restore.unpruned_consumed(journal)):
             journal["state"] = "unsafe"
-            journal["reason"] = ("consumed evidence could not be cleaned up — inspect "
+            journal["reason"] = ("used restore records could not be cleaned up — inspect "
                                  "state/owned/ and state/boot-restore.json")
             boot_restore.write_journal(self._paths, journal)
-            return False, "consumed evidence could not be cleaned up"
+            return False, "used restore records could not be cleaned up"
         return True, ""
 
     # ---- the driver -----------------------------------------------------------------------------
@@ -282,9 +280,9 @@ class BootRestoreOpsMixin:
             # phase handles that), never a raw traceback that hides the remedy.
             import traceback
             traceback.print_exc()
-            return ActionResult(False, "Boot restore: driver failure "
+            return ActionResult(False, "Boot restore: failure "
                                        f"({type(exc).__name__}: {exc}) — nothing further was "
-                                       "started; the journal recovers on the next run.")
+                                       "started; the next run recovers.")
 
     def _boot_restore_run_admitted(self) -> ActionResult:
         cur_boot = current_boot_id()
@@ -331,14 +329,14 @@ class BootRestoreOpsMixin:
             journal["state"] = "no-plan"
             journal["finished_at"] = time.time()
             if not boot_restore.write_journal(self._paths, journal):
-                return ActionResult(False, "Boot restore: journal unwritable.", details=note)
+                return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.", details=note)
             self._prune_skips(journal)
             n = len(plan.skipped)
             return ActionResult(True, "Boot restore: nothing to restore"
                                       + (f" ({n} skipped — see the log)." if n else "."),
                                 details=note, data={"driver_completed": True})
         if not boot_restore.write_journal(self._paths, journal):
-            return ActionResult(False, "Boot restore: journal unwritable.", details=note)
+            return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.", details=note)
         self._prune_skips(journal)
 
         integrity_failure = ""
@@ -363,20 +361,20 @@ class BootRestoreOpsMixin:
         journal["finished_at"] = time.time()
         wrote = boot_restore.write_journal(self._paths, journal)
         if integrity_failure or not wrote:
-            return ActionResult(False, "Boot restore: driver integrity failure "
-                                       f"({integrity_failure or 'journal unwritable'}).",
+            return ActionResult(False, "Boot restore: integrity failure "
+                                       f"({integrity_failure or 'cannot write state/boot-restore.json'}).",
                                 details=note)
         done = [i for i in journal["items"] if i["state"] == "succeeded"]
         cancelled = [i for i in journal["items"] if i["state"] == "cancelled"]
         bits = [f"{len(done)} restored"]
         if failed:
-            bits.append(f"{len(failed)} failed (evidence consumed — lhpc stack start <stack>@<rid>)")
+            bits.append(f"{len(failed)} failed (restart them with lhpc stack start <stack>@<rid>)")
         if cancelled:
             bits.append(f"{len(cancelled)} cancelled by current state")
         if pending:
             refused = [f"{i['target']} not attempted — {i['result']['summary']}"
                        for i in pending if (i.get("result") or {}).get("summary")]
-            bits.append(f"{len(pending)} pending (run truncated — restart the unit to continue"
+            bits.append(f"{len(pending)} pending (stopped early — systemctl --user restart lhpc-boot-restore to continue"
                         + (f"; {'; '.join(refused)}" if refused else "") + ")")
         if plan.skipped:
             bits.append(f"{len(plan.skipped)} skipped")
@@ -438,14 +436,14 @@ class BootRestoreOpsMixin:
         # items for the next recovery pass — never partially-retired evidence with no record
         # (which a later re-enable would partially resurrect).
         if not boot_restore.write_journal(self._paths, journal):
-            return ActionResult(False, "Boot restore: journal unwritable.")
+            return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.")
         for it in items:
             it["prune"] = self._boot_prune_evidence(it["evidence_ids"])
         # write=False: the checked write on the next line is the durable one — the helper
         # writing too was a back-to-back double serialization on SD-card boxes.
         self._prune_skips(journal, write=False)
         if not boot_restore.write_journal(self._paths, journal):
-            return ActionResult(False, "Boot restore: journal unwritable.")
+            return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.")
         retired = sum(len(i["evidence_ids"]) for i in items)
         return ActionResult(True, f"Boot restore disabled ({reason}) — nothing started; "
                                   f"{retired} old evidence record(s) retired.",
@@ -490,7 +488,7 @@ class BootRestoreOpsMixin:
                 # pending too (a later successful final write must not fabricate consumption).
                 item["state"] = "pending"
                 item["_integrity"] = "journal unwritable at claim"
-                return ActionResult(False, "boot-restore: journal unwritable — start cancelled, "
+                return ActionResult(False, "boot-restore: cannot write state/boot-restore.json — start cancelled, "
                                            "item left restorable")
             return None
         return hook
@@ -564,14 +562,14 @@ class BootRestoreOpsMixin:
         served, why = (set(self._daemon_claimed_bands()), "") if not rid else boot_restore.daemon_served(
             radio_start._daemon_procs(self), rid, recorded)
         if why:                                    # G1-K8F-S4-4A B1/B2: fails by name, nothing started
-            item["state"], item["result"] = "failed", {"ok": False, "summary": f"daemon reconciliation: {why}; not started"}
+            item["state"], item["result"] = "failed", {"ok": False, "summary": f"daemon: {why}; not started"}
             boot_restore.write_journal(self._paths, journal) or item.update(_integrity="journal unwritable at settle")
             return
         residual = [b for b in recorded if b in kept and b not in served]      # K8f D3 B4: by the item's radio
         if not residual:
             item["state"] = "succeeded"
-            item["result"] = {"ok": True, "summary": "daemon reconciliation: no residual band "
-                                                     "(already served / inactive / owned)"}
+            item["result"] = {"ok": True, "summary": "daemon: nothing left to start "
+                                                     "(bands already served, inactive or owned)"}
             # Durable consumption FIRST — pruning while the on-disk item still says `pending`
             # would, on a crash, destroy evidence that was never consumed (silent band loss).
             if not boot_restore.write_journal(self._paths, journal):

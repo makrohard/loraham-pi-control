@@ -53,7 +53,7 @@ class AdmissionOpsMixin:
                         inst._recover_scan()
                         if inst._pending_journals():
                             raise SourceTxnBlocked(
-                                "an unresolved source-transaction journal is present — "
+                                "an unfinished source update is left in state/source-txn/ — "
                                 "resolve it before any source operation")
                         for k in missing:
                             self._acquire_key(src_stack, k, op, target)
@@ -417,7 +417,7 @@ class AdmissionOpsMixin:
                         inst._recover_scan()
                         if inst._pending_journals():
                             raise SourceTxnBlocked(
-                                "an unresolved source-transaction journal is present — "
+                                "an unfinished source update is left in state/source-txn/ — "
                                 "resolve it before starting")
                     for k in keys:
                         if counts.get(k, 0) == 0:   # not held by an outer guard in THIS thread

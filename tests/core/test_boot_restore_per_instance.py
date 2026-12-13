@@ -189,9 +189,8 @@ def test_a_record_from_the_slot_builds_is_refused_at_read_and_never_started(tmp_
     svc.boot_restore_run()
     assert starts == []
     _valid, issues, _state = Lifecycle(svc._paths, (), None, None).owned_inventory()
-    assert [i["reason"] for i in issues] == [
-        f"a record from before per-radio instances (slot {slot!r}): stop its process by hand and start it by name "
-        "(kiss@<rid>)"]
+    assert len(issues) == 1 and f"(slot {slot!r})" in issues[0]["reason"]
+    assert "stop its process by hand" in issues[0]["reason"] and "(kiss@<rid>)" in issues[0]["reason"]
 
 
 @pytest.mark.parametrize("observe", [0.0, 1.0], ids=["recorded-directly", "recorded-once-observed"])

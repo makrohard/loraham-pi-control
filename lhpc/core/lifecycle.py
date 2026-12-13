@@ -406,8 +406,7 @@ class Lifecycle:
             err = self._invalidate_build_marker(marker)
             if err is not None:
                 return JobResult(name=base, state=JobState.FAILED, returncode=1, log_path="",
-                                 tail=[f"BLOCKED: {err} — refusing to build (a surviving marker would "
-                                       "falsely read 'built')"])
+                                 tail=[f"BLOCKED: {err} — refusing to build"])
         steps = comp.build_steps
         last: JobResult | None = None
         for i, step in enumerate(steps):
@@ -564,11 +563,11 @@ class Lifecycle:
         # UNVERIFIED leak (residual could not be proven ceased — no SIGKILL).
         if status == "unverified":
             return StartLaunch(False, str(log),
-                               "ownership could not be recorded and the residual process "
-                               "could NOT be proven ceased (no SIGKILL) — UNVERIFIED",
+                               "could not record the started process, and it could NOT be "
+                               "confirmed stopped — it may still be running",
                                unverified=True)
         return StartLaunch(False, str(log),
-                           "launch could not be owned — residual process terminated")
+                           "could not record the started process — it was stopped")
 
     def _observe_and_record(self, stack: Stack, comp: Component, pid: int | None,
                             band: str, intended_argv: list[str], *,
@@ -911,8 +910,8 @@ class Lifecycle:
         # failure that gates the main VERIFIED result.
         binding = self._binding_for(comp.id, band, inst)
         if binding is None:
-            return PostStartSchedule(False, "no verified main launch to bind the post-start runner "
-                                     "to — refusing to spawn an unbound runner", unverified=True)
+            return PostStartSchedule(False, "the main process is not recorded as started — "
+                                     "post-start not run", unverified=True)
         # Unique runtime-owned launcher so concurrent post-start actions never
         # overwrite each other (written via the safe no-follow path API). The uid-scoped
         # RESULT sidecar is where the runner reports its terminal outcome (acked/exhausted/…)
@@ -972,10 +971,10 @@ class Lifecycle:
         #  * cessation NOT proved -> typed UNVERIFIED lifecycle-integrity failure (gates VERIFIED).
         os.close(arm)
         if self._terminate_unobserved(pid, ident):
-            return PostStartSchedule(False, "post-start runner could not be owned — terminated "
-                                     "(never armed, no side effect)")
-        return PostStartSchedule(False, "post-start runner could not be owned AND could not be "
-                                 "proven stopped", unverified=True)
+            return PostStartSchedule(False, "post-start runner could not be recorded — stopped, "
+                                     "nothing applied")
+        return PostStartSchedule(False, "post-start runner could not be recorded AND could NOT be "
+                                 "confirmed stopped", unverified=True)
 
     @staticmethod
     def _launch_uid(comp_id: str) -> str:
@@ -1064,8 +1063,8 @@ class Lifecycle:
         binding = self._binding_for(comp.id, band, inst)
         if binding is None:
             return JobResult(name=f"post-{comp.id}", state=JobState.FAILED, returncode=1,
-                             log_path="", tail=["no verified main launch to bind the required "
-                                                "post-start runner to — refusing to run unbound"])
+                             log_path="", tail=["the main process is not recorded as started — "
+                                                "post-start not run"])
         result = self.paths.under("state", "post", self.required_result_leaf(binding))
         try:
             script = commands.render_post_launcher(
@@ -1208,7 +1207,7 @@ class Lifecycle:
         # 13.8 (K4b): a record from the slot builds is refused, never resolved. W328 grep exemption: the old key is
         # read here only to refuse it.
         if "slot" in rec:
-            return (f"a record from before per-radio instances (slot {rec['slot']!r}): stop its process by hand and "
+            return (f"an old-format record (slot {rec['slot']!r}): stop its process by hand and "
                     f"start it by name ({rec.get('stack') or '<stack>'}@<rid>)")
         for k in self._OWNED_V0_KEYS:
             if k not in rec:
@@ -1632,7 +1631,7 @@ class Lifecycle:
                         f"{' '.join(map(str, gkilled))}" if gkilled else ""))
                     ceased.append(rec)
             else:
-                notes.append(f"pid {rec['pid']}: SIGTERM sent but cessation NOT verified")
+                notes.append(f"pid {rec['pid']}: SIGTERM sent but NOT verified stopped")
                 persisted = True
         # On ANY unverified/persisting record, RETAIN all ownership evidence (so the
         # operator can still diagnose) — do not partially discard records.

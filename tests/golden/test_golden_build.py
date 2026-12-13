@@ -168,8 +168,8 @@ def test_refused_by_interrupted_install(tmp_path, run_op, interrupted_install):
     assert run.fields == {
         "ok": False, "data_keys": [], "next_commands": ["lhpc build chat --yes"], "heads": [],
         "outcomes": [],
-        "summary": "Build blocked for 'chat': an unresolved source-transaction journal is "
-                   "present — resolve it before any source operation"}
+        "summary": "Build blocked for 'chat': an unfinished source update is left in state/source-txn/ "
+                   "— resolve it before any source operation"}
     assert run.phases == ["admission", "lock:controller-task-admission", "lock:source-txn-index"]
     assert run.files == NOTHING and _steps(fake) == []
 

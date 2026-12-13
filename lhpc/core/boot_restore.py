@@ -38,11 +38,11 @@ def daemon_served(procs, rid: str, recorded) -> tuple[set, str]:
     own, is a why: the item fails by name and nothing is started (never a second start, never a false success)."""
     mine = [p for p in procs if p.kind == "id" and p.rid == rid]
     if any(not p.band for p in mine):                    # gate 2 finding 3: an untold band is refused, never ""
-        return set(), f"daemon@{rid} runs on a band its command line does not tell (no one --radio {'|'.join(known_bands.ALL)})"
+        return set(), f"daemon@{rid} runs, but its command line names no band (no single --radio {'|'.join(known_bands.ALL)})"
     if mine and not {p.band for p in mine} & set(recorded):
         return set(), f"daemon@{rid} runs on {'+'.join(sorted({p.band for p in mine}))} MHz, recorded on {'+'.join(recorded)}"
     if not mine and any(p.kind == "unknown" for p in procs):
-        return set(), f"a daemon process that cannot be told runs (it may be daemon@{rid})"
+        return set(), f"an unidentified daemon process runs (it may be daemon@{rid})"
     return ({p.band for p in mine} & set(recorded)), ""
 
 
@@ -102,7 +102,7 @@ def radio_filter(plan, hw) -> None:
     for it in plan.items:
         if not any(it is k for k in kept):
             plan.skipped.append({"stack": it["target"], "evidence_ids": it["evidence_ids"],
-                                 "reason": why.get(id(it), "a band item from before 0.14.0 (W12: nothing converted)")})
+                                 "reason": why.get(id(it), "a band item from before 0.14.0: nothing converted")})
     plan.items = kept
 
 

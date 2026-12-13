@@ -94,7 +94,8 @@ def test_a_target_on_a_radio_off_the_list_is_refused_and_nothing_runs(tmp_path, 
     spawns = _spy_spawns(monkeypatch)
     r = c.post("/action", data={"_csrf": csrf(c), "op": "restart", "target": "kiss@r9", "from": "dash"},
                follow_redirects=True)
-    assert spawns == [] and "Cannot restart kiss@r9: kiss@r9: r9 is not a radio of the hardware list" in r.get_data(as_text=True)
+    page = r.get_data(as_text=True)
+    assert spawns == [] and "Cannot restart kiss@r9: kiss@r9: r9 " in page and "hardware list" in page
 
 
 

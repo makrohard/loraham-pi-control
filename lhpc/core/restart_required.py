@@ -49,43 +49,36 @@ def read_marker(paths: Paths, stack_id: str) -> dict | None:
     except FileNotFoundError:
         return None                                   # SAFELY absent — proven
     except (OSError, PathContainmentError, ValueError) as exc:
-        return _unsafe(f"restart-required marker is present but unreadable/unsafe "
-                       f"({exc}) — treat as restart required; resolve the marker")
+        return _unsafe(f"restart-required marker is unreadable or unsafe ({exc}) — restart it; "
+                       f"if this stays, delete state/restart-required/{stack_id}.json")
     try:
         d = runtime_fs.loads_json(raw)
     except (ValueError, TypeError):
-        return _unsafe("restart-required marker is malformed — treat as restart "
-                       "required; resolve the marker")
+        return _unsafe("restart-required marker is malformed — restart it to clear this")
     if not isinstance(d, dict) or d.get("version") != MARKER_VERSION or d.get("stack") != stack_id:
-        return _unsafe("restart-required marker fails validation — treat as restart "
-                       "required; resolve the marker")
+        return _unsafe("restart-required marker fails validation — restart it to clear this")
     # FULL field schema (a structurally-invalid-but-parseable marker was
     # trusted — an unknown mode silently downgraded to restart, a string params value
     # iterated character-by-character in the merge, an integer raised uncaught). ONE
     # schema, here: every consumer (display AND the global-change merge) reads through
     # this function, and any invalid shape stays byte-identical, safe-side UNSAFE.
     if d.get("mode") not in MODES:
-        return _unsafe("restart-required marker carries an unknown mode — treat as "
-                       "restart required; resolve the marker")
+        return _unsafe("restart-required marker carries an unknown mode — restart it to clear this")
     params_v = d.get("params")
     if not isinstance(params_v, list) or not all(_clean(x) for x in params_v):
-        return _unsafe("restart-required marker carries malformed params — treat as "
-                       "restart required; resolve the marker")
+        return _unsafe("restart-required marker carries malformed params — restart it to clear this")
     band_v = d.get("band", "")
     if band_v != "":
         try:
             validators.band(str(band_v), allow_both=False)
         except validators.ValidationError:
-            return _unsafe("restart-required marker carries an invalid band — treat "
-                           "as restart required; resolve the marker")
+            return _unsafe("restart-required marker carries an invalid band — restart it to clear this")
     launched_v = d.get("launched", {})
     if (not isinstance(launched_v, dict)
             or not all(_clean(k) and isinstance(v, str) for k, v in launched_v.items())):
-        return _unsafe("restart-required marker carries malformed launch values — treat as "
-                       "restart required; resolve the marker")
+        return _unsafe("restart-required marker carries malformed launch values — restart it to clear this")
     if not _real_time(d.get("created_at")):
-        return _unsafe("restart-required marker carries an invalid timestamp — treat "
-                       "as restart required; resolve the marker")
+        return _unsafe("restart-required marker carries an invalid timestamp — restart it to clear this")
     return d
 
 

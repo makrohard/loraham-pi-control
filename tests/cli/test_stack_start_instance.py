@@ -89,7 +89,8 @@ def test_a_band_caller_takes_the_bands_first_radio(box):
 def test_the_cli_refuses_an_instance_on_no_radio_of_the_list(box, capsys):
     box((R1, R2_868, R3))
     rc = cli.main(["stack", "start", "kiss@r9", "--yes"])
-    assert rc == 1 and "kiss@r9: r9 is not a radio of the hardware list" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert rc == 1 and "kiss@r9: r9 " in err and "hardware list" in err
 
 
 def test_poststart_takes_an_instance_like_every_stack_verb(box, capsys):

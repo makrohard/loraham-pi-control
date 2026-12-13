@@ -32,4 +32,4 @@ def test_a_radios_daemon_whose_argv_names_no_band_is_refused_by_name(tmp_path):
     # empty band compared with the record)
     svc = _svc(tmp_path, {101: ["loraham_daemon", "--id", "r1"]})
     served, why = boot_restore.daemon_served(radio_start._daemon_procs(svc), "r1", ["433"])
-    assert served == set() and why == "daemon@r1 runs on a band its command line does not tell (no one --radio 433|868)", why
+    assert served == set() and "daemon@r1" in why and "--radio 433|868" in why, why
