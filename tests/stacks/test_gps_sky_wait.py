@@ -203,9 +203,11 @@ class _CadenceGpsd:
 @pytest.mark.wallclock("the field cadence on a real clock: the poll cycle drifts against the list period")
 def test_the_console_poll_never_shows_an_empty_sky_at_the_field_cadence(monkeypatch):
     scale = 0.2                     # every duration of the field row, times this
-    monkeypatch.setattr(_gps, "SKY_WAIT_S", 6.0 * scale)
     monkeypatch.setattr(_gps, "SKY_MEMO_S", 30.0 * scale)
     srv = _CadenceGpsd(period=1.0 * scale)
+    # one list period (5 cadence periods) plus the field's absolute 1 s margin (6 s vs 5 s): scaled, the margin
+    # would be 0.2 s for a thread wake, a send and a parse
+    monkeypatch.setattr(_gps, "SKY_WAIT_S", 5 * srv.period + 1.0)
     try:
         counts = []
         for _ in range(20):        # the row: 20 polls, each 3 s after the previous answer
