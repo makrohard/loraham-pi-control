@@ -358,6 +358,7 @@ jobs:
     # the operator's diagnostic, exposed on the box through the meshcore stack's host test
     # (`lhpc test meshcore`), and an upstream failure there is information, never a red LHPC gate.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -417,6 +418,7 @@ jobs:
     # runs under the same pinned `meshtastic` package (the version is read from the manifest,
     # never a literal). Keys in the tests are the public default PSK and generated ones.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -442,6 +444,7 @@ jobs:
     # pinned Reticulum checkout (pin from the manifest) plus LXMF for the message summary and the
     # pinned LoRa driver for RNode framing.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

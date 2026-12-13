@@ -1,6 +1,6 @@
-"""Repo-wide rules for every GitHub workflow (.github/workflows/*.yml): each action a job or step uses is pinned to
-a commit sha (ci.yml: "Third-party actions are pinned to immutable commit SHAs (never floating tags)"), so a moved
-tag cannot change what CI runs."""
+"""Repo-wide rules for every GitHub workflow (.github/workflows/*.yml): each job has a time limit, and each action a
+job or step uses is pinned to a commit sha (ci.yml: "Third-party actions are pinned to immutable commit SHAs (never
+floating tags)"), so a moved tag cannot change what CI runs."""
 import re
 
 import repo_paths
@@ -34,3 +34,10 @@ def test_every_action_is_pinned_to_a_commit_sha():
     floating = [(name, job_id, use) for name, job_id, use in uses
                 if not use.startswith("./") and not PINNED.fullmatch(use)]
     assert floating == []
+
+
+def test_every_job_has_a_time_limit():
+    """A job without `timeout-minutes` runs up to GitHub's 360-minute default when it hangs."""
+    jobs = list(_jobs())
+    assert {"ci.yml", "pages.yml"} <= {name for name, _, _ in jobs} and len(jobs) > 10, jobs   # anchor
+    assert [(name, job_id) for name, job_id, job in jobs if "timeout-minutes" not in job] == []
