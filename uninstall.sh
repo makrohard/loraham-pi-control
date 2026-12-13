@@ -158,7 +158,7 @@ done
 if [ "$FW_PRESENT" -eq 1 ]; then
 	reset_hint="sudo bash ${TARGET_DIR}/config/files/firewall/firewall-reset.sh"
 	if [ ! -f "$FW_META" ] || [ ! -r "$FW_META" ]; then
-		die "managed firewall integration is installed but its ownership metadata ($FW_META) is missing/unreadable — refusing to orphan a boot-persistent firewall. Resolve it, then remove the integration: $reset_hint"
+		die "the managed firewall is installed but $FW_META is missing or unreadable — refusing. Fix it, then remove the firewall: $reset_hint"
 	fi
 	die "managed firewall integration is still installed. Remove it FIRST (root-owned reset — removes only lhpc's own table/units/artifacts, foreign config untouched), then re-run controller uninstall:
   $reset_hint
@@ -171,7 +171,7 @@ if [ "$PURGE" -eq 1 ]; then
 else
 	printf '\nUninstall LoRaHAM Pi Control from:\n\n  %s\n\nREMOVE : src/ venv/ logs/ build/ bin/ systemd/, the docs + README.md links, controller state + managed units + PATH link\nKEEP   : config/ (settings + secrets), backups/, .lhpc-root, profiles/, app data (%s)\n' "$TARGET_DIR" "$APP_DATA"
 fi
-printf 'Managed stacks are STOPPED and VERIFIED before removal (clients before the shared daemon);\nif quiescence cannot be proven, this aborts and removes nothing.\n\n'
+printf 'Managed stacks are stopped and checked before removal;\nif a stop cannot be confirmed, this aborts and removes nothing.\n\n'
 if [ "$ASSUME_YES" -ne 1 ]; then
 	printf 'Proceed? [y/N] '
 	read -r reply </dev/tty 2>/dev/null || reply=""
@@ -292,7 +292,7 @@ for spec in "${UNIT_SPECS[@]}"; do
 	if [ -e "$file" ] || [ -L "$file" ]; then
 		die "found BOTH ${file} and ${staged} from a prior interrupted uninstall — refusing to overwrite either. Keep the correct one by hand, then re-run. Nothing was removed."
 	fi
-	is_canonical "$kind" "$staged" || die "leftover ${staged} is not a byte-exact canonical ${kind} (customized or malformed) — refusing to restore or delete it. Resolve it by hand, then re-run. Nothing was removed."
+	is_canonical "$kind" "$staged" || die "leftover ${staged} is not an unmodified ${kind} unit — refusing to restore or delete it. Resolve it by hand, then re-run. Nothing was removed."
 	mv -f "$staged" "$file" 2>/dev/null || die "could not restore leftover ${staged} -> ${file} — retaining all controller code, state and the uninstall guard. Resolve it, then re-run."
 	{ [ -f "$file" ] && [ ! -e "$staged" ]; } || die "restore of leftover ${staged} did not complete — retaining all controller code, state and the uninstall guard. Resolve it, then re-run."
 	RECOVERED=1; note "recovered leftover ${kind} from a prior interrupted uninstall"

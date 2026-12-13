@@ -1477,7 +1477,7 @@ def test_no_systemctl_on_path_is_refused_before_any_systemd_call(tmp_path):
     # L56 (self-audit row 29): `command -v systemctl` fails -> the L1 refusal, exit 8, before any service call or mutation.
     r, _cfg, apt, um = _run(tmp_path, ["--spi-mode", "soft-cs"], no_systemctl=True)
     assert r.returncode == 8
-    assert "ERROR: cannot inspect systemd unit files (is this a systemd system, and is it reachable?)" in r.stderr
+    assert "ERROR: cannot inspect systemd unit files" in r.stderr
     assert "attempt(s)" not in r.stderr and "a systemctl call could not be run" not in r.stderr   # no call was tried
     assert apt == "" and um == ""
     assert _DONE not in r.stdout
@@ -1699,7 +1699,7 @@ def test_with_gps_note_matches_what_the_run_installs(tmp_path, case):
         r, _cfg, apt, _um = _run(tmp_path, args + (["--no-time-source"] if case == "no-time-source" else []))
     assert r.returncode == 0, r.stderr
     installs_gpsd = any("gpsd" in line.split() for line in apt.splitlines() if "install" in line)
-    covered = "--with-gps: gpsd is already part of the default time-source scope" in r.stdout
+    covered = "--with-gps: nothing extra to install" in r.stdout
     not_installed = ("--with-gps: gpsd is not installed by this run (no time source in this run); "
                      "the flag installs nothing.") in r.stdout
     assert (installs_gpsd, covered, not_installed) == (case == "pi", case == "pi", case != "pi"), r.stdout
@@ -1887,7 +1887,7 @@ def test_nmea_source_skips_the_time_source_before_gpsd_is_installed(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "gpsd" not in apt and "chrony" not in apt
     assert (r.ts / "chrony.conf").read_text() == _STOCK_CHRONY_CONF
-    assert "source = nmea" in r.stdout and "UBX" in r.stdout
+    assert "source = nmea" in r.stdout and "Switch [gps] source to gpsd" in r.stdout
 
 
 @pytest.mark.parametrize("source", ["gpsd", None], ids=["configured-gpsd", "fresh-image"])
@@ -2362,7 +2362,7 @@ def test_an_unreadable_or_malformed_clock_is_exit_12_before_any_change(tmp_path,
         up.write_text(content)
     r, _, apt, _ = _run(tmp_path, _swaparg(), extra_env={"SVC_UPTIME": str(up)})
     assert r.returncode == 12, (r.returncode, r.stderr)
-    assert "the service-call helper cannot run" in r.stderr and "apt-get" not in apt
+    assert "systemctl calls cannot run" in r.stderr and "apt-get" not in apt
 
 
 @pytest.mark.parametrize("status", [125, 126, 127])
@@ -2413,7 +2413,7 @@ def test_row3_a_refused_disable_fails_8_at_once(tmp_path):
 def test_row4_a_timed_out_disable_that_took_effect_is_confirmed_by_the_read(tmp_path):
     r, log = _units_run(tmp_path, ["disable took"])
     assert r.returncode == 0, r.stderr
-    assert log == ["disable took"] and "confirmed by a read after a call that timed out" in r.stdout
+    assert log == ["disable took"] and "nginx.service is disabled and stopped" in r.stdout
 
 
 @pytest.mark.slow                   # timed wait (CPU share 0.44 of 1.76 s serial)
@@ -2496,14 +2496,14 @@ def test_row17_disabled_and_inactive_is_nothing_to_change(tmp_path):
 def test_row30_the_helpers_plumbing_on_nginx_is_exit_12_at_once(tmp_path):
     r, _log = _units_run(tmp_path, ["show plumb"])
     assert r.returncode == 12
-    assert "the service-call helper cannot run" in r.stderr and "nginx.service" in r.stderr
+    assert "systemctl calls cannot run" in r.stderr and "nginx.service" in r.stderr
 
 
 def test_row30_the_helpers_plumbing_on_meshtasticd_is_deferred_to_exit_12(tmp_path):
     r, _log = _units_run(tmp_path, ["show@meshtasticd.service plumb"], units="nginx.service meshtasticd.service")
     assert r.returncode == 12
     assert "could not run for meshtasticd (exit 12 at the end)" in r.stderr
-    assert r.stderr.rstrip().endswith("[bootstrap-deps] the service-call helper could not run (see above).")
+    assert "systemctl calls could not run (see above)" in r.stderr.rstrip().splitlines()[-1]
 
 
 @pytest.mark.slow                   # timed wait (CPU share 0.49 of 1.90 s serial)
@@ -2550,7 +2550,7 @@ def test_row18_a_refused_enable_is_a_note_and_the_restart_decides(tmp_path):
 def test_row18_28_the_helpers_plumbing_in_the_child_is_exit_12_at_the_end(tmp_path):
     r, _log = _ts_run(tmp_path, ["enable plumb"])
     assert r.returncode == 12, r.stdout + r.stderr
-    assert "the service-call helper cannot run: systemctl enable gpsd" in r.stderr
+    assert "cannot run: systemctl enable gpsd" in r.stderr
     assert "could not run in the time-source step (exit 12 at the end)" in r.stderr
     assert "time source setup did NOT complete" not in r.stderr          # 12 never folds into the time source's 11
 

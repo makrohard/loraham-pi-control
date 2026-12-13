@@ -2072,7 +2072,7 @@ def test_uninstall_refuses_while_firewall_integration_installed():
     assert "managed firewall integration is still installed" in src
     assert "firewall-reset.sh" in src
     # ownership-metadata-missing also blocks (never orphan a boot-persistent firewall)
-    assert "ownership metadata" in src and "refusing to orphan" in src
+    assert "$FW_META is missing or unreadable — refusing" in src
 
 
 def test_apply_script_renders_from_real_candidate(tmp_path):

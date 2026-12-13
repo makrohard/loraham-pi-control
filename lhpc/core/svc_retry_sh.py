@@ -33,7 +33,7 @@ def parent_lines() -> list[str]:
         "# run restarts chrony). Exit 12 = this helper cannot run (no `timeout`, no clock, its own files).",
         'SVC_UPTIME="${SVC_UPTIME:-/proc/uptime}"',
         "svc_plumb() {   # the helper's own failure: exit 12 with the reason",
-        '\techo "ERROR: the service-call helper cannot run: $1. (exit 12)" >&2',
+        '\techo "ERROR: systemctl calls cannot run: $1. (exit 12)" >&2',
         "\texit 12",
         "}",
         f"for _sv in {defaults}; do",

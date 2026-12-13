@@ -143,7 +143,7 @@ if [ -e "$TARGET_DIR" ]; then
 		case " $APP_DATA " in *" state/${_e##*/} "*) no_symlink "$_e"; continue ;; esac
 		case "${_e##*/}" in r[1-9]|r[1-9][0-9]) no_symlink "$_e" ;; *) die "$_e is not a managed stack's app data — refusing (move it aside)." ;; esac   # an instance's state/<rid>
 	done
-	[ ! -e "${TARGET_DIR}/.git" ] || die "$TARGET_DIR is itself a git checkout (tangled) — move it aside."
+	[ ! -e "${TARGET_DIR}/.git" ] || die "$TARGET_DIR is itself a git checkout — move it aside."
 fi
 # 3) refuse foreign command link / systemd units (never overwrite another deployment's integration).
 if [ -e "$LOCAL_BIN_LINK" ] || [ -L "$LOCAL_BIN_LINK" ]; then

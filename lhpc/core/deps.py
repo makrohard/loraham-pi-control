@@ -448,7 +448,7 @@ _TS_HELPER = """# Bounded service calls (BOOTSTRAP-RETRY-TABLES-v5 rows 18-20, 2
 SVC_CALL_BOUND_S="${SVC_CALL_BOUND_S:-90}"; SVC_RETRIES="${SVC_RETRIES:-4}"; SVC_RETRY_PAUSE_S="${SVC_RETRY_PAUSE_S:-5}"
 SVC_READ_BOUND_S="${SVC_READ_BOUND_S:-60}"; SVC_KILL_GRACE_S="${SVC_KILL_GRACE_S:-5}"
 TS_PLUMB=0; TS_LAST=""; TS_TRIES=0
-ts_plumb() { TS_PLUMB=1; echo "[bootstrap-deps] ERROR: the service-call helper cannot run: $1" >&2; }
+ts_plumb() { TS_PLUMB=1; echo "[bootstrap-deps] ERROR: systemctl calls cannot run: $1" >&2; }
 command -v timeout >/dev/null 2>&1 || ts_plumb "coreutils' timeout is not installed"
 ts_call() {   # ts_call BOUND ARGS...: 0 done, 1 refused, 3 no answer, 12 plumbing; TS_OUT, TS_LAST (last stderr line)
   _b=$1; shift; _rc=0
@@ -559,7 +559,7 @@ def time_source_setup_sh() -> str:
         + "LHPC_FAKE_HWCLOCK\n"
         "if ! command -v fake-hwclock >/dev/null 2>&1; then\n"
         "  echo \"[bootstrap-deps] ERROR: fake-hwclock is not installed, so the clock falls back to\" >&2\n"
-        "  echo \"[bootstrap-deps]        the release floor at every reboot: sudo apt install fake-hwclock\" >&2\n"
+        "  echo \"[bootstrap-deps]        a fixed old date at every reboot: sudo apt install fake-hwclock\" >&2\n"
         "  TS_FAILED=1\n"
         "fi\n"
         "\n"
@@ -778,7 +778,7 @@ def time_source_setup_sh() -> str:
         "  if [ -n \"${TS_MARK:-}\" ] && [ -f \"$TS_MARK\" ] && [ ! -L \"$TS_MARK\" ]; then\n"
         "    { echo plumb; [ \"$TS_FAILED\" -eq 0 ] || echo failed; } > \"$TS_MARK\"\n"
         "  fi\n"
-        "  echo \"[bootstrap-deps] time source setup INCOMPLETE - the service-call helper could not run.\" >&2\n"
+        "  echo \"[bootstrap-deps] time source setup INCOMPLETE - systemctl calls could not run.\" >&2\n"
         "  exit 12\n"
         "fi\n"
         "if [ \"$TS_FAILED\" -ne 0 ]; then\n"
@@ -1027,7 +1027,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#             9 systemd unit files could not be inspected, or a packaged service could not",
         "#             be disabled (fail-closed — a competing service may be active) ·",
         "#             10 not running as root (run: sudo bash bootstrap-deps.sh ...) ·",
-        "#             11 the time source did not come up · 12 the service-call helper cannot run",
+        "#             11 the time source did not come up · 12 systemctl calls cannot run",
         "#             (no `timeout`, no readable /proc/uptime, or its own files) ·",
         "#             13 the USB setup could not write its udev rule or run udevadm.",
         "#             Steps that can legitimately fail on a CLEAN",
@@ -1196,8 +1196,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\t              END { exit(found ? 0 : 1) }\' "$TS_CFG"; then',
         '\t\t\tNO_TIME_SOURCE=1',
         '\t\t\techo "[bootstrap-deps] time source SKIPPED: lhpc [gps] source = nmea reads the receiver"',
-        '\t\t\techo "                  directly, and gpsd must not also own it (it would also leave a"',
-        '\t\t\techo "                  u-blox in UBX binary mode). Switch [gps] source to gpsd and"',
+        '\t\t\techo "                  directly, and gpsd must not also own it. Switch [gps] source to gpsd and"',
         '\t\t\techo "                  re-run to enable GPS as a time source."',
         '\t\tfi',
         '\tfi',
@@ -1227,7 +1226,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "# part of this verdict — the default transaction is what a headless image gets.",
             'if [ -n "$DRY_RUN" ]; then',
             '	echo "[bootstrap-deps] DRY RUN — simulating the DEFAULT (fresh-image) apt transaction; nothing is installed or changed."',
-            '	echo "[bootstrap-deps]   It resolves against an EMPTY package database, so the verdict is the FULL closure a fresh image gets, not a delta for this box."',
+            '	echo "[bootstrap-deps]   It resolves against an EMPTY package database: it lists all a fresh image installs, not what this box lacks."',
             '	echo "[bootstrap-deps]   The time-source pre-flight HAS already run, so a box configured for [gps] source = nmea shows the set without chrony/gpsd."',
             "	if ! command -v apt-get >/dev/null 2>&1; then",
             '		echo "ERROR: dry-run: apt-get is not available — cannot simulate the transaction." >&2',
@@ -1264,7 +1263,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             '		echo "       A headless install must pull none of these. Report this rather than proceeding." >&2',
             "		exit 6",
             "	fi",
-            '	echo "[bootstrap-deps] dry run OK — resolved cleanly, no GTK/Tk/SDL/X11/Wayland/Mesa/LLVM/PulseAudio/libinput/xkbcommon, no display server or desktop environment."',
+            '	echo "[bootstrap-deps] dry run OK — resolved cleanly, no desktop environment or display server."',
             '	[ -n "$WITH_GUI" ] && echo "[bootstrap-deps] note: --with-gui additionally installs the GUI-only packages on a real run; they are opt-in and not part of this verdict."',
             "	exit 0",
             "fi",
@@ -1346,10 +1345,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "trap 'rm -f -- ${SVC_ACCT:+\"$SVC_ACCT\"} ${SVC_ERRF:+\"$SVC_ERRF\"} ${TS_MARK:+\"$TS_MARK\"} || true' EXIT")
     out(*svc_retry_sh.parent_lines())
     if any(pkg == "nginx" or pkg.startswith("nginx-") for pkg in apt_pkgs) or disable_blocks:
-        _l1_msg = ('\techo "ERROR: cannot inspect systemd unit files (is this a systemd system, and is it'
-                   " reachable?). Bootstrap must check for a competing system nginx.service (and any packaged"
-                   " meshtasticd.service) before it can safely proceed — refusing to continue so the system"
-                   ' stays untouched. Resolve systemd access and re-run." >&2')
+        _l1_msg = ('\techo "ERROR: cannot inspect systemd unit files (is this a systemd system?). Bootstrap must'
+                   " first check for a competing nginx.service / meshtasticd.service — nothing was changed."
+                   ' Resolve systemd access and re-run." >&2')
         out("# systemd must be queryable NOW (a broken/absent manager aborts BEFORE ~70 packages land,",
             "# not after): the disable steps below need it to find a competing system nginx.service and",
             "# any packaged meshtasticd.service. Fail CLOSED, up front, system untouched. The listing is",
@@ -1464,8 +1462,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
                 '\t\t\t0) case "$SVC_DONE" in',
                 '\t\t\t\tdisabled) echo "[bootstrap-deps] disabled the system nginx.service (lhpc serves via the'
                 ' lhpc-nginx user unit; the nginx PACKAGE stays installed)." ;;',
-                '\t\t\t\tconfirmed) echo "[bootstrap-deps] the system nginx.service is disabled and stopped'
-                ' (confirmed by a read after a call that timed out)." ;;',
+                '\t\t\t\tconfirmed) echo "[bootstrap-deps] the system nginx.service is disabled and stopped." ;;',
                 '\t\t\t\tabsent) echo "[bootstrap-deps] no system nginx.service present — nothing to disable." ;;',
                 '\t\t\t\t*) echo "[bootstrap-deps] system nginx.service is already disabled — nothing to change." ;;',
                 "\t\t\tesac ;;",
@@ -1531,8 +1528,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
             "# ([gps] source = nmea). Installing it from a second place would bypass that check.",
             'if [ -n "$WITH_GPS" ]; then',
             '\tcase " $TIME_PKGS " in',
-            '\t*" gpsd "*) echo "[bootstrap-deps] --with-gps: gpsd is already part of the default time-source'
-            ' scope; the flag is retained for compatibility and installs nothing extra." ;;',
+            '\t*" gpsd "*) echo "[bootstrap-deps] --with-gps: nothing extra to install'
+            ' (gpsd comes with the time source)." ;;',
             '\t*) echo "[bootstrap-deps] --with-gps: gpsd is not installed by this run (no time source in this'
             ' run); the flag installs nothing." ;;',
             '\tesac',
@@ -1565,7 +1562,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         # A 12 is the helper's only when the marker says so (row 28); any other nonzero is the time source's.
         '\t_mark=""; if [ -f "$TS_MARK" ] && [ ! -L "$TS_MARK" ]; then _mark=$(cat "$TS_MARK"); fi',
         '\tif [ "$ts_rc" -eq 12 ] && { [ "$_mark" = plumb ] || [ "$_mark" = "$(printf \'plumb\\nfailed\')" ]; }; then',
-        '\t\techo "ERROR: the service-call helper could not run in the time-source step (exit 12 at the end)." >&2',
+        '\t\techo "ERROR: systemctl calls could not run in the time-source step (exit 12 at the end)." >&2',
         "\t\t_PLUMB_FAILED=1",
         '\t\t[ "$_mark" = plumb ] || BOOTSTRAP_FAILED=1',
         '\telif [ "$ts_rc" -eq 0 ]',
@@ -2005,18 +2002,17 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
                 '\t\tcase "$_d" in',
                 '\t\t\t0) case "$SVC_DONE" in',
                 f'\t\t\t\tdisabled) echo "[bootstrap-deps] disabled the OS-packaged {unit} (lhpc manages its own)." ;;',
-                f'\t\t\t\tconfirmed) echo "[bootstrap-deps] the OS-packaged {unit} is disabled and stopped'
-                ' (confirmed by a read after a call that timed out)." ;;',
+                f'\t\t\t\tconfirmed) echo "[bootstrap-deps] the OS-packaged {unit} is disabled and stopped." ;;',
                 f'\t\t\t\tabsent) echo "[bootstrap-deps] no packaged {unit} service present — nothing to disable." ;;',
                 f'\t\t\t\t*) echo "[bootstrap-deps] the OS-packaged {unit} is already disabled — nothing to change." ;;',
                 "\t\t\tesac ;;",
-                f'\t\t\t12) echo "ERROR: the service-call helper could not run for {unit} (exit 12 at the end)."'
+                f'\t\t\t12) echo "ERROR: systemctl calls could not run for {unit} (exit 12 at the end)."'
                 " >&2; _PLUMB_FAILED=1 ;;",
                 f'\t\t\t*) echo "ERROR: could not stop/disable the OS-packaged {unit} ($SVC_LAST) — it still'
                 ' competes with the lhpc-managed one. Resolve this and re-run." >&2; _DISABLE_FAILED=1 ;;',
                 "\t\tesac ;;",
                 f'\t1) echo "[bootstrap-deps] no packaged {unit} service present — nothing to disable." ;;',
-                f'\t12) echo "ERROR: the service-call helper could not run for {unit} (exit 12 at the end)." >&2;'
+                f'\t12) echo "ERROR: systemctl calls could not run for {unit} (exit 12 at the end)." >&2;'
                 " _PLUMB_FAILED=1 ;;",
                 f'\t*) echo "ERROR: could not inspect systemd unit files — cannot confirm a packaged'
                 f' {unit} is stopped. Refusing to continue." >&2; exit 9 ;;',
@@ -2061,9 +2057,9 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "fi",
         # 12 last (rows 28, 30): the helper's own plumbing, after every meaningful failure above.
         'if [ -n "$_PLUMB_FAILED" ]; then',
-        '\techo "[bootstrap-deps] the service-call helper could not run (see above)." >&2',
+        '\techo "[bootstrap-deps] systemctl calls could not run (see above)." >&2',
         "\texit 12",
         "fi",
-        'echo "[bootstrap-deps] done. Next: install lhpc (install.sh), then ONE reboot applies '
-        'SPI + groups + PATH — see docs/install-pi.md steps 5-6."')
+        'echo "[bootstrap-deps] done. Next: install lhpc (install.sh), then reboot once '
+        '(applies SPI + groups + PATH)."')
     return "\n".join(L) + "\n"
