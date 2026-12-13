@@ -134,7 +134,8 @@ def _docker(tmp_path: Path, mode: str) -> Path:
     never ends by itself. `rm -f NAME...` ends each container that exists, says "No such container" for the others
     (rc 1); tmp/rm-fails: it fails with that file's words; tmp/hang-rm: it hangs and ignores TERM (the worst case:
     a hung client that inherited an ignored TERM, which the runner's `timeout` leaves ignored; only its -k KILL ends
-    it, rc 137); tmp/slow-rm: it takes 1 s, then works. The client's polls (its container there, then gone) use
+    it, rc 137); tmp/hold-rm (a fifo): it waits for the test's word, then works (one word serves one removal; a 2nd
+    removal would wait to its bound and fail, never hang). The client's polls (its container there, then gone) use
     builtins only (`read -t` on tmp/tick, a fifo nobody writes), no `sleep` or `cat` child: its process group is the
     client alone, so once a step's `wait` has reaped it, the group is empty (a child killed with it could still be
     unreaped: kill is not reap).
@@ -158,7 +159,7 @@ def _docker(tmp_path: Path, mode: str) -> Path:
         f'       while read -r p 2>/dev/null < {t}/$name.pid && kill -0 "$p" 2>/dev/null; do read -t 0.05 <> {t}/tick; done\n'  # wallclock: poll
         '       exit 137 ;;\n'
         f'  rm)  shift; [ "$1" = -f ] && shift; [ -f {t}/hang-rm ] && {{ trap \"\" TERM; exec tail -f /dev/null; }}\n'
-        f'       [ -f {t}/slow-rm ] && sleep 1\n'                                          # wallclock: a slow removal
+        f'       [ -p {t}/hold-rm ] && read -r _ < {t}/hold-rm\n'
         f'       [ -f {t}/rm-fails ] && {{ cat {t}/rm-fails >&2; exit 1; }}\n'
         '       st=0\n'
         '       for n in "$@"; do\n'
@@ -559,21 +560,24 @@ def _boxes_named(tmp_path, names) -> dict:
     return boxes
 
 
-@pytest.mark.wallclock("a real step shell; its removal takes 1 s; waits bounded at 15 s")
+@pytest.mark.wallclock("a real step shell; its removal waits for the test's word; waits bounded at 15 s")
 def test_a_signal_during_a_successful_exit_cleanup_fails_the_step(tmp_path):
     """G2-TESTSE F4: a TERM during the EXIT cleanup of a step at status 0 was held (LHPC_PENDING) and then dropped:
     the cleanup worked and the step reported 0. A held signal now ends the step with its status unless an earlier
     failure already did."""
-    (tmp_path / "slow-rm").touch()
+    os.mkfifo(tmp_path / "hold-rm")
+    hold = os.open(tmp_path / "hold-rm", os.O_RDWR)        # reader and writer: no open blocks, the word is kept
     proc = _step(tmp_path, f"lhpc_start {PREFIX}x docker run -d --name {PREFIX}x img sleep 300\necho started",
                  mode="running")
     try:
         _started(proc)
         _wait_calls(tmp_path, "rm -f ", 1)
         proc.send_signal(signal.SIGTERM)                     # mid-removal, inside the EXIT trap
+        os.write(hold, b"go\n")                              # then the removal works
         assert proc.wait(15) == 143
         _gone(tmp_path, f"{PREFIX}x")
     finally:
+        os.close(hold)
         _end(tmp_path, proc)
 
 
