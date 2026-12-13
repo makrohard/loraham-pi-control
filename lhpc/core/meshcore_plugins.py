@@ -90,7 +90,3 @@ def touches_meshcore(service, component_ids) -> bool:
         return False
     ids = {c.id for c in stack.components} | {stack.id}
     return bool(ids & set(component_ids))
-
-
-__all__ = ["MARKER_NAME", "MARKER_VERSION", "REBOOT_HINT", "marker_path", "marker_verdict",
-           "touches_meshcore", "unclean_refusal"]
