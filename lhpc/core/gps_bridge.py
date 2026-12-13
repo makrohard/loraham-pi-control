@@ -36,19 +36,16 @@ import time
 from typing import ClassVar
 
 from .abortflag import AbortFlag
-from .gps import (  # noqa: F401 -- the classifier names are re-exported for the tests
-    _NAV_SENTENCES,
+from .gps import (
     FEED_COMPONENTS,
     OUT_POSJSON,
     OUT_PTY,
     NmeaSnapshot,
-    _coords_present,
     _nmea_coord,
     bridge_endpoint_path,
     bridge_state_dir,
-    carries_position,
+    carries_position,  # noqa: F401 -- re-exported for the tests
     classify_sentence,
-    nmea_checksum_ok,
 )
 
 # Exit codes — distinct so the lifecycle can tell "you configured this wrong" from
@@ -422,12 +419,6 @@ class PosJsonServerOutput(_Output):
         self._bytes += len(record)
         self._last_emit = time.monotonic()
 
-    @staticmethod
-    def _parse_coord(value: bytes, hemi: bytes, is_lat: bool) -> float | None:
-        """ddmm.mmmm / dddmm.mmmm + hemisphere -> signed decimal degrees, validated exactly as
-        the Monitor does (a malformed field is None, never a different plausible position)."""
-        return _nmea_coord(value, hemi, is_lat)
-
     # NMEA field offsets of (lat, N/S, lon, E/W) per navigation sentence kind.
     _COORD_FIELDS: ClassVar[dict] = {b"GGA": 2, b"RMC": 3, b"GLL": 1, b"GNS": 2}
 
@@ -442,8 +433,8 @@ class PosJsonServerOutput(_Output):
             if idx is None:
                 return
             f = line.split(b",")
-            lat = self._parse_coord(f[idx], f[idx + 1], True)
-            lon = self._parse_coord(f[idx + 2], f[idx + 3], False)
+            lat = _nmea_coord(f[idx], f[idx + 1], True)
+            lon = _nmea_coord(f[idx + 2], f[idx + 3], False)
             if lat is None or lon is None:
                 return
             state = (True, lat, lon)
@@ -657,7 +648,6 @@ class Readiness:
         self.nav = 0
         self.fixes = 0
         self.last_ok = 0.0
-        self.last_any = 0.0
         self._written_at = 0.0
 
     def note_data(self, count: int, fixes: int = 0, nav: int = 0) -> None:
@@ -672,7 +662,6 @@ class Readiness:
         now = time.time()
         self.sentences += count
         self.nav += nav
-        self.last_any = now
         if fixes:
             self.fixes += fixes
             self.last_ok = now
