@@ -789,14 +789,6 @@ def _main(argv: list[str]) -> int:
         import sys
         sys.stdout.write(render(argv[2], argv[3], argv[4], argv[5]))
         return 0
-    # `... render-compatible <kind> <root> <checkout> <venv>` — the other release's unit (exit 1: none).
-    if len(argv) == 6 and argv[1] == "render-compatible":
-        import sys
-        text = render_compatible(argv[2], argv[3], argv[4], argv[5])
-        if text is None:
-            return 1
-        sys.stdout.write(text)
-        return 0
     # `... verify-file <kind> <file> <root>` — the verdict for one unit file (uninstall.sh).
     if len(argv) == 5 and argv[1] == "verify-file":
         import sys
@@ -823,8 +815,8 @@ def _main(argv: list[str]) -> int:
         return 0
     import sys
     sys.stderr.write("usage: python -m lhpc.core.updater_units "
-                     "render <kind> <root> <checkout> <venv> | render-compatible <kind> <root> "
-                     "<checkout> <venv> | verify-file <kind> <file> <root> | verify-set <root>\n")
+                     "render <kind> <root> <checkout> <venv> | verify-file <kind> <file> <root> | "
+                     "verify-set <root>\n")
     return 2
 
 

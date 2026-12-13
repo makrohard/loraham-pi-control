@@ -591,10 +591,7 @@ def test_verify_file_reads_one_file_as_verify_does(tmp_path):
     assert U.verify_file(tmp_path / "absent", U.WEB_UNIT, ROOT) == U.MISSING
 
 
-def test_the_module_cli_renders_the_compatible_unit_and_verifies_a_file(tmp_path, capsys):
-    assert U._main(["x", "render-compatible", U.NGINX_UNIT, ROOT, CO, VENV]) == 0
-    assert capsys.readouterr().out == U.render_compatible(U.NGINX_UNIT, ROOT, CO, VENV)
-    assert U._main(["x", "render-compatible", U.PATH_UNIT, ROOT, CO, VENV]) == 1   # unchanged unit
+def test_the_module_cli_verifies_a_compatible_unit_file(tmp_path, capsys):
     f = tmp_path / "u"
     f.write_text(U.render_compatible(U.NGINX_UNIT, ROOT, CO, VENV))
     capsys.readouterr()
