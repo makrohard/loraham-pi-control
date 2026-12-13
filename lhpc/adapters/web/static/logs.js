@@ -45,15 +45,6 @@
       .then(function () { inFlight = false; });
   }
 
-  // The RF log's Clear asks once (OK/Cancel) before the form goes out — CSP forbids an inline
-  // handler, so the question lives here and the template only carries the text.
-  var clear = document.getElementById("rflog-clear");
-  if (clear) {
-    clear.addEventListener("submit", function (e) {
-      if (!window.confirm(clear.getAttribute("data-confirm") || "Clear the RF log?")) e.preventDefault();
-    });
-  }
-
   box.scrollTop = box.scrollHeight;     // start at the newest line
   // UI-REORG s13 (G2-UXM B1): a page-level poller asks nothing while the tab is hidden; shown (or loaded) it asks once at
   // once and then every 3 s from that request on (a fresh interval: no shorter gap after the first one)
