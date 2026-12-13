@@ -158,7 +158,7 @@ done
 if [ "$FW_PRESENT" -eq 1 ]; then
 	reset_hint="sudo bash ${TARGET_DIR}/config/files/firewall/firewall-reset.sh"
 	if [ ! -f "$FW_META" ] || [ ! -r "$FW_META" ]; then
-		die "the managed firewall is installed but $FW_META is missing or unreadable — refusing. Fix it, then remove the firewall: $reset_hint"
+		die "LHPC firewall files found but $FW_META is missing or unreadable — refusing. Fix it, then reset: $reset_hint"
 	fi
 	die "managed firewall integration is still installed. Remove it FIRST (root-owned reset — removes only lhpc's own table/units/artifacts, foreign config untouched), then re-run controller uninstall:
   $reset_hint
