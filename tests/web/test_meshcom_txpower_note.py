@@ -17,6 +17,13 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 from lhpc.core.status import Snapshot, StackStatus
 
+
+def _reapply_cmd(s):
+    """The whole re-apply command of a tx-power warning (it ends at the next space: a log suffix follows apart)."""
+    m = re.search(r"re-apply with: (lhpc stack poststart \S+)", s)
+    return m and m.group(1)
+
+
 STEP = {"kind": "tcp_send", "label": "tx power", "outcome": "unverified", "attempts": 2, "elapsed_s": 0.3,
         "reported": "7"}
 
@@ -54,7 +61,7 @@ def _notes(web, svc):
 def test_an_unconfirmed_tx_power_is_on_the_running_stacks_row(web, tmp_path, monkeypatch):
     notes = _notes(web, _svc(tmp_path, monkeypatch, RunState.RUNNING))
     assert any(n == "meshcom-qemu" and "tx power UNVERIFIED" in t and "(the node may use 7)" in t
-               and "re-apply with: lhpc stack poststart meshcom@r1" in t for n, t in notes), notes
+               and _reapply_cmd(t) == "lhpc stack poststart meshcom@r1" for n, t in notes), notes
 
 
 def test_a_stopped_stack_shows_no_post_start_note(web, tmp_path, monkeypatch):

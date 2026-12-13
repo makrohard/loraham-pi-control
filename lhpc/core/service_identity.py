@@ -66,8 +66,7 @@ class IdentityMixin:
                 # it before recovery would resurrect rolled-back data or drop restored keys.
                 # Everything below reads the RECOVERED state.
                 if _config.recover_config_transaction(self._paths)[0] is _config.ConfigRecovery.BLOCKED:
-                    return ActionResult(False, "an unfinished config save (state/config-txn.json) "
-                                        "could not be recovered — nothing was changed")
+                    return ActionResult(False, "config recovery failed (state/config-txn.json) — identity not saved")
                 self._invalidate_config()          # fresh, lock-consistent, recovered
                 old_call = str(self.config().operator.callsign or "").strip()
                 # Each instance's INHERITED value before vs after (inheritable_global of the old and the new call): comparing
@@ -107,8 +106,7 @@ class IdentityMixin:
                                     self.restart_marker_payload(k, ["callsign (inherited global)"], run_band), 0o600))
                 _config._apply_config_transaction_locked(self._paths, targets)
         except _config.ConfigRecoveryRequired:
-            return ActionResult(False, "an unfinished config save (state/config-txn.json) "
-                                "could not be recovered — nothing was changed")
+            return ActionResult(False, "config recovery failed (state/config-txn.json) — identity not saved")
         except _config.ConfigLockBusy as exc:
             return ActionResult(False, f"settings not saved — {exc}")
         except (OSError, _config.ConfigError) as exc:
@@ -118,7 +116,7 @@ class IdentityMixin:
                  + (f" (band {rb})" if rb else "")
                  + " — restart it to apply the new one" for sid, rb in affected
                  if sid not in keep_unsafe]
-        notes += [f"  WARNING: {sid}'s restart-required marker is unreadable — left as is"
+        notes += [f"  WARNING: {sid}'s restart-required marker is unsafe — left as is"
                   for sid in keep_unsafe]
         return ActionResult(True, "operator identity saved",
                             details=[f"  callsign = {new_call or '(unset)'}", *notes],

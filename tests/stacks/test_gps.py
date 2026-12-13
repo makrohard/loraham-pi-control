@@ -1896,7 +1896,7 @@ def test_the_gps_switch_cannot_be_flipped_under_a_running_stack_from_any_surface
     _snap_with(svc, {"meshtastic": RunState.RUNNING})          # the stack is up
     res = svc.save_config_bundle("meshtastic", values={"use_gps": "off"})
     assert not res.ok, "flipping the switch under a running stack must be refused"
-    assert "use_gps" in res.summary and "running" in res.summary
+    assert "use_gps" in res.summary and "until stopped" in res.summary and "meshtastic" in res.summary, res.summary
     assert svc.gps_enabled_for("meshtastic", inst=None) is True, "and nothing may have been written"
 
     # Re-submitting the SAME value — here the DEFAULT, which the form always posts — is
@@ -2053,7 +2053,7 @@ def test_a_start_that_wins_the_race_still_blocks_the_switch(tmp_path):
     svc.build_snapshot = racing
     res = svc.save_config_bundle("meshcom", values={"use_gps": "off"})
     assert not res.ok, "the recheck under the lock must refuse"
-    assert any("use_gps" in d and "running" in d for d in (res.details or [])), res.details
+    assert any("use_gps" in d and "until stopped" in d and "meshcom" in d for d in (res.details or [])), res.details
     assert svc.gps_enabled_for("meshcom", inst=None) is True, "and the transaction must roll back"
 
 
@@ -2149,7 +2149,7 @@ def test_an_empty_switch_value_cannot_disable_gps_under_a_running_stack(tmp_path
     _snap_with(svc, {"meshcom-qemu": RunState.RUNNING})
     res = svc.save_config_bundle("meshcom", values={"use_gps": value})
     assert not res.ok, f"{value!r} is a change to OFF and must be refused while running"
-    assert "use_gps" in res.summary and "running" in res.summary, res.summary
+    assert "use_gps" in res.summary and "until stopped" in res.summary and "meshcom" in res.summary, res.summary
     assert svc.gps_enabled_for("meshcom", inst=None) is True, "and GPS must still be on"
 
 

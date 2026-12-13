@@ -717,8 +717,8 @@ class ParamsConfigMixin:
             _live = self.gps_liveness_blockers([sid], snap=self._snapshot_or_none())
             if _live:
                 return ActionResult(
-                    False, f"Config not saved for '{target}': cannot change use_gps while "
-                           f"{', '.join(_live)} {'is' if len(_live) == 1 else 'are'} running.",
+                    False, f"Config not saved for '{target}': cannot change use_gps until stopped: "
+                           f"{', '.join(_live)}.",
                     details=["  its feed, claims and generated config came from the "
                              "CURRENT setting"],
                     next_commands=[f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)])
@@ -750,8 +750,8 @@ class ParamsConfigMixin:
             _blockers = self.gps_liveness_blockers([sid], snap=self._gps_fresh_snapshot())
             if _blockers:
                 raise ConfigError(
-                    f"cannot change use_gps while {', '.join(_blockers)} "
-                    f"{'is' if len(_blockers) == 1 else 'are'} running — stop it first (" + "; ".join(f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)) + ")")
+                    f"cannot change use_gps until stopped: {', '.join(_blockers)} ("
+                    + "; ".join(f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)) + ")")
         # The stack file is written as a MERGE rendered INSIDE the transaction lock: overlay the
         # override keys (keeping daemon-profile dp_*, other bands + unrelated manual scalars), then
         # drop the at-default keys. A raise here (unsupported manual value) rolls the transaction back.

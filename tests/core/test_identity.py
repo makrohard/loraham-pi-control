@@ -585,7 +585,7 @@ def test_global_change_sees_the_lite_fallback_and_preserves_build_markers(tmp_pa
     mp2.parent.mkdir(parents=True, exist_ok=True)
     mp2.write_text("{ garbage")
     r2 = svc2.set_operator_identity(callsign="XX0XXB")
-    assert r2.ok and any("WARNING" in d and "unreadable" in d for d in r2.details), r2.details
+    assert r2.ok and any("WARNING" in d and "marker is unsafe" in d for d in r2.details), r2.details
     assert mp2.read_text() == "{ garbage"
 
 
@@ -722,7 +722,7 @@ def test_structurally_invalid_markers_are_unsafe_and_never_rewritten(tmp_path, m
     m = svc.restart_required("chat")
     assert m is not None and m.get("unsafe"), m                # safe-side, typed
     r = svc.set_operator_identity(callsign="XX0XXB")
-    assert r.ok and any("WARNING" in d and "unreadable" in d for d in r.details), r.details
+    assert r.ok and any("WARNING" in d and "marker is unsafe" in d for d in r.details), r.details
     assert mp.read_text() == raw                               # byte-identical
 
 

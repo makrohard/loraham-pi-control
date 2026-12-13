@@ -1253,8 +1253,7 @@ class LifecycleOpsMixin:
                 marked = self.mark_shown(stack.id, prep.inst, cfg_band)
                 blocker = self.install_blocker(comp)
                 marker_note = ("" if marked else
-                               " (note: could not save the start command — the "
-                               "dashboard may not show it)")
+                               " (note: the dashboard may not show the start command)")
                 if blocker:
                     _refuse(comp, stack, f"interactive but {blocker}")
                 else:
@@ -1536,7 +1535,7 @@ class LifecycleOpsMixin:
         if getattr(sched, "unverified", False):
             # Lifecycle-INTEGRITY failure: a spawned runner we can neither own nor prove stopped.
             # This GATES the main VERIFIED result (unlike an ordinary optional transport failure).
-            return False, f"post-start helper could not be confirmed stopped: {sched.detail}"
+            return False, f"post-start failed: {sched.detail}"
         return (False if strict else None), \
             f"optional post-start could NOT be scheduled: {sched.detail}"
 

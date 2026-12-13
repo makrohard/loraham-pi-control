@@ -26,6 +26,13 @@ from lhpc.core.probes.backends import FakeSystem, Listener, RealCommandRunner
 from lhpc.core.services import ControllerService
 from seams import seed_framing_driver
 
+
+def _reapply_cmd(s):
+    """The whole re-apply command of a tx-power warning (it ends at the next space: a log suffix follows apart)."""
+    m = re.search(r"re-apply with: (lhpc stack poststart \S+)", s)
+    return m and m.group(1)
+
+
 CALL = "DL9XYZ-1"
 # The console's real answer to `--info`: MeshCom 4.40a under QEMU, the firmware LHPC ships, recorded on a Zero 2 W on
 # 2026-11-11 (the guest's UART log, lines 66-113: the reply between the console client's command and its disconnect;
@@ -239,7 +246,7 @@ def test_a_refused_power_is_unverified_and_the_node_keeps_running(tmp_path):
     refused = f"txpower {n} dBm not between 0 and max 8 dBm"
     def warns(s):
         return ("tx power UNVERIFIED" in s and "(the node may use 7)" in s and f"it refused: '{refused}'" in s
-                and "re-apply with: lhpc stack poststart meshcom@r1" in s)
+                and _reapply_cmd(s) == "lhpc stack poststart meshcom@r1")
     assert any(warns(ln) for ln in node.status), node.status
     # G2 B5: the poststart's answer carries the WHOLE warning, the refusal and the re-apply command included
     assert any("[verified] meshcom-qemu: " in d and warns(d) for d in res.details), res.details
