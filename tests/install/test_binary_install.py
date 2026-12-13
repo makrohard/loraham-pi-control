@@ -186,12 +186,6 @@ def test_newest_entry_refuses_a_missing_covered_component(tmp_path):
         bi.newest_entry([e], e.target, {"demo-main", "demo-lib"})
 
 
-def test_check_target_mismatch(tmp_path):
-    e = _entry(_make_tar(tmp_path, {"src/demo/bin/demo": b"X"}))
-    with pytest.raises(bi.BinaryInstallError, match="targets 'aarch64-trixie'"):
-        bi.check_target(e, "aarch64-bookworm")
-
-
 def test_missing_runtime_deps_listed(tmp_path):
     e = _entry(_make_tar(tmp_path, {"src/demo/bin/demo": b"X"}),
                runtime_deps=("libc6", "liblgpio1"))

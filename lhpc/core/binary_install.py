@@ -423,12 +423,6 @@ def select_web(entries: list, channel: str, daemon_commit: str) -> IndexEntry:
         "— the known-working one: lhpc update meshtastic-web --source binary --yes")
 
 
-def check_target(entry: IndexEntry, target: str) -> None:
-    if entry.target != target:
-        raise BinaryInstallError(
-            f"the published binary targets {entry.target!r}, this box is {target!r}")
-
-
 def missing_runtime_deps(entry: IndexEntry, dpkg_query) -> list:
     """Packages the artifact needs that are not installed. `dpkg_query(pkg) -> bool` is injected
     (the service passes a real dpkg-s probe; tests pass a fake). lhpc has no sudo, so a gap is a
