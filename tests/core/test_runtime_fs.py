@@ -1120,7 +1120,7 @@ def test_outside_root_search_root_refused(tmp_path):
     (outside / "app").mkdir()
     inst, comp = _inst(tmp_path, search=str(outside))
     a = inst.adopt_source(comp, source="dev")
-    assert a.status == "failed" and "escapes the runtime root" in a.detail
+    assert a.status == "failed" and "outside the runtime root" in a.detail
     assert not (tmp_path / "rt" / "src" / "app").exists()        # zero mutation
 
 

@@ -1,4 +1,4 @@
-[clone] openhop-repeater-src from https://github.com/openhop-dev/openhop_repeater.git — git is quiet without a TTY; progress appears below (git clone --progress)
+[clone] openhop-repeater-src from https://github.com/openhop-dev/openhop_repeater.git — progress follows
 Cloning into '/proc/798713/fd/8'...
 remote: Enumerating objects: 13275, done.        
 remote: Counting objects:   0% (1/4796)        

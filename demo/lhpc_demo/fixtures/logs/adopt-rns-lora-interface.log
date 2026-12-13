@@ -1,4 +1,4 @@
-[clone] rns-lora-interface from https://github.com/makrohard/loraham-rns-interface.git — git is quiet without a TTY; progress appears below (git clone --progress)
+[clone] rns-lora-interface from https://github.com/makrohard/loraham-rns-interface.git — progress follows
 Cloning into '/proc/798713/fd/8'...
 remote: Enumerating objects: 108, done.        
 remote: Counting objects:   0% (1/108)        

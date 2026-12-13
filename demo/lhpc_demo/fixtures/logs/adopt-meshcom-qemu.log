@@ -1,4 +1,4 @@
-[clone] meshcom-qemu from https://github.com/makrohard/meshcom-qemu-raspi.git — git is quiet without a TTY; progress appears below (git clone --progress)
+[clone] meshcom-qemu from https://github.com/makrohard/meshcom-qemu-raspi.git — progress follows
 Cloning into '/proc/129000/fd/8'...
 remote: Enumerating objects: 662, done.        
 remote: Counting objects:   2% (1/42)        

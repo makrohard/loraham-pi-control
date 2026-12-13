@@ -103,8 +103,7 @@ def _rename_noreplace_at(parent_fd: int, old: str, new: str) -> None:
     import errno as _errno
     if _renameat2_fn is None:
         raise AtomicRenameUnavailable(
-            "renameat2(RENAME_NOREPLACE) is not available on this system — source "
-            "lifecycle mutation refused (no unsafe fallback)")
+            "Cannot change sources here: this system does not support the required safe rename.")
     rc = _renameat2_fn(parent_fd, os.fsencode(old), parent_fd, os.fsencode(new),
                        _RENAME_NOREPLACE)
     if rc == 0:
@@ -112,8 +111,7 @@ def _rename_noreplace_at(parent_fd: int, old: str, new: str) -> None:
     err = _ctypes.get_errno()
     if err in (_errno.ENOSYS, _errno.EINVAL):
         raise AtomicRenameUnavailable(
-            "renameat2(RENAME_NOREPLACE) is unsupported by this kernel/filesystem — "
-            "source lifecycle mutation refused (no unsafe fallback)")
+            "Cannot change sources here: this filesystem does not support the required safe rename.")
     raise OSError(err, os.strerror(err), old)
 
 
@@ -135,8 +133,8 @@ def require_atomic_rename(paths: Paths = None, parent: Path | None = None) -> st
     checked (a weaker preliminary gate)."""
     import time as _time
     if _renameat2_fn is None:
-        return ("renameat2(RENAME_NOREPLACE) is not available on this system — source "
-                "lifecycle mutation refused (no unsafe fallback); upgrade the kernel/libc")
+        return ("renameat2(RENAME_NOREPLACE) is not available on this system — lhpc cannot "
+                "change sources here; upgrade the kernel/libc")
     if paths is None or parent is None:
         return ""
     try:
@@ -208,22 +206,22 @@ def remove_bound(parent_fd: int, name: str, ident, *, allow_ipc: bool = False) -
     Returns (ok, reason). `ident` is REQUIRED — callers without identity evidence must not
     delete (they retain evidence instead)."""
     if not (isinstance(ident, (list, tuple)) and len(ident) in (2, 3)):
-        return False, "no identity evidence — refusing to remove (leaf retained)"
+        return False, "no identity evidence — nothing removed"
     try:
         st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
     except OSError:
-        return False, "leaf is absent/unreadable — nothing removed"
+        return False, "path is absent or unreadable — nothing removed"
     if not _ident_cmp(st, ident):
-        return False, "leaf was substituted — refusing to remove (substitute retained)"
+        return False, "path was replaced — nothing removed (replacement kept)"
     if _stat.S_ISDIR(st.st_mode):
         try:
             fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
         except OSError as exc:
-            return False, f"leaf could not be bound: {exc}"
+            return False, f"folder could not be opened: {exc}"
         try:
             bst = os.fstat(fd)
             if not _ident_cmp(bst, ident):
-                return False, "leaf was substituted during binding — refusing"
+                return False, "folder was replaced while opening — nothing removed"
             for child in os.listdir(fd):
                 _rmtree_fd(fd, child, allow_ipc=allow_ipc)   # contents via the BOUND fd only
             if os.listdir(fd):
@@ -231,24 +229,24 @@ def remove_bound(parent_fd: int, name: str, ident, *, allow_ipc: bool = False) -
         except (OSError, PathContainmentError) as exc:
             # A refused leaf must be a TYPED failure, never an exception escaping into a
             # caller that reports it as "managed source parent is unsafe".
-            return False, f"bound removal incomplete: {exc} (remainder retained)"
+            return False, f"removal incomplete: {exc} (remainder kept)"
         finally:
             os.close(fd)
         # Final re-proof before rmdir is dev+ino ONLY: the inode was already ctime-bound above and
         # pinned through the bound fd; our own content removal legitimately bumped its ctime, so a v5
         # ctime check here would spuriously refuse. This guards a NAME swap to a different inode.
         if not ident_matches(parent_fd, name, list(ident[:2])):
-            return False, "leaf was substituted after content removal — refusing rmdir"
+            return False, "folder was replaced after its contents were removed — folder kept"
         try:
             os.rmdir(name, dir_fd=parent_fd)
         except OSError as exc:
-            return False, f"empty leaf could not be removed: {exc}"
+            return False, f"empty folder could not be removed: {exc}"
         return True, "removed"
     # symlink / regular file: ident just proven no-follow -> unlink no-follow
     try:
         os.unlink(name, dir_fd=parent_fd)
     except OSError as exc:
-        return False, f"leaf could not be unlinked: {exc}"
+        return False, f"file could not be removed: {exc}"
     return True, "removed"
 
 
@@ -345,7 +343,7 @@ class ManagedSourceTransaction:
         if _stat.S_ISLNK(st.st_mode):
             return SourceLeafHandle(name, "symlink", -1, st.st_dev, st.st_ino,
                                     target=os.readlink(name, dir_fd=self.fd))
-        raise PathContainmentError(f"leaf {name!r} is not a capturable source leaf")
+        raise PathContainmentError(f"{name!r} is a special file (not a file, folder or symlink) — refused")
 
     def verify_leaf(self, handle: SourceLeafHandle, name: str | None = None) -> bool:
         """Leaf `name` (default the captured name) is STILL the captured leaf — the identity
@@ -360,12 +358,12 @@ class ManagedSourceTransaction:
         try:
             os.mkdir(name, 0o700, dir_fd=self.fd)
         except FileExistsError as exc:
-            raise PathContainmentError(f"candidate {name!r} already exists") from exc
+            raise PathContainmentError(f"staging folder {name!r} already exists") from exc
         fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.fd)
         try:
             st = os.fstat(fd)
             if not _stat.S_ISDIR(st.st_mode) or os.listdir(fd):
-                raise PathContainmentError(f"candidate {name!r} is not a fresh empty directory")
+                raise PathContainmentError(f"staging folder {name!r} is not a fresh empty directory")
         except BaseException:
             os.close(fd)
             raise
@@ -482,7 +480,7 @@ def _rmtree_fd(parent_fd: int, name: str, *, allow_ipc: bool = False) -> None:
         return
     # fifo / socket / block / char device -> fail closed, retain as evidence.
     raise PathContainmentError(
-        f"refusing to remove a non-regular source leaf {name!r} (mode {oct(mode)})")
+        f"refusing to remove the special file {name!r} in a source (mode {oct(mode)})")
 
 
 def _open_chain(dfd: int, parts: tuple) -> int:
@@ -558,7 +556,7 @@ def carry_extras(src_fd: int, dst_fd: int, rels) -> str:
                 return f"{rel}: local file could not be read ({exc})"
             if not (_stat.S_ISREG(st.st_mode) or _stat.S_ISLNK(st.st_mode)):
                 # git never lists these, so reaching here means the tree changed under us.
-                return f"{rel}: refusing to carry a non-regular local leaf (mode {oct(st.st_mode)})"
+                return f"{rel} is a special file (not a file, folder or symlink) — refused (mode {oct(st.st_mode)})"
             pfd, why = _carry_parent(dst_fd, tuple(parts), rel)
             if why:
                 return why
@@ -643,7 +641,7 @@ def _same_leaf(sfd: int, dfd: int, leaf: str, sst, rel: str) -> str:
             return f"{rel}: symlink target could not be compared ({exc})"
         return ""
     if not _stat.S_ISREG(sst.st_mode):
-        return (f"{rel}: a non-regular local leaf cannot be proven preserved "
+        return (f"{rel}: a special file cannot be proven preserved "
                 f"(mode {oct(sst.st_mode)})")
     if not _stat.S_ISREG(dst.st_mode):
         return f"{rel}: is not a regular file in the active source"
@@ -902,7 +900,7 @@ def capture_leaf(paths: Paths, path: Path) -> SourceLeafHandle:
         if _stat.S_ISLNK(st.st_mode):
             return SourceLeafHandle(name, "symlink", -1, st.st_dev, st.st_ino,
                                     target=os.readlink(name, dir_fd=parent_fd))
-        raise PathContainmentError(f"leaf {path.name!r} is not a capturable source leaf")
+        raise PathContainmentError(f"{path.name!r} is a special file (not a file, folder or symlink) — refused")
 
 
 def detach_and_remove(paths: Paths, path: Path, handle: SourceLeafHandle,
@@ -955,8 +953,8 @@ def detach_and_remove(paths: Paths, path: Path, handle: SourceLeafHandle,
                     return False, ("destination was concurrently replaced during detach — "
                                    "nothing removed (substituted content restored)")
                 except (OSError, PathContainmentError):
-                    return False, (f"destination was concurrently replaced; the substituted "
-                                   f"leaf is preserved at {qname!r} — nothing deleted")
+                    return False, (f"destination was concurrently replaced; the replacement "
+                                   f"is kept at {qname!r} — nothing deleted")
             txn.fsync()
             race_seam("pre-quarantine-delete", str(path))
             if final_check is not None:

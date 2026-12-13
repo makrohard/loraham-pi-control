@@ -364,7 +364,7 @@ class Installer:
                     # never an LHPC adoption, so the plan and the apply agree.
                     plan.actions.append(PlanAction(
                         "verify", str(dest),
-                        f"{comp.id}: destination is an unexpected {kind} leaf — not an LHPC "
+                        f"{comp.id}: the source path holds an unexpected {kind} — not an LHPC "
                         "adoption (resolve manually)", status="failed", detail=kind))
         return plan
 
@@ -409,8 +409,8 @@ class Installer:
                 self._recover_scan()
                 if self._pending_journals():
                     action.status = "failed"
-                    action.detail = ("recovery-required: an unresolved source-transaction "
-                                     "journal is present — resolve it before any mutation")
+                    action.detail = ("recovery-required: an unfinished source update is left in "
+                                     "state/source-txn/ — resolve it before any source operation")
                     return action
                 with reslock.operation_lock(self.paths, self._source_lock_key(spec.path),
                                             "update", comp.id):
@@ -446,14 +446,14 @@ class Installer:
             # destination — a managed source is a directory under the runtime root. Refuse
             # with zero mutation.
             action.status = "failed"
-            action.detail = ("destination is an unexpected symlink leaf — not an LHPC "
+            action.detail = ("the source path is a symlink — not an LHPC "
                              "adoption; refusing (nothing renamed or deleted)")
             return action
         if kind in ("file", "special"):
             # A regular or special file at a managed source destination is never installable
             # and never LHPC's to remove.
             action.status = "failed"
-            action.detail = (f"destination is a {kind} leaf, not a managed source directory — "
+            action.detail = (f"the source path is a {kind}, not a source directory — "
                              "refusing (nothing renamed or deleted)")
             return action
         if kind == "dir" and not force:
@@ -470,7 +470,7 @@ class Installer:
                 try:
                     prior = source_fs.capture_leaf(self.paths, dest)
                 except (OSError, PathContainmentError) as exc:
-                    action.status, action.detail = "failed", f"could not capture leaf: {exc}"
+                    action.status, action.detail = "failed", f"could not open the source directory: {exc}"
                     return action
                 rec, why = source_registry.verify_identity(
                     self.paths, self.system, self.config, comp, dest,
@@ -510,8 +510,8 @@ class Installer:
                 search = Path(raw_search).expanduser()
                 if not self.paths.contains(search):
                     action.status, action.detail = "failed", (
-                        f"adopt_search_root {raw_search!r} escapes the runtime root — "
-                        "refusing (LHPC never touches anything outside the root)")
+                        f"adopt_search_root {raw_search!r} is outside the runtime root — "
+                        "refusing")
                     return action
                 local = search / spec.adopt_dir
             # The INDEX + SOURCE-PATH locks are already held by adopt_source across candidate
@@ -553,8 +553,8 @@ class Installer:
                 # any existing journal must be resolved by recovery first (never overwritten).
                 if source_fs.leaf_kind(self.paths, self._journal_path(dest)) != "absent":
                     action.status, action.detail = "failed", (
-                        "recovery-required: an unresolved source-transaction journal exists "
-                        "for this source — resolve it before installing/updating")
+                        "recovery-required: an unfinished update of this source is left in "
+                        "state/source-txn/ — resolve it before installing/updating")
                     return action
                 # (2-3) Exclusive candidate creation + staging, all through the held FD.
                 desc, handle = self._stage_candidate(txn, comp, source, dest, staging, spec,
@@ -634,8 +634,8 @@ class Installer:
                     # install) or after the prior was archived (update): never overwritten.
                     self._cleanup_owned_staging(txn, handle, staging.name)
                     action.status = "failed"
-                    action.detail = ("a leaf appeared at the destination during activation — "
-                                     "refusing to overwrite it (injected content untouched)")
+                    action.detail = ("something appeared at the source path during the update — "
+                                     "refusing to overwrite it (left untouched)")
                     return action
                 if outcome == "prior-in-use":
                     # The NEW source IS active and its record coherent; the archived prior is
@@ -711,8 +711,8 @@ class Installer:
                 if outcome == "recovery-required":
                     action.status = "failed"
                     action.detail = prev_why.get("unrecorded") or (
-                        "recovery-required: source transaction left a retained "
-                        "journal — candidate/prior evidence preserved")
+                        "recovery-required: the update did not finish — its record in "
+                        "state/source-txn/ and both source versions are kept")
                     return action
                 if outcome != "activated":         # "failed-clean": no journal, safe to drop
                     self._cleanup_owned_staging(txn, handle, staging.name)   # handle-safe
@@ -775,8 +775,7 @@ class Installer:
                 log_path = self.paths.under("logs", f"adopt-{comp.id}.log")
                 runtime_fs.ensure_dir(self.paths, log_path.parent)
                 log_fh = runtime_fs.open_log_truncate(self.paths, log_path)
-                log_fh.write(f"[clone] {comp.id} from {remote} — git is quiet without a TTY; "
-                             "progress appears below (git clone --progress)\n")
+                log_fh.write(f"[clone] {comp.id} from {remote} — progress follows\n")
                 log_fh.flush()
             except (OSError, PathContainmentError):
                 log_fh = None
@@ -795,7 +794,8 @@ class Installer:
         # the replacement and do NOT recreate a candidate through this flow — fail closed.
         if self._cleanup_owned_staging(txn, handle, staging.name) == "identity-lost":
             action.status, action.detail = "failed", (
-                "recovery-required: staging candidate was substituted (evidence retained)")
+                "recovery-required: the staged new version was replaced by something else "
+                "(kept for inspection)")
             return None, None
         # The record still names the removed candidate's inode; it names none before the next one
         # exists, so a stop between that creation and its record leaves an UNRECORDED candidate,
@@ -1373,7 +1373,7 @@ class Installer:
             with reslock.operation_lock(self.paths, self._index_key(), "recover", ""):
                 return self._recover_scan()
         except reslock.ResourceBusy as busy:
-            return [f"recovery-required: source-transaction index busy ({busy})"]
+            return [f"recovery-required: another source operation is in progress: {busy}"]
 
     def _recover_scan(self) -> list[str]:
         """Finish or roll back each INTERRUPTED source activation so the active source is
@@ -1909,8 +1909,8 @@ class Installer:
                     source_fs.race_seam("pre-recovery-rollback-delete", dest.name)
                     ok, _w = source_fs.remove_bound(txn.fd, dest.name, cand_ident)
                     if not ok:
-                        return (f"recovery-required for {dest.name}: active leaf is not the "
-                                "recorded candidate (everything retained)")
+                        return (f"recovery-required for {dest.name}: the active source is not "
+                                "this update's new version (everything retained)")
                     txn.rename_noreplace(prev.name, dest.name)
                     txn.fsync()
                     if not txn.usable(dest.name):
@@ -1922,8 +1922,8 @@ class Installer:
                     source_fs.race_seam("pre-recovery-rollback-delete", dest.name)
                     ok, _w = source_fs.remove_bound(txn.fd, dest.name, cand_ident)
                     if not ok:
-                        return (f"recovery-required for {dest.name}: active leaf is not the "
-                                "recorded candidate (everything retained)")
+                        return (f"recovery-required for {dest.name}: the active source is not "
+                                "this update's new version (everything retained)")
                     txn.fsync()
                     if txn.leaf_kind(dest.name) != "absent":
                         return (f"recovery-required for {dest.name}: fresh-install rollback "
@@ -2039,9 +2039,9 @@ class Installer:
                     # evidence — never delete the archived prior underneath it.
                     ours = _head_state()
                     if ours is False and txn.leaf_kind(prev.name) != "absent":
-                        return (f"recovery-required for {dest.name}: the active leaf is not "
-                                "this transaction's tree while its archived prior still "
-                                "exists — everything retained (unverified occupant)")
+                        return (f"recovery-required for {dest.name}: the active source is not "
+                                "this update's while its archived prior still "
+                                "exists — everything retained")
                     if not _record_ok(ours):
                         return _rollback_record_failure(txn)
                     why = _drop_prev(txn, idents.get("candidate"))
@@ -2112,8 +2112,8 @@ class Installer:
                     # An OCCUPIED dest slot (dangling symlink, file, injected dir, special
                     # leaf) is NEVER deleted to continue — retain it + `.prev` + journal.
                     if txn.leaf_kind(dest.name) != "absent":
-                        return (f"recovery-required for {dest.name}: destination is occupied "
-                                "by an unverified leaf (everything retained)")
+                        return (f"recovery-required for {dest.name}: something unverified "
+                                "occupies the source path (everything retained)")
                     prev_ident = idents.get("prev")
                     if prev_ident is None:
                         return (f"recovery-required for {dest.name}: no prior identity "

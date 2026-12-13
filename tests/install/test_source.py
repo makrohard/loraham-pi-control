@@ -775,7 +775,7 @@ def test_remove_bound_still_refuses_ipc_leaves_by_default(tmp_path):
     fd, leaf, ident = _quarantine(tmp_path, lambda leaf: os.mkfifo(leaf / "pipe"))
     try:
         ok, why = source_fs.remove_bound(fd, leaf.name, ident)
-        assert not ok and "remainder retained" in why
+        assert not ok and "remainder kept" in why
         assert (leaf / "pipe").exists()               # evidence retained
     finally:
         os.close(fd)
@@ -788,7 +788,7 @@ def test_remove_bound_reports_a_refused_leaf_instead_of_raising(tmp_path):
     fd, leaf, ident = _quarantine(tmp_path, lambda leaf: os.mkfifo(leaf / "pipe"))
     try:
         ok, why = source_fs.remove_bound(fd, leaf.name, ident)   # must not raise
-        assert not ok and "bound removal incomplete" in why
+        assert not ok and "removal incomplete" in why
     finally:
         os.close(fd)
 
@@ -2219,7 +2219,7 @@ def test_broken_active_symlink_not_treated_as_intact(tmp_path, installer):
     msg = _fin(inst, dest, prev, src / ".app.candidate-1-2")
     assert "intact" not in msg                            # broken symlink != usable source
     # the INJECTED occupant is never deleted to continue: retained as evidence, prior kept
-    assert "recovery-required" in msg and "occupied" in msg
+    assert "recovery-required" in msg and "occupies" in msg
     assert dest.is_symlink()                              # injected leaf UNTOUCHED
     assert (prev / "m").read_text() == "PRIOR"            # prior retained at .prev
 
@@ -2907,7 +2907,7 @@ def test_fresh_install_refuses_injected_empty_dir(tmp_path, monkeypatch, make_re
     fired = _seam(monkeypatch, "pre-promote", inject)
     action = inst.adopt_source(comp, source="dev")
     assert fired["done"]
-    assert action.status == "failed" and "appeared at the destination" in action.detail
+    assert action.status == "failed" and "appeared at the source path" in action.detail
     assert dest.is_dir() and list(dest.iterdir()) == []                 # injected dir UNTOUCHED
     assert source_registry.read_record(inst.paths, "src/app") is None   # no false ownership
     assert not inst._journal_path(dest).exists()
@@ -2928,7 +2928,7 @@ def test_fresh_install_refuses_injected_symlink(tmp_path, monkeypatch, make_repo
     fired = _seam(monkeypatch, "pre-promote", inject)
     action = inst.adopt_source(comp, source="dev")
     assert fired["done"]
-    assert action.status == "failed" and "appeared at the destination" in action.detail
+    assert action.status == "failed" and "appeared at the source path" in action.detail
     assert dest.is_symlink()                                            # injected leaf untouched
     assert not any(outside.iterdir())                                   # target never written
 
@@ -3121,7 +3121,7 @@ def test_recovery_retains_an_occupied_destination(installer):
     dest, prev = _prior_archived_crash(inst)
     dest.mkdir(); (dest / "foreign").write_text("injected occupant")
     msgs = inst.recover_source_activations()
-    assert any("recovery-required" in m and ("occupied" in m or "unverified occupant" in m)
+    assert any("recovery-required" in m and ("occupies the source path" in m or "archived prior still exists" in m)
                for m in msgs)
     assert (dest / "foreign").exists()                                  # occupant retained
     assert (prev / "m").read_text() == "PRIOR"                          # prior retained
@@ -4397,7 +4397,7 @@ def test_symlinked_source_is_absent_for_every_operation(tmp_path):
     res = svc.source_check("daemon")
     assert not res.ok and res.data["counts"][su.UP_TO_DATE] == 0
     plan = svc.install("daemon", apply=False)
-    assert any("unexpected symlink leaf" in d for d in plan.details), plan.details
+    assert any("symlink — not an LHPC adoption" in d for d in plan.details), plan.details
     for op in ("build", "test", "start"):
         r = getattr(svc, op)("daemon", apply=True)
         assert not r.ok, (op, r.summary)
@@ -4497,7 +4497,7 @@ def test_a_journal_that_cannot_be_created_drops_the_candidate_and_names_the_retr
     action = inst.adopt_source(comp, force=True, source="dev")
     assert action.status == "failed"
     assert "lhpc update app --yes" in action.detail
-    assert "retained journal" not in action.detail
+    assert "the update did not finish" not in action.detail
     assert sorted(p.name for p in inst.paths.under("src").iterdir()) == ["app"]
     assert (inst.paths.under("src", "app") / "file.txt").read_text() == "hello\n"
     assert list(inst.paths.under("state", "source-txn").iterdir()) == []
