@@ -351,7 +351,7 @@ class OverviewOpsMixin:
                            + radio_start.running_instances(self, band, live, _procs),
                 "startable": startable,
                 "interactive": interactive,
-                "rflogs": self._rflogs_for_band(band, running),
+                "rflogs": self._rflogs_for_band(band),
                 # Two+ stacks sharing one radio (e.g. a manually-started chat plus a
                 # running chat) fight over the daemon's tuning — flag it red. Stacks that
                 # reach RF THROUGH another one are filtered out first: they are its client,
@@ -394,7 +394,7 @@ class OverviewOpsMixin:
                     "high_power": self.high_power_state(band, dv),
                 },
                 "running": [], "startable": [], "interactive": [], "conflict": [],
-                "rflogs": self._rflogs_for_band(band, []),
+                "rflogs": self._rflogs_for_band(band),
             })
         return out
 

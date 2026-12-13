@@ -145,10 +145,9 @@ class RflogOpsMixin:
         """The registry entries this manifest installs, in registry order."""
         return [e for e in _rflog.REGISTRY if self.stack(e.surface) is not None]
 
-    def _rflogs_for_band(self, band: str, running: list) -> list[dict]:
+    def _rflogs_for_band(self, band: str) -> list[dict]:
         """The dashboard's RF-log links for a band: the daemon's file for it, then every running stack's: one link per
-        running instance launched on that band (its launch record, #75: `<rid>/<file>`), a stack of one file its file."""
-        up = {s["id"] for s in running}
+        running instance launched on that band (its launch record, #75: `<rid>/<file>`)."""
         out = []
         for e in self._rflog_entries():
             if e.per_radio:
@@ -157,8 +156,6 @@ class RflogOpsMixin:
                 rec = instances.recorded_bands(self, self.stack_of(e.writer) or e.surface)
                 out += [{"label": f"{e.surface} {r}", "target": e.writer, "job": f"{r}/{e.job()}", "stack": self.stack_of(e.writer) or e.surface}
                         for r in sorted(rec, key=commands.rid_number) if rec[r] == band]
-            elif e.surface in up:
-                out.append({"label": e.surface, "target": e.writer, "job": e.job(), "stack": self.stack_of(e.writer) or e.surface})
         return out
 
     def rflog_switcher(self, job: str, rid: str = "") -> dict:
