@@ -194,3 +194,20 @@ def test_the_ci_test_step_names_its_failed_and_errored_tests():
     run = next(line.strip() for line in lines[at + 1:] if line.strip().startswith("run: "))
     flags = [a[2:] for a in run.split() if a.startswith("-r") and len(a) > 2]
     assert len(flags) == 1 and "f" in flags[0] and "E" in flags[0], run
+
+
+# Written with a character class so this module does not match itself.
+_WAITRESS_SERVER = re.compile(r"\bcreate_server[(]")
+
+
+def test_a_real_waitress_server_in_a_test_is_served_through_one_helper():
+    """A test starts and stops a real Waitress server only through test_console_offline.py's `_served`: closing the
+    server's sockets from the test thread races its loop's select() (EBADF in that thread, reported on another test).
+    A second user reuses `_served` (moved to a shared module), never a copy."""
+    hits = []
+    for top in ("tests", "testlab", "demo"):
+        for p in sorted((repo_paths.REPO / top).rglob("*.py")):
+            if "__pycache__" not in p.parts:
+                hits += [f"{p.relative_to(repo_paths.REPO)}:{n}"
+                         for n, line in enumerate(p.read_text().splitlines(), 1) if _WAITRESS_SERVER.search(line)]
+    assert [h.rsplit(":", 1)[0] for h in hits] == ["tests/web/test_console_offline.py"], hits   # the helper's one

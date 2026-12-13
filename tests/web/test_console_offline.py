@@ -14,6 +14,7 @@ import socket
 import threading
 import urllib.error
 import urllib.parse
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import pytest
@@ -113,12 +114,29 @@ def _get(sock, path, cookie="", timeout=10.0):
     return r.status, r.getheader("Set-Cookie", ""), r.read().decode()
 
 
+@contextmanager
+def _served(app, sock, threads):
+    """A real Waitress server on a unix socket, served by a loop thread. On exit it stops the worker threads, then
+    closes every socket on the loop's OWN thread (closing them from the test thread races the loop's select(): EBADF
+    there, reported on another test) and waits for the loop to end."""
+    from waitress import wasyncore
+    from waitress.server import create_server
+    server = create_server(app, unix_socket=sock, unix_socket_perms="600", threads=threads)
+    loop = threading.Thread(target=server.run, daemon=True)
+    loop.start()
+    try:
+        yield
+    finally:
+        server.task_dispatcher.shutdown()
+        server.trigger.pull_trigger(lambda: wasyncore.close_all(server._map))
+        loop.join(10)
+    assert not loop.is_alive(), "the server loop did not end"
+
+
 @pytest.mark.wallclock("a page request against a real Waitress server is bounded by a socket timeout")
 def test_two_update_clicks_offline_leave_the_dashboard_served(offline_box, short_tmp_path, monkeypatch):
     """The console serves with a fixed worker pool (app.py `_waitress_serve(..., threads=8)`); here 2 workers. Two
     Update clicks on the offline box answer without a retry wait, and the dashboard is served after them."""
-    from waitress.server import create_server
-
     from lhpc.adapters.web.app import create_app
     release, entered = threading.Event(), []
 
@@ -129,37 +147,35 @@ def test_two_update_clicks_offline_leave_the_dashboard_served(offline_box, short
     paths = offline_box("meshtastic")
     app = create_app(service_factory=lambda: ControllerService(system=FakeSystem().system, paths=paths))
     sock = str(short_tmp_path / "w.sock")
-    server = create_server(app, unix_socket=sock, unix_socket_perms="600", threads=2)
-    threading.Thread(target=server.run, daemon=True).start()
     clicks = []
-    try:
-        _st, cookie, body = _get(sock, "/stacks")
-        cookie = cookie.split(";", 1)[0]
-        token = re.search(r'name="_csrf" value="([^"]+)"', body).group(1)
-        form = urllib.parse.urlencode({"_csrf": token, "op": "update", "target": "meshtastic", "source": "binary"})
+    with _served(app, sock, threads=2):
+        try:
+            _st, cookie, body = _get(sock, "/stacks")
+            cookie = cookie.split(";", 1)[0]
+            token = re.search(r'name="_csrf" value="([^"]+)"', body).group(1)
+            form = urllib.parse.urlencode({"_csrf": token, "op": "update", "target": "meshtastic", "source": "binary"})
 
-        replies = []
+            replies = []
 
-        def click():
-            c = _UnixHTTP(sock, 70)
-            c.request("POST", "/action", body=form, headers={
-                "Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
-            r = c.getresponse()
-            replies.append((r.status, r.read().decode()))
-        clicks = [threading.Thread(target=click, daemon=True) for _ in range(2)]
-        for t in clicks:
-            t.start()
-        for t in clicks:
-            t.join(10)                          # the clicks' own replies end the wait (bounded)
-        assert (entered, [t.is_alive() for t in clicks]) == ([], [False, False]), "a click waits in a retry"
-        assert [st for st, _ in replies] == [200, 200], "each click gets its confirmation page"
-        assert all("could not read" in b for _, b in replies), "each confirmation names the refused read"
-        assert _get(sock, "/", cookie, timeout=5.0)[0] == 200
-    finally:
-        release.set()
-        for t in clicks:
-            t.join(10)
-        server.close()
+            def click():
+                c = _UnixHTTP(sock, 70)
+                c.request("POST", "/action", body=form, headers={
+                    "Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
+                r = c.getresponse()
+                replies.append((r.status, r.read().decode()))
+            clicks = [threading.Thread(target=click, daemon=True) for _ in range(2)]
+            for t in clicks:
+                t.start()
+            for t in clicks:
+                t.join(10)                          # the clicks' own replies end the wait (bounded)
+            assert (entered, [t.is_alive() for t in clicks]) == ([], [False, False]), "a click waits in a retry"
+            assert [st for st, _ in replies] == [200, 200], "each click gets its confirmation page"
+            assert all("could not read" in b for _, b in replies), "each confirmation names the refused read"
+            assert _get(sock, "/", cookie, timeout=5.0)[0] == 200
+        finally:
+            release.set()
+            for t in clicks:
+                t.join(10)
 
 
 # --- Check for updates, the self-update check and the update plan of a git source: every network command (git
