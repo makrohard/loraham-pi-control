@@ -1,0 +1,7 @@
+{
+  "_about": "The argument tail LHPC's RF log passes to each decoder ({rt} = the runtime root). tests/core/test_rflog_decode.py checks the sender builds exactly these; each decoder's test parses them through its own main().",
+  "meshtastic": ["--prefs", "{rt}/state/meshtasticd/prefs"],
+  "meshcore": ["--mode", "chat", "--secrets", "{rt}/config/secrets", "--store", "{rt}/state/meshcore/companion.db",
+               "--repeater-store", "{rt}/state/openhop"],
+  "reticulum": ["--config", "{rt}/state/reticulum", "--meshchat", "{rt}/state/meshchat"]
+}

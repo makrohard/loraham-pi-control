@@ -247,3 +247,9 @@ def test_control_multipart_and_raw_custom_frames_are_readable(tmp_path):
     r = decode("k", _line(raw))
     assert r["status"] == "ok" and r["kind"] == "raw-custom" and r["decoded"] == "custom payload"
     assert decode("k", _line(_frame(C.PAYLOAD_TYPE_RAW_CUSTOM, b"\x00\x01\x02")))["decoded"] == "3 B 000102"
+
+
+def test_the_argument_tail_the_rf_log_sends_is_parsed(sender_main_args):
+    # The tail is the one the sender's own test checks (sender_argv.json): a dropped or renamed option on
+    # either side fails here, under the stack's interpreter.
+    assert sender_main_args(dec, "meshcore") == [("chat", "/rt/config/secrets", "/rt/state/meshcore/companion.db", "/rt/state/openhop")]

@@ -331,3 +331,9 @@ def test_the_driver_checkout_given_on_argv_provides_the_framing_module(tmp_path,
     decode = dec.make_decoder(_config(tmp_path, rnode_framing="yes"), _meshchat(tmp_path), str(checkout))
     r = decode("k", _line(_framed(bytes.fromhex(MESHCHAT_ANNOUNCE), 0x80)[0].hex()))
     assert r["status"] == "ok" and r["kind"] == "announce"
+
+
+def test_the_argument_tail_the_rf_log_sends_is_parsed(sender_main_args):
+    # The tail is the one the sender's own test checks (sender_argv.json): a dropped or renamed option on
+    # either side fails here, under the stack's interpreter.
+    assert sender_main_args(dec, "reticulum") == [("/rt/state/reticulum", "/rt/state/meshchat", "", "")]

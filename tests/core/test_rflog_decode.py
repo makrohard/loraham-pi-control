@@ -22,6 +22,10 @@ from lhpc.core.services import ControllerService
 LINE = '2026-09-12T18:36:49.968Z RX rssi=-67.00 snr=11.25 len=4 hex=01020304 ascii="...."'
 
 
+# Each decoder's argument tail ({rt} = the runtime root), shared with the decoder's own argument-parse test.
+TAILS = json.loads((repo_paths.REPO / "lhpc/data/rfdecode/tests/sender_argv.json").read_text(encoding="utf-8"))
+
+
 def _svc(tmp_path):
     return ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
 
@@ -76,15 +80,12 @@ def test_meshtastic_argv_is_the_managed_cli_interpreter_and_the_prefs_dir(tmp_pa
     py.write_text("")
     argv, err = svc._rflog_decoder_argv(e)
     assert err == "" and argv[0] == str(py) and argv[1].endswith("/rfdecode/decode_meshtastic.py")
-    assert argv[2:] == ("--prefs", str(tmp_path / "state" / "meshtasticd" / "prefs"))
+    assert argv[2:] == tuple(x.replace("{rt}", str(tmp_path)) for x in TAILS["meshtastic"])
 
 
 @pytest.mark.parametrize("surface,rel,tail", [
-    ("meshcore", "src/openhop-core", ("--mode", "chat", "--secrets", "{rt}/config/secrets",
-                                      "--store", "{rt}/state/meshcore/companion.db",
-                                      "--repeater-store", "{rt}/state/openhop")),
-    ("reticulum", "src/reticulum", ("--config", "{rt}/state/reticulum",
-                                    "--meshchat", "{rt}/state/meshchat")),
+    ("meshcore", "src/openhop-core", TAILS["meshcore"]),
+    ("reticulum", "src/reticulum", TAILS["reticulum"]),
 ])
 def test_source_stacks_use_their_own_venv_and_name_only_paths(tmp_path, surface, rel, tail):
     svc = _svc(tmp_path)

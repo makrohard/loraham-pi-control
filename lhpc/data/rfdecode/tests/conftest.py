@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -39,3 +40,18 @@ def pytest_pycollect_makemodule(module_path, parent):
                        "(see tests/README.md)")
         return node
     return None
+
+
+@pytest.fixture
+def sender_main_args(monkeypatch):
+    """Run a decoder's `main()` on the argument tail LHPC's RF log sends it (sender_argv.json, {rt} = /rt) and
+    return the arguments it hands `make_decoder`; the decoder itself and its stdin loop are not run."""
+    def run(dec, surface):
+        tail = json.loads((Path(__file__).parent / "sender_argv.json").read_text(encoding="utf-8"))[surface]
+        got = []
+        monkeypatch.setattr(dec, "make_decoder", lambda *a: got.append(a))
+        monkeypatch.setattr(dec._proto, "run", lambda decoder: None)
+        monkeypatch.setattr(sys, "argv", [f"decode_{surface}.py", *(x.replace("{rt}", "/rt") for x in tail)])
+        dec.main()
+        return got
+    return run
