@@ -74,7 +74,6 @@ pweq H || case "lhpc ${HH%@*}" in *"$PW"*) [ "$MODE" = dry ] || { echo "STOP: th
 callbase() { local c=${1^^}; printf '%s' "${c%%-*}"; }
 for k in LABNAME LABSHORT; do [ "$(callbase "${!k}")" != "$(callbase "$OPERATOR_CALL")" ] \
   || { echo "STOP: $k is the operator's call (the lab identity is never a callsign)"; exit 2; }; done
-RUNSET_PY='from lhpc.core import instances; from lhpc.core.services import ControllerService; s = ControllerService(); [print(k) for st in s.stacks() for k in instances.running_keys(s, st.id)]'
 RUNSET="$PY -c '$RUNSET_PY'"
 ENABLE_PY='import sys; from lhpc.core import radio_start; from lhpc.core.services import ControllerService; ok, msg = radio_start.set_enabled(ControllerService(), sys.argv[1], sys.argv[2] == "on"); print(("OK " if ok else "REFUSED ") + msg); sys.exit(0 if ok else 3)'
 # the units lhpc-boot-restore.service may start at the next boot, as its classification (service_boot_restore
