@@ -28,8 +28,13 @@ def _page_rules(app) -> set[str]:
             and r.rule != "/healthz"}
 
 
-def test_every_page_route_has_a_line_and_every_line_is_a_page(web):
-    app = web().application
+def test_every_page_route_has_a_line_and_every_line_is_a_page(web, monkeypatch):
+    from lhpc.core.services import ControllerService
+    # The record runs on a box with a network view (the Network level); the fake system has none.
+    monkeypatch.setattr(ControllerService, "network_view",
+                        lambda self: {"supported": True, "mode": "off", "active": {}, "ethernet": {}})
+    client = web()
+    app = client.application
     lines = [line.strip() for line in PAGES.read_text().splitlines() if line.strip()]
     assert lines, PAGES                                  # anchor: an empty list would cover nothing
     adapter = app.url_map.bind("localhost")
@@ -43,5 +48,7 @@ def test_every_page_route_has_a_line_and_every_line_is_a_page(web):
             covered.add(rule.rule)
     rules = _page_rules(app)
     assert stale == []
+    # A route match accepts any level id; the page itself answers 404 for one the console does not have.
+    assert [(line, code) for line in lines if (code := client.get(line).status_code) != 200] == []
     assert sorted(rules - covered - EXEMPT.keys()) == []
     assert sorted(EXEMPT.keys() - rules) == []           # an exemption names a route that exists

@@ -1,4 +1,4 @@
-/stacks/controller/menu/controller-backup-secrets
+/stacks/controller/menu/controller-backup
 /stacks/controller/menu/controller-doctor
 /stacks/controller/menu/controller-install
 /stacks/controller/menu/controller-network
