@@ -16,7 +16,6 @@ import os
 import stat
 import time
 from pathlib import Path
-from typing import Optional
 
 from .config import ConfigError
 
@@ -40,7 +39,7 @@ def _angle(value: float, degree_digits: int, hemis: tuple[str, str]) -> tuple[st
     return f"{degrees:0{degree_digits}d}{minutes:07.4f}", hemi
 
 
-def sentences(lat: float, lon: float, now: Optional[float] = None) -> str:
+def sentences(lat: float, lon: float, now: float | None = None) -> str:
     t = time.gmtime(time.time() if now is None else now)
     hms = time.strftime("%H%M%S", t) + ".00"
     dmy = time.strftime("%d%m%y", t)
@@ -55,10 +54,10 @@ class NmeaFile:
     def __init__(self, path: str, wait=asyncio.sleep):
         self.path = Path(path)
         self._wait = wait                    # the period's wait (tests inject one; no wall clock)
-        self._pos: Optional[tuple[float, float]] = None
-        self._task: Optional[asyncio.Task] = None
+        self._pos: tuple[float, float] | None = None
+        self._task: asyncio.Task | None = None
 
-    def set_position(self, lat: Optional[float], lon: Optional[float]) -> None:
+    def set_position(self, lat: float | None, lon: float | None) -> None:
         self._pos = None if lat is None or lon is None else (lat, lon)
 
     def write(self) -> bool:

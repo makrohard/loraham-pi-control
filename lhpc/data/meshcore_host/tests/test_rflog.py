@@ -7,7 +7,6 @@ import os
 import textwrap
 
 import pytest
-
 from fake_loraham_daemon import TX_RESULT_STATUS_CHANNEL_BUSY, FakeLoRaHAMDaemon
 from harness import make_radio, wait_for
 from meshcore_host.config import ConfigError, load_config

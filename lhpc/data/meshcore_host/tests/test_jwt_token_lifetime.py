@@ -9,7 +9,6 @@ password returned to the login page. With 12 h, a lag up to 11 h 59.5 min still 
 from __future__ import annotations
 
 import pytest
-
 from meshcore_host import openhop_file as ofile
 from meshcore_host import repeater as rep
 from meshcore_host.config import HostConfig

@@ -14,10 +14,12 @@ unknown-command error behaviour, and malformed-RF containment.
 
 import asyncio
 import contextlib
-import struct
 
 import pytest
+from fake_loraham_daemon import FakeLoRaHAMDaemon
+from harness import host_config, wait_for, write_identity
 from meshcore import EventType, MeshCore
+from meshcore_host.app import HostApp
 from openhop_core.protocol.constants import (
     PAYLOAD_TYPE_ADVERT,
     PAYLOAD_TYPE_GRP_TXT,
@@ -28,10 +30,6 @@ from openhop_core.protocol.constants import (
     ROUTE_TYPE_TRANSPORT_FLOOD,
 )
 from openhop_core.protocol.packet import Packet
-
-from fake_loraham_daemon import FakeLoRaHAMDaemon
-from meshcore_host.app import HostApp
-from harness import host_config, wait_for, write_identity
 
 
 class Ether:

@@ -10,7 +10,6 @@ import asyncio
 import logging
 
 import pytest
-
 from fake_loraham_daemon import (
     TX_RESULT_FLAG_CAD_TIMEOUT,
     TX_RESULT_STATUS_CHANNEL_BUSY,
@@ -20,7 +19,11 @@ from fake_loraham_daemon import (
 )
 from harness import make_radio, wait_for
 from meshcore_host import loraham_radio
-from meshcore_host.loraham_radio import RX_QUEUE_MAX, LoRaHAMRadio, managed_tx_worst_case_s
+from meshcore_host.loraham_radio import (
+    RX_QUEUE_MAX,
+    LoRaHAMRadio,
+    managed_tx_worst_case_s,
+)
 
 
 @pytest.fixture

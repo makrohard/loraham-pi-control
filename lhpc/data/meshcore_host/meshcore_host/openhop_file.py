@@ -19,8 +19,8 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 MARKER_KEY = "lhpc_managed"
 FILE_NAME = "config.yaml"
@@ -96,7 +96,7 @@ def with_marker_first(conf: dict, use_gps: bool) -> dict:
 
 
 def dump(conf: dict) -> str:
-    import yaml                                   # the stack venv's PyYAML, upstream's own options
+    import yaml  # the stack venv's PyYAML, upstream's own options
     return yaml.safe_dump(conf, default_flow_style=False, indent=2, width=1000000,
                           sort_keys=False, allow_unicode=True)
 

@@ -7,7 +7,6 @@ import os
 import time
 
 import pytest
-
 from meshcore_host import gps_file
 from meshcore_host.config import ConfigError
 from meshcore_host.gps_file import NmeaFile, sentences

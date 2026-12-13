@@ -11,7 +11,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from meshcore_host import plugin_manager as pm
 
 BOOT_A = "aaaaaaaa-0000-0000-0000-000000000001"
@@ -404,10 +403,10 @@ def test_the_subclass_defers_upstreams_watchdog(tmp_path):
     """Real upstream: `_arm_exit_watchdog` on the LHPC subclass arms nothing by itself and
     records the deferral; the base method it defers to still exists at this pin."""
     pytest.importorskip("repeater.main")
-    from meshcore_host import repeater as rep
-    from repeater.main import RepeaterDaemon
     import yaml
     from meshcore_host import openhop_file
+    from meshcore_host import repeater as rep
+    from repeater.main import RepeaterDaemon
     from test_repeater import _cfg, _user_file
     state = tmp_path / "openhop"
     state.mkdir()
@@ -417,7 +416,7 @@ def test_the_subclass_defers_upstreams_watchdog(tmp_path):
     assert host.daemon.lhpc_watchdog_deferred is False
     host.daemon._arm_exit_watchdog()
     assert host.daemon.lhpc_watchdog_deferred is True
-    assert callable(getattr(RepeaterDaemon, "_arm_exit_watchdog"))
+    assert callable(RepeaterDaemon._arm_exit_watchdog)
     assert RepeaterDaemon.SHUTDOWN_EXIT_GRACE_S == 5.0
 
 

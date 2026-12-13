@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
-from typing import Optional
 
 from openhop_core.companion.companion_radio import CompanionRadio
 from openhop_core.companion.frame_server.server import CompanionFrameServer
@@ -55,7 +54,7 @@ class HostApp:
             enable_tx=cfg.enable_tx,
             rf_log_path=cfg.rf_log_path if cfg.rf_log else "",
         )
-        self.store: Optional[CompanionStore] = (
+        self.store: CompanionStore | None = (
             CompanionStore(cfg.db) if cfg.db else None
         )
         radio_config = {
@@ -80,7 +79,7 @@ class HostApp:
                 node_name=cfg.name,
                 radio_config=radio_config,
             )
-        self.flusher: Optional[PeriodicFlusher] = (
+        self.flusher: PeriodicFlusher | None = (
             PeriodicFlusher(self.store, self.companion) if self.store else None
         )
         server_cls = PersistentFrameServer if self.store else CompanionFrameServer
@@ -95,7 +94,7 @@ class HostApp:
         )
         if self.store:
             install_persistence(self.server, self.companion, self.store)
-        self.gps: Optional[GpsFeed] = None
+        self.gps: GpsFeed | None = None
         if cfg.gps_mode == "fixed":
             self.companion.prefs.latitude = cfg.gps_lat
             self.companion.prefs.longitude = cfg.gps_lon

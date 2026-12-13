@@ -18,16 +18,14 @@ Exit codes mirror `__main__`: 2 unusable configuration, 3 identity unusable, 1 a
 
 from __future__ import annotations
 
-import os
-
 import asyncio
 import logging
+import os
 from pathlib import Path
-from typing import Optional
 
 from . import guards
 from . import openhop_file as ofile
-from .config import BEHAVIOURS, HostConfig, ConfigError
+from .config import ConfigError, HostConfig
 from .gps_feed import GpsFeed
 from .gps_file import NmeaFile
 from .identity import IdentityError, load_identity_hex
@@ -171,7 +169,7 @@ def _raise_unusable(bad) -> None:
 def chat_pubkey(cfg: HostConfig) -> str:
     if not cfg.companion_on:
         return ""
-    from openhop_core import LocalIdentity                 # the same core the companion uses
+    from openhop_core import LocalIdentity  # the same core the companion uses
     return bytes(LocalIdentity(seed=bytes.fromhex(cfg.key.strip())).get_public_key()).hex()
 
 
@@ -197,7 +195,7 @@ class _Host:
         self.conf = apply_overlay(load_openhop_config(cfg), cfg)
         ofile.write_atomic(self.path, ofile.dump(self.conf))   # the file shows what runs
         self.chat_pub = chat_pubkey(cfg)
-        self.nmea: Optional[NmeaFile] = NmeaFile(cfg.gps_file) if cfg.use_gps else None
+        self.nmea: NmeaFile | None = NmeaFile(cfg.gps_file) if cfg.use_gps else None
         self.radio = LoRaHAMRadio(
             data_socket=cfg.data_socket, config_socket=cfg.config_socket,
             frequency=cfg.frequency, bandwidth=cfg.bandwidth,
@@ -207,16 +205,16 @@ class _Host:
             enable_tx=cfg.enable_tx,
             rf_log_path=cfg.rf_log_path if cfg.rf_log else "",
         )
-        self.gps: Optional[GpsFeed] = None
+        self.gps: GpsFeed | None = None
         # The plugin manager is part of the repeater: spawned by this host in the repeater roles
         # (docs/stacks/meshcore.md, "Plugins"). Built here so a missing upstream module surfaces
         # as the same ImportError -> EXIT_CONFIG as a missing repeater (integration failure).
-        self.plugins: Optional[PluginManagerChild] = (
+        self.plugins: PluginManagerChild | None = (
             PluginManagerChild(cfg.repeater_state_dir) if cfg.plugins_on else None)
         self.daemon = self._make_daemon()
 
     def _make_daemon(self):
-        from repeater.main import RepeaterDaemon           # upstream, pinned in the stack venv
+        from repeater.main import RepeaterDaemon  # upstream, pinned in the stack venv
         host = self
 
         class LhpcRepeaterDaemon(RepeaterDaemon):
@@ -307,7 +305,7 @@ class _Host:
         # schedules the daemon connection manager) and ours to close (async aclose — upstream
         # only calls a sync `cleanup()` when a radio has one).
         self.radio.begin()
-        watch: Optional[asyncio.Task] = None
+        watch: asyncio.Task | None = None
         try:
             try:
                 # Manager first, like upstream's container entry; a spawn that fails leaves the
@@ -342,7 +340,9 @@ class _Host:
                 logger.info("openHop repeater host stopped")
         finally:
             if getattr(self.daemon, "lhpc_watchdog_deferred", False):
-                from repeater.main import RepeaterDaemon   # the ORIGINAL, unchanged 5 s guard
+                from repeater.main import (
+                    RepeaterDaemon,  # the ORIGINAL, unchanged 5 s guard
+                )
                 RepeaterDaemon._arm_exit_watchdog(self.daemon)
 
 

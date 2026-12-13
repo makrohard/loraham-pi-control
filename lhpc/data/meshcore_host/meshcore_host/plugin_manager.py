@@ -38,8 +38,8 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 logger = logging.getLogger("meshcore-host.plugins")
 
@@ -146,7 +146,10 @@ def paths_for(state_dir: str | Path) -> tuple[Path, Path]:
     storage dir — including its fallback to a hashed socket under the temp dir when the path
     would exceed AF_UNIX's limit. Imports the pinned package: an ImportError here is an
     integration failure (the wrong venv), not a runtime one."""
-    from repeater.plugins.storage import resolve_plugin_socket_path, resolve_plugins_root
+    from repeater.plugins.storage import (
+        resolve_plugin_socket_path,
+        resolve_plugins_root,
+    )
     root = Path(resolve_plugins_root({}, storage_dir=str(state_dir)))
     sock = Path(resolve_plugin_socket_path({}, storage_dir=str(state_dir)))
     return root, sock
@@ -175,7 +178,7 @@ class PluginManagerChild:
         self.argv = argv_for(python, self.plugins_root, self.socket)
         self._popen = popen_factory
         self._boot_id = boot_id_fn
-        self.proc: Optional[subprocess.Popen] = None
+        self.proc: subprocess.Popen | None = None
         self._reaped = False
 
     # ---- start ---------------------------------------------------------------------------

@@ -11,10 +11,9 @@ import contextlib
 import os
 
 import pytest
-from meshcore import MeshCore
-
 from fake_loraham_daemon import FakeLoRaHAMDaemon
 from harness import host_config, inject_advert, make_peer, wait_for, write_identity
+from meshcore import MeshCore
 from meshcore_host.app import HostApp
 from meshcore_host.persistence import CompanionStore, StoreError
 
@@ -213,7 +212,6 @@ async def test_position_prefs_never_persisted(tmp_path, daemon):
 async def test_failed_restore_never_flushes_empty_state(tmp_path, daemon):
     """P0 regression: a restore that fails must leave the database untouched —
     the teardown flush must NOT write the empty in-memory stores over it."""
-    import json
     import sqlite3
     key_file, _ = write_identity(tmp_path)
     # Build a valid store holding one contact, then corrupt ONE row's JSON.

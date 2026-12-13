@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Optional
 
 from openhop_core.companion.constants import ADVERT_LOC_NONE, ADVERT_LOC_SHARE
 
@@ -47,8 +46,8 @@ class GpsFeed:
         self._listener = listener
         self._socket_path = socket_path
         self._stale_after_s = stale_after_s
-        self._task: Optional[asyncio.Task] = None
-        self._stale_handle: Optional[asyncio.TimerHandle] = None
+        self._task: asyncio.Task | None = None
+        self._stale_handle: asyncio.TimerHandle | None = None
         self._have_position = False
 
     def start(self) -> None:

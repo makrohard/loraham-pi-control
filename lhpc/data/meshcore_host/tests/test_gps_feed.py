@@ -12,11 +12,10 @@ import contextlib
 import json
 
 import pytest
-from openhop_core.companion.constants import ADVERT_LOC_NONE, ADVERT_LOC_SHARE
-
 from fake_loraham_daemon import FakeLoRaHAMDaemon
-from meshcore_host.app import HostApp
 from harness import host_config, wait_for, write_identity
+from meshcore_host.app import HostApp
+from openhop_core.companion.constants import ADVERT_LOC_NONE, ADVERT_LOC_SHARE
 
 
 class FakeGpsBridge:

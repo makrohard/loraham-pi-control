@@ -31,7 +31,7 @@ import re
 import stat
 import struct
 from collections import deque
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from .rflog import RfLog
 
@@ -171,7 +171,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
         spreading_factor: int,
         coding_rate: int,
         txpower: int,
-        txmaxpower: Optional[int] = None,
+        txmaxpower: int | None = None,
         crc: bool = True,
         preamble: int = 16,
         syncword: int = 0x12,
@@ -225,7 +225,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
             self._rflog.open(rf_log_path)
         self._frame_submitted = False
 
-        self._rx_callback: Optional[Callable] = None
+        self._rx_callback: Callable | None = None
         self._rx_queue: deque = deque(maxlen=RX_QUEUE_MAX)
         self._rx_available = asyncio.Event()
         self._last_rssi = 0
@@ -233,16 +233,16 @@ class LoRaHAMRadio(_LoRaRadioBase):
         # Cached idle-channel RSSI (dBm) from the daemon's live-RSSI reads; None
         # until the first CHANNEL reply and reset on disconnect, so openHop's
         # stats path omits noise_floor rather than reporting a stale/bogus 0.
-        self._noise_floor: Optional[float] = None
+        self._noise_floor: float | None = None
 
-        self._data_reader: Optional[asyncio.StreamReader] = None
-        self._data_writer: Optional[asyncio.StreamWriter] = None
-        self._config_reader: Optional[asyncio.StreamReader] = None
-        self._config_writer: Optional[asyncio.StreamWriter] = None
+        self._data_reader: asyncio.StreamReader | None = None
+        self._data_writer: asyncio.StreamWriter | None = None
+        self._config_reader: asyncio.StreamReader | None = None
+        self._config_writer: asyncio.StreamWriter | None = None
 
         self._running = False
         self._closed = False
-        self._manager_task: Optional[asyncio.Task] = None
+        self._manager_task: asyncio.Task | None = None
         # Serialises the whole TX transaction (arm pending -> write -> await -> consume)
         # so at most one _pending_tx_result exists at any time even if sends overlap.
         self._tx_lock = asyncio.Lock()
@@ -251,11 +251,11 @@ class LoRaHAMRadio(_LoRaRadioBase):
         self._cadsym = DEFAULT_CADSYM
         self._tx_ready = False
         self._connected = False
-        self._pending_tx_result: Optional[asyncio.Future] = None
+        self._pending_tx_result: asyncio.Future | None = None
 
         # Optional observer: called with (connected: bool, tx_ready: bool) on every
         # connection state change, for host-level readiness reporting.
-        self.on_link_state: Optional[Callable[[bool, bool], None]] = None
+        self.on_link_state: Callable[[bool, bool], None] | None = None
 
     # ------------------------------------------------------------------
     # Config validation
@@ -327,7 +327,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
             self._connection_loop(), name="LoRaHAM daemon socket manager"
         )
 
-    async def send(self, data: bytes) -> Optional[dict]:
+    async def send(self, data: bytes) -> dict | None:
         """Transmit one RF payload through the daemon and await its TX_RESULT.
 
         Returns a metadata dict on a confirmed successful transmission, None on any
@@ -469,7 +469,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
             self._rx_available.clear()
             await self._rx_available.wait()
 
-    def set_rx_callback(self, callback: Optional[Callable]) -> None:
+    def set_rx_callback(self, callback: Callable | None) -> None:
         """Register the per-packet callback: callback(data, rssi, snr)."""
         self._rx_callback = callback
 
@@ -484,7 +484,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
     def get_last_snr(self) -> float:
         return float(self._last_snr)
 
-    def get_noise_floor(self) -> Optional[float]:
+    def get_noise_floor(self) -> float | None:
         """Idle-channel RSSI (dBm) cached from the daemon's live-RSSI reads.
 
         openHop's CompanionRadio._get_radio_stats surfaces this into
@@ -495,7 +495,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
         """
         return self._noise_floor
 
-    async def refresh_noise_floor(self) -> Optional[float]:
+    async def refresh_noise_floor(self) -> float | None:
         """Ask the daemon (GET CHANNEL NOSCAN) for a fresh channel read — never runs a CAD scan.
 
         Best-effort: the reply is parsed and cached by the config reader loop
@@ -668,7 +668,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
         }
 
     @staticmethod
-    def _positive_int(value: Optional[str], default: int) -> int:
+    def _positive_int(value: str | None, default: int) -> int:
         """A status field as a positive integer; missing, AUTO, `-` or anything else -> default."""
         try:
             number = int(value)

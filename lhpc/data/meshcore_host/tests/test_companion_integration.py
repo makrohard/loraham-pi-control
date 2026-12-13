@@ -11,15 +11,14 @@ import contextlib
 import os
 
 import pytest
+from fake_loraham_daemon import FakeLoRaHAMDaemon
+from harness import host_config, inject_advert, make_peer, wait_for, write_identity
 from meshcore import MeshCore
+from meshcore_host.app import HostApp
 from openhop_core.companion.models import Contact
 from openhop_core.protocol.constants import PAYLOAD_TYPE_TXT_MSG
 from openhop_core.protocol.packet import Packet
 from openhop_core.protocol.packet_builder import PacketBuilder
-
-from fake_loraham_daemon import FakeLoRaHAMDaemon
-from harness import host_config, inject_advert, make_peer, wait_for, write_identity
-from meshcore_host.app import HostApp
 
 
 @pytest.fixture

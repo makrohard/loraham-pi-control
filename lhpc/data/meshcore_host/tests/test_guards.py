@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import pytest
-
 from meshcore_host import guards
 from meshcore_host.config import ConfigError
 
@@ -273,6 +272,7 @@ def test_every_field_the_pinned_radio_route_reads_is_classified():
     pytest.importorskip("repeater.main")
     import inspect
     import re
+
     from repeater.web.api_endpoints import APIEndpoints
     src = inspect.getsource(APIEndpoints.update_radio_config)  # rule-1 exception
     read = set(re.findall(r'"(\w+)" in data', src)) | set(re.findall(r'data\.get\("(\w+)"', src)) \
@@ -290,6 +290,7 @@ def test_the_classified_radio_route_is_the_pinned_one():
     import hashlib
     import inspect
     import textwrap
+
     from repeater.web.api_endpoints import APIEndpoints
     src = textwrap.dedent(inspect.getsource(APIEndpoints.update_radio_config))  # rule-1 exception
     assert hashlib.sha256(src.encode()).hexdigest()[:16] == guards.RADIO_ROUTE_SOURCE

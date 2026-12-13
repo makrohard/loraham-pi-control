@@ -8,9 +8,8 @@ ed25519_wrapper and LHPC's meshcore_identity module use).
 import os
 
 import pytest
-from nacl.signing import SigningKey
-
 from meshcore_host.identity import IdentityError, load_identity
+from nacl.signing import SigningKey
 
 
 def write_key(tmp_path, text, mode=0o600):

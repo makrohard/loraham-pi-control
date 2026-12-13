@@ -27,11 +27,11 @@ import sqlite3
 import threading
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from openhop_core.companion.companion_radio import CompanionRadio
-from openhop_core.companion.frame_server.server import CompanionFrameServer
 from openhop_core.companion.constants import DEFAULT_PUBLIC_CHANNEL_SECRET
+from openhop_core.companion.frame_server.server import CompanionFrameServer
 from openhop_core.companion.models import Channel, QueuedMessage
 
 logger = logging.getLogger("meshcore-host.persistence")
@@ -70,7 +70,7 @@ class CompanionStore:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self._conn: Optional[sqlite3.Connection] = None
+        self._conn: sqlite3.Connection | None = None
         # flush() is allowed only after restore() completed: flushing the
         # still-empty in-memory stores over a database whose restore FAILED
         # would be exactly the "read error becomes empty store" data loss this
@@ -258,7 +258,7 @@ class CompanionStore:
             logger.exception("Persisting contact failed")
 
     @staticmethod
-    def _contact_record(contact: Any) -> Optional[dict]:
+    def _contact_record(contact: Any) -> dict | None:
         try:
             pub = contact.public_key
             pub_hex = pub.hex() if isinstance(pub, bytes) else str(pub)
@@ -385,7 +385,7 @@ class CompanionStore:
             logger.exception("Persisting queued message failed")
             return False
 
-    def pop_message(self) -> Optional[dict]:
+    def pop_message(self) -> dict | None:
         # Validate BEFORE deleting: a corrupt row must not take the rest of the
         # queue down with it — drop only that row and serve the next one.
         while True:
@@ -503,7 +503,7 @@ class PersistentFrameServer(CompanionFrameServer):
                 logger.debug("Could not remove persisted entry from memory queue",
                              exc_info=True)
 
-    def _sync_next_from_persistence(self) -> Optional[QueuedMessage]:
+    def _sync_next_from_persistence(self) -> QueuedMessage | None:
         msg = self._store.pop_message()
         if msg is None:
             return None
@@ -532,7 +532,7 @@ class PeriodicFlusher:
         self._store = store
         self._companion = companion
         self._interval = interval_s
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
 
     def start(self) -> None:
         if self._task is None:

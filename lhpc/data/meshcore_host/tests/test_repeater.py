@@ -4,7 +4,6 @@ marked (skipped when openhop_repeater is not installed in this interpreter)."""
 from __future__ import annotations
 
 import pytest
-
 from meshcore_host import repeater as rep
 from meshcore_host.config import HostConfig, load_config
 
@@ -210,6 +209,7 @@ def test_a_gps_file_that_is_not_lhpcs_refuses_before_upstream_initialize(tmp_pat
     ownership check runs first, so a foreign file refuses the start before upstream reads it."""
     pytest.importorskip("repeater.main")
     import asyncio
+
     import yaml
     from meshcore_host import openhop_file
     from repeater.main import RepeaterDaemon
@@ -253,8 +253,9 @@ def _raise():
 def test_the_radio_speaks_upstreams_attribute_names_for_tx_power():
     """openhop_repeater caches `radio.tx_power` for the hosted Companion's self-info and
     openhop_core resolves `max_tx_power_dbm`; the adapter's own spellings are txpower/txmaxpower."""
-    from meshcore_host.loraham_radio import LoRaHAMRadio
     import inspect
+
+    from meshcore_host.loraham_radio import LoRaHAMRadio
     sig = inspect.signature(LoRaHAMRadio.__init__)
     kw = {"frequency": 869618000, "spreading_factor": 8, "bandwidth": 62500, "coding_rate": 8,
           "preamble_length": 16, "syncword": 0x12, "txpower": 17, "txmaxpower": 20}
