@@ -190,8 +190,8 @@ main = "loraham-daemon"
 
     [stack.component.source]
     path = "src/loraham-daemon"
-    pin_commit = "052b7f70f91dda51a7a3c1a05c2562a4f45ddb74"
-    pin_tag = "v1.7.5"
+    pin_commit = "ad431346109afa8237d09e8c873f020b15c95777"
+    pin_tag = "v1.7.6"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "loraham-daemon-hardening"
@@ -350,8 +350,8 @@ main = "loraham-chat"
 
     [stack.component.source]
     path = "src/LoRaHAM_Daemon"
-    pin_commit = "052b7f70f91dda51a7a3c1a05c2562a4f45ddb74"
-    pin_tag = "v1.7.5"
+    pin_commit = "ad431346109afa8237d09e8c873f020b15c95777"
+    pin_tag = "v1.7.6"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "LoRaHAM_Daemon"
@@ -1266,7 +1266,7 @@ main = "meshtastic"
     { argv = ["python3", "-m", "venv", "{runtime}/build/tools/meshtastic-cli/.venv"] },
     # pycryptodomex is for the RF-log decoder (`lhpc rflog meshtastic --decrypt`, the page's Decrypt
     # toggle): it runs under this venv and decrypts channel traffic with the node's own AES-CTR.
-    { argv = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/pip", "install", "--disable-pip-version-check", "meshtastic==2.7.11", "pycryptodomex==3.23.0"], announce = "[install] Meshtastic CLI 2.7.11 + pycryptodomex 3.23.0 into {runtime}/build/tools/meshtastic-cli/.venv — pip is quiet off-TTY and pulls protobuf/pyserial/bleak; progress: watch {runtime}/build/tools/meshtastic-cli/.venv/lib grow" },
+    { argv = ["{runtime}/build/tools/meshtastic-cli/.venv/bin/pip", "install", "--disable-pip-version-check", "meshtastic==2.7.11", "pycryptodomex==3.24.2"], announce = "[install] Meshtastic CLI 2.7.11 + pycryptodomex 3.24.2 into {runtime}/build/tools/meshtastic-cli/.venv — pip is quiet off-TTY and pulls protobuf/pyserial/bleak; progress: watch {runtime}/build/tools/meshtastic-cli/.venv/lib grow" },
   ]
   # The server binary IS the primary artifact. The strict completion marker is written only after
   # EVERY step above succeeds — so a source update (which clears the marker) reads "Build required"
@@ -1290,7 +1290,7 @@ main = "meshtastic"
   # pip step installed the 2.7.110 wheel, because a decoy token elsewhere carried "2.7.11".
   build_inputs = [
     { name = "meshtastic-cli", value = "2.7.11", command = "pip", token = "meshtastic=={value}" },
-    { name = "meshtastic-decoder-crypto", value = "3.23.0", command = "pip", token = "pycryptodomex=={value}" },
+    { name = "meshtastic-decoder-crypto", value = "3.24.2", command = "pip", token = "pycryptodomex=={value}" },
   ]
   # After meshtasticd is listening on the API: the fixed position, the LoRa region, the GPS mode, and
   # the node identity LAST. The region is REQUIRED: a node whose region is UNSET may not transmit, so

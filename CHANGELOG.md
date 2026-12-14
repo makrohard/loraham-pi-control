@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- LoRaHAM daemon and chat v1.7.6: the chat refuses another user's daemon socket under `/tmp`. Run `lhpc update
+  daemon --yes`, `lhpc update chat --yes`, `lhpc build chat --yes` (a source-built daemon: `lhpc build daemon --yes`).
+- The Meshtastic RF-log decoder uses pycryptodomex 3.24.2.
+
 ## 0.16.12
 
 Breaking release!

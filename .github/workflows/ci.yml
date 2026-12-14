@@ -438,7 +438,7 @@ jobs:
           ver=$(grep -oE 'meshtastic==[0-9.]+' lhpc/data/manifest.example.toml | head -1)
           test -n "$ver" || { echo "::error::no meshtastic== pin in the manifest"; exit 1; }
           retry 3 python -m pip install -q --upgrade pip
-          retry 3 python -m pip install -q "$ver" pycryptodomex==3.23.0 pytest
+          retry 3 python -m pip install -q "$ver" pycryptodomex==3.24.2 pytest
       - name: Meshtastic RF-log decoder tests
         run: pytest -q -rs lhpc/data/rfdecode/tests/test_meshtastic_decoder.py
 
