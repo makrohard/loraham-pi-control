@@ -24,8 +24,8 @@ import ipaddress
 import json
 import re
 
-# Bumped 1->2 when the persisted receipt/snapshot contract changed (integration_rev added, band
-# scope-key dimension). An old-protocol snapshot/receipt is rejected -> forces a fresh apply.
+# Version of the persisted receipt/snapshot contract (integration_rev, the band scope key). A
+# snapshot or receipt of another version is rejected -> forces a fresh apply.
 PROTOCOL_VERSION = 2
 CANDIDATE_SCHEMA = 2
 
@@ -676,7 +676,7 @@ def compare_live(live_json_text, model):
 # --- runtime layer ---------------------------------------------------------------------------
 # Everything below touches the system and is therefore driven through the injectable `Sys`
 # seam: tests exercise orchestration with a fake, root exercises it for real. The invariants
-# implemented here are the plan's P1-C set: ONE flock held across every complete operation, a
+# implemented here: ONE flock held across every complete operation, a
 # fsynced journal that the next invocation finishes-or-rolls-back deterministically, and a
 # receipt that is written ONLY by this helper, atomically, with boot-id + CLOCK_BOOTTIME
 # freshness evidence (wall-clock is carried for display, never for freshness).
@@ -779,7 +779,7 @@ def read_bounded(path, max_bytes):
 
 
 class OperationLock:
-    """The single root operation lock (plan P1-C). O_NOFOLLOW; EX flock held for the entire
+    """The single root operation lock. O_NOFOLLOW; EX flock held for the entire
     operation. `wait=False` (checker) polls boundedly and signals busy instead of blocking a
     timer tick behind a long apply."""
 
@@ -1056,8 +1056,8 @@ def _fsync_dir(path):
 
 
 def recover(sysx, p):
-    """Deterministic finish-or-rollback of an interrupted apply/reset BEFORE any load/check
-    (plan P1-C, P2-1). The journal records the staging name, the NEW-staged snapshot hash and
+    """Deterministic finish-or-rollback of an interrupted apply/reset BEFORE any load/check.
+    The journal records the staging name, the NEW-staged snapshot hash and
     the old snapshot (for a rollback); the new snapshot is written to a STAGING name and promoted to
     canonical by an atomic rename only after a verified live load. Recovery reads the ACTUAL
     on-disk hashes to decide, so the begin+new-snapshot window is unambiguous.
@@ -1240,8 +1240,8 @@ def _endpoint_scope(ep):
 
 
 def _transition_sets(old_cand, new_cand):
-    """Preservation across desired-vs-effective transitions (plan 6b/P1-A): previously
-    applied UNSELECTED scopes stay dropped until cleanup; previously applied proxy ingress
+    """Preservation across desired-vs-effective transitions: scopes the last apply left
+    UNSELECTED stay dropped until cleanup; proxy ingress the last apply allowed
     stays allowed so applying the firewall never cuts current web access mid-migration."""
     if not old_cand:
         return [], []
@@ -1340,7 +1340,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
                 "intent_hash": intent_hash(cand), "model": model,
                 "model_hash": model_hash(model), "nft_text": nft_text,
                 "transitional": transitional, "integration_rev": integration_rev()}
-        # P2-1 staged-snapshot transaction (bounded, no general framework): begin -> write the new
+        # Staged-snapshot transaction (bounded, no general framework): begin -> write the new
         # snapshot to a STAGING name -> load+verify live -> atomic-rename promote -> journal removed.
         # The canonical snapshot is NEVER overwritten until a verified load, so a crash at any point
         # is deterministically finished/rolled back by recover() using the recorded new hash.
