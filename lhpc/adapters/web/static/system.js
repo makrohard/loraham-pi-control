@@ -358,7 +358,7 @@
   var GPS_EVERY = 2, gpsTick = 0, gpsCtl = null;
   // The pill's colour from the Monitor's state: green a 3D fix, yellow a 2D or unknown-dimension
   // fix, red a receiver/feed without navigation, plain everything else (no GPS, a configured
-  // position, held, via the feed, several sources, a failed request).
+  // position, held, several sources, a failed request).
   var GPS_PILL = { "3d": "pill-ok", "2d": "pill-warn", "fix": "pill-warn", "no-fix": "pill-bad",
                    "stale": "pill-bad", "gpsd-no-data": "pill-bad", "no-data": "pill-bad" };
   // Short pill words, so the three rows' texts stay in one column; the Monitor's full label is
