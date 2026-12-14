@@ -3,6 +3,11 @@ import os
 import sys
 import traceback
 
+# The headless Pyodide gate runs this file (boot.mjs); a host Python that imports it (a pytest run that names it)
+# would take the LHPC_* settings below for its own later tests.
+if sys.platform != "emscripten":
+    raise RuntimeError("demo/tests/probe.py runs only under Pyodide: node demo/tests/boot.mjs")
+
 sys.path.insert(0, "/demo")
 R = {}
 try:
