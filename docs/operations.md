@@ -265,9 +265,8 @@ default.
   a new certificate with `lhpc webserver cert reissue <label>`.
 - `restore` on the command line needs the console stopped (`systemctl --user stop lhpc-web`, start it
   afterwards) and, for a full restore, every stack stopped, the daemon too. It checks the whole file,
-  names the LHPC that made it and prints what it would overwrite, create and leave; without a flag it
-  changes nothing. `--yes` applies only when no target exists; `--overwrite` replaces them (on a
-  terminal you type `overwrite`). A file from LHPC 0.15.x or older is refused; one from an older
+  names the LHPC that made it and prints what it would overwrite, create and leave ([flags](cli.md#restore)).
+  A file from LHPC 0.15.x or older is refused; one from an older
   LHPC than this one needs the CHANGELOG's "Upgrading from" steps since its version.
 - A restore that fails part-way leaves a mixed state with no undo: back up this box first.
 - `--only pki` restores just the two CAs (`config/tls/server-ca`, `config/tls/client-ca`), to
@@ -360,6 +359,14 @@ exposure: [webserver.md](webserver.md).
   **Dependencies**), **Doctor** (the checks of [`lhpc doctor`](cli.md#doctor)), **Global operator callsign**,
   [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, **Backup**,
   **Logs**.
+  **Doctor** (`/stacks/controller/menu/controller-doctor`) runs the checks when you open it, visit its page or press
+  *Run again*; never when the Apps page loads. There a build, install or update fix is a button that starts that task
+  (press *Run again* when it has finished), every other command is a copy box, and a fix that needs a settings page
+  links to it. A client certificate marked for expiry gets a *Reissue* button (after you confirm the revocation); its
+  result and the new bundle's one-time passphrase show once on the Doctor page
+  ([certificates](webserver.md#certificates-and-the-two-ca-pki)). When boot restore would be skipped, *Repair* (after
+  you confirm the unit rewrite) runs the integration repair there without restarting the console while the console can
+  reach systemd; otherwise it names the shell command ([repair](deployment.md#self-update)).
 - **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
   dashboard radio card and the daemon row's **Hardware** level.
 

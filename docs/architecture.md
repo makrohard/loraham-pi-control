@@ -219,6 +219,38 @@ build is judged by its checkout's HEAD, so after a source update whose build fai
 new commit while the old binary is still in place; that binary claims GPIO 8/7, which the kernel
 owns, and fails at its GPIO claim, so the box still ends closed.
 
+The start refusals and their fixes:
+- *reboot required: config.txt asks for … SPI chip selects, but the running kernel booted with …*:
+  reboot. A stack that is already running keeps running: a start that leaves it as it was adds a
+  `[warning]` naming the refusal its next start gets, whether the start answers "already running" or
+  "Run applied";
+
+  ```
+  sudo reboot
+  ```
+- *unsupported SPI boot configuration*: keep `dtparam=spi=on` alone or with `dtoverlay=spi0-0cs`,
+  remove any other `dtoverlay=spi0-…` line, then reboot;
+- *the kernel owns the chip selects … CS is GPIO `<n>`*: this board needs `soft-cs`;
+- *`<component>` was built from `<commit>`, which predates kernel chip selects*, or *… has no recorded
+  commit to check against kernel chip selects*: update the stack (the daemon and the Reticulum
+  driver support kernel chip selects from their pinned commits on). A build at the pin
+  (source or binary) passes without its history, since CI checks each pin contains that commit;
+
+  ```
+  lhpc update <stack>
+  ```
+- *… which cannot be checked here against kernel chip selects*: another commit, and its checkout
+  holds no history to compare (a binary for another pin, a shallow `dev` clone): update the stack to
+  its pin:
+
+  ```
+  lhpc update <stack> --source pinned
+  ```
+
+`config.txt`'s conditional sections (`[pi4]`, `[cm4]`, `[all]` …) are not read: an spi line under a
+filter that does not apply to this board is counted anyway and reads as *reboot required*. Keep
+the spi lines outside conditional sections.
+
 Measured (dual-TX soak, 2026-10-03, Pi 5: 15 min of non-overlapping transmissions as control, then
 1 h with 16 forced overlaps; the records are kept outside this repository): no frame was
 corrupted on either band — 433: 8/8 control and 15/16 soak frames received intact; 868: 10/10 and

@@ -1,5 +1,5 @@
 """`lhpc doctor` reports the SPI chip-select mode: what config.txt asks for, what the running kernel
-booted with, and the start gate's refusal while they disagree (docs/cli.md#deps)."""
+booted with, and the start gate's refusal while they disagree (docs/architecture.md, chip-select mode)."""
 import pytest
 import radios_fixture
 

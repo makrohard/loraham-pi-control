@@ -65,14 +65,7 @@ that does not answer (`loginctl enable-linger <user>`; the web Doctor of a manag
 user bus says it cannot check it) and observed resource conflicts (`lhpc status`). A missing
 `/dev/gpiochip0` is information on a PC and a warning on a Pi, with the HAT and `dtparam=spi=on` check.
 The web console returns the same checks as JSON at `GET /api/doctor` (read-only; one doctor run per request).
-Web: *Apps › LoRaHAM Pi Control › Doctor* (`/stacks/controller/menu/controller-doctor`) runs the same checks when you
-open it, visit its page or press *Run again*; never when the Apps page loads. There a build, install or update fix
-is a button that starts that task (press *Run again* when it has finished), every other command is a copy box, and
-a fix that needs a settings page links to it. A client certificate marked for expiry gets a *Reissue* button (after you
-confirm the revocation); its result and the new bundle's one-time passphrase show once on the Doctor page
-([certificates](webserver.md#certificates-and-the-two-ca-pki)). When boot restore would be skipped, *Repair* (after you
-confirm the unit rewrite) runs the integration repair there without restarting the console while the console can
-reach systemd; otherwise it names the shell command ([repair](deployment.md#self-update)).
+Web: *Apps › LoRaHAM Pi Control › Doctor* ([the console's Doctor](operations.md#operating-the-console)).
 
 ### deps
 `lhpc deps [--script]` — list every declared system prerequisite (apt packages, the
@@ -103,28 +96,10 @@ Off a Pi it leaves `config.txt` alone (any `--spi-mode` acts as `skip`), install
   server such as PulseAudio (ALSA is in the default set). Run it first on a fresh image.
 - `--spi-mode soft-cs|hardware-cs|skip` (**required**) — `soft-cs`: `dtoverlay=spi0-0cs`, every
   board, each radio drives its chip select as a GPIO. `hardware-cs`: SPI on, no overlay: the kernel
-  owns CE0 = GPIO 8 and CE1 = GPIO 7 and serialises every transfer, so the daemon, Reticulum and
-  meshtastic cannot interleave on the bus (LoRaHAM / Uputronics; Waveshare, CS 21, needs `soft-cs`).
-  `skip`: no boot-config change. Idempotent; fails closed on a conflicting `config.txt`. A change
-  takes effect after a reboot. Until then, and on any other spi0 layout, every SPI stack refuses to
-  start:
-  - *reboot required: config.txt asks for … SPI chip selects, but the running kernel booted with …*:
-    reboot (`sudo reboot`). A stack that is already running keeps running: a start that leaves it as it
-    was adds a `[warning]` naming the refusal its next start gets, whether the start answers
-    "already running" or "Run applied";
-  - *unsupported SPI boot configuration*: keep `dtparam=spi=on` alone or with `dtoverlay=spi0-0cs`,
-    remove any other `dtoverlay=spi0-…` line, then reboot;
-  - *the kernel owns the chip selects … CS is GPIO <n>*: this board needs `soft-cs`;
-  - *<component> was built from <commit>, which predates kernel chip selects*, or *… has no recorded
-    commit to check against kernel chip selects*: `lhpc update <stack>` (the daemon and the
-    Reticulum driver support kernel chip selects from their pinned commits on). A build at the pin
-    (source or binary) passes without its history, since CI checks each pin contains that commit;
-  - *… which cannot be checked here against kernel chip selects*: another commit, and its checkout
-    holds no history to compare (a binary for another pin, a shallow `dev` clone):
-    `lhpc update <stack> --source pinned`.
-  `config.txt`'s conditional sections (`[pi4]`, `[cm4]`, `[all]` …) are not read: an spi line under a
-  filter that does not apply to this board is counted anyway and reads as *reboot required*. Keep
-  the spi lines outside conditional sections.
+  owns the chip selects ([chip-select mode](architecture.md#radios-bands-and-resource-claims)) (LoRaHAM /
+  Uputronics; Waveshare, CS 21, needs `soft-cs`). `skip`: no boot-config change. Idempotent; fails closed on a
+  conflicting `config.txt`. A change takes effect after a reboot. Until then, and on any other spi0 layout,
+  every SPI stack refuses to start: [the refusals and their fixes](architecture.md#radios-bands-and-resource-claims).
 - `--operator-user <name>` — who gets the group grants when run as root directly (default
   `$SUDO_USER`, else the invoking user; never root).
 - `--with-gui` — GUI application libraries only, never a desktop.
@@ -362,9 +337,9 @@ PC a start of a backend the PC cannot run ([doctor](#doctor)) is not refused; it
   kiss@r3`): `lhpc stack start|stop|restart|poststart`, a bare `lhpc kill` and `lhpc config <stack>` (with
   `--reset` or `--daemon-param` too); a bare stop, restart or `lhpc kill` names the instances that run
   (`kiss runs as kiss@r1 and kiss@r3: name one (kiss@r1)`). The console's controls and Settings saves name the
-  radio as well, but for two: the daemon's Settings are global (no radio), and the card of a 0.13.x daemon
-  still running without a listed radio stops it by its band. `lhpc logs <component>` without a radio tails
-  the newest log.
+  radio as well, but for two: the daemon's Settings are global (no radio), and the Stop on the card of a daemon
+  running without a listed radio names its band ([Home](operations.md#operating-the-console)).
+  `lhpc logs <component>` without a radio tails the newest log.
 - An instance's ports are the stack's base ports on r1, + 133 per further radio (base + 133 × (n − 1)
   on rN; kiss-tnc on r2: 8134).
 
@@ -399,9 +374,8 @@ is a host test too; it runs against the pinned upstream in the built environment
 — update a stack/component. Which command for which situation:
 [keeping stacks current](operations.md#keeping-stacks-current).
 
-- The update installs a published binary only when it is newer than the installed one; when none
-  covers this lhpc's components, it refuses and names the ways forward (self-update, then a source
-  build); cancelling keeps the working binary.
+- Which binary it installs, and the refusal when none fits:
+  [keeping stacks current](operations.md#keeping-stacks-current); cancelling keeps the working binary.
 - On the binary lane (`--source binary`, or a bare update where the stack is installed from its binary), a
   component of a stack with a binary is updated with the stack: `lhpc update <component>` refuses. For a component
   the binary ships, it names the stack's binary update where that binary is available here:
@@ -421,10 +395,8 @@ is a host test too; it runs against the pinned upstream in the built environment
   exception, in [selections](provenance.md#selections)); a named
   `--source` installs its lane's target wherever it lies, with a warning when back, sideways or over
   commits not on the configured branch or a tag upstream ([selections](provenance.md#selections)).
-- A fetched release (graywolf) has no checkout: `--source binary` (also a bare update) is its
-  pinned release, which its build fetches; `--source stable` the latest upstream release, verified
-  against its `checksums.txt`, named every time (`--upstream` still works); `pinned` and `dev` are
-  refused (no compiled lane).
+- A fetched release (graywolf) has no checkout; its lanes:
+  [keeping stacks current](operations.md#keeping-stacks-current).
 - For a fetched package (`meshtastic-web`) `--source` picks the release, not a checkout:
   `binary` (default), `stable` or `dev`; a bare update keeps the recorded one
   ([the web client](provenance.md#the-web-client)).
@@ -529,7 +501,8 @@ password: asked twice, or the first line of `F`). What it holds and how a restor
 ### restore
 `lhpc restore <file> [--password-file F] [--only pki] [--yes | --overwrite]` — without a flag prints the plan (what
 is overwritten, created or left as it is, by category: pki, secrets, identities, settings, Radio logs) and changes
-nothing; `--yes` applies when no target exists; `--overwrite` replaces existing targets; `--only pki`
+nothing; `--yes` applies when no target exists; `--overwrite` replaces existing targets (on a terminal you
+type `overwrite`); `--only pki`
 restores just the two CAs. A file with a password asks for it once (or takes the first line of `F`).
 
 ### self-update

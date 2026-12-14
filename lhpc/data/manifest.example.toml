@@ -49,7 +49,7 @@ main = "loraham-daemon"
   [[stack.component]]
   id = "loraham-daemon"
   name = "LoRaHAM Daemon"
-  kernel_cs_since = "709bb99b273f6dfb28d3c0d13b80f6f8f6e93f78"   # its first commit with kernel chip selects (docs/cli.md#deps)
+  kernel_cs_since = "709bb99b273f6dfb28d3c0d13b80f6f8f6e93f78"   # its first commit with kernel chip selects (docs/adding-a-stack.md)
   kind = "service"
   purpose = "Device driver for the LoRa radios; provides raw/framed/CONF sockets per radio."
   tx_capable = true
@@ -3252,7 +3252,7 @@ main = "rns"
 [[stack.component]]
 id = "rns-lora-interface"
 name = "LoRa SPI interface (library)"
-kernel_cs_since = "f0281cc9937a84dad1b966b04246dc5ea4919e8b"   # its first commit with kernel chip selects (docs/cli.md#deps)
+kernel_cs_since = "f0281cc9937a84dad1b966b04246dc5ea4919e8b"   # its first commit with kernel chip selects (docs/adding-a-stack.md)
 kind = "library"
 optional = true
 purpose = "Direct-SPI LoRa driver + RNS interface + the fail-closed service runner. Build-time dependency of `rns`; never started on its own."
