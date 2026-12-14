@@ -17,7 +17,7 @@ class RestartMarkerMixin:
         (`(kind, component, param, post-save value)`), decided INSIDE the transaction — shared by
         a Settings save and a reset. Fills `modes` with the apply-modes of what changes and
         `live_seen["v"]` with the live consumer it probed."""
-        mkey = _instances.key(sid, inst if getattr(inst, "rid", "") else _instances.copy_of(self, sid, band=cfg_band)[0])  # K5
+        mkey = _instances.key(sid, inst if getattr(inst, "rid", "") else _instances.copy_of(self, sid, band=cfg_band)[0])
         def _render_marker(_paths, tgt=target, _sid=mkey, _band=band, _cfg=cfg_band,
                            _params=tuple(params)):
             id_recs = {(r["kind"], r["comp"], r["name"]): r

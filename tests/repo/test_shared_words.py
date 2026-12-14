@@ -27,12 +27,11 @@ ALLOWED: dict = {
          'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())'): 2,
         ("lhpc/core/service_auto_install.py", 'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",'): 1,
     },
-    "own rid": {   # module budget at its limit and no plain `from . import` line to join (plan R-F): stays
+    "own rid": {   # module budget at its limit and no plain `from . import` line to join: stays
         ("lhpc/core/service_identity.py",
          'if band and not getattr(inst, "rid", "") and self.stack_bands(self.stack_of(target) or target):'): 1,
         ("lhpc/core/service_restart_marker.py",
-         'mkey = _instances.key(sid, inst if getattr(inst, "rid", "") else _instances.copy_of(self, sid, band=cfg_band)[0])'
-         '  # K5'): 1,
+         'mkey = _instances.key(sid, inst if getattr(inst, "rid", "") else _instances.copy_of(self, sid, band=cfg_band)[0])'): 1,
         ("lhpc/core/service_restart_marker.py", 'rid = getattr(inst, "rid", "")'): 1,
     },
 }
