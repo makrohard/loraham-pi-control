@@ -46,18 +46,12 @@ RMC date it reads `12:34:56 (date unavailable)`), satellites used of seen, a **S
 | `fixed position (configured)` | the manual source; altitude is MSL (that is how the fixed feed emits it) |
 | `held` | a direct receiver is read by something else right now (below) |
 
-**gpsd sources.** One gpsd connection per poll, 2.5 s total for name resolution, connects and
-reads; reports are newline-framed in a bounded buffer and a truncated or malformed report is
-dropped, never guessed. Reports are correlated **per device**; an untagged report is attributed
-only when gpsd lists exactly one device. gpsd sends a satellite report only every few seconds, so
-the console keeps each device's last satellite list for up to 30 s and shows it when a read sees
-none, and a read that has a position but neither a satellite report nor such a list waits up to
-6 s for the next one (a receiver that sends none waits once per 30 s, not on every read); a single
-`lhpc gps --monitor` run starts without a list, so it shows only what its own read (with that wait)
-saw. The NMEA pane shows
-**gpsd's NMEA output** (pseudo-NMEA for a receiver gpsd runs in binary mode), combined across
-devices. Watching may activate a receiver on a gpsd running without `-n`; LHPC's own time-source
-gpsd runs with `-n`.
+**gpsd sources.** Reports are read **per device**; a malformed one is dropped, never guessed. gpsd
+sends satellites only every few seconds: the console shows each device's last list for up to 30 s,
+and a read with a position but no list waits up to 6 s for one. A receiver that sends no satellite
+reports incurs the 6 s wait at most once per 30 s. The NMEA pane shows **gpsd's NMEA output**
+(pseudo-NMEA for a receiver gpsd runs in binary mode), combined across devices. Watching may
+activate a receiver on a gpsd running without `-n`; LHPC's own time-source gpsd runs with `-n`.
 
 **Direct receiver (`nmea`).** A serial port has one reader, so the Monitor has three states:
 
@@ -67,16 +61,13 @@ gpsd runs with `-n`.
 * **held**: Meshtastic, graywolf or Sideband reads the device natively and shares no port, so no
   live position or skyview. Also `held` while local gpsd owns the receiver ("cannot establish
   that the device is free": use the gpsd source).
-* **one sample**: nobody holds it. The Monitor takes the lifecycle's device claim, re-checks from
-  process and unit evidence that nothing started (the hold is bounded at 4.5 s), reads for 2.5 s,
-  closes and releases. A stack start meeting that claim waits up to 5 s instead of failing. The
-  NMEA pane shows the sample's lines; `/api/gps/nmea` never opens a serial device. No command is
-  sent to the receiver.
+* **one sample**: nobody holds it. The Monitor claims the device, reads it for 2.5 s and releases
+  it, sending no command. A stack start waits up to 5 s for the Monitor's claim. The NMEA pane
+  shows the sample's lines; `/api/gps/nmea` never opens a serial device.
 
 A stack whose config cannot be read counts as a holder; only a saved `use_gps = off` frees a
 native consumer. Coordinates and altitude disappear as soon as a navigation sentence reports no
-fix; every retained value (altitude, satellite counts, each GSA and GSV group) ages out
-separately at 20 s.
+fix. Altitude, satellite counts and each GSA/GSV group expire independently after 20 s.
 
 ## Two settings, not one
 
@@ -187,15 +178,10 @@ When the source returns, the stack goes back to `running` without a restart. A s
 removes its endpoint and readiness marker together.
 
 Readiness rests on **checksum-valid navigation sentences** (GGA/RMC/GLL/GNS with legal status
-fields); "flowing" also needs the fix flag *and* coordinates. A GGA with fix quality `0`, or an
-RMC/GLL flagged `V`, is navigation without a fix (the warning state); GSV/GSA and a u-blox's lone
-`$GPTXT` admit nothing. The marker reports `sentences`, `nav` and `fixes` separately.
-
-gpsd accepts connections with no receiver (`devices: []`) and then sends nothing, so a feed stays
-**pre-admission** until validated navigation traffic arrives; with source `gpsd`, `lhpc doctor`
-asks gpsd for its devices in one bounded query. A live feed refreshes its marker every few seconds;
-a marker older than a minute, or not naming a live feed process, reads as `degraded` and cannot
-approve a start.
+fields); "flowing" also needs the fix flag *and* coordinates, and GSV/GSA or a u-blox's lone
+`$GPTXT` count for nothing. A readiness marker older than a minute or without a live feed process
+reads `degraded` and cannot approve a start; with source `gpsd`, `lhpc doctor` asks gpsd for its
+devices.
 
 ## Refusals you may hit
 
