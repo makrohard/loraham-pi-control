@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.16.12
+
+Breaking release!
+
+What breaks
+
+- Where the console shows *Update required* after the update, a reboot before the fix starts the console
+  on the box only (loopback).
+
+How to fix
+
+- Run the commands the *Update required* notice lists, once, before a reboot.
+
+Main features
+
+- Firewall: a second apply while a transition cleanup is pending keeps the old proxy port open and the old
+  blocked port blocked until the cleanup, instead of failing its check.
+- Firewall helper refusals and apply messages say in plain words what was checked.
+- Docs: shorter pages that link the page owning each detail; the test matrix says +20 dBm TX on the LoRaHAM
+  board is not tested.
+- Code comments say what the code does now (internal clean-up).
+
 ## 0.16.11
 
 0.16.11 is a patch release; nothing breaks.
