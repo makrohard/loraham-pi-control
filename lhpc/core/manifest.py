@@ -916,7 +916,7 @@ def _parse_component(raw: dict) -> Component:
         band=str(raw.get("band", "")),
         tx_capable=raw.get("tx_capable", False),
         resources=tuple(r for r in map(_parse_resource, raw.get("resource", []))
-                        if r.claims_if in ("", TRANSPORT_UNTIL_L5)),
+                        if r.claims_if in ("", LOADED_TRANSPORT)),
         units=tuple(_parse_unit(u) for u in raw.get("unit", [])),
         process=_parse_process(raw.get("process")),
         endpoints=tuple(_parse_endpoint(e) for e in raw.get("endpoint", [])),
@@ -1035,7 +1035,7 @@ def _card_ident(p: dict, cid: str) -> int:
 # A claim's `claims_if` transports. A "usb" claim is dropped at load (no component makes one); per radio, a
 # start drops a claim whose transport is not the radio's (instances.on_radio).
 TRANSPORTS = ("spi", "usb")
-TRANSPORT_UNTIL_L5 = "spi"
+LOADED_TRANSPORT = "spi"
 
 
 def _template_value(text: str) -> tuple[str, str]:

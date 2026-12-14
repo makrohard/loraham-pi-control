@@ -45,10 +45,10 @@ def has_instance_token(argv: list[str], option: str, value: str) -> bool:
 # by its own `--id` / `--radio` parse (radio_daemon.parse_daemon_proc); Reticulum is one node; the three
 # argv-less daemon clients are named by their verified ownership record.
 NO_INSTANCE_ARG = {
-    "loraham-daemon": "the exact --radio <band> parse until L5's --id",
-    "loraham-voice": "argv names no instance before L5: the verified ownership record",
-    "loraham-voice-cli": "argv names no instance before L5: the verified ownership record",
-    "loraham-kiss-serial": "argv names no instance before L5: the verified ownership record",
+    "loraham-daemon": "its own --id / --radio parse",
+    "loraham-voice": "argv names no instance: the verified ownership record",
+    "loraham-voice-cli": "argv names no instance: the verified ownership record",
+    "loraham-kiss-serial": "argv names no instance: the verified ownership record",
     "rns": "Reticulum is one node", "nomadnet": "Reticulum is one node",
     "lxmd": "Reticulum is one node", "sideband": "Reticulum is one node",
     "meshchat": "Reticulum is one node",
