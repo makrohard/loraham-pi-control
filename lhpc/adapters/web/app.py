@@ -88,10 +88,8 @@ from lhpc.version import __version__
 
 _RUNNING = ("running", "degraded")
 
-# The one-click update's request marker is written this long after the "Restarting" response was
-# closed (time for any remaining output to flush): the marker starts the updater, whose
-# Conflicts= stops this console at once, so a marker written before the page lost the page to
-# nginx's 502 when the stop won.
+# The one-click update's request marker is written this long after the "Restarting" response is
+# closed: the marker starts the updater, which stops this console (Conflicts=), so the page goes out first.
 _UPDATE_QUEUE_DELAY_S = 1.0
 
 
@@ -169,14 +167,12 @@ _HOST_ECHO_OK = set("abcdefghijklmnopqrstuvwxyz0123456789.:-_")
 def _ws_fetch_commands(host: str, root: str, active_labels=None) -> dict:
     """Copy-paste `scp` commands (Linux PC as host, this box as guest) for the trust material:
     {"ca": <cmd>, "p12": {label: cmd}}. Built server-side so user, runtime root and the
-    viewer-reached host are all REAL — the operator pastes, never edits. Only characters the
+    viewer-reached host are all REAL. Only characters the
     host allow-list admits are echoed; a weird Host header yields no commands rather than a
     shell-hostile string.
 
-    `active_labels` gates the .p12 commands to CURRENTLY-ACTIVE certificates, matching the
-    browser Download link (a revoked cert's lingering export was still offered a
-    fetch command — a bundle that cannot authenticate). None = no gating (kept for the direct
-    unit tests of command construction)."""
+    `active_labels` limits the .p12 commands to active certificates, as the browser Download link
+    does. None = no gating."""
     import getpass
     from pathlib import Path as _Path
 
@@ -547,9 +543,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return rs
 
     def _result_shown() -> bool:
-        """Whether this page shows a warn/err action result (read without taking it: the marks of refused fields
-        appear only beside a warn/err result, never from a stale or hand-typed `bad=` alone). Page-wide on purpose:
-        ANY warn/err result on this page counts, not only the opened stack's (one request-local check)."""
+        """Whether this page shows a warn/err action result (read without taking it); the refused-field marks
+        need it (_stack_settings.html). Page-wide: ANY warn/err result on this page counts, not only the opened
+        stack's."""
         return any(sev.split()[:1] and sev.split()[0] in ("warn", "warning", "err", "error", "bad")
                    for sev, _d, _m in _flash_entries())
 
@@ -1270,17 +1266,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _stack_groups(only_sid=None, *, fw_status=None, listeners=None,
                       restored_open=frozenset(), bodies=False):
-        """Per-stack overview rows for the Stacks page. A row with its body (`_row_needs_body`) carries the FULL
-        per-stack detail: component statuses/evidence, system+build+runtime
-        dependency diagnosis, needs-build, daemon parameters, restart-required
-        and stack-scoped conflicts — all read-only, GET-safe. The Settings views read the stack's instance (the
-        page radio's, else `_shown_instance`); `view`'s config read takes the page radio only, else that instance's
-        band. `only_sid` limits the heavy per-stack build to ONE row (the
-        lazy-body partial) — the holistic snapshot/conflicts are still computed, but the per-stack
-        service calls run for just that stack instead of all of them. On the whole page those calls
-        run only for the rows rendered inline (`_row_inline`); a closed row carries what its summary
-        and row actions show, and its body comes from the lazy route when it is opened. `bodies` builds
-        every row's body fields (the tree page lists each row's submenus)."""
+        """Per-stack overview rows for the Stacks page. A row's body fields (`_row_needs_body`) are built for
+        `only_sid`, a row rendered inline (`_row_inline`) and with `bodies` (the tree page lists each row's
+        submenus). The Settings views read the stack's instance (the page radio's, else `_shown_instance`);
+        `view`'s config read takes the page radio, else that instance's band. `only_sid` builds ONE row (the
+        lazy-body partial); the snapshot and conflicts are still computed for all."""
         from lhpc.core import radio_start as _radio_start
         _live_radios = _radio_start.view_radios(service.paths)        # the enabled radios, read once for all rows
         snapshot = service.build_snapshot()  # fresh, read-only evidence each load
@@ -1311,8 +1301,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                                     jobs_by_stack.get(ss.stack.id), request.args):
                 continue                              # the whole page lists only the installed stacks (+ named, + a job)
             stack = ss.stack
-            _page_rid = _page_radio()[0]                           # every stack's view on the page radio,
-            _inst = _instances.copy_of(service, stack.id, _page_rid)[0] if _page_rid else None   # also one it may not start
+            _page_rid = _page_radio()[0]                           # the stack's copy on the page radio, if any
+            _inst = _instances.copy_of(service, stack.id, _page_rid)[0] if _page_rid else None
             _view_inst = _inst or _shown_instance(stack)            # the Settings view's instance, never a band
             main = stack.main_component
             own = [(c, ss.components[c.id]) for c in stack.components
@@ -1417,17 +1407,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # proxied PAGE (component with a client http/https endpoint).
                     "stack_webs": service.stack_web_views(stack.id, listeners=listeners,
                                                           fw_status=fw_status),
-                    # A Password sub-section per component whose self-generated UI password has a login now
-                    # (MeshCom: + its HMAC row) — independent of web pages.
+                    # A Password sub-section per component that declares where its self-generated UI password
+                    # lives (MeshCom: + its HMAC row) — independent of web pages.
                     "ui_creds_list": service.ui_credentials_list(stack.id, _inst),   # the page radio's instance, if any
                     "pin_refusal": service.binary_install_refusal(stack.id),
-                    # A fetched-binary stack has no clone, so a source-gated Uninstall/Clean line would never
-                    # render for it, while `lhpc uninstall graywolf` removes the fetched artifact: the console offers
-                    # the same removal. Gated on anything removable being ON DISK, not on "fully built": an
-                    # interrupted fetch or a stale pin are exactly the states where removal is the fix.
+                    # Gated on fetched artifacts ON DISK (fetched_artifacts_present), not on "fully built"
                     "removable": bool(buildable and service.fetched_artifacts_present(stack.id)),
-                    # The Run line's ONE radio selector, the union of the runnable and the running instances (Stop);
-                    # Start/Run/Restart offer only the radios the stack may start on (instances.eligible)
+                    # `run_on`: Stop's radios, the runnable and the running ones; `start_on`: instances.eligible
                     "run_on": _run_on,
                     "start_on": list(_instances.eligible(stack, service, _run_on)),
                     # the page radio's instance, if any
@@ -1441,12 +1427,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # Folded-in detail sections (all read-only / GET-safe):
                     "dep_section": service.dependency_section(stack.id),
                     # What refuses a start ([(cid, reason)]) and what starts but has a rebuild available
-                    # An optional part that may not start is skipped with a warning (start_optional), never
-                    # "required to start"; the required refusals and the rebuild list are the readiness' own
+                    # A `skippable` part's refusal goes to start_optional (a warning); the other refusals and the
+                    # rebuild list are the readiness' own
                     "start_ready": ((_sr := service.start_readiness(stack.id, _view_inst))   # its shown radio's run order;
                                     and ([b for b in _sr[0] if not stack.skippable(b[0])], _sr[1])),   # a 2-tuple: truthy
                     "start_optional": [b for b in _sr[0] if stack.skippable(b[0])],
-                    # a provider to build BEFORE the main, and only one whose start refusal is a source build
+                    # the unbuilt build providers whose start refusal starts "not built"
                     "needs_build_deps": [c for c in service.unbuilt_build_deps(stack.id)
                                          if dict(_sr[0]).get(c, "").startswith("not built")],
                     # In the daemon's Settings the panel follows the Settings switch: ITS radio
@@ -1455,7 +1441,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                         else _dp_rid(stack.id, _live_radios, _view_inst))), _daemon_page_left(stack.id)),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
-                    # Any instance's marker, with that instance's own button; not twice beside its settings view
+                    # One instance's marker (the first set), with that instance's own button; not twice beside its
+                    # settings view
                     "restart_required": (_rr if not (_inst and _rr and _rr.get("stack") == _instances.key(stack.id, _inst))
                                          else None) if (_rr := service.restart_required(stack.id)) else None,
                     # The shown listed copy's own marker (its settings view), keyed `<sid>@<rid>`.
@@ -2324,9 +2311,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return inst.rid if inst is not None and inst.rid in able else next(iter(able), "")
 
     def _view_rid(stack_id: str, band: str) -> str:
-        """The radio a stack's daemon panel shows: the page radio (`?radio=rN`, the same for every stack's
-        panel); "" (the band's view) without one, or for a rid that is no enabled radio (of `band` when one is
-        given): the page never fails on it."""
+        """The page radio (`?radio=rN`) as a stack's views take it: "" without one, or for a rid that is no
+        enabled radio (of `band` when one is given)."""
         from lhpc.core import radio_start
         rid = _page_radio()[0]
         if not rid:
@@ -2658,8 +2644,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(f"{result.summary.replace('`', '') if op == 'stop' else result.summary} {' '.join(result.details[:6])}",
               "ok" if result.ok else "warn")       # a stop's command hint (`lhpc kill ...`) reads as plain text
         if op == "stop" and not result.ok and service.stack(target) is not None:
-            # A failed, timed-out or refused stop offers the Kill of THAT instance (_render_kill: back with the
-            # reason instead when no process is left to signal or to resolve).
+            # A failed, timed-out or refused stop goes on to _render_kill for THAT instance.
             return _render_kill(target, "", failed=result, rid=rid)
         return _redirect_for(target, rid)
 
@@ -3094,8 +3079,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware/add")
     def hardware_add_page():
-        """Add Hardware: each plugged-in stick no radio holds (its model picked here) and one HAT row while the list
-        can be added to (else its state line); the board setup."""
+        """Add Hardware: the sticks `hardware_view` lists as addable (none while the list is not valid), each with
+        its models; the HAT boards; the board setup."""
         from lhpc.core import radio_models, radio_start
         models, sticks, view = radio_models.load(), {}, radio_start.hardware_view(service)
         # the first stick is added here (it writes the list); an unreadable list or an old [radio] offers nothing
@@ -3461,9 +3446,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             accept_unverified=(f.get("accept_unverified_clock") == "1"),
             replace_digest=(f.get("replacement_digest") or None))
         if r.data.get("reason") == "certificate-replacement":
-            # Nothing was saved. The same Apply, sent again with this replacement's digest, proceeds;
-            # any change in between to the certificate's names (the DNS/IP name fields, the LAN address) or to the
-            # installed certificate shows the replacement again instead; other fields do not change its digest.
+            # The confirm page sends the Apply again with this replacement's digest (the digest covers the
+            # installed certificate and its old and new names).
             echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "dns_sans",
                                         "ip_sans", "confirm_phrase", "accept_unverified_clock")
                     if k in f]
@@ -3616,9 +3600,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/backup/restore")
     def backup_restore():
-        """Restore, step 2: with the word `overwrite` the plan shown is applied (`lhpc restore
-        --overwrite`) unless the staged file or the box changed since; Cancel applies nothing. The
-        staged file and the kept plan are gone afterwards either way."""
+        """Restore, step 2: the plan shown is applied only with the word `overwrite`, a kept plan and an
+        unchanged staged file; Cancel applies nothing."""
         if not _csrf_ok():
             abort(400)
         state = _Path(service.runtime_root) / "state"
@@ -3882,20 +3865,12 @@ def _disk_level_log(svc) -> None:
 
 def network_watch_pass(svc) -> float:
     """ONE pass of the console's network watchdog; returns the seconds to sleep before the next.
-    The disk-level log and the maintenance pass (`lhpc.core.maintenance.run`) cannot starve one
-    another or the AP tick; the AP probe and tick rely on the caller's loop-level catch:
-      1. the disk-space level: one log line per change;
-      2. the maintenance pass, in its order (`maintenance.TASKS`): an Apply the firewall gate
-         deferred is completed; the client-CA CRL is rebuilt when its nextUpdate has passed — on
-         EVERY box, every pass (with an expired CRL nginx refuses every client certificate: no remote
-         console until it is rebuilt); a PKI minted under an unverified clock is
-         normalised once time arrives; every start log, the controller's own logs and the
-         Meshtastic trace are tried against their trigger (a log another capper holds is left for
-         the next pass; between two passes a log can grow past its trigger, there is no hard
-         maximum); a closed Needs-attention banner is re-checked against its set. Each task's outcome is
-         recorded (`state/maintenance.json`, shown by `lhpc doctor` and the dashboard) and a failed one is logged
-         here; it is retried next pass;
-      3. the AP-box tick (only where the Wi-Fi feature exists)."""
+    The disk-level log and the maintenance pass each run in their own try, so neither stops the other
+    or the AP tick; the AP probe and tick rely on the caller's loop-level catch:
+      1. the disk-space level (`_disk_level_log`);
+      2. the maintenance pass (`maintenance.run`, its tasks in `maintenance.TASKS`); a failed task is
+         logged here;
+      3. the AP-box tick, where `network_supported()`."""
     try:                            # the disk-space level: one log line per change
         _disk_level_log(svc)
     except Exception:
