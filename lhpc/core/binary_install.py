@@ -1,6 +1,7 @@
 """Binary-channel install transaction — index → verify → extract → publish → probe → receipt.
 
-Every step is a typed, bounded operation (the supporting-checkout steps take the service), and every failure
+Every step is a typed operation (the download's bounds: the transfer note below; the supporting-checkout steps
+take the service), and every failure
 leaves the runtime root either untouched or recoverable through the crash journal. The
 precedent for the publish half is meshcom-qemu's fetch-qemu.sh/lib-publish.sh (stage → back up
 → rename → restore-on-failure), the precedent for the verification half is lhpc's own
@@ -16,14 +17,16 @@ Ordering is the security contract:
      extraction — nothing untrusted is unpacked on an unverified byte stream;
   4. members are validated while streaming (`zstd -dc | tarfile`): regular files/dirs only, no
      absolute paths, no `..`, no symlinks/hardlinks, and EVERY member must fall beneath a
-     declared publish root — archive top levels are NEVER treated as ownership (replacing all
-     of `src/` or `build/` would destroy unrelated stacks);
-  5. only declared publish roots are backed up and replaced, under a three-state journal
-     (prepared → publishing → committed) so a crash mid-rename is recoverable;
+     declared publish root (a root's parent directories excepted) — archive top levels are NEVER
+     treated as ownership (replacing all of `src/` or `build/` would destroy unrelated stacks);
+  5. the artifact's files are published one by one beneath the declared publish roots, each file
+     it replaces backed up, under a three-state journal (prepared → publishing → committed) so a
+     crash mid-rename is recoverable;
   6. the exec probe runs from the FINAL path (a staged probe proves nothing about the
      installed tree), with honest missing-library classification;
-  7. the receipt is written LAST — an interrupted install reads "not installed", never
-     "installed" (that is what makes "no rollback" safe).
+  7. the receipt is written after the probes, inside the open transaction, before its commit (the commit point):
+     a failure or crash before that commit is unwound by the recovery (`binary_recover`), which puts back the
+     previous files, receipt and auth.
 """
 
 from __future__ import annotations
@@ -58,8 +61,7 @@ JOURNAL_STATES = ("prepared", "publishing", "committed")
 
 
 class BinaryInstallError(Exception):
-    """Typed, operator-readable failure. `.remedy` names the source-channel fallback when the
-    caller should offer it (an explicit confirm, never a silent switch)."""
+    """Typed, operator-readable failure (`.message`)."""
 
     def __init__(self, message: str, *, remedy: str = "", offer_source: bool = True):
         super().__init__(message)

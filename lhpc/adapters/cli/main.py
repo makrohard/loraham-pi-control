@@ -757,7 +757,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ss.add_argument("target")
     p_ss.add_argument("--web-result", default="", help=argparse.SUPPRESS)
     p_ss.add_argument("--attempt-id", default="", help=argparse.SUPPRESS)
-    p_ss.add_argument("--radio", default="", help=argparse.SUPPRESS)       # one radio's daemon
+    # the instance's radio (the daemon's, or a listed copy's)
+    p_ss.add_argument("--radio", default="", help=argparse.SUPPRESS)
     p_ss.add_argument("--stop-owners", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--cascade", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
@@ -799,8 +800,8 @@ def build_parser() -> argparse.ArgumentParser:
                           ("poststart", "Re-run post-start steps against a RUNNING stack "
                                         "(no restart — e.g. re-apply the MeshCom callsign)")):
         sp = stack_sub.add_parser(action, help=ahelp)
-        # every instance by name, `<stack>@<rid>`; a bare stack is refused with the radios it can run on. No
-        # --band: the band is the radio's.
+        # every instance by name, `<stack>@<rid>`; a bare stack is refused with the radios it can run on (a bare stop
+        # or restart of a running one: with its running instances). No --band: the band is the radio's.
         sp.add_argument("stack", metavar="stack@rid", help="<stack>@<rid> (or <component>@<rid>)")
         if action in ("start", "stop", "restart"):          # `--radio RID` stays for scripts: daemon@RID
             sp.add_argument("--radio", default="", metavar="RID", help="The daemon of this radio: daemon@RID")
@@ -1177,7 +1178,8 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
-# `--band` is refused by name wherever it is given: the instance's radio names the band.
+# `--band` is refused by name wherever it is given, except after `lhpc meshtastic` (its args go to the guarded
+# upstream CLI passthrough): the instance's radio names the band.
 GONE_BAND = "--band"
 
 
@@ -1500,12 +1502,13 @@ def _run(argv: list[str] | None = None) -> int:
         print(f"[network-finalize] done rc={rc}")
         return rc
     if args.command == "_stack-start":
-        # Detached web Start/Restart runner (stdout/stderr stream to logs/web-<op>-<target>.log).
-        # GATE FIRST: the parent must have identity-tracked THIS attempt before anything runs; an
+        # Detached web Start/Restart runner (stdout/stderr stream to logs/web-<op>-<target>[-<rid>].log).
+        # GATE FIRST: the parent must have identity-tracked THIS attempt before this job runs anything; an
         # untracked child exits without touching the box. The start/restart itself is the ordinary
         # locked operation; the hook marks the attempt RUNNING under every lock, right before the
-        # first mutation (for a restart: before the stop) — a superseded attempt cancels there, only a
-        # first-start save before it. ONE terminal marker write across all exits.
+        # first mutation (for a restart: before the stop) — a superseded attempt cancels there; before it
+        # only a first-start save and, for a Connect, the join intent (a failed start drops it). Past the gate,
+        # every return writes ONE terminal marker.
         from lhpc.core import instances, jobresult, reticulum_members
         from lhpc.core.outcomes import manual_required_only
         from lhpc.core.services import ActionResult as _AR
@@ -1600,7 +1603,8 @@ def _run(argv: list[str] | None = None) -> int:
                     print("ERR   --radio applies to the daemon only: daemon@RID", file=sys.stderr)
                     return 2
                 args.stack = f"{args.stack}@{args.radio}"
-            # `<stack>@<rid>`, one parser for every operator entry; the instance names its band, the daemon's too.
+            # `<stack>@<rid>` by instances.parse_target (as kill's refusal); the instance names its band, the
+            # daemon's too.
             sid, inst, _band, why = instances.parse_target(svc, args.stack, args.stack_action)
             if why and not (inst is not None and args.stack_action == "stop"):   # a stop still reaches the instance
                 print(f"ERR   {why}", file=sys.stderr)
@@ -1856,7 +1860,7 @@ def _run(argv: list[str] | None = None) -> int:
             print("\n".join(feed) if feed else "(no recent RX/TX activity)")
             return 0
         # An operator ran `lhpc daemon <rid>` by hand, ONCE: a deliberate request to measure the channel, so this
-        # runs a real CAD scan (the CLI's only one).
+        # runs a real CAD scan when the daemon answers (the CLI's only one).
         _dview = svc.daemon_view(band, rid=rid)
         return _render_daemon(_dview, svc.daemon_channel_scan(band, rid=rid) if _dview.reachable else {}, start=f"daemon@{rid}")
     if args.command == "update":

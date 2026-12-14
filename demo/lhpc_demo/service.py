@@ -932,8 +932,8 @@ class DemoService(ControllerService):
             return ActionResult(False, f"{sid} is not installed yet.")
         if sid != "daemon" and not d["built"]:
             return ActionResult(False, f"{sid} needs building before it can run.")
-        # An optional part is not restarted on its own: restarting the stack for it would report a restart the
-        # dashboard then shows as stopped.
+        # An optional part is not restarted on its own: the demo restarts stacks (a part's own Stop and Run are
+        # _run_optional).
         raw = str(getattr(target, "id", target) or "")
         if raw and raw != sid and self.stack(sid) is not None:
             comp = self.stack(sid).component(raw)
@@ -1009,7 +1009,8 @@ class DemoService(ControllerService):
         return None, "blocked", res.summary
 
     # The remaining visible actions SIMULATE against the model too: the production methods have no filesystem or
-    # process to act on here. Each mutates the in-memory model so the dashboard reflects it, honouring `apply`.
+    # process to act on here. Uninstall and clean change the in-memory model so the dashboard reflects it, honouring
+    # `apply`; update and test only answer.
     def uninstall(self, target: str, apply: bool = False, **k):
         sid = self._sid(target)
         dependents = self._cascade_targets(sid)     # daemon -> all band-stacks; else dependents

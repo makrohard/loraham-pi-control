@@ -1,4 +1,4 @@
-"""Boot auto-restore: journal + pure planner (no service access in this module).
+"""Boot auto-restore: journal + pure planner (only `resolve_item` takes the service).
 
 The JOURNAL (`state/boot-restore.json`) is the single durable record of a restore run: one
 schema-versioned file with ONE canonical item list. An item is consumed the moment its state
@@ -6,9 +6,9 @@ leaves `pending` — there are no parallel plan/attempted/results structures. A 
 must BLOCK automatic restoration (and gate-based evidence retirement), never look empty.
 
 The PLANNER is deterministic and service-free: it consumes evidence records that a service-side
-classifier has already validated (liveness, current-boot, manifest membership) and produces plan
-items. Band policy: the ownership record's band, else the manifest's fixed band; no marker is read (no running-band
-or last-start marker) — never a fallback to another TX band.
+classifier has already validated (liveness, current-boot) and produces plan items; a record whose stack the
+manifest does not name is skipped as "unknown stack". Band policy: the ownership record's band, else the manifest's
+fixed band; no marker is read (no running-band or last-start marker) — never a fallback to another TX band.
 """
 
 from __future__ import annotations
@@ -306,7 +306,8 @@ def _band_candidates(ev: Evidence, meta: StackMeta) -> tuple[str, str]:
 
 def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_stack_id: str) -> Plan:
     """Deterministic plan from CLASSIFIED evidence. One non-daemon item per instance key (`<stack>@<rid>`);
-    conflicts are typed ambiguities. An instance's band is its record's; items run in the order of their records'
+    conflicts are typed ambiguities. An instance's band is its record's, else a fixed-band stack's
+    manifest band; items run in the order of their records'
     `launched_at`. Daemon evidence makes `daemon-reconcile` items, LAST: one per radio, and one over the bands of the
     records without a radio."""
     plan = Plan()
