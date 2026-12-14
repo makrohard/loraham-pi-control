@@ -1,4 +1,4 @@
-"""Boot auto-restore: journal + pure planner (only `resolve_item` takes the service).
+"""Boot auto-restore: journal + planner (only `resolve_item` takes the service).
 
 The JOURNAL (`state/boot-restore.json`) is the single durable record of a restore run: one
 schema-versioned file with ONE canonical item list. An item is consumed the moment its state
@@ -249,7 +249,7 @@ def unpruned_consumed(journal: dict) -> list[dict]:
     return out
 
 
-# --- pure planner --------------------------------------------------------------------------------
+# --- planner -------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Evidence:

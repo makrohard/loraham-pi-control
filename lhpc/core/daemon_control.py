@@ -148,10 +148,6 @@ class DaemonView:
         return self.reachable and self.radio_state == "READY"
 
 
-# The daemon serves exactly the known bands (known_bands.ALL); only they have a CONF socket. Validated at
-# every public boundary so a caller can never make us build an arbitrary socket path.
-
-
 class InvalidBand(ValueError):
     """Raised when a band is not one the daemon serves (never build a path from it)."""
 

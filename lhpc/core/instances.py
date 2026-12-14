@@ -1,5 +1,5 @@
 """Stack instances: a stack has one instance `<stack>@<rid>` on each radio radios_of gives, each with its radio's
-paths and ports."""
+paths and ports; a fixed-ports-only stack shares one set of ports and lists one instance (commands.stack_instances)."""
 from __future__ import annotations
 
 import contextlib
@@ -497,7 +497,7 @@ def listener_insts(svc, stack, running, started: bool, live_ports=()) -> tuple:
 
 def represented(rows) -> set:
     """The listeners Home's rows show: a raw row its (component, port); a proxied page row (`posture`) its proxy
-    ("proxy", port) while that listens; else a page row its direct upstream (component, port)."""
+    ("proxy", port) while that listens; a page row without a proxy its direct upstream (component, `direct_port`)."""
     out = set()
     for r in rows:
         if r["kind"] == "port":
@@ -1257,7 +1257,7 @@ def stop_instance(svc, life, sid: str, comp, inst, band: str):
 
 def node_endpoints(svc, insts) -> list:
     """The MeshCore node endpoints instances `insts` serve, each by its own running mode at its own (saved-base)
-    addresses; status_endpoints, endpoint_statuses and stop_scope read them."""
+    addresses."""
     from . import meshcore_mode as _mm
     comp = svc.stack(_mm.STACK_ID).component(_mm.NODE_ID)
     return [e for inst in insts for e in endpoints_for(_mm.expected_endpoints(comp, svc.meshcore_running_mode(inst)),

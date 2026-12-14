@@ -881,10 +881,9 @@ def displace(paths: Paths, txn: str, rels) -> dict:
 def displace_dir(paths: Paths, txn: str, rel_dir: str) -> bool:
     """Move a whole DIRECTORY aside into the transaction (journaled before the move).
 
-    Used for a provisioned virtualenv: it is half symlinks pointing outside the runtime root,
-    so it can neither be owned file-by-file nor emptied leaf-by-leaf through the runtime path
-    guard. One rename moves the environment intact, so rollback can restore it without traversing its symlinks or
-    reconstructing individual files."""
+    Used for a provisioned virtualenv: its interpreter is a symlink out of the runtime root, which the runtime
+    path guard (Paths.under) refuses. One rename moves the environment intact, so rollback can restore it without
+    traversing its symlinks or reconstructing individual files."""
     live = paths.under(*rel_dir.split("/"))
     if not os.path.isdir(live) or os.path.islink(live):
         return False

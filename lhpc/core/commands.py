@@ -7,19 +7,21 @@ Placeholders:
     {param:NAME}      a run-param -> 0+ validated argv tokens (emit_param)
     {operator:callsign}   -> one token, the operator callsign passed in; an empty or invalid one raises
     {band}            -> the band as one token (none without a band)
-    {port:BASE}       -> BASE + 133 x (n - 1) on rN (r1: BASE), anywhere in a token
-    {port_of:STACK:BASE} -> BASE on this instance's radio, as {port:BASE}
+    {port:BASE}       -> the instance's port for BASE (Instance.port), anywhere in a token
+    {port_of:STACK:BASE} -> as {port:BASE}; a run param defaulting to it takes STACK's saved base
+                         (instances.port_of_default)
     {daemon:power}    -> one token: the POWER the instance applies to its radio's daemon; a missing or malformed
                          value raises
     {instance_dir}    -> "<rid>/" ("" without a radio)
     {instance_suffix} -> "-<rid>" ("" without a radio)
     {instance_index}  -> N - 1 on rN ("0" for r1 and without a radio); {instance_index_dir} -> "<N - 1>/" ("" for 0)
-    {instance_mac}    -> the radio's own node MAC in a generated config file (service_config_files)
-    {runtime}/{source}  -> controller paths, also INSIDE a literal token
+    {instance_mac}    -> the radio's own node MAC, or "" (instances.instance_mac), in a generated config file
+                         (service_config_files)
+    {rid}             -> the radio id inside a literal token; without a radio it is left and raises
+    {runtime}/{source}/{controller_python} -> controller paths, also INSIDE a literal token
     {asset}/REL       -> a read-only packaged-data path (_asset_token)
-
-A user value becomes whole validated tokens only (emit_param). Any other literal token takes only `_paths_subst`'s
-values; a placeholder left in it raises.
+    {pkgconfig:NAME}  -> build/test steps: the tokens of `pkg-config --cflags --libs NAME`
+    {gps_mode}/{gps_fixed_args}/{gps_args} -> post-step argv: the GPS plan's values (_expand_gps_tokens)
 """
 
 from __future__ import annotations
@@ -112,12 +114,13 @@ def instance_mac(machine_id: str, rid: str) -> str:
     return "02:" + ":".join(f"{b:02X}" for b in hashlib.sha256((machine_id + rid).encode()).digest()[:5])
 
 
-TEMPLATE = Instance()             # the manifest's template values (the bases, no `<rid>/`): never a running instance
+TEMPLATE = Instance()             # the manifest's template values (the bases, no `<rid>/`)
 
 
 def stack_instances(stack, paths=None) -> tuple:
     """The stack's instances (its firewall rows, its web pages): one on each radio the hardware list gives it
-    (instances.radios_of). Without `paths` (a manifest-level caller), the template values only."""
+    (instances.radios_of); a fixed-ports-only stack one, on the recorded radio or the first. Without `paths` (a
+    manifest-level caller), the template values only."""
     if paths is None:
         return (TEMPLATE,)
     from . import instances
@@ -128,11 +131,11 @@ def stack_instances(stack, paths=None) -> tuple:
 
 
 def _controller_python() -> str:
-    """Absolute path of the interpreter running this controller: controller-derived like `{runtime}` and
-    `{source}`, never a user value.
+    """Path of the interpreter running this controller (sys.executable, else a bare `python3`): controller-derived
+    like `{runtime}` and `{source}`, never a user value.
 
-    Prefers the sibling `python3` when it exists, so the executable basename that process identity matches
-    (procident) does not depend on whether `sys.executable` is `.../bin/python` or `.../bin/python3`."""
+    Prefers the sibling `python3` when it exists, so the path's basename does not depend on whether
+    `sys.executable` is `.../bin/python` or `.../bin/python3`."""
     import os
     import sys
     exe = sys.executable or "python3"
@@ -143,7 +146,8 @@ def _controller_python() -> str:
 
 
 def _paths_subst(text: str, runtime: str, source: str, band: str, inst: Instance = TEMPLATE) -> str:
-    """Substitute ONLY controller-derived paths and the instance's ports into a literal token/value."""
+    """Substitute the controller paths, the band and the instance's tokens (Instance.subst) into a literal
+    token/value; a placeholder left raises."""
     out = (inst.subst(text).replace("{runtime}", runtime)
                .replace("{source}", source)
                .replace("{controller_python}", _controller_python())
@@ -240,7 +244,7 @@ def expand_argv(tokens, comp, params, op, runtime: str, source: str,
             # {runtime}/{source} alone as a whole token -> the path
             out.append(_paths_subst(tok, runtime, source, band, inst))
             continue
-        # A literal token may embed only controller paths, never a user param.
+        # A literal token takes `_paths_subst`'s values, never a user param.
         out.append(_paths_subst(tok, runtime, source, band, inst))
     if not out:
         raise CommandError("empty argv")
