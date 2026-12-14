@@ -1,6 +1,6 @@
 """ControllerService mixin: restart markers, which saved config a running instance has not read yet.
 
-Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 from . import instances as _instances
@@ -26,9 +26,7 @@ class RestartMarkerMixin:
             def _post_effective(kind, c, p, v) -> str:
                 """What the stack will ACTUALLY use once this value is stored. A cleared
                 identity does not become empty — a licensed one falls back to the global
-                callsign (comparing the pre-save EFFECTIVE value against the RAW
-                submitted blank marked an identity change where the running process still
-                matches the resulting configuration)."""
+                callsign, so a blank that resolves to the running value is no change."""
                 raw = str(v)
                 rec = id_recs.get(("run" if kind == "r" else "file", c.id, p.name))
                 if rec is not None and not raw.strip():
@@ -38,11 +36,7 @@ class RestartMarkerMixin:
 
             def _pre_effective(kind, c, p) -> str:
                 """What the stack uses RIGHT NOW — resolved the same way as the post-save
-                value, so the two sides of the comparison mean the same thing — otherwise
-                the stored side went through `{callsign}` substitution (the RAW global) while
-                the submitted side went through inheritance (the VALIDATED global), so with a
-                SSID-bearing or lowercase global a save that wrote nothing still flagged the stack
-                restart-required and told the operator to restart."""
+                value, so a save that writes nothing flags no restart."""
                 rec = id_recs.get(("run" if kind == "r" else "file", c.id, p.name))
                 stored = self._stored_param_value(
                     tgt, "run" if kind == "r" else "file", c.id, p.name, _band, inst)
@@ -57,7 +51,7 @@ class RestartMarkerMixin:
                 """Which stored value a launch value belongs to: the store's band, the component, the param."""
                 return f"{_cfg or ''}|{c.id}|{p.name}"
 
-            # F-M1: the marker claims "saved settings differ from the running stack", so a
+            # The marker claims "saved settings differ from the running stack", so a
             # save that brings a value BACK to its recorded launch value takes that param
             # off the marker, and the marker goes when nothing is left. Only a value the
             # marker recorded itself can be restored (see restart_required.merged_payload).
@@ -90,12 +84,12 @@ class RestartMarkerMixin:
 
             if not live_modes:
                 return _unmarked()                # nothing that needs a restart changed
-            live, live_band = self.active_config_consumer(sid, fresh=True, inst=inst)    # K6: the instance's consumers
+            live, live_band = self.active_config_consumer(sid, fresh=True, inst=inst)    # the instance's consumers
             live_seen["v"] = live          # reused by the apply hints — never probed twice
             if not live:
                 return _unmarked()                # nobody is reading this configuration
             marked = [(k, c, p) for k, c, p in changed if p.apply_mode in live_modes]
-            marker_band = _cfg or live_band                 # K6: the instance's own band (its consumers, its store)
+            marker_band = _cfg or live_band                 # the instance's own band (its consumers, its store)
             if not marked:
                 return _unmarked()
             names = sorted(p.name for _k, _c, p in marked)
@@ -112,33 +106,29 @@ class RestartMarkerMixin:
         """Is this stack a LIVE consumer of its saved configuration, and on which band?
 
         ONE predicate for every writer that must warn "the running thing no longer matches
-        what is saved" — the global identity setter AND ordinary config/identity saves
-        (they disagreed, so changing a local callsign while Voice ran as the
-        Lite TUI fallback saved silently and left the presented app on the old identity).
+        what is saved" — the global identity setter AND ordinary config/identity saves.
         Running main -> its running band. Otherwise a stack whose GUI fallback is what runs
         HERE and whose interactive marker is presented -> that marker's band."""
         if fresh:
             # Authoritative recheck UNDER the transaction lock: drop any snapshot this same
-            # operation cached before it acquired the lock (a stack that went live
-            # while the save queued for the exclusive lock was committed with no marker).
+            # operation cached before it acquired the lock (a stack can go live while the save
+            # waits for the exclusive lock).
             self.build_snapshot(fresh=True)
         st = self.stack(stack_id)
         main = st.main_component if st is not None else None
         rid = getattr(inst, "rid", "")
-        # K6: an instance's save asks about THAT instance: its own process or record, else (below) the presented
-        # command / GUI fallback on its band (the interactive marker is per stack until it is per instance)
+        # An instance's save asks about THAT instance: its own process or record, else (below) its own
+        # presented command / GUI fallback marker
         if (_instances.instance_runs(self, main, inst, inst.band)
                 or (self.stack_running(stack_id) and _instances.unclaimed(self, main))      # fail-safe: maybe this one
                 if rid and main is not None and main.process is not None else self.stack_running(stack_id)):
             return True, (inst.band if rid else self._effective_band(stack_id, ""))
         # An INTERACTIVE main whose command has been prepared and presented is a live consumer too:
-        # the operator can still run it, and it carries the identity that was generated FOR it
-        # (Chat fell through this gap — its presented command kept the old callsign
-        # while the store said something else, with no warning). Voice's GUI fallback is the same
-        # situation reached by another route.
+        # the operator can still run it, and it carries the identity that was generated FOR it.
+        # Voice's GUI fallback is the same case.
         if st is not None and (getattr(main, "interactive", False) or self.gui_fallback_active(st)) \
-                and (ib := self.interactive_shown(stack_id, inst)):    # K7: the instance's own marker
-            return True, (ib.popitem()[1] if len(set(ib.values())) == 1 else "")   # G1-K8A 8: several bands -> ""
+                and (ib := self.interactive_shown(stack_id, inst)):    # the instance's own marker
+            return True, (ib.popitem()[1] if len(set(ib.values())) == 1 else "")   # several bands -> ""
         return False, ""
 
     def restart_marker_payload(self, sid: str, params, band: str,
@@ -155,7 +145,7 @@ class RestartMarkerMixin:
     def restart_required(self, stack_id: str) -> dict | None:
         """The durable restart-required marker, tri-state (None / dict / safe-side unsafe dict):
         set atomically with a config save that changed restart/build-mode params while the stack
-        ran; cleared on a verified stop or a successful start/restart. Never cleared by a read. A bare stack id (K5)
+        ran; cleared on a verified stop or a successful start/restart. Never cleared by a read. A bare stack id
         reads its instances' markers, the first set one (an old bare-key file is ignored, as no start clears it);
         `<stack>@<rid>` and the daemon's keys read their own."""
         if "@" in stack_id or self.stack(stack_id) is None or self._is_daemon_target(stack_id):

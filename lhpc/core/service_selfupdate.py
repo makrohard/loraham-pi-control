@@ -89,7 +89,7 @@ class SelfUpdateOpsMixin:
         containment-safe, O_NOFOLLOW, bounded read as `webserver_log_tail`; never raises into GET."""
         from . import runtime_fs, updater_units
         # EXPLICIT immutable source map — an unknown source is rejected (empty result), never
-        # silently aliased to the web log (P1-6).
+        # silently aliased to the web log.
         const = {"web": updater_units.WEB_LOG_REL,
                  "selfupdate": updater_units.HELPER_LOG_REL,
                  "boot-restore": updater_units.BOOT_RESTORE_LOG_REL}.get(source)
@@ -305,8 +305,7 @@ class SelfUpdateOpsMixin:
         A failure returns the UNKNOWN sentinel, not "". Those are different states: "" is an
         absent [gps] section, which legitimately means `auto` and is the fresh-image case;
         unknown means ownership cannot be determined, and `time_source_offer` refuses to render
-        an installable command for it. The earlier version returned "" for both and so offered
-        an `apt install` on a box whose configuration it had just failed to read."""
+        an installable command for it."""
         from . import deps as _d
         try:
             return self.config().gps.source or ""
@@ -331,8 +330,8 @@ class SelfUpdateOpsMixin:
         from . import deps as _deps_mod
         try:
             fs = self._system.fs
-            # The fake-hwclock default is LHPC's own file, written by the same setup: a box set up
-            # before fake-hwclock joined the time source lacks it, so its row offers the repair.
+            # The fake-hwclock default is LHPC's own file, written by the same setup: a box without
+            # it gets the repair offered in its row.
             return (fs.exists(_deps_mod.CHRONY_DROPIN_PATH)
                     and fs.exists(_deps_mod.FAKE_HWCLOCK_DEFAULT_PATH)
                     and fs.exists(_deps_mod.TIME_SOURCE_STAMP_PATH))
@@ -489,10 +488,9 @@ class SelfUpdateOpsMixin:
         The repair attempt below is best-effort, NOT a migration: it runs in-process (pre-update templates)
         and cannot write on the systemd-helper route (`ProtectHome=read-only`: `touch ~/.config/systemd/user/...`
         -> EROFS), so it only fixes units that drifted for some OTHER reason, never a template this update changed.
-        That is acceptable TODAY by an invariant, not a mechanism: no release so far has changed a unit's bytes
-        (tests/test_updater_units.py::test_unit_bytes_are_the_frozen_render). A release that does needs a real
-        two-stage migration; until then this verification turns a silent boot-restore outage into a visible
-        partial update. See docs/backlog.md."""
+        A release that changes a unit's bytes follows the two-stage unit procedure (docs/maintenance.md,
+        "Changing a unit"; tests/host/test_unit_templates_frozen.py); this verification turns a silent
+        boot-restore outage into a visible partial update. See docs/backlog.md."""
         import subprocess
         import sys as _sys
 
@@ -608,7 +606,7 @@ class SelfUpdateOpsMixin:
         # boot restore then refuses to run (a power cycle starts NOTHING, nothing points at the updater),
         # and it cannot repair them itself (ProtectHome=read-only), so the updater that caused the drift
         # leaves them canonical. Only when they are provably ours; no restart here (the update flow owns it).
-        ok_units, unit_detail = proxy_rerender.after_advance(self)   # units, then CO-14's re-render
+        ok_units, unit_detail = proxy_rerender.after_advance(self)   # units, then the proxies' re-render
         res = _dc.replace(res, data={**res.data, "units_refreshed": ok_units,
                                      "units_refresh_detail": unit_detail})
         if not ok_units:
@@ -873,7 +871,7 @@ class SelfUpdateOpsMixin:
             pass
 
         def _before_mutation(_from_head, _to_head, _branch, _deps):
-            # FW P1-2C: BEFORE the checkout advances, refuse if the managed firewall is installed,
+            # BEFORE the checkout advances, refuse if the managed firewall is installed,
             # remote web is exposed, and the nginx unit carrying the boot gate cannot be brought
             # current this run — otherwise a reboot could start remote nginx ungated.
             fw_abort = self.firewall_update_nginx_preflight()
@@ -902,7 +900,7 @@ class SelfUpdateOpsMixin:
         except _Diverged:
             res = {"ok": False, "needs_overwrite": True, "message": selfupdate.DIVERGED_MESSAGE}
 
-        # FW P1-2 B/C: on a real advance, the firewall scripts + LHPC-owned nginx unit must be
+        # On a real advance, the firewall scripts + LHPC-owned nginx unit must be
         # regenerated with the NEW templates. This process imported the old modules BEFORE the
         # update, so it must NOT do that here (it would emit the previous version) — the marker
         # written before the advance (`_before_mutation`) has the freshly-restarted (new-code)
@@ -916,7 +914,7 @@ class SelfUpdateOpsMixin:
             # the receipt — a different build? Then the next boot starts the console
             # loopback-only; say it now, before that reboot. Whether the update changed the
             # packaged helper is a different question: an installed helper already re-applied,
-            # or left by a move of the checkout, answers it wrongly (finding 134).
+            # or left by a move of the checkout, answers it wrongly.
             if self.firewall_reapply_notice() is not None:
                 data_fw = True
                 fw_notes.append(
@@ -1034,7 +1032,7 @@ class SelfUpdateOpsMixin:
 
     @invalidates_snapshot
     def self_update_trigger(self, *, overwrite: bool = False, queue: bool = True) -> ActionResult:
-        """WEB stage-2: admit exactly one update request by EXCLUSIVELY creating the in-root
+        """The web side: admit exactly one update request by EXCLUSIVELY creating the in-root
         request marker (payload `normal`|`overwrite` — a 1-bit selector the helper re-validates).
         A static .path unit consumes it. Refuses unless this process is the MANAGED web unit
         (INVOCATION_ID) with a byte-exact integration, no active job, an available+safe checkout,

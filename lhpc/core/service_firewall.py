@@ -1,4 +1,4 @@
-"""Managed Firewall — controller service mixin (FW-5 derivation + FW-4 status).
+"""Managed Firewall — controller service mixin (candidate derivation + status).
 
 Turns the operator's saved lhpc configuration into the unprivileged CANDIDATE (the intent
 half of the two-hash model), reads the root-written receipt into the three honest status
@@ -62,8 +62,8 @@ class FirewallOpsMixin:
         allow = self._fw_param_str(stk, comp, meta.allow_param, band, "", inst)
         cidrs = _split_cidrs(allow)
         # STABLE id: the STATIC manifest port never changes even when the configured port does,
-        # so a ticked direct-access checkbox survives a port change (fragile-id fix).
-        eid = _safe_id(_fw.instance_eid(comp.id, static_port, inst))   # an instance's: A §2.5
+        # so a ticked direct-access checkbox survives a port change.
+        eid = _safe_id(_fw.instance_eid(comp.id, static_port, inst))   # an instance's own id
         if meta.deny:
             # meshtasticd 4403/9443: binds 0.0.0.0 unconditionally, no knob — drop the port on
             # EVERY non-loopback address of BOTH families, regardless of the probe address.
@@ -149,7 +149,7 @@ class FirewallOpsMixin:
 
         AP-MANAGED (Lite) boxes emit these UNSCOPED (empty allow_cidrs -> one unrestricted
         accept per port): the box roams between its own AP subnet and joined WLANs, and a
-        subnet-scoped nft rule locked the operator out of the console on every newly joined
+        subnet-scoped nft rule would lock the operator out of the console on every newly joined
         network — the privileged re-apply is a step field users cannot take (operator ruling). Reachability stays gated by the nginx CIDR allowlist + mTLS, both
         of which lhpc manages unprivileged — the same trust level as the already-unscoped
         SSH port, and stronger auth. It also makes the nft intent independent of the nginx
@@ -207,7 +207,7 @@ class FirewallOpsMixin:
                              "in the firewall (existing rules may still allow it); save the page on another port")
         return out
 
-    # ---- status (FW-4): three honest dimensions ---------------------------------------------
+    # ---- status: three honest dimensions ---------------------------------------------------
 
     def firewall_status(self) -> dict:
         """GET-safe. Config dimension = saved intent vs the receipt's intent_hash. Boot +
@@ -583,16 +583,15 @@ class FirewallOpsMixin:
             if w.get("kind") == "port":
                 if w.get("live_scope") == "absent":
                     # NOTHING is listening on it. Its colour is desired-config information for the
-                    # row, not reachability, so it must not bump the box: a stopped helper whose
-                    # saved allow-list is LAN-shaped otherwise made the whole dashboard claim
-                    # "Exposure present". Clearing only `warn_reason` was not enough — `worst` was
-                    # already bumped from the level. UNVERIFIED is deliberately NOT absent: there
-                    # a listener does exist and its identity is what is in doubt.
+                    # row, not reachability, so it must not bump the box: a stopped helper with a
+                    # LAN-shaped saved allow-list does not make the dashboard claim "Exposure present".
+                    # UNVERIFIED is deliberately NOT absent: there a listener does exist and its
+                    # identity is what is in doubt.
                     continue
                 lvl = w.get("exposure", {}).get("level", "bad")
                 if lvl == "ok":
                     continue                          # loopback, or provably firewalled — safe
-                                # The row's level is FINAL: a same-NUMBERED listener on another address/family is
+                # The row's level is FINAL: a same-NUMBERED listener on another address/family is
                 # proven filtered only by the directional `scope_covers` where the row is built,
                 # so nothing is re-checked here.
                 bump(lvl)
@@ -626,7 +625,7 @@ class FirewallOpsMixin:
                      "containment (the managed firewall) is not verified this boot.")
         return {"level": worst, "label": label, "title": title}
 
-    # ---- exposure gating (FW-6, plan P1-B) --------------------------------------------------
+    # ---- exposure gating -------------------------------------------------------------------
 
     def _fw_gate_decision(self, listeners=(), ingress=(), st=None) -> str:
         """THE decision of every gated operation (stack start/restart, webserver apply and its
@@ -641,7 +640,7 @@ class FirewallOpsMixin:
         passes when the saved candidate is valid, its mode and extra_allow are the applied ones, and
         every scope it binds has a row in the applied candidate with the same key (listener: id,
         proto, family, address, port and band; nginx: proto, family, address, port). Source CIDRs
-        and the direct-access tick follow the applied firewall until the next apply (his word)."""
+        and the direct-access tick follow the applied firewall until the next apply (the maintainer's rule)."""
         applied = self._fw_applied_candidate()
         if st is None or applied is None:              # the fallback reads the receipt after the evidence:
             st = self.firewall_status()                # an error receipt that voided it never reads green
@@ -671,7 +670,7 @@ class FirewallOpsMixin:
         one). `action_hint` closes the refusal message with the operation to retry after the
         firewall is applied. Returns (allowed: bool, message: str, next_commands: list).
 
-        - Integration ABSENT  -> allowed (behavior preserved exactly when firewall is off).
+        - Integration ABSENT  -> allowed (nothing changes while the firewall is off).
         - Integration PARTIAL -> fail closed for a REMOTE listener (a broken/half-installed
           firewall cannot be trusted to protect one); a loopback-only activation still proceeds,
           since it activates nothing that needs protecting.
@@ -696,10 +695,9 @@ class FirewallOpsMixin:
             rendered = self.firewall_render()
             if not prospective_ports:
                 # A half-installed integration cannot protect a REMOTE listener — but nothing
-                # remote is activating here. Refusing a loopback-only config stranded an operator
-                # who was REDUCING exposure (they could not even close the console until the
-                # firewall was repaired), and the refusal said "refusing to activate a remote
-                # listener" about a change that activates none.
+                # remote is activating here. Refusing a loopback-only config would strand an operator
+                # who is REDUCING exposure (not even the console could be closed until the
+                # firewall is repaired).
                 return (True, "", []) if rendered.ok else (True, self._render_warning(rendered),
                                                            ["lhpc firewall --script"])
             return (False,
@@ -722,7 +720,7 @@ class FirewallOpsMixin:
             return (True, "", []) if rendered.ok else (True, self._render_warning(rendered),
                                                        ["lhpc firewall --script"])
         # A change that OPENS nothing new must never be blocked. The gate exists to stop a port
-                # binding ahead of a verified firewall — not to stop one being CLOSED (narrowing the
+        # binding ahead of a verified firewall — not to stop one being CLOSED (narrowing the
         # console must pass even while another stack's proxy keeps the prospective set non-empty).
         if self._narrowing_is_console_removal_only():
             if rendered.ok:
@@ -884,10 +882,9 @@ class FirewallOpsMixin:
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, loopback, ())
         if ok:
             _ws.promote_config(self._paths)
-            # NAME the dimension that refused. One message for every cause (no receipt, stale
-            # receipt, changed intent, half-installed integration) cost a live debugging session:
-            # the operator saw "not verified" while `lhpc firewall` in their own shell said the
-            # opposite, and nothing pointed at the difference.
+            # NAME the dimension that refused (no receipt, stale receipt, changed intent,
+            # half-installed integration): one message for every cause would not show why the gate
+            # refused while `lhpc firewall` in the operator's shell says the opposite.
             try:                                   # wording only: never let it fail the gate
                 note = self.firewall_reapply_notice(st) if state == "present" else None
             except Exception:
@@ -922,7 +919,7 @@ class FirewallOpsMixin:
                 ports.add(int(swc.port))
         return ports
 
-    # ---- self-update integration (FW P1-2 B/C) ----------------------------------------------
+    # ---- self-update integration ----------------------------------------------------------
 
     def _fw_remote_web_exposed(self) -> bool:
         """Whether nginx would bind a NON-loopback listener with the current config (console or a
@@ -961,9 +958,9 @@ class FirewallOpsMixin:
 
     @invalidates_snapshot
     def firewall_update_after_advance(self) -> list:
-        """After a successful self-update advance: (C) bring the LHPC-owned nginx unit current on
+        """After a successful self-update advance: bring the LHPC-owned nginx unit current on
         disk (interactive path also daemon-reloads; the bus-blocked managed path writes the file
-        and reports that a reload/reboot is required). (B), the scripts, is rendered by
+        and reports that a reload/reboot is required). The scripts are rendered by
         `firewall_post_update_reconcile`, which keeps the marker while it fails. Returns operator
         notes. Never raises — an update is never failed by this best-effort follow-up."""
         from . import updater_units
@@ -1025,7 +1022,7 @@ class FirewallOpsMixin:
         if _op.write_once(self._paths, self.config(), self._system.etc_root):   # the open ports' first write
             self._invalidate_config()
         try:
-            rendered = self.firewall_render()              # (B) scripts match the updated helper
+            rendered = self.firewall_render()              # scripts match the updated helper
         except Exception as exc:
             rendered = ActionResult(False, f"could not render firewall scripts: {exc}")
         notes = self.firewall_update_after_advance()
@@ -1037,7 +1034,7 @@ class FirewallOpsMixin:
             pass
         return notes
 
-    # ---- stack-start exposure gate (FW-R8, plan P1-B) ---------------------------------------
+    # ---- stack-start exposure gate ----------------------------------------------------------
 
     def _fw_prospective_stack_scopes(self, target, band="", inst=None):
         """The complete set of non-loopback listener SCOPES the START of `target` will bind,
@@ -1099,8 +1096,8 @@ class FirewallOpsMixin:
         return False
 
     def firewall_gate_stack_start(self, target, band="", *, render=True, op="start", inst=None):
-        """Exposure gate for a stack/component START. Absent firewall -> allow (behaviour
-        preserved). Partial -> refuse. No non-loopback scope -> allow. Otherwise
+        """Exposure gate for a stack/component START. Absent firewall -> allow.
+        Partial -> refuse. No non-loopback scope -> allow. Otherwise
         `_fw_gate_decision` over the launch scopes: a wrong-band remote scope or a listener the
         applied firewall has no row for is refused, so a listener never binds non-loopback
         without a verified drop/allow. Returns (allowed, message, commands); a refusal's commands
@@ -1152,7 +1149,7 @@ class FirewallOpsMixin:
                      "apply the firewall, then start.",
                      f"Apply the firewall first, then restart '{target}'."), cmds)
 
-    # ---- settings view + configure (FW-7) ---------------------------------------------------
+    # ---- settings view + configure --------------------------------------------------------
 
     def firewall_settings_view(self, st=None) -> dict:
         """Everything the Firewall settings section renders: mode, per-listener rows (stable
@@ -1385,10 +1382,10 @@ def _own_cgroup_text():
 # EVERY unit that consults the receipt or the snapshot must be listed, or its verdict silently inverts:
 #   * lhpc-web.service       — renders firewall status in the console
 #   * lhpc-nginx.service     — ExecStartPre boot gate: may a remote listener bind this boot?
-#   * lhpc-boot-restore.service — restarts stacks through the gated start(), whose FW-R8 exposure
+#   * lhpc-boot-restore.service — restarts stacks through the gated start(), whose exposure
 #     gate refuses a non-loopback listener without a verified firewall
-# Leaving the nginx unit out forced the console back to loopback on every restart; boot-restore would have refused every externally-listening stack after a reboot the same
-# way. lhpc-selfupdate.service is deliberately NOT here: its preflight reads artifacts and config,
+# Without the nginx unit the console falls back to loopback on every restart; without boot-restore every
+# externally-listening stack is refused after a reboot. lhpc-selfupdate.service is deliberately NOT here: its preflight reads artifacts and config,
 # never the receipt.
 _MANAGED_SANDBOXED_UNITS = ("lhpc-web.service", "lhpc-nginx.service",
                             "lhpc-boot-restore.service")
@@ -1579,8 +1576,7 @@ def _cidr_is_loopback(cidr):
 
 def _norm_cidrs(cidrs, family=None):
     """Normalize to CANONICAL CIDR strings (ALWAYS with a prefix — a bare address like
-    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires; a bare address crashed
-    `_cidr_right()` before). Whole-internet prefixes are dropped (no narrowing). When `family`
+    `127.0.0.1` becomes `127.0.0.1/32`, which the renderer requires). Whole-internet prefixes are dropped (no narrowing). When `family`
     is ipv4/ipv6, CIDRs of the other family are dropped so a scope can never open the wrong
     family via its allow-list."""
     out = []
@@ -1619,7 +1615,7 @@ def _canon_rows(rows):
 def _fw_has_row(sc, applied, saved) -> bool:
     """True iff launch scope `sc` is covered by the applied candidate: the row the SAVED candidate holds
     for it now (its id and key, its band or band-agnostic) equals an applied row in every field but the
-    two that follow the applied firewall until the next apply (his word), allow_cidrs and selected, and
+    two that follow the applied firewall until the next apply (the maintainer's rule), allow_cidrs and selected, and
     the band label (the rule nft holds is the scope's, not the band's). So any other change on one band
     (port, address, family, auth, deny) has no applied row, while the unchanged bands keep theirs. An
     unmapped listener never has one."""

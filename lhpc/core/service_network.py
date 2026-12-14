@@ -26,7 +26,7 @@ Visibility is capability-gated (`network_supported()`: nmcli present AND the `lh
 profile exists → AP-managed box, whatever the image; a box without that profile never sees
 the feature) and authorization-gated via the cached-verdict pattern on
 `nmcli general permissions` (file presence cannot work: polkit's rules.d is unreadable
-to this process — the power-controls lesson).
+to this process).
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ class NetworkOpsMixin:
     NET_RETRY_INTERVAL_S: ClassVar[float] = 600.0
     # Grace after the AP was last seen NOT provably idle. A phone that locks its screen, or that
     # leaves an SSID with no internet (which an AP-mode box by definition has), ends the
-    # association while the operator is still sitting in front of the box; the retry then tore the
-    # AP down seconds later. Sized from measurement on 2026-09-15: the longest observed flap was
+    # association while the operator is still sitting in front of the box; a retry would then tear the
+    # AP down seconds later. Sized from measurement: the longest observed flap was
     # 63 s and the shortest genuine departure 1172 s, an empty band 1109 s wide between them.
     # The watchdog samples once a minute, so the effective protection is 120-180 s after the real
     # disassociation, not a literal 180 s — still ~2x the longest flap at its worst. One line to
@@ -83,7 +83,7 @@ class NetworkOpsMixin:
     @staticmethod
     def _nm_split(line: str) -> list[str]:
         """Split one `nmcli -t` line on UNESCAPED colons and unescape the fields — NM
-        escapes literal colons in values as `\\:` (AUDIT: a plain split(":") broke every
+        escapes literal colons in values as `\\:` (a plain split(":") would break every
         profile name / SSID containing a colon)."""
         fields: list[str] = []
         cur: list[str] = []
@@ -181,7 +181,7 @@ class NetworkOpsMixin:
         return ok
 
     def ap_firewall_gap(self) -> dict | None:
-        """CO-16: the AP profile is served by NM (`ipv4.method shared`: DHCP + DNS on the box) but
+        """The AP profile is served by NM (`ipv4.method shared`: DHCP + DNS on the box) but
         the managed firewall's AP rules do not cover it, so secure-default drops its clients'
         DHCP/DNS — a visible AP nobody can join. None when there is no managed firewall, no
         lhpc-ap profile, a non-shared profile, or AP rules for exactly this interface + subnet
@@ -357,8 +357,8 @@ class NetworkOpsMixin:
         act = self._nm_active(listed := self._nmcli(self._NM_ACTIVE)[:2])   # one answer, both rows
         view["mode"] = ("ap" if act.get("name") == self.AP_PROFILE
                         else ("client" if act else "off"))
-        view["ap_firewall"] = self.ap_firewall_gap()        # CO-16: an AP nobody can join
-        view["ap_cidr"] = ap_network.effective(self)        # NA: the Network panel's AP subnet field
+        view["ap_firewall"] = self.ap_firewall_gap()        # an AP nobody can join
+        view["ap_cidr"] = ap_network.effective(self)        # the Network panel's AP subnet field
         view["ap_cidr_confirm"] = ap_network.AP_CIDR_CONFIRM
         view["active"] = act
         view["ethernet"] = self._nm_ethernet(listed)
@@ -488,7 +488,7 @@ class NetworkOpsMixin:
                                        "NetworkManager control.",
                                 details=["  install the authorization, then retry:",
                                          *(f"    {ln}" for ln in fix.splitlines())])
-                # Joining drops the AP: if the firewall is not live-verified for the current console
+        # Joining drops the AP: if the firewall is not live-verified for the current console
         # intent, the console would be unreachable on the new network (SSH-only). Refuse BEFORE
         # dropping the AP; the gate names the exact command. Checkbox-off joins skip this (the
         # operator explicitly accepted an SSH-only box).
@@ -497,7 +497,7 @@ class NetworkOpsMixin:
                 allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
                     self._prospective_nginx_ports())
             except Exception as exc:
-                # RE-AUDIT: an unverifiable firewall fails CLOSED — dropping the AP on an
+                # An unverifiable firewall fails CLOSED — dropping the AP on an
                 # unknown ruleset is exactly the lockout this gate exists to prevent.
                 allowed, gate_msg, gate_cmds = (False,
                                                 f"firewall state unverifiable ({exc})", [])
@@ -580,7 +580,7 @@ class NetworkOpsMixin:
             import sys
             argv = [sys.executable, "-m", "lhpc", "_network-finalize",
                     "--uuid", uuid, "--op-id", op_id, "--delay", "1.5"]
-            # RE-AUDIT: pwfile and allow_console come only from the pending record, never
+            # pwfile and allow_console come only from the pending record, never
             # from the command line — no secrets-adjacent path in a command line.
             log_path = self._paths.under("logs", "network-connect.log")
             try:
@@ -627,8 +627,8 @@ class NetworkOpsMixin:
         time.sleep(max(0.0, delay))
         deadline = time.monotonic() + self.NET_HELPER_BUDGET_S
         marker = self._net_pending_path()
-        # AUDIT (fail-open): the gate must REQUIRE a record that this helper OWNS — op_id
-        # AND uuid must both match (absence is a refusal, never a pass) — and RE-AUDIT: it
+        # The gate must REQUIRE a record that this helper OWNS — op_id
+        # AND uuid must both match (absence is a refusal, never a pass) — and it
         # must be FRESH and CURRENT-BOOT, checked HERE (never via _net_pending_blocked,
         # which PRUNES stale records and passes — a revived helper past the TTL must not
         # act). Every option, including the secrets-file path, comes from the record —
@@ -653,7 +653,7 @@ class NetworkOpsMixin:
                 or isinstance(up0, bool) or not isinstance(up0, (int, float))
                 or not (0.0 <= now_up - float(up0) < self.NET_PENDING_TTL_S)):
             return 1                          # stale / other-boot / malformed: never act
-        # RE-AUDIT: the record is the only source of pwfile and allow_console, so its shape is
+        # The record is the only source of pwfile and allow_console, so its shape is
         # validated strictly — no coercion (bool("false") is True), no record-supplied
         # secrets path (it rides nmcli and gets unlinked; only the canonical per-op path
         # this service itself writes is acceptable), and only the two known ops.
@@ -761,8 +761,8 @@ class NetworkOpsMixin:
                                 extra_dns=()) -> tuple[bool, str, str]:
         """(applied, pending_sudo_cmd, message). Phase 1 under the RAW config lock: fresh
         load -> union (CIDRs AND the joined address/names as certificate SANs —
-        a phone reaching the box by LAN IP or router name got a cert with no matching SAN
-        and refused the chain) -> exposure gate -> save via the lock-aware
+        so a phone reaching the box by LAN IP or router name finds a matching SAN) -> exposure
+        gate -> save via the lock-aware
         `hold_lock=False` save (neither `_config_stable` nor a re-acquiring save — they
         would self-contend). Between phases: reissue the server certificate for the new
         SANs (fail-soft). Phase 2 OUTSIDE any lock: `webserver_apply()`, which serves the
@@ -787,7 +787,7 @@ class NetworkOpsMixin:
                                                  confirm_public=False,
                                                  cidr_flag="(console checkbox)")
                 if missing:
-                    # AUDIT: a POLICY refusal is "refused", never "pending" — nothing was
+                    # A POLICY refusal is "refused", never "pending" — nothing was
                     # saved, so there is nothing a later retry could legitimately apply.
                     return ("refused", "", "console not extended — unmet requirement(s): "
                             + "; ".join(missing))
@@ -795,8 +795,8 @@ class NetworkOpsMixin:
                                               remote_exposed=True,
                                               allowed_cidrs=union, ip_sans=ip_sans,
                                               dns_sans=dns_sans, hold_lock=False)
-                # The STACK PROXIES (8444..8448) carry their OWN per-stack allowlists —
-                # Extending only the console left every proxy answering 403
+                # The STACK PROXIES (ports from 8444 on) carry their OWN per-stack allowlists —
+                # extending only the console would leave every proxy answering 403
                 # from the joined network. Union the joined CIDR into each enabled remote
                 # proxy under the same held lock.
                 full = _config.load_config(self._paths)
@@ -812,7 +812,7 @@ class NetworkOpsMixin:
         # Reissue the server cert for the new SANs BEFORE the apply serves it. Fail-soft
         # (same contract as _expose_add_san_and_reissue): a missing CA must not undo the
         # console extension — the operator just keeps the by-name cert warning. It never
-        # fails silently: `cert_note` goes into the outcome's message (C04).
+        # fails silently: `cert_note` goes into the outcome's message.
         cert_note = ""
         try:
             from . import config as _cfgmod
@@ -879,11 +879,11 @@ class NetworkOpsMixin:
         return (("pending", cmd, res.summary + note) if cmd
                 else ("error", "", res.summary + note))
 
-    def ap_cidr(self) -> str:                                         # NA: the setting, else the default
+    def ap_cidr(self) -> str:                                         # the setting, else the default
         return ap_network.effective(self)
 
     @invalidates_snapshot
-    def network_set_ap_cidr(self, value: str, confirm: str) -> ActionResult:    # NA: the one apply (ap_network)
+    def network_set_ap_cidr(self, value: str, confirm: str) -> ActionResult:    # the one apply (ap_network)
         return ap_network.set_ap_cidr(self, value, confirm)
 
     @invalidates_snapshot
@@ -914,9 +914,9 @@ class NetworkOpsMixin:
             return ActionResult(False, "network controls are not available on this box")
         if ap is None:
             return ActionResult(False, "no AP profile found on this box")
-        if (refusal := ap_network.ap_start_gate(self)) is not None:     # NA/C9: the candidate subnet first
+        if (refusal := ap_network.ap_start_gate(self)) is not None:     # the candidate subnet first
             return refusal
-        # CO-16: an AP its clients cannot join strands the operator. Save the AP rules for this
+        # An AP its clients cannot join strands the operator. Save the AP rules for this
         # profile (unprivileged); they go live only with the root apply, so refuse until then.
         gap = self.ap_firewall_gap()
         if gap is not None and not gap["saved"] and gap["interface"] and gap["cidr"]:
@@ -1194,7 +1194,7 @@ class NetworkOpsMixin:
                     now_up = 0.0
                 # No recorded attempt (fresh boot / first preference) means ATTEMPT NOW —
                 # comparing against 0.0 would silently defer the first retry by up to the
-                # whole interval (test-found). AUDIT: the stamp is uptime-based, so it is
+                # whole interval. The stamp is uptime-based, so it is
                 # bound to boot_id AND the preferred uuid — a stale stamp from a previous
                 # boot (or another network), or a NEGATIVE delta, would otherwise postpone
                 # reconnection for up to the previous boot's whole uptime.
@@ -1216,10 +1216,9 @@ class NetworkOpsMixin:
                     rec = {}
                 if not isinstance(rec, dict):
                     rec = {}
-                # Sample the AP BEFORE the interval check, not after it. `_ap_idle` used to run
-                # only once the interval was already due, so a client that associated AND left
-                # inside one interval left no trace at all — and the retry then tore the AP down
-                # the moment the interval expired, which is exactly the case the grace exists for.
+                # Sample the AP BEFORE the interval check, not after it: a client that associates AND
+                # leaves inside one interval leaves a trace, so the retry does not tear the AP down
+                # the moment the interval expires, which is exactly the case the grace exists for.
                 # ONE sample per automatic pass, reused by the decision below: `iw` must not run
                 # twice on an interval-due pass.
                 #

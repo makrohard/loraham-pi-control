@@ -46,7 +46,7 @@ class LimitUnavailable(Exception):
     """The product does not declare this limit on this tree."""
 
 
-# ---- the limits (§2), read from the product, never restated --------------------------------
+# ---- the limits, read from the product, never restated -------------------------------------
 
 def _l1_stall():
     from . import progress
@@ -126,7 +126,7 @@ def quantity(entry: dict) -> float:
     return float(entry["quiet_s"] if entry["op"] == "build" else entry["seconds"])
 
 
-# ---- keys (§7a) ----------------------------------------------------------------------------
+# ---- keys -----------------------------------------------------------------------------------
 
 def deps_key(pyproject_text: str) -> str:
     """`deps:<sha256>` of LHPC's dependency set — build requires, dependencies and
@@ -169,7 +169,7 @@ def current_key(component: str, op: str, stacks, pyproject_text: str,
     return f"deb:{version}" if version else ""
 
 
-# ---- coverage (§5 change 2a) ----------------------------------------------------------------
+# ---- coverage -------------------------------------------------------------------------------
 
 def required(stacks, excluded) -> list[tuple[str, str]]:
     """Every (component, op) the baseline must hold: `build` for each component with build
@@ -219,7 +219,7 @@ def bootstrap_reason(measured, unmeasured) -> str:
 # ---- the file ------------------------------------------------------------------------------
 
 def entry_errors(entry: dict) -> list[str]:
-    """Why an entry is not well-formed (§7); [] when it is."""
+    """Why an entry is not well-formed; [] when it is."""
     errs = []
     if not isinstance(entry.get("component"), str) or not entry.get("component"):
         errs.append("component missing")
@@ -263,7 +263,7 @@ def waiver(component: str, op: str, version: str) -> str:
     return ""
 
 
-# ---- the rule (§8) -------------------------------------------------------------------------
+# ---- the rule -------------------------------------------------------------------------------
 
 def zero_baseline(entries, component: str, op: str, key: str):
     """(Z, "fresh" | "carried" | "none") — the Zero entry with the current key, else the latest
@@ -281,7 +281,7 @@ def zero_baseline(entries, component: str, op: str, key: str):
 
 def compare(component: str, op: str, lim: float, baseline, evidence,
             key: str) -> tuple[list[str], str]:
-    """§8 for one (component, op): (failures, summary line). `evidence` is the release run's
+    """The rule for one (component, op): (failures, summary line). `evidence` is the release run's
     fresh row-C entry, or None when the run produced none (a failure of its own)."""
     fails = []
     z, how = zero_baseline(baseline, component, op, key)
@@ -304,7 +304,7 @@ def compare(component: str, op: str, lim: float, baseline, evidence,
 
 
 def calibration_failures(calibrations, workload: str, measured: dict) -> list[str]:
-    """§4b: every part of the container's run of the fixed workload is at least as slow as the
+    """Every part of the container's run of the fixed workload is at least as slow as the
     Zero's run of the SAME workload. Reads `[[calibration]]` entries only."""
     zero = [c for c in calibrations if c.get("source") == "zero2w"
             and c.get("workload") == workload]

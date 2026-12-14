@@ -11,8 +11,8 @@ every PUBLIC mutating service entry, on entry AND on exit (finally):
     pre-mutation state. The nested public call re-invalidating on its own exit is exactly what
     makes the outer op's post-mutation `build_snapshot()` recompute.
 
-Invalidation is idempotent and cheap; a dropped memo merely means the next read recomputes,
-which is the pre-memo behavior. Plan previews (apply=False) traverse the same entries and
+Invalidation is idempotent and cheap; a dropped memo only means the next read recomputes.
+Plan previews (apply=False) traverse the same entries and
 invalidate too — harmless by the same argument.
 """
 
@@ -289,7 +289,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
 # entry is decorated instead).
 _RF_NATIVE_TRACE = ("state/locks/", "state/locks/rflog-rf-meshtastic.log.lock",
                     "logs/rf-meshtastic.log", "logs/rf-meshtastic.log.1")
-# K7/K8: an instance's own trace, `lhpc rflog meshtastic@<rid>` (the roll lock is named by the file's leaf)
+# An instance's own trace, `lhpc rflog meshtastic@<rid>` (the roll lock is named by the file's leaf)
 _RF_INSTANCE_TRACE = ("state/locks/", "state/locks/rflog-rf-meshtastic.log.lock",
                       "logs/r*/rf-meshtastic.log", "logs/r*/rf-meshtastic.log.1")
 SNAPSHOT_NEUTRAL_WRITERS: dict[str, tuple[str, ...]] = {

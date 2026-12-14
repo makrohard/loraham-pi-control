@@ -2,7 +2,7 @@
 
 A status page runs `git status` and `git describe` for every installed source (the bulk of a page's time on
 a small box). This keeps the last answer per (checkout, pin) with a KEY and the time it was probed, and gives it
-back while the key is unchanged and the answer is at most `MAX_AGE_S` old; otherwise it probes as before.
+back while the key is unchanged and the answer is at most `MAX_AGE_S` old; otherwise it probes again.
 
 The key: `.git/HEAD`'s bytes; inode, size and mtime of `.git/index`, `.git/packed-refs` and the ref file HEAD
 names; and the mtime of every directory holding a tracked file (listed by `git ls-files` when the answer is

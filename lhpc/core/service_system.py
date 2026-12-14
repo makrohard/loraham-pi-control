@@ -2,8 +2,9 @@
 
 Stateless by design: `system_stats()` returns RAW counters plus a monotonic timestamp and the
 BROWSER computes rates between its own polls — no server-side history or sampler (SD-card wear),
-no psutil, and NO subprocess of any kind (the route is GET-safe under P0.6 by construction: every
-read goes through the injected `System.fs`, so a fake drives it entirely in tests).
+no psutil, and no subprocess but one cached `chronyc` read (`SystemStatsMixin`). The route is GET-safe
+by construction: every read goes through the injected `System.fs` or runner, so a fake drives it entirely
+in tests.
 
 Every section is fail-soft: an absent/unreadable source omits its key. Unknown stays unknown —
 in particular the Power section never synthesizes values its source cannot see.
@@ -164,9 +165,6 @@ def parse_dt_model(text: str) -> str:
     return text.replace("\x00", "").strip()
 
 
-# --- the mixin -----------------------------------------------------------------------------------
-
-
 # --- time state ----------------------------------------------------------------------------------
 #
 # The System panel's Time row. LHPC only ever REPORTS the clock: it never sets, steps or
@@ -174,7 +172,7 @@ def parse_dt_model(text: str) -> str:
 #
 # One deliberate widening of this module's file-reads-only mechanism: the kernel's synchronisation
 # state is not exposed as a file anywhere, so it is read with the `ntp_adjtime` syscall through
-# ctypes. That stays GET-safe under P0.6 because it is a READ-ONLY syscall in this process — no
+# ctypes. That stays GET-safe because it is a READ-ONLY syscall in this process — no
 # fork, no exec, no subprocess, and no mutation: `modes` is asserted to be 0 before the call, which
 # is what makes the kernel treat the struct as a pure query, and no ADJ_* bit is ever set. Any
 # failure at all (no libc, unexpected ABI, EPERM) yields UNKNOWN, never a red pin: an unreadable
@@ -184,8 +182,7 @@ _STA_UNSYNC = 0x0040          # kernel: clock is not synchronised
 _TIME_ERROR = 5               # ntp_adjtime() return code when unsynchronised
 # Operator guidance, shown only when the pin is not green. TEXT ONLY — lhpc never runs any of it.
 # The COMMAND is kept separate from the prose so the element carrying it can be select-all
-# copyable: the previous single string ended in "(or install chrony)", which pastes into a shell
-# as a syntax error. And the advice is per-state, because "enable NTP" is wrong guidance when a
+# copyable: prose pasted into a shell is a syntax error. And the advice is per-state, because "enable NTP" is wrong guidance when a
 # daemon is already running or when two are fighting.
 _HINT_ENABLE_NTP = "sudo timedatectl set-ntp true"
 _HINT_NO_SOURCE = ("nothing is synchronising this clock — enable a time daemon "
@@ -194,8 +191,8 @@ _HINT_RESTORED = "the time was restored, not synchronised — enable a time daem
 _HINT_WAITING = "a time daemon is running and has not synced since it started — no action"
 # A chronyd started later than this after boot is treated as restarted (in LHPC only bootstrap-deps.sh
 # restarts it, at install or repair, run by an operator): its RMS offset says nothing about the sync
-# before. At boot it starts ~25 s in (zero2w-ref, 2026-09-27). Known corner, decided (maintainer,
-# 2026-09-27): a restart within these 300 s, then no time source, reads "fake" until the next sync.
+# before. At boot it starts ~25 s in (measured on a Zero 2W). Known corner, accepted by the maintainer:
+# a restart within these 300 s, then no time source, reads "fake" until the next sync.
 _CHRONY_BOOT_START_MAX_S = 300.0
 # With a daemon ALREADY running, "enable/install one" is wrong advice whatever else is off: the
 # useful direction is that daemon's own upstream.
@@ -204,8 +201,7 @@ _HINT_CONFLICT = ("two time daemons are steering this clock; disable one of them
                   "(they will fight and the time will jitter)")
 
 # Keyed on /proc/<pid>/comm, which the kernel TRUNCATES to 15 characters + NUL: the real value
-# for systemd-timesyncd is "systemd-timesyn", not the full name (verified live — matching the
-# untruncated name found nothing while the daemon was plainly running).
+# for systemd-timesyncd is "systemd-timesyn", not the full name.
 _TIME_DAEMONS = {
     "systemd-timesyn": "systemd-timesyncd",
     "chronyd": "chrony",
@@ -213,8 +209,8 @@ _TIME_DAEMONS = {
     "ntpsec": "ntpsec",
 }
 # Deliberately NOT here: gpsd. It supplies time to chrony/ntpd over SHM but never disciplines the
-# kernel clock itself, so counting it made the ordinary "gpsd + timesyncd" pairing look like two
-# daemons fighting, and let gpsd alone be named as the thing steering the clock.
+# kernel clock itself: counting it would make the ordinary "gpsd + timesyncd" pairing look like two
+# daemons fighting, and name gpsd alone as the thing steering the clock.
 _PROC_SCAN_MAX = 4096         # bound on the /proc listing, like every other scan here
 
 
@@ -235,7 +231,7 @@ class _Timex(ctypes.Structure):
     ]
 
 
-# Loaded ONCE: re-resolving the process image on every poll cost 8.6 ms on a Zero 2W. A dict
+# Loaded ONCE: re-resolving the process image on every poll costs 8.6 ms on a Zero 2W. A dict
 # rather than module globals so there is no rebinding to reason about.
 _LIBC_CACHE: dict = {}
 
@@ -345,6 +341,8 @@ def clock_verified(now: float | None = None) -> tuple[bool, str]:
     """(ok, reason) of `clock.verdict` for this box's kernel clock state, now (or at `now`)."""
     return verdict(read_kernel_time_state(), now)
 
+
+# --- the mixin -----------------------------------------------------------------------------------
 
 class SystemStatsMixin:
     """Read-only host metrics (`GET /api/system`). File reads only, via the injected System.fs —
@@ -491,7 +489,7 @@ class SystemStatsMixin:
         # Only meaningful when NOTHING is steering the clock — not merely "not synced yet".
         # A synced clock corrected BACKWARDS legitimately reads earlier than files written before
         # the correction, and so does a restore from a box that ran fast; calling either red
-        # punished the very repair we ask for. The same applies while a daemon is present but has
+        # would punish the very repair we ask for. The same applies while a daemon is present but has
         # not yet completed its first sync.
         no_candidate = (not daemons and synced_at is None and not hctosys and not saved)
         floor = max([t for t in (self._runtime_write_floor(fs), float(PKI_NOT_BEFORE)) if t], default=0.0)
@@ -569,7 +567,7 @@ class SystemStatsMixin:
     # not history, not a sampler, nothing written to the SD card — just a short memo of a
     # /proc scan. Which time daemons exist is a configuration fact that changes when someone
     # installs or enables one, not between two dashboard ticks; rescanning ~200 processes every
-    # 2 s cost 11.7 ms per poll on a Zero 2W, over half the entire endpoint.
+    # 2 s costs 11.7 ms per poll on a Zero 2W, over half the entire endpoint.
     _TIME_DAEMON_TTL_S = 30.0
 
     _SYNC_SOURCE_TTL_S = 60.0
@@ -658,9 +656,8 @@ class SystemStatsMixin:
     def _tz_name(self, fs, lt) -> str:
         """The zone the displayed LOCAL TIME is actually in.
 
-        `TZ` in the environment wins, because that is what `time.localtime()` above honoured:
-        reading the label from `/etc/localtime` while the timestamp came from `TZ` labelled a
-        Bogota reading as Europe/Berlin. After that: the symlink, `/etc/timezone`, and finally the
+        `TZ` in the environment wins, because that is what `time.localtime()` above honoured, so
+        the label matches the time. After that: the symlink, `/etc/timezone`, and finally the
         UTC offset — always available, and it never pretends to be a zone name.
         """
         env_tz = os.environ.get("TZ", "").strip()
@@ -719,8 +716,8 @@ class SystemStatsMixin:
         return rows
 
     def _power_stats(self, fs) -> dict | None:
-        """Truthful Pi power state. The ONLY file-readable source on our fleet (verified live on
-        the Pi 5 and the Zero 2W, 2026-07-25) is the `raspberrypi-hwmon` under-voltage alarm —
+        """Truthful Pi power state. The ONLY file-readable source on our fleet (the Pi 5 and
+        the Zero 2W) is the `raspberrypi-hwmon` under-voltage alarm —
         the full `get_throttled` bitmask exists solely behind the vcgencmd mailbox, which is a
         subprocess and therefore forbidden on a GET. The alarm is a periodically-refreshed sticky
         bit: it can say "under-voltage (alarm)" but can NOT see throttling or frequency capping,
@@ -734,7 +731,7 @@ class SystemStatsMixin:
             if alarm_raw not in ("0", "1"):
                 return None                # driver present but unreadable: unknown stays unknown
             out = {"source": "hwmon-alarm", "undervolt_alarm": alarm_raw == "1"}
-            # Newer kernels (raspberrypi-hwmon voltage patch, queued for Linux 7.2) additionally
+            # Kernels with the raspberrypi-hwmon voltage patch also
             # expose the CORE voltage as in0_input (millivolts). Include it when present — the
             # display self-activates once the fleet's kernel ships it. Note: this is the core
             # rail (~0.85 V), not the 5 V supply; the 5 V figure stays firmware-mailbox-only.

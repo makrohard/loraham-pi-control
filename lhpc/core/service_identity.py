@@ -1,6 +1,6 @@
 """Mixin of ControllerService: the operator identity, callsigns, identity resolution and enforcement.
 
-Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 from . import instances as _instances
@@ -45,8 +45,7 @@ class IdentityMixin:
         running, or waits and then reads the NEW global): reload fresh state, determine the
         RUNNING licensed stacks that inherit (judged on each stack's ACTUAL running band),
         then commit the `[operator]` patch AND every restart-required marker in ONE
-        all-or-recoverable transaction — no partial result (the previous
-        snapshot-before-lock + best-effort markers were racy, band-blind and non-atomic).
+        all-or-recoverable transaction — no partial result.
         An explicit empty string clears the global; other `[operator]` keys are preserved."""
         from . import config as _config
         from .validators import ValidationError
@@ -69,9 +68,8 @@ class IdentityMixin:
                     return ActionResult(False, "config recovery failed (state/config-txn.json) — identity not saved")
                 self._invalidate_config()          # fresh, lock-consistent, recovered
                 old_call = str(self.config().operator.callsign or "").strip()
-                # Each instance's INHERITED value before vs after (inheritable_global of the old and the new call): comparing
-                # the normalized new global against the RAW stored one flagged a merely re-saved SSID-bearing or
-                # lowercase global (no effective identity change) as restart-required.
+                # Each instance's INHERITED value before vs after (inheritable_global of the old and the new call),
+                # not the RAW stored global, is compared.
                 affected: list = []                # (instance key, run_band)
                 if new_call != old_call:
                     for st in self.stacks():
@@ -80,7 +78,7 @@ class IdentityMixin:
                         # gui-skipped, the operator runs the TUI — its shared config still
                         # carries the inherited callsign).
                         unknown = self.stack_running(st.id) and _instances.running_insts(self, st.id) is None
-                        eb = self._effective_band(st.id, "") if unknown else ""   # unknown (DEC-W384de): the running
+                        eb = self._effective_band(st.id, "") if unknown else ""   # unknown: the running
                         for i in _instances.saved_insts(self, st.id):            # band's instances are live (all if "")
                             active, run_band = (True, i.band) if unknown and i is not None and eb in ("", i.band) \
                                 else self.active_config_consumer(st.id, inst=i)
@@ -89,7 +87,7 @@ class IdentityMixin:
                                 continue           # not live, or nothing here inherits the global
                             # ...and only when what it INHERITS changes: an SSID-bearing or lowercase global
                             # re-saved unchanged leaves every effective identity identical (nothing to restart).
-                            lic = next(r for r in rows if r["enforce"] == "licensed")   # G1-K8F-S4-1 N1: no _before
+                            lic = next(r for r in rows if r["enforce"] == "licensed")
                             if self.inheritable_global(lic, new_call)[0] != self.inheritable_global(lic, old_call)[0]:
                                 affected.append((_instances.key(st.id, i), run_band))
                 # ONE transaction: the [operator] patch + every marker, all-or-recoverable.
@@ -170,13 +168,13 @@ class IdentityMixin:
 
     def _identity_field(self, target: str) -> dict | None:
         """The PRIMARY identity field (compat: first licensed, else first node field); its one caller reads only a
-        licensed row, which no MeshCore mode changes, so no mode is read (K8f S4-2, D3 B6)."""
+        licensed row, which no MeshCore mode changes, so no mode is read."""
         fields = self._identity_fields(target, mode_free=True)
         return fields[0] if fields else None
 
     def _identity_cmd(self, target: str, rec: dict, value: str, band: str = "", inst=None) -> str:
         """THE copyable `lhpc config` command for one identity field — key derived from the
-        param model, addressed to the instance (K8, W308/W310: a band caller's band names its band's instance).
+        param model, addressed to the instance (a band caller's band names its band's instance).
         Every displayed remedy (hints AND resolution problem text) renders through here, so
         a correction always targets the exact field and instance that was refused."""
         kind = rec["kind"]
@@ -200,8 +198,7 @@ class IdentityMixin:
         param model (`_param_key`), never a hand-kept map. For a licensed stack the optional
         global fallback rides along as a comment on the first line, never the lead."""
         # BAND-AWARE: the refusal that prints these is judged on the
-        # running/launch band, so the remedy must target THAT band's store — a hint
-        # without --band saved into the primary band and the same refusal repeated.
+        # running/launch band, so the remedy must target THAT band's store.
         rows = self.identity_resolution(target, band, inst)           # a listed copy's own values and target
         bad = [r for r in rows if r["problem"]] or rows
         if not bad:
@@ -229,9 +226,7 @@ class IdentityMixin:
         """`(value, reason)`: the global operator callsign AS THIS FIELD WOULD INHERIT IT, or
         `("", why)` when there is no global or this stack's protocol cannot carry it. THE single
         accept-decision of `identity_resolution` (what a stack effectively uses) and the
-        save's inherited-value check —
-        the Web pre-gate refused a licensed clear while the service persisted it first, so the
-        same submission had two different persistence semantics. The reason is returned rather
+        save's inherited-value check. The reason is returned rather
         than swallowed so the caller can word its remedy without recomputing the failure."""
         from . import validators
         cand = (str(self.config().operator.callsign or "") if candidate is None
@@ -367,9 +362,7 @@ class IdentityMixin:
 
     def _identity_note(self, idrec: dict | None, value: str) -> tuple:
         """`(hint, note)` for one identity row — ONE wording used by BOTH the Settings page and
-        the Start/Restart panel. They had drifted, each being right about one thing: Settings
-        only claimed "overrides the global" when a value was actually present, while the panel
-        alone surfaced an unlicensed field's problem text. Both behaviours are kept here."""
+        the Start/Restart panel."""
         if not idrec:
             return "", ""
         value = (value or "").strip()
