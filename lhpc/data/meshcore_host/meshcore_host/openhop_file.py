@@ -31,8 +31,8 @@ OWNED_SECTIONS = ("radio_type", "radio", "http", "storage")
 REMOVED_SECTIONS = ("radios", "kiss", "modem_usb", "modem_tcp")
 OWNED_KEYS = ("glass.cert_store_dir", "setup_completed", "repeater.security.jwt_secret",
               "repeater.security.jwt_expiry_minutes")
-# The dashboard judges its token's expiry by the browser's clock, so a box clock more than the token lifetime
-# behind it mints tokens the phone takes for expired. 12 h tolerates a box up to ~12 h behind; openHop's default is 60.
+# The dashboard judges its token's expiry by the browser's clock and rejects it 30 s early, so a 12 h lifetime
+# tolerates almost 12 h of box-clock lag; openHop's default is 60.
 JWT_EXPIRY_MINUTES = 720
 
 # Lives only in this file (LHPC writes it while the repeater is stopped).

@@ -1,14 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cmdbox, webserver_pills, banner, daemon_badge %}
 {% block title %}dashboard — LoRaHAM Pi Control{% endblock %}
-{# ONE component row for every instance's and orphan's rows. A box that folds (its header
-   the toggle, closed by default; dash.js remembers the viewer's choice by its id `cbox-<card key>-<entry id>-<comp>`).
-   Header: the name, the web UI's working link as a pill (there only), the state pill right (a library/firmware
-   row: its kind). Body: the note, the addresses (non-web ports), config, logs, RF log, a web UI that does not work for
-   this viewer (its explanation), the password link, then `caller('extra')`, and the row's own action LAST (left,
-   never in the header). The Meshtastic web client row (an interface `card_component` puts on it) also shows the
-   connect steps and the address to copy. A row with none of these shows its installed version (`c.version`) instead.
-   `rid`: an instance's radio, "" for an entry without an instance. #}
+{# ONE component row for every instance's and orphan's rows: a box closed by default (dash.js remembers it by id),
+   the web UI's working link as a pill in the header, the row's own action LAST in the body (never in the header). #}
 {% macro comp_row(c, s, rid, rf='', card_rid='', key='') %}{% set sid = s.sid if rid else s.id %}{% set ns = namespace(href='') %}
                   {%- for itf in c.interfaces if itf.is_web and not ns.href %}{% set ns.href = web_href(itf) | trim %}{% endfor %}<li class="crow">
                     <details class="cbox" id="cbox-{{ key }}-{{ s.id }}-{{ c.id }}"><summary class="shead">
@@ -173,7 +167,7 @@
          `key` ends the card's element ids; `dv` is the radio's own daemon view. #}
       {% set key, up, dv = (r.rid or r.band), r.daemon.reachable, r.daemon %}
       {% set where = r.rid ~ ' (' ~ r.band ~ ' MHz)' if r.rid else r.band ~ ' MHz' %}
-      {# Every start, stop and restart on this card names its instance, `<target>@<rid>` of the card's radio #}
+      {# On a radio card, actions name `<target>@<rid>`. A stray daemon is identified by band. #}
       {% set at = '@' ~ r.rid if r.rid else '' %}
       {# A stray daemon's log links, under its Stop (a radio card's daemon row carries its own config, log
          and RF-log links). An absent file still links; the page says "no log file yet". dash.js only
@@ -240,8 +234,8 @@
           {% endif %}
 
           {# --- the RX-TX Monitor (only when the daemon serves this band). The card has no daemon Stop /
-                 Restart of its own; a daemon with a verified launch record has its pair in its block under "Running on";
-                 one that no record lists there (hand-started, lost or stale record) stops from Apps only.
+                 Restart of its own; a daemon that runs as an instance (a verified launch record or its own argv
+                 token) has its pair in its block under "Running on"; any other daemon on this radio stops from Apps only.
                  The radio config, the daemon log and the RF logs are links in the daemon row. --- #}
           {% if up %}
             <details class="monitor" id="monitor-{{ key }}" open>
@@ -288,7 +282,7 @@
           {% endif %}
 
 
-          {# --- running stack(s) on this radio (its rid; a stray band's card: the band) --- #}
+          {# --- running stack(s) on this radio (its rid) --- #}
           {#- the whole "Running on" box folds (open by default; remembered per browser) -#}
           {#- the line names the stacks running on THIS radio, each with its name / call, the daemon only
               when it runs alone; an entry naming no radio (rid empty) or a member not connected is not named -#}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{# Every Stacks submenu level as one tree (native <details>, no JS); each entry opens
-   its own page. `owners`: (owner, {parent id: [levels]}) for the controller row and each stack. #}
+{# Every Stacks submenu level as one tree (native <details>, no JS). Linked entries open their own pages.
+   Page-less entries appear inline. `owners`: (owner, {parent id: [levels]}) for the controller row and each stack. #}
 {% block title %}All menus — LoRaHAM Pi Control{% endblock %}
 {% macro branch(owner, kids, pid) %}
   <ul class="navtree">

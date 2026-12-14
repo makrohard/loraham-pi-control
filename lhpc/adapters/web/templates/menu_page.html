@@ -10,9 +10,10 @@
 {% endblock %}
 {% block content %}
   {% if page_rid %}
-    {#- A Monitor/Live level of one radio, like a log page: the radio switch (the same level of the other
-        radio) above it; no page pill: the level's own node carries the daemon pill (the Monitor page likewise keeps
-        only its node's pin); its views repeat every 3 s (data-fullpage, daemoncfg.js). -#}
+    {#- A Monitor/Live level of one radio, like a log page. Non-Monitor views show the radio switch when multiple
+        radios are available. Monitor uses its own pins. No page pill: the level's own node carries the daemon pill
+        (the Monitor page likewise keeps only its node's pin); its views repeat every 3 s (data-fullpage,
+        daemoncfg.js). -#}
     {% from "_radio_switch.html" import radio_switch %}
     {% set _ch = [] %}
     {% for rid, _name, band in here.vars.view.live_radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': rid == page_rid,
