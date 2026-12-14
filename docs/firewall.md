@@ -3,13 +3,11 @@
 `lhpc` gates its **own** console (bind + source CIDR + client certificate), but some stacks open
 ports on **all interfaces** with no authentication. Either let `lhpc` render an nftables ruleset
 in its own `table inet lhpc` and apply it with **one sudo command** (the managed firewall), or
-lift the raw `nft` rules into your own firewall. `bootstrap-deps.sh` installs nftables (Raspberry Pi OS ships it; a
-Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
+lift the raw `nft` rules into your own firewall. `bootstrap-deps.sh` installs nftables.
 
 ## Contents
 
 - [What actually listens](#what-actually-listens)
-- [Strategy: default-deny vs close-what-we-open](#strategy-default-deny-vs-close-what-we-open)
 - [The managed firewall: one command](#the-managed-firewall-one-command)
 - [How it protects your existing configuration](#how-it-protects-your-existing-configuration)
 - [Modes](#modes)
@@ -38,7 +36,7 @@ Debian cloud image does not; Ubuntu also ships ufw, inactive by default).
 | 4242 | Reticulum client access | loopback (bind locked) | source allow-list (`rns_allow`), no app auth | already safe (bind locked to loopback) |
 | 18083/12323 | MeshCom QEMU | loopback hardcoded | — | already safe |
 | 8443 | lhpc console (nginx) | loopback until exposed | mTLS | proxy ingress (auto-allowed when exposed) |
-| 8444 + kind + 133 × (N − 1), one per proxied page `<page>@rN` (r1 433 + r2 868: 8444–8447, 8577–8582) | stack proxy pages | loopback until exposed | mTLS | proxy ingress (auto-allowed when exposed) |
+| one per proxied page `<page>@rN` ([port rule](webserver.md#stack-web-ui-proxies)) | stack proxy pages | loopback until exposed | mTLS | proxy ingress (auto-allowed when exposed) |
 
 Each instance port above is r1's; on rN it moves by 133 × (N − 1). Fixed: 37428, 37429, 4242 and 8790 (one
 Reticulum node) and the console's 8443.
@@ -50,13 +48,6 @@ warning.
 meshtastic 4403/9443 have no upstream option to bind to loopback; the managed firewall blocks
 them by default, and the web UI's sanctioned path is its mTLS-gated
 [proxy page](webserver.md#stack-web-ui-proxies).
-
-## Strategy: default-deny vs close-what-we-open
-
-**Close-what-we-open** (drop the known-bad ports) fails open: every future listener is exposed.
-**Default-deny** fails closed, and `lhpc` knows every wanted port from its own configuration.
-Secure-default mode is default-deny; compatibility mode is close-what-we-open, for boxes with a
-custom firewall.
 
 ## The managed firewall: one command
 
@@ -110,10 +101,14 @@ Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's
 **Any base chain's `drop` beats another table's `accept`.** In secure-default mode the lhpc input
 chain has `policy drop`, so an accept in *your* table cannot open a port lhpc does not allow;
 with a custom firewall prefer compatibility mode. The apply records the foreign tables it
-detects (`lhpc firewall` and the Home page name them) and changes none of them. A table whose base chains are all forward chains, or postrouting NAT chains that only rewrite addresses (policy accept, no drop, reject, jump, goto, queue or verdict map; such as NetworkManager's `nm-shared-<iface>` for the Wi-Fi access point), cannot drop the box's own traffic and is not counted as foreign. Conversely, an lhpc allow cannot guarantee reachability past a
-foreign drop.
+detects (`lhpc firewall` and the Home page name them) and changes none of them. A table whose base
+chains are all forward chains or postrouting NAT chains (policy accept) that only rewrite addresses (e.g.
+NetworkManager's `nm-shared-<iface>` for the Wi-Fi access point) is not counted as foreign. Conversely, an lhpc allow cannot guarantee reachability past a foreign drop.
 
 ## Modes
+
+Secure-default is default-deny (it fails closed: a new listener stays dropped); compatibility drops only the
+known stack listeners (it fails open: a new listener is exposed).
 
 - **Secure-default** (a dedicated box): `policy drop` input chain. Allows the switched-on
   [open ports](#open-ports) (SSH is one), the console/proxy ingress you exposed, the endpoints you ticked, and the baseline (loopback,
@@ -139,10 +134,7 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 | CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
 
 **SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the firewall no longer
-reads sshd: after you move sshd to another port, change the row. A box without the list gets it at
-its first firewall save or the first console start after the update: one `SSH` row per port of the old
-`[firewall] ssh_ports` and of every `Port` line in `/etc/ssh/sshd_config` and
-`sshd_config.d/*.conf` (22 when none), plus one row per port of the old `[firewall] extra_allow`.
+reads sshd: after you move sshd to another port, change the row.
 
 A secure-default save that switches off (or removes) the last switched-on row whose name starts
 with `SSH` is not saved until you confirm it; when nothing else is open the warning says that only
@@ -196,16 +188,14 @@ is the [remote exposure runbook](webserver.md#remote-exposure-runbook).
 must be on).
 
 **Your LAN**: expose the console to a CIDR, then apply the firewall. The rule mirrors the CIDR
-(`ip saddr 192.168.0.0/24 tcp dport 8443 accept`); with the AP rules enabled it is unscoped
-(`meta nfproto ipv4 tcp dport 8443 accept`) and nginx's allow-list keeps the CIDR.
+(`ip saddr 192.168.0.0/24 tcp dport 8443 accept`); with the AP rules enabled the console and stack proxy rules are
+unscoped (`meta nfproto ipv4 tcp dport 8443 accept`) and nginx's allow-list keeps the CIDR.
 
 **Public internet**: forward only 8443 at your router (the exposure needs the elevated confirm
 phrase). Never forward 4403/9443/8001/5000/7000/8000.
 
-**Pi Wi-Fi AP + phone**: enable AP mode with the interface and CIDR in the Firewall panel or with
-`lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24`, then apply — BEFORE the radio
-becomes an AP, or the phone gets no DHCP lease and cannot reach the console. The AP itself:
-[Wi-Fi](wifi-access-point.md).
+**Pi Wi-Fi AP + phone**: switch on the [AP rules](wifi-access-point.md#creating-lhpc-ap-by-hand) and apply
+BEFORE the radio becomes an AP, or the phone gets no DHCP lease and cannot reach the console.
 
 ## Reset / undo
 
@@ -253,15 +243,13 @@ table inet lhpc {
 
 The gate covers the console, each stack proxy **and stack starts/restarts**, whatever the install
 channel. It decides on the **applied** firewall (the helper's snapshot, vouched for by the live
-receipt of this boot): one apply per hardware. A start passes when its listener has an applied row
-with the same protocol, address family, bind address, port and band; a Webserver Apply (and the boot
-gate) when the console and every exposed page have one. So after a radio is added, the other
-radios' stacks still start and the console stays remote over a reboot. Source CIDRs and the
-direct-access tick follow the applied firewall: a narrowing, widening, tick or untick takes effect
-with the next apply, and the Home page says *Changes pending* until then. Narrowing to other
-networks also blocks further traffic on connections already open from the removed networks (unless
-an open-port row, a proxy page or another row on the same port allows them); narrowing to the box
-only takes full effect when the stack restarts.
+receipt of this boot). A start passes when its listener has an applied row with the same protocol,
+address family, bind address, port and band; a Webserver Apply (and the boot gate) when the console
+and every exposed page have one. Source CIDRs and the direct-access tick follow the applied firewall:
+a narrowing, widening, tick or untick takes effect with the next apply, and the Home page says
+*Changes pending* until then. Narrowing to other networks also blocks further traffic on connections
+already open from the removed networks (unless an open-port row, a proxy page or another row on the
+same port allows them); narrowing to the box only takes full effect when the stack restarts.
 Refused until the apply:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
@@ -287,13 +275,9 @@ shows the same refusal.
 
 A non-loopback TCP listener with no firewall metadata is treated as exposed and gated.
 
-**Across updates.** Every receipt carries the installed helper's revision (a hash of its
-source); after an update replaces the helper the Home page shows *Update required* until you
-re-apply, and the next boot starts the console loopback-only. Re-apply **before you reboot**: a
-Home page notice, `lhpc doctor` (non-OK), `lhpc firewall` and the result of the update (when the
-version you update from already carries this check) say so with the commands, and a boot that went
-loopback-only for this reason names it. The operator scripts and the `lhpc-nginx` unit that carries
-the boot gate are refreshed from the new templates by the restarted console after the update. A self-update that
+**Across updates.** After an update replaces the firewall helper, the Home page shows *Update required*
+until you re-apply, and the next boot starts the console loopback-only: re-apply **before you reboot**
+(`lhpc doctor` and `lhpc firewall` say so with the commands). A self-update that
 would let remote web come up ungated (a foreign nginx unit while remote access is configured)
 stops first and directs you to `lhpc self-update --repair-integration`.
 

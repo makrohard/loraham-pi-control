@@ -1,5 +1,5 @@
 """Firewall open ports: the saved rows become the candidate's extra_allow entries, and a box without
-rows gets its first rows from the old `[firewall]` keys and sshd's own ports (docs/firewall.md)."""
+rows gets its first rows from the old `[firewall]` keys and sshd's own ports."""
 
 from __future__ import annotations
 
