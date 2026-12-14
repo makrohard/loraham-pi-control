@@ -69,7 +69,7 @@ more on every PR: [what CI enforces](docs/maintenance.md#what-ci-enforces).
 
 | gate | command |
 |---|---|
-| unit + contract suite | `python -m pytest -q -p no:cacheprovider tests` (variants and why `python -m`: [tests/README](tests/README.md#how-to-run)). CI's test job runs the suite with `-n auto --dist loadfile` (`pytest-xdist`, a dev dependency) |
+| unit + contract suite | `python -m pytest -q -p no:cacheprovider tests` (variants and why `python -m`: [tests/README](tests/README.md#how-to-run)) |
 | lint, frozen ruleset | `ruff check lhpc testlab` and `ruff check tests --select F,E9` |
 | unused parameters, unreachable code | `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py` |
 | security | `bandit -q -r lhpc -lll` |
