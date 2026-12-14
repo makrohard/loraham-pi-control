@@ -1,4 +1,4 @@
-// LOGS-IN-TREE (v4 N2/N3): a log entry's closed panel on the Apps page. Each time it is opened it fetches the LAST 30
+// A log entry's closed panel on the Apps page. Each time it is opened it fetches the LAST 30
 // lines of its log (an RF log: the last 30 records, each its raw line, never decoded), and again on Reload or when
 // its source changes; nothing while closed, no timer (the live tail is the full page's). The text is set with
 // textContent; the polite status line outside it says what happened. Delegated on the document, so a Stacks body

@@ -31,7 +31,7 @@
             </form></td>
         </tr>
         {%- set _hwr = result_slot('slot-hw-' ~ r.rid) %}{% if _hwr | trim %}
-        <tr class="rowresult"><td colspan="6">{{ _hwr }}</td></tr>{# F28: under this radio's row (Apps pages) #}{% endif %}
+        <tr class="rowresult"><td colspan="6">{{ _hwr }}</td></tr>{# under this radio's row (Apps pages) #}{% endif %}
       {% endfor %}
       </tbody>
     </table>

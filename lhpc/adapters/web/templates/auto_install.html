@@ -9,6 +9,6 @@
 {% endblock %}
 {% block scripts %}
   {# Always loaded: the run poller starts only when a run card is shown, the selection-table assistance (the All
-     row; no dependency auto-select, W206) whenever the start form is shown. #}
+     row; no dependency auto-select) whenever the start form is shown. #}
   <script src="{{ url_for('static', filename='auto_install.js') }}"></script>
 {% endblock %}

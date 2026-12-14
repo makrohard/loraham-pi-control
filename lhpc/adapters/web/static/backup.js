@@ -3,7 +3,7 @@
 // cookie named after it (lhpc_backup_<marker>=done; a refusal reloads the page). On submit this shows "Creating
 // backup...", then "Backup successful" when the cookie of THIS click appears, so another tab's backup never counts.
 // Texts and looks are server-side; this only toggles `hidden` on the two wrappers. Without JavaScript the form works
-// as before, without the banners.
+// the same, without the banners.
 (function () {
   "use strict";
   var timer = null, want = "";

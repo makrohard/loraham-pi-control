@@ -1,7 +1,7 @@
-// DAEMON-MONITOR-TREE: a radio's live daemon views (_daemon_view.html) under its Monitor, read-only over the
-// /api/daemon endpoints. UI-REORG s4 + F14: in the tree a view is its own closed <details>; it asks only while
+// A radio's live daemon views (_daemon_view.html) under its Monitor, read-only over the
+// /api/daemon endpoints. In the tree a view is its own closed <details>; it asks only while
 // SHOWN (it and every <details> around it open, in the page, the tab visible: shown.js): STATUS / STATS one read of
-// /api/daemon/<rid>, RADIO of /api/daemon/<rid>?radio=1 (the one read that asks GET RADIO, G2-LHPCRADIO B1),
+// /api/daemon/<rid>, RADIO of /api/daemon/<rid>?radio=1 (the one read that asks GET RADIO),
 // per show and per Reload;
 // SOCKET a rolling 22-line window polled from the config socket each second; "RX/TX View" the dashboard's
 // RX/TX feed every 3 s; on a Monitor's own page (data-fullpage) every view repeats every 3 s. Hiding stops the
@@ -76,7 +76,7 @@
     panel.dvGen = (panel.dvGen || 0) + 1;
     var rid = panel.getAttribute("data-rid"), kind = panel.getAttribute("data-kind");
     var text = panel.querySelector(".daemonview-text"), status = panel.querySelector(".daemonview-status");
-    var full = !!panel.closest("[data-fullpage]");   // the Monitor's page: its one view repeats every 3 s (s4, F7)
+    var full = !!panel.closest("[data-fullpage]");   // the Monitor's page: its one view repeats every 3 s
     var poll;
     if (kind === "status" || kind === "radio" || kind === "stats") {
       text.textContent = "loading…";
@@ -87,7 +87,7 @@
           text.textContent = !d || !d.reachable ? "daemon not reachable on " + rid
             : kind.toUpperCase() + " — " + rid + " (live)\n"
               + (kind === "radio" ? radioText(d) : render(kind === "stats" ? d.stats : d.status));
-          status.textContent = "updated " + stamp();                          // F6: no "every 3 s" line
+          status.textContent = "updated " + stamp();                          // the read's time, no cadence line
         });
       };
       if (!full) { poll(); return; }                 // in the tree: one read per show and per Reload
@@ -116,13 +116,13 @@
       return;
     }
     var ms = full ? FULL_MS : POLL_MS[kind];
-    if (POLL_MS[kind] && !full) status.textContent = "live — every " + ms / 1000 + " s while shown";   // F6: the tree's
+    if (POLL_MS[kind] && !full) status.textContent = "live — every " + ms / 1000 + " s while shown";   // in the tree only
     var tick = function () { if (!shown(panel)) { stop(panel); return; } poll(); };   // hidden around, replaced: stop
     tick();
     panel.dvTimer = setInterval(tick, ms);
   }
 
-  // Shown (shown.js, s13): in the page, every <details> around it open, the tab visible.
+  // Shown (shown.js): in the page, every <details> around it open, the tab visible.
   function shown(panel) { return window.lhpcShown(panel); }
   // The ONE activation path: start a shown view of a running daemon, else stop it.
   function sync(panel) { if (shown(panel) && up(panel)) start(panel); else stop(panel); }
@@ -167,9 +167,9 @@
   document.addEventListener("toggle", function (e) {
     var el = e.target;
     if (el && el.querySelectorAll) syncAll(el);      // a Monitor, Settings or row around views opened or closed
-    if (el && el.classList && el.classList.contains("daemonview")) sync(el);   // F14: a view's own node
+    if (el && el.classList && el.classList.contains("daemonview")) sync(el);   // a view's own node
   }, true);                                          // toggle does not bubble: caught on the way down
-  document.addEventListener("visibilitychange", function () { syncAll(document); });   // s13 P1: hidden tab -> quiet
+  document.addEventListener("visibilitychange", function () { syncAll(document); });   // hidden tab -> quiet
   document.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest ? e.target.closest(".daemonview-reload") : null;
     var panel = btn ? btn.closest(".daemonview") : null;

@@ -1,5 +1,5 @@
 // Live log tail — polls the read-only log API every 3 s and keeps the box scrolled to the
-// bottom (unless the user has scrolled up to read history). Same-origin only. UI-REORG s5: one poller for every full
+// bottom (unless the user has scrolled up to read history). Same-origin only. One poller for every full
 // log page; the source adapter: a program's log (/api/logs/<target>, with its process state) or a static page's
 // preview source (data-preview: /api/logpreview/<source>?lines=300, no process state).
 (function () {
@@ -46,7 +46,7 @@
   }
 
   box.scrollTop = box.scrollHeight;     // start at the newest line
-  // UI-REORG s13 (G2-UXM B1): a page-level poller asks nothing while the tab is hidden; shown (or loaded) it asks once at
+  // A page-level poller asks nothing while the tab is hidden; shown (or loaded) it asks once at
   // once and then every 3 s from that request on (a fresh interval: no shorter gap after the first one)
   var timer = null;
   function run() {

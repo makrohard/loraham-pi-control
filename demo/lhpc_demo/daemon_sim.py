@@ -55,7 +55,7 @@ RADIO_KEYS = ("FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWE
 
 
 def radio(band: str, sets: dict | None = None) -> dict:
-    """`GET RADIO` as a 1.5.0 daemon answers it (daemon plan v17 §A4.2), in its field order: the health, LoRa mode and
+    """`GET RADIO` as a 1.5.0 daemon answers it, in its field order: the health, LoRa mode and
     the nine radio params in effect, each the last acked SET (`sets`, in the daemon's print form) else the band
     default."""
     d = {"FREQ": "433.775" if band == "433" else "868.1", "SF": "12", "BW": "125.0", "CR": "5", "PREAMBLE": "8",
@@ -73,7 +73,7 @@ def _decimal(v: str) -> str:
 
 
 def printed(key: str, value: str) -> str | None:
-    """A radio param's SET value in the daemon's print form (§A4.2), or None for a key `radio` has not or a value the
+    """A radio param's SET value in the daemon's print form, or None for a key `radio` has not or a value the
     daemon would refuse (it then keeps the old one, and the read-back says so)."""
     try:
         if key in ("FREQ", "BW"):
@@ -93,7 +93,7 @@ def channel(band: str) -> dict:
     cadstate = "DETECTED" if int(e) % 5 == 0 else "IDLE"
     # Last received packet RSSI — stronger than the noise floor, drifting on its own phase.
     pktrssi = int(-74 + 9 * math.sin(e / 3.3 + (0.0 if band == "433" else 0.9)))
-    # No radio params: the real CHANNEL has none (they are in `radio`, daemon plan v17 §13).
+    # No radio params: the real CHANNEL has none (they are in `radio`).
     return {"LIVERSSI": str(_live_rssi(band)), "CADSTATE": cadstate, "PACKETRSSI": str(pktrssi)}
 
 

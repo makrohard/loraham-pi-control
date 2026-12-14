@@ -1,4 +1,4 @@
-// F28 (his word): every banner that is the result of a user action has a ✕ (top right, the persistent notices' look).
+// Every banner that is the result of a user action has a ✕ (top right, the persistent notices' look).
 // It is rendered hidden (no dead control without JavaScript); here it is shown, and a click removes its banner from the
 // page. Nothing is stored: a result lives one page load.
 (function () {

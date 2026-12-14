@@ -43,16 +43,16 @@
       {% if plan.ok and missing_deps %}
         <p class="muted">Install the dependencies above, then start the {{ op }} again.</p>
       {% elif plan.ok %}
-        {# W203: a confirmed stop (and clean, uninstall, …) runs inside this POST, so the page would sit
+        {# A confirmed stop (and clean, uninstall, …) runs inside this POST, so the page would sit
            unchanged until it ends. confirm.js disables the button and shows its busy label on submit. #}
         <form method="post" action="{{ url_for('action') }}" data-busy-form>
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <input type="hidden" name="op" value="{{ op }}">
-          {# W2: an instance's start, stop or restart posts `<stack>@<rid>`, never a band or a second rid #}
+          {# An instance's start, stop or restart posts `<stack>@<rid>`, never a band or a second rid #}
           <input type="hidden" name="target" value="{{ target }}{% if rid %}@{{ rid }}{% endif %}">
           <input type="hidden" name="confirmed" value="yes">
           {% if plan_hash %}<input type="hidden" name="plan_hash" value="{{ plan_hash }}">{% endif %}
-          {# STABLE-LANE R-3: an update's Confirm stands on the HEADs its warnings named #}
+          {# An update's Confirm stands on the HEADs its warnings named #}
           {% if op == 'update' %}<input type="hidden" name="warned_heads" value='{{ (plan.data or {}).get("warned_heads", {}) | tojson }}'>{% endif %}
           {% if band and not rid %}<input type="hidden" name="band" value="{{ band }}">{% endif %}
           {% if frm %}<input type="hidden" name="from" value="{{ frm }}">{% endif %}
@@ -89,7 +89,7 @@
               <select name="source">
                 {% for ch in source_choices %}
                   <option value="{{ ch }}" {% if source==ch %}selected{% endif %}>
-                    {%- if target == 'meshtastic-web' %}{{ ch }}{# item 12: his plain words #}
+                    {%- if target == 'meshtastic-web' %}{{ ch }}{# its channel names as they are #}
                     {%- else %}{{ {'dev':'Development','stable':'Latest stable','pinned':'Known working',
                         'binary':'Binary (prebuilt)'}.get(ch, ch) }}{% endif %}</option>
                 {% endfor %}
@@ -121,7 +121,7 @@
       {% else %}
         <p class="depnote depnote-warn">This action cannot proceed (see above).</p>
         {% if pin_refusal and selfupdate.update_available %}
-          {# A3 way (a): when an LHPC update is available it is offered FIRST; whether the
+          {# When an LHPC update is available it is offered FIRST; whether the
              published binary matches the updated pins is not known here. #}
           <div class="depnote depnote-warn" id="pin-selfupdate"><strong>Update LHPC first</strong>
             (about a minute), then {{ op }} again.
@@ -129,7 +129,7 @@
         {% endif %}
         {% if offer_source and source_choices %}
           {# A refused BINARY install is the one dead end worth a way out: the operator picks a
-             source channel here instead of being sent to the CLI (settled decision: an explicit
+             source channel here instead of being sent to the CLI (an explicit
              "build from source instead?", never a silent fallback). #}
           <form method="post" action="/action">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}

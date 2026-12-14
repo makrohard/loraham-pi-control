@@ -1,9 +1,9 @@
 {# Running-task indicator (auto-install + HMAC + build/test/install jobs). Server-rendered initial state;
    taskbanner.js re-renders from the read-only /api/tasks. Colours: running=yellow, done=green,
    failed/unsafe=red. The server owns visibility (done expires after 60 s; failed/unsafe STAY). A `failed`
-   banner gets a ✕ (dismiss, top right); an `unsafe` banner of every kind gets the ✕ too (UX, X5), and an unsafe JOB
-   keeps its Recover button in the bottom row. The ✕ only hides the item (X8): it never starts, recovers or cancels a job. #}
-{# ONE row shape (K4, ERRATA-UI-v5-3 E3-5): the server renders each task with it, and the inert <template> below
+   banner gets a ✕ (dismiss, top right); an `unsafe` banner of every kind gets the ✕ too, and an unsafe JOB
+   keeps its Recover button in the bottom row. The ✕ only hides the item: it never starts, recovers or cancels a job. #}
+{# ONE row shape: the server renders each task with it, and the inert <template> below
    carries the same row for taskbanner.js, which clones it, fills it and toggles the ✕ / Recover (`hidden`). #}
 {% macro task_row(t) -%}
 <div class="depnote taskitem{{ ' taskitem-' ~ t.state if t }}" data-key="{{ t.kind ~ '-' ~ t.run_id if t }}"

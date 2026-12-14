@@ -61,9 +61,8 @@ def boot(state_json: str = "") -> str:
     app, _svc = build_app()
     _client = app.test_client()
     _seed(_svc)
-    # Restore ONLY a current-schema save. A missing/old _schema (e.g. a returning visitor
-    # whose localStorage predates the all-installed default) is discarded, so they get the
-    # current default instead of a stale empty box.
+    # Restore ONLY a current-schema save. A save with a missing or other _schema is discarded,
+    # so the visitor gets the current default instead of a stale layout.
     restored = None
     if state_json:
         try:

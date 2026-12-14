@@ -1,6 +1,6 @@
-{#- LOGS-IN-TREE: a stack's Logs, the last entry of its row: a panel per program that writes a log, then its RF log
-    (submenus.stack_logs, the descriptors' one list). UI-REORG s6: a stack with a per-radio log groups them (Per radio,
-    Single: submenus.log_groups), the radio switch inside Per radio (F9: _stack_log_group.html); a single-only stack
+{#- A stack's Logs, the last entry of its row: a panel per program that writes a log, then its RF log
+    (submenus.stack_logs, the descriptors' one list). A stack with a per-radio log groups them (Per radio,
+    Single: submenus.log_groups), the radio switch inside Per radio (_stack_log_group.html); a single-only stack
     keeps one flat list, no switch. -#}
 {% from "_menu.html" import page_actions -%}
 {% set _logs = stack_logs(g.stack) %}

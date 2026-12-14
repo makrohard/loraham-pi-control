@@ -141,7 +141,7 @@
   });
 
   render();
-  // UI-REORG s13 (G2-UXM B1): a page-level poller asks nothing while the tab is hidden; shown (or loaded) it asks once at
+  // A page-level poller asks nothing while the tab is hidden; shown (or loaded) it asks once at
   // once and then every 3 s from that request on (a fresh interval: no shorter gap after the first one)
   var timer = null;
   function run() {

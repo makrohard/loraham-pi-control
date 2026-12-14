@@ -1,6 +1,6 @@
 {% from "_menu.html" import page_actions -%}
 {# A link to a panel inside this row (?open=firewall|network|gps: the dashboard's links) opens the row too, so the
-   panel shows without JS (G2-RELP3a). #}
+   panel shows without JS. #}
 {% set _explicit_row = request.args.get('open') or request.args.get('cfg') or request.args.get('dp') or request.args.get('inst') -%}
 <details class="stackrow" id="controller-row"{% if confirm or request.args.get('open') in ('firewall', 'network', 'gps') or (not _explicit_row and 'controller-row' in restored_open) %} open{% endif %}>
         <summary>
@@ -17,7 +17,7 @@
             {% else %}<span class="pill">not self-hosted</span>{% endif %}
           </span>
           {# Same column as the stack rows (grid alignment), same call-to-action: the controller's
-             update lives in its Install › LHPC-Update panel (F1). #}
+             update lives in its Install › LHPC-Update panel. #}
         </summary>
         <div class="stackrow-body">
           <div class="stackrow-wrap">
@@ -61,12 +61,12 @@
           {{ page_actions('controller', 'gps-row') }}
           </div>
           {% endif %}
-          {# ----- Backup: the create form and the restore form (A5); UI-REORG s7: just before Logs ----- #}
+          {# ----- Backup: the create form and the restore form; just before Logs ----- #}
           <div class="stackrow-wrap">
           {% include "_ctl_secrets.html" %}
           {{ page_actions('controller', 'controller-backup') }}
           </div>
-          {# LOGS-IN-TREE: the controller's own logs (web | self-update | boot-restore), the row's last entry #}
+          {# The controller's own logs (web | self-update | boot-restore), the row's last entry #}
           <div class="stackrow-wrap">
           {% with lp = log_panels['controller-logs'] %}{% include "_log_panel.html" %}{% endwith %}
           {{ page_actions('controller', 'controller-logs') }}

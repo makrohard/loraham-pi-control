@@ -135,7 +135,7 @@
         if (dSum > 0 && dIdle >= 0) {               // negative delta (reboot/wrap) -> skip sample
           var pct = 100 * (1 - dIdle / dSum);       // number + graph stay TOTAL-%
           set("sys-cpu-val", pct.toFixed(0) + " %");
-          // ONE total-CPU bar like the rows below (the per-core bars are gone); levels as before
+          // ONE total-CPU bar like the rows below; warn from 70 %, crit from 90 %
           setBar("sys-cpu-bar", pct);
           setLevel(rowOf("sys-cpu-bar"), pct >= 90 ? "sys-crit" : (pct >= 70 ? "sys-warn" : ""));
           pushHist(hist.cpu, pct);
@@ -183,8 +183,8 @@
           setNetVal(fmtRate(rx), fmtRate(tx));
           pushHist(hist.rx, rx); pushHist(hist.tx, tx);
           // Two stacked graphs (RX above, TX below) on ONE shared rolling-max scale — with
-          // independent scales, tiny idle noise drew as tall as a real transfer and the
-          // graphs contradicted the numbers. The 1 kB/s floor keeps idle noise low instead
+          // independent scales, tiny idle noise would draw as tall as a real transfer and the
+          // graphs would contradict the numbers. The 1 kB/s floor keeps idle noise low instead
           // of full-height.
           var peak = 1000, k;
           for (k = 0; k < hist.rx.length; k++) if (hist.rx[k] > peak) peak = hist.rx[k];
@@ -280,8 +280,7 @@
       }
       // Guidance and command are REAL text in the row when the state is not green — a title
       // tooltip is neither copyable in the normal way nor reachable on a touch device. They are
-      // SEPARATE elements so select-all on the command copies exactly a runnable line: the old
-      // single string ended "(or install chrony)" and pasted into a shell as a syntax error.
+      // SEPARATE elements so select-all on the command copies exactly a runnable line.
       // The conflict case deliberately offers guidance and NO command — which daemon to disable
       // is the operator's call, and "enable NTP" would be wrong advice there.
       var thint = document.getElementById("sys-time-hint");
@@ -340,7 +339,6 @@
     }
   }
 
-  // --- polling lifecycle ----------------------------------------------------------------------
   // --- Wi-Fi pill in the Network row: the signal from this poll's own sample (`wifi`, dBm per
   // associated interface). Approved bands: green >= -67, yellow -68..-75, red < -75. ---------
   function renderWifi(d) {
@@ -394,6 +392,7 @@
       })
       .catch(function () { if (gpsCtl === ctl) { gpsCtl = null; renderGps(null); } });
   }
+  // --- polling lifecycle ----------------------------------------------------------------------
   // One request at a time: `inflightCtl` is both the overlap guard and the ownership token.
   // stop() ABORTS the active request (never just forgets it); a completing request touches the
   // slot only while it still owns it, so overlapping generations are impossible by construction.
@@ -428,7 +427,7 @@
     setBar("sys-cpu-bar", 0);                       // the total-CPU bar starts empty and neutral
     setLevel(rowOf("sys-cpu-bar"), "");
   }
-  // --- history persistence (STAGE 1: client-side only, zero cost for the Pi) -----------------
+  // --- history persistence (client-side only, zero cost for the Pi) --------------------------
   // Graph SHAPES survive reload/collapse via the browser's localStorage; the rate BASELINES
   // (prev counters) deliberately do not — across a gap the counters may have reset, so values
   // still start at … and only the drawn history carries over. Saved state older than the age
@@ -481,7 +480,7 @@
     poll();
     timer = setInterval(poll, POLL_MS);
     // 1 Hz DISPLAY tick — no request and no server work. Polling every second just to move a
-    // digit would have doubled the endpoint's cost (2.3% of a core on a Zero 2W, measured) for
+    // digit would double the endpoint's cost (2.3% of a core on a Zero 2W, measured) for
     // something cosmetic, and a slow response would still make it stutter.
     clockTimer = setInterval(tickClock, 1000);
   }

@@ -1,6 +1,6 @@
 {% from "_menu.html" import page_actions -%}
 {% from "_radio_switch.html" import radio_switch -%}
-{# U3 (PLAN-UI-v5 K2): the stack's ONE "Web Proxies" submenu. It holds the instance pages of the radio the
+{# The stack's ONE "Web Proxies" submenu. It holds the instance pages of the radio the
    view shows (`g.view.radio`), chosen with the radio switcher of Settings (the same `.bandswitch` markup, a server-rendered
    link, no JS); a page without a radio always shows. Filtered here, at render time only: `g.stack_webs` keeps every
    instance page, so each one stays reachable by its own page, the tree and Expose all. Requires `g`. #}

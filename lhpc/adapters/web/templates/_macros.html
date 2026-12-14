@@ -10,11 +10,11 @@
 {%- endif -%}
 {%- endmacro %}
 
-{# THE banner (K4, MOCK-BANNER-v2): box per severity › the optional ✕ (top right) › title › text or list › ONE
+{# THE banner: box per severity › the optional ✕ (top right) › title › text or list › ONE
    bottom row of links and buttons. `sev` is a level (depnote_classes). `x` is the ✕ form's action (none: no ✕),
    `x_fields` its hidden (name, value) pairs, `x_label` its accessible name. The caller is asked twice:
    caller('body') for the text or list, caller('links') for the bottom row (left empty: no row). #}
-{# F28 (his word): an action result's ✕ (`close`): the same place and look as the persistent ✕, closes the banner on the page
+{# An action result's ✕ (`close`): the same place and look as the persistent ✕, closes the banner on the page
    (banners.js; nothing stored: a result lives one page load). Rendered hidden; banners.js shows it, so no dead control. #}
 {% macro close_x() -%}
 <span class="act dismiss"><button type="button" class="bnrclose" aria-label="Close" title="Close" hidden></button></span>
@@ -35,13 +35,13 @@
 </div>
 {% endmacro %}
 
-{# The action results addressed to one panel (`rs` = panel_results(<its id>), K4): ONE banner at the control, its
+{# The action results addressed to one panel (`rs` = panel_results(<its id>)): ONE banner at the control, its
    first result the title and the others one line each, in the first result's severity. #}
 {% macro panel_banner(rs) %}{% if rs %}
 {% call(part) banner(rs[0][0], title=rs[0][1], extra='panel-result', close=true) %}{% if part == 'body' and rs | length > 1 %}<ul>{% for sev, msg in rs[1:] %}<li>{{ msg }}</li>{% endfor %}</ul>{% endif %}{% endcall %}
 {% endif %}{% endmacro %}
 
-{# F28: a button row's result, directly under that row (Apps pages; the button carries `name="_slot" value="<id>"`) #}
+{# A button row's result, directly under that row (Apps pages; the button carries `name="_slot" value="<id>"`) #}
 {% macro result_slot(id) %}{{ panel_banner(result_slot_results(id)) }}{% endmacro %}
 
 {# The two webserver-panel status pills (security + running) from a posture dict, plus the reached
@@ -62,7 +62,7 @@
 </form>
 {% endmacro %}
 
-{# W2: a start, stop or restart of `target` names its instance: `<target>@<rid>` of the shown radio (`rid`), else one
+{# A start, stop or restart of `target` names its instance: `<target>@<rid>` of the shown radio (`rid`), else one
    radio selector over `run_on` (the runnable and the running radios). #}
 {# `pick`: the page radio to preselect; "?" (a ?radio= the list does not have): no radio until the operator picks one #}
 {% macro instance_btn(op, target, label, run_on=(), rid="", pick="") %}
@@ -78,7 +78,7 @@
 {# Remote freshness probe (git ls-remote) for a stack or a single component. Its own route, NOT an
    /action op: it mutates nothing but the cached status marker, and needs no confirm stage. #}
 {% macro source_check_btn(target) %}
-<form method="post" action="{{ url_for('source_check', target=target) }}" class="act">{# F28: its row slot: slot-srccheck-<target> #}
+<form method="post" action="{{ url_for('source_check', target=target) }}" class="act">{# its row slot: slot-srccheck-<target> #}
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
   <button type="submit" name="_slot" value="slot-srccheck-{{ target }}">Check for updates</button>
 </form>
@@ -159,7 +159,7 @@
 {% endif %}
 <div class="actline">
   <span class="grouplabel">Run</span>
-  {# W2: one radio selector per request; every start, stop and restart names its instance, `<stack>@<rid>` #}
+  {# One radio selector per request; every start, stop and restart names its instance, `<stack>@<rid>` #}
   {# Run and Restart offer the radios it may start on (start_on), Stop every runnable or running one (run_on) #}
   {% for op, label in (("start", "Run"), ("stop", "Stop"), ("restart", "Restart")) %}{{ instance_btn(op, stack_id, label, run_on if op == "stop" else start_on, "", pick) }}{% endfor %}
 </div>
@@ -181,7 +181,7 @@
 <span class="col-extra">
   {% if g.fetched_ver and g.fetched_ver.installed %}{% if g.fetched_ver.has_update %}<span class="ver ver-yellow" title="the manifest now pins a different version — Update re-fetches">update → {{ g.fetched_ver.pinned }}</span>{% endif %}{% if g.upstream and g.upstream.ahead %}<span class="ver ver-yellow" title="a newer upstream release exists — Update fetches it, verified against upstream's checksums.txt">upstream {{ g.upstream.latest }}</span>{% endif %}{% endif %}
   {% if g.meshcore_mode %}<span class="pill" title="MeshCore mode (saved){% if g.running and g.meshcore_running_mode != g.meshcore_mode %}; the running launch uses {{ g.meshcore_running_mode }} — restart to apply{% endif %}">mode: {{ g.meshcore_mode }}{% if g.running and g.meshcore_running_mode != g.meshcore_mode %} · running {{ g.meshcore_running_mode }}{% endif %}</span>{% endif %}
-  {# UI-REORG s14: the live task marks in .col-status replace the old static "⏳ N job" pill #}
+  {# the live task marks (taskbanner.js) fill .col-status #}
 </span>
 {% endmacro %}
 
@@ -288,7 +288,7 @@
 {% endmacro %}
 
 {# A restart-required marker's text (tri-state: None, the marker, or a safe-side unsafe one), the one wording the stack's
-   row and a listed copy's settings share (cleanup C7). #}
+   row and a listed copy's settings share. #}
 {% macro restart_note(rr) %}
   {% if rr.unsafe %}
     <span class="ver ver-yellow">Restart required</span> — {{ rr.reason }}
@@ -300,10 +300,10 @@
   {% endif %}
 {% endmacro %}
 
-{# W301: a radio daemon's state badge, the one rendering Home's cards and the Hardware list share (dash.js writes the
+{# A radio daemon's state badge, the one rendering Home's cards and the Hardware list share (dash.js writes the
    same labels): `d` has ready, reachable and radio_state. #}
-{#- UI-REORG s4: `rid` marks a Monitor/Live block's badge (class dbadge + data-rid, no id): dash.js polls that radio.
-    F11: `hidden` (only the Monitor / Live header pins): rendered hidden, shown by dash.js on a live answer -#}
+{#- `rid` marks a Monitor/Live block's badge (class dbadge + data-rid, no id): dash.js polls that radio.
+    `hidden` (only the Monitor / Live header pins): rendered hidden, shown by dash.js on a live answer -#}
 {% macro daemon_badge(d, id="", live=False, rid="", hidden=False) %}<span class="badge badge-{{ 'running' if d.ready else ('degraded' if d.reachable else 'stopped') }}{{ ' dbadge' if rid }}"{% if id %} id="{{ id }}"{% endif %}{% if rid %} data-rid="{{ rid }}"{% endif %}{% if live %} aria-live="polite"{% endif %}{% if hidden %} hidden{% endif %}>
   {{- daemon_label(d.ready, d.reachable, d.radio_state) }}</span>
 {%- endmacro %}

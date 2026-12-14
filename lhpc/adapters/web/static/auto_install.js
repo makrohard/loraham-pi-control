@@ -23,7 +23,7 @@
     // terminal marker may still answer the API meanwhile and must not trigger reloads.
     var expect = runCard.getAttribute("data-run-expect") || "";
     // A navigation once sent is never sent again by a later tick: on a page that renders slower than the poll, each
-    // repeat aborted the last and the page never arrived.
+    // repeat would abort the last and the page would never arrive.
     var leaving = false;
     var offset = 0;
     var timer = null;
@@ -154,7 +154,7 @@
   }
 
   /* Selection-table assistance (convenience only — the server does the authoritative refuse+warn):
-   * the "All" master row sets every applicable (enabled) row of its column. W206: no box checks another
+   * the "All" master row sets every applicable (enabled) row of its column. No box checks another
    * (no dependency auto-enabling) — on an update a dependency must not be pulled in; a skipped dependency
    * that is not ready is refused by the server, naming it. */
   function initForm(root) {

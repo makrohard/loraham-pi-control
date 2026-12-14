@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{#- UI-REORG s5: the ONE shell of the static full log pages (controller, webserver, firewall; logs.html has the same
+{#- The ONE shell of the static full log pages (controller, webserver, firewall; logs.html has the same
     one): breadcrumb · header (the page's pill + tabs) · the path on its own line (+ an optional muted note) · the log,
     refreshed every 3 s by logs.js from /api/logpreview/<source>?lines=300 (`log_source`, the page's history depth). -#}
 {% block nav %}

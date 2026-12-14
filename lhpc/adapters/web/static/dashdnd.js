@@ -1,5 +1,5 @@
 /* Home: move the dashboard's cards into any order and rows. A card is dragged by its header (its top <summary>):
- * mouse / pen after 6 px of movement, touch after a 450 ms hold (a quick swipe scrolls the page as before); the
+ * mouse / pen after 6 px of movement, touch after a 450 ms hold (a quick swipe scrolls the page); the
  * keyboard uses the card's "Move" button (Enter/Space picks up and drops, arrows move, Escape cancels). The layout
  * (rows of card ids) is kept per browser in localStorage and re-applied on load; "Reset layout" restores the
  * server's order. Only [data-card] elements move: the fresh-install "No radio configured yet" card stays put. */

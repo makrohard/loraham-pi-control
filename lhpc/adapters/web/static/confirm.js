@@ -1,4 +1,4 @@
-/* W203: the busy state of a busy form (a confirmed stop, clean, uninstall, …, or a Doctor fix). The action runs
+/* The busy state of a busy form (a confirmed stop, clean, uninstall, …, or a Doctor fix). The action runs
  * inside the POST, so without this the page sits unchanged until the action ends and looks frozen. On submit the
  * button is disabled (no second click) and shows its data-busy-label; the response replaces the page.
  * The button has no name, so disabling it drops nothing from the POST. One delegated listener: it also serves

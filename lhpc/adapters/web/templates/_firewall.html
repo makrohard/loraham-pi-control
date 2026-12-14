@@ -1,5 +1,5 @@
 {% from "_menu.html" import page_actions -%}
-{# Managed Firewall — a sub-section INSIDE the LHPC controller row, SIBLING to Webserver . The anchor id="firewall-row" MUST sit on a
+{# Managed Firewall — a sub-section INSIDE the LHPC controller row, SIBLING to Webserver. The anchor id="firewall-row" MUST sit on a
    <details class="advcfg"> (never a wrapping div) so the hash-open JS (closest('details')) opens it
    when a dashboard link targets #firewall-row. `firewall_view` is a top-level render var (fail-safe
    None -> the whole section is omitted). #}
@@ -31,7 +31,7 @@
       {% include "_fw_apply.html" %}
       {{ page_actions('controller', 'firewall-apply') }}
       </div>
-      {# LOGS-IN-TREE: the firewall's own per-check log, last #}
+      {# The firewall's own per-check log, last #}
       <div class="stackrow-wrap">
       {% with lp = log_panels['firewall-row--log'] %}{% include "_log_panel.html" %}{% endwith %}
       {{ page_actions('controller', 'firewall-row--log') }}

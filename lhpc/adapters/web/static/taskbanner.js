@@ -3,7 +3,7 @@
  * + detached start/restart jobs). The SERVER owns visibility (done expires after 60 s; failed/unsafe
  * STAY) — the client renders whatever the server returns, keyed by kind+run_id. A `failed` item gets a
  * ✕ (dismiss); an `unsafe` JOB gets a Recover button — both POST (CSRF) to /api/tasks/{dismiss,recover}.
- * Every task of a stack marks the stack's main node (UI-REORG s14, marks() below), and when a
+ * Every task of a stack marks the stack's main node (marks() below), and when a
  * start/restart job turns terminal the page reloads ONCE so the server-rendered state becomes current. CSP-safe: template clones / textContent / setAttribute only. */
 (function () {
   "use strict";
@@ -28,7 +28,7 @@
 
   function isStartJob(t) { return t.kind === "job" && (t.op === "start" || t.op === "restart"); }
 
-  // UI-REORG s14: every task of a stack (an item with `stack` + `op`) marks that stack's main node -- the Apps row's
+  // Every task of a stack (an item with `stack` + `op`) marks that stack's main node -- the Apps row's
   // summary status (#stackrow-<sid>), every element tagged data-stack="<sid>" or "<sid>@<rid>" (Home cards) --
   // "⏳ <op>" while running, "<op> failed|unsafe" until dismissed, gone when done; a running job also has its body
   // line in the stack's .jobruns. One reconcile per task, keyed by keyOf(t), from this one poll; an item without a
@@ -92,8 +92,8 @@
   // become current; the attempt is remembered so the reloaded page does not reload again. The
   // remembered set is pruned to the attempts the feed still lists (the server expires them), so
   // it never grows without bound. On the DASHBOARD the signature poll (dash.js) already reloads
-  // on the structural change a finished start causes; racing it here made two renders of a
-  // finished start, so there this only records the attempt and leaves the reload to dash.js.
+  // on the structural change a finished start causes; racing it here would render a
+  // finished start twice, so there this only records the attempt and leaves the reload to dash.js.
   // A terminal attempt changed what the page shows when it is `done`, or when it FAILED after it
   // was ADMITTED (the child passed its pre-mutation boundary: an owner or a dependent may have been
   // stopped, a restart's stop leg done — `admitted` is the marker's own flag). A failed attempt
@@ -137,8 +137,8 @@
   }
 
   // Every row is a clone of the server's inert <template> row (_task_banner.html): this script builds no row
-  // markup of its own; it fills the fields and toggles the ✕ (failed, or unsafe of every kind: UX, X5) and
-  // Recover (an unsafe JOB) with `hidden`. The ✕ only hides the item (X8).
+  // markup of its own; it fills the fields and toggles the ✕ (failed, or unsafe of every kind) and
+  // Recover (an unsafe JOB) with `hidden`. The ✕ only hides the item.
   var template = document.getElementById("task-row-template");
 
   function render(tasks, seq) {

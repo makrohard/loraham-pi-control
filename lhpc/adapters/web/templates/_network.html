@@ -31,7 +31,7 @@
       </div>
     {% endif %}
     {% if nv.authorized and nv.ap_cidr %}
-      {# NA: the AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
+      {# The AP's IPv4 subnet, one setting; the change needs its confirm phrase (as `lhpc network`). #}
       <form method="post" action="{{ url_for('network_action', op='ap-cidr') }}" class="act" id="network-ap-cidr">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <label>AP subnet <input type="text" name="ap_cidr" value="{{ nv.ap_cidr }}" size="18"
@@ -134,10 +134,10 @@
         <h3>Join a network</h3>
         {# Manual entry — while this box hosts its own AP the radio cannot survey other
            channels (scans see only the AP itself), so typing the name is THE
-           commissioning path and the Scan button renders only in client mode (operator
-           ruling: no button that cannot work). #}
+           commissioning path and the Scan button renders only in client mode (no
+           button that cannot work). #}
         {# The password is asked on the CONFIRM page, never here — it must ride exactly one
-           request (AUDIT: an echoed hidden field put it into the browser DOM/cache). #}
+           request (an echoed hidden field would put it into the browser DOM/cache). #}
         <form method="post" action="{{ url_for('network_action', op='connect') }}" class="act">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
           <input type="text" name="ssid" autocomplete="off" required

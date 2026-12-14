@@ -11,11 +11,11 @@
 {% set sw = stack_web %}
 {# `live_port`: the port to name for the live proxy (the rule: _stackweb_port.html). #}
 {% set live_port = live_port_of(sw) %}
-{# K4/E3-1: the results of this page's proxy Settings form show in that block (_stackweb_settings.html); the panel
+{# The results of this page's proxy Settings form show in that block (_stackweb_settings.html); the panel
    renders open while it holds one, so they are seen without JS. #}
 {% set sw_results = panel_results('stack-webserver-' ~ sw.page_id ~ '--settings') %}
 <details class="advcfg" id="stack-webserver-{{ sw.page_id }}"{% if sw_results %} open{% endif %}>
-  {# WEBSERVER-RENAME: headed like its menu entry, "Proxy · <web UI> · rN"; the stack's one "Web Proxies"
+  {# Headed like its menu entry, "Proxy · <web UI> · rN"; the stack's one "Web Proxies"
      submenu holds it (_stackwebs.html) #}
   <summary>{{ sw.heading }}
     {# First pill = SECURITY (red = off-loopback + no auth; yellow = public 0.0.0.0/0 + auth; green = local or LAN+auth),

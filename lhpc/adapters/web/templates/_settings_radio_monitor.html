@@ -1,8 +1,8 @@
-{#- DAEMON-MONITOR-TREE + F7: the daemon's ONE Monitor (Q1 B / Q3), on the radio the Settings switch picks (`radio`).
-    In the tree: its four live views (submenus.daemon_views: STATUS, STATS, SOCKET, RX/TX View), each its OWN closed
-    node (F14) with its Reload and its own "Daemon not running" (F8), and no page of their own. On its own page (`monitor_view`
-    = the shown view's kind): the radio pins and, on a line of their own (F15b), the view pins (as the Webserver logs'
-    tabs; each a link to this page with its radio / view), then that ONE view (F6: no Reload, no "every N s" line: it
+{#- The daemon's ONE Monitor, on the radio the Settings switch picks (`radio`).
+    In the tree: its live views (submenus.daemon_views: STATUS, RADIO, STATS, SOCKET, RX/TX View), each its OWN closed
+    node with its Reload and its own "Daemon not running", and no page of their own. On its own page (`monitor_view`
+    = the shown view's kind): the radio pins and, on a line of their own, the view pins (as the Webserver logs'
+    tabs; each a link to this page with its radio / view), then that ONE view (no Reload, no "every N s" line: it
     repeats every 3 s, data-fullpage). Always present; daemon not running: views paused (daemoncfg.js resumes them when the badge's poll,
     dash.js, sees the daemon up). -#}
 {% from "_macros.html" import daemon_badge -%}

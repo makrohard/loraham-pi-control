@@ -1,4 +1,4 @@
-{#- LOGS-IN-TREE (v4 N2/N3): one log entry on the Apps page, a closed native panel named by the entry's label.
+{#- One log entry on the Apps page, a closed native panel named by the entry's label.
     Each time it is opened, logpanel.js fetches its LAST 30 lines (an RF log: its last 30 records, raw, never decoded),
     and once per Reload; nothing while closed, no timer. The text is a plain <pre>; a polite status line outside it says what
     happened. The full, live log is the entry's own page ("page ›", an ordinary link). `lp`: {id, owner, label, kind
@@ -6,7 +6,7 @@
 {%- set _radio = request.args.get('radio') %}
 {%- set _srcs = lp.sources or () %}
 {%- set _src = log_preview_url('', '', source=_srcs[0][1]) if _srcs else log_preview_url(lp.owner, lp.id, _radio) %}
-{%- if not _src %}{# UI-REORG c13: a build-log entry before its first clone/build/test: nothing to fetch #}
+{%- if not _src %}{# a build-log entry before its first clone/build/test: nothing to fetch #}
 <details class="advcfg" id="{{ lp.id }}">
   <summary>{{ lp.label }}</summary>
   <div class="body"><p class="muted">no log yet</p></div>

@@ -1,4 +1,4 @@
-{# UI-REORG s1: the ONE radio switch (presentation only). Each caller computes its own choices
+{# The ONE radio switch (presentation only). Each caller computes its own choices
    [{label, href, selected, disabled, title}]; radio buttons only, no label, no trailing text. #}
 {% macro radio_switch(choices, aria="Radio") -%}
 <nav class="rswitch" aria-label="{{ aria }}"><span class="bandswitch">

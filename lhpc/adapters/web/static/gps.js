@@ -21,7 +21,7 @@
     var kind = d.alt_kind === "msl" ? "m MSL" : d.alt_kind === "hae" ? "m HAE" : "m (legacy alt)";
     return d.alt.toFixed(1) + " " + kind;
   }
-  function paneOpen() { return window.lhpcShown(mon); }   // s13 P2: every <details> around it open, tab visible
+  function paneOpen() { return window.lhpcShown(mon); }   // every <details> around it open, tab visible
   function nmeaOpen() { var w = $("gps-nmea-wrap"); return paneOpen() && w && !w.hidden; }
 
   function render(d) {

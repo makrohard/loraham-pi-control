@@ -1,12 +1,12 @@
-// Radio dashboard live updater. For each radio card (W285/W286: one per radio, its band a property) it polls
+// Radio dashboard live updater. For each radio card (one per radio, its band a property) it polls
 // the read-only daemon API of that radio and refreshes the RSSI meter, TX-mode, daemon badge and RX/TX feed.
 // The hardware list's daemon badges (`hw-badge-<rid>`, on /hardware and in the daemon's Hardware submenu, also
 // when a Stacks body arrives later) are polled the same way, and so is the badge of every Monitor / Live · rX
-// block and of a daemon view's own page (UI-REORG s4: class dbadge + data-rid, no id). One poll per radio per page.
+// block and of a daemon view's own page (class dbadge + data-rid, no id). One poll per radio per page.
 // State contract (this file owns it): per radio the last answer is cached, one lhpc:daemonstate event per answer
 // ({rid, up, data}; daemoncfg.js acts on a change), a failed poll keeps the cache (the next one retries), and a block
 // that arrives later reads the cache through window.lhpcDaemonState(rid) only when it is fresher than one poll.
-// Same-origin only. The polling is read-only and, since 0.7.0, genuinely passive: it asks the
+// Same-origin only. The polling is read-only and passive: it asks the
 // daemon for channel data WITHOUT a CAD scan, because a scan destroys a frame in flight. The one
 // action this file takes is the explicit "Scan now" button, which is a POST with a CSRF token.
 (function () {
@@ -30,8 +30,8 @@
     return (d ? d + "d " : "") + h + "h " + p(m) + "m " + p(s % 60) + "s";
   }
 
-  // A badge shows the answer `d` (UI-REORG s9: the server's ONE readiness -> label mapping); with no `d` it is hidden
-  // (F11): a block pill that is not shown (its block closed, s13) never shows a stale or load-time state.
+  // A badge shows the answer `d` (the server's ONE readiness -> label mapping); with no `d` it is hidden:
+  // a block pill that is not shown (its block closed) never shows a stale or load-time state.
   function paint(badge, d) {
     badge.hidden = !d;
     if (!d) return;
@@ -164,7 +164,7 @@
 
   // The discipline of taskbanner.js, per radio: no timer while the radio is not eligible, never a second request while
   // one is still out (a slow daemon answer is not overlapped), and after a failure a fixed slow interval instead of the
-  // normal one. UI-REORG s13: a radio is eligible while the tab is visible AND a Home radio card shows it (its
+  // normal one. A radio is eligible while the tab is visible AND a Home radio card shows it (its
   // page-level poll) or at least one of its badges is shown (shown.js: every <details> around it open; a full
   // page's pill has none). Rechecked on any toggle, visibilitychange or lhpc:bodyloaded: eligible again -> one request at once.
   var POLL_MS = 3000, ERROR_MS = 15000, radios = {}, cache = {}, cards = {};
@@ -252,8 +252,8 @@
   //
   // <details> open states persist across the reload STRICTLY BY ELEMENT ID: the reload
   // fires exactly when the details population may have changed (radio-mode flip added or
-  // removed monitors), so index-keyed state silently opened the wrong panels — e.g. it
-  // could pop the collapsed System box open and start its polling unrequested. Elements
+  // removed monitors), so index-keyed state would open the wrong panels — e.g. the
+  // collapsed System box, starting its polling unrequested. Elements
   // without an id are deliberately not persisted; anything but an id-keyed object is
   // ignored and removed.
   var snapshot = {};                               // ids the signature-reload snapshot set (they win over a stored choice)
@@ -271,7 +271,7 @@
     var sig = grid.getAttribute("data-dash-sig");
     var pending = grid.getAttribute("data-pending-interactive") === "1";
     // A reload still loading is never restarted by a later poll: on a box whose page renders slower than the
-    // poll, each new reload aborted the last and none ever finished. A reload the viewer stopped (Stop/Esc, or a
+    // poll, each new reload would abort the last and none would ever finish. A reload the viewer stopped (Stop/Esc, or a
     // page restored from the back/forward cache) reloads on change again only after the viewer reloads it.
     var reloading = false;
     var inFlight = false;                   // one request in flight: a tick while it is out asks nothing
@@ -287,9 +287,8 @@
           // long after the click and would veto every tick (stale badges for 30s+).
           var busy = a && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName);
           var selecting = window.getSelection && String(window.getSelection()).length > 0;
-          // An OPEN <details> (e.g. the always-open daemon Monitor) must NOT veto the
-          // reload — that froze stale badges (a booting node never turned green while
-          // a panel was open). Open/closed states are preserved across the reload.
+          // An OPEN <details> must NOT veto the reload — that would keep stale badges
+          // while a panel is open. Open/closed states are preserved across the reload.
           if (!busy && !selecting) {
             try {
               var states = {};
@@ -311,7 +310,7 @@
   //
   // POST + CSRF, never a GET: this genuinely changes radio state (it enters CAD and can discard
   // an arriving frame), and this console's contract is that GET is read-only. A GET here could be
-  // fired by a refresh, prefetch or retry — which is exactly the accident this whole change undoes.
+  // fired by a refresh, prefetch or retry.
   Array.prototype.forEach.call(
     document.querySelectorAll("[data-scan-rid]"), function (btn) {
       btn.addEventListener("click", function () {
@@ -337,7 +336,7 @@
     });
 
   // A box's open-state persists across ORDINARY reloads too (the id-keyed sessionStorage restore above only survives
-  // dash.js's own signature reloads, and wins over the stored choice): the Webserver box (rendered collapsed) and,
+  // dash.js's own signature reloads, and wins over the stored choice): the Webserver box (rendered collapsed) and
   // each radio card (rendered open; key lhpc:radiobox-<rid or band>). The stored "1" opens, "0"
   // closes. The toggle listener is attached after the restore and stores only a change from the state the box showed
   // then: the restore's own queued toggle event never writes this tab's older snapshot over a newer choice another
@@ -359,7 +358,7 @@
   }
   remember(document.getElementById("wsbox"), "lhpc:wsbox");
   document.querySelectorAll("details.radiobox[id^='radiobox-']").forEach(function (box) { remember(box, "lhpc:" + box.id); });
-  // F18: a radio card's stack blocks and component boxes keep the viewer's open/closed choice the same way (their
+  // A radio card's stack blocks and component boxes keep the viewer's open/closed choice the same way (their
   // server-rendered defaults apply until one is toggled).
   document.querySelectorAll("details.runstack[id^='stk-'], details.cbox[id^='cbox-'], details.runon").forEach(function (box) {
     remember(box, "lhpc:" + box.id);

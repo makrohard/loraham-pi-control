@@ -62,7 +62,7 @@
             checkout to upstream</strong>: this discards modified <em>and</em> non-ignored untracked
             files (ignored artifacts such as a <code>.venv/</code> are left untouched).</p>
           {# Name what a force would delete. Consent to a discard the operator cannot see is not
-             consent — and a bare "local changes are present" left them guessing which. #}
+             consent — a bare "local changes are present" would leave them guessing which. #}
           {% if confirm.changes %}
             <p class="depnote depnote-pre depnote-warn">These paths would be discarded:
 {% for line in confirm.changes %}
@@ -130,6 +130,6 @@
         </form>
       {% endif %}
     </div>
-    {{ result_slot('slot-ctl-update') }}{# F28: this row's results #}
+    {{ result_slot('slot-ctl-update') }}{# this row's results #}
   {% endif %}
 {% endif %}

@@ -1,30 +1,30 @@
 {% from "_menu.html" import page_actions -%}
 {# Per-stack Settings section, rendered by _stack_body.html on the Apps (/stacks) list and as a stack's Settings menu
    level (submenus.py). Requires `stack`, `view`, `config_groups` and
-   `settings_id` (the section's id, per stack: several are rendered on one page). Collapsed by default; opens when `?cfg=<stack id>` names THIS stack. #}
+   `settings_id` (the section's id, per stack: several are rendered on one page). Collapsed by default; opens when `?cfg=<stack id>` names THIS stack, or `?dp=` does where the daemon parameters stand in it. #}
 {% from "_macros.html" import action_btn, restart_note %}
 {% from "_radio_switch.html" import radio_switch %}
 {# `?bad=<field>[,<field>]` (a start refused over the saved identity) marks those rows — only
    when this stack's section is the one the link opened. #}
-{#- F31: only while the page shows the refusal itself (a warn/err result): a reload or a hand-typed bad= marks nothing -#}
+{#- Only while the page shows the refusal itself (a warn/err result): a reload or a hand-typed bad= marks nothing -#}
 {% set _bad = (request.args.get('bad') or '').split(',') if request.args.get('cfg') == stack.id and result_shown() else [] %}
-{# #70: the daemon's Daemon radio parameters stand in its Settings; their Save/Apply/Reset (`dp=<stack>`) reopen it #}
+{# The daemon's Daemon radio parameters stand in its Settings; their Save/Apply/Reset (`dp=<stack>`) reopen it #}
 {% set _dp_here = g is defined and g.daemon_params and params_in_settings(stack.id) %}
 <details class="advcfg settings" id="{{ settings_id }}"{% if request.args.get('cfg') == stack.id or (_dp_here and request.args.get('dp') == stack.id) %} open data-force-open="1"{% endif %}>
   <summary>Settings</summary>
   <div class="body">
     {% if view.radio_choices %}
-      {# 7f, DEC-W40: one entry per radio of the stack's bands; a listed instance opens its own settings
-         (U4: on a level's own page the switch stays on that page) #}
+      {# One entry per radio of the stack's bands; a listed instance opens its own settings
+         (on a level's own page the switch stays on that page) #}
       {% set _ch = [] %}
       {% for c in view.radio_choices %}{% set _ = _ch.append({'label': c.label, 'selected': c.sel, 'disabled': c.disabled, 'title': c.title,
            'href': url_for('menu_page', owner=menu_owner, mid=menu_id, radio=c.radio) if menu_id else url_for('stacks_overview', radio=c.radio, cfg=stack.id) ~ '#stack-settings-' ~ stack.id}) %}{% endfor %}
       {{ radio_switch(_ch) }}
       {% if view.radio %}<p class="muted instance-note">{{ stack.id }}@{{ view.radio }} starts from the defaults: each radio's settings are its own, and a change applies at its next start.</p>{% endif %}
       {% if g.copy_restart_required %}
-        {# Cleanup C7: the shown copy's own marker; the console cannot restart a copy, so the CLI command is named. #}
+        {# The shown copy's own marker; the console cannot restart a copy, so the CLI command is named. #}
         <div class="depnote depnote-warn" id="copy-restart-required">{{ restart_note(g.copy_restart_required) }}
-          <form method="post" action="{{ url_for('action') }}" class="act">{# W325, W2: the instance's own button #}
+          <form method="post" action="{{ url_for('action') }}" class="act">{# the instance's own button #}
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
             <input type="hidden" name="op" value="restart">
             <input type="hidden" name="target" value="{{ g.copy_key }}">
@@ -32,7 +32,7 @@
           </form></div>
       {% endif %}
     {% elif view.live_band and view.live_radios | length > 1 %}
-      {# W3 (W319/W320): the daemon's live block per radio, in place of the band switch #}
+      {# The daemon's live block per radio, in place of the band switch #}
       {% set _ch = [] %}
       {% for rid, _name, band in view.live_radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': view.radios and rid == view.radios[0].rid,
            'href': url_for('menu_page', owner=menu_owner, mid=with_radio(menu_id, rid), radio=rid) if menu_id else url_for('stacks_overview', radio=rid, cfg=stack.id) ~ '#stack-settings-' ~ stack.id}) %}{% endfor %}
@@ -41,8 +41,8 @@
 
     {% include "_settings_config.html" %}
 
-    {# UI-REORG s3: the selected radio's levels only (the switch above): High-power, Monitor, Live (always present,
-       daemon up or not), then the Daemon radio parameters (#70); tree order = page order (submenus.stack_menus) #}
+    {# The selected radio's levels only (the switch above): High-power, Monitor, Live (always present,
+       daemon up or not), then the Daemon radio parameters; tree order = page order (submenus.stack_menus) #}
     {% if view.hw_setups and view.high_power %}
       {# The +20 dBm permission (daemon 1.2.0 --high-power): an explicit per-radio control, not a generic run-param
          row. Saved intent beside what the RUNNING daemon reports; the two can differ until a restart. #}

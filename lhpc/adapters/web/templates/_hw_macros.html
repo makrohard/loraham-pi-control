@@ -1,10 +1,10 @@
-{# W257/DEC-W43: Detect's form and its result line, shared by the radio detail and Add Hardware. `back` is the page
+{# Detect's form and its result line, shared by the radio detail and Add Hardware. `back` is the page
    Detect was pressed on; the result shows once, next to the button whose `key` it carries. #}
 {% macro detect_result(key) %}
   {% if detect and detect.key == key %}
     <p class="depnote depnote-{{ {'found': 'ok', 'refused': 'bad'}.get(detect.outcome, 'info') }}" data-detect="{{ detect.outcome }}">{{ detect.line }}</p>
   {% endif %}
 {% endmacro %}
-{# A18: an option keeps the choice its Detect probed (the row Detect was pressed on, one render) #}
+{# An option keeps the choice its Detect probed (the row Detect was pressed on, one render) #}
 {% macro picked(key, field, value) %}{% if detect and detect.key == key and (detect.picked or {}).get(field) == value %} selected{% endif %}{% endmacro %}
 {% macro hidden(fields) %}{% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}{% endmacro %}

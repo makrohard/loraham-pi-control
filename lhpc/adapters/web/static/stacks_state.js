@@ -97,8 +97,8 @@
   // whose <summary> the user just clicked (a keyboard Enter/Space on a summary is a click too); its toggle
   // consumes that click. Only a click that toggles marks (not cancelled, not on a control inside the summary),
   // so no mark outlives its toggle. Stated limit: a non-click open (find-in-page auto-expand) is no user open.
-  // (A guard flag cleared by setTimeout(0) raced the async toggles: when the timer ran first, a hashchange's row
-  // open counted as a user open and closed the target's own panels.)
+  // (A guard flag cleared by setTimeout(0) would race the async toggles: when the timer runs first, a hashchange's
+  // row open counts as a user open and closes the target's own panels.)
   var clicked = null;
   document.addEventListener("click", function (e) {
     var s = e.target.closest("summary");
@@ -116,7 +116,7 @@
   // auto-closes the OTHER rows AND their sub-panels, and resets the freshly opened row's OWN sub-panels
   // to closed (a native <details> keeps children's open state across a close/reopen, so we clear it
   // ourselves). The FIRST submenu level is an accordion too (see attachSubAccordion); deeper levels stay
-  // independently openable. Only the top-level `.stackrow` rows are bound here; each now sits inside a
+  // independently openable. Only the top-level `.stackrow` rows are bound here; each sits inside a
   // `.stackrow-wrap`, so this is a descendant selector, not a direct child.
   function attachAccordion() {
     document.querySelectorAll(".stacklist .stackrow").forEach(function (row) {
@@ -135,20 +135,16 @@
     });
   }
 
-  // SUB-PANEL ACCORDION (EVERY nested level): opening any `.advcfg` sub-panel closes its SIBLING `.advcfg`
-  // panels (those sharing its parent). So each level is single-open — the first submenu (Install / Info /
-  // Settings / Webserver, and the controller's Update / System deps / Webserver), the level below it (e.g.
-  // the Webserver panel's Settings / Monitor / Certificates), and any deeper. Only sibling `.advcfg` are
-  // closed, so opening a child never collapses its own ancestors.
+  // SUB-PANEL ACCORDION (EVERY nested level): opening any `.advcfg` sub-panel of a stack body closes every other
+  // open `.advcfg` panel of that body that is neither an ANCESTOR of it (those keep it visible) nor INSIDE it, so
+  // one panel per level stays open and opening a child never collapses its own ancestors.
   function attachSubAccordion(root) {
     (root || document).querySelectorAll(".stackrow-body .advcfg").forEach(function (sub) {
       sub.addEventListener("toggle", function () {
         if (!userToggled(sub) || !sub.open) { return; }   // react to USER OPEN only
-        // Scope by the owning stack BODY and use the ancestor chain — not parentElement.children.
+        // Scope by the owning stack BODY and use the ancestor chain — not parentElement.children:
         // Install / Info / Settings are NOT siblings (they sit at different depths in
-        // _stack_body.html), so a sibling scan closed nothing and all three could stand open.
-        // Rule: opening a panel closes every other panel in the same stack body that is neither
-        // an ANCESTOR of it (those must stay open to keep it visible) nor INSIDE it.
+        // _stack_body.html), so with a sibling scan all three could stand open.
         var body = sub.closest(".stackrow-body");
         if (!body) { return; }
         // Pinned, like the main accordion: a sibling panel closing ABOVE this one must not
@@ -170,7 +166,7 @@
     var d = btn && btn.closest ? btn.closest("details") : null;
     if (!d && e.target && e.target.closest) { d = e.target.closest("details"); }
     if (!d) { return; }                                    // not inside a section -> nothing to remember
-    // UI-REORG s8: the acted LEVEL (the nearest ancestor <details> that is a level of the page's menu: its
+    // The acted LEVEL (the nearest ancestor <details> that is a level of the page's menu: its
     // wrapper holds its "page ›" overlay, page_actions) and its owner (the row it sits in) go along, so the server
     // ties the action's result to that node; the server checks the id (unknown -> the result shows on top).
     var form = e.target;
@@ -221,7 +217,7 @@
   }
 
   // A new flash on top means "a message appeared" -> stay at the top instead of scrolling to the spot. A result
-  // under its node (UI-REORG s8: .panel-result) is an action return too, but keeps the place.
+  // under its node (.panel-result) is an action return too, but keeps the place.
   var flash = document.querySelector(".wrap > p.flash");
   var result = flash || document.querySelector(".panel-result");
 

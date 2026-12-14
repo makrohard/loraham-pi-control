@@ -2,7 +2,7 @@
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}Restore backup — LoRaHAM Pi Control{% endblock %}
 {% block content %}
-  {# The console restore (A5): step 1 shows the plan of `lhpc restore`, step 2 its result. #}
+  {# The console restore: step 1 shows the plan of `lhpc restore`, step 2 its result. #}
   <div class="card" id="backup-restore">
     {% if done %}
       <header><h2>{{ done.summary }}</h2></header>
