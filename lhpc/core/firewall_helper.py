@@ -1194,8 +1194,8 @@ def op_check(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
                           list_foreign_tables(sysx) or [], run_dir=run_dir)
             return EXIT_FAIL
         if snap.get("protocol") != PROTOCOL_VERSION:
-            write_receipt(sysx, "error", "the saved firewall state is from another firewall helper "
-                          "version — setup/update required", "", "", [], run_dir=run_dir)
+            write_receipt(sysx, "error", "the saved firewall state does not match this helper's "
+                          "protocol — setup/update required", "", "", [], run_dir=run_dir)
             return EXIT_PROTOCOL
         verdict, detail = _verify_snapshot_live(sysx, snap)
         write_receipt(sysx, verdict, detail, snap["intent_hash"], snap["model_hash"],
@@ -1240,9 +1240,8 @@ def _endpoint_scope(ep):
 
 
 def _transition_sets(old_cand, new_cand):
-    """Preservation across desired-vs-effective transitions: scopes the last apply left
-    UNSELECTED stay dropped until cleanup; proxy ingress the last apply allowed
-    stays allowed so applying the firewall never cuts current web access mid-migration."""
+    """Preserve unselected scopes and proxy ingress from the last applied
+    candidate while building the next transitional ruleset."""
     if not old_cand:
         return [], []
     new_unsel = {(e["proto"], e["family"], e["addr"], e["port"])
@@ -1300,7 +1299,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             os.makedirs(etc_dir, exist_ok=True)
             atomic_write(p["meta"], json.dumps(meta, sort_keys=True), 0o644)
         if meta.get("protocol") != PROTOCOL_VERSION:
-            print("the saved firewall state is from another firewall helper version — setup/update required")
+            print("the saved firewall state does not match this helper's protocol — setup/update required")
             return EXIT_PROTOCOL
         comment = f"lhpc-owned:{meta['ownership_id']}"
         state, _listing = live_table_state(sysx, comment)
@@ -1352,9 +1351,9 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         journal = json.dumps({**jrec, "phase": "snapshot-staged"}, sort_keys=True)
         for name, text in (("snapshot", snap_json), ("journal", journal)):
             size = len(text.encode("utf-8"))
-            if size > MAX_SNAPSHOT_BYTES:      # its reader could not read it back: refuse, nothing changed
+            if size > MAX_SNAPSHOT_BYTES:      # its reader could not read it back: refuse before the live load
                 print(f"candidate refused: the {name} would be {size} bytes, over the "
-                      f"{MAX_SNAPSHOT_BYTES}-byte limit — nothing was changed")
+                      f"{MAX_SNAPSHOT_BYTES}-byte limit — no live firewall rules were changed for this candidate")
                 return EXIT_CANDIDATE
         atomic_write(p["journal"], json.dumps({**jrec, "phase": "begin"}, sort_keys=True), 0o600)
         atomic_write(staged, snap_json, 0o644)
