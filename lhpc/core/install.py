@@ -1073,14 +1073,12 @@ class Installer:
             adopted_at=time.time(), txn_id=txn_id,
             components=tuple(meta["components"])))
 
-    # -- source activation transaction (durable + recoverable) -------------
-
     # -- source activation transaction (durable, strictly-trusted journal) --
     #
     # The journal NEVER stores trusted absolute paths. It records logical, validated
     # RUNTIME-RELATIVE names; recovery derives the real paths from the runtime root and
-    # rejects anything that is absolute, escaping, symlinked, or that does not match the
-    # controller's candidate/prior naming patterns. An invalid journal is RETAINED and
+    # rejects anything that is absolute, escaping, or that does not match the controller's
+    # candidate/prior naming patterns. An invalid journal is RETAINED and
     # blocks the affected source — it is never followed or deleted blindly.
 
     _VALID_STATES = ("planned", "prior-archived", "carrying", "activated", "prior-dirty-retained")
@@ -1409,10 +1407,9 @@ class Installer:
 
     # -- the pre-clone record --
     #
-    # A candidate is staged (cloned or copied, up to `_CLONE_TIMEOUT_S`) BEFORE its journal exists,
-    # so a crash in that window left a tree nothing names — and without identity evidence nothing is
-    # deleted. A `<journal stem><candidate name>.staging` leaf names it for that window. It is not
-    # `*.json`, so nothing that blocks on a pending journal ever sees a clone in progress.
+    # A candidate is staged (cloned or copied) before its journal exists, and recovery removes one
+    # only on recorded identity evidence: a `<journal stem><candidate name>.staging` leaf names it
+    # for that window. It is not `*.json`, so no pending-journal check sees a clone in progress.
 
     def _staged_clone_path(self, dest: Path, staging: Path) -> Path:
         return self._txn_dir() / f"{self._journal_path(dest).stem}{staging.name}.staging"
@@ -1424,10 +1421,10 @@ class Installer:
     @contextmanager
     def _staged_clone_record(self, dest: Path, staging: Path):
         """Hold the record of one staging, written before the candidate exists; yields its
-        `OwnedMarker`, or None when it cannot be written (best-effort, like the clone log: the
-        staging then runs as it did before records existed). On exit — normal, an exception or a
-        Ctrl-C — it is removed only once the candidate is gone or a journal owns it; otherwise it
-        stays, and recovery resolves the candidate it names (`_recover_staged_clone`)."""
+        `OwnedMarker`, or None when it cannot be written (one stderr line; the staging goes on
+        without a record). On exit (normal, an exception or a Ctrl-C) it is removed once the
+        candidate is gone or the source has a journal; otherwise it stays for recovery
+        (`_recover_staged_clone`)."""
         try:
             rec = runtime_fs.open_marker_excl(self.paths, self._staged_clone_path(dest, staging),
                                               self._staged_clone_payload(dest, staging, None))
@@ -1673,23 +1670,11 @@ class Installer:
                 "and is never deleted by lhpc; " + self._prior_dirty_remedy(dest))
 
     def _prev_dirty_scan(self, txn, dest: Path, prev: Path, prev_ident=None, why=None):
-        """FINAL scan of the archived prior, BOUND to its leaf: capture the `.prev` leaf
-        no-follow, prove its identity (v4 evidence when available), and scan through the
-        captured fd-pinned path. Returns True (RETAIN `.prev` — it still holds something the
-        operator would lose), False (nothing to keep; the cleanup may destroy it), or None
-        (unprovable — the caller retains everything).
-
-        The archive is about to be DESTROYED, so "keep it" is decided by proof, in two parts:
-          * an upstream file modified inside `.prev` after the earlier checks — the operator's
-            edit, never silently discarded;
-          * a local ADDITION `.prev` still holds that is not provably present in the ACTIVE
-            source. Carrying additions forward does not license trusting that the carry ran:
-            an activation completed by crash RECOVERY may have died between the archive and
-            the carry, and a file added to `.prev` after the carry is not in the active tree
-            either. `source_fs.extras_preserved` re-proves each one against the live tree.
-
-        (An update requires the affected stacks stopped, so nothing is appending to those files
-        while the proof runs.)"""
+        """Final scan of the archived prior, bound to its leaf: capture the `.prev` leaf
+        no-follow, check its dev+ino against `prev_ident` when one is given, and scan through the
+        captured fd-pinned path. Returns True (retain `.prev`: it holds a tracked modification, or
+        a local addition `source_fs.extras_preserved` does not find in the active source), False
+        (nothing to keep) or None (unprovable: the caller retains everything)."""
         try:
             if txn.leaf_kind(prev.name) != "dir":
                 return False                       # symlink/absent prior: nothing scannable
@@ -1766,31 +1751,16 @@ class Installer:
     def _prev_cleanup_ok(self, txn, prev: Path, ident=None, active=None,
                          dest: Path | None = None, why=None, qname: str = "",
                          record=None) -> bool:
-        """Remove the archived `.prev` — IDENT-BOUND ONLY. `.prev` is the transaction's own
-        quarantine (atomically detached from dest with identity proof at archive time); its
-        deletion binds to the recorded (dev, ino) through content removal and re-proves it
-        before the final rmdir. WITHOUT identity evidence nothing is deleted (the caller
-        retains `.prev` + journal); an ABSENT `.prev` is already-clean; a substituted one
-        is retained untouched.
+        """Remove the archived `.prev`, bound to its recorded identity `ident`. True once it is
+        gone (or was absent); False = retained (no `ident`, a substituted leaf, or a removal not
+        proven).
 
-        `active` is `(name, ident)` for the ACTIVE source, re-proven immediately before the
-        removal. What licenses destroying this archive is that the new tree carries everything
-        the archive held — a fact established about ONE inode. If the destination is swapped
-        after that proof and before this delete, the licence belonged to a tree that is no
-        longer there, so the archive is retained instead. A caller with no identity evidence
-        passes `active=None` and gets the historical behaviour.
-
-        The ident is the DIRECTORY's, so an operator's edit to a FILE inside `.prev` after the
-        caller's dirty scan does not change it. With `dest`, the removal is therefore made
-        atomic with respect to that scan, as `source_fs.detach_and_remove` does for uninstall:
-        `.prev` is first renamed aside (a pathname writer can no longer reach it), the dirty
-        scan is re-run on the renamed tree, and it is deleted only if still clean. Otherwise it
-        is renamed back and retained — `why["dirty"]` set when the scan found late changes.
-
-        `record(ident)` journals the renamed-aside tree's FULL identity, read after the rename
-        (which moved its ctime): the only proof on which recovery resumes a removal a crash
-        interrupted. A write error (OSError) lets the removal run on; an interrupt between the rename
-        and that write leaves the quarantine unprovable: retained, recovery-required."""
+        `active` (`(name, ident)` of the active source) is re-proven right before the removal; a
+        swapped or unprovable active leaf retains `.prev`. With `dest`, `.prev` is first renamed
+        aside, checked for holders and scanned again (the directory's ident does not see an edit
+        to a file inside it), and removed only if still clean; otherwise it is retained, renamed
+        back when its name is free. `record(ident)` journals the renamed-aside tree's full
+        identity; an OSError there lets the removal go on."""
         if txn.leaf_kind(prev.name) == "absent":
             return True
         if ident is None:
@@ -1843,9 +1813,8 @@ class Installer:
                 if dirty and why is not None:
                     why.update(scan, dirty=True)
                 return False                       # late change/unprovable -> RETAIN
-        # `allow_ipc`: `.prev` is THIS transaction's own inode-bound quarantine — a checkout a
-        # stack runs from legitimately holds a runtime socket (meshcom's `.run/`), and refusing
-        # it left the archive half-deleted and the whole box blocked.
+        # `allow_ipc`: `.prev` is this transaction's own inode-bound quarantine, and a checkout a
+        # stack runs from can hold a runtime socket (meshcom's `.run/gps-uart1.sock`).
         ok, _why = source_fs.remove_bound(txn.fd, target, bound, allow_ipc=True)
         if not ok:
             return False                           # substituted/unprovable -> RETAIN
@@ -2507,10 +2476,8 @@ class Installer:
                 pass
 
         def step(argv, timeout, what: str):
-            """A post-clone git step (checkout/rev-parse/describe). Records WHY it failed in the
-            adoption log: the caller can only report "clone failed", which reads as a network
-            fault even when the clone finished and a LATER step timed out (a switch
-            failed after 'Resolving deltas: 100%')."""
+            """A post-clone git step (checkout/rev-parse/describe); a failure (timeout or exit
+            code, stderr tail) goes into the adoption log when one is open."""
             t0 = time.monotonic()
             res = run(argv, timeout)
             took(what, t0)
@@ -2610,11 +2577,9 @@ class Installer:
                     signer_diags=(), expected: str = "", kw_label: str = "") -> PlanAction:
         probe = probe_source(self.system, spec, str(dest))
         version = probe.version or probe.head[:12]
-        # DISPLAY-ONLY provenance status: enforcement already happened INSIDE the durable
-        # transaction (`_activate`'s `verify_active`), which rolled back and retained evidence
-        # on a mismatch — so reaching here means the active source is provenance-verified. We
-        # re-evaluate ONLY to report the status; we never raise a NEW failure here (that would
-        # be after `.prev`/journal were already cleared, with no rollback evidence left).
+        # Display only: `_activate_held`'s `verify_active` already checked provenance inside the
+        # transaction and rolled back on a failure. A new failure here would come after the
+        # journal is cleared, so this only reports the status.
         trusted, _diags = provenance.load_trusted_signers(self.config)
         post = provenance.evaluate(self.system.runner, str(dest), spec, source, trusted,
                                    expected_commit=expected)
