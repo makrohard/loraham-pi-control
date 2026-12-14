@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Announce a just-started MeshChat once, as its own Announce button does.
 
-MeshChat (pinned 45f89a8f) announces by itself only with its auto-announce setting on, and that
-setting is off until its operator chooses one — so without this step an LHPC box stays undiscoverable on the
-air until someone presses Announce. LHPC writes nothing into MeshChat: this step, run after every MeshChat
-start, makes the button's call, `GET /api/v1/announce` on loopback (meshchat.py:1189-1192), which
-answers {"message": "announcing"}. MeshChat's auto-announce setting stays the operator's.
+MeshChat (pinned 45f89a8f) defaults to auto-announce off. This step requests
+one announcement after every MeshChat start without changing that setting.
+It makes the Announce button's call, `GET /api/v1/announce` on loopback (meshchat.py:1189-1192), which
+answers {"message": "announcing"}.
 
 A non-required post-start step: a failure is logged in the post-start log and the start stands.
 ONE wall-clock deadline bounds the whole run (`--timeout`): a real-time interval timer interrupts
@@ -21,9 +20,10 @@ runner's own kill of an exec step after 120 s is the backstop.
 The call waits SETTLE_S first, inside that deadline. MeshChat's port opens only after it has registered its
 destinations (meshchat.py:126, :151, before web.run_app at :2063), and this step runs only once the port answers. RNS
 (the node's pin 1.6.2) announces each newly registered client destination itself 0.25 s after its registration, as a
-path response (Transport.py:3402-3406), which the node does not rebroadcast (:2722). An announce's emission time has
-a 1 s resolution (Destination.py:349), and another announce of the same destination in the same second is deferred
-2.5 s (:299-309). SETTLE_S puts the call in a later second.
+path response (Transport.py:3402-3406), which the node does not rebroadcast (:2722).
+Emission time has 1 s resolution (Destination.py:349). A same-second ordinary
+announce schedules a retry after 2.5 s unless one is pending (:299-309).
+SETTLE_S puts the call in a later second.
 A failure is logged by a fixed message plus at most an exception type, an errno or the HTTP status —
 never a value from MeshChat's answer. RE-AUDIT AT EVERY MESHCHAT BUMP: the route and its answer.
 """

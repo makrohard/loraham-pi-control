@@ -15,8 +15,8 @@ constructs RNS.Reticulum: when the node does not answer, no second instance brin
 Exit 0: done (interface_stats prints {"interfaces": [{"name": str, "status": bool}, ...]} as JSON). Exit 1: the node
 refused the change or does not have the interface (rnstatus's words, rnstatus.py :181-209). Exit 2: no answer (refused,
 not authenticated, no identity, an answer not of the pin's shape (:1926), RNS not importable), one stderr line.
-RNS's RPC is internal, not a documented interface: a change fails as exit 2, never a false answer; CI re-proves the
-wire on the pinned RNS (.github/scripts/check-node-rpc.py).
+RNS's RPC is internal. An unexpected response shape gives exit 2.
+CI checks the wire protocol on the pinned RNS (.github/scripts/check-node-rpc.py).
 """
 import json
 import sys
