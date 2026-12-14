@@ -15,9 +15,9 @@ from .snapshot_memo import invalidates_snapshot
 
 class DaemonParamsMixin:
 
-    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so scan far more than is
-    # displayed and filter FIRST: "recent" means recent in time, not "within the last N log lines", so a chatty
-    # client (beacons + digipeat + RX) cannot evict a seconds-old TX.
+    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so the scan reads far
+    # more lines than are shown (the last 2000 lines / 512 KB since the floor) and filters FIRST: the feed is the
+    # last RX/TX lines of that window.
     # Bounded + no-follow; ~200 KB typical per 3 s poll, which stays cheap on a Pi.
     _FEED_SCAN_LINES = 2000
     _FEED_SCAN_BYTES = 512 * 1024
