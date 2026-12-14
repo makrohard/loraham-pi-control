@@ -1,6 +1,6 @@
 """Binary-channel install transaction — index → verify → extract → publish → probe → receipt.
 
-Pure core (no service facade): every step is a typed, bounded operation, and every failure
+Every step is a typed, bounded operation (the supporting-checkout steps take the service), and every failure
 leaves the runtime root either untouched or recoverable through the crash journal. The
 precedent for the publish half is meshcom-qemu's fetch-qemu.sh/lib-publish.sh (stage → back up
 → rename → restore-on-failure), the precedent for the verification half is lhpc's own
@@ -59,7 +59,7 @@ JOURNAL_STATES = ("prepared", "publishing", "committed")
 
 class BinaryInstallError(Exception):
     """Typed, operator-readable failure. `.remedy` names the source-channel fallback when the
-    caller should offer it (the settled decision: an explicit confirm, never a silent switch)."""
+    caller should offer it (an explicit confirm, never a silent switch)."""
 
     def __init__(self, message: str, *, remedy: str = "", offer_source: bool = True):
         super().__init__(message)
@@ -79,8 +79,8 @@ class IndexEntry:
     runtime_deps: tuple[str, ...]
     target: str
     provenance: dict            # the index's own metadata (built_from, target, os, …), verbatim
-    inputs: dict | None = None  # index-v3: {component: sha256 of its build-input sidecar}; v2: None
-    published_at: str | None = None  # index-v3: UTC YYYY-MM-DDTHH:MM:SSZ (sorts as text); v2: None
+    inputs: dict | None = None  # index-v3: {component: sha256 of its build-input sidecar}
+    published_at: str | None = None  # index-v3: UTC YYYY-MM-DDTHH:MM:SSZ (sorts as text)
 
 
 # --- index ---------------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def _open(url: str, timeout: float):
     return _open_stream(url, timeout)
 
 
-# --- L1: the test lab's mirror (DEC-W339) ------------------------------------------------------
+# --- the test lab's mirror ---------------------------------------------------------------------
 # The lab sets LHPC_BINARY_MIRROR=<dir>, filled before its lanes run; production never sets it. In mirror mode the
 # mirrored index is the root of trust (its sha256 and sizes still decide every artifact), so the mirror FAILS
 # CLOSED: a URL outside the one release, a name not in the mirror or a traversal is a typed refusal, never a live
@@ -146,7 +146,7 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
         return req
 
 
-# --- P1: a transfer failure is retried (DEC-W340) ---------------------------------------------
+# --- a transfer failure is retried ---------------------------------------------------------------
 
 _RETRY_WAITS = (0, 5, 15, 45, 120)    # the first retry at once, then growing: about 3 min while a user waits
 _DEADLINE_S = 600.0                   # one download (all its attempts and waits) ends by about then
@@ -218,8 +218,8 @@ def _once(url: str, attempt):
 
 
 def _retrying(url: str, attempt):
-    """`attempt(end)` until it succeeds, with P1's waits after a transfer failure; any other failure, the last one,
-    or the deadline ends it with the typed refusal. On a console request: one attempt (`_once`)."""
+    """`attempt(end)` until it succeeds, with the `_RETRY_WAITS` waits after a transfer failure; any other failure,
+    the last one, or the deadline ends it with the typed refusal. On a console request: one attempt (`_once`)."""
     if netbudget.fail_fast():
         return _once(url, attempt)
     end = time.monotonic() + _DEADLINE_S
@@ -376,7 +376,7 @@ class BinaryNonePaired(BinaryInstallError):
 
 
 def newest_entry(entries: list, target: str, covers) -> IndexEntry:
-    """THE binary lane's target (plan R2, D9), for install AND freshness: the newest entry for `target` by
+    """THE binary lane's target, for install AND freshness: the newest entry for `target` by
     `published_at`, proven or not; equal stamps keep the index order (newest first). No commit or build-input
     equality: the entry must name every component in `covers` (an extra one is accepted, another lhpc's wider
     spec), else the typed refusal. A malformed covered commit in ANY entry refuses the index: a clone_required
@@ -396,7 +396,7 @@ def newest_entry(entries: list, target: str, covers) -> IndexEntry:
 
 
 def is_newer(entry: IndexEntry, rec, entries) -> bool | None:
-    """`entry` is offered over the installed receipt `rec` only when it was published later (D10: a withdrawn
+    """`entry` is offered over the installed receipt `rec` only when it was published later (a withdrawn
     installed binary stays, never replaced by an older one). The installed artifact's publication time is its
     receipt's. A receipt an older lhpc wrote records none: its install time and every listed stamp of its sha (any
     of them may be a re-publication, under any target) are only upper bounds on that publication, so an entry
@@ -437,7 +437,7 @@ def download_artifact(entry: IndexEntry, dest_path) -> None:
     size BEFORE the caller may extract anything. Streaming matters: this feature exists for
     small boxes, and buffering a 50 MB artifact in RAM on a 512 MB Zero is how you OOM the
     controller before the hash could ever reject it. A failed verification removes the file.
-    A transfer failure is retried (P1, `_retrying`); each attempt starts its file, hash and count afresh."""
+    A transfer failure is retried (`_retrying`); each attempt starts its file, hash and count afresh."""
     if os.environ.get(MIRROR_ENV) and entry.url.rsplit("/", 1)[-1] != entry.filename:
         raise BinaryInstallError(f"the binary mirror serves {entry.filename} only at its own name, not {entry.url}")
 
@@ -553,7 +553,7 @@ def validate_and_extract(tar_path, stage_dir, publish_roots) -> list:
                 os.chmod(target, 0o755 if (m.mode & 0o111) else 0o644)
                 files.append(name)
             # The end marker ends the member loop, not the stream: tar pads its last record with
-            # zero bytes. Read on to EOF (closing the pipe early cut zstd off mid-write: EPIPE, a
+            # zero bytes. Read on to EOF (closing the pipe early cuts zstd off mid-write: EPIPE, a
             # nonzero exit on an intact artifact) and require every byte after the marker to be zero.
             while chunk := tf.fileobj.read(1 << 16):
                 if chunk.count(0) != len(chunk):
@@ -638,9 +638,8 @@ def clear_journal(paths: Paths) -> bool:
 
 
 def open_txn(paths: Paths, stack_id: str, txn: str, *, old_receipt=None, auth=None) -> None:
-    """Open the transaction BEFORE anything is changed — including the auth setting, which used
-    to be blanked before any journal existed (a crash then left MeshCom open-auth with nothing
-    to recover from). From here on every mutation is recorded and can be undone."""
+    """Open the transaction BEFORE anything is changed, the auth setting included: the journal holds its previous
+    value, so the recovery can put it back after a crash. From here on every mutation is recorded and can be undone."""
     if not write_journal(paths, {"state": "prepared", "stack": stack_id, "txn": txn,
                                  "roots": [], "backups": {}, "created": [], "removed": {},
                                  "dirs": {}, "created_dirs": [],
@@ -686,7 +685,7 @@ def move_clones(svc, stack_id: str, moves, locked: bool) -> tuple[list, str]:
         held = locked or comp.source.path in set(svc._binary_source_paths(stack_id))
         act = inst.adopt_source(comp, source="pinned", locked=held,
                                 force=svc._paths.resolve_source(comp.source.path).is_dir(),
-                                pinned_expected=(want, "the binary artifact's commit"))   # exact, not the pin (U9)
+                                pinned_expected=(want, "the binary artifact's commit"))   # exact, not the pin
         if act.status == "failed":
             if not new_source_active(act):         # changed nothing: nothing to move back
                 record_clone(svc._paths, comp, None)
@@ -729,7 +728,7 @@ def inspect_clones(svc, stack_id: str, spec, commits: dict, src_cmd: str):
     # artifact only overlays build OUTPUT while the run scripts live in the repo (meshcom's
     # run.sh / gps-relay.py). Adopt them first — without this the stack installs "fine" and
     # then cannot start on a box that never had the checkout. A clean checkout of ours at
-    # another commit is moved to the binary's commit by the same adoption (U9: the checkout
+    # another commit is moved to the binary's commit by the same adoption (the checkout
     # follows the binary); a dirty, foreign or unproven tree is refused.
     from .service_base import ActionResult
     _moves = []                                 # (component, the binary's commit, its commit now or "")
@@ -742,7 +741,7 @@ def inspect_clones(svc, stack_id: str, spec, commits: dict, src_cmd: str):
             if comp is None or comp.source is None:
                 continue
             dest = svc._paths.resolve_source(comp.source.path)
-            want = commits[cid]                     # U9: the commit the binary was built from
+            want = commits[cid]                     # the commit the binary was built from
             if dest.is_dir():
                 # PRESENT is not PROVEN: the artifact's binaries run scripts FROM this
                 # checkout, so a dev/stale/foreign tree would be executed by it. Require the
@@ -800,8 +799,8 @@ def journaled_clones(svc, stack_id: str, clones: dict) -> tuple[list, str]:
 def restore_clones(svc, stack_id: str, clones: dict) -> tuple[bool, str, dict]:
     """Move every checkout a rolled-back binary transaction moved back to its journaled commit, at its journaled
     path, on its journaled selector (a stable checkout stays stable). One that did not exist before stays as
-    adopted: nothing older to return to. One the manifest no longer
-    names at that path is refused by name with the journal kept: never skipped, never moved at another path. Under THAT stack's source locks, taken here (sorted;
+    adopted: nothing older to return to. One the manifest no longer names at that path is refused by name with the
+    journal kept: never skipped, never moved at another path. Under THAT stack's source locks, taken here (sorted;
     re-entrant when the install of that stack holds them): another stack's install never moves them under its own
     locks, and a busy lock refuses by name with the journal kept. (ok, why, the moved paths' ownership baseline read
     under those locks for the restored receipt, None when a record is damaged)."""
@@ -865,15 +864,15 @@ def backup_path(txn: str, rel: str) -> str:
 
 
 def displace(paths: Paths, txn: str, rels) -> dict:
-    """Move existing files aside INTO the transaction (journaled BEFORE the move). Used for the
-    previous meshtastic venv and for files only the OLD artifact owned — without this they were
-    unlinked with no way back."""
+    """Move existing files aside INTO the transaction (journaled BEFORE the move), never unlinked, so a rollback
+    puts them back: files only the OLD artifact owned, an artifact's files on a channel switch, a replaced
+    checkout's ownership record."""
     j, state = read_journal(paths)
     if state != "valid" or j is None:
         raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
-    # Any NON-DIRECTORY leaf, symlinks included: a virtualenv's `bin/python3` is a symlink, and
-    # leaving those behind made `python3 -m venv` believe the environment still existed — it then
-    # skipped ensurepip and the next step failed with "pip install failed". `os.replace` moves the symlink itself; a dangling one is moved too.
+    # Any NON-DIRECTORY leaf, symlinks included: a virtualenv's `bin/python3` is a symlink, and one left behind
+    # makes `python3 -m venv` take the environment as existing, skip ensurepip, and the next pip step fails.
+    # `os.replace` moves the symlink itself; a dangling one is moved too.
     planned = {rel: backup_path(txn, rel) for rel in rels
                if os.path.lexists(paths.under(*rel.split("/")))
                and not os.path.isdir(paths.under(*rel.split("/")))}
@@ -894,8 +893,8 @@ def displace_dir(paths: Paths, txn: str, rel_dir: str) -> bool:
     so it can neither be owned file-by-file nor emptied leaf-by-leaf through the runtime path
     guard. One rename moves it intact — no traversal, no symlink ever followed — and an unwind
     renames it straight back, which is the only way a failed provisioning can hand the operator
-    their WORKING venv again (displacing only the regular files left
-    `bin/python3` behind, `python3 -m venv` then skipped ensurepip, and pip was missing)."""
+    their WORKING venv again (displacing only the regular files would leave `bin/python3` behind, so
+    `python3 -m venv` would skip ensurepip and pip would be missing)."""
     live = paths.under(*rel_dir.split("/"))
     if not os.path.isdir(live) or os.path.islink(live):
         return False
@@ -913,7 +912,7 @@ def displace_dir(paths: Paths, txn: str, rel_dir: str) -> bool:
 def note_created_dir(paths: Paths, rel_dir: str) -> None:
     """Record a directory this transaction CREATES from nothing (a first-time venv), BEFORE the
     first command runs. `displace_dir` covers the replace case; without this, a hard crash
-    mid-provisioning left a half-built directory that no journal, receipt or recovery knew
+    mid-provisioning would leave a half-built directory that no journal, receipt or recovery knows
     about."""
     j, state = read_journal(paths)
     if state != "valid" or j is None:

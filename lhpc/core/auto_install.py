@@ -42,9 +42,8 @@ RUN_STATES = ("preparing", "running", "completed", "completed-with-failures",
 # It is an ACCEPTED outcome, not a failure — but it must never read as "installed".
 STACK_STATUSES = ("pending", "downloading", "building", "testing",
                   "success", "fail", "blocked", "skipped")
-# Per-row channel selectors the marker/plan may record. "binary" belongs here: a binary row is
-# a normal selection, and leaving it out made a completed binary run read as a MALFORMED marker
-# that blocked every later run until the operator acknowledged it (operator-reported).
+# Per-row channel selectors the marker/plan may record; a row with any other selector makes
+# `valid_marker` refuse the whole marker, so a binary row's "binary" is listed too.
 SELECTORS = ("pinned", "dev", "stable", "binary")
 TX_STATUSES = ("skipped", "pending", "running", "success", "fail")
 
@@ -428,7 +427,7 @@ def new_marker(run_id: str, mode: str, source: str, tests: bool, tx: bool,
                         "tx": {"ran": False, "ok": None, "detail": ""},
                         # Per-stack SELECTION (version/tests/tx) for the historical view. Carried only
                         # when the driver supplied it — never synthesized (a version="" would fail
-                        # valid_marker); older markers simply omit it.
+                        # valid_marker); a marker without it stays valid.
                         **({"selected": s["selected"]} if "selected" in s else {})}
                        for s in stacks]}
 
@@ -436,7 +435,7 @@ def new_marker(run_id: str, mode: str, source: str, tests: bool, tx: bool,
 def starting_run(paths: Paths, st) -> str:
     """The run id of a NEW run starting over the last run's terminal marker (or over none): its reservation is live
     (spawning/spawned/claimed, identity proven) and its own marker is not written yet; "" otherwise. While it is set,
-    the last run's outcome is not the current one (A3)."""
+    the last run's outcome is not the current one."""
     from . import procident
     if st is not None and (st.get("unsafe") or st.get("state") not in TERMINAL_OK):
         return ""
@@ -453,8 +452,8 @@ def current(paths: Paths, st):
 
 
 def tests_off(marker) -> bool:
-    """No stack of the run had its tests on (Q-B2-3 B): the page says so once and leaves every Tests cell empty. A
-    stack's own selection decides, else the run's flag (a marker from before the per-stack selection)."""
+    """No stack of the run had its tests on: the page says so once and leaves every Tests cell empty. A stack's own
+    selection decides, else the run's flag (a marker without a per-stack selection)."""
     return not any((r.get("selected") or {}).get("tests", marker.get("tests")) for r in marker.get("stacks", ()))
 
 
@@ -472,7 +471,7 @@ def valid_marker(d) -> bool:
                         and st.get("status") in STACK_STATUSES
                         and isinstance(st.get("tests"), dict)
                         and isinstance(st.get("tx"), dict)
-                        # `selected` is OPTIONAL (back-compat with pre-selection markers); when
+                        # `selected` is OPTIONAL (a marker without a per-stack selection); when
                         # present it must be complete + valid.
                         and ("selected" not in st
                              or (isinstance(st["selected"], dict)

@@ -7,8 +7,8 @@ must BLOCK automatic restoration (and gate-based evidence retirement), never loo
 
 The PLANNER is deterministic and service-free: it consumes evidence records that a service-side
 classifier has already validated (liveness, current-boot, manifest membership) and produces plan
-items. Band policy: the ownership record's band, else the manifest's fixed band; no marker is read
-(K6, 13.12.5: no running-band marker; U7: no last-start marker) — never a fallback to another TX band.
+items. Band policy: the ownership record's band, else the manifest's fixed band; no marker is read (no running-band
+or last-start marker) — never a fallback to another TX band.
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ RUN_STATES = ("running", "done", "failed", "disabled", "no-plan", "unsafe")
 
 
 def daemon_served(procs, rid: str, recorded) -> tuple[set, str]:
-    """(served bands, why) of a radio's daemon item (K8f D3 B4, G1-K8F-S4-4A B1/B2): its radio's daemon process (by id)
-    serves; it running on ANOTHER band than recorded, or an untold daemon process (which may be it) with none of its
-    own, is a why: the item fails by name and nothing is started (never a second start, never a false success)."""
+    """(served bands, why) of a radio's daemon item: its radio's daemon process (by id) serves; it running on ANOTHER
+    band than recorded, or an untold daemon process (which may be it) with none of its own, is a why: the item fails
+    by name and nothing is started (never a second start, never a false success)."""
     mine = [p for p in procs if p.kind == "id" and p.rid == rid]
-    if any(not p.band for p in mine):                    # gate 2 finding 3: an untold band is refused, never ""
+    if any(not p.band for p in mine):                    # an untold band is refused, never ""
         return set(), f"daemon@{rid} runs, but its command line names no band (no single --radio {'|'.join(known_bands.ALL)})"
     if mine and not {p.band for p in mine} & set(recorded):
         return set(), f"daemon@{rid} runs on {'+'.join(sorted({p.band for p in mine}))} MHz, recorded on {'+'.join(recorded)}"
@@ -53,7 +53,7 @@ def journal_path(paths: Paths) -> Path:
 def new_item(item_id: str, kind: str, *, target: str = "", band: str = "",
              bands: tuple[str, ...] = (), evidence_ids: tuple[str, ...] = (),
              components: tuple[str, ...] = (), rid: str = "") -> dict:
-    """A plan item; `rid` (stage L5) is the radio its stack ran on, absent for a band-less or pre-0.14.0 item."""
+    """A plan item; `rid` is the radio its stack ran on, absent for an item whose record names no radio."""
     return {"id": item_id, "kind": kind, "target": target, "band": band,
             "bands": list(bands), "evidence_ids": list(evidence_ids),
             "components": list(components),
@@ -61,19 +61,19 @@ def new_item(item_id: str, kind: str, *, target: str = "", band: str = "",
 
 
 def rid_of(value) -> str:
-    """A record's radio id when it is one (r1..r99), else "" (the record then reads as pre-0.14.0)."""
+    """A record's radio id when it is one (r1..r99), else "" (a record without a radio)."""
     return value if commands.is_rid(value) else ""
 
 
 def instance_key(stack: str, rid: str) -> str:
-    """Item 7e: a record's instance key, `<stack>@<rid>` (K4b: no slots); `<stack>` only for a record without a radio,
-    a band item from before 0.14.0 that radio_filter drops (W12)."""
+    """A record's instance key, `<stack>@<rid>`; `<stack>` only for a record without a radio (radio_filter drops
+    such an item when it has a band)."""
     return f"{stack}@{rid}" if rid else stack
 
 
 def resolve_item(svc, item) -> tuple:
-    """instances.resolve for a stack item's key, with G1-C6: a listed instance whose radio is on another band now than
-    the journal's is not started there; the item fails with the reason and the operator starts it by hand."""
+    """instances.resolve for a stack item's key: a listed instance whose radio is on another band now than the
+    journal's is not started there; the item fails with the reason and the operator starts it by hand."""
     from . import instances
     sid, inst, band, why = instances.resolve(svc, item["target"])
     if not why and band and item.get("band") and band != item["band"]:
@@ -86,8 +86,8 @@ RADIOS_INVALID_REASON = "the hardware list is not valid (broken or unreadable): 
 
 
 def radio_filter(plan, hw) -> None:
-    """D14/D15 (stage L5): a pre-0.14.0 band item (no `rid`) is not restored, W12 (nothing converted); an item whose
-    radio is gone, disabled or no longer its instance's is refused with the reason (radio_daemon.restore_plan). Both
+    """A band item without a radio (no `rid`) is not restored (nothing converted); an item whose radio is gone,
+    disabled or on another band now is refused with the reason (radio_daemon.restore_plan). Both
     move to `plan.skipped`, their evidence named. `hw` is the loaded hardware list (radios.load): when it is INVALID,
     nothing is restored and every item is skipped as RADIOS_INVALID_REASON instead, so its evidence survives for a
     later boot, as with unreadable stop intents (an ABSENT list is no radios: lasting)."""
@@ -170,7 +170,7 @@ def validate_journal(obj) -> str:
         return "run_id missing"
     if not isinstance(obj.get("boot_id"), str):
         return "boot_id wrong type"
-    # The writer's identity as its writer writes it (L24 F4): os.getpid(), and the kernel's
+    # The writer's identity as its writer writes it: os.getpid(), and the kernel's
     # start time (an int below 2**64; 0 when it could not be read). NaN, ±inf, floats, negatives
     # and 401-digit numbers are no journal lhpc wrote.
     pid = obj.get("pid")
@@ -262,7 +262,7 @@ class Evidence:
     component: str
     band: str                    # the record's own band ("" for band-less)
     launched_at: float
-    rid: str = ""                # stage L5: the radio the instance ran on ("" for band-less or pre-0.14.0)
+    rid: str = ""                # the radio the instance ran on ("" when the record names none)
     start_scope: str = ""        # "stack" / "component" / "" (never widened)
     requested_target: str = ""
 
@@ -305,9 +305,10 @@ def _band_candidates(ev: Evidence, meta: StackMeta) -> tuple[str, str]:
 
 
 def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_stack_id: str) -> Plan:
-    """Deterministic plan from CLASSIFIED evidence. One non-daemon item per instance key (7e, K4b: `<stack>@<rid>`);
+    """Deterministic plan from CLASSIFIED evidence. One non-daemon item per instance key (`<stack>@<rid>`);
     conflicts are typed ambiguities. An instance's band is its record's; items run in the order of their records'
-    `launched_at`. Daemon evidence collapses into ONE `daemon-reconcile` item, LAST."""
+    `launched_at`. Daemon evidence makes `daemon-reconcile` items, LAST: one per radio, and one over the bands of the
+    records without a radio."""
     plan = Plan()
     by_stack: dict[str, list[Evidence]] = {}
     for ev in evidence:
@@ -329,7 +330,7 @@ def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_st
             continue
         if stack_id == daemon_stack_id:
             ok_bands = {e.band for e in evs if e.band in known_bands.ALL}
-            if rid_of(evs[0].rid):            # K8f D3 B4: a radio's daemon (daemon@rN) is its own item, by its radio
+            if rid_of(evs[0].rid):            # a radio's daemon (daemon@rN) is its own item, by its radio
                 daemon_items.append(new_item(secrets.token_hex(6), "daemon-reconcile", bands=tuple(sorted(ok_bands)),
                                              evidence_ids=tuple(ev_ids), rid=evs[0].rid))
                 continue
@@ -380,7 +381,7 @@ def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_st
 
     for _key, _sid, item in sorted(orderable, key=lambda t: (t[0], t[1])):
         plan.items.append(item)
-    if daemon_evidence:                       # records without a radio (before 0.14.0): one item by band, as before
+    if daemon_evidence:                       # daemon records without a radio: one item over their bands
         plan.items.append(new_item(secrets.token_hex(6), "daemon-reconcile",
                                    bands=tuple(sorted(daemon_bands)),
                                    evidence_ids=tuple(daemon_evidence)))
