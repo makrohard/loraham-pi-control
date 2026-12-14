@@ -173,7 +173,7 @@ def require_atomic_rename(paths: Paths = None, parent: Path | None = None) -> st
         return f"cannot probe atomic rename (source parent unsafe): {exc}"
 def _ident_cmp(st, ident) -> bool:
     """dev+ino always; ctime_ns ONLY when the stored `ident` carries a third element. So a 2-element
-    (live/in-process) ident compares exactly as before, and a 3-element (v5 journal) ident also
+    (live/in-process) ident compares dev+ino only, and a 3-element (v5 journal) ident also
     enforces ctime. Length is validated by the caller."""
     if st.st_dev != ident[0] or st.st_ino != ident[1]:
         return False
@@ -455,9 +455,10 @@ def _rmtree_fd(parent_fd: int, name: str, *, allow_ipc: bool = False) -> None:
 
     `allow_ipc` additionally permits SOCKET and FIFO leaves — set ONLY for a transaction's own
     inode-bound `.prev` quarantine. A stack that runs FROM its checkout legitimately leaves a
-    runtime socket there (meshcom's `.run/gps-uart1.sock`), and refusing it aborted the archive
-    cleanup HALFWAY: the partial removal bumped `.prev`'s ctime, its recorded v5 identity could
-    never be re-proven again, and every source operation on the box stayed blocked. Block/char DEVICE nodes still fail closed — nothing legitimate creates one."""
+    runtime socket there (meshcom's `.run/gps-uart1.sock`); refusing it would abort the archive
+    cleanup halfway, after the partial removal bumped `.prev`'s ctime, so its recorded v5 identity
+    could never be re-proven and every source operation on the box would stay blocked.
+    Block/char DEVICE nodes still fail closed — nothing legitimate creates one."""
     try:
         st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)   # lstat, no-follow
     except FileNotFoundError:
@@ -718,7 +719,7 @@ def rmtree_at(paths: Paths, path: Path) -> None:
 
     Walks `path`'s parent no-follow, then removes the leaf relative to the held parent fd:
       * a MISSING leaf is a no-op;
-      * a symlink or regular-file leaf is unlinked (never followed) —       * a symlink or regular-file leaf is unlinked (never followed — the target is untouched);
+      * a symlink or regular-file leaf is unlinked (never followed — the target is untouched);
       * a directory is recursed NO-FOLLOW and rmdir'd;
       * a special/unknown leaf fails closed (`PathContainmentError`).
     A swapped/symlinked/non-directory source PARENT raises `PathContainmentError` before any

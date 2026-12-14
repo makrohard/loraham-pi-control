@@ -11,7 +11,7 @@ the meshtasticd tree a binary install replaces. Three selectors:
 `web.provenance`, beside the served root, records what is installed: version, sha256, the selector
 (kept by a bare update or rebuild) and the meshtasticd commit it was paired with. The completion
 marker is the static `.lhpc-built`, so a pin move changes nothing for a `stable`/`dev` client and
-makes a `binary` one read *behind* (D3); a daemon change makes any client read *unproven*.
+makes a `binary` one read *behind*; a daemon change makes any client read *unproven*.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ COMPONENT = "meshtastic-web"
 DAEMON = "meshtastic"
 SCRIPT = "meshtastic-web-assets.sh"
 SELECTORS = ("binary", "stable", "dev")
-OLD_ROOT_REL = "build/tools/meshtasticd/web"         # the served root before Track F C3
+OLD_ROOT_REL = "build/tools/meshtasticd/web"         # the managed root of older releases (`current_root`)
 ROOT_REL = "build/tools/meshtastic-web"
 PROVENANCE_REL = ROOT_REL + "/web.provenance"
 _PROVENANCE_MAX = 4096
@@ -82,7 +82,7 @@ def write_provenance(paths: Paths, record: dict) -> None:
 
 
 def selector(prov: dict) -> str:
-    """The installed client's selector; a record from before the selector existed is `binary`."""
+    """The installed client's selector; a record without a selector is `binary`."""
     sel = prov.get("selector", "binary")
     return sel if sel in SELECTORS else "binary"
 
@@ -146,7 +146,7 @@ def served_root(svc, inst) -> str:
 def status(svc) -> str:
     """The status/doctor line for the installed client ("" when none); "not served" when an instance's own
     `web_root` (an operator setting) makes its meshtasticd serve another directory, each such instance named
-    (K8f S4-4b2, G1-K8F-S4-D2-CTX N1: the predicate over every saved instance)."""
+    (checked over every saved instance)."""
     from . import instances
     comp = component(svc)
     if comp is None:
@@ -308,7 +308,7 @@ def record_binary(svc) -> None:
 
 def kept_index_install(svc):
     """In a build of the web component: a recorded `stable`/`dev` choice is re-resolved for
-    the installed meshtasticd instead of fetching the pin (D3: a rebuild keeps the choice).
+    the installed meshtasticd instead of fetching the pin (a rebuild keeps the choice).
     None for `binary` (the build steps run). No paired entry keeps the installed client."""
     sel = selector(read_provenance(svc._paths))
     if sel == "binary" or _FORCE_BINARY.get():

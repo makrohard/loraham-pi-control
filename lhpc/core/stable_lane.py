@@ -1,5 +1,5 @@
-"""The git lanes' targets and moves (PLAN-UPDATE-v6 U1; STABLE-LANE): Latest stable is "the latest release or tag on
-the current branch", decided by the upstream's HISTORY, never by comparing version numbers.
+"""The git lanes' targets and moves: Latest stable is "the latest release or tag on the current
+branch", decided by the upstream's HISTORY, never by comparing version numbers.
 
 The history: one bare, treeless mirror per remote AND branch (`history_dir`), fetched on every read: that branch and
 every tag, deleted ones pruned. A commit is PUBLISHED when the mirror's branch or a tag reaches it; an object the
@@ -36,7 +36,7 @@ _GITHUB_REMOTE_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:)([A-Z
 FINAL_HINT = "use --source pinned"                   # every refusal no retry changes ends with it (`is_final`)
 TRY_LATER = "releases could not be checked — try again later"
 COULD_NOT_CHECK = "could not check the installed commit's history — try again later"
-# The plan's warnings (X4): a move the user chose that goes back, sideways or away from commits not upstream.
+# The plan's warnings: a move the user chose that goes back, sideways or away from commits not upstream.
 WARN_LINE = ("the {lane} target ({label}) is {how} the installed version: its saved config/state may not match; "
              "if the stack fails: remove it, reinstall Known working")
 WARN_OWN = ("the installed commit {installed} is not on the configured branch or a tag upstream; installing deletes "
@@ -93,8 +93,8 @@ def remote_tip(run, remote: str, ref: str, timeout: float) -> str:
 
 def history_dir(paths, remote: str, branch: str):
     """The (remote, branch) history mirror: `state/stable-history-v2/<16 hex of sha256(remote NUL branch)>.git` under
-    the runtime root. A new name: an older per-remote mirror holds every branch, so a commit only a stale branch
-    reaches would still read as published there."""
+    the runtime root. One mirror per branch, not per remote: a per-remote mirror holds every branch, so a commit
+    only a stale branch reaches would read as published."""
     return paths.under("state", "stable-history-v2", hashlib.sha256(f"{remote}\0{branch}".encode()).hexdigest()[:16]
                        + ".git")
 
@@ -136,8 +136,8 @@ def fetch_history(run, remote: str, branch: str, paths) -> tuple:
 
 
 def _forget_gone(run, mirror, remote: str, branch: str) -> bool:
-    """The branch is gone upstream: its cached tip moves to `refs/gone/` (kept as history, never as publication: G2
-    R2 B1) and the copy's tags are read again, so only refs the upstream still has count. False: not done."""
+    """The branch is gone upstream: its cached tip moves to `refs/gone/` (kept as history, never as
+    publication) and the copy's tags are read again, so only refs the upstream still has count. False: not done."""
     tip = _git(run, mirror, "rev-parse", "--verify", "-q", lane_ref(branch))
     if tip.returncode == 0 and (_git(run, mirror, "update-ref", f"refs/gone/{branch}", tip.stdout.strip()).returncode
                                 or _git(run, mirror, "update-ref", "-d", lane_ref(branch)).returncode):
@@ -270,7 +270,7 @@ def contains(run, mirror, src, installed: str, target: str) -> bool | None:
     badge and the routine update's "not newer" both ask this, always of `installed` (never the live HEAD). Full history
     decides, never a missing object: the mirror when it holds the installed commit; else the checkout: the target
     found in the installed commit's past = contained; a "no" (target absent, or not found in that past) only from a
-    full clone, a shallow checkout's cut history cannot tell (G2-STABLELANE-S1 B1)."""
+    full clone, a shallow checkout's cut history cannot tell."""
     if installed == target:
         return True
     if mirror is not None and (known := _is(run, mirror, target, installed)) is not None:
@@ -353,7 +353,7 @@ def warning(lane: str, how: str, label: str, installed: str, own=()) -> str:
 def keeps(run, paths, src, comp, remote: str, selector: str, frozen: str) -> str:
     """Why auto-install leaves the installed source at `src` where it is ("" = it moves to its target, `frozen` or
     the pin): it already holds the target, or the target is back, sideways or over commits that are not upstream (a
-    move only the user names), or that cannot be read. Auto-install never moves a source back or sideways (P-5)."""
+    move only the user names), or that cannot be read. Auto-install never moves a source back or sideways."""
     target = frozen or (comp.source.pin_commit if selector == "pinned" else "")
     if not target or comp.source.artifact:
         return ""
@@ -416,7 +416,7 @@ def update_gate(run, paths, items, source: str, remote_of):
                                    f"this box holds no history placing the pin: nothing moves; {way}"))
                 elif how != "forward":                                      # back, sideways, over own commits
                     kept[path] = f"  {c.id}: upstream branch {branch!r} gone; kept {installed[:9]}; {way}"
-                    #                  a plain Update moves only forward (his rule); forward: the adoption's pin below
+                    #                  a plain Update moves only forward; forward: the adoption's pin below
             if not want:
                 continue                                   # no pin / dev unreachable: the adoption's own policy
                 #                                            (dev falls back to the pin, disclosed)
@@ -433,7 +433,7 @@ def update_gate(run, paths, items, source: str, remote_of):
                 refused.append(f"  {c.id}: {COULD_NOT_CHECK}")
                 continue
             if has:
-                if installed != want:                      # ahead of it: kept; at it: the plan as before (no move)
+                if installed != want:                      # ahead of it: kept; at it: nothing to move
                     kept[path] = (f"  {c.id}: the {lane} target ({label}) is not newer than the installed version: "
                                   f"kept (to install it anyway: --source {lane})")
                 continue

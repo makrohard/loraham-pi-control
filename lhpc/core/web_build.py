@@ -1,9 +1,9 @@
 """The console Build's components: one round of the build plan, after the same GUI decision `lhpc build` takes.
 
-W205: `lhpc build voice` skipped voice's GTK app on a box without GTK (its GUI preflight), but the console's
-Build, a detached job per component, never asked and ran the GTK app's step, which failed in pkg-config.
-A component whose GUI-only requirement is absent here (`gui_unavailable_components`) cannot be built: an
-`optional` or `gui_optional` one is skipped and named, a mandatory one refuses the build.
+The console's Build runs a detached job per component, so it asks here what `lhpc build`'s GUI preflight asks
+(voice's GTK app on a box without GTK). A component whose GUI-only requirement is absent here
+(`gui_unavailable_components`) cannot be built: an `optional` or `gui_optional` one is skipped and named, a
+mandatory one refuses the build.
 """
 from __future__ import annotations
 

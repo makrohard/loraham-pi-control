@@ -38,7 +38,7 @@ ALL_UNITS = (WEB_UNIT, HELPER_UNIT, PATH_UNIT, NGINX_UNIT, RESTART_UNIT, RESTART
 WEB_LOG_REL = ("logs", "lhpc-web.log")
 HELPER_LOG_REL = ("logs", "lhpc-selfupdate.log")
 BOOT_RESTORE_LOG_REL = ("logs", "lhpc-boot-restore.log")
-# The controller's long-lived logs the console's pass caps like a start log (A1): the four unit logs
+# The controller's long-lived logs the console's pass caps like a start log: the four unit logs
 # (every `append:` path of the units here and in deploy/*.service) and nginx's two (`webserver._ERR_LOG`
 # and `_ACC_LOG`; a test keeps both lists in step). A FIXED list: it can never pick up an RF or job log.
 CONTROLLER_LOGS = ("lhpc-web.log", "lhpc-selfupdate.log", "lhpc-boot-restore.log",
@@ -400,8 +400,8 @@ _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT
 # of the templates above (old, new). RELEASED: a variant a release shipped, so a box can carry it
 # (here 0.12.0/0.12.1's units and 0.13.0..0.14.6's, which hold ProtectKernelModules=; Ubuntu 26.04
 # refuses it in a user unit). STAGED: a variant the next release will ship, never shipped yet (none
-# today). An
-# installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
+# today).
+# An installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
 # runs on it, so a box updated from or to that release restores before `lhpc self-update
 # --repair-integration` rewrites this version's. No replacement text contains a brace (the template
 # is formatted after the edits), and each edit matches its template exactly once; a variant whose
@@ -469,7 +469,7 @@ def render_compatible(kind: str, root: str, checkout: str, venv: str):
 
 def _is_compatible(kind: str, text: str, root: str, checkout: str, venv: str) -> bool:
     """`text` is another release's unit for this deployment (any variant). Never raises: any
-    problem with those renders reads as no match (the caller then classifies as before)."""
+    problem with those renders reads as no match (the caller then classifies it as a mismatch)."""
     try:
         return any(text == other for _mark, other in render_variants(kind, root, checkout, venv))
     except Exception:

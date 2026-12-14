@@ -1,6 +1,6 @@
 """USB radios on the host: the udev rule text from the radio model table, the sysfs scan of
-the sticks, the device-node access check and the data of the doctor's host lines. Pure functions over an
-injectable root (sysfs defaults to /sys); unused until the USB bootstrap and doctor (stage L7).
+the sticks, the device-node access check and the data of the doctor's host lines. Read-only functions over an
+injectable root (sysfs defaults to /sys).
 
 Every probe returns an explicit `Probe` (PRESENT / ABSENT / UNKNOWN), never a bool, None or an empty
 container, and an unreadable value is UNKNOWN, never ABSENT: only a missing `product` or `serial` file is
@@ -27,7 +27,7 @@ CH341_MODULE = "spi_ch341"
 CH341_DRIVER = "spi-ch341"
 USB_TRANSPORT = "usb-ch341"
 LIBUSB_SONAME = "libusb-1.0.so.0"
-# No module blacklist and no `modprobe -r` (W226): the daemon's CH341 library detaches the kernel driver of a stick
+# No module blacklist and no `modprobe -r`: the daemon's CH341 library detaches the kernel driver of a stick
 # it opens (at libpinedio b0694ec8: of every 1a86:5512 it visits while it searches for its serial), so no host-wide
 # blacklist is needed and CH341 bridges of other ids keep their driver.
 RELOAD_COMMANDS = (("udevadm", "control", "--reload-rules"),
@@ -233,7 +233,7 @@ def stick_on_port(found: Scan, model, port) -> Probe:
 
 
 def precheck_serialless(found: Scan, model, port) -> Precheck:
-    """The start pre-check of a serial-less radio row on its stored `port` (A:177-178): REFUSE when no stick
+    """The start pre-check of a serial-less radio row on its stored `port`: REFUSE when no stick
     of the model is there, when the stick there reports a sysfs serial (the row must be re-bound by that
     serial; nothing re-binds it here), or when a second stick without a sysfs serial is attached, naming the
     ports; UNCERTAIN when a device cannot be read (it may be a second stick); else PROCEED to the daemon's

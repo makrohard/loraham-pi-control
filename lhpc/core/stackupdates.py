@@ -2,7 +2,7 @@
 
 A peer of `selfupdate.py`, for the SAME reason: the probe that answers "is this component's
 installed source behind its remote?" runs `git ls-remote`, and no GET route may run a network
-command (P0.6, `tests/test_web.py::test_get_routes_make_no_network_calls`). So the probe writes a
+command (`tests/web/test_web.py::test_get_routes_make_no_network_calls`). So the probe writes a
 cached marker and GET pages read only that.
 
 TRUTHFULNESS: every entry records the local head it was computed against (`local_head_at_check`).
@@ -38,7 +38,7 @@ LHPC_FIRST = "lhpc_first"            # at this LHPC's pin, and the fetched next 
 
 _STORED = frozenset({UNKNOWN, UP_TO_DATE, BEHIND, ERROR, LHPC_FIRST})
 # `source-check --json` always names these stack lists; an older self-updating process reads exactly these (any other
-# key is a later release's) and gives the lines in this order, plan rule R4's.
+# key is a later release's) and gives the lines in this order.
 SWEEP_LINES = (("Stacks with an update: {}.", "stacks_behind"),
                ("Stacks that need LHPC updated first: {} (lhpc self-update --apply).", "stacks_lhpc_first"),
                ("Could not check every source of: {}.", "stacks_unchecked"))
@@ -66,7 +66,7 @@ def _is_int(v) -> bool:
 
 
 def _is_stamp(v) -> bool:
-    """A time stamp: a non-negative int below 2**63 (L24 F7, as selfupdate's)."""
+    """A time stamp: a non-negative int below 2**63 (as selfupdate's)."""
     return _is_int(v) and 0 <= v < 1 << 63
 
 
@@ -158,7 +158,7 @@ def effective_status(entry, current_head: str, key: str) -> str:
     longer installed and must NOT be shown — neither its green nor its yellow. Returns `unchecked`.
     The ONE rule for every reader: a verdict stands only on every input it was computed from. `lane_key` (see
     `lane_key`) holds the rest; it is compared whole, never parsed: another, a missing or a malformed key reads
-    `unchecked` (also an entry written before the key existed). `unknown` ("nothing to compare") stands on the same
+    `unchecked`. `unknown` ("nothing to compare") stands on the same
     rule, its head and key maybe empty: once the source is installed or its remote changes it reads `unchecked`."""
     if not isinstance(entry, dict):
         return UNCHECKED
@@ -193,7 +193,7 @@ def lane_key(svc, comp, binary: bool, lhpc: tuple[str, str]) -> str:
     rec, pin, remote = source_registry.read_record(svc._paths, comp.source.path), pinned_target(svc._paths, comp), \
         svc._effective_remote(comp)
     if rec is not None and rec.selector == "stable" and not comp.source.artifact:
-        return f"stable {remote} {comp.source.branch}"           # the target is the branch's (STABLE-LANE O1)
+        return f"stable {remote} {comp.source.branch}"           # the target is the branch's
     return f"pinned {remote} {pin} {lhpc[0]} {lhpc[1]}" if pin else f"dev {remote} {comp.source.dev_branch or 'HEAD'}"
 
 
@@ -201,7 +201,7 @@ def source_words(lane: str, status, why: str = "", ahead: bool = False) -> tuple
     """(source, profile) for `lhpc status`, `status --versions` and the info card: a clean checkout reads its lane
     verdict, a binary install `binary, <verdict>`, with the check's reason when it has one; a candidate only on
     "update available"; a Known working checkout that contains its pin but is not at it (`ahead`) "ahead of the pin"
-    (no update, STABLE-LANE P-3). The probe's own facts (dirty, missing) stay."""
+    (no update). The probe's own facts (dirty, missing) stay."""
     state = status.source_state.value
     if state not in ("match", "differs", "binary"):
         return state, status.profile_state.value
@@ -219,7 +219,7 @@ def verdicts(svc, snapshot) -> dict:
             st, entry = ss.components[comp.id], comps.get(comp.id) or {}
             v = effective_status(entry, st.source_head or "", lane_key(svc, comp, st.source_state.value == "binary", lhpc))
             ahead = v == UP_TO_DATE and st.source_state.value == "differs" and entry.get("lane_key", "").startswith(
-                "pinned ")                                # contains the pin, HEAD elsewhere (P-3)
+                "pinned ")                                # contains the pin, HEAD elsewhere
             out[comp.id] = (v, *source_words(v, st, entry.get("why", "") if v == ERROR else "", ahead))
     return out
 
@@ -229,9 +229,9 @@ def pinned_target(paths: Paths, comp) -> str:
 
     A bare Update of a pinned source is "Known working": the manifest pin. A source follows the pin when
     its ownership record says it was installed from the `pinned` selector; one from dev or stable follows
-    its branch, and one without a valid record keeps the branch tip as before.
+    its branch, and one without a valid record follows the branch tip.
     The freshness check compares the head with this commit instead of the branch tip, which a pinned source
-    never reaches, so an Update offered there could never clear itself (W204, W208)."""
+    never reaches, so an Update offered there could never clear itself."""
     from . import source_registry
     spec = getattr(comp, "source", None)
     if spec is None or spec.artifact:
@@ -267,7 +267,7 @@ def next_lhpc_pins(paths: Paths, run, lhpc: tuple[str, str]) -> dict:
     `lhpc` (`lhpc_heads`, the same pair the lane key holds), read with `git show` in this checkout (local, no network),
     only when it is strictly ahead of the recorded running head and the checkout is still at that head. {} for no
     cache, no checkout, a head not ahead, a checkout moved since, or a manifest that cannot be read: no hint, never
-    "could not check" (plan row U6)."""
+    "could not check"."""
     import tomllib
 
     from . import selfupdate

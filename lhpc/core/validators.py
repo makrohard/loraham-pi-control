@@ -1,7 +1,7 @@
 """Input validation — the single place every user-controlled value is type-checked
 before it is persisted to config or substituted into a command.
 
-This is the remediation for shell injection and path escape: a value that fails
+This guards against shell injection and path escape: a value that fails
 validation never reaches the filesystem or a shell. `shlex.quote()` is deliberately
 NOT relied upon — values are validated by type and rejected, not quoted.
 
@@ -64,7 +64,7 @@ def safe_text(value, *, max_len: int = MAX_LEN, field: str = "value") -> str:
 
 
 # YOURCALL is the shell-safe replace-me token the refusal hints print — pasting a hint
-# verbatim must never yield a transmitting identity (bare "YOURCALL" passed
+# verbatim must never yield a transmitting identity (bare "YOURCALL" fits
 # the voice shape).
 _PLACEHOLDER_BASES = ("N0CALL", "XX0XXX", "YOURCALL")
 
@@ -85,14 +85,10 @@ def callsign_base(value, *, field: str = "operator callsign", allow_empty: bool 
         if allow_empty:
             return ""
         raise ValidationError(f"{field}: required")
-    # THE INTERSECTION every licensed stack accepts (a digit-less
-    # "ABCDEF" saved globally, then MeshCom refused it and both printed remedies were the
-    # same invalid string). MeshCom's firmware requires the digit-bearing amateur structure
-    # (prefix, digit(s), 1-3 suffix letters) — every real base callsign has it, so nothing
-    # legitimate is lost by requiring it here.
-    # Suffix 1-3 letters — the INTERSECTION the global must satisfy, because MeshCom's pinned
-    # firmware accepts at most three (widening this to 4 let a global be set that
-    # MeshCom would reject, so an "inheritable" global was not actually inheritable everywhere).
+    # THE INTERSECTION every licensed stack accepts: MeshCom's firmware requires the digit-bearing
+    # amateur structure (prefix, digit(s), 1-3 suffix letters) — every real base callsign has it,
+    # so nothing legitimate is lost by requiring it here — and its pinned firmware accepts at most
+    # three suffix letters, so a 4-letter suffix would give a global MeshCom cannot inherit.
     _reject_placeholder(s, field)          # named as a placeholder, not refused on shape
     if not re.fullmatch(r"[A-Z0-9]?[A-Z]?[0-9]+[A-Z]{1,3}", s) or not (3 <= len(s) <= 6):
         raise ValidationError(
@@ -210,8 +206,8 @@ def cidr(value, *, field: str = "cidr", allow_ipv6: bool = False) -> str:
     canonical network form (`192.168.0.5/24` -> `192.168.0.0/24`) via stdlib `ipaddress`.
 
     IPv6 remote CIDRs are REJECTED by default (the webserver's explicit IPv6 policy: `::1`
-    loopback is honored for LOCAL access only; remote IPv6 exposure is not supported this
-    milestone). A prefix length is REQUIRED — a bare address is rejected, so a config can
+    loopback is honored for LOCAL access only; remote IPv6 exposure is not
+    supported). A prefix length is REQUIRED — a bare address is rejected, so a config can
     never silently widen to a single host or (worse) a default route. `0.0.0.0/0` parses
     here (it is a syntactically valid CIDR); the DANGER of exposing it is gated by an
     elevated confirmation in the service/adapters, not by this syntactic check."""
@@ -434,7 +430,7 @@ _NAMED = {
     "callsign_voice": callsign_voice,
     "callsign_meshcom": callsign_meshcom,
     "path": path_value,
-    # the daemon's RF-log path: its raw template is checked whole in commands.expand_argv (W7-8); the value it then
+    # the daemon's RF-log path: its raw template is checked whole in commands.expand_argv; the value it then
     # takes after substitution is a path
     "rflog": path_value,
     "aprs_filter": aprs_filter,

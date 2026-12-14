@@ -38,7 +38,7 @@ class PreparedStart:
     optional_ids: frozenset
     gui_optional_ids: frozenset
     nonmain_interactive_ids: frozenset
-    inst: object = None   # item 7c2: the instance (commands.Instance) being started; None = the template (no radio)
+    inst: object = None   # the instance (commands.Instance) being started; None = the template (no radio)
 
     @property
     def target_is_stack(self) -> bool:
@@ -73,8 +73,8 @@ class StartRun:
     daemon_launched: set
     life: object
     pre_marker: object
-    skipped: list = dataclasses.field(default_factory=list)   # Q11b: the optional parts a stack start skipped, why
-    joined: str = ""             # B5: the radio this start joins to the running Reticulum node ("" = none)
+    skipped: list = dataclasses.field(default_factory=list)   # the optional parts a stack start skipped, why
+    joined: str = ""             # the radio this start joins to the running Reticulum node ("" = none)
 
 
 def verify_start(prep: PreparedStart, results, presented) -> tuple[list[str], list[str]]:

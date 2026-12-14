@@ -1,11 +1,11 @@
-"""The bounded system-service calls of bootstrap-deps.sh (BOOTSTRAP-RETRY-TABLES-v5, decision LBS-D10), as shell text.
+"""The bounded system-service calls of bootstrap-deps.sh, as shell text.
 
 Every retried `systemctl` call runs under `timeout`; a call that timed out is retried only after the state it was
 meant to reach has been read again; the bounds are measured on the first field of /proc/uptime (monotonic, checked),
 never on the wall clock, because the run restarts chrony. Exit 12 is the helper's own plumbing (its files, its
 clock, `timeout` itself), so it never shares a code with a meaningful status.
 
-The values were measured on box H (systemd 257, evidence-lhpc-0.14.0/BOOTSTRAP-RETRY-measure-H): `list-unit-files
+The values were measured on systemd 257: `list-unit-files
 UNIT` is rc 0 with a line when present and rc 1 with nothing when absent; `show --property=UnitFileState
 --property=ActiveState --value` is rc 0 for every unit (an absent one prints an empty UnitFileState) and prints the
 two values in its own order, so each value is classified by the set it belongs to; a dead bus is rc 1 with
@@ -13,14 +13,14 @@ two values in its own order, so each value is classified by the set it belongs t
 """
 from __future__ import annotations
 
-# The named constants (section 2), each overridable by the environment variable of the same name for tests.
+# The named constants, each overridable by the environment variable of the same name for tests.
 CONSTANTS = (("SVC_CALL_BOUND_S", 90), ("SVC_RETRIES", 4), ("SVC_RETRY_PAUSE_S", 5), ("SVC_READ_BOUND_S", 60),
              ("SVC_KILL_GRACE_S", 5), ("SVC_READS_PER_CHECK_D", 2), ("SVC_READS_PER_CHECK_R", 1),
              ("SVC_SCRIPT_BOUND_S", 1800))
 
 
 def parent_lines() -> list[str]:
-    """The bash helper of the parent script, placed once immediately before the first systemctl call (L1).
+    """The bash helper of the parent script, placed once immediately before the first systemctl call.
 
     Usage errors in an override are exit 2; a missing `timeout`, an unreadable clock or a helper file that cannot be
     made are exit 12; neither can occur under --dry-run or -h, which exit before this point."""
@@ -132,9 +132,9 @@ def parent_lines() -> list[str]:
 
 
 def _state_lines() -> list[str]:
-    """The reads that decide a unit's state and the disable built on them (rows 1-5, 8, 12-17, 30), on the forms
-    measured on box H: `list-unit-files UNIT` (present rc 0 with a line, absent rc 1 with nothing on either stream,
-    a dead bus rc 1 with "Failed to connect"), and one `show` of UnitFileState and ActiveState (rc 0, the two values
+    """The reads that decide a unit's state and the disable built on them, on the forms measured on
+    systemd 257: `list-unit-files UNIT` (present rc 0 with a line, absent rc 1 with nothing on either stream, a dead
+    bus rc 1 with "Failed to connect"), and one `show` of UnitFileState and ActiveState (rc 0, the two values
     in systemd's order, so each is placed by the set it belongs to; an absent unit has no UnitFileState)."""
     uf_todo, uf_done = "enabled|enabled-runtime|linked|linked-runtime", "disabled|masked|masked-runtime"
     return [

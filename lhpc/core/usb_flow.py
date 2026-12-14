@@ -1,5 +1,5 @@
 """The consumers of the USB library (`usb_access`): the start pre-check, the bootstrap's USB block and its
-copybox, the doctor's USB host lines and the Hardware section's USB choices and bind (INTERFACE-B5-W1 a7f4b2dd, with the binding answers of INTERFACE-B5-W1-NOTE-1).
+copybox, the doctor's USB host lines and the Hardware section's USB choices and bind.
 
 Every decision here is pure: it reads no file and runs no command unless its docstring says so. The service
 and web wiring that calls it stays outside. Tri-state answers are `usb_access.Probe`; UNKNOWN is never taken
@@ -41,8 +41,8 @@ from lhpc.core.usb_access import (
 
 USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 SCAFFOLD_USER = "$OP"
-BLOCK_EXIT = 13                 # the USB block's own file or command failure (B5-D2)
-GROUPS_EXIT_LINE = '[ -z "$_GROUPS_FAILED" ] || exit 7'      # NOTE-2: rc 0 on success, 7 on a failed grant
+BLOCK_EXIT = 13                 # the USB block's own file or command failure
+GROUPS_EXIT_LINE = '[ -z "$_GROUPS_FAILED" ] || exit 7'      # rc 0 on success, 7 on a failed grant
 SETUP_FILE = ("state", "usb-setup", "usb-setup.sh")
 BOUND_CAP = 64                  # bytes of input bound_text writes
 _COPYBOX_PATH_RE = re.compile(r"[A-Za-z0-9._/+-]+")    # a path the copybox line can quote as it stands
@@ -70,7 +70,7 @@ class Copybox:
 
 @dataclass(frozen=True)
 class UsbProbes:
-    """The doctor's probes, each bound by the caller to LIB's function with its paths and groups."""
+    """The doctor's probes, each bound by the caller to `usb_access`'s function with its paths and groups."""
     scan: object
     rule_state: object
     ch341_module: object
@@ -120,10 +120,10 @@ def _refuse(reason, ports=(), copybox=False) -> Verdict:
     return Verdict("refuse", reason, tuple(ports), copybox)
 
 
-# ---- Table P: the start pre-check ---------------------------------------------------------------------
+# ---- the start pre-check ------------------------------------------------------------------------------
 
 def bound_text(serial: str) -> str:
-    """The serial as BOUND writes it: each byte outside 0x21-0x7E, and `%`, as `%XX`; at most 64 input bytes."""
+    """The serial as the daemon's `BOUND=` status field writes it: each byte outside 0x21-0x7E, and `%`, as `%XX`; at most 64 input bytes."""
     data = serial.encode("utf-8")[:BOUND_CAP]
     return "".join(chr(b) if 0x21 <= b <= 0x7E and b != 0x25 else f"%{b:02X}" for b in data)
 
@@ -136,7 +136,7 @@ def _node_text(device) -> str:
 
 
 def _precheck_verdict(pc, port) -> Verdict:
-    """LIB's REFUSE and UNCERTAIN outcomes as a refusal."""
+    """`usb_access`'s REFUSE and UNCERTAIN outcomes as a refusal."""
     ports = ", ".join(pc.ports)
     texts = {
         Reason.NO_STICK_ON_PORT: f"no stick on port {port}: plug the stick into port {port}",
@@ -152,7 +152,7 @@ def _precheck_verdict(pc, port) -> Verdict:
 
 
 def start_precheck(radio, model, scan_fn, access_fn) -> Verdict:
-    """The verdict on starting `radio` (Table P). Never raises."""
+    """The verdict on starting `radio`. Never raises."""
     try:
         transport = getattr(model, "transport", None)
         if transport == "spi":
@@ -172,14 +172,14 @@ def start_precheck(radio, model, scan_fn, access_fn) -> Verdict:
             return _refuse(f"USB pre-check failed: the access check gave {access!r}, not a Probe")
         if access is Probe.ABSENT:
             return _refuse(f"no access to {_node_text(device)}", (port,), copybox=True)
-        return _proceed(ports=(port,))          # PRESENT, or UNKNOWN: the daemon decides (P11)
+        return _proceed(ports=(port,))          # PRESENT, or UNKNOWN: the daemon decides
     except UsbTableError as exc:
         return _refuse(f"the model table's row {getattr(model, 'id', '?')} is not usable: {exc}")
     except Exception as exc:
         return _refuse(f"USB pre-check failed: {exc}")
 
 
-# ---- Table B / C: the bootstrap's USB block and the copybox ---------------------------------------------
+# ---- the bootstrap's USB block and the copybox --------------------------------------------------------
 
 _WRITE_FN = (
     "_lhpc_usb_write() {    # <dir> <path> <text>: a temp file in <dir>, mode 0644, renamed into place",
@@ -199,7 +199,7 @@ def _account_ok(user) -> bool:
 
 def usb_setup_text(user, models, *, root="/", standalone=False, root_env=None) -> str:
     """The USB block, built on `host_setup(models)`: the udev rule file, the udevadm reload and trigger, and the
-    plugdev grant; no module blacklist (W226). `user` is "$OP" (the scaffold) or a literal account name, else
+    plugdev grant; no module blacklist. `user` is "$OP" (the scaffold) or a literal account name, else
     ValueError. `root_env` (the bootstrap's form, "$OP" only) names a shell variable that prefixes every path at run
     time instead of `root`, and runs udevadm only on a running system with a running udev (`$SYSTEMD_RUNDIR` and
     udevd's control socket `$UDEV_CONTROL` exist): on an image build, booted or not, no udevd runs and udev reads the
@@ -257,7 +257,7 @@ def _copybox_refused(reason, path="") -> Copybox:
 
 
 def _holds(target: Path, data: bytes) -> bool:
-    """B6-D: True only when `target` is a regular file (never through a link) holding exactly `data`; anything else
+    """True only when `target` is a regular file (never through a link) holding exactly `data`; anything else
     differs and is rewritten. O_NONBLOCK: a FIFO there never hangs the open; the fd is closed on every path."""
     try:
         fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -299,7 +299,7 @@ def _write_atomic(target: Path, data: bytes) -> None:
 
 
 def copybox(paths, user, models) -> Copybox:
-    """Write the standalone block to `<runtime>/state/usb-setup/usb-setup.sh` when it is missing or differs (B6-D)
+    """Write the standalone block to `<runtime>/state/usb-setup/usb-setup.sh` when it is missing or differs
     and give the one copybox line that checks its sha256 before it runs it. A refusal carries an empty line. Never
     raises for the file system; a failed write is logged."""
     if not _account_ok(user):
@@ -332,7 +332,7 @@ def copybox(paths, user, models) -> Copybox:
     return Copybox("ready", path, sha, f"sudo sh -c '{body}'", "")
 
 
-# ---- Table D: the doctor's USB host lines -------------------------------------------------------------
+# ---- the doctor's USB host lines ----------------------------------------------------------------------
 
 DOCTOR_TEXTS = {
     "unknown_transport": "unknown transport on {rid}",
@@ -420,7 +420,7 @@ def _presence_line(rid, p) -> Finding:
 
 
 def _stick_lines(found, models_used, probes) -> list:
-    """D-3 binding and D-7 node access per stick of a configured model, and each unreadable device."""
+    """The binding and node-access lines per stick of a configured model, and each unreadable device."""
     out = []
     for device in found.devices:
         judged = [match(device, m) for m in models_used]
@@ -489,7 +489,7 @@ def _doctor_lines(rows, models, probes) -> list:
 
 
 def radio_presence(radio, model, found) -> Presence:
-    """Is the radio's stick attached (D-8): a serial-less row by its port, a serial row by the one stick whose
+    """Is the radio's stick attached: a serial-less row by its port, a serial row by the one stick whose
     serial starts with the row's first 8 characters. ABSENT only when every device is judged."""
     if not radio.usb_serial:
         state = stick_on_port(found, model, radio.usb_port)
@@ -518,7 +518,7 @@ def radio_presence(radio, model, found) -> Presence:
     return Presence(Probe.ABSENT)
 
 
-# ---- Table U: the Hardware section's USB choices and bind -------------------------------------------------
+# ---- the Hardware section's USB choices and bind ------------------------------------------------------
 
 def _serial_refusals(serial, model) -> list:
     """Why the hardware list's save rules refuse `serial` on a row of `model` ([] when they take it)."""
@@ -546,7 +546,7 @@ def _choice(device, model) -> Choice | None:
 
 
 def usb_choices(found, model) -> Choices:
-    """The sticks of `model` the Hardware section offers to bind (U-1, U-2, U-3, U-8)."""
+    """The sticks of `model` the Hardware section offers to bind."""
     if found.listing is not Probe.PRESENT:
         return Choices(Probe.UNKNOWN, "USB devices cannot be listed: the device directory cannot be read", ())
     try:
