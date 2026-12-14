@@ -447,8 +447,8 @@ class BuildOpsMixin:
                 # A stack with its OWN identity is judged by THE identity gate, per band. An
                 # explicit local value that the current rules reject must REFUSE, never fall back
                 # to the global: `effective_identity` returns "" both when no local value exists
-                # and when one exists but is invalid, and treating those alike would transmit under a
-                # callsign the operator did not configure.
+                # and when one exists but is invalid, and treating those alike would transmit under
+                # the global callsign despite an invalid local override.
                 ok, _fields, msg = self.enforce_identity(target, b)
                 if not ok:
                     return ActionResult(

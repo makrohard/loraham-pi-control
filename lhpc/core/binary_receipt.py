@@ -11,8 +11,8 @@ valid, the stack's covered components count as installed from binary (no clone, 
                   as absent: it blocks destructive work.
 
 Transaction ids are opaque: supersession is a difference from the baseline, never "newer than". File hashes are
-checked only by `verify_files`, before destructive work (replacement, channel switch, uninstall, clean), never on a
-status read.
+checked by `verify_files`: before destructive work (replacement, channel switch, uninstall, clean) and when the SPI
+check reads a component's installed commit (spi_mode), never by the four-state read (`receipt_state`).
 """
 
 from __future__ import annotations
@@ -260,7 +260,7 @@ def sha256_file(paths: Paths, rel: str) -> str:
 
 def verify_files(paths: Paths, rec: BinaryReceipt) -> tuple[bool, list]:
     """Strict check before destructive work: every recorded regular file must still hash as recorded.
-    Returns (ok, mismatches). Not part of `receipt_state`, so a status read never hashes."""
+    Returns (ok, mismatches). Not part of `receipt_state`, so the four-state read never hashes."""
     bad = []
     for rel, want in sorted(rec.file_hashes.items()):
         got = sha256_file(paths, rel)

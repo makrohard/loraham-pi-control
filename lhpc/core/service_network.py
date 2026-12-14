@@ -1216,9 +1216,8 @@ class NetworkOpsMixin:
                     rec = {}
                 if not isinstance(rec, dict):
                     rec = {}
-                # Sample the AP BEFORE the interval check, not after it: a client that associates AND
-                # leaves inside one interval leaves a trace, so the retry does not tear the AP down
-                # the moment the interval expires, which is exactly the case the grace exists for.
+                # Sample before the interval check so a client observed during the
+                # interval gets the full departure grace.
                 # ONE sample per automatic pass, reused by the decision below: `iw` must not run
                 # twice on an interval-due pass.
                 #

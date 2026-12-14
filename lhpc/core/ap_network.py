@@ -155,7 +155,7 @@ def ap_start_gate(svc) -> ActionResult | None:
                                 details=[f"  {cmd}", "  then make the firewall's AP rules live"],
                                 next_commands=[cmd, *svc._fw_apply_lines()], data={"reason": REASON_DIFFERS})
         if not iface or saved != cand or not svc._fw_ap_live(iface, cand):
-            gap = svc.ap_firewall_gap()          # the profile already on the candidate
+            gap = svc.ap_firewall_gap()          # use the gap message if the profile already has the candidate
             line = (f"{gap['line']} — the box stays on its current network" if gap and gap["cidr"] == cand
                     else f"the firewall's AP rules are not saved and live for {cand}")
             return ActionResult(False, f"Cannot switch to AP: {line}",

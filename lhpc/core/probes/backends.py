@@ -191,7 +191,7 @@ _FIXED_ENV = {
 }
 # Forward ONLY vars a managed build step actually reads, never a wildcard LHPC_*: build-qemu.sh does not read
 # LHPC_QEMU_TARBALL (fetch-qemu.sh's own input), so forwarding it would imply `lhpc build meshcom` honours it.
-# LHPC_QEMU_MIN_FREE_INODES is build-qemu.sh's inode-preflight knob: btrfs/xfs/overlay report `df -i` favail as 0,
+# LHPC_QEMU_MIN_FREE_INODES is build-qemu.sh's inode-preflight knob: btrfs/xfs/overlay can report `df -i` favail as 0,
 # where the default 200000 check aborts; unset (a real Pi), the guard is unchanged. LHPC_MESHTASTIC_WEB_TARBALL is
 # meshtastic-web-assets.sh's offline input (a local build.tar, verified against the same sha256 pin; the test lab
 # sets it). PLATFORMIO_BUILD_CACHE_DIR is PlatformIO's build cache: set, every PlatformIO build shares it; unset,

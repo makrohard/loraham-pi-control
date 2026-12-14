@@ -37,7 +37,7 @@ def verdict(kernel: dict | None, now: float | None = None) -> tuple[bool, str]:
 
     File mtimes are NOT an input: they were written by the same possibly-wrong clock. A CRL minted while
     the clock was a year fast has an mtime a year ahead, so an mtime floor would reject the corrected time,
-    and CRL repair (which needs a verified clock) could never replace the file locking the operator out.
+    and would block CRL repair until the clock caught up with that mtime (the repair needs a verified clock).
     `PKI_NOT_BEFORE` is independent of the clock being checked; mtimes stay diagnostics only (the Time
     row's write floor labels an implausible clock).
 

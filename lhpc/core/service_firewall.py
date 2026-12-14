@@ -670,7 +670,7 @@ class FirewallOpsMixin:
         one). `action_hint` closes the refusal message with the operation to retry after the
         firewall is applied. Returns (allowed: bool, message: str, next_commands: list).
 
-        - Integration ABSENT  -> allowed (nothing changes while the firewall is off).
+        - Integration ABSENT  -> allowed (no firewall installed: this gate does not apply).
         - Integration PARTIAL -> fail closed for a REMOTE listener (a broken/half-installed
           firewall cannot be trusted to protect one); a loopback-only activation still proceeds,
           since it activates nothing that needs protecting.

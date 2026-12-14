@@ -1,8 +1,8 @@
 """Was a failed build this stack's OWN regression, or the environment's?
 
 One rule, two callers: the release-verification lane asks it about a lane build, the binary builder about the
-same `lhpc build` run inside its container, and an automated release freezes a pin on the answer. One copy, so an
-environment failure (a broken package index) can never read as a regression in one caller and not the other.
+same `lhpc build` run inside its container, and an automated release freezes a pin on the answer. One copy, so both
+callers judge an environment failure (a broken package index) the same way.
 
 * **Producer**: a manifest build step may declare `attributable = true`: a failure there is this component's own
   build regression. Such a step compiles, patches or checks what earlier steps fetched and reaches no network

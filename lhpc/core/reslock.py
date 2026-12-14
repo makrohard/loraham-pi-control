@@ -79,9 +79,9 @@ def read_owner(paths: Paths, key: str) -> dict | None:
 
 # IN-PROCESS PUBLICATION LOCK, one per resource key. The flock and the `.owner` record cannot be made atomic
 # against other processes: the kernel grants the flock, and only then can the owner be written. This service is
-# shared across waitress threads, so two threads here contend for one claim; serializing acquire+publish and
-# unpublish+release per key means no thread here ever sees a held flock without its owner (or the reverse on
-# release), so a holder that cannot be identified is another process.
+# shared across waitress threads, so two threads here contend for one claim.
+# Serialize acquire+publish and unpublish+release per key so local contenders
+# cannot observe either transition. Other processes can still expose that gap.
 _PUBLISH_LOCKS: dict = {}
 _PUBLISH_LOCKS_GUARD = threading.Lock()
 

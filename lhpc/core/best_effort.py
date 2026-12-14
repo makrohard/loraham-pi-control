@@ -19,7 +19,8 @@ def stderr_line(line: str) -> None:
 def best_effort(fn: Callable[[], T], *, what: str,
                 log: Callable[[str], object] = stderr_line) -> T | None:
     """Run the side action `fn` and return its result, or None after logging an ordinary Exception from it as the
-    one line "<what>: <Class>: <msg>" (whitespace runs become one space). An ordinary Exception from `log` is
+    one line "<what>: <Class>: <msg>" (whitespace runs become one space; omit <msg> if __str__ raises an
+    ordinary Exception). An ordinary Exception from `log` is
     ignored; a BaseException from `fn` or `log` propagates. Inside an `except` block a bare `raise` after it still
     re-raises the original."""
     try:

@@ -85,10 +85,8 @@ def callsign_base(value, *, field: str = "operator callsign", allow_empty: bool 
         if allow_empty:
             return ""
         raise ValidationError(f"{field}: required")
-    # THE INTERSECTION every licensed stack accepts: MeshCom's firmware requires the digit-bearing
-    # amateur structure (prefix, digit(s), 1-3 suffix letters) — every real base callsign has it,
-    # so nothing legitimate is lost by requiring it here — and its pinned firmware accepts at most
-    # three suffix letters, so a 4-letter suffix would give a global MeshCom cannot inherit.
+    # The global callsign must be inheritable by every licensed stack.
+    # MeshCom's pinned firmware requires a prefix, digits and 1–3 suffix letters.
     _reject_placeholder(s, field)          # named as a placeholder, not refused on shape
     if not re.fullmatch(r"[A-Z0-9]?[A-Z]?[0-9]+[A-Z]{1,3}", s) or not (3 <= len(s) <= 6):
         raise ValidationError(

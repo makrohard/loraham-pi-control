@@ -311,7 +311,7 @@ class DaemonParamsMixin:
         if why or not self._has_daemon_params(stack_id) or stack_id in daemon_params.SAVE_ONLY:
             return {}                   # SAVE_ONLY (Reticulum): its interface sends its section, LHPC sends nothing
         ov = radio_start.panel_dp(self, stack_id, rid)                    # the instance's set wins
-        out, pdef = {}, radio_start.power_window(self, rid)[0]    # one list + model read for every param
+        out, pdef = {}, radio_start.power_window(self, rid)[0]    # one list + model read shared by all params
         for name in daemon_params.ALL_PARAMS:
             eff = ov.get(name) or daemon_params.default_value(stack_id, band, name, pdef)
             if eff:
