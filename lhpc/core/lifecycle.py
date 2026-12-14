@@ -1,18 +1,7 @@
 """Component lifecycle: build, start, stop, logs, host test, and a bounded TX test.
 
-`lhpc` is not a permanent supervisor: `start` launches a component fully detached
-(its own session via start_new_session, output redirected to a log) and returns,
-recording the launch identity; state is later reconstructed by the probe layer,
-never from a stale PID file. `stop` is record-driven and identity-verified — it
-only ever SIGTERMs a process group whose full identity (pid, start time, pgid,
-sid, executable, argv fingerprint) still matches an LHPC ownership record and that
-is an LHPC-owned session leader, then waits for verified cessation.
-
-TX safety: `test` runs RX-safe host tests by default. A TX-capable test is a
-distinct, explicit path that returns a `TxTestPlan` (stack, band, parameters,
-expected RF effect, dummy-load reminder); the adapter must confirm before
-`run_daemon_tx_test` is called. The TX test sends exactly one bounded frame and
-verifies it via the daemon's STATS counter — never a continuous transmission.
+`start` launches a component detached (its own session, output to a log) and records its launch identity;
+`stop` works from those ownership records. The TX test sends one frame and checks the daemon's STATS counter.
 """
 
 from __future__ import annotations
@@ -50,38 +39,26 @@ from .probes import System
 from .probes.process import matches as _matches
 from .probes.process import probe_process
 
-# The ONE exact content a completion marker may hold; `is_built()` accepts nothing else. A build stamps
-# it only after EVERY step succeeds, and a rebuild invalidates it (fail-closed) before the first step.
+# The first line of a completion marker: a build removes the marker before its first step and writes it after
+# its last step succeeds.
 BUILD_MARKER_TEXT = "lhpc build complete\n"
 _BUILD_MARKER_MAX = 512                        # bounded marker read (text + consumed-source lines)
 _BUILD_INPUTS_MAX = 4096                       # bounded sidecar read (declared inputs + asset digests)
 
-# Surfaced when a groups grant is CONFIGURED (usermod done) but not yet EFFECTIVE in this process — the
-# fix is a restart, not another usermod. Kept here so both dependency render sites use the one wording.
-# Deliberately does NOT read as "missing": the grant IS made; only the running session must restart.
+# A groups grant that is configured but not yet effective in this process: the fix is a restart, not usermod.
 GROUP_RESTART_HINT = "granted — restart the session to apply"
-# The copyable command that applies a restart-pending grant (re-derives the session's groups).
+# The command shown with GROUP_RESTART_HINT.
 GROUP_RESTART_CMD = 'loginctl terminate-user "$USER"'
-# Surfaced when the operator is NOT YET a member: grant it, then re-login. State-specific so it never
-# co-appears with GROUP_RESTART_HINT (which would read as both "not granted" and "granted").
+# A groups requirement the operator is not yet a member of.
 GROUP_MISSING_HINT = "not a member — grant it, then log out/in or reboot to apply"
-# Surfaced for a GUI-ONLY dependency the headless-safe bootstrap deliberately did not install. ONE
-# wording, reused by the start gate, the dependency views, explain, auto-install and direct build, so
-# the operator reads the same sentence wherever the situation surfaces. It is NOT a defect report: a
-# headless box is working as designed; it simply cannot run that component.
+# A GUI-only dependency: bootstrap-deps.sh installs those only with --with-gui.
 GUI_MISSING_HINT = ("GUI dependencies not installed — headless-safe default; on a machine with a "
                     "display, run sudo bash bootstrap-deps.sh --spi-mode <mode> --with-gui")
 
 
 def module_present(name: str) -> bool:
-    """Is a TOP-LEVEL python module importable? Uses `importlib.util.find_spec`, which LOCATES
-    without importing — so this stays side-effect free and cheap enough for the read-only dependency
-    and status paths that call it on every render. Never a subprocess.
-
-    Manifest validation restricts `module` to a top-level name precisely because find_spec on a
-    DOTTED name imports the parent package. Any exception (find_spec raises ModuleNotFoundError for a
-    missing parent, ValueError for a malformed spec, and ImportError from a broken module's own
-    import machinery) is treated as absent — fail-closed, never a traceback into a GET."""
+    """Is the python module importable? `find_spec` locates it without importing it; an ImportError,
+    ValueError or AttributeError reads as absent, an empty name as present."""
     import importlib.util
     if not name:
         return True
@@ -92,37 +69,29 @@ def module_present(name: str) -> bool:
 
 
 def req_remediation(req, pending: bool) -> str:
-    """One-line remediation for a (missing) Requirement — shared by the START gate and the dependency
-    render sites. Owns the state framing so callers do NOT prefix "missing " (that would contradict a
-    granted-but-pending grant). A groups grant that is merely restart-PENDING advises a RESTART (re-running
-    `usermod` would NOT help); everything else reads "missing <label>" plus its grant/install command."""
+    """One-line remediation for an unsatisfied Requirement, worded by its state: restart pending, a conflicting
+    file, GUI-only, or missing."""
     label = req.cmd or req.note or req.check_file or ""
     if req.groups and pending:
         return f"{label} — {GROUP_RESTART_HINT}: {GROUP_RESTART_CMD}"
     if req.absent_file:
-        # INVERSE requirement: the problem is that a conflicting service is PRESENT, so never say
-        # "missing" — state the conflict and the copyable command that clears it.
+        # An absent_file requirement is unsatisfied because its file exists: the line names the conflict.
         return (req.note or "a conflicting service is enabled/active") \
             + (f" ({req.install})" if req.install else "")
     if getattr(req, "gui", False):
-        # A GUI-only dep is opt-in by design, so it never reads as a plain "missing" defect.
+        # A GUI-only dependency is opt-in (bootstrap-deps.sh --with-gui).
         return f"{label} — {GUI_MISSING_HINT}"
     return f"missing {label}" + (f" ({req.install})" if req.install else "")
 
 
 @dataclass
 class StartLaunch:
-    """Result of the RAW launch only: did the shell-free Popen + identity observation
-    succeed. This is an INPUT to the typed lifecycle decision — it does NOT decide
-    top-level success. The authoritative outcome is the `CompResult` the service layer
-    builds from this plus readiness + required-post-start, aggregated into
-    `ActionResult.results`. (See §8: one typed result decides success.)"""
+    """Result of the raw launch only (spawn + identity record), not the component's outcome."""
 
     ok: bool
     log_path: str
     detail: str = ""
-    # True when the launch could not be owned AND the residual process could not be
-    # proven ceased — the service layer maps this to a typed UNVERIFIED (not FAILED).
+    # True when the launch could not be recorded and its process could not be confirmed stopped.
     unverified: bool = False
 
 
@@ -151,19 +120,9 @@ class TxTestPlan:
     expected: str = "one LoRa frame transmitted into the connected dummy load"
 
 
-# ONE conservative outer bound for a synchronous required post-start run. The inner executor is
-# already bounded — finite retry counts, bounded socket operations, bounded tcp_wait, a 120 s cap
-# per exec — so this only has to be comfortably larger than the longest supported declared
-# sequence: MeshCom's firmware-boot wait (1300 s) plus its callsign schedule's end (934 s) plus one attempt (~64 s),
-# then its TX power schedule's end (934 s) plus one attempt = 3296 s, when a console never answers (B2a; RADIO-POWER
-# item 4: the power step keeps the full window, as the callsign's flash rewrite or a guest reboot can fall into it).
-# Its "provisioning verified" wait shares the boot wait's clock (`shares_clock`): on a provisioning start both
-# end by the harness's one deadline (run.sh:243, :274), on a normal restart the marker is there at once, so the two
-# count once (MESHCOM-VERIFY). A per-manifest calculator was tried and removed: it was a second, disagreeing model of
-# the executor's timing.
+# The default outer bound of a synchronous required post-start run (run_required_post_start).
 REQUIRED_POST_TIMEOUT_S = 3600.0
-# The longest one log_wait may wait (MeshCom's firmware boot, 1300 s); kept apart from the outer bound above, so a
-# longer sequence widens no single wait.
+# The longest timeout one log_wait step may declare (commands checks it); kept apart from the outer bound above.
 LOG_WAIT_MAX_S = 2400.0
 
 
@@ -378,19 +337,12 @@ class Lifecycle:
     def build(self, comp: Component, timeout: float | None = None,
               log_base: str | None = None, redactor=None, should_cancel=None,
               on_log_open=None, marker_extra: str = "", inputs=None, rev=None) -> JobResult:
-        """Run a component's typed build steps (structured argv, shell=False). Each
-        step may carry env and a `{pkgconfig:NAME}` token (resolved via pkg-config).
+        """Run a component's build steps (structured argv, no shell); a step may carry env and a
+        `{pkgconfig:NAME}` token.
 
-        `log_base` overrides the default `build-<comp.id>` job/log name — the auto-install driver
-        passes a RUN-SPECIFIC base so a run's build log can never collide with a prior
-        run's. Multi-step components append `-<i>` to whichever base is used.
-
-        Limits (`progress.build_limits`, the rule every build path shares): a step ends after
-        `LHPC_BUILD_STALL_S` (600 s) without activity, or past its ceiling — explicit `timeout` arg >
-        `LHPC_BUILD_STEP_TIMEOUT_S` > max(manifest `build_timeout`, 24 h runaway guard). A malformed
-        value is a typed FAILED before any step. A component that declares a `build_marker` gets it
-        REMOVED before the first step and WRITTEN only after the LAST step succeeds, so a build killed
-        mid-way (e.g. a half-populated venv) can never read "built" — the marker is `is_built`'s gate."""
+        `log_base` replaces the `build-<comp.id>` log name; with several steps each appends `-<i>`. Time limits
+        come from `progress.build_limits`; a malformed one fails before any step. A declared `build_marker` is
+        removed before the first step and written after the last step succeeds."""
         base = log_base or f"build-{comp.id}"
         try:
             stall_s, eff_timeout = progress.build_limits(comp.build_timeout, os.environ, timeout)
@@ -398,9 +350,7 @@ class Lifecycle:
             return JobResult(name=base, state=JobState.FAILED, returncode=1, log_path="",
                              tail=[f"BLOCKED: invalid build time limit ({exc}) — refusing to build"])
         src, runtime = str(self.source_dir(comp)), str(self.paths.runtime_root)
-        # A re-build must NEVER inherit a prior run's completion marker: invalidate it up front, FAIL
-        # CLOSED. A surviving marker (permission error, unsafe symlink/dir/FIFO, containment error) would
-        # falsely read "built"; refuse the build TYPED BEFORE executing any step or touching artifacts.
+        # Remove a prior run's completion marker first; one that cannot be removed fails the build before any step.
         marker = (self.source_dir(comp) / comp.build_marker) if comp.build_marker else None
         if marker is not None:
             err = self._invalidate_build_marker(marker)
@@ -430,17 +380,11 @@ class Lifecycle:
         if last is None:        # nothing to build
             return JobResult(name=base, state=JobState.SUCCEEDED,
                              returncode=0, log_path="", tail=["(no build steps)"])
-        # ALL steps succeeded -> stamp the completion marker (fail the build if it can't be written,
-        # so is_built never reads "built" off an unstamped tree).
+        # All steps succeeded: write the completion marker; a failed write fails the build.
         if marker is not None:
             try:
-                # `marker_extra` (caller-computed consumed-source SHAs) makes the marker
-                # provenance-bearing: is_built() recomputes the expected text, so a marker
-                # written against older sources reads NOT built after either source moves.
-                # `inputs` is written BESIDE it, and only where the manifest records any: older
-                # controllers compare the marker byte for byte and must keep seeing what they
-                # always saw. Written BEFORE the marker, so a crash in between leaves the
-                # component NOT built rather than built-and-unrecorded.
+                # `marker_extra` ties the marker to the consumed sources (is_built compares it). `inputs` is
+                # written before the marker, so a crash in between leaves the component not built.
                 if inputs is not None:
                     runtime_fs.atomic_write(self.paths, inputs[0], inputs[1], 0o644)
                 # `rev` (path, text): a binary-capable component's own source revision, beside
@@ -450,12 +394,8 @@ class Lifecycle:
                 runtime_fs.atomic_write(self.paths, marker,
                                         BUILD_MARKER_TEXT + marker_extra, 0o644)
             except (OSError, PathContainmentError) as exc:
-                # NOT the last successful step's log. Every command succeeded; what failed is a
-                # local write. The release lane decides attribution from exactly this identity —
-                # a failure naming a step the recipe declares its own becomes an upstream
-                # regression — so reusing that log here would let a full disk freeze pins that
-                # built perfectly. Emptying it makes the typed line unattributable by
-                # construction; the build log stays named in the tail, where diagnostics belong.
+                # No log_path: every step succeeded and a write of the marker or a file beside it failed, so the
+                # failure names no build step; the steps' log is named in the tail.
                 return JobResult(name=base, state=JobState.FAILED, returncode=1,
                                  log_path="",
                                  tail=(list(last.tail) if last.tail else [])
@@ -488,10 +428,9 @@ class Lifecycle:
         # PathContainmentError, which must become a typed StartLaunch failure, never an
         # exception leaked to the service/web layer.
         try:
-            # BAND-SCOPED log: the daemon runs one instance PER BAND simultaneously, and they must
-            # not append to one shared file (it mixes bands and doubles the volume the RX/TX feed
-            # has to scan). `band` is "" for band-agnostic components -> the plain name.
-            log = self.logs_dir() / radio_start.start_log_name(comp.id, band, inst.rid)        # item 16: by radio
+            # One log per band and radio (radio_start.start_log_name), so daemon instances do not share a
+            # file; `band` "" -> no band part.
+            log = self.logs_dir() / radio_start.start_log_name(comp.id, band, inst.rid)
             runtime_fs.ensure_dir(self.paths, self.logs_dir())
         except (OSError, PathContainmentError) as exc:
             return StartLaunch(False, "", f"runtime log setup failed: {exc}")
@@ -510,7 +449,7 @@ class Lifecycle:
                 return StartLaunch(False, str(log), why)
         op = self.config.operator
         try:
-            # `inst`: the instance's radio (stage L5: a daemon client's sockets are its radio's, W3)
+            # `inst`: the instance's radio (a daemon client's sockets are its radio's)
             commands.run_pre_steps(comp.pre_steps, runtime, src, band, inst=inst)
             argv = commands.expand_argv(comp.run_argv, comp, params, op, runtime, src, band, inst=inst, daemon=daemon)
             extra = commands.build_env(comp.run_env, runtime, src, band, inst=inst)
@@ -518,29 +457,20 @@ class Lifecycle:
         except (commands.CommandError, validators.ValidationError) as exc:
             return StartLaunch(False, str(log), f"invalid configuration: {exc}")
         env = {**os.environ, **(extra or {})}
-        # A GPS-bridge feed re-resolves `[gps]` in its OWN process. Under `auto` that re-probes
-        # live /proc state, so a gpsd stopping between OUR resolution (which admitted this feed)
-        # and the bridge's would make the bridge exit EXIT_CONFIG and fail the stack start — a
-        # refusal `auto` promises never to produce. Hand the bridge OUR frozen verdict instead
-        # (a bare "gpsd"/"off", never a host or port — the bridge still derives every endpoint
-        # from code and `[gps]` itself).
+        # A GPS-bridge feed under `auto` is handed the verdict this start resolved ("gpsd" or "off"; gps_bridge
+        # reads AUTO_ENV), so a gpsd that stops in between does not change it.
         if "_gps-bridge" in comp.run_argv and getattr(self.config.gps, "source", "") == "auto":
             from .gps import AUTO_ENV
             env[AUTO_ENV] = "gpsd" if self.config.gps.auto_listening else "off"
-        # Guarantee the standard system dirs on the run PATH. A non-login ssh env, or a systemd unit
-        # without an explicit PATH, can omit /usr/sbin — where ldconfig/iw live — which breaks a run
-        # script that legitimately probes them (meshcom's run.sh runs `ldconfig -p` to
-        # check libslirp and falsely reported it MISSING because ldconfig was off-PATH). Appended, so
-        # an inherited tool still wins by order.
+        # Append the standard system dirs to the run PATH (a non-login ssh env or a systemd unit can lack
+        # /usr/sbin, where ldconfig and iw live); the inherited dirs keep their order ahead of them.
         _pp = [p for p in (env.get("PATH") or "").split(os.pathsep) if p]
         for _d in ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"):
             if _d not in _pp:
                 _pp.append(_d)
         env["PATH"] = os.pathsep.join(_pp)
-        # PREFLIGHT: cancel/clean any stale post-start runner bound to a PRIOR launch of this
-        # component+band BEFORE launching a new one (clean verified-ceased records, cancel live
-        # stale runners). A runner that can't be verified stopped BLOCKS the new launch with typed
-        # evidence — a stale runner must never survive into the new launch.
+        # Before a new launch, cancel the post-start runners of a prior launch of this component, band and
+        # radio; one that cannot be verified stopped blocks the start.
         pre_notes, pre_unverified = self._cancel_post_runners(comp, band, rid=inst.rid or None)
         if pre_unverified:
             return StartLaunch(False, str(log),
@@ -578,11 +508,11 @@ class Lifecycle:
           * "unverified" — could not be owned AND the residual process could NOT be
                            proven ceased (a leaked process — typed UNVERIFIED upstream).
         With OBSERVE_TIMEOUT_S=0 (tests) it records directly."""
-        # the instance's radio (L5; no slot, K4b) and the ports it launched on (G2-UIU3-R3: its saved bases, {} = the
-        # defaults), so a listener left on an earlier saved port is still its own (instances.launched_insts)
+        # the instance's radio and the ports it launched on (its saved bases, {} = the defaults), so a listener left
+        # on an earlier saved port is still its own (instances.launched_insts)
         from . import instances
         extra = {"rid": rid, "bases": {str(k): int(v) for k, v in (bases or {}).items()}} if rid else None
-        if extra and instances.fixed_ports_only(stack):     # a one-node stack's start is its node's owner (plan reti §1d)
+        if extra and instances.fixed_ports_only(stack):     # a one-node stack's start is its node's owner
             extra[instances.NODE_OWNER] = True
         if self.OBSERVE_TIMEOUT_S <= 0:
             # Capture a COMPLETE identity first and pass it to both record and cleanup,
@@ -660,17 +590,15 @@ class Lifecycle:
             return True                         # process is gone
         except OSError:
             return False                        # transient read failure — not proof
-        return procident.pid_dead(pid, data, procident.task_list(pid))   # G1-ZB1: a Z leader with a live thread lives
+        return procident.pid_dead(pid, data, procident.task_list(pid))   # a Z leader with a live thread lives
 
     def _terminate_unobserved(self, pid: int, launch_ident: dict | None = None,
                               kill_after: float = 0.0, sleep=time.sleep) -> bool:
-        """SIGTERM a just-spawned but unobserved session — ONLY if the pid STILL has the
-        complete identity we captured at launch. Never signal on PID/session leadership
-        alone: without a COMPLETE captured launch identity (or on ANY field mismatch) we
-        refuse to signal and report cessation only if it is independently PROVEN.
-        Returns True only when cessation is verified. No SIGKILL by default; `kill_after` > 0
-        (the operator's kill, A §2.12 Q-K1) waits that grace, re-checks the identity, and
-        SIGKILLs the process group if it is still the same one. `sleep` is the injected clock."""
+        """SIGTERM a just-spawned, unobserved session while the pid is still the launched process (start time,
+        pgid and sid, `_same_session`); without a complete captured launch identity nothing is signalled.
+        True when cessation is verified. `kill_after` > 0 (the operator's kill) waits that grace for the
+        group, reads the identity again and SIGKILLs the group, or its members one by one once the leader
+        is gone; a pid another process now holds is not signalled. `sleep` is the injected clock."""
         # No complete captured identity -> we cannot prove this pid is ours -> never
         # signal; "ceased" only if the process is provably gone.
         if not self._identity_complete(launch_ident):
@@ -693,7 +621,7 @@ class Lifecycle:
         if not kill_after:                      # NO SIGKILL — bounded wait for SIGTERM
             return self._await_proc_ceased(pid, 2.5, sleep)   # True ONLY if cessation is PROVEN
         # With the KILL leg (the operator's kill) the whole group must cease, not only its leader: a
-        # member that ignores SIGTERM outlives a leader that exits on it (G2-B2 F2).
+        # member that ignores SIGTERM outlives a leader that exits on it.
         sid = int(launch_ident["sid"])
         if self._await_group_ceased(pid, sid, kill_after, sleep):
             return True
@@ -725,7 +653,7 @@ class Lifecycle:
     def _group_members(pgid: int, sid: int) -> list[dict] | None:
         """The live (not zombie) processes of process group `pgid` and sid `sid`, each with its start
         time; None when /proc cannot be listed or a process's stat cannot be read for another reason than
-        its being gone (not proof that none is left, C29). Linux does not reuse a pid while a live process
+        its being gone (not proof that none is left). Linux does not reuse a pid while a live process
         still has it as its pgid or sid, so these are the group's own members."""
         try:
             names = os.listdir("/proc")
@@ -767,9 +695,8 @@ class Lifecycle:
             sleep(0.1)
         return self._group_members(pgid, sid) == []
 
-    # C1: a stopped component's process-group members that outlive its main process. Default grace 30 s: kept long on
-    # purpose, about 3 x the slowest measured full stop on a Pi Zero (10.8 s), far above every measured self-ended gap
-    # (0 s); a member that ends earlier ends the wait at once. Then SIGKILL rounds over fresh, anchored scans.
+    # A stopped component's process-group members that outlive its main process get this grace (or the manifest's
+    # stop_group_grace), then up to GROUP_KILL_ROUNDS SIGKILL rounds over fresh, anchored scans.
     GROUP_GRACE_S = 30.0
     GROUP_KILL_ROUNDS = 3
     GROUP_KILL_WAIT_S = 1.0
@@ -939,7 +866,7 @@ class Lifecycle:
         except (OSError, PathContainmentError) as exc:
             return PostStartSchedule(False, f"launcher spawn/log setup failed: {exc}")
         ident = self._capture_identity(pid)
-        rid = commands.own_rid(inst)             # its radio, for an instance's booting badge (G1-B1-PLAN N8)
+        rid = commands.own_rid(inst)             # its radio
         if self.record_launch(stack, comp, pid, band, ident=ident, role="post", binding=binding,
                               extra={"post_uid": uid, "result_path": str(result), "launcher_path": str(launcher),
                                      "log_path": str(log), **({"rid": rid} if rid else {})}):
@@ -985,9 +912,8 @@ class Lifecycle:
         return any(s.get("required") for s in (comp.post_steps or ()))
 
     def _gps_enabled_for(self, stack_id: str, inst=None) -> bool:
-        """The instance's saved `use_gps` switch (K6, DEC-W384k: its own file). Duplicated here (rather than reaching
-        for the controller) because Lifecycle owns no service reference — same file, same key,
-        one line."""
+        """The instance's saved `use_gps` switch, read from its own config file here because Lifecycle holds no
+        service reference; unset = the manifest default, unreadable = off."""
         try:
             from .config import load_stack_config
             cfg = load_stack_config(self.paths, stack_id, inst=inst)
@@ -1015,8 +941,7 @@ class Lifecycle:
                 plan_from_config,
             )
             plan = plan_from_config(load_config(self.paths))
-            # The stack's own switch decides whether THIS node reports a position. Pushing
-            # ENABLED from the bare global plan set gps_mode on a node whose GPS was off.
+            # The stack's own switch decides whether this node reports a position.
             if stack_id and plan.enabled and not self._gps_enabled_for(stack_id, inst):
                 plan = plan.disabled_for_stack()
             # Both consumers' token sets from the SAME plan (disjoint keys) — one resolver, so
@@ -1044,20 +969,9 @@ class Lifecycle:
                                 timeout: float = REQUIRED_POST_TIMEOUT_S, on_log_open=None,
                                 require_all: bool = False, while_running=None, inst=None,
                                 daemon: dict | None = None) -> JobResult:
-        """Run a component's REQUIRED post-start steps SYNCHRONOUSLY and bounded (no
-        shell): the generated Python launcher exits non-zero if any required step
-        fails, so its return code is a typed pass/fail the caller gates VERIFIED on.
-
-        BOUND to the verified main launch exactly like the detached path: without a binding the
-        runner's `_main_ok()` is a no-op and it would happily push settings at a main that died
-        or was replaced mid-run. It also writes the same typed result sidecar, so an OPTIONAL
-        step that failed inside an otherwise-passing required run stays visible in `lhpc status`.
-
-        The default is `REQUIRED_POST_TIMEOUT_S` (see its comment for the sizing).
-
-        `while_running` is an optional context manager wrapped around the EXECUTION only. The start
-        path passes the config-stability release: everything config-derived is already rendered into
-        the launcher above, so a retry window lasting minutes need not lock config saves out."""
+        """Run a component's required post-start steps synchronously, without a shell, within `timeout` (default
+        `REQUIRED_POST_TIMEOUT_S`); the returned JobResult is the pass/fail. Without a verified main launch to bind
+        to, nothing runs. `while_running` is a context manager wrapped around the execution only."""
         op = self.config.operator
         runtime, src = str(self.paths.runtime_root), str(self.source_dir(comp))
         binding = self._binding_for(comp.id, band, inst)
@@ -1095,14 +1009,9 @@ class Lifecycle:
             return JobResult(name=f"post-{comp.id}", state=JobState.FAILED, returncode=1,
                              log_path="", tail=[f"post-start runner failed to start: {exc}"])
 
-    # -- verified owned-launch records (B) --------------------------------
+    # -- verified owned-launch records --------------------------------------
     #
-    # Each launch LHPC starts is recorded by a UNIQUE launch id (not one mutable
-    # marker per component — a daemon can own independent 433/868 instances).
-    # A stop only ever signals a process group whose FULL identity (pid, start
-    # time, pgid, sid, executable, argv fingerprint) still matches the record AND
-    # that is an LHPC-owned session leader and not the controller's own group.
-    # Process scanning detects manual processes but NEVER authorizes a kill.
+    # Each recorded launch has its own record file, named by a unique launch id.
 
     STOP_WAIT_S = 5.0          # bounded wait for verified cessation after SIGTERM
     STOP_POLL_S = 0.2
@@ -1162,12 +1071,8 @@ class Lifecycle:
         # empty observed argv is never a valid record).
         if not self._identity_complete(ident):
             return False
-        # Persist the record. The WRITE is the mandatory guarantee (P0.2). A record
-        # whose identity later fails to verify is treated as stale by `stop`/
-        # `verify_owned`, never falsely owned.
-        # A post-start RUNNER is recorded under the SAME component (so a component stop cancels it)
-        # but tagged role="post" and given a role-scoped launch_id, so it never collides with the
-        # main record and is filtered out of status (the main component never looks duplicated).
+        # A post-start runner's record is under the same component, tagged role="post" with a role-scoped
+        # launch_id, so it does not collide with the main record.
         tag = f"{role}-" if role else ""
         # Per-launch 128-bit nonce in the filename: a reused pid can never overwrite (or later prune) another launch's record.
         nonce = secrets.token_hex(16)
@@ -1204,8 +1109,7 @@ class Lifecycle:
         """"" when valid (schema v1), else a short reason. `name` is the filename leaf."""
         if not isinstance(rec, dict):
             return "not a JSON object"
-        # 13.8 (K4b): a record from the slot builds is refused, never resolved. W328 grep exemption: the old key is
-        # read here only to refuse it.
+        # A record with the old slot key is refused, not resolved.
         if "slot" in rec:
             return (f"an old-format record (slot {rec['slot']!r}): stop its process by hand and "
                     f"start it by name ({rec.get('stack') or '<stack>'}@<rid>)")
@@ -1296,7 +1200,7 @@ class Lifecycle:
                 continue
             if band is not None and rec.get("band") not in (band, ""):
                 continue
-            if rid is not None and rec.get("rid", "") != rid:      # item 7c2: one instance's launches only
+            if rid is not None and rec.get("rid", "") != rid:      # one instance's launches only
                 continue
             out.append(rec)
         return out
@@ -1368,10 +1272,8 @@ class Lifecycle:
         return out
 
     def ended_launches(self) -> list[dict]:
-        """The main launch records of THIS boot whose process provably ended while no stop removed its record (a
-        crash, a kill): the evidence that an instance was started and is gone (STATUS-DEAD-SOCKET). Never a record of
-        another boot (boot restore owns those), never one whose cessation is not proven (`_original_ceased`), and never
-        one whose rid is no instance id (r1..r99; G1-STATUS-DEAD-SOCKET NOTE)."""
+        """The main launch records of this boot, with an instance rid (`commands.is_rid`), whose process no longer
+        verifies and provably ended (`_original_ceased`)."""
         boot = current_boot_id()
         return [rec for rec in self.owned_inventory()[0]
                 if boot and rec.get("role", "") == "" and commands.is_rid(rec.get("rid"))
@@ -1560,9 +1462,9 @@ class Lifecycle:
             # lingering readiness endpoint means the stop is NOT verified (never claim
             # ALREADY_STOPPED while a ready=true endpoint is still present).
             if comp.process is not None:
-                pm = probe_process(self.system, comp.process, instance=token)    # 7c2b: this instance's own
-                # K4b fail-safe: a matching process no record claims (any radio's) cannot be told to be another
-                # instance's, so a stop never calls it gone; a token-less spec's other instance is claimed by its record.
+                pm = probe_process(self.system, comp.process, instance=token)    # this instance's own
+                # A matching process no record claims (any radio's) cannot be told apart from another instance's:
+                # the stop returns MANUAL_REQUIRED for it.
                 owned = {r.get("pid") for r in self.owned_records(comp.id, role=None)}
                 opt = comp.process.instance_arg[0] if comp.process.instance_arg else None
                 bare = [p for p, a in self.system.procfs.cmdlines().items()        # no instance token at all
@@ -1578,7 +1480,7 @@ class Lifecycle:
                               f"{', '.join(lingering)}")
             return result(Outcome.ALREADY_STOPPED, "no owned process")
         killed, notes, persisted, unverified, group_left = [], [], False, False, False
-        gkilled_all: list[int] = []      # C1: every process-group member SIGKILLed by this stop, over all its records
+        gkilled_all: list[int] = []      # every process-group member SIGKILLed by this stop, over all its records
         left_killed: list[int] = []      # ... of them, the ones a "did not end" note already names
 
         def sk(skip=()):
@@ -1587,7 +1489,7 @@ class Lifecycle:
         ceased: list[dict] = []          # records whose process ceased (removed only
         stale: list[dict] = []           # after endpoint cessation is also confirmed)
         for rec in recs:
-            # C1: the bound is read BEFORE the verify: a verified leader proves its number N ours at t_bound
+            # the bound is read BEFORE the verify: a verified leader proves its number N ours at t_bound
             t_bound = self._boot_ticks()
             ok, why = self.verify_owned(rec)
             if not ok:
@@ -1679,16 +1581,14 @@ class Lifecycle:
                 pass
 
     def start_log(self, comp: Component, band: str = "", rid: str = "") -> Path | None:
-        """The captured process log for `comp`, band-aware. A start on a radio writes `start-<id>-<band>-<rid>.log`
-        (item 16, radio_start.start_log_name); a band-agnostic one writes `start-<id>.log`. Resolution order:
+        """The captured process log for `comp`. A start on a radio writes `start-<id>-<band>-<rid>.log`
+        (radio_start.start_log_name); a band-agnostic one writes `start-<id>.log`. Resolution order:
 
-          1. the EXACT log of radio `rid`, or of the band's first radio, when the caller knows the band;
-          2. else the NEWEST `start-<id>-*.log` — a band-less caller (`lhpc logs`, the GUI "logs"
-             link) has no band to offer and must not come up empty for a banded component;
-          3. else the band-agnostic name `start-<id>.log` (what a band-less start writes).
+          1. with a band: the log of radio `rid`, or of the band's first radio; a named `rid` without one -> None;
+          2. else the newest `start-<id>-*.log` of this component (no symlink, no `.prev.log`);
+          3. else `start-<id>.log`.
 
-        Returns None when nothing exists. Symlinked entries are skipped (`runtime_fs.tail` would
-        refuse them anyway); the read stays no-follow.
+        Returns None when nothing exists.
         """
         d = self.logs_dir()
         if band:
@@ -1696,7 +1596,7 @@ class Lifecycle:
             if p.is_file():
                 return p
             if rid:
-                return None                 # G1-C21 note 3: a named radio's log, never another radio's
+                return None                 # a named radio without its own log: none
         prefix = f"start-{comp.id}-"
         newest: Path | None = None
         newest_mtime = -1.0
@@ -1800,8 +1700,8 @@ class Lifecycle:
     def spawn_job(self, name: str, argv: list[str], cwd: str | None,
                   env: dict | None = None):
         """Run a structured argv (shell=False) detached, streaming combined output to
-        logs/<name>.log. The log is created/truncated WITHOUT following a symlink leaf
-        (P0.3): if it cannot be created safely the job does not start (returns
+        logs/<name>.log. The log is created/truncated WITHOUT following a symlink leaf:
+        if it cannot be created safely the job does not start (returns
         (None, None)). Returns (log_name, pid) or (None, None)."""
         try:
             safe_name = validators.path_component(name, field="job log")
@@ -1850,23 +1750,23 @@ class Lifecycle:
     # -- daemon readiness + bounded TX test --------------------------------
 
     # The daemon's raw data socket (daemon_protocol.h), found by the same rule as the CONF
-    # socket (`daemon_control.conf_socket`): the band's radio's `lora-<rid>.sock` at stage L5 (W3), else the band's.
+    # socket (`daemon_control.conf_socket`), named by `radio_start.socket_key`.
     def raw_socket(self, band: str) -> str:
         from .daemon_control import _prefer_run_socket
         key = radio_start.socket_key(self.paths, band)
-        if not key:                                                    # ledger L27: the list names no one radio
+        if not key:                                                    # the band has no socket
             return ""
         name = f"lora-{key}" if key != band else f"lora{band}"
         return _prefer_run_socket(self.system, f"{name}.sock")
 
     def _stats_txok(self, band: str) -> int | None:
-        """Read the daemon's TXOK counter through the ONE bounded CONF parser
+        """Read the daemon's TXOK counter through the bounded CONF parser
         (`daemon_control._query`): an oversized/malformed/truncated STATS response
-        fails closed to None rather than being parsed raw (P0.4)."""
+        fails closed to None rather than being parsed raw."""
         from . import daemon_control
         try:
             stats = daemon_control._query(self.system, radio_start.socket_key(self.paths, band), b"GET STATS\n", "STATS")
-        except (OSError, ValueError):                                  # ValueError: no socket (InvalidBand, L27)
+        except (OSError, ValueError):                                  # ValueError: no socket (InvalidBand)
             return None
         val = stats.get("TXOK")
         if val is None:
@@ -1887,7 +1787,7 @@ class Lifecycle:
         """Send exactly one frame on `band` via the daemon's raw socket and verify
         TXOK++ via its CONF STATS. Real RF. The caller MUST confirm and ensure a
         dummy load is attached."""
-        if (why := radio_start.socket_refusal(self.paths, band)):      # never the band socket with a hardware list
+        if (why := radio_start.socket_refusal(self.paths, band)):
             return TxTestResult(False, band, None, None, f"refused: {why}")
         before = self._stats_txok(band)
         try:
