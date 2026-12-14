@@ -37,7 +37,7 @@
         </ul>
       </form>
     {% endif %}
-    <div class="acts">{# A19: Re-bind, Detect and Remove on one row; Re-bind stays its form's (form=) #}
+    <div class="acts">{# Re-bind, Detect and Remove on one row; Re-bind stays its form's (form=) #}
       {% if r.choices and r.choices.items %}<button type="submit" form="hw-rebind">Re-bind</button>{% endif %}
       <form method="post" action="{{ url_for('hardware_detect') }}" class="inline" id="detect-{{ r.rid }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

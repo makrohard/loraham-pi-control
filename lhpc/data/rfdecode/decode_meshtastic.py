@@ -117,7 +117,7 @@ def _pkc_open(own_key, peer_pub: bytes, packet_id: int, sender: int, ct: bytes):
     """A public-key direct message as the firmware builds it (CryptoEngine::encryptCurve25519):
     ciphertext || CCM tag (8) || extra nonce (4); key = SHA-256(X25519(our private, their
     public)); nonce = packet id (4 LE) || extra nonce (4 LE) || sender (4 LE) || 0 — 13 bytes
-    (initNonce writes the extra nonce at offset 4). Verified on the bench against the G2."""
+    (initNonce writes the extra nonce at offset 4). Verified on the bench against a Station G2."""
     if len(ct) < 12:
         return None
     body, tag, extra = ct[:-12], ct[-12:-4], ct[-4:]

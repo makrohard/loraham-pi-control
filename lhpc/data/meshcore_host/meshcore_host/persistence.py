@@ -232,9 +232,9 @@ class CompanionStore:
     def _seed_public_channel(companion: CompanionRadio) -> bool:
         """Give a FIRST-START node the Public channel, as a MeshCore device has out of the box.
 
-        openHop's `ChannelStore` starts empty and we only restore rows that exist, so a node with
-        a fresh database had no channel 0: it could not send to Public at all and logged every
-        received channel message as `Unknown channel hash`. The caller seeds only on a FIRST
+        openHop's `ChannelStore` starts empty and we only restore rows that exist, so without this a
+        node with a fresh database has no channel 0: it cannot send to Public at all and logs
+        every received channel message as `Unknown channel hash`. The caller seeds only on a FIRST
         start (no channel row and no `_channels_seeded` marker), so an operator who removes
         Public keeps it removed.
         """

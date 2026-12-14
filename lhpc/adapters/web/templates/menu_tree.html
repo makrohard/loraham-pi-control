@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# U4 (W423): every Stacks submenu level as one tree (native <details>, no JS); each entry opens
+{# Every Stacks submenu level as one tree (native <details>, no JS); each entry opens
    its own page. `owners`: (owner, {parent id: [levels]}) for the controller row and each stack. #}
 {% block title %}All menus — LoRaHAM Pi Control{% endblock %}
 {% macro branch(owner, kids, pid) %}
@@ -8,7 +8,7 @@
       <li>{% if kids.get(m.id) %}<details><summary>{{ m.label }}</summary>
         <p class="tree-self"><a href="{{ level_url(owner, m.id, request.args.get('radio')) }}">{{ m.label }} page ›</a></p>
         {{ branch(owner, kids, m.id) }}</details>
-      {%- elif m.page_less %}{{ m.label }}{# F7: shown inline only, no page #}
+      {%- elif m.page_less %}{{ m.label }}{# shown inline only, no page #}
       {%- else %}<a href="{{ level_url(owner, m.id, request.args.get('radio')) }}">{{ m.label }}</a>{% endif %}</li>
     {% endfor %}
   </ul>

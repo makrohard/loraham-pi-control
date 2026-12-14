@@ -4,8 +4,8 @@
 {% block content %}
   {# Dedicated network confirm (power_confirm pattern): the AP drops with the session, so
      everything the operator needs afterwards is said HERE, before the click. The Wi-Fi
-     PASSWORD is collected on THIS page and rides exactly one request — AUDIT: it is never
-     echoed back into any response (a hidden echo put it into the browser DOM/cache). #}
+     PASSWORD is collected on THIS page and rides exactly one request: it is never
+     echoed back into any response (a hidden echo would put it into the browser DOM/cache). #}
   <div class="card">
     <header><h2>{{ question }}</h2></header>
     <div class="body">

@@ -39,7 +39,7 @@
       <p class="muted">Use <strong>Detect</strong> to probe the board first.</p>
     </form>
     {% endif %}
-    {# W292: the board setup (once the daemon's Settings form): it names the band(s) the box serves, and on a box
+    {# The board setup: it names the band(s) the box serves, and on a box
        with no hardware list it also writes the list, a dual board's two radios in one step. #}
     <form method="post" action="{{ url_for('hardware_set') }}" class="hw-addrow" id="hw-setup">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

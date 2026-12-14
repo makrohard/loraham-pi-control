@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{# U4 (W423): one Stacks submenu level on its own page: where it sits, a way back, then the level's
+{# One Stacks submenu level on its own page: where it sits, a way back, then the level's
    own partial (the same markup as on the Stacks page), opened. Same browser tab; no JS needed. #}
 {% block title %}{{ here.label }} — LoRaHAM Pi Control{% endblock %}
 {% block nav %}
@@ -10,19 +10,19 @@
 {% endblock %}
 {% block content %}
   {% if page_rid %}
-    {#- UI-REORG s4: a Monitor/Live level of one radio, like a log page: the radio switch (the same level of the other
-        radio) above it; no page pill: the level's own node carries the daemon pill (F21: the page one showed it twice;
-        the Monitor page likewise keeps only its node's pin, F7/F15); its views repeat every 3 s (data-fullpage, daemoncfg.js). -#}
+    {#- A Monitor/Live level of one radio, like a log page: the radio switch (the same level of the other
+        radio) above it; no page pill: the level's own node carries the daemon pill (the Monitor page likewise keeps
+        only its node's pin); its views repeat every 3 s (data-fullpage, daemoncfg.js). -#}
     {% from "_radio_switch.html" import radio_switch %}
     {% set _ch = [] %}
     {% for rid, _name, band in here.vars.view.live_radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': rid == page_rid,
          'href': url_for('menu_page', owner=here.vars.stack.id, mid=with_radio(here.id, rid), radio=rid)}) %}{% endfor %}
-    {% if not monitor_view and _ch | length > 1 %}{#- F7: the Monitor has its pins; F15/F21: a page keeps only its node's pin -#}
+    {% if not monitor_view and _ch | length > 1 %}{#- the Monitor has its pins; a page keeps only its node's pin -#}
     <div class="pagehead">{{ radio_switch(_ch) }}</div>{% endif %}
   {% endif %}
   <div class="card"><div class="body stacklist menupage" data-level="{{ here.id }}"{% if page_rid %} data-fullpage="1"{% endif %}>
     {{ body }}
-    {#- UI-REORG s8: an action result of this page's level, under it -#}
+    {#- an action result of this page's level, under it -#}
     {% from "_macros.html" import panel_banner %}{{ panel_banner(panel_results(here.id)) }}
   </div></div>
 {% endblock %}
@@ -33,7 +33,7 @@
   <script src="{{ url_for('static', filename='auto_install.js') }}" defer></script>
   {# The GPS Monitor pane fills itself from /api/gps while open (the same script as the Stacks page). #}
   {% if here.id.startswith('gps-') %}<script src="{{ url_for('static', filename='gps.js') }}" defer></script>{% endif %}
-  {# A level holding the hardware list (the daemon's row) or a Monitor/Live block or daemon view page (UI-REORG s4):
+  {# A level holding the hardware list (the daemon's row) or a Monitor/Live block or daemon view page:
      its daemon badges update live (dash.js, one poll per radio). #}
   {% if 'id="hw-badge-' in body or ' dbadge"' in body %}<script src="{{ url_for('static', filename='dash.js') }}" defer></script>{% endif %}
 {% endblock %}

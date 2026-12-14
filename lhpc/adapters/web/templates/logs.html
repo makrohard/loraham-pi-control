@@ -13,7 +13,7 @@
     </header>
     {% if switcher %}
       {# Two rows, plain links (a full page load — rflog.js polls whatever data-job the loaded
-         card carries): every radio, then the RF logs of the shown radio in registry order (W4). #}
+         card carries): every radio, then the RF logs of the shown radio in registry order. #}
       {% from "_radio_switch.html" import radio_switch %}{% set _ch = [] %}
       {% for b in switcher.radios %}{% set _ = _ch.append({'label': b.rid ~ ' · ' ~ b.band, 'selected': b.current,
            'href': url_for('logs_view', target=b.target, job=b.job, radio=b.rid)}) %}{% endfor %}

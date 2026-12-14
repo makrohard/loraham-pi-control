@@ -8,7 +8,7 @@
 {% endblock %}
 {% block content %}
   {% include "_task_banner.html" %}
-  {% if page_radio_why %}{# G1-W2-RE: a ?radio= the list does not have picks no radio; the page says so #}
+  {% if page_radio_why %}{# a ?radio= the list does not have picks no radio; the page says so #}
     <div class="depnote depnote-warn" id="radio-refused"><strong>?radio={{ request.args.get('radio') }}: {{ page_radio_why }}.</strong>
       No radio is picked on this page: choose one in each selector.</div>
   {% endif %}
@@ -19,8 +19,8 @@
     <div class="depnote depnote-warn"><strong>{{ dep_summary.restart_pending }} dependency grant{{ '' if dep_summary.restart_pending == 1 else 's' }} restart pending</strong> — <a href="{{ url_for('menu_page', owner='controller', mid='controller-system-deps') }}">open Install › Dependencies</a> to apply the session restart.</div>
   {% elif (dep_summary.optional_missing or dep_summary.gui_missing) and not dep_note_dismissed %}
     {# Dismissable: on a headless box this state is EXPECTED and permanent, so an undismissable
-       note would sit on the dashboard forever. The dismissal records the current shortfall, so a
-       LARGER one later brings the note back rather than being silently swallowed. The
+       note would sit on the page forever. The dismissal records the current shortfall by count, so a
+       different (e.g. larger) one later brings the note back rather than being silently swallowed. The
        mandatory-missing / restart-pending branches above are NOT dismissable. #}
     <div class="depnote depnote-ok"><form method="post" action="{{ url_for('dep_note_dismiss') }}" class="act dismiss" title="Dismiss">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

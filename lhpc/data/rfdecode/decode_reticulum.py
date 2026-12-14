@@ -71,8 +71,8 @@ def _lora_section(configdir: str, interface: str = ""):
     node, either backend; the first with an IFAC (one RF log for the node), else the first."""
     path = os.path.join(configdir, "config")
     if not os.path.isfile(path):
-        # ConfigObj answers an absent file with an EMPTY config — which read as "no IFAC" on a
-        # box whose interface had one (the configdir was passed wrong). Absent is an error.
+        # ConfigObj answers an absent file with an EMPTY config, which would read as "no IFAC" on
+        # a box whose interface has one (a wrong configdir). Absent is an error.
         _proto.fail(f"reticulum config missing: {path}")
     try:
         cfg = ConfigObj(path)
@@ -298,7 +298,7 @@ def make_decoder(configdir: str, meshchat: str, driver: str = "", interface: str
         if p.destination_type == RNS.Destination.LINK:
             # Plain link DATA (context NONE) — e.g. an LXMF message sent over a direct link. Its
             # destination is the link id and its keys are the link's own: link traffic, never a
-            # packet "not addressed to this node" (F-R1).
+            # packet "not addressed to this node".
             return _proto.result(key, "undecryptable", "link", dest, "link traffic (never decryptable)")
         if p.destination_type == RNS.Destination.PLAIN:
             # Unencrypted by definition: RNS's own path requests (the sought destination hash in

@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "_macros.html" import cmdbox, webserver_pills, banner, daemon_badge %}
 {% block title %}dashboard — LoRaHAM Pi Control{% endblock %}
-{# U2 (K1, layout B): ONE component row for every instance's and orphan's rows (G1-C49). F18: a box that folds (its header
+{# ONE component row for every instance's and orphan's rows. A box that folds (its header
    the toggle, closed by default; dash.js remembers the viewer's choice by its id `cbox-<card key>-<entry id>-<comp>`).
-   Header: the name, the web UI's working link as a pill (F22: there only), the state pill right (a library/firmware
+   Header: the name, the web UI's working link as a pill (there only), the state pill right (a library/firmware
    row: its kind). Body: the note, the addresses (non-web ports), config, logs, RF log, a web UI that does not work for
-   this viewer (its explanation), the password link, then `caller('extra')`, and the row's own action LAST (F18: left,
-   never in the header). F25: the Meshtastic web client row (an interface moved to it, `card_component`) also shows the
+   this viewer (its explanation), the password link, then `caller('extra')`, and the row's own action LAST (left,
+   never in the header). The Meshtastic web client row (an interface `card_component` puts on it) also shows the
    connect steps and the address to copy. A row with none of these shows its installed version (`c.version`) instead.
    `rid`: an instance's radio, "" for an entry without an instance. #}
 {% macro comp_row(c, s, rid, rf='', card_rid='', key='') %}{% set sid = s.sid if rid else s.id %}{% set ns = namespace(href='') %}
@@ -23,7 +23,7 @@
                       {{ rf }}{# the caller's RF-log line (the daemon row only), its radio context built by the caller #}
                       {% for itf in c.interfaces if itf.is_web and not (web_href(itf) | trim) %}{{ iface(itf, sid, rid) }}{% endfor %}{# no working link: its explanation #}
                       {% if c.has_password %}<a class="logslink" href="{{ url_for('stacks_overview', open=sid, radio=(rid or card_rid) or None) }}#stack-password-{{ c.id }}" aria-label="{{ c.id }} password">password</a>{% endif %}{% endset %}<div class="csub">{{ sub }}
-                      {%- if c.version and not (sub | trim) and not conn and not (extra | trim) and not (act | trim) %}<span class="muted cver">version {{ c.version }}</span>{# B12: a row with nothing else to show #}{% endif %}</div>
+                      {%- if c.version and not (sub | trim) and not conn and not (extra | trim) and not (act | trim) %}<span class="muted cver">version {{ c.version }}</span>{# a row with nothing else to show #}{% endif %}</div>
                     {%- if conn %}
                     <div class="cconnect"><ul class="steps"><li>Open the web GUI</li><li><b>Add connection</b> → <b>HTTP</b></li>
                       <li>Enter IP:PORT from the box below, with <b>Use HTTPS</b> on</li><li><b>Test connection</b>, then <b>Save connection</b></li></ul>
@@ -43,7 +43,7 @@
                         {% elif itf.proxy_scope %}<a class="iface iface-local" href="{{ url_for('stacks_overview', open=sid, cfg=sid, radio=rid or None) ~ '#stack-settings-' ~ sid }}" title="Open it on the Pi, or Apply/expose it in this stack's Settings.">{{ itf.label }} · {{ 'proxy not active — Apply' if itf.proxy_scope == 'absent' else 'local only' }}</a>
                         {% else %}<a class="iface iface-local" href="{{ url_for('stacks_overview', open=sid, cfg=sid, radio=rid or None) ~ '#stack-settings-' ~ sid }}" title="Reachable only on the Pi itself. Open it there, or expose it in this stack's Settings.">{{ itf.label }} · local only</a>{% endif %}
                       {% elif itf.remote_ok and req_host %}<span class="iface mono">{{ itf.scheme }}: {{ req_host }}:{{ itf.port }}</span>
-                        {%- if itf.fw_blocked and not peer_loopback %}{% set fwl = level_url_if('controller', 'firewall-row--configure') %}{#- F23: the applied firewall drops this port for every source #}
+                        {%- if itf.fw_blocked and not peer_loopback %}{% set fwl = level_url_if('controller', 'firewall-row--configure') %}{#- the applied firewall drops this port for every source #}
                         {%- set fwt = "The managed firewall drops this port for every source. Allow direct access to it in Firewall settings (no authentication: anyone on the network can use it)." %}
                         {% if fwl %}<a class="pill pill-warn fwblocked" href="{{ fwl }}" title="{{ fwt }}">blocked by firewall</a>{% else %}<span class="pill pill-warn fwblocked" title="{{ fwt }}">blocked by firewall</span>{% endif %}{% endif %}
                       {% elif itf.port %}<span class="iface mono">{{ itf.scheme }}: 127.0.0.1:{{ itf.port }}{% if not peer_loopback %} · local only{% endif %}</span>
@@ -59,13 +59,13 @@
                         </form>{% endmacro %}
 {# An interactive part's blocker banner STAYS, but its command is shown UNCONDITIONALLY: the operator runs it in
    their own terminal, so hiding it behind an install/build blocker just removes the one thing they can act on.
-   `box`: the command box's id (copy.js copies by id), `cmd`: this card's radio's own command (K8f S4-3). #}
+   `box`: the command box's id (copy.js copies by id), `cmd`: this card's radio's own command. #}
 {% macro interactive_cmd(c, s, rid, box, cmd) %}{% set sid = s.sid if rid else s.id %}{% if c.blocker %}
                           {% call(part) banner('warn') %}{% if part == 'body' %}{{ c.blocker }}{% else %}<a href="{{ url_for('stacks_overview', open=sid, radio=rid or None) ~ '#stackrow-' ~ sid }}">View &rarr;</a>{% endif %}{% endcall %}
                         {% endif %}
                         <div class="muted">Interactive — run local:</div>
                         {{ cmdbox(box, cmd) }}{% endmacro %}
-{# F32: a stack's licence mark (the manifest's `license`), first in its title, with its meaning on hover #}
+{# A stack's licence mark (the manifest's `license`), first in its title, with its meaning on hover #}
 {% macro licence_mark(lic) %}{% if lic == 'ham' %}<span class="lic" role="img" aria-label="Ham stack: amateur licence required" title="Ham stack: amateur licence required">📜</span> {% elif lic == 'free' %}<span class="lic" role="img" aria-label="Free stack, uses encryption: respect local frequency and duty-cycle regulations" title="Free stack, uses encryption: respect local frequency and duty-cycle regulations">✅</span> {% endif %}{% endmacro %}
 {# Home's one nav line "All menus · Home · Apps", the first thing after the header: Apps is a static link to the Apps
    page, after the "You are here" nav (which ends at Home, the current page), in the line's " · " style #}
@@ -75,7 +75,7 @@
 {% block content %}
   {% include "_task_banner.html" %}
   {% if attention %}
-  {# W272/W273: one banner, one line per important condition, each linked to its row; one ✕ for the set #}
+  {# One banner, one line per important condition, each linked to its row; one ✕ for the set #}
   {% call(part) banner('warn', title='Needs attention', id='needs-attention',
                        x=url_for('attention_dismiss') if attention | rejectattr('sticky') | list else '',
                        x_fields=[('set', attention_set)], x_label='Close the attention list') %}
@@ -89,7 +89,7 @@
   {% endcall %}
   {% endif %}
   {% if hardware_changes and hardware_changes.lines %}
-  {# B3 (#7): each line carries its ids (its event id and a derived "u:<identity>"); the ✕ posts all of them #}
+  {# Each line carries its ids (its event id and a derived "u:<identity>"); the ✕ posts all of them #}
   {% set hw_ids = [] %}{% for e in hardware_changes.lines %}{% for i in e.ids %}{% set _ = hw_ids.append(('id', i)) %}{% endfor %}{% endfor %}
   {% call(part) banner('warn', title='Radio hardware changed', id='hardware-changes', x=url_for('hardware_changes_dismiss'),
                        x_fields=hw_ids, x_label='Close the hardware changes') %}
@@ -115,7 +115,7 @@
       {%- if part == 'body' %}Saved settings differ from the running stack{{ 's' if restart_required|length > 1 }}.
       {%- else %}
       {% for sid in restart_required %}
-        {# W325, W2: every instance (`<stack>@<rid>`) gets the same button; /action restarts exactly it #}
+        {# Every instance (`<stack>@<rid>`) gets the same button; /action restarts exactly it #}
         <form method="post" action="{{ url_for('action') }}" class="act">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
           <input type="hidden" name="op" value="restart">
@@ -143,7 +143,7 @@
     {% endcall %}
   {% endif %}
   {% if not hardware_configured and radios_listed %}
-    {# DEC-W384cl: the radio card's "add or enable a radio" hint, as one truthful line: radios, none enabled #}
+    {# The radio card's "add or enable a radio" hint, as one truthful line: radios, none enabled #}
     {% call(part) banner('warn', title='Radios are set up, but none is enabled.') %}
       {%- if part == 'body' %}No daemon starts on a disabled radio: enable one on the Hardware page.
       {%- else %}<a href="{{ url_for('hardware_view') }}">Open Hardware &rarr;</a>{% endif %}
@@ -168,19 +168,19 @@
       </div>
     {% endif %}
     {% for r in radios %}
-      {# W285/W286, DEC-W384bu/bv: one card per enabled radio ("<name> (<rid>, <band> MHz)"), every value its own
-         (radio_overview); after them the §6 stray band daemons (stray_daemons: a band, no rid; W290-kept card + Stop).
+      {# One card per enabled radio ("<name> (<rid>, <band> MHz)"), every value its own
+         (radio_overview); after them the stray band daemons (stray_daemons: a band, no rid; a card with its Stop).
          `key` ends the card's element ids; `dv` is the radio's own daemon view. #}
       {% set key, up, dv = (r.rid or r.band), r.daemon.reachable, r.daemon %}
       {% set where = r.rid ~ ' (' ~ r.band ~ ' MHz)' if r.rid else r.band ~ ' MHz' %}
-      {# W2: every start, stop and restart on this card names its instance, `<target>@<rid>` of the card's radio #}
+      {# Every start, stop and restart on this card names its instance, `<target>@<rid>` of the card's radio #}
       {% set at = '@' ~ r.rid if r.rid else '' %}
-      {# The card's log links, defined once and placed directly under the daemon control in every
-         state the daemon is installed in (never when it is not). An absent file still links; the
-         page says "no log file yet". dash.js only rewrites the badge, so a static block is safe. #}
+      {# A stray daemon's log links, under its Stop (a radio card's daemon row carries its own config, log
+         and RF-log links). An absent file still links; the page says "no log file yet". dash.js only
+         rewrites the badge, so a static block is safe. #}
       {% set links %}
         <p class="links">
-          <a href="{{ url_for('logs_view', target='loraham-daemon', job=r.log) if r.rid else url_for('logs_view', target='loraham-daemon', job='start-loraham-daemon-' ~ r.band ~ '.log') }}">Daemon log</a>{# §6 stray, G1-W5: its own 0.13.x file (radio_start.start_log_name, no rid) #}
+          <a href="{{ url_for('logs_view', target='loraham-daemon', job=r.log) if r.rid else url_for('logs_view', target='loraham-daemon', job='start-loraham-daemon-' ~ r.band ~ '.log') }}">Daemon log</a>{# a stray daemon: its start log by band (radio_start.start_log_name, no rid) #}
           <span class="rfline">RF log: {% for l in r.rflogs %}{% if not loop.first %} · {% endif %}{% if l.error %}<span class="pill warn">{{ l.error }}</span>{% else %}<a class="pill" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}">{{ l.label }}</a>{% endif %}{% endfor %}</span>
         </p>
       {% endset %}
@@ -225,7 +225,7 @@
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                 <input type="hidden" name="op" value="stop">
                 <input type="hidden" name="target" value="daemon{{ at }}">
-                <input type="hidden" name="band" value="{{ r.band }}">{# §6: a band daemon no radio names #}
+                <input type="hidden" name="band" value="{{ r.band }}">{# a band daemon no radio names #}
                 <input type="hidden" name="from" value="dash">
                 <button type="submit" class="warnbtn">Stop daemon ({{ key }})</button>
               </form>
@@ -242,8 +242,7 @@
           {# --- the RX-TX Monitor (only when the daemon serves this band). The card has no daemon Stop /
                  Restart of its own; a daemon with a verified launch record has its pair in its block under "Running on";
                  one that no record lists there (hand-started, lost or stale record) stops from Apps only.
-                 "Radio config" + "Daemon log" are gone (the daemon row's config / logs open the same pages); its RF
-                 logs sit in that row. --- #}
+                 The radio config, the daemon log and the RF logs are links in the daemon row. --- #}
           {% if up %}
             <details class="monitor" id="monitor-{{ key }}" open>
               <summary>RX-TX Monitor <span class="badge txpill" id="rd-txpill-{{ key }}" hidden></span>{# RX / TX from the poll's STATUS TX #}</summary>
@@ -276,7 +275,7 @@
                       <span id="rd-txerr-{{ key }}">?</span></td></tr>
               </table>
               <pre class="next feed" id="rd-feed-{{ key }}">(loading RX/TX activity…)</pre>
-              {#- F20: the radio's Live radio settings, part of the Monitor (hidden while it is closed) -#}
+              {#- the radio's Live radio settings, part of the Monitor (hidden while it is closed) -#}
               {% if r.rid %}<p class="hwlink"><a class="logslink" id="rd-live-{{ key }}" href="{{ level_url('daemon', 'stack-settings-daemon--' ~ r.rid ~ '-live', r.rid) }}">Daemon live settings</a></p>{% endif %}
             </details>
           {% else %}
@@ -289,9 +288,9 @@
           {% endif %}
 
 
-          {# --- running stack(s) on this radio (W2: its rid; a stray band's card: the band) --- #}
-          {#- his word: the whole "Running on" box folds (open by default; remembered per browser) -#}
-          {#- the line names the stacks running on THIS radio, each with its name / call (F30), the daemon only
+          {# --- running stack(s) on this radio (its rid; a stray band's card: the band) --- #}
+          {#- the whole "Running on" box folds (open by default; remembered per browser) -#}
+          {#- the line names the stacks running on THIS radio, each with its name / call, the daemon only
               when it runs alone; an entry naming no radio (rid empty) or a member not connected is not named -#}
           {%- set ron = namespace(apps=[], daemon="") -%}
           {%- for s in (r.running or []) if s.rid and s.rid == r.rid and (not s.member or s.member.live) -%}
@@ -300,24 +299,24 @@
           {%- endfor %}
           <details class="runon" id="runon-{{ key }}" open><summary class="ronsum"><h3>Running on {{ r.rid }}
             {%- if ron.apps %} {{ ron.apps | join(', ') }}{% elif ron.daemon %} {{ ron.daemon }}{% endif %}</h3></summary>
-          {# Cleanup C7c, W2 (G1-W2 3): an instance (its `rid`) shows on its own radio's card only, with its Stop and
+          {# An instance (its `rid`) shows on its own radio's card only, with its Stop and
              Restart; an entry without a rid names no instance (no launch record or argv token tells its radio): it shows
-             on each card of its band with its state and its Stop (W370), never Run (which could start nothing). #}
-          {% set runs = r.running %}{# DEC-W384bu: this radio's instances + the band's processes no instance claims #}
+             on each card of its band with its state and its Stop, never Run (which could start nothing). #}
+          {% set runs = r.running %}{# this radio's instances + the band's processes no instance claims #}
           {% if runs %}
             {% for s in runs %}
               {# A rule BETWEEN the running stacks of this radio. `loop.first` keeps it out of the
                  top of the list, and being emitted before each later item keeps it off the end.
                  The component rows inside each stack get their own, lighter rule (`.complist`). #}
               {% if not loop.first %}<hr class="runsep">{% endif %}
-              {#- F18: the stack block folds, its title line the toggle (its one link: the stack's own RF log on this radio, the
+              {#- the stack block folds, its title line the toggle (its one link: the stack's own RF log on this radio, the
                   card's `rflogs` link whose `stack` is this stack; each row keeps its config link); the daemon's
                   starts closed, every other stack open; dash.js remembers the viewer's choice by its id. -#}
               <details class="runstack" id="stk-{{ key }}-{{ s.id }}"{% if (s.sid or s.id) != 'daemon' %} open{% endif %}>
-                <summary class="stitle" data-stack="{{ s.id }}">{{ licence_mark(s.license) }}<strong>{{ s.name }}</strong> <span class="pill">{{ s.id }}</span>{% for l in r.rflogs if l.job and l.stack == (s.sid or s.id) %} <a class="logslink" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}" aria-label="{{ s.id }} RF log">RF-Log</a>{% endfor %}</summary>{# F32: licence mark first; F30: its name / call is in the Running on line #}
-                {% if s.mode %}<p class="smode muted">Mode: <b>{{ s.mode }}</b></p>{% endif %}{# F29: display only, the running mode #}
+                <summary class="stitle" data-stack="{{ s.id }}">{{ licence_mark(s.license) }}<strong>{{ s.name }}</strong> <span class="pill">{{ s.id }}</span>{% for l in r.rflogs if l.job and l.stack == (s.sid or s.id) %} <a class="logslink" href="{{ url_for('logs_view', target=l.target, job=l.job, radio=r.rid or None) }}" aria-label="{{ s.id }} RF log">RF-Log</a>{% endfor %}</summary>{# licence mark first; its name / call is in the Running on line #}
+                {% if s.mode %}<p class="smode muted">Mode: <b>{{ s.mode }}</b></p>{% endif %}{# display only, the running mode #}
                 {% if s.member %}
-                {# B6: a radio of the running Reticulum node: its connection, never its own process rows #}
+                {# a radio of the running Reticulum node: its connection, never its own process rows #}
                 <p class="smember">{% if s.member.live %}<span class="pill">Connected to the Reticulum node on {{ s.member.node }}</span>
                   {% else %}<span class="pill">Not connected — {{ s.member.why }}</span>{% endif %}</p>
                 <p class="actrow">{% for op, label in ([("stop", "Disconnect")] if s.member.live else [("join", "Connect"), ("stop", "Remove")]) %}
@@ -331,8 +330,8 @@
                   </form>{% endfor %}
                 </p>
                 {% elif s.rid %}
-                {# K1: a row per component of the instance, stopped ones too; a part's own Run/Stop names `<comp>@<rid>`;
-                   W325: the instance's own Stop and Restart (target `<stack>@<rid>`) #}
+                {# a row per component of the instance, stopped ones too; a part's own Run/Stop names `<comp>@<rid>`;
+                   then the instance's own Stop and Restart (target `<stack>@<rid>`) #}
                 <ul class="complist cgrid">{% for c in s.components %}
                   {% call(part) comp_row(c, s, s.rid, rfline if c.id == 'loraham-daemon' else '', key=key) %}{% if part == 'act' %}
                     {% if c.state in ('running', 'degraded', 'booting', 'starting') and (c.optional or c.interactive) %}{{ comp_act('stop', c.id ~ '@' ~ s.rid, 'Stop') }}
@@ -348,14 +347,14 @@
                   </form>{% endfor %}
                 </p>
                 {% else %}
-                {# the same row markup; an orphan keeps today's actions: state, Stop, note (its Run is withdrawn, his word) #}
+                {# the same row markup; an orphan's row: its state, Stop and note, no Run button #}
                 <ul class="complist cgrid">{% for c in s.components %}
                   {% call(part) comp_row(c, s, "", rfline if c.id == 'loraham-daemon' else '', r.rid, key=key) %}{% if part == 'act' %}
                     {% if c.state in ('running', 'degraded', 'booting', 'starting') and (c.optional or c.interactive) %}{{ comp_act('stop', c.id ~ at, 'Stop') }}{% endif %}
                   {% elif c.interactive and c.state not in ('running', 'degraded') %}{{ interactive_cmd(c, s, "", 'runc-' ~ c.id ~ '-' ~ key, (c.commands or {}).get(r.rid, '')) }}{% endif %}{% endcall %}{% endfor %}</ul>
                 <p class="muted" id="noinst-{{ key }}-{{ s.id }}">Cannot tell which radio {{ s.name }}
                   runs on. Stop asks for {{ s.id }}{{ at }}; a process lhpc did not start is refused, with Kill offered.</p>
-                <p class="actrow">{# W370: an orphan keeps its state and its Stop #}
+                <p class="actrow">{# an orphan: its state and its Stop #}
                   <form method="post" action="{{ url_for('action') }}" class="act">
                     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                     <input type="hidden" name="op" value="stop">
@@ -372,9 +371,9 @@
           {% endif %}
 
           {# --- interactive apps: tracked, but the operator starts them in a terminal --- #}
-          {# W2 (G1-W2 3): an app on the card of each radio its instance's marker names; with no instance marker on
+          {# An app on the card of each radio its instance's marker names; with no instance marker on
              each card of its band, without a Stop (it names no instance). #}
-          {% set inter = r.interactive %}{# DEC-W384bu: the apps on this radio, or that can run on it #}
+          {% set inter = r.interactive %}{# the apps on this radio, or that can run on it #}
           {% if inter %}
             <h3>Interactive apps</h3>
             {% for s in inter %}
@@ -437,7 +436,7 @@
 
           {% endif %}{# /r.stray else #}
 
-          {# F19: the radio's hardware page, at the very bottom of the radio card #}
+          {# The radio's hardware page, at the very bottom of the radio card #}
           {% if r.rid %}<p class="hwlink"><a class="logslink" id="rd-hw-{{ key }}" href="{{ url_for('hardware_radio', rid=r.rid) }}">Hardware</a></p>{% endif %}
         </div>
        </details>
@@ -485,7 +484,7 @@
       {% endif %}
       </div>
       {% endif %}
-      {# A raw no-auth listener's pills: its own line, or the line of the page it is the same listener as (U3, K2). #}
+      {# A raw no-auth listener's pills: its own line, or the line of the page it is the same listener as. #}
       {% macro raw_pills(w) %}
             {# A no-auth TCP address: COPYABLE text, never an inert tcp:// anchor. The stack name links
                to Settings; here we show the address that works for this viewer. ABSENT is its own
@@ -504,7 +503,7 @@
             {% if w.logs_component %}<a class="logslink" href="{{ url_for('logs_view', target=w.logs_component) }}">logs</a>{% endif %}
       {% endmacro %}
       {% for w in webservers if not w.merged %}
-        {# U3 (K2): every link names the row's radio, so the Stacks page renders that radio's panels #}
+        {# Every link names the row's radio, so the Stacks page renders that radio's panels #}
         {% set wl = url_for('stacks_overview', open=w.sid, cfg=w.cfg or None, radio=w.rid or None) ~ w.anchor %}
         <div class="wsgroup">
         <div class="wsline">
@@ -530,7 +529,7 @@
             {% elif w.mode_note %}
               <a class="pill wsurl" href="{{ wl }}" title="{{ w.mode_note }}">not served in this mode</a> <span class="pill">not proxied</span>
             {% elif w.comp_state == 'stopped' %}
-              {# F3b: the page's own component is stopped (its stack runs): say that, not a bare "listener absent". #}
+              {# The page's own component is stopped (its stack runs): say that, not a bare "listener absent". #}
               <a class="pill pill-warn wsurl" href="{{ wl }}" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</a> <span class="pill">not proxied</span>
             {% elif w.direct_scope == 'absent' %}
               <a class="pill pill-warn wsurl" href="{{ wl }}" title="The web-UI listener is not running — check its logs or restart it.">listener absent</a> <span class="pill">not proxied</span>

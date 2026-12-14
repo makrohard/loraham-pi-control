@@ -96,14 +96,9 @@ DEFAULT_CADSYM = 4
 CAD_PROBE_OVERHEAD_S = 0.100
 
 # How often to ask the daemon (GET CHANNEL NOSCAN) for a fresh live-channel RSSI to keep
-# get_noise_floor() current.
-#
-# This comment used to claim the daemon "answers non-destructively (it skips the CAD scan when an
-# RX packet is pending)". That was TRUE ONLY when a packet was already pending: with an idle
-# receiver the plain `GET CHANNEL` ran a CAD scan every 5 s and destroyed whatever frame was
-# arriving. Measured on a Zero 2 W, that class of polling cost ~46 % of received frames at
-# SF12/BW125. NOSCAN reports the same LIVERSSI without ever entering CAD, which is all this poller
-# ever wanted.
+# get_noise_floor() current. NOSCAN reports LIVERSSI without entering CAD: the plain `GET CHANNEL`
+# runs a CAD scan on an idle receiver, which destroys a frame that is arriving; polled every 5 s
+# that way it cost ~46 % of received frames at SF12/BW125 (measured on a Zero 2 W).
 NOISE_POLL_INTERVAL_S = 5.0
 
 # Daemon live-RSSI sentinel (config_status_live_rssi_dbm) returned when the radio is
@@ -943,9 +938,9 @@ class LoRaHAMRadio(_LoRaRadioBase):
         # require a fresh handshake before the next TX.
         self._fail_pending_tx(link_lost=True)
         self._set_link_state(False, False)
-        # Drop the cached noise floor: a value read before the drop is stale, and
-        # openHop should report "no reading" (0) rather than a stale one until the
-        # poller refreshes it after reconnect.
+        # Drop the cached noise floor: a value read before the drop is stale, so the
+        # stats path omits noise_floor (None) until the poller refreshes it after
+        # reconnect.
         self._noise_floor = None
 
         writers = (self._data_writer, self._config_writer)

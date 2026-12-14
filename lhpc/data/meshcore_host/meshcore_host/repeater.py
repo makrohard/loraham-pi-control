@@ -94,7 +94,7 @@ def lhpc_values(cfg: HostConfig) -> dict:
 
 
 def chat_companion(cfg: HostConfig) -> dict:
-    """The hosted companion IS today's chat node: same fail-closed identity rules as HostApp
+    """The hosted companion IS the chat role's node: same fail-closed identity rules as HostApp
     (upstream would merely log and skip a bad companion key, leaving no companion at all)."""
     if cfg.key_file:
         raise ConfigError("[identity] key_file is not supported in the repeater roles — "

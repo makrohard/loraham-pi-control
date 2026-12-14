@@ -2,7 +2,7 @@
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}Kill {{ component or sid }} — LoRaHAM Pi Control{% endblock %}
 {% block content %}
-  {# The operator's hard stop (A §2.12): SIGTERM, then SIGKILL after 5 s to whatever is left. One
+  {# The operator's hard stop: SIGTERM, then SIGKILL after 5 s to whatever is left. One
      confirm that names the processes; data loss is accepted. #}
   <div class="card">
     <header><h2>Kill {{ component ~ ' of ' ~ sid if component else sid }}{{ '@' ~ rid if rid }}?</h2></header>
