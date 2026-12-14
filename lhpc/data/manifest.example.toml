@@ -190,8 +190,8 @@ main = "loraham-daemon"
 
     [stack.component.source]
     path = "src/loraham-daemon"
-    pin_commit = "ad431346109afa8237d09e8c873f020b15c95777"
-    pin_tag = "v1.7.6"
+    pin_commit = "b716af72459193353e1c5d4244b140d6d0abd75c"
+    pin_tag = "v1.7.7"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "loraham-daemon-hardening"
@@ -275,8 +275,8 @@ main = "loraham-daemon"
     [stack.component.source]
     path = "src/RadioLib"
     # `--source pinned` adopts this pin; a bare install takes the binary channel above where published, else `pinned` — docs/cli.md § install.
-    pin_commit = "8b0625a2c1cf4125236c00022fb07397a32077d2"
-    pin_tag = "8.0.0-94-g8b0625a2"
+    pin_commit = "b79d3434edb52dfeb744b6def3d45bacc818a14a"
+    pin_tag = "8.0.0-105-gb79d3434"
     remote = "https://github.com/jgromes/RadioLib"
     branch = "master"
 
@@ -350,8 +350,8 @@ main = "loraham-chat"
 
     [stack.component.source]
     path = "src/LoRaHAM_Daemon"
-    pin_commit = "ad431346109afa8237d09e8c873f020b15c95777"
-    pin_tag = "v1.7.6"
+    pin_commit = "b716af72459193353e1c5d4244b140d6d0abd75c"
+    pin_tag = "v1.7.7"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "LoRaHAM_Daemon"
