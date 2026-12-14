@@ -21,9 +21,9 @@ runner's own kill of an exec step after 120 s is the backstop.
 The call waits SETTLE_S first, inside that deadline. MeshChat's port opens only after it has registered its
 destinations (meshchat.py:126, :151, before web.run_app at :2063), and this step runs only once the port answers. RNS
 (the node's pin 1.6.2) announces each newly registered client destination itself 0.25 s after its registration, as a
-path response (Transport.py:3402-3406), which the node never airs (:2722). An announce's emission time has a 1 s
-resolution (Destination.py:349), and another announce of the same destination in the same second is deferred, not
-sent (:299-309). SETTLE_S puts the call in a later second.
+path response (Transport.py:3402-3406), which the node does not rebroadcast (:2722). An announce's emission time has
+a 1 s resolution (Destination.py:349), and another announce of the same destination in the same second is deferred
+2.5 s (:299-309). SETTLE_S puts the call in a later second.
 A failure is logged by a fixed message plus at most an exception type, an errno or the HTTP status —
 never a value from MeshChat's answer. RE-AUDIT AT EVERY MESHCHAT BUMP: the route and its answer.
 """
