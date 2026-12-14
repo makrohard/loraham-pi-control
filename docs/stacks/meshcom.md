@@ -13,10 +13,10 @@ Unmodified MeshCom firmware running headless under QEMU, bridged to the LoRaHAM 
 | QEMU node | `scripts/run.sh --env qemu-headless-extradio-gpsd --qemu <binary> --node-image <runtime>/state/<rid>/meshcom/node-flash.bin --instance <n − 1> --ports <web>:<console> --xr-redirect 7000:<bridge port>` on rN; web UI `127.0.0.1:18083`, net-console `127.0.0.1:12323` on r1 (each + 133 per further radio); readiness window 600 s |
 | Firmware image | `.work/MeshCom-Firmware/.pio/build/qemu-headless-extradio-gpsd/flash.bin`, completion marker `.lhpc-build-complete` beside it |
 | Callsign | `mc_callsign` is pushed over the net-console (`--setcall`) after boot, unless a `--info` probe shows the node already has it (it persists in the node's NVS); an empty or cut reply counts as not ready. Re-sent on a stepped schedule (~15 min) until the firmware ACKs; a call never confirmed shows `UNVERIFIED` in `lhpc status` and does not fail the start. `lhpc stack poststart meshcom@<rid>` re-runs it |
-| TX power | After the callsign, the radio's POWER (the daemon panel's value for this instance) is sent the same way (`--txpower`, probed with `--info`); the node stores it, and the bridge configures the daemon with the node's power at every XR connect but never above that POWER (its `--max-power`): a node asking more gets no radio (`lhpc status`: "NO RADIO: power above panel") until its power is set. A higher POWER takes effect at the next start (the stack is marked restart-required); a lower one is refused while MeshCom runs: stop it, save, start it. A fresh node starts at 14 dBm. Set the power in LHPC, not on the node: a value outside the radio's range (SX127x 2..17, 20 with the high-power grant), or above the panel's, leaves the node without a radio. A console that never answers lets a start wait up to ~54 min (both windows) |
+| TX power | the node's power, never above the radio's POWER (the bridge's `--max-power`); how it is set and changed: **TX power** under [Settings](#settings) |
 | Secrets | `<runtime>/config/secrets/xr_pw` (0600) — the HMAC password, first line |
 | Resources | `tcp.port.<port>` for the bridge, web UI and net-console (7000 / 18083 / 12323 on r1) exclusive · `loraham.daemon-socket.{radio:433}` consumer · `loraham.profile.433` requirement `MANAGED` · `meshcom.uart1.feed` exclusive (one feed on the UART: production or fixture) |
-| Install channel | **binary** by default ([provenance](../provenance.md#the-binary-channel)): the QEMU binary, firmware image and bridge overlaid on the pinned clone, which keeps the run scripts. Its firmware has an empty password: open auth, HMAC changes refused until installed from source. `--source pinned\|dev` builds everything on the box (about 2 h on a Pi Zero 2W); not `stable`: its firmware publishes no version-shaped tags ([provenance](../provenance.md#selections)). After an LHPC update that moves MeshCom's pins it does not start until updated (the node keeps its ID): `lhpc stack stop meshcom@<rid> --yes`, `lhpc update meshcom --yes`, `lhpc stack start meshcom@<rid> --yes` |
+| Install channel | **binary** by default ([provenance](../provenance.md#the-binary-channel)): the QEMU binary, firmware image and bridge overlaid on the pinned clone, which keeps the run scripts. Its firmware has an empty password: open auth, HMAC changes refused until installed from source. `--source pinned\|dev` builds everything on the box (about 2 h on a Pi Zero 2W); not `stable`: its firmware publishes no version-shaped tags ([provenance](../provenance.md#selections)). To follow an LHPC update that moves MeshCom's pins: [Notes](#notes) |
 
 ## Contents
 
@@ -50,6 +50,15 @@ has `XR_HOST=10.0.2.100` (forwarded per connection to its instance's bridge by `
 `enable`/`renew` mint the secret, rebuild the firmware and restart the link (minutes). While HMAC
 is enabled the stack page's **Password** section shows it; change it only through those actions,
 never by editing the file ([operations](../operations.md#secrets-and-passwords)).
+
+**TX power** — After the callsign, the radio's POWER (the daemon panel's value for this instance) is sent the
+same way (`--txpower`, probed with `--info`); the node stores it, and the bridge configures the daemon with
+the node's power at every XR connect but never above that POWER (its `--max-power`): a node asking more gets
+no radio (`lhpc status`: "NO RADIO: power above panel") until its power is set. A higher POWER takes effect at
+the next start (the stack is marked restart-required); a lower one is refused while MeshCom runs: stop it,
+save, start it. A fresh node starts at 14 dBm. Set the power in LHPC, not on the node: a value outside the
+radio's range (SX127x 2..17, 20 with the high-power grant), or above the panel's, leaves the node without a
+radio. A console that never answers lets a start wait up to ~54 min (both windows).
 
 ## Build tooling
 
@@ -87,6 +96,14 @@ test facility, never started by a normal start (`lhpc stack start meshcom-gps-re
   threshold, not the TX mode, is the lever.
 - Net-console commands end in CRLF; `::text` sends a message.
 - Memory on a 512 MB Zero 2W: [maintenance](../maintenance.md#running-on-a-pi).
+- An LHPC update that moves MeshCom's pins leaves the installed MeshCom as it is; to move it to the new pins
+  (the node keeps its ID):
+
+  ```
+  lhpc stack stop meshcom@<rid> --yes
+  lhpc update meshcom --yes
+  lhpc stack start meshcom@<rid> --yes
+  ```
 
 ## Conflicts
 
