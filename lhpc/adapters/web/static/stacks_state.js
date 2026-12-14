@@ -112,7 +112,7 @@
     return true;
   }
 
-  // ACCORDION: opening one MAIN header (a direct .stacklist child row, incl. the controller row)
+  // ACCORDION: opening one MAIN header (a top-level .stackrow, including the controller row)
   // auto-closes the OTHER rows AND their sub-panels, and resets the freshly opened row's OWN sub-panels
   // to closed (a native <details> keeps children's open state across a close/reopen, so we clear it
   // ourselves). The submenu levels inside a row's body are an accordion too, at every depth (see
@@ -135,9 +135,9 @@
     });
   }
 
-  // SUB-PANEL ACCORDION (EVERY nested level): opening any `.advcfg` sub-panel of a stack body closes every other
-  // open `.advcfg` panel of that body that is neither an ANCESTOR of it (those keep it visible) nor INSIDE it, so
-  // one panel per level stays open and opening a child never collapses its own ancestors.
+  // SUB-PANEL ACCORDION (EVERY nested level): a user opening an .advcfg panel closes other open panels in the same
+  // stack body, except its ancestors and descendants, so one panel per level stays open and opening a child never
+  // collapses its own ancestors.
   function attachSubAccordion(root) {
     (root || document).querySelectorAll(".stackrow-body .advcfg").forEach(function (sub) {
       sub.addEventListener("toggle", function () {

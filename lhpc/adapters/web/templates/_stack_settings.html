@@ -22,7 +22,7 @@
       {{ radio_switch(_ch) }}
       {% if view.radio %}<p class="muted instance-note">{{ stack.id }}@{{ view.radio }} starts from the defaults: each radio's settings are its own, and a change applies at its next start.</p>{% endif %}
       {% if g.copy_restart_required %}
-        {# The shown copy's own marker; the console cannot restart a copy, so the CLI command is named. #}
+        {# The shown copy's own restart-required marker. #}
         <div class="depnote depnote-warn" id="copy-restart-required">{{ restart_note(g.copy_restart_required) }}
           <form method="post" action="{{ url_for('action') }}" class="act">{# the instance's own button #}
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
