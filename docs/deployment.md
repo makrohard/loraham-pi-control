@@ -66,8 +66,9 @@ naming the official repo when it is another one.
   unit is left for manual resolution (a drop-in anywhere systemd reads one counts, including
   `systemctl --user set-property` overrides and the `service.d/` / `lhpc-.service.d/` folders). To repair the integration, run
   `lhpc self-update --repair-integration` from a shell — it restores the exact canonical set on an
-  existing or `--no-service` deployment (the console's *Repair & update* and the Doctor page's *Repair*, which
-  does not restart the console, do the same while the console still has bus access).
+  existing or `--no-service` deployment (the console's *Repair & update* and the
+  [Doctor page](operations.md#operating-the-console)'s *Repair* do the same while the console still has
+  bus access).
   Units of another release read `compatible`: boot restore runs on them
   and `lhpc status` and `lhpc doctor` name them; only the shell repair rewrites them to this
   version's ([maintenance](maintenance.md), *Changing a unit*).
@@ -76,13 +77,8 @@ naming the official repo when it is another one.
   console again.
 - **Dirty checkout** blocks apply unless you choose `--overwrite`.
 - **Venv sync and unit refresh** run after a real advance on both paths. If one fails, the
-  checkout has moved and the update is reported failed in a named state, shown by `lhpc status`
-  on the controller row: *venv-unsynced* (resolve with `lhpc self-update --apply`, which then runs
-  the sync and the refresh it skipped) or *units-stale* (resolve with `lhpc self-update
-  --repair-integration`, which clears only that state) — see [what happens when an update
-  fails](operations.md#what-happens-when-an-update-fails). If that record cannot be written, the
-  update fails *recovery-required* with the cause and the command to run instead; a record that cannot be read shows as
-  *recovery-required*.
+  checkout has moved and the update ends in a named state on the controller row or, where it cannot
+  record one, *recovery-required*: [what happens when an update fails](operations.md#what-happens-when-an-update-fails).
 - **Stack proxies re-rendered.** Before the checkout moves the update records
   `state/webserver-render.pending`; after the unit refresh the new checkout renders the nginx config
   and compares it with the deployed one. A difference (a stack's deny list, say) is applied as
@@ -156,8 +152,8 @@ loginctl enable-linger "$USER"     # keep running after logout
 | `StandardOutput=append:` / `StandardError=append:` → `logs/lhpc-web.log`, `SyslogIdentifier=lhpc-web` | the file carries the app output; the journal only systemd's unit messages |
 | `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `RestrictNamespaces`, `ProtectKernelTunables`, `ProtectControlGroups`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH` | least privilege; writable only `ReadWritePaths=%h/loraham-pi-control /tmp` |
 | `InaccessiblePaths=%t/bus %t/systemd/private` | the console cannot reach the user bus, so it cannot run `systemctl --user` |
-| `KillMode=process` on `lhpc-web.service` and `lhpc-boot-restore.service` | the stacks and detached jobs LHPC starts live in the unit's control group; the default `control-group` would kill them on every web restart, self-update, or (for the oneshot) stop, restart or start timeout. Controller uninstall stops them explicitly |
-| `PLATFORMIO_CORE_DIR`, `IDF_TOOLS_PATH`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` → `build/tool-cache/` | build and QEMU toolchain caches stay under the runtime root, not in `~/.platformio`, `~/.espressif` or `~/.cache`; a `PLATFORMIO_BUILD_CACHE_DIR` set for LHPC reaches every build too (PlatformIO's own build cache; unset: none) (install the ESP QEMU/toolchain into `IDF_TOOLS_PATH`) |
+| `KillMode=process` on `lhpc-web.service` and `lhpc-boot-restore.service` | the stacks and jobs LHPC starts live in the unit's control group; the default `control-group` would kill them whenever the unit stops or restarts |
+| `PLATFORMIO_CORE_DIR`, `IDF_TOOLS_PATH`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` → `build/tool-cache/` | toolchain caches stay under the runtime root (install the ESP QEMU/toolchain into `IDF_TOOLS_PATH`); a `PLATFORMIO_BUILD_CACHE_DIR` set for LHPC reaches every build |
 | `MemoryDenyWriteExecute` omitted | QEMU's TCG JIT (the meshcom emulator) needs writable-executable memory |
 | `PrivateTmp=false` | the console must see the daemon's shared sockets in `/tmp`, one set per radio (`/tmp/loraconf-<rid>.sock`, `/tmp/lora-<rid>.sock`, `/tmp/loraf-<rid>.sock`) |
 
