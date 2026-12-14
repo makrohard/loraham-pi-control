@@ -1,4 +1,5 @@
 import importlib.util
+import inspect
 import json
 import os
 import sys
@@ -49,7 +50,12 @@ def sender_main_args(monkeypatch):
     def run(dec, surface):
         tail = json.loads((Path(__file__).parent / "sender_argv.json").read_text(encoding="utf-8"))[surface]
         got = []
-        monkeypatch.setattr(dec, "make_decoder", lambda *a: got.append(a))
+        sig = inspect.signature(dec.make_decoder)
+
+        def spy(*a):
+            sig.bind(*a)                            # takes only the calls the real make_decoder takes
+            got.append(a)
+        monkeypatch.setattr(dec, "make_decoder", spy)
         monkeypatch.setattr(dec._proto, "run", lambda decoder: None)
         monkeypatch.setattr(sys, "argv", [f"decode_{surface}.py", *(x.replace("{rt}", "/rt") for x in tail)])
         dec.main()
