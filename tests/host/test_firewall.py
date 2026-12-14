@@ -636,7 +636,7 @@ def test_transition_sets_carry_and_filter_the_recorded_scopes():
 
 
 def test_a_stale_transition_record_never_reopens_a_narrowed_scope(tmp_path):
-    # A record one apply old (written before the apply journal carried the record) must not
+    # A record one apply old (a journal without the record field was recovered) must not
     # bring back a scope the last apply had narrowed.
     import json as _json
     from lhpc.core import firewall_helper as fh

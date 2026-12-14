@@ -163,17 +163,21 @@ def _proxy(port, allow):
     return c
 
 
+def _applier(tmp_path, nft, etc, run):
+    def apply(cand, name, cleanup=False):
+        (tmp_path / name).write_text(json.dumps(cand))
+        return fh.op_apply(nft, str(tmp_path / name), cleanup=cleanup, etc_dir=str(etc),
+                           run_dir=str(run))
+    return apply
+
+
 def test_interrupted_record_writes_never_reopen_a_narrowed_scope(tmp_path, box):
     # Two transitional applies in a row are cut at their transition record write; the recovery
     # must leave the record of the apply it finished, or a later apply brings back an
     # allowance an earlier apply had narrowed.
     nft, _apply, etc, run = box
     narrow, broad = "192.168.178.0/24", "10.0.0.0/8"
-
-    def apply(cand, name):
-        (tmp_path / name).write_text(json.dumps(cand))
-        return fh.op_apply(nft, str(tmp_path / name), etc_dir=str(etc), run_dir=str(run))
-
+    apply = _applier(tmp_path, nft, etc, run)
     record_write = POINTS.index(("firewall_helper.atomic_write", "etc/firewall.transition.json"))
     assert apply(_proxy(8443, broad), "c1.json") == fh.EXIT_OK
     assert apply(_proxy(9444, narrow), "c2.json") == fh.EXIT_OK       # keeps 8443 from /8
@@ -192,3 +196,22 @@ def test_interrupted_record_writes_never_reopen_a_narrowed_scope(tmp_path, box):
     model = json.loads((etc / "firewall.snapshot.json").read_text())["model"]
     assert [r.get("saddr") for r in model["rules"]
             if r["action"] == "accept" and r.get("port") == 8443] == [narrow]
+
+
+def test_a_cut_record_removal_is_finished_by_the_recovery(tmp_path, box):
+    # The cleanup apply removes the record at the slot where a transitional apply writes it;
+    # a crash there must not leave the record beside the non-transitional snapshot.
+    nft, _apply, etc, run = box
+    apply = _applier(tmp_path, nft, etc, run)
+    record = etc / "firewall.transition.json"
+    assert apply(_proxy(8443, "10.0.0.0/8"), "c1.json") == fh.EXIT_OK
+    assert apply(_proxy(9444, "192.168.178.0/24"), "c2.json") == fh.EXIT_OK
+    assert record.exists()
+    slot = POINTS.index(("firewall_helper.atomic_write", "etc/firewall.transition.json"))
+    log, _ = run_interrupted(tmp_path, lambda: apply(_proxy(9444, "192.168.178.0/24"), "c2.json",
+                                                     cleanup=True),
+                             fail_at=slot, exc=FAILURES["KeyboardInterrupt"], raw=RAW)
+    assert log[slot] == ("firewall_helper._durable_unlink", "etc/firewall.transition.json")
+    assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    _settled(nft, etc, run)
+    assert not record.exists()
