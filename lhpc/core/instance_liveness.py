@@ -1,12 +1,10 @@
-"""STATUS-DEAD-SOCKET: each stack instance's own liveness, for `lhpc status` and the console's component cards.
+"""Each stack instance's own liveness, for `lhpc status` and the web console.
 
-An instance is RUNNING only while its process is alive AND every endpoint it serves answers: each TCP listener of
-its own (instances.endpoint_statuses, Home's rule) and its own daemon CONF socket answering STATUS with RADIO=READY.
+An instance is RUNNING only while its process is alive, each TCP listener of its own is present
+(instances.endpoint_statuses) and its daemon CONF socket, if it has one, answers STATUS with RADIO=READY.
 A live process with an endpoint that does not answer is DEGRADED, the endpoint named. An instance whose launch
-record of this boot is left while its process is gone (it ended without a stop: a crash, a lost USB stick, a kill)
-is NOT RUNNING. One live instance never speaks for another (box H 11-15: daemon@r4 kept "running" on screen while
-daemon@r3's process was gone and loraconf-r3.sock refused). Read-only; the snapshot's component states, which
-start and stop decide by, are not changed here."""
+record of this boot is left while its process is gone (it ended without a stop: a crash, a kill) is NOT RUNNING.
+One live instance never speaks for another. Read-only: the snapshot is not changed here."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,7 +25,7 @@ class Liveness:
 
 def rows(svc, snap) -> dict:
     """{component id: [Liveness, by rid order]} of every service component that runs as an instance or whose
-    instance ended without a stop; a component with neither is not listed (its snapshot state says it all)."""
+    instance ended without a stop; a component with neither is not listed."""
     procs = instances.instance_processes(svc, svc._system.procfs.cmdlines())
     ended = {}
     for rec in svc._lifecycle().ended_launches():
@@ -70,8 +68,7 @@ def _live(svc, sid, comp, cs, rid) -> Liveness:
 
 
 def _probe(svc, addr) -> tuple:
-    """(ready, detail) of a daemon CONF socket the snapshot did not probe (its radio not enabled), as status.py reads
-    one: absent, unreadable, or its RADIO state."""
+    """(ready, detail) of a daemon CONF socket the snapshot did not probe: absent, unreadable, or its RADIO state."""
     from .probes.unixsock import probe_daemon_status, probe_socket
     from .status import StatusProber
     addr = StatusProber(svc._system, svc._paths)._resolve_addr(addr)

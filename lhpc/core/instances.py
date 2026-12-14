@@ -1,6 +1,5 @@
-"""Stack instances (item 7, CLEANUP-DESIGN-v13 13.2, DEC-W327: no slots): every operator entry names `<stack>@<rid>`,
-and a stack has one instance on each enabled radio of its bands (radios_of), each with its radio's paths and ports.
-config/instances.toml and its two CLI verbs are gone (DEC-W344): nothing is listed first."""
+"""Stack instances: a stack has one instance `<stack>@<rid>` on each radio radios_of gives, each with its radio's
+paths and ports."""
 from __future__ import annotations
 
 import contextlib
@@ -32,7 +31,7 @@ def radio_refusal(stack, radio, models=None, access: str = "") -> str:
     return "" if have == "spi" else f"{who} drives SPI radios only, {radio.id} is a {(have or 'unknown').upper()} radio"
 
 
-BACKEND = "backend"          # a component's per-instance backend param (reticulum: daemon | spi), plan reti v21 §1
+BACKEND = "backend"          # a component's per-instance backend param (e.g. daemon | spi)
 
 
 def keyed(comp) -> bool:
@@ -249,8 +248,7 @@ def first_start_backend(svc, sid: str, rid: str) -> str:
 
 @contextlib.contextmanager
 def first_start(svc, sid: str, inst, apply: bool):
-    """The FIRST backend-dependent step of a start of `<sid>@<inst.rid>` (plan MT v6 §3.3), before the start gate,
-    claims, requirements and the run order read the backend: the apply saves first_start_backend's value through the
+    """A start's backend step for `<sid>@<inst.rid>`: the apply saves first_start_backend's value through the
     per-instance save; a dry run reads that value (first_start_view) and writes nothing. Then the marker refusal on
     the backend it runs. Yields the refusal (an ActionResult) or None; the start runs inside the block."""
     from .service_base import ActionResult
@@ -309,18 +307,18 @@ def backend_save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> st
 
 def in_use(svc, stack, comp) -> set:
     """The backends keyed `comp` of `stack` is configured with: those of every instance (radios_of), the default
-    when it has none — what the install, deps and doctor readers count (B1 note M7)."""
+    when it has none: what the install, deps and doctor readers count."""
     return {backend_of(svc, stack.id, comp, r) for r in radios_of(stack, svc._paths)} or {backend_of(svc, stack.id, comp, "")}
 
 
 def live(svc, stack, comp) -> set:
     """The backends keyed `comp` of `stack` runs with now: those of its running instances (verified launch records),
-    else in_use — what the snapshot and the stop / dependents readers count (B1 note C2, C3)."""
+    else in_use."""
     return {backend_of(svc, stack.id, comp, r) for r in recorded(svc, stack.id)} or in_use(svc, stack, comp)
 
 
 def stacks_in_use(svc) -> tuple:
-    """The stacks as configured (B1 note M7): each backend-keyed component with the backends its instances use."""
+    """The stacks as configured: each backend-keyed component with the backends its instances use (in_use)."""
     return tuple(stack_as(svc, s, in_use) for s in svc.stacks())
 
 
@@ -363,9 +361,9 @@ def fixed_band(stack) -> str:
     return bands[0] if len(bands) == 1 and not any(c.bands for c in stack.components) else ""
 
 
-def fixed_ports_only(stack) -> bool:                          # transitional: per-radio Reticulum (next week)
-    """DEC-W384h, by property: every TCP listener of the stack has a fixed port (no `{port:B}` template), so one set
-    of ports serves whichever radio it runs on, and it gets ONE instance's pages and firewall rows."""
+def fixed_ports_only(stack) -> bool:
+    """The stack has TCP listeners and every one has a fixed port (no `{port` template), so one set of ports serves
+    whichever radio it runs on."""
     eps = [e for c in stack.components for e in c.endpoints if e.kind == "tcp"]
     return bool(eps) and not any("{port" in (getattr(e, "address_template", "") or "") for e in eps)
 
@@ -384,8 +382,8 @@ def recorded_radio(paths, sid: str, rids) -> str:
 
 
 def member_of(svc, sid: str, rid: str) -> str:
-    """The owner rid `<sid>@<rid>`'s saved intent names (`member_of` in its own settings, the one durable fact of a
-    member, plan reti §1d), "" for none, another stack or an unreadable file."""
+    """The owner rid `<sid>@<rid>`'s saved intent names (`member_of` in its own settings); "" for none, an unknown
+    stack, a stack that is not fixed-ports-only, no radio, or an unreadable file."""
     from .config import ConfigError
     stack = svc.stack(sid)
     if stack is None or not fixed_ports_only(stack) or not rid:
@@ -397,7 +395,7 @@ def member_of(svc, sid: str, rid: str) -> str:
 
 
 def node_members(svc, sid: str, owner: str) -> tuple:
-    """The instances intended as members of the node owned by `owner` (B3 note v2 R1): the radios `sid` may start on
+    """The instances intended as members of the node owned by `owner`: the radios `sid` may start on
     now (eligible: enabled, its bands, its backend allowed on the radio) whose saved member_of is `owner`, in rid
     order, never `owner` itself."""
     stack = svc.stack(sid)
@@ -409,10 +407,8 @@ def node_members(svc, sid: str, owner: str) -> tuple:
 
 
 def radios_of(stack, paths, disabled: str = "") -> tuple:
-    """The radios a stack has an instance on (K4b): every enabled radio of its bands (any radio for a stack without
-    bands), in rid order; the hardware list
-    decides, nothing is listed. `disabled`: one disabled radio counted as enabled (copy_of: the instance it would be,
-    still addressed for a stop)."""
+    """The radios a stack has an instance on: every enabled radio of its bands (any radio for a stack without bands),
+    in rid order. `disabled`: a disabled radio counted as enabled."""
     if stack is None:
         return ()
     bands = stack_bands(stack)                     # a stack without bands runs on every radio
@@ -421,7 +417,7 @@ def radios_of(stack, paths, disabled: str = "") -> tuple:
                                       key=lambda r: commands.rid_number(r.id)))
 
 
-# ---- item 7c2: addressing an instance -------------------------------------------------------------------
+# ---- addressing an instance -------------------------------------------------------------------
 
 def resolve(svc, target: str):
     """`<stack>@<rid>` -> (stack id, its instance, the radio's band, ""), or (stack id, None, "", why) when it cannot
@@ -438,15 +434,14 @@ def resolve(svc, target: str):
 
 
 def radios_able(svc, sid: str, band: str = "") -> list:
-    """The enabled radios able to run `sid` (on `band` when given), by rid order: a form without an instance (the web's
-    ?band= until W5, a bare `lhpc config <stack> --daemon-param`) addresses exactly ONE of them (G1-K8A 1, 2)."""
+    """The enabled radios of `sid`'s bands (on `band` when given), by rid order (radios_of)."""
     rows = {r.id: r.band for r in radios.load(svc._paths).radios}
     return [r for r in radios_of(svc.stack(sid), svc._paths) if not band or rows.get(r) == band]
 
 
 def one_radio(svc, sid: str, band: str) -> tuple:
-    """(rid, "") of the ONE radio of `band` able to run `sid`, else ("", why): none or several is refused by name, never
-    one picked (G1-K8A 1: the web's ?band= start until W5)."""
+    """(rid, "") of the one radio of `band` able to run `sid` (eligible), else ("", why): none or several is refused,
+    never one picked."""
     rids = list(eligible(svc.stack(sid), svc, radios_able(svc, sid, band)))
     if len(rids) == 1:
         return rids[0], ""
@@ -461,7 +456,7 @@ def can_run_on(svc, stack) -> list:
 
 def running_keys(svc, sid: str) -> list:
     """`<sid>@<rid>` of each running instance of the stack, by rid order: by its verified ownership record's radio or
-    its own argv token (instance_processes; W323: a bare stop or restart names them)."""
+    its own argv token (instance_processes)."""
     rids = recorded(svc, sid) | {rid for s, rid, _c, _p in instance_processes(svc, svc._system.procfs.cmdlines())
                                  if s == sid and rid}
     return [f"{sid}@{r}" for r in sorted(rids, key=commands.rid_number)]
@@ -477,9 +472,8 @@ def lacks_rid(svc, target: str, verb: str) -> bool:
 
 def running_insts(svc, sid: str):
     """The running instances of `sid` when that is known in full: every running key resolves to its instance and no
-    process of the stack runs unclaimed (no record, no token: `unclaimed`, one process-table read). Otherwise None,
-    unknown (none told, a key that does not resolve, an unclaimed process): the GPS checks take an unknown stack as a
-    GPS user (G1-K8F-S2 B1, DEC-W384de: fail-closed, never a partial or a saved set)."""
+    process of the stack runs unclaimed (`unclaimed`). Otherwise None, unknown (none told, a key that does not
+    resolve, an unclaimed process), never a partial set."""
     told, stack, table = [copy_of(svc, sid, k.partition("@")[2])[0] for k in running_keys(svc, sid)], svc.stack(sid), \
         svc._system.procfs.cmdlines()
     procs = instance_processes(svc, table)
@@ -489,14 +483,11 @@ def running_insts(svc, sid: str):
 
 
 def listener_insts(svc, stack, running, started: bool, live_ports=()) -> tuple:
-    """(configured, evidence): the instances whose listeners the Home box reads, running or not (G2-PRELAND7B10-R2,
-    G2-UIU3-R3 class). CONFIGURED, one per rid at its SAVED ports (with_bases): every radio of the stack's bands, a
-    disabled one too (saved_insts), every radio with its own settings file (stored_insts: one no longer listed, or
-    of another band now), its instances and any running one (`running`, None: unknown). EVIDENCE, at the ports it was
-    seen on, never re-based: every radio whose DEFAULT port of an endpoint has a live listener (`live_ports`,
-    observed_insts). An evidence row only adds a live port no configured row shows (the caller). Without any: None. A
-    started stack's unknown running set adds None, the radio-less read of its unattributed processes: a fallback that
-    only adds a row, never stands for an instance's."""
+    """(configured, evidence): the instances whose listeners the Home box reads, running or not. Configured, one per
+    rid in rid order at its saved ports (with_bases): stored_insts, the stack's instances, saved_insts and `running`
+    (None: unknown). Evidence, at the ports they were seen on: observed_insts (`live_ports`) and launched_insts. None
+    (the radio-less read) is added to configured when there is neither, or when a started stack's running set is
+    unknown."""
     evidence = observed_insts(stack, live_ports) + launched_insts(svc, stack.id)
     configured = [with_bases(svc, stack.id, i) for i in sorted(
         {i.rid: i for i in (*stored_insts(svc, stack.id), *commands.stack_instances(stack, svc._paths),
@@ -505,9 +496,8 @@ def listener_insts(svc, stack, running, started: bool, live_ports=()) -> tuple:
 
 
 def represented(rows) -> set:
-    """The listeners Home's rows really show (G2-UIU3-R4 B1, one rule for every row): a raw row its (component,
-    port); a page row its proxy ("proxy", port) while that listens, and its direct upstream (component, port) only
-    when it is not proxied (dashboard.html shows a proxied page's proxy alone, so its upstream needs its own line)."""
+    """The listeners Home's rows show: a raw row its (component, port); a proxied page row (`posture`) its proxy
+    ("proxy", port) while that listens; else a page row its direct upstream (component, port)."""
     out = set()
     for r in rows:
         if r["kind"] == "port":
@@ -520,10 +510,9 @@ def represented(rows) -> set:
 
 
 def off_list_page_rows(svc, stk, configured, page_rows, snap, fw_status) -> list:
-    """G2-UIU3-R3 H5: the page rows of a configured radio that has no page now (disabled, removed from the hardware
-    list, or of another band), only for a live listener no listed radio owns: a listed page owns its proxy port and
-    its upstream, proxied or not (G2-UIU3-R5 B1: a fixed-port stack's pages share one upstream, which stays the listed
-    radio's even behind its proxy); `radio_off` says which."""
+    """The page rows of a configured radio that has no page row now (disabled, removed from the hardware list, or of
+    another band), only for a live listener the listed page rows do not show (their proxies and upstreams);
+    `radio_off` says which."""
     from .model import web_pages
     off = [i for i in configured if i is not None and i.rid not in {p["rid"] for p in page_rows}]
     if not off:
@@ -543,11 +532,9 @@ def off_list_page_rows(svc, stk, configured, page_rows, snap, fw_status) -> list
 
 
 def listener_rows(svc, stk, comps, snap, fw_status, get_argvs, pages, configured, evidence, page_rows) -> list:
-    """The raw rows of one stack's Home box (G2-UIU3-R3/R4 class: every live listener no row represents has a row).
-    A CONFIGURED instance's row for every raw endpoint, at its saved ports; then an EVIDENCE instance's row (a radio
-    whose default port is live, a launch's recorded port) for every network endpoint, raw or a page's upstream, kept
-    only for a live listener no row represents yet (`represented`: a proxied page's upstream is not). Evidence only
-    adds, never replaces. In the box's order: by endpoint, then by radio."""
+    """The raw rows of one stack's Home box: a configured instance's row for every raw endpoint, at its saved ports;
+    then an evidence instance's row for each raw or client endpoint, kept only for a live listener not yet shown by a
+    radio's row or a page row (`represented`). In the box's order: by endpoint, then by radio."""
     eps = [(n, comp, ep) for n, (comp, ep) in enumerate((c, e) for c in stk.components for e in c.endpoints)
            if svc._is_raw_endpoint(ep) or (getattr(ep, "client", False) and ":" in ep.address)]
 
@@ -568,8 +555,8 @@ def listener_rows(svc, stk, comps, snap, fw_status, get_argvs, pages, configured
 
 def launched_insts(svc, sid: str) -> list:
     """rN at the bases its launch recorded ("bases", lifecycle._observe_and_record), for each verified owned launch of
-    `sid`, started or not (G2-UIU3-R3 H2a/H3: a listener left on an earlier saved port). A record without "bases"
-    (written before it) or with a bad one adds none; {} is a launch at the defaults. verify_owned runs only for such
+    `sid`, started or not: a listener left on an earlier saved port. A record without "bases" or with a bad one adds
+    none; {} is a launch at the defaults. verify_owned runs only for such
     a record of `sid`."""
     life, out = svc._lifecycle(), {}
     recs = svc._request_memo(("owned-inventory",), life.owned_inventory)[0]
@@ -602,9 +589,8 @@ def rid_order(inst) -> int:
 
 
 def stored_insts(svc, sid: str) -> list:
-    """rN for each `config/stacks/<sid>@rN.toml` on disk and each saved page proxy `<page>@rN` of `sid` ([stackweb])
-    (G2-UIU3-R3 class): a radio the hardware list no longer holds, or one whose band left the stack's bands, keeps its
-    saved ports and its page. Listed no-follow: a link is not a settings file."""
+    """rN for each `config/stacks/<sid>@rN.toml` on disk and each saved page proxy `<page>@rN` of `sid` ([stackweb]),
+    whatever the hardware list holds now. Listed no-follow: a link is not a settings file."""
     import os
 
     from .model import web_pages
@@ -633,15 +619,15 @@ def observed_insts(stack, live_ports) -> list:
 
 
 def recorded(svc, sid: str) -> set:
-    """The radios `sid`'s running instances were launched on, by their verified launch records (13.16): a running
-    instance keeps its radio, whatever the hardware list says now."""
+    """The radios `sid`'s running instances were launched on, by their verified launch records: a running instance
+    keeps its radio, whatever the hardware list says now."""
     return set(recorded_bands(svc, sid))
 
 
 def recorded_bands(svc, sid: str) -> dict:
-    """{rid: the band it was launched on} of `sid`'s running instances, by their verified launch records (13.16): the
-    launch's own evidence, never the hardware row as it reads now (G1-K4B 3, 6). A record without a band: "", or the
-    one band of a fixed-band stack (`fixed_band`)."""
+    """{rid: the band it was launched on} of `sid`'s running instances, by their verified launch records, not the
+    hardware row as it reads now. A record without a band: the one band of a fixed-band stack (`fixed_band`), else
+    ""; records of one rid that disagree: ""."""
     life, out = svc._lifecycle(), {}
     stack = svc.stack(sid)
     fixed = fixed_band(stack) if stack is not None else ""
@@ -649,16 +635,16 @@ def recorded_bands(svc, sid: str) -> dict:
         if commands.is_rid(rec.get("rid")) and not rec.get("role") and (rec.get("stack") or svc.stack_of(rec.get("component", ""))) == sid \
                 and life.verify_owned(rec)[0]:
             band = str(rec.get("band") or "") or fixed
-            out[rec["rid"]] = band if out.setdefault(rec["rid"], band) == band else ""   # G1-K4B-RE 3: disagree -> ""
+            out[rec["rid"]] = band if out.setdefault(rec["rid"], band) == band else ""   # records that disagree: ""
     return out
 
 
 
 def named(svc, target: str, inst=None, band: str = "") -> str:
-    """`<target>@<rid>` for a command lhpc suggests (W323: a bare stack is refused): the instance's radio, else the ONE
-    candidate: the band's one enabled radio when a band is given, else the stack's one running instance, else the one
-    radio it can run on. Never a guess (handler DEC G1-C60-RE): with several candidates, or none, the suggestion keeps
-    `<target>@<rid>` for the operator to fill in. A target that already names its radio is kept."""
+    """`<target>@<rid>` for a command lhpc suggests: the instance's radio, else the one candidate: the band's one
+    enabled radio when a band is given, else the stack's one running instance, else (none running) the one radio it
+    can run on. With several candidates, or none, it keeps `<target>@<rid>` for the operator to fill in. A target
+    that already names its radio is kept."""
     if not isinstance(target, str) or "@" in target:
         return target
     sid = target if svc.stack(target) is not None else (svc.stack_of(target) or "")
@@ -671,7 +657,7 @@ def named(svc, target: str, inst=None, band: str = "") -> str:
 
 def instance_pids(svc, sid: str, inst, comp_id: str, get_argvs, pids) -> list:
     """Those of `pids` (component `comp_id`'s) that instance `inst` runs (instance_processes over the caller's one
-    cmdline table, `get_argvs`: a callable or the table); all of them without an instance (K8f S4-4b1)."""
+    cmdline table, `get_argvs`: a callable or the table); all of them without an instance."""
     if inst is None or not pids:
         return list(pids)
     table = get_argvs() if callable(get_argvs) else (get_argvs or {})
@@ -682,7 +668,7 @@ def instance_pids(svc, sid: str, inst, comp_id: str, get_argvs, pids) -> list:
 def save_each(svc, sid: str, items, **kw):
     """Save each (instance, values, previous values) of stack `sid` in order (svc.save_config_bundle(.., inst=i, **kw)).
     A write that is refused or raises restores every instance written before it (restore_each) and is returned, naming
-    each instance it could not restore. No item: nothing to write, ok (K8f S4-4b2, DEC-W409w)."""
+    each instance it could not restore. No item: nothing to write, ok."""
     from .service_base import ActionResult
     done, r = [], ActionResult(True, "")
     for inst, values, previous in items:
@@ -696,7 +682,7 @@ def save_each(svc, sid: str, items, **kw):
 
 def restore_each(svc, sid: str, pairs, **kw) -> list:
     """Put each (instance, previous values) of stack `sid` back, best effort, latest first: the instance keys whose
-    restore was refused or raised (G1-K8F-S4-4B2 B1-B3)."""
+    restore was refused or raised."""
     return [key(sid, i) for i, prev in reversed(list(pairs)) if not _save_one(svc, sid, i, prev, kw).ok]
 
 
@@ -713,24 +699,23 @@ def _save_one(svc, sid: str, inst, values, kw):
 
 
 def launch_bands(svc, sid: str) -> set:
-    """The bands `sid`'s running instances were LAUNCHED on (their verified records' bands; G1-K4B 6: an edited
-    hardware row is no evidence). Empty, so the caller holds every band (fail-safe), when one running instance's
-    band is not told by its record (a hand-started token-only process, or a record without a band)."""
+    """The bands `sid`'s running instances were launched on (their verified records' bands, not the hardware rows).
+    Empty when none runs or one running instance's band is not told by its record (a token-only process, or a record
+    that gives no band)."""
     told = recorded_bands(svc, sid)
     keys = {k.partition("@")[2] for k in running_keys(svc, sid)}
     return set() if not keys or any(not told.get(r) for r in keys) else {told[r] for r in keys}
 
 
 def stop_keys(svc, sid: str) -> list:
-    """A stack-wide remedy's instances (G1-C60 NOTE): every running one; none when none runs (never a guess)."""
+    """A stack-wide remedy's instances: every running one; none when none runs."""
     return running_keys(svc, sid)
 
 
 def holder_keys(svc, blocker: dict) -> list:
     """The instances holding a resource blocker: the one its claim's radio names (`loraham.radio.r2` -> daemon@r2),
     else the holder's running instance on the radio a same-radio blocker shares (`rid`), else every running instance
-    of the holder on the claim's band, else the holder with `<rid>` for the operator to fill in (a process without an
-    ownership record; G1-C60-RE: never a guess)."""
+    of the holder on the claim's band, else the holder with `<rid>` for the operator to fill in."""
     sid = blocker.get("holder_stack", "")
     if m := re.search(rf"\.({commands.RID_PATTERN})$", str(blocker.get("resource", ""))):
         return [f"{sid}@{m.group(1)}"]
@@ -741,9 +726,9 @@ def holder_keys(svc, blocker: dict) -> list:
 
 
 def way_out(svc, holder: str, resource: str, band: str, rid: str = "") -> str:
-    """A blocked start's way out (Q6b): stop the running component `holder`'s instances on `resource` (holder_keys
-    for a radio claim: its instance on the start's radio `rid` when that runs, else those of the band; else the one a per-instance key names, `voice.ui-r1`, if it runs, else the stack; every running
-    one for any other key; its stack when none is known), or, for a radio, use another radio."""
+    """A blocked start's way out: stop `holder`'s instances on `resource` (a radio claim: holder_keys; a key that
+    names a radio, `voice.ui-r1`: that instance if it runs, else the stack; other keys: every running instance, else
+    the stack), or, for a radio, use another radio."""
     sid = svc.stack_of(holder) or ""
     radio = resource.startswith("loraham.radio.")
     run, own = ([] if radio else stop_keys(svc, sid)), re.search(rf"[.-]({commands.RID_PATTERN})$", resource)
@@ -754,7 +739,7 @@ def way_out(svc, holder: str, resource: str, band: str, rid: str = "") -> str:
 
 def holder_stops(svc, blockers, daemon_sid: str) -> list:
     """The instances a start's stop_owners stops, in its order: the app holders first, then the daemon's radios;
-    exactly the holders (holder_keys), a `<rid>` template only for a holder no other blocker names (G1-C60-RE)."""
+    exactly the holders (holder_keys), a `<rid>` template only for a holder no other blocker names."""
     keys = dict.fromkeys(k for bl in sorted(blockers, key=lambda bl: bl["holder_stack"] == daemon_sid)
                          for k in holder_keys(svc, bl))
     known = {k.partition("@")[0] for k in keys if not k.endswith("@<rid>")}
@@ -762,9 +747,8 @@ def holder_stops(svc, blockers, daemon_sid: str) -> list:
 
 
 def marker_keys(svc, target: str, inst=None) -> list:
-    """The restart-required markers a start or stop of `target` satisfies: a radio's daemon its own `daemon@<rid>`
-    (radio_start._mark_restart writes one per radio, G1-C60-RE), the whole daemon its own and every radio's, any
-    other target its instance key."""
+    """The restart-required markers a start or stop of `target` satisfies: a radio's daemon its own `daemon@<rid>`,
+    the whole daemon its own and every listed radio's, any other target its instance key."""
     if target != (svc.stack_of(svc.DAEMON_ID) or "daemon"):
         return [key(target, inst)]
     if commands.own_rid(inst):
@@ -773,13 +757,11 @@ def marker_keys(svc, target: str, inst=None) -> list:
 
 
 def parse_target(svc, target: str, verb: str = "start"):
-    """THE target of an operator entry (the CLI, then the console; CLEANUP-DESIGN-v13 13.2, W323/W326):
-    `<stack>@<rid>` (or `<component>@<rid>`: its stack's instance) -> (the stack or component id, Instance, its
-    radio's band, ""), or (that id, None, "", why). A bare `<stack>` is refused
-    with the radios it can run on ("kiss can run on r1 or r3: use kiss@r1 or kiss@r3"), one radio included; a bare
-    stop, restart or kill names its running instances. Every radio of the stack's bands is its instance there
-    (copy_of). A disabled radio's instance comes back WITH its why (a stop still reaches
-    it, G1-C7 B3)."""
+    """The target of an operator entry: `<stack>@<rid>` (or `<component>@<rid>`: its stack's instance) -> (the stack
+    or component id, Instance, its radio's band, ""), or (that id, None, "", why). A bare `<stack>` is refused with
+    the radios it may start on ("kiss can run on r1 or r3: use kiss@r1 or kiss@r3"), one radio included; a bare stop,
+    restart or kill of a running stack names its running instances. A disabled radio's instance comes back with its
+    why (copy_of)."""
     name, at, rid = target.partition("@") if isinstance(target, str) else ("", "", "")
     sid = name if svc.stack(name) is not None else (svc.stack_of(name) or "")
     stack = svc.stack(sid) if sid else None
@@ -800,13 +782,13 @@ def parse_instance(svc, stack, name: str, at: str, rid: str, verb: str):
         if not can:
             return sid, None, "", f"{name} can run on no enabled radio of the hardware list: add one on the Hardware page"
         return sid, None, "", (f"{name} can run on {' or '.join(can)}: use " + " or ".join(f"{name}@{r}" for r in can))
-    if not rid:                                  # `kiss@`: never the band caller's instance (G1-C54)
+    if not rid:                                  # `kiss@`: no radio named, refused
         return sid, None, "", f"{name}@: name a radio ({name}@<rid>)"
-    run = recorded(svc, sid)                     # ONE verified snapshot for the parse and its instance (G1-B1-RE)
+    run = recorded(svc, sid)                     # one verified snapshot for the parse and its instance
     inst, why = copy_of(svc, sid, rid, run=run)
     if inst is None and why.endswith("is not in the hardware list"):
         state = radios.load(svc._paths)
-        if state.kind == radios.ABSENT:          # no list (gate 2 (b), DEC-W409ax): the W1-8 reason, its next step
+        if state.kind == radios.ABSENT:          # no hardware list: its reason and next step
             from . import radio_daemon
             t = radio_daemon._unstartable(state, radio_daemon.old_config_state(svc._paths))
             why = f"{name}@{rid}: {t.reason} (next: {t.next_command})"
@@ -817,10 +799,9 @@ def parse_instance(svc, stack, name: str, at: str, rid: str, verb: str):
 
 
 def radio_band(svc, target: str, inst, band: str = "") -> tuple:
-    """K8d: an instance runs on its radio's band -> (band, why). A `<stack>@<rid>` start or restart takes its radio
-    ROW's band, resolved here by the rid (G1-K8D1: never a band the caller or the instance carries); without a row it
-    is refused by name (DEC-W384aj: "rN is not in the hardware list"), never run on another band; the daemon's own
-    instance too (K8f: `daemon@r2` is radio r2, never every band). The template keeps the caller's band."""
+    """An instance runs on its radio's band -> (band, why): a `<stack>@<rid>` takes its radio row's band, resolved by
+    the rid, never a band the caller or the instance carries; without a row it is refused ("rN is not in the hardware
+    list"). Without a radio the caller's band is kept."""
     if inst is None or not inst.rid:
         return band, ""
     row = next((r for r in radios.load(svc._paths).radios if r.id == inst.rid), None)
@@ -856,16 +837,15 @@ def keys(svc, sid: str) -> list:
 
 def instance_processes(svc, table: dict) -> list:
     """[(sid, rid, component, pid)], sorted, of each process an instance runs: a verified record with its radio, or an
-    instance's own argv token in `table` (the caller's one cmdline table; a hand-started one). The one
-    instance-ownership collection: running_keys and a radio's users read it."""
+    instance's own argv token in `table` (the caller's one cmdline table)."""
     from .probes.process import matches
     life, out = svc._lifecycle(), set()
     for rec in life.owned_inventory()[0]:
         if commands.is_rid(rec.get("rid")) and not rec.get("role") and life.verify_owned(rec)[0]:   # a post runner is no instance process
             cid = rec.get("component", "")
             out.add((rec.get("stack") or svc.stack_of(cid) or "", rec["rid"], cid, rec["pid"]))
-    # a hand-started instance without a record: its own token, rendered only for a spec a process matches (a token
-    # narrows a spec match; DEC-W384j: no stack's settings read for nothing)
+    # an instance without a record: its own token, rendered only for a component a process matches (a token narrows
+    # a spec match)
     live = {comp.id for stk in svc.stacks() for comp in stk.components
             if comp.process is not None and any(matches(comp.process, a, None) for a in table.values())}
     every = [(stk, inst) for stk in svc.stacks() if any(c.id in live for c in stk.components)
@@ -882,12 +862,11 @@ def instance_processes(svc, table: dict) -> list:
 
 
 def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
-    """THE stack instance (CLEANUP-DESIGN-v13) -> (Instance, why); (None, why) when there is none.
-    `<sid>@<rid>`: its band is its radio row's, and an explicit band that contradicts it is refused, never
-    substituted. A disabled radio's instance comes back WITH its why (still addressed: a stop; never started).
-    Without `rid` (the band callers until K6): the operation band (explicit -> running -> fallback -> primary; a
-    fixed-band stack's one band) and, on it, the radio the stack runs on by its launch record (13.16), else the band's
-    first enabled one. `run` is the caller's recorded() snapshot when it has one (G1-B1-RE)."""
+    """The stack instance -> (Instance, why); (None, why) when there is none.
+    `<sid>@<rid>`: its band is its radio row's, and an explicit band that contradicts it is refused. A disabled radio's
+    instance comes back with its why. Without `rid`: the operation band (svc.operation_band, else a fixed-band stack's
+    one band) and, on it, the radio the stack runs on by its launch record, else the band's first enabled one
+    (band_radio). `run` is the caller's recorded() snapshot when it has one."""
     stack = svc.stack(sid)
     if stack is None:
         return None, f"unknown stack {sid!r}"
@@ -900,9 +879,9 @@ def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
         return commands.Instance(rid0, band=band), ""
     radio = next((r for r in rows if r.id == rid), None)
     bands = stack_bands(stack)
-    # G1-K4B 3 / -RE 1: a running instance is its verified launch record's: when its radio left the list, or its row
-    # now names another band than the launch's, it is addressed with its LAUNCH band and the why (a stop reaches it,
-    # a start refuses on the why); the current row decides only for an instance that does not run
+    # a running instance is its verified launch record's: when its radio left the list, or its row now names another
+    # band than the launch's, it comes back with its launch band and the why; the current row decides only for an
+    # instance that does not run
     launched = recorded_bands(svc, sid) if run is None or rid in run else {}
     moved = rid in launched and radio is not None and launched[rid] != radio.band
     acc = access(svc, stack, rid) if radio is not None else ""
@@ -925,7 +904,7 @@ def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
     if band and band != radio.band:
         return None, f"{sid}@{rid}: {rid} is on {radio.band} MHz, not {band} MHz"
     if (owner := member_of(svc, sid, rid)) and rid not in launched and owner not in recorded(svc, sid):
-        # a member is never an owner (B3 note C1 a); while its owner's node runs, its start joins it (B5)
+        # a member is refused while its owner's node does not run
         return commands.Instance(rid, band=radio.band), (f"{sid}@{rid} is a member of the node on {owner}: start "
                                                          f"{sid}@{owner}, or remove {rid} from it")
     return commands.Instance(rid, band=radio.band), ("" if radio.enabled else f"{sid}@{rid}: {rid} is disabled")
@@ -933,9 +912,9 @@ def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
 
 
 def elsewhere(svc, target_rid: str):
-    """K6, one app stack per RADIO (W286/W322, triage T9) -> predicate(stack_id, comp): the running `comp` of
-    `stack_id` is told on radios that are not `target_rid`'s, so it does not block that instance. A radio not told (a
-    process no instance claims, a daemon without --id) blocks the whole band, as before (fail-safe)."""
+    """One app stack per radio -> predicate(stack_id, comp): true when the running `comp` of `stack_id` is told on
+    radios (`_told`) and `target_rid` is not among them, so it does not block that instance. A component not told on
+    a radio (a process no instance claims, a daemon without --id) gets false (fail-safe)."""
     held = _held_radios(svc) if target_rid else {}
 
     def other(stack_id, comp) -> bool:
@@ -950,7 +929,7 @@ def _held_radios(svc) -> dict:
     from . import radio_start
     held = {}
     for s_id, r_id, c_id, _p in instance_processes(svc, svc._system.procfs.cmdlines()):
-        held.setdefault((s_id, c_id), set()).add(r_id)              # G1-K6C 1: per component, not per stack
+        held.setdefault((s_id, c_id), set()).add(r_id)              # per component, not per stack
     dprocs, daemon = radio_start._daemon_procs(svc), (svc.stack_of(svc.DAEMON_ID), svc.DAEMON_ID)
     if dprocs and all(p.kind == "id" for p in dprocs):
         held[daemon] = {p.rid for p in dprocs}
@@ -966,8 +945,7 @@ def _told(svc, held, stack_id, comp) -> set:
 
 
 def apart(svc, conflict) -> bool:
-    """The status per radio (Q9): `conflict` is on a radio key and its two running holders are each told on radios
-    (elsewhere's rule) and share none, so the status does not show it."""
+    """`conflict` is on a radio key and its two running holders are each told on radios (`_told`) and share none."""
     if not conflict.resource_key.startswith(resources.RADIO_KEY_PREFIX):
         return False
     held = _held_radios(svc)
@@ -981,16 +959,16 @@ def apart(svc, conflict) -> bool:
 
 
 def off_radio(svc, running, inst) -> list:
-    """Q6c, one stack per radio inside the run too: `running` with the radio claims dropped of each component that
-    `elsewhere` tells on radios other than `inst`'s (the pre-start rule of run_blockers); one not told keeps them."""
+    """`running` with the radio claims dropped of each component that `elsewhere` tells on radios other than `inst`'s;
+    one not told keeps them."""
     other = elsewhere(svc, commands.own_rid(inst))
     return [resources.limit_radio_claims(c, set()) if other(svc.stack_of(c.id) or "", c) else c for c in running]
 
 
 def saved_insts(svc, sid: str) -> list:
-    """The instances whose own settings a stack-wide entry means (each its own, K6): every radio of the stack's bands,
-    a disabled one too (G1-K6C N3: its file is what it reads when it returns); [None] (the global store) without a
-    hardware list; [] for a list without a radio of its bands (G1-K6C-RE 3: the caller refuses, never the global file)."""
+    """The instances whose own settings a stack-wide entry means: every radio of the stack's bands (any radio for a
+    stack without bands), a disabled one too, by rid order; [None] (the global store) without a hardware list; [] for
+    a list without a radio of its bands."""
     state, bands = radios.load(svc._paths), stack_bands(svc.stack(sid))
     return [None] if state.kind == radios.ABSENT else [
         commands.Instance(r.id, band=r.band) for r in sorted(state.radios, key=lambda r: commands.rid_number(r.id))
@@ -998,9 +976,9 @@ def saved_insts(svc, sid: str) -> list:
 
 
 def port_of_default(svc, p, inst) -> str:
-    """A `{port_of:STACK:BASE}` default for instance `inst` (K6S-2, G1-K7G): STACK's instance on the same radio
+    """A `{port_of:STACK:BASE}` default for instance `inst`: STACK's instance on the same radio
     listens on its saved base (the param whose default is `{port:BASE}`, in its own store) else BASE, + 133 x
-    (n - 1); "" for any other default or without a radio. A saved value of `p` wins (the caller's)."""
+    (n - 1); "" for any other default or without a radio."""
     m = commands._PORT_OF_RE.fullmatch(getattr(p, "default_template", "") or "")
     other = svc.stack(m.group(1)) if m and commands.own_rid(inst) else None
     if other is None:
@@ -1009,10 +987,9 @@ def port_of_default(svc, p, inst) -> str:
 
 
 def with_bases(svc, sid, inst):
-    """`inst` with `sid`'s saved port bases (DEC-W384ac): each run param whose default is `{port:B}` and that the
-    instance's own store sets (a valid 1024..65535 port) moves base B, so its endpoint, its claim and a sibling's
-    target (kiss-serial's socat, meshcom-qemu's --xr-redirect) follow the saved port; unchanged without one. `sid` may
-    be several stacks (a start's run order: their bases are disjoint, T-P1)."""
+    """`inst` with `sid`'s saved port bases: each run param whose default is `{port:B}` and that the instance's own
+    store sets (a valid 1024..65535 port) moves base B; unchanged without one or without a radio. `sid` may be a list
+    of stacks."""
     if inst is None or not inst.rid:
         return inst
     bases = dict(inst.bases)
@@ -1028,36 +1005,32 @@ def _saved_bases(svc, stack, inst) -> dict:
         for q in c.run_params:
             m = commands._PORT_RE.fullmatch(getattr(q, "default_template", "") or str(q.default))
             saved = str(svc._resolve_stored(stored, "r", c.id, q.name, counts.get(q.name, 0))[0] or "").strip() if m else ""
-            if saved.isascii() and saved.isdigit() and 1024 <= int(saved) <= 65535:     # G1-K8A 10: not '²'
+            if saved.isascii() and saved.isdigit() and 1024 <= int(saved) <= 65535:     # isdigit() takes '²'
                 bases[int(m.group(1))] = int(saved)
     return bases
 
 
 def store_inst(svc, sid: str, band: str = "", inst=None):
-    """The instance whose own settings a caller means: its own; a band caller (no radio; the web's ?band= until W5)
-    its band's instance (copy_of: the running radio, else the band's first); TEMPLATE-like (no rid) without a list."""
+    """The instance whose own settings a caller means: its own; a band caller (no radio) its band's instance (copy_of:
+    the running radio, else the band's first enabled one, else no radio)."""
     return inst if commands.own_rid(inst) else (copy_of(svc, sid, band=band)[0] or inst)
 
 
 def saved_inst(svc, sid: str, band: str = "", inst=None):
-    """store_inst for a save or a reset: a bare instance with its radio's band (G1-K6C N5: its band's defaults are
-    what a value is compared with)."""
+    """store_inst for a save or a reset; a radio instance without a band gets its radio's band (copy_of)."""
     inst = store_inst(svc, sid, band, inst)
     return (copy_of(svc, sid, inst.rid)[0] or inst) if commands.own_rid(inst) and not inst.band else inst
 
 
 
 def store(svc, sid: str, cfg_band: str, inst=None) -> dict:
-    """The saved settings a component of stack `sid` reads: the instance's own `config/stacks/<sid>@<rid>.toml`
-    (K6, DEC-W60; the switches too, DEC-W384k); a band caller's, its band's instance's (store_inst); without a list,
-    the global `<sid>.toml`. An instance without its file runs on the defaults."""
+    """The saved settings a component of stack `sid` reads: its instance's own `config/stacks/<sid>@<rid>.toml` (a
+    band caller's: its band's instance's, store_inst); without a radio, the stack's global `<sid>.toml`."""
     return svc._stack_config_cached(sid, "", store_inst(svc, sid, cfg_band, inst))
 
 
 def is_stored(svc, sid: str, cfg_band: str, inst, ch, count: int) -> bool:
-    """MT A1e: does the instance's own file (store) hold the posted param `ch`? Read for such a param only (a backend
-    save), never for every save; a file that does not read holds nothing here: the save's transaction reads it again
-    and gives it its typed refusal."""
+    """Does the instance's own file (store) hold the posted param `ch`? A file that does not read holds nothing."""
     from .config import ConfigError
     try:
         saved = store(svc, sid, cfg_band, inst)
@@ -1068,13 +1041,10 @@ def is_stored(svc, sid: str, cfg_band: str, inst, ch, count: int) -> bool:
 
 
 def instance_rels(paths, stack, rels, keep: int, base: tuple = ()) -> list:
-    """7d: `rels` plus, for every instance of `stack`, the same with `<rid>` after their first `keep` segments (the
-    manifest's {instance_dir} layout: a state root state/<name> -> state/<rid>/<name> with keep=1; a secret file
-    <name> -> <rid>/<name> with keep=0) that EXISTS on disk (`rels` are relative to the runtime directory `base`): a
-    listed, disabled or removed radio's alike (G1-B1 (2)), so the purge and the backup take what is there and a box's
-    set never depends on its hardware list. Read no-follow and contained (runtime_fs: a radio directory that is a link,
-    in or out of the root, is never followed); a container that is unsafe adds nothing. The bare `rels` stay: the
-    files of the slot builds, until the operator moves them under `<rid>/` (13.8)."""
+    """`rels` first, then each rel with `<rid>` after its first `keep` segments for every `<rid>` entry found
+    there (a state root state/<name> -> state/<rid>/<name> with keep=1; a secret file <name> -> <rid>/<name>
+    with keep=0) when that path exists (`rels` are relative to the runtime directory `base`), whatever the hardware
+    list holds. Read through runtime_fs's no-follow reads; a path that leaves the root adds nothing."""
     from . import runtime_fs
     from .paths import PathContainmentError
     parts, out = [r.split("/") for r in rels], list(rels)
@@ -1098,10 +1068,8 @@ def instance_rels(paths, stack, rels, keep: int, base: tuple = ()) -> list:
     return out
 
 
-def band_radio(paths, band: str) -> str:                     # transitional: the band callers go in K6
-    """The band's first enabled radio by rid order ("" when it has none): the instance a band-addressed caller means
-    until K6 (the CLI and console name `<stack>@<rid>` already). Without a band (a stack without bands runs on any
-    radio): the first enabled radio."""
+def band_radio(paths, band: str) -> str:
+    """The band's first enabled radio by rid order ("" when it has none); without a band, the first enabled radio."""
     return next((r.id for r in sorted(radios.load(paths).radios, key=lambda r: commands.rid_number(r.id))
                  if r.enabled and (r.band == band or not band)), "")
 
@@ -1135,13 +1103,12 @@ def instance_runs(svc, comp, inst, band: str) -> bool:
 
 
 def already_healthy(svc, target: str, order, radio: str, inst, band: str) -> bool:
-    """The start's already-healthy no-op (item 7c2): every service component of `order` runs as THAT instance (its
-    run state and its own TCP endpoints in place of the snapshot's) and its radio's daemon is READY; an interactive
-    main is never "already healthy" (its start pass always runs). Without an instance (a template caller): the
-    snapshot check (`_order_already_healthy`)."""
+    """The start's already-healthy check for instance `inst`: each component of `order` with a process (the daemon
+    excepted) is judged as that instance (its run state and its own endpoints in place of the snapshot's), then
+    `_all_components_healthy`. Without an instance: the snapshot check (`_order_already_healthy`)."""
     if inst is None or not inst.rid:
         return svc._order_already_healthy(order, radio)
-    inst = with_bases(svc, {s.id for s, _c in order}, inst)     # DEC-W384ac: its endpoints at its saved ports
+    inst = with_bases(svc, {s.id for s, _c in order}, inst)     # its endpoints at its saved ports
     snap = svc.build_snapshot()
     idx = snap.component_states()
     for _s, comp in order:
@@ -1155,8 +1122,8 @@ def already_healthy(svc, target: str, order, radio: str, inst, band: str) -> boo
 
 
 def running_claim_keys(svc, sid: str, comp, claim) -> set:
-    """G1-C7 B5: `claim`'s keys as stack `sid`'s running `comp` holds them: the key of each instance of it that runs
-    (claim_key), so two stacks' instances on one derived key conflict; the declared key when it has no instances."""
+    """`claim`'s keys as stack `sid`'s running `comp` holds them: the key of each instance of it that runs
+    (claim_key); the declared key when none runs."""
     keys = {claim_key(claim, with_bases(svc, sid, i)) for i in commands.stack_instances(svc.stack(sid), svc._paths)
             if instance_runs(svc, comp, i, resolve(svc, f"{sid}@{i.rid}")[2])}
     return keys or {claim.key}
@@ -1172,8 +1139,8 @@ def endpoint_statuses(svc, cs, inst, listeners=None, resolve_owner=True) -> list
     from . import meshcore_mode as _mm
     from .model import EndpointObservation
     from .probes.endpoints import tcp_endpoint_match
-    inst = _based(svc, svc.stack_of(cs.component_id), inst)        # G2 NOTE 11: at its saved ports, as a start judges
-    if cs.component_id == _mm.NODE_ID:            # K8f S4-5 (DEC-W409ah): its own mode at its own addresses, probed
+    inst = _based(svc, svc.stack_of(cs.component_id), inst)        # at its saved ports
+    if cs.component_id == _mm.NODE_ID:            # the MeshCore node: its own mode and addresses
         return [EndpointObservation(e, *tcp_endpoint_match(svc._system, e.address, resolve_owner, listeners)) for e in node_endpoints(svc, [inst])]
     own = [dataclasses.replace(o, spec=e, present=tcp_endpoint_match(svc._system, e.address, resolve_owner, listeners)[0]) if e.kind == "tcp"
            else o for o in cs.endpoints or () for e in endpoints_for([o.spec], inst)]
@@ -1181,8 +1148,8 @@ def endpoint_statuses(svc, cs, inst, listeners=None, resolve_owner=True) -> list
 
 
 def endpoints_for(endpoints, inst) -> list:
-    """The endpoints as instance `inst` serves them (item 7c2): each templated address rendered for its radio
-    (inst.subst(address_template), e.g. 127.0.0.1:8267 on r3); without an instance: unchanged."""
+    """The endpoints as instance `inst` serves them: each templated address rendered for its radio
+    (inst.subst(address_template)); without an instance: unchanged."""
     if inst is None or not inst.rid:
         return list(endpoints)
     return [dataclasses.replace(e, address=inst.subst(e.address_template)) if getattr(e, "address_template", "")
@@ -1197,7 +1164,7 @@ def instance_state(svc, comp, inst, band: str, snap_state, cs=None):
     if (comp.id == svc.DAEMON_ID or comp.process is None
             or comp.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE, ComponentKind.ONESHOT)):
         return snap_state
-    inst = with_bases(svc, svc.stack_of(comp.id), inst)          # DEC-W384ac: its endpoints at its saved ports
+    inst = with_bases(svc, svc.stack_of(comp.id), inst)          # its endpoints at its saved ports
     if instance_runs(svc, comp, inst, band):
         if str(getattr(comp, "readiness", "")) == "endpoint":     # its own endpoints judge it, never the template's
             if cs is not None:                                    # the start's one view (endpoint_statuses)
@@ -1209,8 +1176,7 @@ def instance_state(svc, comp, inst, band: str, snap_state, cs=None):
             return RunState.DEGRADED if absent else RunState.RUNNING
         # another readiness (a GPS feed's): the snapshot's DEGRADED is this instance's when only it runs comp
         return RunState.DEGRADED if snap_state == RunState.DEGRADED and _alone(svc, comp, inst) else RunState.RUNNING
-    # Fail-safe (G1-C48): a process of the spec that no instance claims (hand-started, no token, no record) keeps the
-    # snapshot's state, so a start judges it (its own endpoints, else "foreign") and never launches a second one.
+    # Fail-safe: a process of the spec that no instance claims (no token, no record) keeps the snapshot's up state.
     return snap_state if snap_state in UP_STATES and unclaimed(svc, comp) else RunState.STOPPED
 
 
@@ -1235,7 +1201,7 @@ def unclaimed_pids(svc, comp, table=None, procs=None) -> list:
 
 
 def orphan_note(svc, comp, inst, own_pid=None) -> str:
-    """K8 (G1-K8A 5/6, -RE 6): what a named stop of `inst` reports about unclaimed processes of `comp`'s spec, ""
+    """What a named stop of `inst` reports about unclaimed processes of `comp`'s spec, ""
     when there are none. The kill instruction comes only when `inst`'s radio is the one radio able to run the stack, on
     any band; else the process's radio is unknown and it is named for checking."""
     pids = [p for p in unclaimed_pids(svc, comp) if p != own_pid]
@@ -1251,7 +1217,7 @@ def orphan_note(svc, comp, inst, own_pid=None) -> str:
 
 
 def start_state(svc, sid: str, comp, inst, band: str, snap_state, cs=None):
-    """The state a start judges `comp` by (item 7c2): the instance's own (instance_state); the snapshot's without
+    """The state a start judges `comp` by: the instance's own (instance_state); the snapshot's without
     an instance (a template caller)."""
     if inst is None or not inst.rid:
         return snap_state
@@ -1260,8 +1226,8 @@ def start_state(svc, sid: str, comp, inst, band: str, snap_state, cs=None):
 
 
 def claim_key(claim, inst) -> str:
-    """A resource claim's key for instance `inst` (item 7a): its own key from its template (`tcp.port.8267`,
-    `serial.loraham-kiss-r3`); without an instance or for a claim without instance tokens: its key as declared."""
+    """A resource claim's key for instance `inst`: its `key_template` rendered for the instance; without an instance
+    or a key template: its key as declared."""
     if inst is None or not inst.rid or not getattr(claim, "key_template", ""):
         return claim.key
     return inst.subst(claim.key_template)
@@ -1269,13 +1235,13 @@ def claim_key(claim, inst) -> str:
 
 
 def stop_scope(svc, sid: str, comp, inst, band: str) -> dict:
-    """The keyword arguments a component's Lifecycle.stop takes for one instance (item 7c2b): its rid, its process
+    """The keyword arguments a component's Lifecycle.stop takes for one instance: its rid, its process
     token and its own endpoints; without an instance (a template caller) none (the whole component)."""
     if inst is None or not inst.rid:
         return {}
     rband = next((r.band for r in radios.load(svc._paths).radios if r.id == inst.rid), band)
     from .meshcore_mode import NODE_ID
-    return {"rid": inst.rid, "token": _token(svc, comp, inst, rband),                       # DEC-W384ac; S4-5: its mode
+    return {"rid": inst.rid, "token": _token(svc, comp, inst, rband),                       # saved ports; node mode
             "endpoints": node_endpoints(svc, [inst]) if comp.id == NODE_ID else endpoints_for(comp.endpoints,
                                                                                             with_bases(svc, sid, inst))}
 
@@ -1291,7 +1257,7 @@ def stop_instance(svc, life, sid: str, comp, inst, band: str):
 
 def node_endpoints(svc, insts) -> list:
     """The MeshCore node endpoints instances `insts` serve, each by its own running mode at its own (saved-base)
-    addresses (K8f S4-5, DEC-W409ah): status readiness, an instance's view and the stop check read them."""
+    addresses; status_endpoints, endpoint_statuses and stop_scope read them."""
     from . import meshcore_mode as _mm
     comp = svc.stack(_mm.STACK_ID).component(_mm.NODE_ID)
     return [e for inst in insts for e in endpoints_for(_mm.expected_endpoints(comp, svc.meshcore_running_mode(inst)),
@@ -1299,11 +1265,12 @@ def node_endpoints(svc, insts) -> list:
 
 
 def status_endpoints(svc, table, owned) -> dict:
-    """{component id: the endpoints status probes} (A17, A24; G1-B1-PLAN rounds), from ONE process table `table` and the
-    verified records' pids `owned` ({component: [pid]}): those of the instances the component runs as, each at its own
-    (saved-base) addresses, the MeshCore node in its own mode; plus the template's when an unclaimed pid of it runs (its
-    radio unknown: neither hides the other); a component with no process, in a stack that runs as instances, its running
-    instances' (display only). Not listed: the template's."""
+    """{component id: the endpoints status probes} of the stacks that run as instances, from one process table
+    `table` and the verified records' pids `owned` ({component: [pid]}): the endpoints of the instances the component
+    runs as, each at its own (saved-base) addresses, the MeshCore node in its own mode. A component without instances
+    of its own takes the stack's running instances' when none of its processes is loose (unclaimed, or an owned pid
+    no instance claims); a loose one adds the template's endpoints (default mode). A component left without instances
+    is not listed."""
     from . import meshcore_mode as _mm
     procs = instance_processes(svc, table)
     claimed, runs = {(c, p) for _s, _r, c, p in procs}, {}
@@ -1337,12 +1304,11 @@ def _based(svc, sid, inst):
 
 
 def settings_choice(svc, sid: str, band: str, inst=None) -> dict:
-    """7f, DEC-W40: the Settings page's radio chooser of stack `sid`, one entry per enabled radio of its bands
-    ("rN · band"), each opening that instance's own store (`radio=`, K6: every instance). A band caller's page shows
-    its band's instance (store_inst), so that entry is the selected one. Nothing is added first (DEC-W344). `radio`
-    is the shown instance's own rid."""
+    """The Settings page's radio chooser of stack `sid`: one entry ("rN · band") per enabled radio of its bands, the
+    shown instance's selected (store_inst: a band caller's page shows its band's instance); no chooser with fewer than
+    two entries. `radio` is the shown instance's own rid."""
     stack = svc.stack(sid)
-    rids = radios_of(stack, svc._paths) if not svc._is_daemon_target(sid) else ()     # the daemon: its panel; G2 2
+    rids = radios_of(stack, svc._paths) if not svc._is_daemon_target(sid) else ()     # the daemon: no chooser
     rows = [r for rid in rids for r in radios.load(svc._paths).radios if r.id == rid]
     shown = commands.own_rid(store_inst(svc, sid, band, inst)) if rows else ""
     out = [{"label": f"{r.id} · {r.band}", "radio": r.id, "band": "", "sel": r.id == shown, "disabled": False}
@@ -1351,11 +1317,9 @@ def settings_choice(svc, sid: str, band: str, inst=None) -> dict:
 
 
 def plan_hash(svc, op: str, target: str, inst=None, band: str = "", plan=None) -> str:
-    """W2: a confirm page's freshness token, the sha256 of the core's start/restart plan (no choice taken; `plan`: the
-    one the page shows, G1-W2 1), the target's saved run config and its radio's row (the daemon starts with the row's
-    settings and grant). The detached job recomputes it under every lock; another value refuses the run. The config
-    is hashed with the start's first-start value in it (MT v6 §3.3): the page hashes before that save, the job after;
-    an explicit save of that same value in between is that same confirmed run."""
+    """A confirm page's freshness token: the sha256 of the core's start/restart plan (`plan`: the one the page shows,
+    else a dry run), the target's saved run config and its radio's row. The config is hashed with the first-start
+    backend in it (first_start_backend), so the token reads the same before and after the start saves that value."""
     row = [dataclasses.asdict(r) for r in radios.load(svc._paths).radios if inst is not None and r.id == inst.rid]
     plan = dataclasses.asdict(plan or svc.run_action(op, target, apply=False, band=band, inst=inst))
     cfg, first = svc.stack_config(target, band, inst), first_start_backend(svc, svc._owner_stack_id(target),

@@ -1,5 +1,5 @@
-"""An interactive app's "run" marker (K7: one per instance): state/interactive/<sid>@<rid>.show holds the band the
-operator ran it on, so the dashboard shows its terminal-command block; <sid>.show is a stack without a hardware list.
+"""An interactive app's "run" marker, one per instance: state/interactive/<sid>@<rid>.show; a bare <sid>.show (no
+instance) holds the band the operator ran it on.
 The service's public entries (mark_shown, interactive_shown, dismiss_interactive, clear_stale_interactive) delegate
 here."""
 from __future__ import annotations
@@ -22,9 +22,9 @@ def markers(svc, stack_id: str) -> list:
 
 
 def shown(svc, stack_id: str, inst=None) -> dict:
-    """{rid: band} of the stack's shown instances (K8: a marker is presence; an instance's band is its radio's row's).
-    With `inst`: its own marker only. A bare marker (no hardware list: the band it stores, under "") counts only
-    without a list (G1-K7A 3: with one it is a pre-K7 leftover); dismiss and purge still remove it. {} = none shown."""
+    """{rid: band} of the stack's shown instances (a marker is presence; an instance's band is its radio row's).
+    With `inst`: its own marker only. A bare marker (the band it stores, under "") counts only without a hardware
+    list. {} = none shown."""
     from . import radios
     state = radios.load(svc._paths)
     rows, listed = {r.id: r.band for r in state.radios}, state.kind != radios.ABSENT
@@ -36,7 +36,7 @@ def shown(svc, stack_id: str, inst=None) -> dict:
         except (OSError, ValueError):       # missing/unreadable/symlinked -> not shown
             continue
         own = f.stem.partition("@")[2]
-        if own and listed and own not in rows:     # G1-K8A 4: its radio left the hardware list: a leftover, no presence
+        if own and listed and own not in rows:     # its radio is not in the hardware list: a leftover, not shown
             continue
         out[own] = rows.get(own, stored) if own else stored
     return out
@@ -49,24 +49,22 @@ def one_band(shown_map: dict) -> str:
 
 
 def clear_stale(svc, keep: str = "") -> list[str]:
-    """Drop the markers of apps that aren't actually running — launched/marked but never run (or since stopped).
-    Called when another stack starts so the dash doesn't keep showing a prior interactive app's command block. `keep`
-    is the instance just started (`<sid>@<rid>`: its marker; a bare `<sid>`: all of its). Liveness is the instance's
-    (G1-K7A 2): an instance marker stays while its instance runs, or while the component is up with no instance told
-    (an untold process: fail-safe). Returns the cleared markers' names (`<sid>@<rid>`)."""
+    """Drop the markers of apps that are not running. Start calls it; `keep` is the instance just started
+    (`<sid>@<rid>`: its marker; a bare `<sid>`: all of its). A marker stays while its command-bearing component is
+    up and, for an instance marker, its instance runs or no instance of the stack is known to run (fail-safe).
+    Returns the cleared markers' names."""
     idir = svc._paths.runtime_root / "state" / "interactive"
     if not idir.exists():
         return []
     live = {cid: st.run_state for ss in svc.build_snapshot().stacks for cid, st in ss.components.items()}
     cleared = []
     for f in idir.glob("*.show"):
-        sid, _, rid = f.stem.partition("@")               # K7: <sid>@<rid>.show is the instance's
+        sid, _, rid = f.stem.partition("@")               # <sid>@<rid>.show is the instance's
         if f.stem == keep or sid == keep:
             continue
         s = svc.stack(sid)
-        # Judge the marker by the COMMAND-BEARING component: the interactive main (chat), or the stack's interactive
-        # sidecar when the main is not interactive (voice's terminal variant — its GTK main is never RUNNING on a Lite
-        # box, and judging by it dismissed a freshly presented command whenever any other stack started).
+        # Judge the marker by the command-bearing component: the interactive main, else the stack's first
+        # interactive component.
         comp = None
         if s is not None:
             main = s.main_component

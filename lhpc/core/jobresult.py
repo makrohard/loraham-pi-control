@@ -107,9 +107,8 @@ REFUSAL = "none_compatible"
 
 
 def valid_refusal(v) -> bool:
-    """The optional typed `refusal` of a binary install: the marker "none_compatible" (no published binary this
-    lhpc can install). Anything else, also a record written before 0.14.0 (`{"pin_mismatch": ...}`), is read
-    WITHOUT the field (never trusted)."""
+    """The optional typed `refusal` of a binary install: only "none_compatible" is valid. A marker with any other
+    value (e.g. `{"pin_mismatch": ...}`) is read without the field."""
     return isinstance(v, str) and v == REFUSAL
 
 
