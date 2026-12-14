@@ -474,13 +474,13 @@ def test_install_rollback_removes_units_written_before_a_render_failure(tmp_path
 
 
 def test_app_data_list_is_identical_in_both_scripts_and_in_the_docs():
-    """ONE allowlist, in FOUR places: the app data a default uninstall keeps is exactly what
-    install.sh accepts, exactly what operations.md tells the operator to back up, and exactly
-    what its tar recipe copies. These directories hold identities — MeshChat's LXMF identity is
-    its `--storage-dir`, and losing it silently changes the node's address — so a directory that
-    reaches only some of the four is a trap, not a typo. It stays hand-curated because it cannot
-    be derived: `state/loraham` is created by a pre-step and is NOT app data (SPI locks), while
-    four entries are created by the apps themselves and have no pre-step at all."""
+    """ONE allowlist, in THREE places: the app data a default uninstall keeps is exactly what
+    install.sh accepts and exactly what operations.md lists as app data. These directories hold
+    identities — MeshChat's LXMF identity is its `--storage-dir`, and losing it silently changes the
+    node's address — so a directory that reaches only some of the three is a trap, not a typo. It
+    stays hand-curated because it cannot be derived: `state/loraham` is created by a pre-step and is
+    NOT app data (SPI locks), while four entries are created by the apps themselves and have no
+    pre-step at all."""
     lines = {s: [ln for ln in (REPO / s).read_text().splitlines() if ln.startswith("APP_DATA=")]
              for s in ("install.sh", "uninstall.sh")}
     assert lines["install.sh"] == lines["uninstall.sh"] and len(lines["install.sh"]) == 1
@@ -488,17 +488,13 @@ def test_app_data_list_is_identical_in_both_scripts_and_in_the_docs():
     assert "state/graywolf" in listed and "state/meshchat" in listed
     ops = (REPO / "docs" / "operations.md").read_text()
     pat = re.compile(r"state/[A-Za-z0-9_.-]+")
-    # Both windows are anchored so that a missing anchor FAILS here instead of silently widening
-    # the window to the whole file: the bullet runs from its bold lead-in to the parenthesis that
-    # names the list's owner, the recipe from the tar command to the end of its code fence.
+    # The window is anchored so that a missing anchor FAILS here instead of silently widening
+    # it to the whole file: the bullet runs from its bold lead-in to the parenthesis that
+    # names the list's owner.
     bullet = re.search(r"\*\*App data under `state/`\*\*(.*?)\(the `APP_DATA` list", ops, re.S)
     assert bullet, "operations.md: the app-data bullet's anchors moved"
-    fence = re.search(r"tar -czpf(.*?)```", ops, re.S)
-    assert fence, "operations.md: the tar backup recipe is gone"
     prose = set(pat.findall(bullet.group(1)))
-    recipe = set(pat.findall(fence.group(1)))
     assert prose == listed, "operations.md's prose list drifted"
-    assert recipe == listed, "operations.md's backup recipe drifted"
 
 
 def test_install_refuses_foreign_local_bin_link(tmp_path):

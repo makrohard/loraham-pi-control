@@ -6,7 +6,6 @@ Operational rules for `lhpc`. Internals and the safety model: [architecture.md](
 
 - [Not a supervisor](#not-a-supervisor)
 - [Install channels](#install-channels)
-- [Fast vs explicit](#fast-vs-explicit)
 - [TX safety](#tx-safety)
 - [Secrets and passwords](#secrets-and-passwords)
 - [Backup & restore](#backup--restore)
@@ -97,7 +96,7 @@ What to run in each situation and what you will see. The channels themselves:
 | binary where published | once: `lhpc install <stack> --source binary --yes`; afterwards `lhpc update <stack> --yes` stays on the binary | the newest published binary, offered only when newer than the installed one; none that covers this lhpc is refused, and `Next:` offers `lhpc self-update --apply` and the source install |
 | a fetched release (graywolf) | `lhpc update graywolf --source stable --yes` for the newest release; `lhpc update graywolf --source binary --yes` for the pinned one, which its build fetches (also a bare update; the newest release needs `--source stable` every time); `pinned`/`dev` are refused (no compiled lane) | the release fetched and checked against its checksums, then a restart if the stack was running |
 | back to known-working after a failed update | [what happens when an update fails](#what-happens-when-an-update-fails) | *Update INCOMPLETE* with the failed source's line |
-| an update was refused | the commands under `Next:`, or, where there is none, a *nothing to run here* line naming what has to be fixed on the box. That holds for every refusal `lhpc update`, `lhpc update graywolf --source stable`, `lhpc build`, `lhpc self-update` and `lhpc install` give straight away (a repository test reads each one); where the step depends on a cause lhpc cannot tell apart, the line names each cause with its step. The same holds for a task refused because an uninstall, a self-update or a reboot is pending or the update state cannot be read (every command), a failed build, a graywolf update whose restart failed, and the MeshCore plugin-manager refusal (`sudo reboot`). An *Update INCOMPLETE* result is not a refusal: its per-source lines say what failed | the cause on the first line. A running stack: `lhpc stack stop <stack>@<rid> --yes`. A left-over `src/.<name>.prev`: move it out of `src/`, then retry. A busy lock: wait for the operation it names, then run the same command again |
+| an update was refused | the commands under `Next:`, or, where there is none, a *nothing to run here* line naming what has to be fixed on the box. That holds for every refusal `lhpc update`, `lhpc update graywolf --source stable`, `lhpc build`, `lhpc self-update` and `lhpc install` give straight away; where the step depends on a cause lhpc cannot tell apart, the line names each cause with its step. The same holds for a task refused because an uninstall, a self-update or a reboot is pending or the update state cannot be read (every command), a failed build, a graywolf update whose restart failed, and the MeshCore plugin-manager refusal (`sudo reboot`). An *Update INCOMPLETE* result is not a refusal: its per-source lines say what failed | the cause on the first line. A running stack: `lhpc stack stop <stack>@<rid> --yes`. A left-over `src/.<name>.prev`: move it out of `src/`, then retry. A busy lock: wait for the operation it names, then run the same command again |
 | the first start after a source update | nothing: the update built the stack. Only if that build failed or could not start (*needs-rebuild*): `lhpc build <stack> --yes` | while a build is due, `lhpc status --versions` marks the component *needs-rebuild* and `lhpc stack start` refuses it as *not built* or *sources changed since the last build*, naming `lhpc build <stack>` |
 
 ### What happens when an update fails
@@ -125,7 +124,7 @@ record what it did — *recovery-required* (below the table):
 | state | what happened | recorded in | shown by | resolved by |
 |---|---|---|---|---|
 | *needs-rebuild* | `lhpc update` activated the new sources, and the stack's build failed or could not start (in the console: its build job was refused). The previous build went with the tree the update replaced, so the old version would need a build too | the build marker in the source tree, which no longer matches its sources | `lhpc status --versions` | `lhpc build <stack> --yes` |
-| *prior-in-use* | the new source is active; its archived prior `src/.<name>.prev` is kept because another process can still write into it: a process lhpc can inspect (an open file, a working or root directory inside it, a shared writable mapping), or any process with a file in the tree open for writing or mapped writable when that file is checked (a read lease is refused then, regardless of /proc readability; a writer that opens a file after its check is a later writer, as one after the check returns). A process whose working directory, root or an open directory descriptor is inside the prior tree, with no file open there, is not seen when lhpc cannot inspect it (another user's, or one of yours that is not dumpable, such as `systemd --user` or `ssh-agent`; an open directory lets it create files), nor is a superuser process — move the prior out by hand if such a process exists | the transaction journal under `state/source-txn/` | `lhpc status`, while that check still finds the process (once it has ended: *update-interrupted* — the next lhpc source command removes the prior, or keeps it as *prior-dirty* if it holds changes of yours) | `lhpc update <component> --yes` once that process has ended (any lhpc source command removes the prior then). If the line names a file or folder that *could not be checked*, it is not your user's (created with `sudo`, say) or its mode denies reading: give it back to your user (`sudo chown`) or make it readable (`chmod u+rX`), then the same command |
+| *prior-in-use* | the new source is active; its archived prior `src/.<name>.prev` is kept because another process can still write into it ([which processes lhpc finds](provenance.md#ownership-records)) | the transaction journal under `state/source-txn/` | `lhpc status`, while that check still finds the process (once it has ended: *update-interrupted* — the next lhpc source command removes the prior, or keeps it as *prior-dirty* if it holds changes of yours) | `lhpc update <component> --yes` once that process has ended (any lhpc source command removes the prior then). If the line names a file or folder that *could not be checked*, it is not your user's (created with `sudo`, say) or its mode denies reading: give it back to your user (`sudo chown`) or make it readable (`chmod u+rX`), then the same command |
 | *prior-dirty* | the new source is active; its archived prior is kept because it holds changes of yours, made while the update ran or while it was kept in use, and lhpc never deletes it | the transaction journal (`prior-dirty-retained`) | `lhpc status` | one command, the `mv` the result and `lhpc status` print, which moves the prior out of `src/` and keeps it: `lhpc status` then shows nothing, and the next lhpc source command clears the journal before anything else |
 | *venv-unsynced* | `lhpc self-update` moved the checkout, and the venv sync failed | `state/selfupdate.incomplete` | `lhpc status` (the controller row) | `lhpc self-update --apply` (it finds the checkout current and runs the sync and the unit refresh it skipped) |
 | *Apply needed* | `lhpc self-update` recorded a re-render of the stack proxies that has not completed: the update stopped before it, or the new release renders them differently and its Apply did not run (the saved webserver settings are not the applied ones) or failed | `state/webserver-render.pending` | every console page | *Webserver → Apply* (or `lhpc webserver apply`) |
@@ -148,19 +147,16 @@ to run: for a failed venv sync the sync and then `lhpc self-update --repair-inte
 refresh it skipped; `--apply` cannot resume it without the record), for stale units
 `lhpc self-update --repair-integration`. These are resolved by hand.
 
+The integration repair (after the venv sync, or for stale units):
+
+```bash
+lhpc self-update --repair-integration
+```
+
 Back to known-working from a broken `dev` or `stable` follow: `lhpc update <stack> --source pinned
 --yes` for a source install — the manifest pin (`lhpc
 install` keeps an installed source as it is and points there); a binary install goes back by
 `lhpc install <stack> --source pinned --yes`.
-
-## Fast vs explicit
-
-- Fast & bounded (no build, no RF; no mutation except rolling an oversized Meshtastic trace when its
-  log is read): `status`, `explain`, `doctor`, `logs`, `web`
-  page loads. No network I/O, except one bounded gpsd query when the position source is `gpsd`
-  ([gps.md](gps.md)).
-- Explicit & gated ([conventions](cli.md#conventions)): `install`, `build`, `update`,
-  `stack start/stop`, `test`, `uninstall`.
 
 ## TX safety
 
@@ -202,7 +198,7 @@ Three things are not regenerable; a default `uninstall.sh` keeps them (plus `bac
 
 - **`config/`** — every setting: `local.toml`, `stacks/*.toml`, `secrets.toml` (`0600`),
   `secrets/`, and the webserver PKI (`tls/` — CAs, certificates, private keys, CRL).
-- **`profiles/`** — not read since 0.14.0 (a 0.13.x known-working store; safe to remove).
+- **`profiles/`** — unused; safe to remove.
 - **App data under `state/`** — the stacks' databases, identities and message stores:
   `state/graywolf state/meshcom state/meshcore state/meshcore-webui state/openhop state/meshtasticd
   state/reticulum state/nomadnet state/lxmd state/sideband state/meshchat` (the `APP_DATA` list in
@@ -229,7 +225,8 @@ the settings, not the program ([reinstall after a restore](openhop-on-lhpc.md#ba
 A setting you never changed is not stored, so after a restore on a newer LHPC it follows that LHPC's
 default.
 
-- `backup` writes it mode `0600`, in clear unless a password is given, to
+- `backup` writes it mode `0600`, in clear unless a password is given (it holds the PKI's private keys
+  and the secrets: keep it `0600` and store it off the box only encrypted), to
   `~/lhpc-backup-<host>-<UTC time>.tar` or `<file>` — never over an existing file, never inside the
   runtime root — and refuses while any stack runs, the daemon too (its radio logs grow).
 - With a password (`--password`, asked twice, or `--password-file F`, its first line; at most 1024
@@ -286,23 +283,8 @@ lhpc install <stack>              # for each stack whose source is missing
 lhpc stack start <stack>@<rid>    # for each stack to run
 ```
 
-**Full backup.** With every stack stopped (`lhpc stack stop <stack>@<rid>` for each running
-instance), as the LHPC user; `-p` keeps the `0600` modes, and missing app-data directories are
-skipped:
-
-```bash
-cd ~/loraham-pi-control          # or: cd "$LHPC_RUNTIME_ROOT"
-inst=$(ls -d state/r{[1-9],[1-9][0-9]}/{graywolf,meshcom,meshcore,meshcore-webui,meshtasticd,openhop} 2>/dev/null)
-tar -czpf ~/lhpc-backup-$(date +%F).tgz --ignore-failed-read config profiles \
-    state/graywolf state/meshcom state/meshcore state/meshcore-webui state/openhop state/meshtasticd \
-    state/reticulum state/nomadnet state/lxmd state/sideband state/meshchat $inst
-chmod 600 ~/lhpc-backup-*.tgz
-```
-
-> The archive contains your secrets and TLS **private keys**: keep it `0600` and store it
-> off-device only encrypted.
-
-Restore onto a bootstrapped runtime root, stacks stopped:
+A `.tgz` made with the manual `tar` recipe of earlier releases: restore it onto a bootstrapped
+runtime root, stacks stopped, then re-adopt the sources with `lhpc install`:
 
 ```bash
 systemctl --user stop lhpc-nginx.service lhpc-web.service   # if the managed console is running
@@ -311,9 +293,6 @@ tar -xzpf ~/lhpc-backup-YYYY-MM-DD.tgz
 lhpc webserver apply                                        # regenerate nginx from the restored config
 systemctl --user start lhpc-web.service lhpc-nginx.service
 ```
-
-Sources are not in the backup: re-adopt them with `lhpc install` (or `lhpc auto-install`); the
-restored `config/` drives the rebuild.
 
 ## Operating the console
 
@@ -386,9 +365,8 @@ GPS, radio mode, firewall exposure, resource conflicts, identity), and then:
 - **a missing or unusable identity** → nothing runs; the stack's Settings open with the offending
   row highlighted.
 
-`lhpc stack start <stack>@<rid>` (its plan, then the start) refuses exactly what the web refuses, printing the
-`lhpc config` remedy. Where the console shows *Stop owner(s) & start*, the CLI asks the same
-question (`--yes` answers yes); either stops the apps first, then the held radio's daemon only.
+`lhpc stack start <stack>@<rid>` refuses exactly what the web refuses, printing the `lhpc config`
+remedy, and asks where the console shows a confirmation page ([stack](cli.md#stack)).
 
 **A web Start/Restart is detached**: the page returns at once and the start runs as a tracked job,
 log `logs/web-start-<stack>[-<rid>].log` (`web-restart-…`), reachable from the banner's *view →*. While it
@@ -406,10 +384,7 @@ starts) waits until no other one runs, across Builds too (its log says
 Work outside those jobs does not wait: auto-install
 ("Install and Build Stacks") and HMAC apply build in their own process, and the Meshtastic web
 client's release fetch (its Update, and a binary Install of Meshtastic) runs inside that request or
-install. Swap is not counted:
-zram is itself compressed RAM, and once it is full a swap file on the SD card thrashes the box until
-the console stops answering, which is what parallel jobs did on the Zero. The page still returns at
-once.
+install. Swap is not counted. The page still returns at once.
 
 **Maintenance pass.** While the console runs, it does the box's housekeeping every 60 s (300 s on
 a box without the access point and with no web-server Apply or PKI normalisation pending): it
@@ -419,9 +394,8 @@ over their trigger and rolls the Meshtastic trace. Each task's last success and 
 time and message) are kept in `state/maintenance.json`; `lhpc doctor` lists every task, and a task
 whose last run failed is shown on the dashboard until a later run succeeds. A record that cannot be
 written is logged by the console at once and shown by `lhpc doctor` and the dashboard as *stale*
-once its newest pass is older than 900 s (three of the 300 s cadence; a backward clock step delays
-that, a forward step shows it early). No file yet (a box
-just upgraded, or a console that has not run since) reads *never run*. **Log retention while the
+once its newest pass is older than 900 s (three of the 300 s cadence). No file yet reads
+*never run*. **Log retention while the
 console is stopped:** no log is cut on a schedule — a run log is cut only when its component
 starts, the Meshtastic trace when it starts or its log page is read, and the controller's own logs
 not at all, until the console's next pass. The trigger sizes: [logs](logs.md).

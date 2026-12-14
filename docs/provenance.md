@@ -71,6 +71,17 @@ counts. A **binary** install whose artifact runs code from the pinned checkout (
 node) refuses when that checkout holds a file an update would carry, naming it. The dirty check
 sees tracked changes and untracked files, never Git-ignored ones.
 
+**An archived prior still in use** (*prior-in-use*,
+[operations](operations.md#what-happens-when-an-update-fails)) is kept while another process can
+still write into it: a process lhpc can inspect (an open file, a working or root directory inside
+it, a shared writable mapping), or any process with a file in the tree open for writing or mapped
+writable when that file is checked (a read lease is refused then, regardless of /proc readability; a
+writer that opens a file after its check is a later writer, as one after the check returns). A
+process whose working directory, root or an open directory descriptor is inside the prior tree, with
+no file open there, is not seen when lhpc cannot inspect it (another user's, or one of yours that is
+not dumpable, such as `systemd --user` or `ssh-agent`; an open directory lets it create files), nor
+is a superuser process — move the prior out by hand if such a process exists.
+
 ## The binary channel
 
 Three long-compiling stacks (daemon, meshtastic, meshcom) can be installed as a **prebuilt
