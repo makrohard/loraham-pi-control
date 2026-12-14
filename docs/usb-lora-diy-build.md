@@ -27,16 +27,15 @@ serial, and a LoRa module.
 
 ### Radio module: three to choose from
 
-| module | chip | band | supply | LHPC model |
-|---|---|---|---|---|
-| HopeRF RFM98PW (high power, about 1 W) | SX127x with an extra PA | 433 MHz | **5 V** | `ch341-rfm98pw-433` |
-| a plain SX1276/78 module | SX127x | 433 MHz | 3.3 V | `ch341-rfm98pw-433` |
-| an SX1262 module | SX1262 | 868 MHz | 3.3 V | `meshstick-1262` or `pinedio-usb-1262` |
+| module | chip | band | supply | LHPC model | built and tested |
+|---|---|---|---|---|---|
+| HopeRF RFM98PW (high power, about 1 W) | SX127x with an extra PA | 433 MHz | **5 V** | `ch341-rfm98pw-433` | yes |
+| a plain SX1276/78 module | SX127x | 433 MHz | 3.3 V | `ch341-rfm98pw-433` | no |
+| an SX1262 module | SX1262 | 868 MHz | 3.3 V | `meshstick-1262` or `pinedio-usb-1262` | no |
 
 Only the RFM98PW needs the 5 V feed of step 1 and the 5 V power of step 3; each module has its own part
-in [step 2](#2-wire-the-radio). The model `ch341-rfm98pw-433` needs LoRaHAM daemon >= 1.4.0 (see the
-[changelog](../CHANGELOG.md) for the release that ships it). Mount the module on a carrier with a ground
-plane, and use an antenna for its band or a 50 Ω dummy load.
+in [step 2](#2-wire-the-radio). Mount the module on a carrier with a ground plane, and use an antenna for
+its band or a 50 Ω dummy load.
 
 ### USB board and EEPROM
 
@@ -91,8 +90,6 @@ to the board GND, and each neighbour for a solder bridge, with power off. Wire y
 
 ### HopeRF RFM98PW (5 V, high power)
 
-Tested by the author.
-
 ![RFM98PW module pinout, top view](img/usb-radio-433-rfm98pw.svg)
 
 ![Wiring of the CH341A board, the RFM98PW and the capacitors](img/usb-radio-433-wiring.svg)
@@ -123,8 +120,6 @@ the chip's.
 
 ### Plain SX127x module (3.3 V, 433 MHz)
 
-Not tested by the author.
-
 A plain 433 MHz SX1276/78 module (without the RFM98PW's extra PA) whose antenna is on PA_BOOST, the output
 the daemon drives ([radio parameters](stacks/daemon.md#radio-parameters)). Its pin numbers and layout differ
 from the RFM98PW's: wire it by signal name, as the model `ch341-rfm98pw-433`: NSS, SCK, MOSI, MISO, RESET,
@@ -134,8 +129,6 @@ power are in [step 3](#3-power-and-capacitors).
 ![Wiring of a plain SX1276/78 module as the model ch341-rfm98pw-433](img/usb-radio-433-sx127x-plain.svg)
 
 ### SX1262 module (3.3 V, 868 MHz)
-
-Not tested by the author.
 
 An SX1262 module also needs BUSY and uses DIO1 where the SX127x uses DIO0. Wire it as one of the two
 SX1262 [USB radios](usb-radios.md): the Meshstick (D0 NSS, D6 DIO1, D2 RESET, D4 BUSY, D1 RXEN; model
@@ -296,27 +289,48 @@ when the host needs it). The build needs no driver blacklist.
 1. **Only the bare daemon on this radio.** Stop every client stack that runs on it (`lhpc stack stop
    <stack>@<rid>`; `lhpc status` lists them), and make this stick the only enabled radio in the hardware
    list: the TX test in point 5 sends on every band the daemon serves.
-2. **Save the lowest power first**, before anything starts: `lhpc config daemon@<rid> --daemon-param
-   POWER=2`. 2 is the daemon's floor on an SX127x; on an SX1262 it is 0 (`POWER=0`; the daemon's SX1262 range
+2. **Save the lowest power first**, before anything starts:
+
+   ```
+   lhpc config daemon@<rid> --daemon-param POWER=2
+   ```
+
+   2 is the daemon's floor on an SX127x; on an SX1262 it is 0 (`POWER=0`; the daemon's SX1262 range
    is 0–20, [radio parameters](stacks/daemon.md#radio-parameters)).
-3. **Start the daemon:** `lhpc stack start daemon@<rid>` (`restart` if it already runs). The start must
-   print an `[ok] 433: POWER=2 …` line (an SX1262: `[ok] 868: POWER=0 …`): `confirmed by the daemon`, or
-   `sent` ([what `sent` means](stacks/daemon.md#radio-parameters)). A `[keep]` line (a client stack
-   still runs), a `[warn]` or no such line means the lowest power is not applied: do not transmit. The radio must then reach READY (`lhpc status daemon`),
-   which is the SPI check. The reference build's own check read the RFM98PW's version register (0x42)
-   as `0x12`; an SX1262 has no such register.
-4. **Receive first.** Set a known-good peer's values (on the stick's band) on the daemon (`lhpc config daemon@<rid>
-   --daemon-param FREQ=… --daemon-param SF=…`, then `--apply-daemon`): frequency, bandwidth, spreading
-   factor, coding rate, sync word, preamble and CRC. Its frames must show in `lhpc daemon <rid> --feed`
-   or in the RF log `logs/<rid>/rf-daemon.log`. These are the peer's settings: the reference build's peer
-   sent MeshCom frames at 433.175 MHz, SF11, BW 250 kHz, CR 4/6, sync 0x2B, preamble 16, which is not
-   LHPC's MeshCom profile.
+3. **Start the daemon** (`restart` if it already runs):
+
+   ```
+   lhpc stack start daemon@<rid>
+   ```
+
+   The start must print an `[ok] 433: POWER=2 …` line (an SX1262: `[ok] 868: POWER=0 …`): `confirmed by the
+   daemon`, or `sent` ([what `sent` means](stacks/daemon.md#radio-parameters)). A `[keep]` line (a client stack
+   still runs), a `[warn]` or no such line means the lowest power is not applied: do not transmit. The radio
+   must then reach READY (`lhpc status daemon`), which is the SPI check. The reference build's own check read
+   the RFM98PW's version register (0x42) as `0x12`; an SX1262 has no such register.
+4. **Receive first.** Set a known-good peer's values (on the stick's band) on the daemon: frequency,
+   bandwidth, spreading factor, coding rate, sync word, preamble and CRC, then apply them:
+
+   ```
+   lhpc config daemon@<rid> --daemon-param FREQ=… --daemon-param SF=…
+   lhpc config daemon@<rid> --apply-daemon
+   ```
+
+   Its frames must show in `lhpc daemon <rid> --feed` or in the RF log `logs/<rid>/rf-daemon.log`. These are the
+   peer's settings: the reference build's peer sent MeshCom frames at 433.175 MHz, SF11, BW 250 kHz, CR 4/6,
+   sync 0x2B, preamble 16, which is not LHPC's MeshCom profile.
 5. **Then transmit one frame at that power**, into an antenna or a dummy load rated above the expected
-   power: `lhpc test daemon --tx --yes`. It sets no power of its own, so the frame goes out at the lowest power; it
-   needs the operator call sign. The daemon does not report the power back: the evidence of the lowest
-   power is the `[ok]` line of point 3 and an outside measurement (a power meter, or a peer's RSSI). Watch the kernel
-   log for a USB disconnect, and check the module's temperature. The reference build sent one MeshCom
-   frame at the lowest drive, without a USB event.
+   power:
+
+   ```
+   lhpc test daemon --tx --yes
+   ```
+
+   It sets no power of its own, so the frame goes out at the lowest power; it needs the operator call sign. The
+   daemon does not report the power back: the evidence of the lowest power is the `[ok]` line of point 3 and an
+   outside measurement (a power meter, or a peer's RSSI). Watch the kernel log for a USB disconnect, and check
+   the module's temperature. The reference build sent one MeshCom frame at the lowest drive, without a USB
+   event.
 6. Before you trust the build, check that TX returns to RX, that a daemon restart works, and that the
    stick comes back after an unplug. A client stack started later on this radio sets its own POWER:
    check it in that stack's settings before it transmits.
