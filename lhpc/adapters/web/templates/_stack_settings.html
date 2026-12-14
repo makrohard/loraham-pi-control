@@ -1,5 +1,6 @@
 {% from "_menu.html" import page_actions -%}
-{# Per-stack Settings section Included by _stack_body.html on the Apps (/stacks) list. Requires `stack`, `view`, `config_groups` and
+{# Per-stack Settings section, rendered by _stack_body.html on the Apps (/stacks) list and as a stack's Settings menu
+   level (submenus.py). Requires `stack`, `view`, `config_groups` and
    `settings_id` (the section's id, per stack: several are rendered on one page). Collapsed by default; opens when `?cfg=<stack id>` names THIS stack. #}
 {% from "_macros.html" import action_btn, restart_note %}
 {% from "_radio_switch.html" import radio_switch %}
