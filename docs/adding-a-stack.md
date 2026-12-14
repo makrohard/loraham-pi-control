@@ -96,7 +96,8 @@ a build step is stopped when it stalls (10 minutes with no CPU, output or disk/n
 at a 24-hour runaway guard; `build_timeout` raises that guard for a build that needs longer;
 `build_marker` names a file written only by a completed build.
 An SPI bus user (or a library it is built from) declares `kernel_cs_since`: its first commit that
-supports kernel chip selects. With kernel chip selects, an installed build older than it is refused.
+supports kernel chip selects; in kernel mode a build without it is refused:
+[chip-select mode](architecture.md#radios-bands-and-resource-claims).
 CI's pin validation fails a pin that does not contain it.
 
 ```toml
@@ -145,9 +146,9 @@ LHPC install per box is assumed: a component whose argv[0] is relative or bare r
 global position ([GPS](gps.md)).
 
 **Slow stoppers** set `stop_timeout` (seconds the stop waits for the main process after its SIGTERM, 0 = 5 s,
-at most 600); `meshcore-node` uses `40.0`. A stop then gives the members of the component's process group that outlive
-the main process a grace (`stop_group_grace`, 0 = the lifecycle default of 30 s, at most 600) and SIGKILLs only those still
-running; set it for a component whose children save state after the main process has ended.
+at most 600); `meshcore-node` uses `40.0`. `stop_group_grace` (seconds, 0 = 30 s, at most 600) is the grace its
+process-group members that outlive the main process get ([the stop](architecture.md#safety-model)); set it for a
+component whose children save state after the main process has ended.
 
 `pre_steps` run before the launch (`mkdir`, `chmod`, `symlink`); `post_steps` after it (`delay`, `exec`,
 `tcp_wait`, `tcp_send`, `log_wait`). A post-start step marked `required` must pass before the start counts as
@@ -273,8 +274,14 @@ The web console has the same actions per stack.
 2. Give each component the sections above, plus `requires_daemon_tx` and `band` (and `bands = ["433", "868"]`
    for one that may run on either band; [TX safety](operations.md#tx-safety); a new band or a band taken away:
    [adding a band](adding-a-band.md)).
-3. `lhpc install <id> --check` → `lhpc install <id> --source pinned --yes` → `lhpc build <id>` → `lhpc stack start <id>@<rid>`; read the typed
-   outcomes.
+3. Install, build and start it, and read the typed outcomes:
+
+   ```bash
+   lhpc install <id> --check
+   lhpc install <id> --source pinned --yes
+   lhpc build <id>
+   lhpc stack start <id>@<rid>
+   ```
 
 ## Maintain an existing stack
 
