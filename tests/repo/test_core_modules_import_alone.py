@@ -43,7 +43,7 @@ def test_the_image_firewall_copy_imports_and_renders_alone(tmp_path):
     for name in IMAGE_FIREWALL_COPY:
         shutil.copyfile(repo_paths.REPO / "lhpc" / "core" / name, pkg / name)
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from lhpc_fw import firewall as fw; "
-            "assert callable(fw.validate_candidate); print(bool(fw.render_apply_script('{\"schema\":1}')))")
+            "fw.validate_candidate({}); print(bool(fw.render_apply_script('{\"schema\":1}')))")
     # -I -S: isolated, no site-packages, so the child sees no lhpc checkout, only the copy (fw-render runs -I -B)
     run = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", code, str(tmp_path)], cwd=tmp_path,
                          capture_output=True, text=True, check=False, timeout=60)
