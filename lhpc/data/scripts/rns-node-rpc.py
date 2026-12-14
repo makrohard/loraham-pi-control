@@ -4,17 +4,17 @@
 Usage: rns-node-rpc.py <config dir> interface_stats
        rns-node-rpc.py <config dir> attach_interface|detach_interface|reload_interface <name>
 
-Run by the node's own venv python with -I. It asks the node the way RNS's own client asks a shared instance (RNS 1.6.1
+Run by the node's own venv python with -I. It asks the node the way RNS's own client asks a shared instance (RNS 1.6.2
 Reticulum.py): the address from the config's [reticulum] (:592-614, :873-885: `shared_instance_type = tcp` ->
 127.0.0.1:<instance_control_port, default 37429> AF_INET, else the abstract socket \\0rns/<instance_name, default
 "default">/rpc AF_UNIX; :392-397), the key = a valid hex `rpc_key`, else (none, or an invalid one: :616-622) the full
 hash of the transport identity's private key in <config dir>/storage/transport_identity (:399-400), ONE authenticated
-connection (:1665-1666), one request (:1733, :2320-2345), one answer. Unlike rnstatus, it never binds a port and never
+connection (:1671-1672), one request (:1739, :2326-2351), one answer. Unlike rnstatus, it never binds a port and never
 constructs RNS.Reticulum: when the node does not answer, no second instance brings the config's interfaces up.
 
 Exit 0: done (interface_stats prints {"interfaces": [{"name": str, "status": bool}, ...]} as JSON). Exit 1: the node
 refused the change or does not have the interface (rnstatus's words, rnstatus.py :181-209). Exit 2: no answer (refused,
-not authenticated, no identity, an answer not of the pin's shape (:1920), RNS not importable), one stderr line.
+not authenticated, no identity, an answer not of the pin's shape (:1926), RNS not importable), one stderr line.
 RNS's RPC is internal, not a documented interface: a change fails as exit 2, never a false answer; CI re-proves the
 wire on the pinned RNS (.github/scripts/check-node-rpc.py).
 """

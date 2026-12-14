@@ -101,9 +101,9 @@ def read_password(state_dir: str) -> str | None:
     # O_NONBLOCK + S_ISREG: a planted FIFO at this path would otherwise BLOCK the open
     # forever and silently wedge the whole chain start; anything that is
     # not a regular file reads as absent. (A regular file ignores O_NONBLOCK on read.)
-    # ACCEPTED RISK (operator ruling): a symlinked PARENT directory is still followed —
-    # state_dir lives under the operator's own runtime root, so planting one requires
-    # the operator account itself; no privilege boundary is crossed.
+    # A symlinked PARENT directory is still followed: state_dir lives under the operator's own
+    # runtime root, so planting one requires the operator account itself; no privilege boundary
+    # is crossed.
     try:
         fd = os.open(os.path.join(state_dir, CRED_FILE),
                      os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -200,7 +200,7 @@ def ensure_channel(api: Api, name: str) -> int:
             # RESPONSE carries but the REQUEST refuses: graywolf's PUT decoder uses
             # DisallowUnknownFields, so echoing `id`, `backing` or `ptt` back turns the repair
             # into a 400. `ptt` is `omitempty`, so it only appears once that channel has a PTT
-            # row — i.e. the failure would show up on someone else's box, not a fresh one.
+            # row (not on a fresh box).
             desired = dict(chan)
             for response_only in ("id", "backing", "ptt"):
                 desired.pop(response_only, None)

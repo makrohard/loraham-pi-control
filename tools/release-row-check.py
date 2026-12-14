@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does a controller patch release need the real MeshCom row on the Zero, or is the test lab's
-virtual row enough? (Track G, the maintainer's rule.)
+virtual row enough?
 
     release-row-check.py <base-tag> <candidate> [--repo DIR] [--src-root DIR]
 
@@ -14,7 +14,7 @@ ref or the manifest cannot be read. The real row is needed when the diff from <b
   (iii) the bridge's hardware backend: a meshcom-loraham-bridge pin move whose
         `git diff old..new -- src/backend/loraham/` is not empty (read in <src-root>/<path>; an
         unreadable diff counts as touched);
-  (iv)  the meshcom-qemu-raspi pin (its timing defects were Pi-only).
+  (iv)  the meshcom-qemu-raspi pin (its timing defects show on a real Pi only).
 Read-only: git reads only, no network.
 """
 import argparse
