@@ -307,7 +307,7 @@ _DETAILS_TAG = _re.compile(r"<details\b[^>]*>")
 
 
 def _open_first_details(html: str) -> str:
-    """U4: a level on its own page renders opened (` open` on its first <details> tag, if not there)."""
+    """A level on its own page renders opened (` open` on its first <details> tag, if not there)."""
     m = _DETAILS_TAG.search(html)
     if m is None or _re.search(r"\sopen(?=[\s>])", m.group(0)):
         return html
@@ -315,7 +315,7 @@ def _open_first_details(html: str) -> str:
 
 
 class _FormScan(HTMLParser):
-    """The POST forms of a rendered page: (action, {hidden field: [values]}, {submitter (name, value)}). F28: submitter-
+    """The POST forms of a rendered page: (action, {hidden field: [values]}, {submitter (name, value)}). Submitter-
     aware: a submit button inside the form, or outside it naming the form (`form="<id>"`), is one of its submitters. A
     button's `formaction` is one more target: the same hidden fields, that button."""
 
@@ -356,9 +356,9 @@ class _FormScan(HTMLParser):
 
 
 def _renders_form(html: str, path: str, args, form) -> bool:
-    """U4 (E3-1): whether `html` renders the form this POST came from: one posting to `path` (with
+    """Whether `html` renders the form this POST came from: one posting to `path` (with
     the POST's own query) whose every hidden field, but the CSRF token, `return` and what the page showed (`shown_*`), has
-    the posted values. The fields a person fills in are not compared. F28: a POST naming its row (`_slot`) came from the
+    the posted values. The fields a person fills in are not compared. A POST naming its row (`_slot`) came from the
     form whose submitter carries that row. Read on the page as it was before the action (`_menu_block_before`)."""
     scan = _FormScan()
     scan.feed(html)
@@ -377,8 +377,8 @@ def _renders_form(html: str, path: str, args, form) -> bool:
 
 
 class _ResultNodes(HTMLParser):
-    """F28 (his "(a)": the node holding a result opens automatically): the ">" offsets of every <details> start tag that
-    contains a rendered result banner (`div.panel-result`). A <script> body is data to the parser (never a tag)."""
+    """The ">" offsets of each closed <details> start tag (no `open` yet) around a rendered result banner
+    (`div.panel-result`), so the nodes around a result open. A <script> body is data to the parser (never a tag)."""
 
     def __init__(self, text: str):
         super().__init__(convert_charrefs=False)
@@ -417,7 +417,7 @@ def _open_result_nodes(html: str) -> str:
     return html
 
 
-# U4: the Stacks redirect's query keys that only navigate; any other (`pw=` one-time passphrase, `bad=`
+# The Stacks redirect's query keys that only navigate; any other (`pw=` one-time passphrase, `bad=`
 # marked fields) carries what the Stacks page shows once, so that redirect is kept.
 _NAV_KEYS = frozenset({"open", "cfg", "dp", "inst", "fw", "comp", "wsg", "radio"})
 
@@ -460,7 +460,7 @@ def _doctor_report(findings: list) -> dict:
 
 
 
-# F28: a row's result address, as a button's `_slot` names it (the K4 panel-id alphabet; bounded)
+# A row's result address, as a button's `_slot` names it (a panel id's characters; bounded)
 _SLOT_ID = _re.compile(r"[a-z0-9][a-z0-9@._-]{0,159}")
 
 def create_app(service_factory: ServiceFactory | None = None) -> Flask:
@@ -510,10 +510,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     app.jinja_env.globals["csrf_token"] = _csrf_token
     app.jinja_env.tests["ssh_row"] = _open_ports.is_ssh       # one rule: the row is an SSH row
 
-    # K4: an action result may name the panel it belongs to, `flash(text, "<severity> @<panel id>")`. The
+    # An action result may name the panel it belongs to, `flash(text, "<severity> @<panel id>")`. The
     # flashes are read once per request into (severity, destination, text); a panel takes its own with
     # panel_results(<id>), and base.html shows every entry that no panel of this page took, so a result
-    # whose panel is not on the page still shows (at the top). Without `@` an entry is global, as before.
+    # whose panel is not on the page still shows (at the top). Without `@` an entry is global.
     def _flash_entries() -> list:
         if "flash_entries" not in _g:
             _g.flash_entries, _g.flash_taken, _g.flash_shown = [], set(), set()
@@ -530,14 +530,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return [] if dest in _g.flash_shown else [(sev, msg) for sev, d, msg in entries if d == dest]
 
     def _own_results(dest: str) -> list:
-        """F16: the results of the panel `dest` for a banner the panel renders INSIDE itself. Call it only where
+        """The results of the panel `dest` for a banner the panel renders INSIDE itself. Call it only where
         that banner renders: from then on `panel_results(dest)` is empty, so its slot and the page do not repeat it."""
         rs = _panel_results(dest)
         _g.flash_shown.add(dest)
         return rs
 
     def _result_slot(dest: str) -> list:
-        """F28: a button row's result slot (Apps pages only: Home and other pages keep their results on top). Marks the
+        """A button row's result slot (Apps pages only: Home and other pages keep their results on top). Marks the
         request so the open pass (`_open_result_nodes`) opens the nodes around the rendered banner."""
         if not request.path.startswith("/stacks"):
             return []
@@ -547,9 +547,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return rs
 
     def _result_shown() -> bool:
-        """F31: whether this page shows a warn/err action result (read without taking it: the marks of refused fields
-        appear only with their refusal, never from a stale or hand-typed `bad=`). Page-wide on purpose: ANY warn/err result
-        on this page counts, not only the opened stack's (one request-local check)."""
+        """Whether this page shows a warn/err action result (read without taking it: the marks of refused fields
+        appear only beside a warn/err result, never from a stale or hand-typed `bad=` alone). Page-wide on purpose:
+        ANY warn/err result on this page counts, not only the opened stack's (one request-local check)."""
         return any(sev.split()[:1] and sev.split()[0] in ("warn", "warning", "err", "error", "bad")
                    for sev, _d, _m in _flash_entries())
 
@@ -588,7 +588,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # A Webserver Apply the firewall gate deferred leaves a durable marker until the watchdog
         # completes it after the firewall is verified. Every page shows a persistent notice with
         # the click path while that marker exists: one `stat`, no network, fail-safe.
-        # CO-14: a self-update whose re-render of the stack proxies has not completed. The two notices are read
+        # A self-update whose re-render of the stack proxies has not completed. The two notices are read
         # on their own, so one failing never hides the other; a re-render marker that cannot be read counts as
         # owed ("" = the generic reason).
         from lhpc.core import proxy_rerender
@@ -604,7 +604,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.context_processor
     def _inject_old_radio_config():
-        # W12 (stage L5): the old `[radio]` table with no hardware list -> a banner on EVERY page, nothing converted.
+        # The old `[radio]` table with no hardware list -> a banner on EVERY page, nothing converted.
         # Tri-state: an unreadable old config is its own notice, never "no old config". Fails closed to a notice.
         from lhpc.core import radio_daemon
         try:
@@ -614,7 +614,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         text = {radio_daemon.Tri.YES: radio_daemon.OLD_CONFIG_TEXT,
                 radio_daemon.Tri.UNKNOWN: radio_daemon.OLD_CONFIG_UNREADABLE}.get(st, "")
         from lhpc.core import radio_start
-        no_list = "" if text else radio_start.no_list_notice(service.paths)     # DEC-W384g: never silently empty
+        # no list: one line says why the pages are empty
+        no_list = "" if text else radio_start.no_list_notice(service.paths)
         return {"old_radio_notice": text[:1].upper() + text[1:] if text else "", "no_list_notice": no_list}
 
     @app.context_processor
@@ -714,7 +715,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         body = ("409 Conflict: a stored configuration file is unreadable or malformed. It was left "
                 "untouched for inspection. Repair or remove it (config/*.toml under the runtime root), "
                 "then retry.\n")
-        if getattr(exc, "reason", "") == _config.AP_CIDR_INVALID:   # W17: the recovery needs no console page
+        if getattr(exc, "reason", "") == _config.AP_CIDR_INVALID:   # the recovery needs no console page
             body += ("The access point subnet (network.ap_cidr) is invalid: reset it on the box with\n"
                      f"  lhpc network --ap-cidr default --confirm-phrase {_AP_CIDR_CONFIRM}\n")
         return Response(body, status=409, mimetype="text/plain")
@@ -723,8 +724,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return str(service.runtime_root)  # display only
 
     def _attention_banner() -> list:
-        """W272: Home's "Needs attention" lines; a fault in the collector shows no banner, never an error page (the rows
-        still show every condition)."""
+        """Home's "Needs attention" lines; a fault in the collector shows no banner, never an error page."""
         from lhpc.core import attention
         try:
             return attention.banner(service)
@@ -733,7 +733,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/attention/dismiss")
     def attention_dismiss():
-        """W273: the banner's one ✕ hides the set it shows until that set changes (+20 dBm stays)."""
+        """The banner's one ✕ hides the set it shows until that set changes (+20 dBm stays)."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import attention
@@ -743,13 +743,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/")
     def dashboard():
-        # Radio-centric overview (W285/W286, DEC-W384bu/bv): one card per enabled radio with its own daemon, live
-        # monitor, stacks and start control, then the §6 stray band daemons (their card + Stop kept, W290).
+        # Radio-centric overview: one card per enabled radio with its own daemon, live monitor, stacks and start
+        # control, then a card with Stop per stray daemon (still live on a band with no enabled radio).
         from lhpc.core import radio_start as _radio_start
-        strays: list = []                                # G1-K8D3 N2: one pass for the radio and the stray cards
+        strays: list = []                                # one pass for the radio and the stray cards
         radios = [{**r, "log": _radio_start.start_log_name(service.DAEMON_ID, r["band"], r["rid"])}   # its daemon log
                   for r in service.radio_overview(strays)] + [{**x, "stray": True, "interactive": []} for x in strays]
-        # W2 (G1-W2 3): an interactive app shows on the card of each radio its instance's marker names, with that
+        # An interactive app shows on the card of each radio its instance's marker names, with that
         # instance's Stop; a running entry without a rid is no instance lhpc can address (a stop reaches none of it).
         from lhpc.core import interactive_markers as _im
         marked = {e["id"] for r in radios for e in r["interactive"]}
@@ -817,7 +817,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                         elif ds != "absent" and peer_is_loopback():   # loopback (or unset) + local viewer
                             w_entry = {**w, "direct_addr": f"127.0.0.1:{w['direct_port']}"}
                 webservers.append({**w_entry, "addr": addr})
-            merged = {w["merge_key"]: w for w in webservers if w.get("merged")}    # U3 (K2): one line per listener
+            merged = {w["merge_key"]: w for w in webservers if w.get("merged")}    # one line per listener
             for w in webservers:
                 if w.get("raw_key"):
                     w["raw"] = merged[w["raw_key"]]
@@ -859,12 +859,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             welcome_dismissed=service.welcome_note_dismissed(),
             tasks=tasks,
             hardware_configured=service.hardware_configured(),
-            radios_listed=bool((_rl := _radios_mod.load(service.paths)).radios),   # DEC-W384cl: radios, none enabled
-            # read fine, no radio (no list: none): Home's "No radio configured" card, which then stands alone (no banner)
+            radios_listed=bool((_rl := _radios_mod.load(service.paths)).radios),   # radios listed, maybe none enabled
+            # read fine, no radio (no list: none): Home's "No radio configured" card; the no-list and no-hardware
+            # banners stay off
             radio_none=_rl.kind != _radios_mod.INVALID and not _rl.radios,
-            hardware_changes=_hotplug.banner(service),            # W249/DEC-W42: the one hotplug banner
-            attention=(_att := _attention_banner()),              # W272/W273: the "Needs attention" banner
-            attention_set=_attention.set_key(_att),                         # C23 B2: the ✕ posts the identity of the set shown
+            hardware_changes=_hotplug.banner(service),            # the one hotplug banner
+            attention=(_att := _attention_banner()),              # the "Needs attention" banner
+            attention_set=_attention.set_key(_att),                         # the ✕ posts the identity of the set shown
             # Each power button renders ONLY when logind authorizes ITS action (cached
             # per-kind verdict — a box may allow reboot but not power-off); an unauthorized
             # box shows nothing, and the dep panel offers the copybox.
@@ -988,7 +989,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     # Single use of an RF confirmation, held in THIS web process (one process, waitress threads): the
     # session is a signed cookie, so popping the staged record cannot stop the old cookie being sent
     # again. `_tx_nonce` marks what this process staged; a record from before a restart is refused.
-    # The used set depends on NO clock (a pruning by expiry let a stalled replay or a clock step back
+    # The used set depends on NO clock (a pruning by expiry would let a stalled replay or a clock step back
     # revive a used token): it keeps the newest _TX_USED_MAX tokens and drops the oldest. THE LIMIT: a
     # used confirmation is remembered until _TX_USED_MAX later ones were consumed, whatever the time;
     # after that its own 300 s by the wall clock are its only guard, so a clock set back can make it
@@ -1067,7 +1068,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not _csrf_ok():
             abort(400)
         selection, canonical = _parse_ai_selection()
-        session[auto_install_form.SESSION_KEY] = auto_install_form.to_session(selection)   # W206: the page keeps it
+        session[auto_install_form.SESSION_KEY] = auto_install_form.to_session(selection)   # the page keeps it
         errs = service.auto_install_check_selection(selection)
         if errs:
             flash(errs[0], "warn")
@@ -1252,16 +1253,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def _unconfirmed_post(stack):
         """A running stack's post-start setting the node never confirmed or never got (MeshCom's TX power: the node may
         still use its own value), and a node with no radio for its power above the panel's ceiling, on the stack's row
-        like its other warnings, with the command that sets it (RADIO-POWER item 4, N2; G2 B1)."""
+        like its other warnings."""
         return [(c.id, ln.removeprefix("post-start: ")) for c in stack.components
                 if c.post_steps or "{daemon:power}" in c.run_argv
                 for ln in service._post_start_outcomes(c.id)
                 if " UNVERIFIED " in ln or " NOT applied " in ln or ln.startswith("radio: NO RADIO: ")]
 
     def _shown_instance(stack):
-        """G4-web: the instance a stack's Settings view shows without a page radio it can use (what the band default
-        picked before): one it runs on (its launch records), else the first radio able to run it; None without one (no
-        list, the daemon: its global settings)."""
+        """The instance a stack's Settings view shows without a page radio it can use: one it runs on (its launch
+        records), else the first radio able to run it; None without one (no list, the daemon: its global settings)."""
         if service._is_daemon_target(stack.id):
             return None
         running = sorted(_instances.recorded(service, stack.id), key=commands.rid_number)
@@ -1270,29 +1270,30 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _stack_groups(only_sid=None, *, fw_status=None, listeners=None,
                       restored_open=frozenset(), bodies=False):
-        """Per-stack overview rows for the Stacks page. Each row now carries the FULL per-stack
-        detail: component statuses/evidence, system+build+runtime
+        """Per-stack overview rows for the Stacks page. A row with its body (`_row_needs_body`) carries the FULL
+        per-stack detail: component statuses/evidence, system+build+runtime
         dependency diagnosis, needs-build, daemon parameters, restart-required
-        and stack-scoped conflicts — all read-only, GET-safe. Every view is the stack's instance's (G4-web: the page
-        radio's, else `_shown_instance`), never a band's. `only_sid` limits the heavy per-stack build to ONE row (the
-        lazy-body partial) — the holistic snapshot/conflicts are still computed, but the ~14 per-stack
+        and stack-scoped conflicts — all read-only, GET-safe. The Settings views read the stack's instance (the
+        page radio's, else `_shown_instance`); `view`'s config read takes the page radio only, else that instance's
+        band. `only_sid` limits the heavy per-stack build to ONE row (the
+        lazy-body partial) — the holistic snapshot/conflicts are still computed, but the per-stack
         service calls run for just that stack instead of all of them. On the whole page those calls
         run only for the rows rendered inline (`_row_inline`); a closed row carries what its summary
         and row actions show, and its body comes from the lazy route when it is opened. `bodies` builds
-        every row's body fields (the U4 tree page lists each row's submenus)."""
+        every row's body fields (the tree page lists each row's submenus)."""
         from lhpc.core import radio_start as _radio_start
-        _live_radios = _radio_start.view_radios(service.paths)        # W3: one read of the enabled radios per render
+        _live_radios = _radio_start.view_radios(service.paths)        # the enabled radios, read once for all rows
         snapshot = service.build_snapshot()  # fresh, read-only evidence each load
         rollup = rollup_states(snapshot)
         from lhpc.core import instance_liveness as _liveness
-        _inst_rows = _liveness.rows(service, snapshot)     # STATUS-DEAD-SOCKET: each instance's own state, one read
+        _inst_rows = _liveness.rows(service, snapshot)     # each instance's own state, one read
         stack_deps = stack_dependencies([ss.stack for ss in snapshot.stacks])
         all_conflicts = service.observed_conflicts(snapshot)
         index = {}
         for ss in snapshot.stacks:
             for comp in ss.stack.components:
                 index[comp.id] = (comp, ss.components[comp.id])
-        # CACHED source freshness (never the network on a GET — P0.6). Each cached verdict is
+        # CACHED source freshness (never the network on a GET). Each cached verdict is
         # resolved against the component's CURRENT head and lane key, so a source updated since the last check
         # reads `unchecked`, not a stale green/yellow.
         _fresh = service.source_check_view()
@@ -1310,9 +1311,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                                     jobs_by_stack.get(ss.stack.id), request.args):
                 continue                              # the whole page lists only the installed stacks (+ named, + a job)
             stack = ss.stack
-            _page_rid = _page_radio()[0]                           # G1-W2-RE F2: every stack's view on the page radio,
+            _page_rid = _page_radio()[0]                           # every stack's view on the page radio,
             _inst = _instances.copy_of(service, stack.id, _page_rid)[0] if _page_rid else None   # also one it may not start
-            _view_inst = _inst or _shown_instance(stack)            # G4-web: the Settings view's instance, never a band
+            _view_inst = _inst or _shown_instance(stack)            # the Settings view's instance, never a band
             main = stack.main_component
             own = [(c, ss.components[c.id]) for c in stack.components
                    if not main or c.id != main.id]
@@ -1334,12 +1335,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # sense, and offering it earlier would just fail.
             buildable = bool(main and not main.source and main.build_steps)
             installed = bool(has_source and main_status and main_status.source_state.value in _radio_start.ON_BOX)
-            # A fetched-binary stack has no clone, so the source-gated Uninstall/Clean line never
-            # rendered for it — yet `lhpc uninstall graywolf` works and DOES remove the fetched
-            # artifact. The console has to offer the removal the CLI already accepts, otherwise a
-            # stack can be installed from the console but only removed from a shell. Gated on
-            # anything removable being ON DISK — not on "fully built", which hid the buttons for
-            # an interrupted fetch or a stale pin, exactly the states where removal is the fix.
             interactive = bool(main and main.interactive)
             member_ids = {c.id for c in stack.components}
             # Freshness, resolved per component against the head the verdict was computed from.
@@ -1359,7 +1354,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 _upd_comp, _upd_is_main = None, False
             _jobs = jobs_by_stack.get(stack.id, [])
             inline = _row_inline(stack.id, _jobs, restored_open, request.args)
-            # W250: a running stack's tools; a radio's page lists them only while the stack runs on THAT radio
+            # A running stack's tools; a radio's page lists them only while the stack runs on THAT radio
             _tool_comps = [c for c in stack.components if c.interactive and c.id != stack.main]
             _run_on = sorted(set(_instances.can_run_on(service, stack)) | {k.partition("@")[2] for k in
                              _instances.running_keys(service, stack.id)}, key=commands.rid_number)
@@ -1379,10 +1374,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 "update_component": _upd_comp,            # the behind component to deep-link to
                 "update_component_is_main": _upd_is_main,  # main -> Install section; dep -> #comp-<id>
                 "update_checked_ago": _checked_ago(_fresh.get("checked_at", 0)),
-                # The MeshCore stack's mode pill on the Apps row and its Settings Mode block (F31: the mode lives only
+                # The MeshCore stack's mode pill on the Apps row and its Settings Mode block (the mode lives only
                 # in Settings, per radio): the saved mode, the mode the running launch was generated with (the hint
                 # shows while the stack runs and they differ), and the Mode row's form field ("" elsewhere).
-                "meshcore_mode": (service.meshcore_mode_display(_view_inst)          # K8f S4-2: the shown radio's
+                "meshcore_mode": (service.meshcore_mode_display(_view_inst)          # the shown radio's
                                   if stack.id == _meshcore_mode.STACK_ID else ""),
                 "meshcore_running_mode": (service.meshcore_running_mode(_view_inst)
                                           if stack.id == _meshcore_mode.STACK_ID else ""),
@@ -1391,7 +1386,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 "installed": installed,
                 "has_source": has_source,
                 "buildable": buildable,
-                "web_client": web_client.view(service) if stack.id == web_client.DAEMON else {},   # item 12
+                "web_client": web_client.view(service) if stack.id == web_client.DAEMON else {},
                 "fetched_ver": (_fv := (service.fetched_version_state(stack.id)
                                         if buildable else {})),
                 # Reuse _fv's installed instead of a second fetched_version_state read.
@@ -1406,59 +1401,64 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 "conflicts": [c for c in all_conflicts
                               if any(h in member_ids for h in c.holders)],
                 "jobs": _jobs,
-                "notes": [(cid, n) for cid, cs in ss.components.items() if (n := component_note(cs))]   # W272: its row
+                "notes": [(cid, n) for cid, cs in ss.components.items() if (n := component_note(cs))]   # its row
                          + (_unconfirmed_post(stack) if rollup[stack.id] in _RUNNING else []),
-                # W250: what Home's card showed for a running stack: its RF log (W4: its instance's), its tools' launch lines
+                # a running stack's tools and their launch lines, only while it runs on the page radio (if any)
                 "tools": [(c.id, c.name, service.manual_start_command(c, _inst)) for c in _tool_comps] if _tools_here else [],
                 "inline": inline,
             }
             if _row_needs_body(inline or bodies, only_sid):
                 g.update({
                     "hardware_block": service.hardware_block(stack.id),  # "" unless no hardware configured
-                    # U5: the daemon row's Hardware submenu shows the hardware list inline, the same view as /hardware
+                    # The daemon row's Hardware submenu shows the hardware list inline, the same view as /hardware
                     "hw_list": _hw_list_ctx(_radio_start.hardware_view(service)) if stack.id == "daemon" else None,
                     "radio_block": service.radio_mode_block(stack.id),   # "" unless the mode excludes it
                     # [] for a stack with no web UI -> no Webserver sub-section; else one entry per
                     # proxied PAGE (component with a client http/https endpoint).
                     "stack_webs": service.stack_web_views(stack.id, listeners=listeners,
                                                           fw_status=fw_status),
-                    # One Password sub-section per component that declares where its self-generated
-                    # UI password lives — independent of web pages.
-                    "ui_creds_list": service.ui_credentials_list(stack.id, _inst),   # 7f: the shown instance's own
+                    # A Password sub-section per component whose self-generated UI password has a login now
+                    # (MeshCom: + its HMAC row) — independent of web pages.
+                    "ui_creds_list": service.ui_credentials_list(stack.id, _inst),   # the page radio's instance, if any
                     "pin_refusal": service.binary_install_refusal(stack.id),
+                    # A fetched-binary stack has no clone, so a source-gated Uninstall/Clean line would never
+                    # render for it, while `lhpc uninstall graywolf` removes the fetched artifact: the console offers
+                    # the same removal. Gated on anything removable being ON DISK, not on "fully built": an
+                    # interrupted fetch or a stale pin are exactly the states where removal is the fix.
                     "removable": bool(buildable and service.fetched_artifacts_present(stack.id)),
-                    # W2: the Run line's ONE radio selector, the union of the runnable and the running instances (Stop);
+                    # The Run line's ONE radio selector, the union of the runnable and the running instances (Stop);
                     # Start/Run/Restart offer only the radios the stack may start on (instances.eligible)
                     "run_on": _run_on,
                     "start_on": list(_instances.eligible(stack, service, _run_on)),
-                    "command": service.manual_start_command(main, _inst) if interactive else "",   # 7f: the shown instance's
+                    # the page radio's instance, if any
+                    "command": service.manual_start_command(main, _inst) if interactive else "",
                     # Per-stack Settings section rendered inline on the Apps list (same data the
                     # stack-detail Settings uses): operator, component-scoped params, sources, autostart.
                     "view": (_cv := {**service.config_view(stack.id, _view_inst.band if _view_inst else "", rid=_view_rid(stack.id, "")),
-                             **_instances.settings_choice(service, stack.id, "", _view_inst),   # 7f, DEC-W40
-                             "live_radios": _live_radios}),   # W3: the daemon's radio links
+                             **_instances.settings_choice(service, stack.id, "", _view_inst),
+                             "live_radios": _live_radios}),   # the daemon's radio links
                     "config_groups": service.config_param_groups(stack.id, inst=_view_inst),
                     # Folded-in detail sections (all read-only / GET-safe):
                     "dep_section": service.dependency_section(stack.id),
-                    # U8: what refuses a start ([(cid, reason)]) and what starts but has a rebuild available
-                    # Q11b: an optional part that may not start is skipped with a warning (start_optional), never
+                    # What refuses a start ([(cid, reason)]) and what starts but has a rebuild available
+                    # An optional part that may not start is skipped with a warning (start_optional), never
                     # "required to start"; the required refusals and the rebuild list are the readiness' own
                     "start_ready": ((_sr := service.start_readiness(stack.id, _view_inst))   # its shown radio's run order;
                                     and ([b for b in _sr[0] if not stack.skippable(b[0])], _sr[1])),   # a 2-tuple: truthy
                     "start_optional": [b for b in _sr[0] if stack.skippable(b[0])],
-                    # a provider to build BEFORE the main, and only one whose start refusal is a source build (N1)
+                    # a provider to build BEFORE the main, and only one whose start refusal is a source build
                     "needs_build_deps": [c for c in service.unbuilt_build_deps(stack.id)
                                          if dict(_sr[0]).get(c, "").startswith("not built")],
-                    # UI-REORG s1/s3: in the daemon's Settings the panel follows the Settings switch: ITS radio
+                    # In the daemon's Settings the panel follows the Settings switch: ITS radio
                     "daemon_params": _daemon_page.returned(service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
                         else _dp_rid(stack.id, _live_radios, _view_inst))), _daemon_page_left(stack.id)),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
-                    # K5: any instance's marker, with that instance's own button; not twice beside its settings view
+                    # Any instance's marker, with that instance's own button; not twice beside its settings view
                     "restart_required": (_rr if not (_inst and _rr and _rr.get("stack") == _instances.key(stack.id, _inst))
                                          else None) if (_rr := service.restart_required(stack.id)) else None,
-                    # Cleanup C7: the shown listed copy's own marker (its settings view), keyed `<sid>@<rid>`.
+                    # The shown listed copy's own marker (its settings view), keyed `<sid>@<rid>`.
                     "copy_key": _instances.key(stack.id, _inst),
                     "copy_restart_required": service.restart_required(_instances.key(stack.id, _inst)) if _inst else None,
                 })
@@ -1502,8 +1502,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return out
 
     def _network_row_safe(svc):
-        """The System card's Network row, or None on a box without the managed network (as
-        before). One connection is shown: wired > Wi-Fi client > own AP > none. `kind` picks
+        """The System card's Network row, or None on a box without the managed network.
+        One connection is shown: wired > Wi-Fi client > own AP > none. `kind` picks
         the pill: `wifi` is filled with the signal by system.js (/api/system `wifi`); `eth`
         and `ap` are fixed green pills; `none` is a plain one. Fail-safe: never break the
         dashboard over the network."""
@@ -1526,10 +1526,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return None
 
     def _page_radio() -> tuple:
-        """W2 (G1-W2-RE F2, DEC-W384ad): the page's radio, resolved ONCE per request from its row: (rid, band, why).
+        """The page's radio, resolved ONCE per request from its row: (rid, band, why).
         Every per-stack view keys on that rid; no stack row is hidden. No `?radio=`: ("", "", ""); an empty one is a
         400 by name; a rid the list does not have: ("", "", why), reported on the page; a `?band=` is a 400 by name
-        (open item (c) of G1-W3-RE, DEC-W384bi: the band is a radio's attribute)."""
+        (the band is a radio's attribute)."""
         if "lhpc.page_radio" not in request.environ:
             if "band" in request.args:
                 _refuse(_BAND_REFUSAL, 400)
@@ -1569,7 +1569,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             _ws = None
         ctx = {
             "version": __version__, "snapshot": snapshot,
-            # W2 (G1-W2 2): the page's radio picks that radio in every instance selector; a rid it cannot use is said
+            # The page's radio is preselected in each instance selector that offers it; a rid not in the list is said
             "page_radio": "?" if _page_radio()[2] else _page_radio()[0], "page_radio_why": _page_radio()[2],
             "groups": groups, "auto_install_mode": service.auto_install_mode(),
             "observed_conflicts": service.observed_conflicts(snapshot),   # band-aware
@@ -1657,7 +1657,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(404)
         return render_template("_stack_body.html", g=g, **ctx)
 
-    # ---- U4 (W423): every Stacks submenu level on its own page, and a tree of them all -------------
+    # ---- Stacks submenu levels on their own pages (the Monitor's views inline only), and a tree of them all ----
     # The descriptors (lhpc/adapters/web/submenus.py) name each level's id, parent, label and the ONE
     # partial the Stacks page includes for it; a page renders that partial with the same context.
 
@@ -1696,16 +1696,16 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     app.jinja_env.globals["menu_return_field"] = _menu_return_field
     def _own_page(owner: str, mid: str, radio=None):
-        """LOGS-IN-TREE B3: (endpoint, arguments) of a level whose page is an existing route, else None. The ONE
+        """(endpoint, arguments) of a level whose page is an existing route, else None. The ONE
         rule for its tree link, its "page ›" and menu_page's redirect: the page's radio goes along only where the
         destination takes it and the stack runs on that radio; an RF log's writer and job come from the registry. An
-        RF log without a page radio opens on the radio the stack runs on (W4: its first running instance's), a
-        per-radio file else on the stack's first radio, else r1's (LEGACY-RFLOG: never a 0.13.x band file)."""
+        RF log without a page radio opens on the stack's lowest launch-recorded radio, a per-radio or per-instance
+        file else on the stack's first radio, else r1's (never the band-less file)."""
         d = _submenus.own_page(mid, service.stack(owner) if mid.startswith("log-") else None)
         if d is None:
             return None
         args = dict(d.args)
-        if d.build:                          # UI-REORG c13: the newest clone/build/test log; none yet: no own page
+        if d.build:                          # the newest clone/build/test log; none yet: no own page
             job = service.install_log(args["target"])
             return (d.endpoint, dict(args, job=job)) if job else None
         stack = service.stack(owner) if d.radio else None
@@ -1714,7 +1714,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if d.rf:
             e = _submenus.rf_entry(d.rf)
             rid = rid or min(_instances.recorded(service, owner), key=commands.rid_number, default="")
-            if e.per_radio or e.instanced:   # #75: a stack's RF log is its radio's file too, never the band-less one
+            if e.per_radio or e.instanced:   # a stack's RF log is its radio's file too, never the band-less one
                 rid = rid or (rids[0] if rids else "")
                 job = e.radio_job(rid or "r1") if e.per_radio else f"{rid or 'r1'}/{e.job()}"
             else:
@@ -1733,7 +1733,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return _own_page_url(owner, mid, radio) or url_for("menu_page", owner=owner, mid=mid, radio=radio or None)
 
     def _log_preview_url(owner: str, mid: str, radio=None, source: str = "") -> str:
-        """LOGS-IN-TREE: what a log panel fetches: a fixed preview source (the controller's, the webserver's, the
+        """What a log panel fetches: a fixed preview source (the controller's, the webserver's, the
         firewall's), else its own page's data: a program's /api/logs/<target>, an RF log's /api/rflog/<target>."""
         if source:
             return url_for("log_preview_api", source=source)
@@ -1748,7 +1748,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     app.jinja_env.globals["level_url"] = _level_url
 
     def _level_url_if(owner: str, mid: str, radio=None) -> str:
-        """F23: a level's link only when that level exists for this console (e.g. the Firewall levels register only with
+        """A level's link only when that level exists for this console (e.g. the Firewall levels register only with
         a firewall view), else "": never a dead link. Builds the owner's menus once per request (memoised)."""
         try:
             return _level_url(owner, mid, radio) if _submenus.chain(_owner_menus(owner)[1], mid) else ""
@@ -1765,7 +1765,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     app.jinja_env.globals["daemon_label"] = _submenus.daemon_label
     app.jinja_env.globals["params_in_settings"] = _submenus.params_in_settings
     app.jinja_env.globals["log_panels"] = _submenus.LOG_PANELS
-    # U5: a page outside the Stacks page names a stack's row as the Stacks crumbs do (its stack's name)
+    # A page outside the Stacks page names a stack's row as the Stacks crumbs do (its stack's name)
     app.jinja_env.globals["stack_label"] = lambda sid: s.name if (s := service.stack(sid)) is not None else sid
 
     @app.get("/stacks/<owner>/menu/<mid>")
@@ -1774,19 +1774,19 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         level's own partial (the same markup as on the Stacks page), opened. Unknown owner, unknown
         id or an id that is not this owner's (e.g. another stack's component) -> 404."""
         rid = _page_radio()[0]                                             # an empty ?radio= is a 400
-        if mid == f"stack-settings-{owner}--repository":       # UI-REORG s2: the old Repositories URL, forwarded
+        if mid == f"stack-settings-{owner}--repository":       # a Repositories URL under Settings, forwarded
             new = f"stack-install-{owner}--repositories"
             return redirect(url_for("menu_page", owner=owner, mid=new, radio=rid or None) + "#" + new)
         ctx, menus = _owner_menus(owner)
         path = _submenus.chain(menus, mid)
-        if not path or path[-1].page_less:          # F7 (G1 B1): the Monitor's views show inline only, no page
+        if not path or path[-1].page_less:          # the Monitor's views show inline only, no page
             abort(404)
         here = path[-1]
         own = _own_page_url(owner, mid, request.args.get("radio"))
         if own:
             return redirect(own)
         request.environ["lhpc.menu_return"] = _menu_url(owner, mid)
-        # F7: the Monitor's page shows ONE view (?view=, else STATUS) on its radio (the Settings radio: the page's
+        # The Monitor's page shows ONE view (?view=, else STATUS) on its radio (the Settings radio: the page's
         # ?radio= when it is one of the daemon's, else the first)
         kinds = [k for k, _n in _submenus.DAEMON_VIEWS]
         monitor_view = (request.args.get("view") if request.args.get("view") in kinds else kinds[0]) \
@@ -1795,7 +1795,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view, **fix})
         # `body` is the output of Jinja's own autoescaped render of the level's partial, not request text
         return render_template("menu_page.html", body=Markup(_open_first_details(body)), here=here,  # noqa: S704
-                               monitor_view=monitor_view,          # UI-REORG s4: the Monitor's full page
+                               monitor_view=monitor_view,          # the Monitor's full page
                                crumbs=[(m.label, _level_url(owner, m.id, request.args.get("radio"))) for m in path],
                                show_url=_stacks_place(owner, mid), **ctx)
 
@@ -1812,7 +1812,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return {"doctor_fix": fix, "doctor_pw": pw, "doctor_dl": dl}
 
     def _show_url(owner: str, mid: str) -> str:
-        """F12: a log page's "‹ show in Stacks" link: its level's place (_stacks_place) when `mid` is a level of
+        """A log page's "‹ show in Stacks" link: its level's place (_stacks_place) when `mid` is a level of
         `owner` (the menus its crumbs build anyway), else "" (a job or build log, a program the tree does not list)."""
         return _stacks_place(owner, mid) if mid and _submenus.chain(_owner_menus(owner)[1], mid) else ""
 
@@ -1824,9 +1824,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return url_for("stacks_overview", open=owner, radio=request.args.get("radio") or None) + "#" + mid
 
     def _log_crumbs(owner: str, mid: str, fallback: tuple = ()):
-        """LOGS-IN-TREE: a log page's crumbs below Apps, from the tree: the chain down to its level `mid`, the last
-        crumb its one heading. A page that is no tree entry (v4 B4, G1-R2 N7): the tree-derived chain down to the
-        nearest existing level, then a synthetic last crumb `fallback` = (anchor level id, its heading)."""
+        """A log page's crumbs below Apps, from the tree: the chain down to its level `mid`, the last crumb its one
+        heading. A page that is no tree entry: the chain down to the anchor level (else the owner's row), then a
+        synthetic last crumb, `fallback` = (anchor level id, last crumb text)."""
         _ctx, menus = _owner_menus(owner)
         radio = request.args.get("radio")
         path = _submenus.chain(menus, mid)
@@ -1854,7 +1854,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.before_request
     def _menu_block_before():
-        """E3-1 (and gate-1 round 1 B2): BEFORE the view acts, which level holds the posted form, as
+        """Before the view acts, which level holds the posted form, as
         the sent `return` page showed it; the action may remove or change the form."""
         ret = request.form.get("return", "") if request.method == "POST" else ""
         if ret:
@@ -1866,9 +1866,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             request.environ["lhpc.flash_n"] = len(session.get("_flashes", []))
 
     def _acted_level() -> str:
-        """UI-REORG s8: the level a POST acted on: on a level page the level that holds the form (menu_block);
+        """The level a POST acted on: on a level page the level that holds the form (menu_block);
         from the Apps page the `_level` field stacks_state.js adds ("<owner>/<level id>"), checked against that
-        owner's levels. "" when unknown (the result shows on top, as before)."""
+        owner's levels. "" when unknown (the result shows on top)."""
         block = request.environ.get("lhpc.menu_block")
         if block:
             return block[1]
@@ -1880,8 +1880,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.after_request
     def _address_results(response):
-        """UI-REORG s8 (OPEN-22): every result a POST flashed WITHOUT an address (`@<panel>`, K4) is addressed to
-        the acted level, so it shows under that node (page_actions' slot) when the next page renders it; else on
+        """Every result a POST flashed WITHOUT an address (`@<panel>`) is addressed to the clicked row (`_slot`),
+        else to the acted level, so it shows under that node (page_actions' slot) when the next page renders it; else on
         top. An addressed result keeps its address."""
         if request.method != "POST" or "lhpc.flash_n" not in request.environ:
             return response
@@ -1889,8 +1889,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         new = flashes[request.environ["lhpc.flash_n"]:]
         if not any("@" not in str(cat) for cat, _msg in new):
             return response
-        # F28: the clicked button names its row (`_slot`): the result goes right under that row, more precise than the
-        # level; a bad value is ignored (then the level, as before)
+        # The clicked button names its row (`_slot`): the result goes right under that row, more precise than the
+        # level; a bad value is ignored (then the level)
         slot = request.form.get("_slot", "")
         try:
             level = slot if _SLOT_ID.fullmatch(slot) else _acted_level()
@@ -1904,7 +1904,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.after_request
     def _open_result_nodes_hook(response):
-        """F28: an Apps page that rendered a row result opens every node around that banner (his "(a)"), so a result
+        """An Apps page that rendered a row result opens every node around that banner, so a result
         never arrives hidden in a closed node. Only when a row result rendered (no-op elsewhere)."""
         if (getattr(_g, "row_result_shown", False) and request.method == "GET" and response.mimetype == "text/html"
                 and not response.direct_passthrough):
@@ -1913,11 +1913,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.after_request
     def _menu_return(response):
-        """R3-B1, G2-B4/B5, ERRATA-UI-v5-1 + -3 E3-1: a POST sent from a level's page returns to the
+        """A POST sent from a level's page returns to the
         page of the level that holds its form (or that level's nearest ancestor on the way up from
         the sent page), with the action's owner and radio. Only when the view redirects to the Stacks
         page with navigation keys only (`_NAV_KEYS`); otherwise its own redirect stays, and a Stacks
-        redirect that names no stack gets the action's `open` and `radio` (the K4 fallback)."""
+        redirect that names no stack gets the action's `open` and `radio` (`_stacks_fallback`)."""
         ret = request.form.get("return", "") if request.method == "POST" else ""
         if not ret or response.status_code not in (301, 302, 303, 307, 308):
             return response
@@ -1951,7 +1951,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 request.environ["lhpc.page_radio"] = saved
 
     def _internal_url(url: str):
-        """K4's internal-URL parse: the urlsplit parts of a path on this app, or None (a scheme, a
+        """The internal-URL parse: the urlsplit parts of a path on this app, or None (a scheme, a
         host, `//`, a backslash, or a URL urlsplit refuses, e.g. `//[`)."""
         try:
             parts = urlsplit(url)
@@ -2033,7 +2033,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return url_for("menu_page", owner=owner, mid=level_id, radio=radio or want or None) + "#" + level_id
 
     def _stacks_fallback(query: dict, dest: str) -> str:
-        """K4 / ERRATA-UI-v5-1: a POST from a level page that does not return there lands on the Stacks
+        """A POST from a level page that does not return there lands on the Stacks
         page with the action's stack open and its radio. A view redirect that names no stack gets
         `open=<the stack whose level the #anchor is>` and, when it names no radio, the anchor's
         instance radio (`…@rN`); "" (the view's redirect stays) for a controller or unknown anchor."""
@@ -2053,8 +2053,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/stacks")
     def stacks_overview():
-        _page_radio()                                                      # an empty ?radio= is a 400 (G1-W2-RE)
-        if request.args.get("rid") and "radio" not in request.args:        # W2: W1's `dp=&rid=` link reads `?radio=`
+        _page_radio()                                                      # an empty ?radio= is a 400
+        if request.args.get("rid") and "radio" not in request.args:        # a `?rid=` without `?radio=` reads `?radio=`
             args = {k: v for k, v in request.args.items() if k != "rid"}
             return redirect(url_for("stacks_overview", **args, radio=request.args["rid"]))
         return _render_stacks()
@@ -2079,7 +2079,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(404)                             # unknown target -> 404, and no network
         res = service.source_check(target)         # NETWORK (explicit): git ls-remote, refresh cache
         flash(f"{res.summary} {' '.join(res.details[:6])}", "ok" if res.ok else "warn")
-        # F28: a shared component's check (e.g. the daemon shown under Chat) returns to the stack whose page sent it,
+        # A shared component's check (e.g. the daemon shown under Chat) returns to the stack whose page sent it,
         # where its row (and the result under it) is; else the target's own stack
         page = _menu_page_of(request.form.get("return", "")) if request.form.get("return") else None
         st = service.stack(page[0]) if page else None
@@ -2136,7 +2136,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash(res.summary, "ok" if res.ok else "warn")
             return back
         # connect: the PASSWORD is collected on the confirm page (stage 1 never sees it,
-        # stage 2 reads it once and it is never echoed into any response — AUDIT).
+        # stage 2 reads it once and it is never echoed into any response).
         ssid = request.form.get("ssid", "")
         uuid = request.form.get("uuid", "")
         psk = request.form.get("psk", "")
@@ -2168,7 +2168,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             plan = service.power_action(kind, apply=False)
             return render_template("power_confirm.html", kind=kind,
                                    question=plan.summary, details=plan.details)
-        # DEC-W11: the record names the client only by a certificate nginx verified (it sets both headers)
+        # The record names the client only by a certificate nginx verified (it sets both headers)
         _dn = request.headers.get("X-LHPC-Client-DN", "") if request.headers.get("X-LHPC-Client-Verify") == "SUCCESS" else ""
         res = service.power_action(kind, apply=True, client=_dn)
         flash(res.summary + ((" " + "; ".join(d.strip() for d in res.details))
@@ -2282,7 +2282,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/hardware/changes/dismiss")
     def hardware_changes_dismiss():
-        """W249/DEC-W42: the hotplug banner's ✕ deletes exactly the lines it showed."""
+        """The hotplug banner's ✕ deletes exactly the lines it showed."""
         if not _csrf_ok():
             abort(400)
         if not _hotplug.dismiss(service, request.form.getlist("id")):
@@ -2306,7 +2306,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return redirect(request.referrer or url_for("stacks_overview"))
 
     def _api_radio(rid: str) -> str:
-        """The band of radio `rid` (the radio row's, CLEANUP-DESIGN-v13 13.3) for a per-radio daemon view or setting;
+        """The band of radio `rid` (the radio row's) for a per-radio daemon view or setting;
         a rid that is no enabled radio of the hardware list is a 404 with its reason (JSON), never a 500."""
         from lhpc.core import radio_start
         _inst, band, why = radio_start.daemon_radio(service, rid)
@@ -2324,8 +2324,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return inst.rid if inst is not None and inst.rid in able else next(iter(able), "")
 
     def _view_rid(stack_id: str, band: str) -> str:
-        """The radio a stack's daemon panel shows: the page radio (W2's one selector, `?radio=rN`, every stack's panel:
-        G1-W2-RE F2); "" (the band's view) without one, or for a rid that is no enabled radio (of `band` when one is
+        """The radio a stack's daemon panel shows: the page radio (`?radio=rN`, the same for every stack's
+        panel); "" (the band's view) without one, or for a rid that is no enabled radio (of `band` when one is
         given): the page never fails on it."""
         from lhpc.core import radio_start
         rid = _page_radio()[0]
@@ -2337,15 +2337,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.get("/api/daemon/<rid>")
     def daemon_api(rid: str):
         # The dashboard's per-radio column polls this every 3 s. It is a GET, so by this app's
-        # contract it must be READ-ONLY — and it now genuinely is: the channel fields come from
-        # the PASSIVE read, which never puts the radio into CAD. It used to call `GET CHANNEL`,
-        # whose CAD scan destroyed frames in flight and cost ~46 % of reception at SF12/BW125.
+        # contract it must be READ-ONLY: the channel fields come from the PASSIVE read, which never
+        # puts the radio into CAD (a CAD scan destroys frames in flight).
         band = _api_radio(rid)
         view = service.daemon_view(band, rid)
         channel = service.daemon_channel(band, rid) if view.reachable else {}
         from lhpc.core import radio_start
-        # GET RADIO (a 1.5.0 daemon only, Guard A) only when the Monitor's RADIO view asks (`?radio=1`): the dashboard's
-        # column and every other view never wait on it (G2-LHPCRADIO B1)
+        # GET RADIO (only a daemon that has it, 1.5.0 on) only on `?radio=1`: the Monitor's RADIO view and Home's
+        # RX-TX Monitor (its FREQ/PWR/BW/SF line) ask it; every other poll never waits on it
         radio = radio_start.read_daemon_radio(service, band, rid, view) if request.args.get("radio") == "1" else {}
         return jsonify(rid=rid, band=band, reachable=view.reachable, ready=view.ready,
                        radio_state=view.radio_state,
@@ -2356,9 +2355,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/api/daemon/<rid>/feed")
     def daemon_feed_api(rid: str):
-        # The "RX/TX activity" window polls ONLY this. It used to poll /api/daemon/<radio> and
-        # throw away everything except `feed`, dragging a full CAD scan behind a text log every
-        # 3 s. Nothing here touches the radio.
+        # The "RX/TX activity" window polls ONLY this: the feed from the daemon's log, without the
+        # daemon view's reads. Nothing here touches the radio.
         band = _api_radio(rid)
         return jsonify(rid=rid, band=band, feed=service.daemon_feed(band, 40, rid))
 
@@ -2368,8 +2366,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         #
         # POST + CSRF, NOT a GET: this is state-changing by this app's contract — it takes the
         # radio mutex, puts the chip into CAD and can destroy a frame that is arriving. Encoding
-        # it as a nominally-safe GET would let a refresh, prefetch or retry fire it, which is in
-        # miniature how a status read came to scan the channel in the first place. No confirm
+        # it as a nominally-safe GET would let a refresh, prefetch or retry fire it. No confirm
         # page: the button click is sufficient operator intent.
         if not _csrf_ok():
             abort(400)
@@ -2402,7 +2399,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _redirect_for(target: str, rid: str = ""):
         # Actions launched from the dashboard return to the dashboard; otherwise land on the
-        # target's stack row on the /stacks overview, on its instance's radio (W2: `radio=`, never a band).
+        # target's stack row on the /stacks overview, on its instance's radio (`radio=`, never a band).
         if request.form.get("from") == "dash":
             return redirect(url_for("dashboard"))
         sid = service.stack_of(target)
@@ -2426,12 +2423,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         link = Markup(' <a href="#bad-%s">Go to the field</a>') % fields[0] if fields else ""
         flash(Markup("%s%s") % (refusal.summary, link), "warn")
         bad = ",".join(fields)
-        # W2: the refused instance's own settings (`radio=`), where the saved value the refusal judged lives
+        # The refused instance's own settings (`radio=`), where the saved value the refusal judged lives
         return redirect(url_for("stacks_overview", cfg=sid, bad=bad or None, radio=rid or None)
                         + "#stack-settings-" + sid)
 
     def _warned_heads() -> dict:
-        """The HEADs the confirmed update's warnings named (STABLE-LANE R-3); none shown = {} (any warning refuses)."""
+        """The HEADs the confirmed update's warnings named; {} when none (or unreadable)."""
         try:
             heads = _json.loads(request.form.get("warned_heads") or "{}")
         except ValueError:
@@ -2440,10 +2437,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _render_confirm(op: str, target: str, source: str, frm: str, plan=None, inst=None, rid="", band=""):
         """The confirmation page. For start/restart it is rendered ONLY for a consequential choice
-        (a resource conflict that stops another stack's owner, dependents a restart takes down) —
+        (a resource conflict that stops another stack's owner, dependents a restart takes down, a Connect) —
         a routine Start/Restart runs directly (Start means start). Install/update/clean
-        keep their confirmation (source selector, typed clean). `band`: the §6 stray band daemon's Stop only (G4-web:
-        every other plan names its instance, never a band)."""
+        keep their confirmation (source selector, typed clean). `band`: the stray band daemon's Stop only (an
+        instance op names its instance, a stack-wide op none; never a band)."""
         if plan is None:
             plan = service.run_action(op, target, apply=False, source=source, band=band, inst=inst)
         # Split the install/build system-dep gate: MANDATORY missing deps hard-block (missing_deps,
@@ -2460,7 +2457,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             "confirm.html", version=__version__,
             op=op, target=target, plan=plan, tx=("tx" in op),
             source=source, band=band, rid=rid,
-            shown_band=band or (getattr(inst, "band", "") if service._is_daemon_target(sid or target) else ""),   # K8f
+            shown_band=band or (getattr(inst, "band", "") if service._is_daemon_target(sid or target) else ""),
             plan_hash=(_instances.plan_hash(service, op, target, inst, band, plan) if op in ("start", "restart") else ""),
             blockers=(plan.data.get("blockers") if op in ("start", "restart") else None),
             stop_labels=([lbl for lbl, _ in service.owner_stops(plan.data.get("blockers") or [])]
@@ -2492,30 +2489,30 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         target = request.form.get("target", "")
         if op not in service.WEB_ACTIONS:
             abort(400)
-        confirmed, rid, inst, band = request.form.get("confirmed") == "yes", "", None, ""   # band: the §6 stray Stop's
+        confirmed, rid, inst, band = request.form.get("confirmed") == "yes", "", None, ""   # band: the stray Stop's
         if op in ("start", "stop", "restart", "join"):
-            # W2 (CLEANUP-DESIGN-v13 13.2): an instance, `<stack>@<rid>`, through the one parser; a `band` or `rid`
-            # field is a second selector (obsolete, a bad request). A refusal says why and runs nothing; a disabled
-            # radio's running instance still stops (G1-C7 B3). One exception, the §6 stray card: a band daemon no
-            # radio names (a 0.13.x daemon still up) is stopped by its band, as before (W290: its Stop stays).
+            # An instance, `<stack>@<rid>`, through instances.parse_target; a `band` or `rid` field is a second
+            # selector (a bad request). A refusal says why and runs nothing; a disabled radio's running instance
+            # still stops. One exception, the stray card: a band daemon no radio names is stopped by its band.
             stray = op == "stop" and target == "daemon" and "rid" not in request.form and \
                 request.form.get("band") in set(known_bands.ALL) - set(service.radio_bands()) and \
                 any(r["band"] == request.form["band"] for r in service.stray_daemons())   # the card's rule
             if (("band" in request.form or "rid" in request.form) and not stray) or target.endswith("@"):
-                abort(400)                                              # `kiss@` names no radio (G1-C54)
+                abort(400)                                              # `kiss@` names no radio
             sid, inst, band, why = (target, None, request.form["band"], "") if stray else \
                 _instances.parse_target(service, target, "start" if op == "join" else op)
-            # G4-web: the instance names its band (instances.radio_band, the daemon's too, K8f); kept only for the §6
+            # The instance names its band (instances.radio_band, the daemon's too); `band` is kept only for the
             # stray Stop
             band = band if stray else ""
-            # G1-W2 5: the parser hands an instance WITH a why only where a stop must reach it (instances.copy_of: a
-            # disabled radio; a RUNNING instance whose radio left the list, whose row moved band — "stop it first" — or
-            # whose band the stack cannot use); every other refusal comes without one and is refused for a stop too.
+            # The parser hands an instance WITH a why where a stop may still reach it (instances.copy_of: a RUNNING
+            # instance whose radio left the list, whose row moved band — "stop it first" — or whose band the stack
+            # cannot use; a radio the stack is refused on or that is disabled; a radio that is a node member's);
+            # every other refusal comes without one and is refused for a stop too.
             if why and not (inst is not None and op == "stop"):
                 flash(f"Cannot {op} {target}: {why}.", "warn")
                 return _redirect_for(sid or target)
             target, rid = sid, (inst.rid if inst is not None else "")
-            if op == "join":                        # B6: Connect = the intent, then the ordinary start joins the node:
+            if op == "join":                        # Connect = the intent, then the ordinary start joins the node:
                 # a detached start like Start's (`_stack-start --join` saves the intent, drops it on a failed start)
                 job, _admission, reason = service.spawn_start_job("start", target, rid=rid, join=True)
                 flash(f"Connecting '{target}': follow it in the banner." if job is not None
@@ -2523,7 +2520,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 return redirect(url_for("dashboard"))
         elif "rid" in request.form:                 # install, update, build, clean are stack-wide: no radio
             abort(400)
-        elif "band" in request.form:                # G4-web: a stack-wide op names no band either (by name)
+        elif "band" in request.form:                # a stack-wide op names no band either (refused by name)
             _refuse(_BAND_REFUSAL, 400)
         # Source version selector (only meaningful for install/update). A MISSING selector defaults
         # to the CLI's `default_channel` — binary wherever it is published (a fresh Pi must not
@@ -2553,7 +2550,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # The start readiness names each refusal with its own remedy (a build, the binary
             # reinstall, an unsafe install to resolve); changed build inputs alone start.
             blocked, _rebuild = service.start_readiness(target, inst)     # the radio it starts on
-            blocked = [b for b in blocked if not service.stack(target).skippable(b[0])]   # Q11b: skipped, warned
+            # an optional part that may not start is skipped
+            blocked = [b for b in blocked if not service.stack(target).skippable(b[0])]
             if blocked:
                 flash(f"'{target}' cannot start yet — "
                       + "; ".join(f"{cid}: {why}" for cid, why in blocked) + ".", "warn")
@@ -2562,10 +2560,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # START MEANS START: plan the SAVED configuration (identity included — the plan and
             # the apply take every decision alike). A refusal flashes where the operator came
             # from; an identity refusal lands on the Settings row to fix; only a CONSEQUENTIAL
-            # choice — another stack's owner to stop, dependents a restart takes down — asks for
-            # confirmation. Everything else runs now.
-            plan = service.run_action(op, target, apply=False, band=band, inst=inst)   # band: daemon/stray only
-            if not plan.ok and plan.data.get("connect"):          # B6: another radio of the running node: Connect?
+            # choice — another stack's owner to stop, dependents a restart takes down, joining a running node
+            # (Connect) — asks for confirmation. Everything else runs now.
+            plan = service.run_action(op, target, apply=False, band=band, inst=inst)   # band: always "" here
+            if not plan.ok and plan.data.get("connect"):          # another radio of the running node: Connect?
                 from dataclasses import replace as _replace
                 return _render_confirm("join", target, source, frm, inst=inst, rid=rid, plan=_replace(
                     plan, ok=True, details=["  this radio is attached to the running node; nothing restarts"]))
@@ -2660,13 +2658,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(f"{result.summary.replace('`', '') if op == 'stop' else result.summary} {' '.join(result.details[:6])}",
               "ok" if result.ok else "warn")       # a stop's command hint (`lhpc kill ...`) reads as plain text
         if op == "stop" and not result.ok and service.stack(target) is not None:
-            # A failed, timed-out or refused stop offers the Kill of THAT instance (A §2.12, W44; gate 2 finding 1).
+            # A failed, timed-out or refused stop offers the Kill of THAT instance (_render_kill: back with the
+            # reason instead when no process is left to signal or to resolve).
             return _render_kill(target, "", failed=result, rid=rid)
         return _redirect_for(target, rid)
 
     def _render_kill(sid: str, component: str, failed=None, rid: str = ""):
         # The kill confirm: one click, with the processes the kill would signal named first; an instance's kill keeps
-        # its radio through the preview and the POST (gate 2 finding 1).
+        # its radio through the preview and the POST.
         plan = _kill.kill(service, f"{sid}@{rid}" if rid else sid, component)
         actionable = plan.ok and bool((plan.data or {}).get("pids"))       # a process the kill would signal
         if failed is not None and not actionable and not (plan.data or {}).get("unresolved"):
@@ -2693,8 +2692,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return _redirect_for(sid, rid)
 
     def _safe_job(value):
-        # a plain logs/<name>.log filename, or exactly a radio's daemon RF log `r<1-99>/rf-daemon.log` (stage L5,
-        # W7-8a; REL14-D33); never any other path
+        # a name with no `/` and no `..`, or exactly a per-radio RF log `<rid>/rf-<writer>.log`
+        # (rflog.RADIO_JOB); nothing else
         if not isinstance(value, str) or not value:
             return None
         if _rflog.RADIO_JOB.fullmatch(value):
@@ -2702,9 +2701,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return value if "/" not in value and ".." not in value else None
 
     def _log_radio() -> str:
-        """W4 (DEC-W384bh): the radio a log view or an RF log form is addressed to (`radio`), "" without one; an empty
-        value is a 400 and a rid that is no radio of the hardware list a 404, both by name; a `band` is a 400 by name
-        (G1-W5, DEC-W384bn). A mutating route reads it BEFORE it changes anything (G1-W5 B2)."""
+        """The radio a log view or an RF log form is addressed to (`radio`), "" without one; an empty
+        value is a 400 and a rid that is no radio of the hardware list a 404, both by name; a `band` is a 400 by name.
+        A mutating route reads it BEFORE it changes anything."""
         if "band" in request.values:
             _refuse(_BAND_REFUSAL, 400)
         rid = request.values.get("radio")
@@ -2727,7 +2726,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         owner, mid, fallback = _logs_view_level(target, job, rf)
         return render_template("logs.html", version=__version__, target=target, job=job,
                                log_crumbs=_log_crumbs(owner, mid, fallback),
-                               show_url=_show_url(owner, mid),          # F12: a job / build log has no level: none
+                               show_url=_show_url(owner, mid),          # a job / build log has no level: none
                                radio=switcher["radio"] if rf else rid,
                                stack_id=service.stack_of(target), path=path, lines=lines,
                                running=_log_running(target, job, rid, rf),
@@ -2737,7 +2736,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _logs_view_level(target, job, rf):
         """/logs/<target>'s tree place (owner, level id, fallback crumb) for its crumbs: an RF log's entry, a program's
-        (a stack's own name: its main program's), else (v4 B4) a run's job log below the stack's Install, a program
+        (a stack's own name: its main program's), else a run's job log below the stack's Install, a program
         the tree does not list below its Dependencies row (each with a synthetic last crumb)."""
         if rf:
             return rf["owner"], f"rflog-{rf['owner']}", ()
@@ -2750,7 +2749,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _log_running(target, job, rid, rf) -> bool:
         """The log page's badge: an RF log's writer; a radio's process log, that instance's verified launch record
-        (G1-W5 N1: never another radio's instance); else the job's or the component's run state."""
+        (never another radio's instance); else the job's or the component's run state."""
         if rf:
             return service.rflog_running(job)
         if rid and not job:
@@ -2759,7 +2758,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _rflog_back(job, rid):
         # Back to the RF log page a bottom form came from — same job, same radio (a registered
-        # job, else the dashboard). `rid`: _log_radio(), read before the form's change (G1-W5 B2).
+        # job, else the dashboard). `rid`: _log_radio(), read before the form's change.
         job = _safe_job(job)
         rf = _rflog.by_job(job or "")
         return redirect(url_for("logs_view", target=rf[0].writer, job=job, radio=rid or None) if rf
@@ -2843,7 +2842,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         inst = _settings_form_inst(stack_id)
         band = inst.band if inst else ""
-        view = service.config_view(stack_id, band, rid=commands.own_rid(inst))       # K8f S4-1: the instance's fields
+        view = service.config_view(stack_id, band, rid=commands.own_rid(inst))       # the radio's, else the stack's
         # Fold each submitted Config-page field (`c_`/`f_`, component-qualified when the name
         # collides) into the canonical API key (`name` or `component.name`; file keys carry the
         # `file_` prefix) BEFORE save — so duplicate names never flatten and unqualified duplicates
@@ -2856,7 +2855,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 v = request.form.get(f["field"], f["default"])
             values[f"file_{f['key']}" if f["kind"] == "file" else f["key"]] = v
         # Auto-start toggles for the stack's optional components.
-        for opt in view["optional"]:                         # the radio's own ticks (Q-09 C)
+        for opt in view["optional"]:                         # the radio's own ticks, else the stack's
             if not opt.get("startable", True):
                 continue                       # listed as run-on-demand: no auto-start key
             values[f"autostart_{opt['id']}"] = (
@@ -2866,12 +2865,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # at the LAUNCH boundary, which refuses to start without a resolvable identity; the row
         # here carries the problem note, and the next Start sends the operator back to this row.
         result = service.save_config_bundle(
-            stack_id, values=values, inst=inst)                # G4-web: the instance names its band
-        # F27: addressed to its own button row (under Save configuration), never the Settings level the node's other
+            stack_id, values=values, inst=inst)                # the instance names its band
+        # Addressed to its own button row (under Save configuration), never the Settings level the node's other
         # rows share
         flash(result.summary + (" " + "; ".join(result.details) if result.details else ""),
               ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")
-        # F31: a repeater mode refused for its missing repeater name marks both node-name rows (shown only with this
+        # A repeater mode refused for its missing repeater name marks both node-name rows (shown only with this
         # result, _stack_settings.html); nothing is persisted
         named = (not result.ok and stack_id == _meshcore_mode.STACK_ID
                  and (result.data or {}).get("reason") == _meshcore_mode.REASON_REPEATER_NAME_REQUIRED)
@@ -2881,7 +2880,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/stacks/<stack_id>/remotes")
     def stack_remotes_save(stack_id: str):
-        """UI-REORG s2: Install › Repositories saves the source remotes ONLY (the config save would clear absent flag
+        """Install › Repositories saves the source remotes ONLY (the config save would clear absent flag
         fields and auto-start ticks). A COMPLETE map (blank reverts to the default), one transaction."""
         if service.stack(stack_id) is None:
             abort(404)
@@ -2905,11 +2904,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             _refuse(why, 404)
         return None if why else copy
 
-    _BAND_REFUSAL = "band is a radio's attribute: use radio=<rid>"   # W3, G1-W3 B1/N3 (13.3, W312)
+    _BAND_REFUSAL = "band is a radio's attribute: use radio=<rid>"
 
     def _settings_form_inst(stack_id):
-        """W3 (13.2): the instance a Settings Save or Reset writes: its `radio`, required when the stack has one (no
-        hardware list, or the daemon: the global settings); a `band` (form or query) is a 400 by name, never a radio's."""
+        """The instance a Settings Save or Reset writes: its `radio`, required when the stack has one (with no enabled
+        radio of its bands, or the daemon: the global settings); a `band` (form or query) is a 400 by name, never a
+        radio's."""
         if "band" in request.values:
             _refuse(_BAND_REFUSAL, 400)
         rid = request.form.get("radio", "")
@@ -2918,9 +2918,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return _settings_copy(stack_id, rid, refuse=True)
 
     def _daemon_param_form(stack_id):  # (rid, {PARAM: value}) from the submitted panel
-        """W3, G1-W3 B1: `radio` names the radio (its band is its row's; unknown or disabled: a 404 by name), and the
-        daemon's own panel needs it. A `rid` (form or query), a `band` in the query, beside a radio or for the daemon
-        is a 400 by name. K8d (DEC-W384az): every panel is one radio's, a client stack's too (its instance set there)."""
+        """`radio` names the radio, required for every panel (each is one radio's, a client stack's too); unknown or
+        disabled: a 404 by name. A `rid` or a `band` (form or query) is a 400 by name."""
         rid = request.form.get("radio", "")
         if "rid" in request.values:
             abort(make_response(jsonify(error="rid is no field here: name the radio (radio=<rid>)"), 400))
@@ -2966,7 +2965,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # TARGET-SPECIFIC: reopen ONLY this stack's row + its daemon-params panel (never every
         # daemon panel on the page). `dp=<stack_id>` opens just the matching per-stack panel; the
         # `open=<stack_id>` forces the row and the anchor scrolls to it.
-        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id)   # W3, K8d: always its radio
+        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id)   # always its radio
                         + "#stack-daemon-params-" + stack_id)
 
     @app.get("/api/gps")
@@ -3060,18 +3059,18 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                         + "#stack-settings-daemon")
 
     def _hw_list_ctx(view: dict) -> dict:
-        """What `_hw_list.html` reads: the list `view`, the models, and each row's +20 dBm state (DEC-W57: a
-        band's state shows in its radios' rows). /hardware and the daemon row's Hardware submenu share it."""
+        """What `_hw_list.html` reads: the list `view`, the models, and each row's +20 dBm state (its radio's
+        own). /hardware and the daemon row's Hardware submenu share it."""
         from lhpc.core import radio_models
         return {"view": view, "models": radio_models.load(),
                 "hp": {r["rid"]: service.high_power_state(r["band"], rid=r["rid"]) for r in view["rows"]}}
 
     @app.get("/hardware")
     def hardware_view():
-        """B5: the Hardware section — each radio of the hardware list, its daemon on its own socket, the USB
-        sticks a USB radio can be bound to, and the USB setup's copybox. No command and no network; with a USB row
-        it writes the setup file the copybox line checks (state/usb-setup/usb-setup.sh, atomic) only when it is
-        missing or differs (B6-D)."""
+        """The Hardware section — each radio of the hardware list, its daemon on its own socket, the USB sticks a USB
+        radio can be bound to, and the USB setup's copybox. No command and no network; with a USB row while the USB
+        host setup is not set, it writes the setup file the copybox line checks (state/usb-setup/usb-setup.sh,
+        atomic) only when it is missing or differs."""
         from lhpc.core import radio_start
         old_ids, old_why = radio_start.old_data(service)
         return render_template("hardware.html", **_hw_list_ctx(radio_start.hardware_view(service)),
@@ -3080,14 +3079,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware/radio/<rid>")
     def hardware_radio(rid: str):
-        """W257: one radio's detail: its facts and problems, Re-bind (a USB radio), Detect and Remove."""
+        """One radio's detail: its facts and problems, Re-bind (a USB radio), Detect and Remove."""
         from lhpc.core import radio_models, radio_start
         r = radio_start.radio_detail(service, rid)
         if r is None:
             abort(404)
         from lhpc.core import rflog
         dstat = next((ss.components.get(service.DAEMON_ID) for ss in service.build_snapshot().stacks
-                      if service.DAEMON_ID in ss.components), None)     # F8: no RF-log link without an installed daemon
+                      if service.DAEMON_ID in ss.components), None)     # no RF-log link without an installed daemon
         rf = ([x for x in radio_start.daemon_rf_links(service, rflog.entry("daemon"), r["band"])
                if x.get("error") or x["job"].startswith(r["rid"] + "/")] if service._daemon_installed(dstat) else [])
         return render_template("hardware_radio.html", r=r, models=radio_models.load(), rflogs=rf,
@@ -3095,7 +3094,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware/add")
     def hardware_add_page():
-        """W257: Add Hardware: each plugged-in stick no radio holds (its model picked here), and one HAT row."""
+        """Add Hardware: each plugged-in stick no radio holds (its model picked here) and one HAT row while the list
+        can be added to (else its state line); the board setup."""
         from lhpc.core import radio_models, radio_start
         models, sticks, view = radio_models.load(), {}, radio_start.hardware_view(service)
         # the first stick is added here (it writes the list); an unreadable list or an old [radio] offers nothing
@@ -3108,11 +3108,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             boards += [(f"{m.id}:{v.key}", f"{m.label} ({v.key})") for v in keyed] or [(f"{m.id}:", m.label)]
         return render_template("hardware_add.html", sticks=list(sticks.values()), boards=boards, bands=known_bands.ALL, valid=valid,
                                list_state=view, detect=session.pop("hw_detect", None),
-                               setups=service.hw_setups(), setup=service.hardware_setup())     # W292: the board setup
+                               setups=service.hw_setups(), setup=service.hardware_setup())     # the board setup
 
     @app.post("/hardware/add-hat")
     def hardware_add_hat():
-        """W257: add one HAT (SPI) radio to the list (radio_start.add_hat: its own checks and lock)."""
+        """Add one HAT (SPI) radio to the list (radio_start.add_hat: its own checks and lock)."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import radio_start
@@ -3123,7 +3123,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/hardware/enabled")
     def hardware_enabled():
-        """W257/W252: the list row's one button, Disable or Enable (radio_start.set_enabled: its own checks)."""
+        """The list row's one button, Disable or Enable (radio_start.set_enabled: its own checks)."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import radio_start
@@ -3132,8 +3132,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return redirect(_hardware_back(request.form.get("back", "")) or url_for("hardware_view"))
 
     def _hardware_back(back: str) -> str:
-        """U5 / E3-6: the page a Hardware form returns to (its `back`), rebuilt, or "" (the caller's default):
-        K4's internal-URL parse, then one of /hardware, /hardware/add, /hardware/radio/<rid> of a listed radio
+        """The page a Hardware form returns to (its `back`), rebuilt, or "" (the caller's default):
+        `_internal_url`'s parse, then one of /hardware, /hardware/add, /hardware/radio/<rid> of a listed radio
         (no query, no fragment), or the daemon row's Stacks page `/stacks?open=daemon[&radio=<listed rid>]
         #stack-hardware-daemon`."""
         from lhpc.core import radios
@@ -3154,8 +3154,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/hardware/detect")
     def hardware_detect():
-        """DEC-W43 W3: Detect a chip without its daemon (radio_detect.run, whose refusals are the only guard); the
-        result line shows once, next to the button it was pressed on (kept for one render, like the probe)."""
+        """Detect a chip without its daemon (radio_detect.run, whose refusals are the only guard); the
+        result line shows once, next to the button it was pressed on (kept for one render, with the probed choice)."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core.radio_detect import run
@@ -3169,14 +3169,14 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             key, res = "board", run.detect_board(service, model, variant, f.get("band", ""))
         else:
             abort(400)
-        session["hw_detect"] = {"key": key, "outcome": res.outcome, "line": res.line,      # A18: the probed choice
+        session["hw_detect"] = {"key": key, "outcome": res.outcome, "line": res.line,      # the probed choice
                                 "picked": {k: f.get(k, "") for k in ("model", "board", "band")}}  # stays shown
-        back = _hardware_back(f.get("back", ""))         # W257: back to the page Detect was pressed on (E3-6)
+        back = _hardware_back(f.get("back", ""))         # back to the page Detect was pressed on
         return redirect((back.partition("#")[0] or url_for("hardware_view")) + "#detect-" + key)
 
     @app.post("/hardware/bind")
     def hardware_bind():
-        """B5 U-4…U-7: bind a USB radio to the stick the operator chose; the hardware list's own save checks."""
+        """Bind a USB radio to the stick the operator chose; the hardware list's own save checks."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import radio_start
@@ -3185,13 +3185,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(msg + (" — run the USB setup on the Hardware page to give this account access" if box else ""),
               "ok" if ok else "warn")
         from lhpc.core import radios
-        known = rid in {r.id for r in radios.load(service.paths).radios}      # C23: never a redirect to a 404
+        known = rid in {r.id for r in radios.load(service.paths).radios}      # never a redirect to a 404
         return redirect(url_for("hardware_view") + "#usb-setup" if box
                         else url_for("hardware_radio", rid=rid) if known else url_for("hardware_view"))
 
     @app.post("/hardware/add")
     def hardware_add():
-        """0.14.0 B: add a listed USB stick as a new radio of the hardware list (its own save checks)."""
+        """Add a listed USB stick as a new radio of the hardware list (its own save checks)."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import radio_start
@@ -3203,7 +3203,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware/remove/<rid>")
     def hardware_remove_confirm(rid: str):
-        """DEC-W39: the confirm step of Remove radio: what goes, what stays; the refusal instead while it runs."""
+        """The confirm step of Remove radio: its state, binding and kept folders; the refusal instead while it runs or
+        when there is no such radio to remove."""
         from lhpc.core import radio_start
         return render_template("hardware_remove.html", plan=radio_start.remove_plan(service, rid),
                                stop_first=radio_start.stop_first)
@@ -3227,11 +3228,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         result = service.set_hardware_setup(request.form.get("hardware", ""))
         flash(result.summary, "ok" if result.ok else "warn")
-        return redirect(url_for("hardware_add_page") + "#hw-setup")          # W292: the form is Add Hardware's
+        return redirect(url_for("hardware_add_page") + "#hw-setup")          # the form is Add Hardware's
 
     @app.post("/hardware/high-power")
     def hardware_high_power():
-        """A radio's +20 dBm permission (daemon 1.2.0 `--high-power`, W311) in its row of the hardware list; saves,
+        """A radio's +20 dBm permission (daemon 1.2.0 `--high-power`) in its row of the hardware list; saves,
         restarts nothing."""
         if not _csrf_ok():
             abort(400)
@@ -3248,7 +3249,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(404)
         if not _csrf_ok():
             abort(400)
-        rid = _log_radio() if request.form.get("from") == "logs" else ""      # G1-W5 B2: before the save
+        rid = _log_radio() if request.form.get("from") == "logs" else ""      # read before the save
         result = service.set_rflog(stack_id, request.form.get("value", ""))
         flash(result.summary, "ok" if result.ok else "warn")
         if request.form.get("from") == "logs":       # the log page's bottom form
@@ -3305,7 +3306,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return _daemon_page_back(rid, shown, result) if shown else _dp_back(stack_id, rid)
 
     def _meshcore_name_fields() -> str:
-        """F26: the Settings form fields of the chat node name and the repeater node name, comma-joined (`?bad=`)."""
+        """The Settings form fields of the chat node name and the repeater node name, comma-joined (`?bad=`)."""
         return ",".join(service._config_field(_meshcore_mode.STACK_ID, "file", _meshcore_mode.NODE_ID, n)
                         for n in ("node_name", "repeater_name"))
 
@@ -3317,7 +3318,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             abort(400)
         inst = _settings_form_inst(stack_id)
         result = service.reset_config(stack_id, inst.band if inst else "", inst)
-        flash(result.summary, ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")   # F27: under its row
+        flash(result.summary, ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")   # under its row
         return redirect(url_for("stacks_overview", radio=inst.rid if inst else None, cfg=stack_id)
                         + "#stack-settings-" + stack_id)
 
@@ -3399,10 +3400,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                log_crumbs=_log_crumbs(_submenus.CONTROLLER, "controller-logs", ("controller-row", "Logs")),
                                show_url=_show_url(_submenus.CONTROLLER, "controller-logs"))
 
-    # LOGS-IN-TREE B2 (G1-R2 N5): the Apps page's preview of the controller's, the webserver's and the firewall's logs.
+    # The Apps page's preview of the controller's, the webserver's and the firewall's logs.
     # A fixed whitelist, each source the bounded tail reader its full page uses; any other value is 404. The answer
     # is the source and its LAST 30 lines (no file path); never cached (every answer's no-store, _SECURITY_HEADERS).
-    # UI-REORG s5: `?lines=N` (1..300, the full pages' history depth) for a full log page's 3 s refresh.
+    # `?lines=N` (1..300, the full pages' history depth) for a full log page's 3 s refresh.
     _PREVIEW = {"controller-web": lambda n: service.controller_log_tail("web", n),
                 "controller-selfupdate": lambda n: service.controller_log_tail("selfupdate", n),
                 "controller-boot-restore": lambda n: service.controller_log_tail("boot-restore", n),
@@ -3461,8 +3462,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             replace_digest=(f.get("replacement_digest") or None))
         if r.data.get("reason") == "certificate-replacement":
             # Nothing was saved. The same Apply, sent again with this replacement's digest, proceeds;
-            # any change in between (a field, the LAN address, the installed certificate) shows the
-            # replacement again instead (C04).
+            # any change in between to the certificate's names (the DNS/IP name fields, the LAN address) or to the
+            # installed certificate shows the replacement again instead; other fields do not change its digest.
             echo = [(k, f[k]) for k in ("bind", "port", "scheme", "access_mode", "cidrs", "dns_sans",
                                         "ip_sans", "confirm_phrase", "accept_unverified_clock")
                     if k in f]
@@ -3476,9 +3477,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/stacks/<stack_id>/webserver")
     def stack_web_configure(stack_id: str):
-        """Web-UI proxy policy for ONE proxied page of the stack (`page`, `<page>@<rid>`, K4b). A bare page (none given,
-        or one without `@<rid>`: the 0.13.x form) is the stack's instance on its lowest enabled radio (W290: kept, not
-        removed); with no such radio the reason is shown (no hardware list, or no radio for the stack). Same
+        """Web-UI proxy policy for ONE proxied page of the stack (`page`, `<page>@<rid>`). A bare page (none given, or
+        one without `@<rid>`) is the stack's instance on its lowest enabled radio; with no such radio the reason is
+        shown (no hardware list, or no radio for the stack). Same
         typed-confirmation contract as /webserver/configure."""
         if not _csrf_ok():
             abort(400)
@@ -3507,7 +3508,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             cidrs=cidrs if "cidrs" in f else None,
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
             confirm_public=(phrase == "enable-remote-danger"))
-        # K4 (ERRATA-UI-v5-3 E3-1): the result belongs to the block that holds this form, the page's proxy Settings
+        # The result belongs to the block that holds this form, the page's proxy Settings
         # (`stack-webserver-<page>--settings`); it shows there, on the Stacks page of that stack and radio (the panel is
         # server-rendered there, so the anchor resolves without JS); NOT ?cfg, which opens the stack's Settings.
         block = "stack-webserver-" + page_id + "--settings"
@@ -3535,7 +3536,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             cidrs=[x.strip() for x in f.get("cidrs", "").split(",") if x.strip()],
             confirm=phrase in ("enable-remote", "enable-remote-danger"),
             confirm_public=(phrase == "enable-remote-danger"))
-        # K4: ONE banner at the bulk form: the summary its title, each refused or noted item one line.
+        # ONE banner at the bulk form: the summary its title, each refused or noted item one line.
         flash(r.summary, ("ok" if r.ok else "err") + " @ws-stackwebs")
         for d in r.details:
             flash(d, ("warn" if r.ok else "err") + " @ws-stackwebs")
@@ -3554,7 +3555,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/backup/download")
     def backup_download():
-        """A5: the whole-box backup (`lhpc backup`) as a browser download, with an optional password typed
+        """The whole-box backup (`lhpc backup`) as a browser download, with an optional password typed
         twice. Written under the locks into an unnamed file in state/, sent after they are released; every
         refusal is a normal page before the first byte, and nothing named stays on the box."""
         if not _csrf_ok():
@@ -3583,7 +3584,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/backup/upload")
     def backup_upload():
-        """A5 restore, step 1: the uploaded file is staged as it is (state/backup-upload, 0600) and
+        """Restore, step 1: the uploaded file is staged as it is (state/backup-upload, 0600) and
         checked like `lhpc restore` without --overwrite; the plan page. Nothing on the box changes."""
         if not _csrf_ok():
             abort(400)
@@ -3615,7 +3616,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/backup/restore")
     def backup_restore():
-        """A5 restore, step 2: with the word `overwrite` the plan shown is applied (`lhpc restore
+        """Restore, step 2: with the word `overwrite` the plan shown is applied (`lhpc restore
         --overwrite`) unless the staged file or the box changed since; Cancel applies nothing. The
         staged file and the kept plan are gone afterwards either way."""
         if not _csrf_ok():
@@ -3886,14 +3887,14 @@ def network_watch_pass(svc) -> float:
       1. the disk-space level: one log line per change;
       2. the maintenance pass, in its order (`maintenance.TASKS`): an Apply the firewall gate
          deferred is completed; the client-CA CRL is rebuilt when its nextUpdate has passed — on
-         EVERY box, every pass (LIVE-FOUND, box B, 2026-09-13: a box without the AP feature that
-         kept running past the CRL's 30-day nextUpdate had nginx refuse every client certificate,
-         a total remote-console lockout no tick healed); a PKI minted under an unverified clock is
+         EVERY box, every pass (with an expired CRL nginx refuses every client certificate: no remote
+         console until it is rebuilt); a PKI minted under an unverified clock is
          normalised once time arrives; every start log, the controller's own logs and the
          Meshtastic trace are tried against their trigger (a log another capper holds is left for
          the next pass; between two passes a log can grow past its trigger, there is no hard
-         maximum). Each task's outcome is recorded (`state/maintenance.json`, shown by `lhpc
-         doctor` and the dashboard) and a failed one is logged here; it is retried next pass;
+         maximum); a closed Needs-attention banner is re-checked against its set. Each task's outcome is
+         recorded (`state/maintenance.json`, shown by `lhpc doctor` and the dashboard) and a failed one is logged
+         here; it is retried next pass;
       3. the AP-box tick (only where the Wi-Fi feature exists)."""
     try:                            # the disk-space level: one log line per change
         _disk_level_log(svc)
@@ -3946,7 +3947,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
         print("ERR  waitress is not installed — refusing to start (the Unix-socket service "
               "needs it). Install 'waitress' in the venv.")
         return 1
-    # Controller-runtime lock (B6): acquire it SHARED, NON-BLOCKING, BEFORE the startup
+    # Controller-runtime lock: acquire it SHARED, NON-BLOCKING, BEFORE the startup
     # self-check or binding the socket, and hold it for the ENTIRE serving lifetime. If a
     # self-update holds it EXCLUSIVE, fail CLOSED here — never serve with unlocked source
     # that an apply could `reset --hard`/`clean` underneath the running process. The lock is
@@ -3987,8 +3988,8 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
             app.config.update(SESSION_COOKIE_SECURE=(_scheme == "https"))
         # Best-effort, NON-BLOCKING upstream freshness checks (process startup + a slow
         # periodic loop — NOT GET routes) so the footer's "Update →" indicator appears
-        # without the operator pressing "Check for updates". One check right away (existing
-        # behavior), then every `[web] update_check_hours` (config/local.toml; default 12,
+        # without the operator pressing "Check for updates". One check right away, then
+        # every `[web] update_check_hours` (config/local.toml; default 12,
         # clamped 1..168, 0 = disabled → startup check only). self_update_check serializes
         # via the update lock and defers when busy; failures are swallowed — the footer
         # simply keeps the last cached state.
