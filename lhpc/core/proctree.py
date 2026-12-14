@@ -1,10 +1,8 @@
-"""Shared process-tree termination — the ONE tested implementation used by both the
-bounded command runner and the detached build/test launcher runtime, so timeout escalation
-logic is never duplicated in a generated string.
+"""Process-tree termination of a spawned step's session.
 
-A step is spawned with `start_new_session=True`, so its session id equals the spawned leader
-pid and every descendant inherits it. Termination therefore checks the whole SESSION (a
-TERM-ignoring child can outlive its parent), and never signals a recycled/unrelated group.
+A step is spawned with `start_new_session=True`, so its session id equals the spawned leader pid and its
+descendants inherit it unless they call `setsid()`. Termination therefore checks the whole SESSION (a TERM-ignoring
+child can outlive its parent), and signals nothing when the leader pid is alive but no longer matches the token.
 """
 
 from __future__ import annotations
@@ -89,8 +87,8 @@ def session_member_details(sid: int, exclude_pid: int) -> list[tuple[int, int]]:
             with open(f"/proc/{pid}/stat") as fh:
                 data = fh.read()
             rest = procident.stat_fields(data)   # state ppid pgrp session…
-            if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first (N4)
-                out.append((pid, int(rest[2])))           # a Z leader with a live thread is a member (DEC-W384bm)
+            if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first
+                out.append((pid, int(rest[2])))           # a Z leader with a live thread is a member
         except (OSError, ValueError, IndexError):
             continue
     return out
@@ -130,8 +128,8 @@ def session_members(sid: int, exclude_pid: int) -> list[int]:
             with open(f"/proc/{pid}/stat") as fh:
                 data = fh.read()
             rest = procident.stat_fields(data)   # after comm: state ppid pgrp session…
-            if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first (N4)
-                out.append(pid)                           # dead -> already ceased (procident.pid_dead, DEC-W384bm)
+            if int(rest[3]) == sid and not procident.pid_dead(pid, data, procident.task_list(pid)):   # sid first
+                out.append(pid)                           # dead -> already ceased (procident.pid_dead)
         except (OSError, ValueError, IndexError):
             continue
     return out
@@ -172,12 +170,10 @@ def _ownership_state(token: SessionToken, exclude_pid: int) -> str:
     if leader is not None:                # leader pid alive -> must BE our leader, exactly
         return "owned" if leader == token else "unverified"
     # `capture_session_token` returns None BOTH when the pid is gone AND when a live pid
-    # is not a self-led session leader (the S3 invariant). Those are OPPOSITE cases for
+    # is not a self-led session leader. Those are OPPOSITE cases for
     # signalling: a LIVE non-leader pid means our leader's pid was recycled by a foreign
     # process — refuse to trust session members ('unverified', NEVER signal). Only a truly
-    # ABSENT leader falls through to the session-member liveness check. (Without this, the
-    # strict-capture change would misread a recycled pid as 'owned' and signal a foreign
-    # — or our own — session.)
+    # ABSENT leader falls through to the session-member liveness check.
     from . import procident
     if procident.signal0_state(token.pid) != "gone":
         return "unverified"               # live (ours or not), not our self-led leader -> recycled, don't signal
@@ -186,8 +182,7 @@ def _ownership_state(token: SessionToken, exclude_pid: int) -> str:
 
 def session_ceased(token: SessionToken | None, exclude_pid: int) -> bool:
     """Non-signalling proof that the ORIGINAL owned session is EMPTY (leader gone AND no member remains).
-    Used by HMAC recovery to auto-clear a `session-unverified` block only when the tracked session is
-    provably gone. A recycled/unprovable leader pid returns False (fail-closed — never claim ceased)."""
+    A recycled/unprovable leader pid returns False (fail-closed — never claim ceased)."""
     if not isinstance(token, SessionToken) or not token.complete:
         return False
     return _ownership_state(token, exclude_pid) == "ceased"

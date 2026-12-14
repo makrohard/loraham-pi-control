@@ -1,10 +1,8 @@
 """One LHPC record line per console power action (Reboot / Shut down), written before the trigger spawns.
 
-An orderly poweroff asked from the console used to leave no LHPC line at all: two "abrupt ends" of the 11-03
-field test were such poweroffs, and no log named them. The record is one line in logs/power-actions.log,
-flushed to disk before the trigger runs, and the same line goes to the console's log (the journal):
+The record is one line in logs/power-actions.log, flushed to disk; the same line goes to the `lhpc.power` logger:
 
-    2026-11-07T10:30:00Z power poweroff requested by client phone-dl1abc
+    2026-11-07T10:30:00Z power poweroff requested by client phone
 
 The client is the CN of the verified client certificate nginx passed (`X-LHPC-Client-DN`), or "-" when the
 console was reached without one. A record that cannot be written never blocks the action; the caller says so.
@@ -20,7 +18,7 @@ from .paths import PathContainmentError, Paths
 
 RECORD = ("logs", "power-actions.log")
 _CN = re.compile(r"(?:^|[,/])\s*CN=([^,/]+)")
-_UNSAFE = re.compile(r"[^A-Za-z0-9._@ -]")       # one log line: no newline, no control or shell character
+_UNSAFE = re.compile(r"[^A-Za-z0-9._@ -]")       # one log line: no newline or control character
 NAME_MAX = 64
 
 
@@ -38,7 +36,7 @@ def line(kind: str, client_dn, now: float | None = None) -> str:
 
 
 def write(paths: Paths, kind: str, client_dn, now: float | None = None) -> tuple[str, str]:
-    """Append the record and flush it to disk, then log it. Returns (line, "") or (line, why it was not written)."""
+    """Log the record, then append it and flush it to disk. Returns (line, "") or (line, why it was not written)."""
     text = line(kind, client_dn, now)
     logging.getLogger("lhpc.power").warning(text)
     try:

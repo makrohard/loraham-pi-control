@@ -1,21 +1,15 @@
-"""5.1 — source provenance policy + optional signed-commit/tag verification.
+"""Source provenance policy and optional signed-commit/tag verification. The statuses:
 
-The verification status is TRUTHFUL and never fabricated — signed provenance is only ever
-claimed when `git verify-commit`/`verify-tag` actually reports a good signature from a
-configured trusted signer:
-
-  * ``pinned-verified``       HEAD is exactly the configured immutable pin commit.
-  * ``signature-verified``    ...AND the pin is signed by a configured trusted signer.
-  * ``signature-unavailable`` pin verified, but no valid trusted-signer signature was
-                              obtained (signers were configured but verification failed):
-                              REFUSED — configured signers are enforced.
-  * ``mutable-dev`` / ``mutable-stable``  explicit operator opt-in to a MUTABLE branch
-                              (clearly non-default, not production-safe).
-  * ``unverified-blocked``    no pin exists (or HEAD != pin) and no explicit mutable
-                              choice — never silently treated as production-safe.
+  * ``pinned-verified``       HEAD is exactly the pin (the manifest pin or the planned commit); no trusted signer
+                              is configured.
+  * ``signature-verified``    ...and the pin is signed by a configured trusted signer.
+  * ``signature-unavailable`` at the pin, but signers are configured and none verified: refused.
+  * ``mutable-dev`` / ``mutable-stable``  the operator chose a mutable branch: allowed, not production-safe.
+  * ``artifact-head``         a declared artifact source: the same default-branch artifact for every selector.
+  * ``unverified-blocked``    no pin, HEAD not at the pin, or HEAD not at the planned commit: refused.
 
 `git`'s machine-readable GPG status is parsed from ``verify-*  --raw`` output; a signature
-counts ONLY when a VALIDSIG fingerprint matches a configured trusted fingerprint.
+counts only when git exits 0 and a VALIDSIG fingerprint matches a configured trusted fingerprint.
 """
 
 from __future__ import annotations
@@ -31,10 +25,8 @@ _FPR_RE = re.compile(r"[0-9A-F]{40}")
 
 def load_trusted_signers(config) -> tuple[list[str], list[str]]:
     """Read `[provenance].trusted_signers` (a list of 40-hex GPG fingerprints) from runtime
-    config with STRICT typed validation. Returns (fingerprints, diagnostics): entries are
-    upper-cased, space-stripped and DEDUPED; a non-list section, non-string entry, or
-    malformed fingerprint is DROPPED with a diagnostic — never a crash and never fabricated
-    trust. With none configured, callers must not claim signed provenance."""
+    config. Returns (fingerprints, diagnostics): entries are upper-cased, space-stripped and deduped; a
+    non-list value, a non-string entry or a malformed fingerprint is dropped with a diagnostic."""
     diags: list[str] = []
     raw = config.get("provenance", "trusted_signers", None) if config is not None else None
     if raw is None:
@@ -70,7 +62,7 @@ ARTIFACT_HEAD = "artifact-head"
 class ProvenanceResult:
     status: str
     ok: bool                 # the requested source selection may proceed
-    production_safe: bool    # anchored to the immutable pin (pinned/signed)
+    production_safe: bool
     detail: str
 
     @property
@@ -81,8 +73,7 @@ class ProvenanceResult:
 def verify_signature(runner, dest: str, ref: str, trusted_fingerprints,
                      is_tag: bool = False) -> tuple[bool, str]:
     """Verify a commit/tag GPG signature via git. A signature counts ONLY when git exits 0
-    AND a VALIDSIG fingerprint matches a configured trusted signer. Never claims signed on
-    failure, and never requires a real keyring/network in tests (the runner is injectable)."""
+    AND a VALIDSIG fingerprint matches a configured trusted signer. The runner is injectable."""
     trusted = {f.strip().upper() for f in (trusted_fingerprints or ()) if f.strip()}
     if not trusted:
         return False, "no trusted signer fingerprints configured"
@@ -102,16 +93,14 @@ def verify_signature(runner, dest: str, ref: str, trusted_fingerprints,
 
 def evaluate(runner, dest: str, spec, source: str,
              trusted_fingerprints=(), expected_commit: str = "") -> ProvenanceResult:
-    """Truthful provenance of the activated source at `dest` for the requested `source`
+    """Provenance of the activated source at `dest` for the requested `source`
     selection ('pinned' | 'dev' | 'stable'). `spec` is the component's source spec
-    (with `pin_commit` / `pin_tag`). `expected_commit`, when given, overrides the manifest
-    pin for the 'pinned' check (the Known-working composition resolution)."""
+    (with `pin_commit` / `pin_tag`). `expected_commit`, when given, is the planned commit: HEAD must equal it for
+    every selector, and it replaces the manifest pin for the 'pinned' check."""
     frozen_note = ""
     if expected_commit and (getattr(spec, "artifact", False) or source in ("dev",
                                                                            "stable")):
-        # FROZEN auto-install IDENTITY: the plan's exact commit is authoritative for EVERY
-        # selector — branch membership, tag names, or artifact status never substitute
-        # for commit equality. A tree without a verifiable Git identity cannot comply.
+        # A planned commit for an artifact, 'dev' or 'stable' source: HEAD must equal it; no Git HEAD is refused.
         head = source_registry.head(runner, dest)
         if not head:
             return ProvenanceResult(UNVERIFIED_BLOCKED, False, True,
@@ -124,12 +113,10 @@ def evaluate(runner, dest: str, spec, source: str,
                                     "refusing")
         frozen_note = (f"; exact planned commit {expected_commit[:9]} verified")
     if getattr(spec, "artifact", False):
-        # A declared single-file/artifact-style source: EVERY selector resolves to the same
-        # declared artifact (the maintainer's default branch) — truthfully labelled, never
-        # blocked as unverified, never claimed production-safe.
+        # A declared artifact source: every selector installs the same default-branch artifact; never
+        # production-safe.
         if frozen_note:
-            # FROZEN auto-install plan: what is installed is the PLAN-TIME commit — never claim
-            # "current default branch" for a frozen adoption.
+            # With a planned commit the detail names that commit, not the current default branch.
             return ProvenanceResult(ARTIFACT_HEAD, True, False,
                                     "declared artifact default-branch commit FROZEN for "
                                     f"this auto-install run ({expected_commit[:9]})")
@@ -144,9 +131,7 @@ def evaluate(runner, dest: str, spec, source: str,
         return ProvenanceResult(MUTABLE_STABLE, True, False,
                                 "explicit mutable stable branch — NOT production-safe"
                                 + frozen_note)
-    # 'pinned' — the "Known working" selector: the manifest pin, or the exact commit the caller
-    # planned (`expected_commit`: the dev fallback's and the binary channel's manifest pin). Either
-    # way HEAD must equal it EXACTLY.
+    # 'pinned' (Known working): HEAD must equal the planned commit, else the manifest pin.
     pin = expected_commit or (getattr(spec, "pin_commit", "") if spec else "")
     label = "planned commit" if expected_commit else "pinned commit"
     if not pin:
@@ -162,8 +147,7 @@ def evaluate(runner, dest: str, spec, source: str,
     if not trusted_fingerprints:
         return ProvenanceResult(PINNED_VERIFIED, True, True,
                                 f"at {label} {pin[:12]} (no trusted signer configured)")
-    # Signature verification anchors to the MANIFEST pin's tag/commit only — a planned
-    # commit is checked by its own signature.
+    # Only the manifest pin uses its `pin_tag`; a planned commit is checked by its own signature.
     tag = "" if expected_commit else (getattr(spec, "pin_tag", "") if spec else "")
     if tag:
         # A tag's signature covers the pin only when the tag points AT the pin. A tag on another

@@ -1,10 +1,8 @@
-"""Common process-identity helpers (Linux /proc) — one tested implementation shared
-by lifecycle ownership records and job markers, so PID-reuse resistance is consistent.
+"""Process-identity helpers (Linux /proc).
 
-A bare PID is not an identity: the kernel reuses PIDs. `proc_identity()` captures the
-reuse-resistant tuple (start time, pgid, sid, exec basename, argv fingerprint); a later
-check compares it so a recycled PID running an unrelated process is never mistaken for
-the one we launched.
+A bare PID is not an identity: the kernel reuses PIDs. `proc_identity()` captures (start time, pgid, sid, exec
+basename, argv fingerprint, argv length); `identity_matches()` compares the start time, so a recycled PID
+running another process is not taken for the one we launched.
 """
 
 from __future__ import annotations
@@ -22,7 +20,7 @@ def stat_fields(text: str) -> list[str]:
 
 
 def proc_identity(pid: int) -> dict | None:
-    """Reuse-resistant identity of a LIVE pid from /proc, or None if it is gone."""
+    """Reuse-resistant identity of a LIVE pid from /proc, or None when its stat cannot be read or parsed."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
         rest = stat_fields(stat)
@@ -54,8 +52,8 @@ def proc_identity(pid: int) -> dict | None:
 
 def proc_alive(pid: int) -> bool:
     """True only if the pid exists AND is not dead by pid_dead (a reaped-pending zombie has ceased even though its pid
-    still exists in /proc; a Z leader with a live thread is alive, DEC-W384bm). An unreadable stat, or one without a
-    state field after the last ")" (truncated, malformed): False (G1-DP1 N2)."""
+    still exists in /proc; a Z leader with a live thread is alive). An unreadable stat, or one without a
+    state field after the last ")" (truncated, malformed): False."""
     try:
         data = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -68,7 +66,7 @@ def proc_alive(pid: int) -> bool:
 
 def signal0_state(pid) -> str:
     """Signal-0 probe of a pid read from a file or another process's record: "alive", "denied" (it exists and is
-    someone else's: EPERM), "gone" (ESRCH) or "unknown" (any other error: never read as gone, G1-C14). A non-positive
+    someone else's: EPERM), "gone" (ESRCH) or "unknown" (any other error: not read as gone). A non-positive
     or non-int pid is never signalled; a pid the kernel cannot hold (OverflowError, ValueError: 2**31 and above) names
     no process, so it is "gone", never an exception out of a status read."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
@@ -85,17 +83,14 @@ def signal0_state(pid) -> str:
 
 
 def pid_exists_signal0(pid: int) -> bool:
-    """Signal-0 liveness with the start gate's semantics — distinct from `proc_alive()` (which
-    reads /proc and treats a zombie as dead): `signal0_state`, with someone else's process alive."""
+    """Signal-0 liveness: `signal0_state` is not "gone", so someone else's process and an unknown error count as
+    alive. Unlike `proc_alive()`, a zombie counts as alive."""
     return signal0_state(pid) != "gone"
 
 
 def identity_complete(ident) -> bool:
-    """THE single identity-completeness predicate, shared by lifecycle ownership records and
-    detached job markers. A usable identity needs POSITIVE start time / pgid / sid, a
-    non-empty executable basename, a non-empty argv fingerprint, and argv_len > 0. `None`, a
-    missing field, or a sentinel value (e.g. `-1`) is NEVER complete — a process we cannot
-    fully identify is one we cannot safely own, stop, or attribute a job to."""
+    """True when `ident` is a usable identity: POSITIVE start time / pgid / sid and argv_len > 0, a non-empty
+    executable basename and argv fingerprint."""
     if not isinstance(ident, dict):
         return False
     for k in ("starttime", "pgid", "sid", "argv_len"):
@@ -125,9 +120,7 @@ PID_MAX_LIMIT = 1 << 22         # the kernel's highest possible pid (PID_MAX_LIM
 
 
 def marker_pid(rec: dict) -> int:
-    """The pid a marker records, or ValueError: an int (never a bool, a float or a string, which
-    int() once coerced) in 1..PID_MAX_LIMIT. `pid = inf` once raised OverflowError and `pid = [1]`
-    TypeError out of the job listing (L24 F3)."""
+    """The pid a marker records, or ValueError: an int (not a bool) in 1..PID_MAX_LIMIT."""
     pid = rec.get("pid")
     if isinstance(pid, bool) or not isinstance(pid, int) or not 0 < pid <= PID_MAX_LIMIT:
         raise ValueError(f"not a pid: {pid!r}")
@@ -161,7 +154,7 @@ def task_list(pid: int, proc_root: str = "/proc"):
 
 
 def pid_dead(pid: int, stat: str, tasks) -> bool:
-    """THE rule for "this pid is dead" from its own /proc reads (G1-ZB1, DEC-W384bk): its stat state (after the last ")")
+    """True when this pid is dead, from its own /proc reads: its stat state (after the last ")")
     is Z/X AND its thread list (/proc/<pid>/task, the caller's read) is exactly the leader. A leader shows Z after
     pthread_exit while a worker thread still runs (and may hold a radio): that process is alive. A stat without ")",
     a live state, an unreadable/empty task list (None or []) or more than one thread = alive (fail closed)."""
@@ -176,8 +169,7 @@ def recorded_ceased(pid, start_time) -> bool:
     reused by a different process). Conservative: unknown/malformed identity → NOT ceased.
 
     A pid with no /proc entry is ceased whatever the start time says. A pid that exists is
-    compared by its start time, a positive int below 2**64 (never a bool, a float or a string;
-    those once read as "a different process", so a live helper read as ceased, L24 F2). An
+    compared by its start time, a positive int below 2**64 (not a bool, a float or a string). An
     unreadable stat of an existing process proves nothing."""
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False

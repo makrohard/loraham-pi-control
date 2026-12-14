@@ -1,15 +1,14 @@
-"""The host-listener inventory (A §2.4, F4): every TCP port this LHPC would listen on, with its owner.
+"""The host-listener inventory: the TCP ports this LHPC would listen on, with their owners.
 
 Three kinds of owner:
-- every stack component's TCP listener endpoint, at its configured port (the endpoint's firewall
+- each stack component's TCP listener endpoint that is not external, at its configured port (the endpoint's firewall
   `port_param`, saved or default) or its address' port;
 - the console's port;
 - each stack web page's saved nginx port.
 
-A save that would put two owners on one port, or a port outside 1024..65535, is refused at save and
-names both owners: a stack port param (`param_conflicts`) and a stack web page (`webserver.plan_stack_exposure`
-with `stack_listeners`). The exclusive `tcp.port` claims stay the runtime backstop. Every instance listens on its
-radio's ports (base + 133 x (n - 1)).
+A save that would put two owners on one port, or a port outside 1024..65535, is refused at save: a stack port
+param by `param_conflicts`, a stack web page by `webserver.plan_stack_exposure` (with `owner_map`). A `{port:B}`
+endpoint listens on its instance's radio port (`commands.Instance.port`).
 
 `port_holder` tells whose process listens on a port now, for Home's port rows."""
 
@@ -26,10 +25,9 @@ PORT_MIN, PORT_MAX = 1024, 65535
 
 
 def _owners(svc, st):
-    """(label, instance, saved) for every instance stack `st` listens as (DEC-W409p/q): each saved instance (its own
-    store, DEC-W384ac) and the TEMPLATE instance on every other rid r1..r64 (the manifest bases: what a newly added
-    radio's instance starts with, so W348's 64-radio space stays guarded); without a hardware list its one store
-    (None) on r1 and the template on r2..r64."""
+    """(label, instance, saved) for each instance stack `st` listens as: each saved instance (its own
+    store) and the TEMPLATE instance (at the manifest bases) on each other rid r1..r64; without a hardware list
+    its one store (None) on r1 and the template on r2..r64."""
     saved = instances.saved_insts(svc, st.id)
     own = [(st.id, None, True)] if saved == [None] else [(f"{st.id}@{i.rid}", i, True) for i in saved]
     taken = {"r1"} if saved == [None] else {i.rid for i in saved}
@@ -88,7 +86,7 @@ def nginx_listeners(svc) -> dict[int, list[str]]:
 
 
 def owner_map(svc, overrides: dict | None = None) -> dict[int, list[str]]:
-    """THE occupied-port map (B1b): every stack listener (`stack_listeners`, with a save's `overrides`) and the
+    """The occupied-port map: every stack listener (`stack_listeners`, with a save's `overrides`) and the
     console and every saved web page (`nginx_listeners`), {port: [owner]}."""
     out: dict[int, list[str]] = defaultdict(list)
     for src in (stack_listeners(svc, overrides), nginx_listeners(svc)):
@@ -122,8 +120,8 @@ def param_conflicts(svc, changes, inst=None) -> list[str]:
 
 def _param_conflicts(svc, changes, inst=None) -> list[str]:
     """The refusals for a stack config save of instance `inst` (the one the save writes; None without a hardware
-    list): each changed port param whose base, or whose port on its instance's radio, is outside 1024..65535 (W409s:
-    a saved base sets its own instance's port only), or whose port is already another owner's (`stack_listeners`, `nginx_listeners`: exact ports, DEC-W409p).
+    list): each changed port param whose base, or whose port on its instance's radio, is outside 1024..65535, or
+    whose port is already another owner's (`stack_listeners`, `nginx_listeners`: exact ports).
     `changes` are config_save Changes (kind, component, param, value)."""
     rid = commands.own_rid(inst)
     overrides = {(ch.comp.id, ch.param.name, rid): str(ch.value) for ch in changes if ch.kind == "r"}
@@ -143,7 +141,7 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
             if not PORT_MIN <= base <= PORT_MAX:
                 problems.append(f"{owner}: port {base} is outside {PORT_MIN}..{PORT_MAX}")
                 continue
-            if "{port" in (ep.address_template or ""):        # radio-derived: its own radio's port is in range (W409s)
+            if "{port" in (ep.address_template or ""):        # radio-derived: its own radio's port is in range
                 try:
                     commands.rid_port(base, rid or "r1")
                 except commands.CommandError as exc:

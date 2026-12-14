@@ -1,16 +1,12 @@
-"""Build-step liveness: a build step is ended when it shows no activity, not for being slow.
+"""Build-step liveness: the stall and budget rule for a build step.
 
-One rule for every build path (CLI `lhpc build`, auto-install, web Build): a step is STALLED after
-`stall_s` with no progress sample, and OVER BUDGET when its runtime exceeds `ceiling_s`; whichever
-fires first ends it. Without an explicit or env ceiling the budget is a 24 h runaway guard, not a
-performance limit. Host tests keep their plain wall-clock timeout (no stall rule).
+`Watch.check()` says "budget" once the runtime reaches `ceiling_s` and, with a sampler, "stalled" after `stall_s`
+without a progress sample. Without an explicit or env ceiling the budget is at least a 24 h runaway guard
+(`build_limits`).
 
-The unit of measurement is the step's SESSION (every runner spawns with `start_new_session=True`),
-read from `/proc` the same way `proctree` does. A sample is PROGRESS when, against the previous
-sample, any member counter grew (CPU ticks incl. reaped children, rchar+wchar), a new
-`(pid, starttime)` appeared, the step's log grew, or the sample could not be taken (unknown). The
-counters are cumulative and the baseline is simply the previous sample, so no gain is ever
-discarded; unknown biases toward "alive", never toward a false kill.
+A sample covers the step's session (`SessionSampler`, read from /proc) and its output size. It is PROGRESS when,
+against the previous sample, a member's counters grew (CPU ticks incl. reaped children, rchar+wchar), a new
+`(pid, starttime)` appeared, the output grew, or the sample could not be taken: unknown counts as progress.
 """
 
 from __future__ import annotations
@@ -22,7 +18,7 @@ import time
 from . import procident
 
 STALL_S = 600.0             # policy: 10 min with no observable activity counts as stalled
-BUILD_CEILING_S = 86400.0   # 24 h runaway guard for a busy-looping step; no supported build nears it
+BUILD_CEILING_S = 86400.0   # 24 h runaway guard for a busy-looping step
 SAMPLE_S = 15.0             # seconds between samples
 
 
@@ -39,13 +35,11 @@ def parse(value) -> float:
 
 
 def build_limits(manifest_s, environ, explicit_s=None) -> tuple[float, float]:
-    """(stall_s, ceiling_s) for one build — the ONE precedence rule every build path calls.
+    """(stall_s, ceiling_s) for one build.
 
     stall_s:   LHPC_BUILD_STALL_S if set, else STALL_S.
-    ceiling_s: an explicit caller value if given; else LHPC_BUILD_STEP_TIMEOUT_S if set (used AS IS,
-               the operator/test override); else max(manifest value, BUILD_CEILING_S). A manifest
-               value of 0/None means "absent" (the manifest's own default). Every value goes through
-               `parse`, so a malformed one raises ValueError instead of disabling a limit."""
+    ceiling_s: an explicit caller value if given; else LHPC_BUILD_STEP_TIMEOUT_S if set (used as is); else
+               max(manifest value, BUILD_CEILING_S). A manifest value of 0, None or "" is absent."""
     raw = environ.get("LHPC_BUILD_STALL_S")
     stall_s = STALL_S if raw is None else parse(raw)
     # Every supplied value is validated BEFORE the precedence is applied, so a malformed value is
@@ -93,7 +87,7 @@ class SessionSampler:
 
     def _members(self) -> dict:
         """{(pid, starttime): (cpu ticks, io bytes)} for each live member. A member that vanishes
-        mid-sample (it was a member last time), an unreadable stat/io or an unparsable stat is
+        mid-sample (it was a member last time), an unreadable /proc, stat or io, or an unparsable stat is
         _Unknown; a pid that was not a member and vanished before its stat was read is skipped."""
         try:
             entries = [e for e in os.listdir(self._proc) if e.isdigit()]
@@ -171,19 +165,15 @@ class Watch:
         return "stalled" if now - self._last_progress >= self.stall_s else None
 
     def longest_quiet(self) -> float:
-        """The longest quiet period so far: the largest `now - last progress` the stall rule compared
-        at a sample without progress, or the quiet tail up to now. Its margin to `stall_s` is the
-        slow-target budget's L1 quantity, at the sampling resolution; without a sampler nothing is
-        observed after the start, so it is the whole runtime."""
+        """The longest quiet period so far: the largest `now - last progress` the stall rule compared at a sample
+        without progress, or the quiet tail up to now. Without a sampler it is the whole runtime."""
         return max(self._quiet, self._clock() - self._last_progress)
 
     def remaining(self) -> float:
-        """Seconds left to the ceiling (never negative): a runner caps each wait slice with it, so a
-        step can never outlive its ceiling by a wait slice."""
+        """Seconds left to the ceiling (never negative)."""
         return max(0.0, self._start + self.ceiling_s - self._clock())
 
 
 def quiet_line(seconds: float) -> str:
-    """The last line of a build step's log (`Watch.longest_quiet`); the slow-build lane and row A
-    read it."""
+    """The log line that reports `Watch.longest_quiet`."""
     return f"[progress] longest quiet {seconds:.1f} s"
