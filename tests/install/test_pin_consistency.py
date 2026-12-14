@@ -133,6 +133,24 @@ def test_every_daemon_consumer_names_the_same_pin():
     assert len({c[2] for c in consumers}) == 1, f"split daemon pin_tag {consumers}"
 
 
+def test_platformio_version_agrees_across_manifest_and_docs():
+    # PlatformIO is a pip pin (no source pin_commit), written into each managed-tool install step, its
+    # announce line and the two stack pages: a version move must move every one of them.
+    steps = [step for st in _manifest()["stack"] for comp in st.get("component", [])
+             for step in comp.get("build_steps", [])
+             if any(str(a).startswith("platformio==") for a in step.get("argv", []))]
+    assert len(steps) >= 2, f"expected the meshtasticd and MeshCom PlatformIO install steps, got {len(steps)}"
+    found = set()
+    for step in steps:
+        found |= {str(a).split("==", 1)[1] for a in step["argv"] if str(a).startswith("platformio==")}
+        found |= set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)", step.get("announce", "")))
+    for page in ("docs/stacks/meshcom.md", "docs/stacks/meshtastic.md"):
+        named = set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)", (_REPO / page).read_text()))
+        assert named, f"{page} names no PlatformIO version"
+        found |= named
+    assert len(found) == 1, f"split PlatformIO version across manifest and docs: {sorted(found)}"
+
+
 def validate_pinned_components(manifest: dict, src_root: pathlib.Path) -> dict:
     """Validate EVERY pinned component whose sibling checkout is present: the pin is a full SHA,
     resolves, and is an ancestor of its configured branch tip. Referenced scripts are an ADDITIONAL

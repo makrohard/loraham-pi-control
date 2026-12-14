@@ -101,7 +101,7 @@ lhpc build meshtastic-bridge --yes
 ## Native build
 
 `meshtasticd` is built with upstream's **`native`** PlatformIO environment — not `native-tft`
-(the OBS package's), which links X11/libinput/xkbcommon for an on-device UI. Steps: a managed PlatformIO 6.1.19 venv → `pio run -e
+(the OBS package's), which links X11/libinput/xkbcommon for an on-device UI. Steps: a managed PlatformIO 6.2.0 venv → `pio run -e
 native` → the **link gate** (`meshtastic-link-gate.sh`: `readelf -d` + `ldd` must show no SDL, X11,
 Wayland, Mesa/GL, LLVM, PulseAudio, ALSA, libinput, xkbcommon or GTK; fail-closed) → the CLI venv.
 The stack's build then installs the **web client** as its own component on its recorded line
