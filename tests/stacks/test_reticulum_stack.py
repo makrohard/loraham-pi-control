@@ -363,9 +363,8 @@ def test_the_advertised_command_restores_the_terminal():
     assert "nomadnet" in cmd
 
 
-def test_sideband_is_built_from_its_pinned_checkout():
-    """`pip install sbapp` resolves from PyPI, which made the pin decorative — the
-    installed app was not the audited source. Install the checkout itself."""
+def test_sideband_installs_one_pinned_sbapp_version():
+    """A bare `sbapp` requirement floats with PyPI; every sbapp step names one exact version."""
     argvs = [st.get("argv", []) for st in _comp("sideband").build_steps]
     pip = [a for a in argvs if a and "pip" in a[0] and "install" in a
            and not a[-1].endswith("/src/reticulum")]
@@ -376,6 +375,8 @@ def test_sideband_is_built_from_its_pinned_checkout():
     # drops every .kv layout when built from this repo layout, and the app then exits at
     # window creation. A version pin is what actually makes the install deterministic.
     assert re.fullmatch(r"sbapp==\d+(\.\d+)+", target), f"sideband installs {target!r} — not version-pinned"
+    named = {a for argv in argvs for a in argv if a.startswith("sbapp")}
+    assert named == {target}, f"the sbapp steps name different versions: {sorted(named)}"
     assert _comp("sideband").source.pin_commit, "a pin is required for that to mean anything"
     # pip skips an already-present version, so a venv holding a BROKEN build of the same
     # version survives a rebuild. One step must force the package itself back.

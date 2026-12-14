@@ -4030,17 +4030,18 @@ announce = "[install] Reticulum from the node's wheel into {source}/.venv"
 # drops all 36 Kivy .kv layouts — the app then exits at window creation (verified).
 # Reproducing upstream's release build needs their dev layout (sibling Reticulum/LXMF
 # symlinks), and patching upstream is out of scope. Pinning the VERSION keeps the
-# installed artefact deterministic; it must match the pinned checkout's __version__
-# (tests/test_reticulum_stack.py enforces that).
-argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "sbapp==1.9.2"]
+# installed artefact deterministic. The version is PyPI's sbapp release: 2.3.2 is not in
+# the pinned checkout (its sbapp/main.py says 1.9.2). Both sbapp steps name the same version
+# (tests/stacks/test_reticulum_stack.py).
+argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "sbapp==2.3.2"]
 announce = "[install] Sideband (sbapp) into {source}/.venv — pulls Kivy/numpy/pillow, ~800 MB; progress: watch {source}/.venv/lib grow"
 
 [[stack.component.build_steps]]
-# Idempotence guard: pip treats an already-present 1.9.2 as satisfied and skips it, so a
+# Idempotence guard: pip treats an already-present version as satisfied and skips it, so a
 # venv carrying a BROKEN build of the same version (e.g. an earlier `pip install .`, which
 # drops every .kv layout) survives a rebuild untouched and the app dies at window creation.
 # --no-deps keeps this to the package itself; the step above resolved the dependency tree.
-argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "--force-reinstall", "--no-deps", "sbapp==1.9.2"]
+argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "--force-reinstall", "--no-deps", "sbapp==2.3.2"]
 [[stack.component.build_steps]]
 # The -c steps still read pip's configuration, which can move WHERE they install: the venv must still run the
 # node's wheel, from the venv (rns-wheel.sh check), or the build fails here.
