@@ -1021,15 +1021,14 @@ def _read_json_state(path):
 
 
 def _durable_unlink(path):
-    """Unlink a file, then fsync its parent directory so the removal survives power loss —
-    the delete side of atomic_write's durability contract. Absent file: nothing to do."""
+    """Best-effort removal: unlink a file, then fsync its parent directory. Any error is ignored:
+    a journal that stays is finished by recover(), a stray staging file is never read. The removals
+    a journal guards are made durable by the retire sync (`_retire_journal`)."""
     try:
         os.unlink(path)
-    except FileNotFoundError:
-        return
+        _fsync_dir(os.path.dirname(path))
     except OSError:
-        return
-    _fsync_dir(os.path.dirname(path))
+        pass
 
 
 def _sha256_text(s):
@@ -1045,14 +1044,22 @@ def _sha256_file(path):
 
 
 def _fsync_dir(path):
+    """fsync a directory so its entry changes (create, rename, unlink) survive power loss.
+    Any error is raised."""
+    dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-    except OSError:
-        pass
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def _retire_journal(p):
+    """Remove the journal only after one fsync of its directory that raised no error. Every file
+    the journal guards (snapshot, staging, transition record, metadata) lives in that directory,
+    so the sync first makes the operation's earlier entry changes durable. A failed sync raises
+    and the journal stays for recover()."""
+    _fsync_dir(os.path.dirname(p["journal"]))
+    _durable_unlink(p["journal"])
 
 
 def recover(sysx, p):
@@ -1086,7 +1093,7 @@ def _recover_apply(sysx, p, j):
         # No promotion happened; discard any partial staging and keep the OLD canonical snapshot.
         if staged:
             _durable_unlink(staged)
-        _durable_unlink(p["journal"])
+        _retire_journal(p)
         return True
     if phase == "snapshot-staged":
         canon_hash = _sha256_file(p["snapshot"])
@@ -1100,7 +1107,7 @@ def _recover_apply(sysx, p, j):
                 _write_transition(p, j["transition"])
             if staged:
                 _durable_unlink(staged)
-            _durable_unlink(p["journal"])
+            _retire_journal(p)
             return True
         # NOT promoted -> the canonical snapshot is still the OLD one. Roll back: discard staging,
         # reload the old ruleset (or tear down a first-install table that has no old snapshot).
@@ -1115,7 +1122,7 @@ def _recover_apply(sysx, p, j):
                 st, _ = live_table_state(sysx, f"lhpc-owned:{meta['ownership_id']}")
                 if st == "ours":
                     sysx.run(["nft", "destroy", "table", TABLE_FAMILY, TABLE_NAME])
-        _durable_unlink(p["journal"])
+        _retire_journal(p)
         return True
     return False                           # unknown phase -> fail closed
 
@@ -1159,17 +1166,18 @@ def _finish_reset(sysx, p, j):
         cleared = after == "absent"
     # state in ('not-owned', 'error'): do NOT destroy and do NOT delete the ownership record.
     if cleared:
-        for key in ("snapshot", "transition", "meta", "receipt"):
-            _durable_unlink(p[key])
-    _durable_unlink(p["journal"])                          # the op is resolved either way
+        for key in ("snapshot", "transition", "meta"):
+            _remove_state_file(p[key])                     # raises: the journal stays, recovery retries
+        _durable_unlink(p["receipt"])                      # tmpfs status file, best-effort
+    _retire_journal(p)                                     # the op is resolved either way
     return cleared
 
 
 def _locked(sysx, p, wait, run):
     """Run one operation's body under the operation lock: a held lock -> EXIT_BUSY (op_check
     never waits); an interrupted earlier operation is first finished or rolled back by
-    `recover()`, and one it cannot settle -> EXIT_INTERNAL (fail closed); the lock is always
-    released."""
+    `recover()`, and one it cannot settle -> EXIT_INTERNAL (fail closed); an OSError of the
+    operation or its recovery -> one line and EXIT_INTERNAL; the lock is always released."""
     lock = OperationLock(p["lock"])
     if not lock.acquire(wait=wait):
         return EXIT_BUSY
@@ -1177,6 +1185,10 @@ def _locked(sysx, p, wait, run):
         if not recover(sysx, p):
             return EXIT_INTERNAL
         return run()
+    except OSError as exc:
+        print(f"firewall operation failed ({exc.strerror or exc}); if a journal remains, "
+              "the next firewall check will retry recovery")
+        return EXIT_INTERNAL
     finally:
         lock.release()
 
@@ -1257,14 +1269,13 @@ def _transition_record_ok(record):
     return not errors
 
 
-def _remove_transition(path):
-    """Remove the transition record; any error but its absence is raised, so the journal stays
-    and the recovery retries the removal."""
+def _remove_state_file(path):
+    """Remove one state file of the etc directory; any error but its absence is raised, so the
+    journal stays and the recovery retries the removal. The retire sync makes the removal durable."""
     try:
         os.unlink(path)
     except FileNotFoundError:
-        return
-    _fsync_dir(os.path.dirname(path))
+        pass
 
 
 def _write_transition(p, record):
@@ -1272,7 +1283,7 @@ def _write_transition(p, record):
     if record:
         atomic_write(p["transition"], json.dumps(record, sort_keys=True), 0o644)
     else:
-        _remove_transition(p["transition"])
+        _remove_state_file(p["transition"])
 
 
 def _transition_sets(old_cand, new_cand, carried):
@@ -1438,19 +1449,18 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             # previous verified receipt beside a failed apply.
             write_receipt(sysx, "error", detail, snap["intent_hash"], snap["model_hash"],
                           list_foreign_tables(sysx) or [], run_dir=run_dir)
-            _durable_unlink(p["journal"])
+            _retire_journal(p)
             print(detail)
             return EXIT_FAIL
-        # PROMOTE: atomic rename staged -> canonical, then fsync the directory.
+        # PROMOTE: atomic rename staged -> canonical; the retire sync below makes it durable.
         os.replace(staged, p["snapshot"])
-        _fsync_dir(etc_dir)
         _write_transition(p, record)
         # Receipt before journal, as on the failure path: while the journal exists the controller reads
         # the integration as partial; a receipt write that fails leaves the journal for recover().
         write_receipt(sysx, "verified", "", snap["intent_hash"], snap["model_hash"],
                       list_foreign_tables(sysx) or [], transitional=transitional,
                       run_dir=run_dir)
-        _durable_unlink(p["journal"])
+        _retire_journal(p)
         print("applied and live-verified" + (" (TRANSITIONAL — after the listener move, run the "
               "firewall cleanup command shown on the Firewall page)" if transitional else ""))
         return EXIT_OK

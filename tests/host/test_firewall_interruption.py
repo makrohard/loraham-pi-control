@@ -3,9 +3,9 @@
 The root helper's apply (`firewall_helper.op_apply`) journals `firewall.journal.json` (begin),
 writes the new snapshot to a staging name, journals `snapshot-staged`, loads and verifies the
 live table, promotes the staging file over the canonical snapshot, records or drops the
-transition file, removes the journal and writes the receipt `check.json` and its log line. The helper writes with
-its own `atomic_write`, `_durable_unlink` and `os.replace` (it imports nothing from lhpc), which
-the harness gates. Each case fails ONE write (disk full, I/O error, Ctrl-C) while a changed
+transition file, writes the receipt `check.json` and its log line, syncs the etc directory and
+removes the journal. The helper writes with its own `atomic_write`, `_durable_unlink`, `os.replace`
+and `os.unlink` and syncs with `_fsync_dir` (it imports nothing from lhpc), which the harness gates. Each case fails ONE write (disk full, I/O error, Ctrl-C) while a changed
 candidate replaces an applied one, and proves: the next check (`op_check`, the timer's and the
 boot loader's entry, which run `recover()` first) leaves no journal or staging file and a live
 table that is the canonical snapshot — old or new, never a mix — with a `verified` receipt, and
@@ -13,7 +13,9 @@ the same apply then succeeds.
 """
 from __future__ import annotations
 
+import errno
 import json
+import os
 
 import pytest
 
@@ -24,9 +26,10 @@ from lhpc.core import firewall_helper as fh
 pytestmark = pytest.mark.safety("firewall-fail-closed")
 
 # The record removal is the helper's own os.unlink (gated inside it, so its error handling runs);
-# its error is raised, unlike the other removals'.
+# its error is raised, unlike the best-effort `_durable_unlink` removals'. The etc-directory sync
+# before the journal removal raises too.
 RAW = [(fh, "atomic_write"), (fh, "_durable_unlink", lambda e: None), (fh, "os.replace"),
-       (fh, "os.unlink")]
+       (fh, "os.unlink"), (fh, "_fsync_dir")]
 # The re-apply's durable writes, in order (firewall_helper.py `op_apply`).
 POINTS = [
     ("firewall_helper.atomic_write", "etc/firewall.journal.json"),               # begin
@@ -36,6 +39,7 @@ POINTS = [
     ("firewall_helper.atomic_write", "etc/firewall.transition.json"),
     ("firewall_helper.atomic_write", "run/check.json"),                          # the receipt
     ("firewall_helper.atomic_write", "run/firewall.log"),                        # its log line
+    ("firewall_helper._fsync_dir", "etc"),                                       # the retire sync
     ("firewall_helper._durable_unlink", "etc/firewall.journal.json"),           # then the journal (G2 NOTE b)
 ]
 
@@ -117,6 +121,42 @@ def box(tmp_path, monkeypatch):
                                     run_dir=str(run)), etc, run
 
 
+# best-effort points: an OSError there is swallowed and the apply goes on
+LOG_LINE = POINTS.index(("firewall_helper.atomic_write", "run/firewall.log"))
+JOURNAL_REMOVAL = len(POINTS) - 1
+
+
+@pytest.fixture
+def failing_os(monkeypatch):
+    """`failing_os(name, target)` makes EVERY `os.<name>` call on `target` fail with EIO (a failing
+    SD card) until `failing_os(name, None)`; the helper's own error handling decides. `target` is
+    matched by device and inode: a path for `unlink`, the open directory for `fsync`."""
+    targets = {}
+
+    def ident(x):
+        st = os.fstat(x) if isinstance(x, int) else os.stat(x)
+        return st.st_dev, st.st_ino
+
+    def gate(name, real):
+        def call(x, *args, **kwargs):
+            if targets.get(name) is not None:
+                try:
+                    hit = ident(x) == ident(targets[name])
+                except OSError:
+                    hit = False
+                if hit:
+                    raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return real(x, *args, **kwargs)
+        return call
+
+    for name in ("fsync", "unlink"):
+        monkeypatch.setattr(os, name, gate(name, getattr(os, name)))
+
+    def switch(name, target):
+        targets[name] = target
+    return switch
+
+
 def _settled(nft, etc, run):
     """No journal, staging or temp file; the live table is the canonical snapshot; the receipt
     says verified. Returns the snapshot's intent hash."""
@@ -138,10 +178,27 @@ def test_the_reapply_writes_exactly_the_pinned_points(tmp_path, box):
 
 @pytest.mark.parametrize("failure", sorted(FAILURES))
 @pytest.mark.parametrize("point", range(len(POINTS)), ids=[f"{w}:{p}" for w, p in POINTS])
-def test_an_interrupted_apply_recovers_and_retries(tmp_path, box, point, failure):
+def test_an_interrupted_apply_recovers_and_retries(tmp_path, box, point, failure, failing_os):
     nft, apply, etc, run = box
     v1, v2 = fw.intent_hash(V1), fw.intent_hash(V2)
-    run_interrupted(tmp_path, apply, fail_at=point, exc=FAILURES[failure], raw=RAW)
+    _, outcome = run_interrupted(tmp_path, apply, fail_at=point, exc=FAILURES[failure], raw=RAW)
+    journal = etc / "firewall.journal.json"
+    swallowed = failure != "KeyboardInterrupt" and point in (LOG_LINE, JOURNAL_REMOVAL)
+    # the journal is retired only after every step before it succeeded (the begin write at
+    # point 0 fails before any journal exists)
+    if point >= 1 and not (swallowed and point == LOG_LINE):
+        assert journal.exists()
+    if failure == "KeyboardInterrupt":
+        assert isinstance(outcome, KeyboardInterrupt)
+    else:   # a propagated OSError is one line + EXIT_INTERNAL; a swallowed one lets the apply finish
+        assert outcome == (fh.EXIT_OK if swallowed else fh.EXIT_INTERNAL)
+    if journal.exists():
+        # the recovery, too, keeps the journal while the etc directory cannot be synced
+        failing_os("fsync", etc)
+        rc = fh.op_check(nft, etc_dir=str(etc), run_dir=str(run))
+        assert journal.exists()
+        assert rc == fh.EXIT_INTERNAL
+        failing_os("fsync", None)
 
     # (a)+(b) the next check recovers: old or new ruleset whole, live == canonical, verified
     assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
@@ -226,3 +283,92 @@ def test_a_cut_record_removal_is_finished_by_the_recovery(tmp_path, box, failure
     assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
     _settled(nft, etc, run)
     assert not record.exists()
+
+
+def test_a_cleanup_apply_keeps_its_journal_until_the_etc_directory_is_synced(tmp_path, box, monkeypatch,
+                                                                            failing_os):
+    # The record is already removed when the sync fails; the recovery finds it absent and must
+    # still sync before the journal goes.
+    nft, _apply, etc, run = box
+    apply = _applier(tmp_path, nft, etc, run)
+    record, journal = etc / "firewall.transition.json", etc / "firewall.journal.json"
+    assert apply(_proxy(8443, "10.0.0.0/8"), "c1.json") == fh.EXIT_OK
+    assert apply(_proxy(9444, "192.168.178.0/24"), "c2.json") == fh.EXIT_OK
+    assert record.exists()
+    real_run = nft.run
+
+    def run_cmd(argv, timeout=30.0, stdin_text=None):
+        if argv[:2] == ["nft", "-f"]:
+            failing_os("fsync", etc)            # from the live load on (journal written) the etc sync fails
+        return real_run(argv, timeout, stdin_text)
+    monkeypatch.setattr(nft, "run", run_cmd)
+    rc = apply(_proxy(9444, "192.168.178.0/24"), "c2.json", cleanup=True)
+    assert journal.exists() and not record.exists()
+    assert rc == fh.EXIT_INTERNAL
+    rc = fh.op_check(nft, etc_dir=str(etc), run_dir=str(run))
+    assert journal.exists()
+    assert rc == fh.EXIT_INTERNAL
+    monkeypatch.setattr(nft, "run", real_run)
+    failing_os("fsync", None)
+    assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    _settled(nft, etc, run)
+    assert not record.exists()
+
+
+def test_a_failed_apply_keeps_its_journal_until_the_etc_directory_is_synced(box, monkeypatch, failing_os):
+    nft, apply, etc, run = box
+    journal, v1_text, real_run = etc / "firewall.journal.json", nft.loaded, nft.run
+
+    def run_cmd(argv, timeout=30.0, stdin_text=None):
+        if argv[:2] == ["nft", "-f"] and stdin_text != v1_text:
+            failing_os("fsync", etc)            # v2's load fails; from here the etc sync fails too
+            return 1, "", "Error: load failed"
+        return real_run(argv, timeout, stdin_text)
+    monkeypatch.setattr(nft, "run", run_cmd)
+    rc = apply()
+    assert journal.exists()
+    assert rc == fh.EXIT_INTERNAL
+    assert json.loads((run / "check.json").read_text())["verdict"] == "error"
+    failing_os("fsync", None)
+    assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK    # rolled back
+    assert _settled(nft, etc, run) == fw.intent_hash(V1)
+
+
+def _reset_files(etc, run):
+    return [n for n in ("firewall.snapshot.json", "firewall.transition.json", "firewall.meta.json",
+                        "firewall.journal.json") if (etc / n).exists()] + (
+        ["check.json"] if (run / "check.json").exists() else [])
+
+
+def test_a_reset_keeps_its_journal_until_the_etc_directory_is_synced(box, failing_os):
+    nft, _apply, etc, run = box
+    journal = etc / "firewall.journal.json"
+    meta = json.loads((etc / "firewall.meta.json").read_text())
+    journal.write_text(json.dumps({"op": "reset", "phase": "begin", "meta": meta}))  # a cut reset
+    failing_os("fsync", etc)
+    rc = fh.op_check(nft, etc_dir=str(etc), run_dir=str(run))
+    assert journal.exists()
+    assert rc == fh.EXIT_INTERNAL
+    failing_os("fsync", None)
+    fh.op_check(nft, etc_dir=str(etc), run_dir=str(run))        # finishes the reset
+    assert not journal.exists() and not (etc / "firewall.meta.json").exists()
+    assert nft.loaded is None
+
+
+def test_a_reset_keeps_its_journal_while_a_state_file_cannot_be_removed(box, failing_os, capsys):
+    nft, _apply, etc, run = box
+    snapshot, journal = etc / "firewall.snapshot.json", etc / "firewall.journal.json"
+    failing_os("unlink", snapshot)
+    rc = fh.op_reset(nft, etc_dir=str(etc), run_dir=str(run))
+    assert journal.exists() and snapshot.exists()
+    assert rc == fh.EXIT_INTERNAL
+    assert "firewall operation failed (" in capsys.readouterr().out
+    failing_os("unlink", None)
+    fh.op_check(nft, etc_dir=str(etc), run_dir=str(run))        # finishes the reset
+    assert _reset_files(etc, run) == ["check.json"]             # the check's own receipt only
+
+
+def test_a_failed_directory_sync_is_raised(tmp_path, failing_os):
+    failing_os("fsync", tmp_path)
+    with pytest.raises(OSError):
+        fh._fsync_dir(str(tmp_path))

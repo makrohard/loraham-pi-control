@@ -1151,7 +1151,7 @@ def test_an_error_receipt_published_after_the_status_read_refuses(tmp_path, monk
     assert not _gate(svc, "meshtastic", "r1")[0]
 
 
-def test_a_successful_apply_writes_its_receipt_before_it_removes_the_journal(tmp_path, monkeypatch):
+def test_a_successful_apply_writes_its_receipt_before_it_removes_the_journal(tmp_path, monkeypatch, capsys):
     # G2 NOTE b (the coordinator: must-fix, the plan's order): red on 254d9e10, where the journal went first; a receipt
     # write that fails now leaves the journal, so the integration reads partial and recover() finishes the apply
     lab = _box(tmp_path, monkeypatch, console=False)
@@ -1164,8 +1164,8 @@ def test_a_successful_apply_writes_its_receipt_before_it_removes_the_journal(tmp
             raise OSError("the receipt write failed")
         return real(sysx, verdict, *a, **k)
     monkeypatch.setattr(fh, "write_receipt", barrier)
-    with pytest.raises(OSError):
-        lab.apply()
+    assert lab.apply() == fh.EXIT_INTERNAL             # one line naming the cause, no traceback
+    assert "the receipt write failed" in capsys.readouterr().out
     assert seen == [(True, "partial")], seen
     assert os.path.exists(fw.JOURNAL_DEST) and not _gate(lab.svc(), "meshtastic", "r3")[0]
 
