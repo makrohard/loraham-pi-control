@@ -20,7 +20,7 @@ From a freshly flashed card to running stacks, in order.
 Raspberry Pi Imager: pick your **model**, **Raspberry Pi OS Lite (64-bit)**, and set **hostname,
 username, Wi-Fi + country, enable SSH** before flashing.
 
-<details><summary><em>Headless fallback — if the imager's first-boot customisation doesn't apply (observed repeatedly)</em></summary>
+<details><summary><em>Headless fallback — if the imager's first-boot customisation doesn't apply</em></summary>
 
 On the Pi, with keyboard and screen:
 
@@ -208,8 +208,12 @@ unsynchronised, tick **Accept unverified clock** ([clock gate](webserver.md#the-
    radios of step 7, installed or not.
 3. **… → LHPC Webserver** — Scheme, Access mode, Allowed CIDRs and Confirm as above, with **Bind** `0.0.0.0`;
    last, because it is the page you are working in. Its **IP SANs** must name every address you browse to (on
-   an AP box add `10.42.0.1`), then re-issue with `lhpc webserver tls-renew`: Apply re-issues the certificate
-   only when the box's own LAN address is missing from it, never for another SAN.
+   an AP box add `10.42.0.1`), then re-issue the certificate
+   ([why both](webserver.md#remote-exposure-runbook)):
+
+   ```
+   lhpc webserver tls-renew
+   ```
 4. **Apply the managed firewall** on the Pi: run the two commands the panel shows
    ([firewall](firewall.md#scenarios)).
 5. **Apply** (the button, or `lhpc webserver apply`).
