@@ -51,7 +51,7 @@ GROUP_RESTART_HINT = "granted — restart the session to apply"
 GROUP_RESTART_CMD = 'loginctl terminate-user "$USER"'
 # A groups requirement the operator is not yet a member of.
 GROUP_MISSING_HINT = "not a member — grant it, then log out/in or reboot to apply"
-# A GUI-only dependency: bootstrap-deps.sh installs those only with --with-gui.
+# A missing dependency the manifest marks `gui = true`.
 GUI_MISSING_HINT = ("GUI dependencies not installed — headless-safe default; on a machine with a "
                     "display, run sudo bash bootstrap-deps.sh --spi-mode <mode> --with-gui")
 
@@ -86,7 +86,8 @@ def req_remediation(req, pending: bool) -> str:
 
 @dataclass
 class StartLaunch:
-    """Result of the raw launch only (spawn + identity record), not the component's outcome."""
+    """Result of the start's launch step (a refusal before the spawn, or the spawn and its identity record), not
+    the component's outcome."""
 
     ok: bool
     log_path: str
@@ -143,7 +144,7 @@ def current_boot_id() -> str:
     treated as "cannot prove" (conservative), never as a wildcard match."""
     # Advanced override for sandboxes/simulators: $LHPC_BOOT_ID_FILE names a file whose
     # contents stand in for the kernel boot id (so a simulated reboot can advance "this
-    # boot" for every reader). Unset (production, always) -> the raw read below,
+    # boot"). Unset (production, always) -> the raw read below,
     # byte-identical; a set-but-missing file also falls back (a provable boot id).
     boot_file = os.environ.get("LHPC_BOOT_ID_FILE")
     if boot_file:
@@ -184,7 +185,7 @@ class Lifecycle:
         self.system = system
         # Default spawn opens the start log through the anchored runtime-FS API; tests
         # inject their own `spawn` (the seam is preserved). A provider's `wrap_spawn` wraps
-        # that default (the one call that bypasses the command runner); production passes none.
+        # that default; production passes none.
         self._spawn = spawn if spawn is not None else (
             wrap_spawn(self._real_spawn) if wrap_spawn is not None else self._real_spawn)
         # Which of a component's DECLARED endpoints exist for the launch being stopped — the
@@ -238,9 +239,7 @@ class Lifecycle:
         """Resolve a requirement's file path: substitute `{runtime}` (the runtime root) so a require can
         verify a MANAGED in-root artifact (`{runtime}/build/tool-cache/...`, `{runtime}/build/tools/...`)
         and `{multiarch}` (the Debian multiarch triple, so a shared-library require is truthful on any
-        architecture — on the Pi it resolves to exactly the old aarch64 literal), then expanduser for a
-        per-user tool path (`~/.espressif`). Best-effort — an unset HOME leaves `~` literal, and the PATH
-        `cmd` probe stays a reliable escape hatch/operator override."""
+        architecture), then expanduser for a per-user tool path (`~/.espressif`)."""
         return os.path.expanduser(path.replace("{runtime}", str(self.paths.runtime_root))
                                   .replace("{multiarch}", _MULTIARCH))
 
@@ -272,17 +271,10 @@ class Lifecycle:
                     missing.append(req)
                 continue
             if req.check_file or req.cmd:
-                # Satisfied if EITHER resolves: the binary is on PATH (`cmd`), OR the file exists
-                # (`check_file`, expanduser'd for a per-user tool path like the Espressif qemu under
-                # ~/.espressif). This mirrors a tool whose launcher resolves PATH > a fixed path (e.g.
-                # meshcom run.sh: --qemu > PATH > ~/.espressif), so a copy on PATH counts even when the
-                # fixed path is absent (and vice-versa). A require with only one of the two keys behaves
-                # exactly as before. expanduser is best-effort: a wrong/unset HOME just falls back to the
-                # PATH probe, so a PATH install is always a reliable escape hatch.
-                # PATH, plus the sbin dirs explicitly. A DAEMON installs to /usr/sbin (gpsd does),
-                # which is not on a non-root user's PATH and is absent from a systemd user unit's
-                # PATH entirely. Probing the standard sbin locations
-                # is what "is this tool present" honestly means for a system daemon.
+                # Satisfied if EITHER resolves: `cmd` on PATH or in the sbin dirs (a daemon such as gpsd
+                # installs to /usr/sbin, which a non-root user's PATH may lack), OR `check_file` exists
+                # (expanduser'd, for a per-user tool path like ~/.espressif). A copy on PATH counts even
+                # when the fixed path is absent, and vice versa.
                 on_path = bool(req.cmd) and (
                     shutil.which(req.cmd) is not None
                     or shutil.which(req.cmd, path="/usr/local/sbin:/usr/sbin:/sbin") is not None)
@@ -319,7 +311,7 @@ class Lifecycle:
         """Remove a stale completion marker FAIL-CLOSED before a rebuild. Returns None on success (a
         MISSING marker is the only ignored condition — it is already "not built"), else an error string.
         A present marker must be a SAFE REGULAR FILE we can remove; a symlink, directory, FIFO/device,
-        oversize/malformed content, a permission failure, or a containment/escape error all fail closed
+        oversize content, a permission failure, or a containment/escape error all fail closed
         (the caller turns this into a typed build failure BEFORE any step runs). Uses the descriptor-
         anchored O_NOFOLLOW runtime-fs primitives — no check-then-act, no symlink follow."""
         try:
@@ -394,8 +386,8 @@ class Lifecycle:
                 runtime_fs.atomic_write(self.paths, marker,
                                         BUILD_MARKER_TEXT + marker_extra, 0o644)
             except (OSError, PathContainmentError) as exc:
-                # No log_path: every step succeeded and a write of the marker or a file beside it failed, so the
-                # failure names no build step; the steps' log is named in the tail.
+                # No log_path: every step succeeded and a write of the marker, its inputs file or its revision
+                # file failed, so the failure names no build step.
                 return JobResult(name=base, state=JobState.FAILED, returncode=1,
                                  log_path="",
                                  tail=(list(last.tail) if last.tail else [])
@@ -594,7 +586,8 @@ class Lifecycle:
 
     def _terminate_unobserved(self, pid: int, launch_ident: dict | None = None,
                               kill_after: float = 0.0, sleep=time.sleep) -> bool:
-        """SIGTERM a just-spawned, unobserved session while the pid is still the launched process (start time,
+        """SIGTERM a session LHPC spawned (a just-spawned, unobserved start, or an in-flight start the operator kills)
+        while the pid is still the launched process (start time,
         pgid and sid, `_same_session`); without a complete captured launch identity nothing is signalled.
         True when cessation is verified. `kill_after` > 0 (the operator's kill) waits that grace for the
         group, reads the identity again and SIGKILLs the group, or its members one by one once the leader
@@ -695,8 +688,8 @@ class Lifecycle:
             sleep(0.1)
         return self._group_members(pgid, sid) == []
 
-    # A stopped component's process-group members that outlive its main process get this grace (or the manifest's
-    # stop_group_grace), then up to GROUP_KILL_ROUNDS SIGKILL rounds over fresh, anchored scans.
+    # After a stop's verified SIGTERM, the main process's group members that outlive it get this grace (or the
+    # manifest's stop_group_grace), then up to GROUP_KILL_ROUNDS SIGKILL rounds over fresh, anchored scans.
     GROUP_GRACE_S = 30.0
     GROUP_KILL_ROUNDS = 3
     GROUP_KILL_WAIT_S = 1.0
@@ -913,12 +906,12 @@ class Lifecycle:
 
     def _gps_enabled_for(self, stack_id: str, inst=None) -> bool:
         """The instance's saved `use_gps` switch, read from its own config file here because Lifecycle holds no
-        service reference; unset = the manifest default, unreadable = off."""
+        service reference; unset = the manifest default."""
         try:
             from .config import load_stack_config
             cfg = load_stack_config(self.paths, stack_id, inst=inst)
         except (OSError, ValueError, KeyError, AttributeError):
-            return False                                   # advisory read; never blocks a start
+            return False                                   # advisory read
         raw = str(cfg.get("use_gps", "")).strip().lower()
         if raw in ("on", "off"):
             return raw == "on"
@@ -941,7 +934,7 @@ class Lifecycle:
                 plan_from_config,
             )
             plan = plan_from_config(load_config(self.paths))
-            # The stack's own switch decides whether this node reports a position.
+            # The stack's own switch can turn the plan's position off for this node.
             if stack_id and plan.enabled and not self._gps_enabled_for(stack_id, inst):
                 plan = plan.disabled_for_stack()
             # Both consumers' token sets from the SAME plan (disjoint keys) — one resolver, so
@@ -957,8 +950,8 @@ class Lifecycle:
     @staticmethod
     def required_result_leaf(binding: dict) -> str:
         """The sidecar leaf for a SYNCHRONOUS (required) post-start run, derived from the main
-        launch it belongs to. Unique per launch — a new launch writes a NEW leaf, so nothing
-        pre-existing is ever removed and a previous launch's file is simply never looked up.
+        launch it belongs to. Unique per launch: a new launch writes a NEW leaf and never looks up a
+        previous launch's file.
         Hashed so an arbitrary launch id can never shape a filename."""
         import hashlib
         lid = str((binding or {}).get("main_launch_id", ""))
@@ -1448,21 +1441,22 @@ class Lifecycle:
                               summary=summary, details=tuple(details) + tuple(post_notes),
                               pid=(killed[0] if killed else None))
         recs = self.owned_records(comp.id, band, rid=rid)
-        # B5 M8: a node member's record carries its owner's pid and pgid: never signalled here. It goes with its owner's
+        # A node member's record carries its owner's pid and pgid: never signalled here. It goes with its owner's
         # stop; alone it is refused (its stop disconnects it from the running node instead).
         from .instances import MEMBER_OF
         members, recs = [r for r in recs if r.get(MEMBER_OF)], [r for r in recs if not r.get(MEMBER_OF)]
         if members and not recs:
             return result(Outcome.MANUAL_REQUIRED, f"{comp.id} on {members[0].get('rid', '?')} is a member of the node on "
                           f"{members[0][MEMBER_OF]}: never signalled — its stop disconnects it from the node")
-        # 7c2b: one instance's stop verifies ITS endpoints (127.0.0.1:8011), never another instance's that still serve.
+        # One instance's stop verifies ITS endpoints (127.0.0.1:8011), never another instance's that still serve.
         ep_comp = comp if endpoints is None else dataclasses.replace(comp, endpoints=tuple(endpoints))
         if not recs:
             # No ownership record. A matching foreign process is MANUAL_REQUIRED; a
             # lingering readiness endpoint means the stop is NOT verified (never claim
             # ALREADY_STOPPED while a ready=true endpoint is still present).
             if comp.process is not None:
-                pm = probe_process(self.system, comp.process, instance=token)    # this instance's own
+                # with a token, this instance's own; without one, every matching process
+                pm = probe_process(self.system, comp.process, instance=token)
                 # A matching process no record claims (any radio's) cannot be told apart from another instance's:
                 # the stop returns MANUAL_REQUIRED for it.
                 owned = {r.get("pid") for r in self.owned_records(comp.id, role=None)}
@@ -1631,7 +1625,7 @@ class Lifecycle:
     _INSTALL_LOG = r"(auto-install-[0-9a-f]{32}-)?(adopt|build|test)-%s(-[0-9]+)?\.log"
 
     def install_log(self, comp_id: str) -> str:
-        """UI-REORG c13 (his OPEN-UX2-2 = A): the file name of `comp_id`'s NEWEST (mtime) install log -- its clone
+        """The file name of `comp_id`'s NEWEST (mtime) install log -- its clone
         (`adopt-`), build or host-test log, an auto-install run's included -- or "" (start/post logs never)."""
         pat = re.compile(self._INSTALL_LOG % re.escape(comp_id))
         try:
@@ -1684,7 +1678,7 @@ class Lifecycle:
             p = Path(path)
             if p.exists():
                 return str(p), tail_log(p, lines)
-        # A radio's caller (the log page's ?radio=, W4) wants that instance's start log; a radio-less
+        # A radio's caller (the log page's ?radio=) wants that instance's start log; a radio-less
         # `lhpc logs <comp>` wants the NEWEST job log across start/build/test — so it resolves to the
         # very file a just-finished build wrote, matching the [log] line the job announced.
         from . import radios
@@ -1754,15 +1748,14 @@ class Lifecycle:
     def raw_socket(self, band: str) -> str:
         from .daemon_control import _prefer_run_socket
         key = radio_start.socket_key(self.paths, band)
-        if not key:                                                    # the band has no socket
+        if not key:                                    # the list names no one radio for the band: no socket to name
             return ""
         name = f"lora-{key}" if key != band else f"lora{band}"
         return _prefer_run_socket(self.system, f"{name}.sock")
 
     def _stats_txok(self, band: str) -> int | None:
         """Read the daemon's TXOK counter through the bounded CONF parser
-        (`daemon_control._query`): an oversized/malformed/truncated STATS response
-        fails closed to None rather than being parsed raw."""
+        (`daemon_control._query`): an oversized or malformed STATS response fails closed to None."""
         from . import daemon_control
         try:
             stats = daemon_control._query(self.system, radio_start.socket_key(self.paths, band), b"GET STATS\n", "STATS")
