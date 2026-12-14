@@ -1257,12 +1257,22 @@ def _transition_record_ok(record):
     return not errors
 
 
+def _remove_transition(path):
+    """Remove the transition record; any error but its absence is raised, so the journal stays
+    and the recovery retries the removal."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return
+    _fsync_dir(os.path.dirname(path))
+
+
 def _write_transition(p, record):
     """Write the transition record, or remove it when the apply left no transition."""
     if record:
         atomic_write(p["transition"], json.dumps(record, sort_keys=True), 0o644)
-    elif os.path.exists(p["transition"]):
-        _durable_unlink(p["transition"])
+    else:
+        _remove_transition(p["transition"])
 
 
 def _transition_sets(old_cand, new_cand, carried):

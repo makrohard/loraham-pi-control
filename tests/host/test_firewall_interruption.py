@@ -23,7 +23,10 @@ from lhpc.core import firewall_helper as fh
 
 pytestmark = pytest.mark.safety("firewall-fail-closed")
 
-RAW = [(fh, "atomic_write"), (fh, "_durable_unlink", lambda e: None), (fh, "os.replace")]
+# The record removal is the helper's own os.unlink (gated inside it, so its error handling runs);
+# its error is raised, unlike the other removals'.
+RAW = [(fh, "atomic_write"), (fh, "_durable_unlink", lambda e: None), (fh, "os.replace"),
+       (fh, "os.unlink")]
 # The re-apply's durable writes, in order (firewall_helper.py `op_apply`).
 POINTS = [
     ("firewall_helper.atomic_write", "etc/firewall.journal.json"),               # begin
@@ -198,20 +201,28 @@ def test_interrupted_record_writes_never_reopen_a_narrowed_scope(tmp_path, box):
             if r["action"] == "accept" and r.get("port") == 8443] == [narrow]
 
 
-def test_a_cut_record_removal_is_finished_by_the_recovery(tmp_path, box):
-    # The cleanup apply removes the record at the slot where a transitional apply writes it;
-    # a crash there must not leave the record beside the non-transitional snapshot.
+@pytest.mark.parametrize("failure", sorted(FAILURES))
+def test_a_cut_record_removal_is_finished_by_the_recovery(tmp_path, box, failure):
+    # The cleanup apply removes the record at the slot where a transitional apply writes it.
+    # A crash or an error there, and again in the first recovery, keeps the journal until a
+    # recovery has removed the record.
     nft, _apply, etc, run = box
     apply = _applier(tmp_path, nft, etc, run)
-    record = etc / "firewall.transition.json"
+    record, journal = etc / "firewall.transition.json", etc / "firewall.journal.json"
+    removal = ("os.unlink", "etc/firewall.transition.json")
     assert apply(_proxy(8443, "10.0.0.0/8"), "c1.json") == fh.EXIT_OK
     assert apply(_proxy(9444, "192.168.178.0/24"), "c2.json") == fh.EXIT_OK
     assert record.exists()
     slot = POINTS.index(("firewall_helper.atomic_write", "etc/firewall.transition.json"))
     log, _ = run_interrupted(tmp_path, lambda: apply(_proxy(9444, "192.168.178.0/24"), "c2.json",
                                                      cleanup=True),
-                             fail_at=slot, exc=FAILURES["KeyboardInterrupt"], raw=RAW)
-    assert log[slot] == ("firewall_helper._durable_unlink", "etc/firewall.transition.json")
+                             fail_at=slot, exc=FAILURES[failure], raw=RAW)
+    assert log[slot] == removal
+    assert record.exists() and journal.exists()
+    log, _ = run_interrupted(tmp_path, lambda: fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)),
+                             fail_at=0, exc=FAILURES[failure], raw=RAW)
+    assert log[0] == removal                                    # the recovery's first write
+    assert record.exists() and journal.exists()
     assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
     _settled(nft, etc, run)
     assert not record.exists()
