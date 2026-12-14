@@ -90,6 +90,9 @@ jobs:
       - name: Ruff (tests — fatal errors only)
         run: ruff check tests --select F,E9
 
+      - name: Vulture (dead code, 100 % confidence; kept names in the whitelist)
+        run: vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py
+
       - name: House rules (a HARD line fails; WARN lines are the reviewer's)
         # git only, not the interpreter: one matrix leg is enough
         if: matrix.python-version == '3.11'

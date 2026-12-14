@@ -27,6 +27,8 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
   - `requirements.txt` is complete: a clean venv installs from the lock alone, hash-checked, then
     `pip check`, the web app import and `lhpc --version`
   - `ruff check lhpc testlab` (the frozen ruleset) and `ruff check tests --select F,E9`
+  - `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py`: no dead code; a name
+    kept on purpose goes in the whitelist with its reason
   - on the 3.11 leg only: the house-rules check over the pushed range ([Policy](#policy))
   - `python -m pytest -q -rfEs -n auto --dist loadfile --cov=lhpc --cov-branch`: the whole suite in
     parallel processes, no `-m` lane; branch
@@ -122,7 +124,7 @@ repositories.
 ## Policy
 
 - **Freeze the config, float the tool.** Dev tools are unpinned (`pytest`, `ruff`, `bandit`,
-  `pytest-cov`, `pytest-xdist`, `zstandard`); ruff's rules are pinned in `[tool.ruff.lint] select`/`ignore`,
+  `pytest-cov`, `pytest-xdist`, `zstandard`, `vulture`); ruff's rules are pinned in `[tool.ruff.lint] select`/`ignore`,
   bandit runs `-lll`. When a tool complains, fix the code or change the config with a reason;
   never re-pin the tool.
 - **`-m contract` states what LHPC promises; the full suite protects it.** What to tag:

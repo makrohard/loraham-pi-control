@@ -327,6 +327,7 @@ What a machine enforces today. The checker's other rows (changelog, docs, attrib
 | `tests/af_unix_path_guard.py` (+ its copies in `testlab/tests/`, `lhpc/data/meshcore_host/tests/`) | a literal absolute AF_UNIX path under the basetemp in a bind/connect/connect_ex of the test process, also when the code under test catches the refusal (C9) | test |
 | `tests/af_unix_path_guard.py` (this tree only) | a TCP connect/connect_ex of the test process to a host other than `localhost` or a loopback literal, also when caught (D6) | test |
 | ruff | `ruff check lhpc testlab`; `ruff check tests --select F,E9` | CI |
+| vulture | `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py` (kept names: the whitelist) | CI |
 
 CI runs the checker from the floor commit in `.github/workflows/ci.yml` (`HR_FLOOR`) over the pushed range. The floor moves, in a
 commit of its own, to a commit that changes the checker: the checker at a range's base is the authoritative one,
