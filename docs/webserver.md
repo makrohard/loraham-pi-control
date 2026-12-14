@@ -44,8 +44,7 @@ lhpc webserver start-service                      # generate + validate config, 
 The Debian package starts a root `nginx.service`; `bootstrap-deps.sh` disables it (LHPC uses the
 binary only, through the rootless `lhpc-nginx` user unit). `start-service` is the
 **only** path that starts nginx (it uses `systemctl --user` and refuses to run from a managed
-unit). The console is then at `https://127.0.0.1:8443/`; until then, `lhpc web` serves it at
-`http://127.0.0.1:8770/`.
+unit). The console is then at `https://127.0.0.1:8443/`; until then, [`lhpc web`](cli.md#web) serves it.
 
 ## Access modes
 
@@ -159,17 +158,15 @@ lhpc webserver apply
   `no-auth` or an `http` `--scheme` need `enable-remote-danger`.
 - `--port`: `0` = not proxied (omitted: the saved port is kept). An unsaved page `<page>@rN` is suggested
   8444 + its kind's index + 133 × (N − 1), the kinds graywolf 0, meshcom 1, meshcore 2, meshtastic 3, reticulum 4,
-  meshcore-meshcore-node 5 (r1 on 433, r2 on 868: graywolf@r1 `8444`, meshcom@r1 `8445`, meshtastic@r1 `8447`,
-  graywolf@r2 `8577`, meshcore@r2 `8579`, meshtastic@r2 `8580`, reticulum@r2 `8581`, meshcore-meshcore-node@r2
-  `8582`); a taken port moves it to the next free one, and none free is refused by name. While a stack's settings
-  file does not read, no port is suggested and a save is refused, naming the file. A saved port never moves; any
-  free port ≥ 1024 works.
+  meshcore-meshcore-node 5 (meshtastic@r2: 8444 + 3 + 133 = `8580`); a taken port moves it to the next free one,
+  and none free is refused by name. While a stack's settings file does not read, no port is suggested and a save
+  is refused, naming the file. A saved port never moves; any free port ≥ 1024 works.
 - `--access-mode` (alias `--auth`) takes the console's values and the same client certificates.
   Pass it explicitly: a page whose stored policy is `no-auth` otherwise refuses with *elevated
   confirmation required*.
 - Pages come from the manifests: every component with a client http/https web endpoint is a page
   with its own port, policy and listener. A stack's first page is addressed by `<stack>@<rid>`,
-  further pages by `<stack>-<component>@<rid>`. Today: graywolf, meshcom, meshtastic, reticulum
+  further pages by `<stack>-<component>@<rid>`. Pages: graywolf, meshcom, meshtastic, reticulum
   (MeshChat) and meshcore (`meshcore@<rid>` = MeshCore Web UI, `meshcore-meshcore-node@<rid>` = openHop
   repeater dashboard); daemon, kiss, chat and voice have none. A new page is configured only when
   you save its panel or the bulk form.
@@ -239,9 +236,7 @@ out.
 re-issues the server certificate (a WLAN join under an unverified clock skips the re-issue instead). The check runs before anything is written (for
 `reissue`, before the old certificate is revoked). The clock counts as verified when the kernel
 reports it synchronised, its estimated error is at most 1 s, and it reads no earlier than
-2025-01-01 (compiled in). File timestamps are not an input (they come from the same clock); the
-System panel's Time row uses them only as a diagnostic. This proves the clock synchronised, not
-right: a synchronised wrong source passes. Otherwise:
+2025-01-01 (compiled in). Otherwise:
 
 ```
 ERR   refusing to reissue the certificate for 'phone': the clock is not synchronised
@@ -292,11 +287,11 @@ certificates of several boxes: pick the one labelled for this box.
 `revoke` writes the CRL first, then the inventory. A failed CRL write leaves the certificate
 **active**; a failed inventory commit after it shows **`revocation-pending`** (never active);
 re-running the revoke reconciles it. A damaged inventory (`config/tls/client-ca/client-index.json`
-present but unreadable, not valid, or with an entry that lacks a text label, state or hex serial) is
-never overwritten: issue and revoke refuse until it is restored from a backup or the PKI is recreated
-(`lhpc webserver init --confirm-recreate`), and the console and `lhpc doctor` say it needs repair.
-Meanwhile the CRL refresh re-signs the current CRL's revocations unchanged, so no valid client is
-locked out and nothing revoked comes back; with no readable current CRL it refuses.
+unreadable or not valid) is never overwritten: issue and revoke refuse until it is restored from a
+backup or the PKI is recreated (`lhpc webserver init --confirm-recreate`); the console and
+`lhpc doctor` say it needs repair. Meanwhile the CRL refresh re-signs the current CRL's revocations
+unchanged, so no valid client is locked out and nothing revoked comes back; with no readable current
+CRL it refuses.
 
 `revoke` and `reissue` reload nginx: NEW connections with the old certificate are refused; one
 already established may finish. If the reload fails, the command fails (exit 1, red in the
@@ -313,14 +308,8 @@ client certificate ("400 The SSL certificate error"). Beyond this and normalisat
 is regenerated automatically.
 
 **The access log** (`logs/nginx-access.log`) records every non-2xx/3xx request and, on the console
-and on the stack web UIs, the first request of each TLS connection that made a full handshake with a
-verified client certificate, with that certificate's subject (`CN=<label>`) as the user in nginx's
-`combined` layout. Later requests on the same connection are not logged, and neither is a connection
-that resumes an earlier one's TLS parameters (within `ssl_session_timeout`, 10 minutes, of the same
-nginx process), although nginx knows its certificate there. A visit logs a line whenever a new
-connection needs a full handshake (after 10 minutes, after an nginx reload or restart). The user field is
-the certificate's whole subject; LHPC's labels are filename-safe, but a certificate whose subject
-contains spaces would break a parser that expects one token there.
+and on the stack web UIs, the first request of each TLS connection with a full handshake and a
+verified client certificate, with its subject (`CN=<label>`) as the user in nginx's `combined` layout.
 
 ## Verifying effective state
 
@@ -347,11 +336,8 @@ active. It then reloads (or, for a bind change, restarts) the running LHPC-owned
 success only once the listeners match the desired exposure.
 
 - **Bind change** (loopback ↔ `0.0.0.0`, console or proxy): a reload cannot rebind a held
-  socket, so `apply` restarts `lhpc-nginx`. When the running master holds the listener on the
-  old side and the applied snapshot shows it on the same port, it restarts without reloading
-  first; otherwise it reloads first, which may log `bind() … failed` lines. From the console the
-  restart goes through the managed watcher (`lhpc-nginx-restart.path`): the console cannot
-  command systemd, it writes a request marker. If the console does not come back:
+  socket, so `apply` restarts `lhpc-nginx` (it may log `bind() … failed` lines first). If the
+  console does not come back:
   `systemctl --user restart lhpc-nginx lhpc-web` from an operator shell.
 - **nginx not running**: `apply` reports **"the nginx service is not active — repair it from a shell"** and starts
   nothing; start it from an operator shell with `lhpc webserver start-service` (or
@@ -363,9 +349,8 @@ cleared, mode/CIDRs kept). It never deletes CA keys, certificates, the CRL, revo
 `.p12` exports or the session secret. A reload cannot move a console nginx holds on `0.0.0.0` back
 to loopback, so from an operator shell reset then restarts `lhpc-nginx`; from the console (which
 cannot restart services) it says so, and Apply completes it. `verify` then proves the remote
-listener is gone. A box
-that came up loopback-only (firewall gate at boot): recover over an [SSH tunnel](ssh-tunnel.md)
-(the [SSH open port](firewall.md#open-ports) must be on) and re-apply.
+listener is gone. A box that came up loopback-only:
+[the firewall's boot gate](firewall.md#the-three-status-dimensions-and-why-green-is-strict).
 
 ## Local dependencies
 
@@ -374,5 +359,4 @@ that came up loopback-only (firewall gate at boot): recover over an [SSH tunnel]
   context, never from the web service. After a manual `apt install nginx`, disable the root
   service as in [first-time bootstrap](#first-time-bootstrap).
 - `lhpc-nginx.service` is one of the managed user units
-  ([deployment](deployment.md#run-it-under-systemd)); a `ConditionPathExists` on its generated
-  config keeps it off until `start-service` has produced one.
+  ([deployment](deployment.md#run-it-under-systemd)).
