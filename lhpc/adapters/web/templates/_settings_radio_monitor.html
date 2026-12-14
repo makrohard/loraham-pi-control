@@ -1,5 +1,6 @@
 {#- The daemon's ONE Monitor on the radio the Settings switch picks: in the tree each live view (daemon_views) is
-    its own closed node; on its own page (`monitor_view`) the radio and view pins, then that ONE view. -#}
+    its own closed node; on its own page (`monitor_view`) the view pins (radio pins too with more than one radio),
+    then that ONE view. -#}
 {% from "_macros.html" import daemon_badge -%}
 <details class="advcfg dblock" id="stack-settings-{{ stack.id }}--monitor" data-rid="{{ radio.rid }}" data-up="{{ '1' if radio.reachable else '0' }}">
               <summary>Monitor {{ daemon_badge(radio, live=True, rid=radio.rid, hidden=True) }}</summary>
