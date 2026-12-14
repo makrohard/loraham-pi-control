@@ -232,3 +232,53 @@ def test_no_test_raises_the_web_admission_bound():
                          for m in _ADMIT_BOUND.finditer(line)]
     assert any(path == "tests/web/test_webjob.py" and value == "0.2" for path, _n, value in seen), seen
     assert [s for s in seen if float(s[2]) >= 3.0] == [], seen
+
+
+def test_the_pyodide_probe_refuses_a_host_python_before_it_changes_the_process(monkeypatch):
+    """demo/tests/probe.py is the script of the headless Pyodide gate (demo/tests/boot.mjs), not a test. A pytest
+    run that names it imports it, and the LHPC_SYSTEM_PROVIDER it sets then hands the demo's simulated host to a
+    later ControllerService built without `system=` or `manifest_path=` in that process. On a host Python it
+    refuses before it changes the environment, sys.path or the disk."""
+    import os
+    import runpy
+    import sys
+    monkeypatch.setenv("LHPC_SYSTEM_PROVIDER", "kept")
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", "kept")
+    path0 = list(sys.path)
+    monkeypatch.setattr(sys, "path", list(path0))
+    monkeypatch.setattr(os, "makedirs", lambda *a, **k: pytest.fail("the probe wrote to the host"))
+    monkeypatch.setitem(sys.modules, "lhpc_demo.app", None)       # importing the demo app fails here
+    with pytest.raises(RuntimeError, match="Pyodide"):
+        runpy.run_path(str(repo_paths.REPO / "demo" / "tests" / "probe.py"))
+    assert os.environ["LHPC_SYSTEM_PROVIDER"] == os.environ["LHPC_RUNTIME_ROOT"] == "kept"
+    assert sys.path == path0
+
+
+_PROCESS_EFFECT = re.compile(r"os\.(environ|putenv|makedirs|chdir)\b|sys\.path\.(insert|append)\b")   # also `_os.`
+
+
+def _import_time(body):
+    """Walk import-time statement bodies, including classes; skip functions. A block header (an if/with/for test,
+    a match subject) is not scanned."""
+    for n in body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        blocks = [b for f in ("body", "orelse", "finalbody", "handlers", "cases")
+                  for b in getattr(n, f, [])]
+        yield from _import_time(blocks) if blocks else (n,)
+
+
+def test_no_script_under_a_tests_dir_changes_the_process_when_imported_but_the_probe():
+    """A script under a tests/ dir that is not a test_*.py or conftest.py runs its import-time code in the pytest
+    process when a run names it, as demo/tests/probe.py did. The probe is the one such script (its guard: the test
+    above); a new one does that work in a function. Anchored on the probe, so a scan that finds nothing fails."""
+    hits = set()
+    for top in ("tests", "testlab", "demo", "lhpc"):
+        for p in sorted((repo_paths.REPO / top).rglob("*.py")):
+            rel = p.relative_to(repo_paths.REPO)
+            if "tests" in rel.parts[:-1] and not p.name.startswith("test_") and p.name != "conftest.py":
+                src = p.read_text()
+                if any(_PROCESS_EFFECT.search(ast.get_source_segment(src, n))
+                       for n in _import_time(ast.parse(src).body)):
+                    hits.add(str(rel))
+    assert hits == {"demo/tests/probe.py"}, hits
