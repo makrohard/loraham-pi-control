@@ -22,7 +22,7 @@ ALLOWED: dict = {
     # word: {(file, stripped line text): count}  # reason
     "up states": {},
     "radio id": {},
-    "utc stamp": {   # module budget at its limit: the import line would wrap (plan R-F): stays
+    "utc stamp": {   # module budget at its limit: the import line would wrap: stays
         ("lhpc/core/service_auto_install.py",
          'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())'): 2,
         ("lhpc/core/service_auto_install.py", 'marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ",'): 1,

@@ -3,8 +3,8 @@
 Stateless by design: `system_stats()` returns RAW counters plus a monotonic timestamp and the
 BROWSER computes rates between its own polls — no server-side history or sampler (SD-card wear),
 no psutil, and no subprocess but one cached `chronyc` read (`SystemStatsMixin`). The route is GET-safe
-by construction: every read goes through the injected `System.fs` or runner, so a fake drives it entirely
-in tests.
+by construction: every read goes through the injected `System.fs` or runner, or the `_kernel_time_state`
+seam (one read-only `ntp_adjtime` syscall), so a fake drives it entirely in tests.
 
 Every section is fail-soft: an absent/unreadable source omits its key. Unknown stays unknown —
 in particular the Power section never synthesizes values its source cannot see.
@@ -346,9 +346,9 @@ def clock_verified(now: float | None = None) -> tuple[bool, str]:
 
 class SystemStatsMixin:
     """Read-only host metrics (`GET /api/system`). File reads only, via the injected System.fs —
-    with ONE exception: on a chrony box the Time row reads one cached `chronyc -n -c tracking`
-    through the injected runner (`_chrony_tracking`): the source when synced, whether chrony synced
-    earlier when not."""
+    with two exceptions: the kernel's sync state (`_kernel_time_state`, a read-only syscall) and, on a
+    chrony box, one cached `chronyc -n -c tracking` through the injected runner (`_chrony_tracking`):
+    the source when synced, whether chrony synced earlier when not."""
 
     def system_stats(self) -> dict:
         fs = self._system.fs
