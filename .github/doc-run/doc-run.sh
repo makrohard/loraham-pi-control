@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # doc-run.sh <doc.md> <FROM sha> <evidence dir> — runs every ```bash block of an install page, in page order, on a
-# fresh guest, as a person at that machine would (docs/install-pc.md "How this page is tested").
+# fresh guest, as a person at that machine would (docs/maintenance.md "What CI enforces").
 #   DOC_RUN_SSH   the guest as an ssh command line, argv[0] = the ssh binary (e.g. "ssh -o BatchMode=yes -i key
 #                 -p 2222 lhpc@127.0.0.1")
 #   DOC_RUN_SOURCE  development only: a local clone holding FROM, for a FROM not on GitHub yet (the page's raw URL

@@ -119,22 +119,5 @@ LHPC's managed firewall is nftables ([Firewall](firewall.md)); Ubuntu's ufw stay
 
 ## How this page is tested
 
-`.github/doc-run/doc-run.sh` runs every `bash` block of this page in order on a fresh Debian 13 and Ubuntu 26.04
-cloud image (the `install-pc` workflow), each block in its own login shell. Its one deviation in the commands: the
-commit under test in place of `main` in the raw URL, and `git reset --hard <commit>` after the clone line. Step 4's
-`install.sh` line is not a `bash` block, so the run installs by hand (*By hand instead*). A block
-that is exactly `sudo reboot` is run as a reboot the script waits for. Before the first block that runs apt and
-before the block that runs pip, it fetches the packages and wheels those blocks download, with the lanes' transfer
-backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks then run as written: apt finds the
-package archives in its cache (its `apt-get update` still runs, with a short network timeout), and pip reads only
-those wheels. A download that ran out on the network or the
-server reads `EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.
-
-The run concludes as its Debian 13 job: an Ubuntu 26.04 red does not turn it red. Read the Ubuntu job by itself:
-
-```sh
-gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="doc-run (ubuntu2604)")|.conclusion'
-```
-
-The guest has no radio, so the run starts no radio stack. Each stack's start on Debian 13 is testlab's PC check
-([testlab.md](testlab.md#the-x86-leg)).
+CI runs every `bash` block of this page in order on fresh Debian 13 and Ubuntu 26.04 guests
+([maintenance](maintenance.md#what-ci-enforces), the `install-pc` workflow).

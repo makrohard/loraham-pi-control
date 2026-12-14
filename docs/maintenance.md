@@ -71,8 +71,26 @@ older PC check); nothing else is cancelled.
 Raspberry Pi OS Lite guest in QEMU on the arm64 runner installs the pushed head, reboots and checks the units
 (at most 300 min; a newer push cancels nothing).
 
-`.github/workflows/install-pc.yml`, on pushes to `main` and on dispatch, not a required check: the PC install page
-run block by block on fresh Debian 13 and Ubuntu 26.04 guests ([install-pc.md](install-pc.md#how-this-page-is-tested)).
+`.github/workflows/install-pc.yml`, on pushes to `main` and on dispatch, not a required check: the
+[PC install page](install-pc.md) run block by block on fresh Debian 13 and Ubuntu 26.04 guests.
+`.github/doc-run/doc-run.sh` runs every `bash` block of the page in order, each in its own login shell. Its one
+deviation in the commands: the commit under test in place of `main` in the raw URL, and `git reset --hard <commit>`
+after the clone line. Step 4's `install.sh` line is not a `bash` block, so the run installs by hand (the page's
+*By hand instead*). A block that is exactly `sudo reboot` is run as a reboot the script waits for. Before the first
+block that runs apt and before the block that runs pip, it fetches the packages and wheels those blocks download,
+with the lanes' transfer backoff ([testlab.md](testlab.md#running-the-verification-lanes)); the blocks then run as
+written: apt finds the package archives in its cache (its `apt-get update` still runs, with a short network
+timeout), and pip reads only those wheels. A download that ran out on the network or the server reads
+`EXTERNAL-UNAVAILABLE`; any other failure is `DOC-RUN-FAILED`, never a pass.
+
+The run concludes as its Debian 13 job: an Ubuntu 26.04 red does not turn it red. Read the Ubuntu job by itself:
+
+```sh
+gh run view <run-id> --json jobs --jq '.jobs[]|select(.name=="doc-run (ubuntu2604)")|.conclusion'
+```
+
+The guest has no radio, so the run starts no radio stack. Each stack's start on Debian 13 is testlab's PC check
+([testlab.md](testlab.md#the-x86-leg)).
 
 `.github/workflows/pages.yml`, on every push to `main` and `dev` and on dispatch, not a required check: the demo's
 two gates; only `main` deploys ([demo/README.md](../demo/README.md#deploy)).
