@@ -24,11 +24,9 @@ and a linked document disagree, the linked document is right.
 - **The reference box and the radios are shared.** Ask before using them, say when you are done,
   and leave the box as you found it. Box addresses, credentials and radio locations stay in the
   maintainer's private notes, never in a repository.
-- **The maintainer audits every change before it lands**: one report per author (what was done,
-  which behaviour changes, which decisions are needed) and the code on a branch in the maintainer's
-  GitHub account. Verify each audit finding against the code before acting on it; an audit fixes
-  bugs, it does not add architecture. **A green audit is not the maintainer's GO**: only their
-  explicit word merges or releases.
+- **The maintainer audits every change before it lands**
+  ([the report](CONTRIBUTING.md#what-a-good-change-looks-like)). **A green audit is not the
+  maintainer's GO**: only their explicit word merges or releases.
 - **One release at a time, the bot included.** While someone else or a bot run is releasing, don't
   push to the same repository.
 
@@ -50,8 +48,8 @@ on every `main` push ([demo/README](demo/README.md#deploy)).
 upstream has taken the change) carry upstream fixes until upstream merges them. Nobody syncs them
 by hand: a weekly workflow does, and an issue it opens is the only signal to act on.
 
-- **MeshCom firmware:** back on upstream icssw-org `dev` since 2026-09-29. The fork `makrohard/MeshCom-Firmware` is
-  retired after the repoint release, once no open upstream PR of ours has its head there.
+- **MeshCom firmware:** pinned on upstream icssw-org `dev`; the fork `makrohard/MeshCom-Firmware` is retired
+  once no open upstream PR of ours has its head there.
 - **QEMU.** `meshcom-qemu-raspi` builds Espressif's `esp-develop-9.2.2-20260417` tag plus the ESP32
   cache-model fix, checked in as a patch; the fix is espressif/qemu PR
   [#183](https://github.com/espressif/qemu/pull/183) (issue [#182](https://github.com/espressif/qemu/issues/182)), and `makrohard/qemu`
@@ -88,12 +86,13 @@ holds or refuses one.
 - A pinned commit is never amended or force-pushed ([maintenance](docs/maintenance.md#moving-a-pin)),
   and every pinned source has a rule in the bot's policy ([bot README](https://github.com/makrohard/lhpc-release-bot/blob/main/README.md#what-it-moves)).
 - A binary or image records what it was **built from**, never only what the manifest says; a
-  label not checked against the bytes is not provenance.
+  label not checked against the bytes is not provenance ([provenance](docs/provenance.md#the-binary-channel)).
 - A build step that fetches a repository by ref names it as `{pin:<source path>}`, resolved from
   that source's pin; a commit literal in a build step fails
   [`tests/repo/test_build_steps_reference_pins.py`](tests/repo/test_build_steps_reference_pins.py).
 - A binary is built from **the commit that gets tagged** (its `lhpc_commit`); an amend or squash
-  after that means a rebuild, or the artifact points at a commit no branch holds.
+  after that means a rebuild, or the artifact points at a commit no branch holds
+  ([moving a pin](docs/maintenance.md#moving-a-pin)).
 - Evidence is the controller's typed outcome plus the stack's own state; log greps are not
   evidence ([test matrix](docs/test-matrix.md)).
 - Every code change gets a live proof on real hardware where possible, besides CI; a test-only
@@ -106,26 +105,17 @@ holds or refuses one.
 ## Releasing
 
 Before any release: every change has its audit, CI and live proof, and a **docs pass** has brought
-the docs for everything the release changes up to date (truthful, only what a reader needs, no
-history). The pass opens each link under Waiting on others: a merged or closed one is acted on or
+the docs for everything the release changes up to date
+([R16](docs/maintenance.md#docs-and-changelog)). The pass opens each link under Waiting on others: a merged or closed one is acted on or
 its row removed.
 
 ### Minor release (`0.X.0`)
 
-Before step 1 (each line was missed or found late in a real run):
-- From the box that builds the from-source rows, one PlatformIO package download succeeds (the
-  registry answers 429 per public address when over its limit); if not, arrange another uplink.
-- A pin move whose binary is unpublished does not land on `dev` alone; it arrives with the release
-  commit's push, once the binary is published and testlab is green on the release commit.
+Before step 1:
+- The matrix's [bench](docs/test-matrix.md#bench) and [procedure](docs/test-matrix.md#procedure-per-stack)
+  checks and the pin rules of [moving a pin](docs/maintenance.md#moving-a-pin) hold.
 - Every summary sentence about the release flow here and in docs/maintenance.md is checked against
   the steps below before the release commit goes to review.
-- A changelog line about a moved source pin names the commands an installed box needs:
-  `lhpc update <stack> --yes`, then `lhpc build <stack> --yes`.
-- After a purge a Meshtastic node has a new key: remove the peer's old entry before the
-  direct-message rows, and let the peer send one broadcast.
-- One owner per band gives the go for every transmitting step of the matrix.
-- A BLE peer's pairing is proven by one connection with the stored bond, not by the host's list of
-  paired devices.
 - The release bot's schedule is switched off for a manual release only on the maintainer's word,
   and back on after the image run has finished.
 
@@ -137,17 +127,17 @@ Before step 1 (each line was missed or found late in a real run):
 3. Local gate green ([CONTRIBUTING](CONTRIBUTING.md#what-should-be-green)); push the branch;
    dispatch CI and `testlab.yml` with `release_verify=true` on it
    ([testlab](docs/testlab.md#running-the-verification-lanes)).
-4. Run the [release test matrix](docs/test-matrix.md) on the box into the run report. RF rows run
+4. Build every binary whose pin moved from the release commit (the matrix's binary rows, testlab
+   and `release-verify` need it published;
+   [binaries](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary)).
+5. Run the [release test matrix](docs/test-matrix.md) on the box into the run report. RF rows run
    by the [hardware proof](testlab/hardware/hardware-proof.md) kit, whose evidence is their record. The
    [fast lane](docs/test-matrix.md#fast-lane) needs the maintainer's explicit waiver, and every
    skipped row is written down.
-5. CI and testlab green again on the **final** commit, with the binaries of step 8 published.
-6. Fast-forward `dev` and `main` to the release commit and tag `v0.X.0` on it
+6. CI and testlab green again on the **final** commit, with the binaries of step 4 published.
+7. Fast-forward `dev` and `main` to the release commit and tag `v0.X.0` on it
    ([branches and releases](docs/maintenance.md#branches-and-releases) says when and how).
-7. Publish the GitHub Release (same section: title, body, latest).
-8. Before step 4: build every binary whose pin moved from the release commit (the matrix's binary
-   rows, testlab and `release-verify` need it published;
-   [binaries](https://github.com/makrohard/lhpc-binaries/blob/main/README.md#updating-a-binary)).
+8. Publish the GitHub Release (same section: title, body, latest).
 9. Tag `loraham-images` `v0.X.0`: changelog entry, a commit named by the version, annotated tag;
    watch both variants to the end
    ([images](https://github.com/makrohard/loraham-images/blob/main/docs/maintenance.md#routine-release)).
@@ -157,14 +147,15 @@ Before step 1 (each line was missed or found late in a real run):
 
 ### Maintainer patch (`0.X.Y`)
 
-1. The fixes land on `dev`, one commit per change; a fix that moves a binary pin lands only once
-   that binary is published (step 4). The version bump and the changelog section come once, before
-   the tag ([commits](CONTRIBUTING.md#commits)).
-2. CI and `testlab.yml` with `release_verify=true` green on the exact `dev` tip to be released.
-3. Fast-forward `main` to it and tag it; no GitHub Release. If the bot has released in between, cut
+1. Prepare the patch candidate, one commit per fix, with one version bump and CHANGELOG section
+   ([commits](CONTRIBUTING.md#commits)).
+2. Build and publish binaries for moved pins from that candidate
+   ([moving a pin](docs/maintenance.md#moving-a-pin)).
+3. Require green CI and `testlab.yml` with `release_verify=true` on that exact commit before it
+   reaches `main`, and before a previously unpublished pin move lands on `dev`.
+4. Fast-forward `main` to it and tag it; no GitHub Release. If the bot has released in between, cut
    the patch on top of `main` instead ([branches and releases](docs/maintenance.md#branches-and-releases)).
-4. Before step 2: binaries for any moved pin, built from the tip step 3 tags. After step 3: the
-   image tag with the same version (steps 8, 9 and 11 above).
+5. The image tag with the same version (steps 9 and 11 above).
 
 ### Bot patch
 

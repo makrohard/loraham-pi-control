@@ -91,6 +91,10 @@ enforce](docs/maintenance.md#what-ci-does-not-enforce)); don't let it drop when 
   [architecture](docs/architecture.md) doc is the model to argue against.
 - **Short comments.** Comments say why the code is right now, in one or two lines: no history, no
   internal plan or review ids.
+- **One report per author for the maintainer's audit:** what was done, which behaviour changes,
+  which decisions are needed, and the code on a branch in the maintainer's GitHub account. Verify
+  each audit finding against the code before acting on it; an audit fixes bugs, it does not add
+  architecture.
 - **Prefer deletion.** Compatibility shims, feature flags and do-nothing knobs are not taken.
 
 ## Adding a stack

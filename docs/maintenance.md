@@ -353,6 +353,15 @@ predating pin).
 6. **On the box**: `lhpc install <stack> --source binary` (or `update` + `build`), smoke; for a
    full pass, the [release test matrix](test-matrix.md).
 
+A pin move whose binary is unpublished does not land on `dev` alone: it arrives with the release
+commit's push, once the binary is published and testlab is green on the release commit. A
+CHANGELOG line about a moved source pin names both commands an installed box needs:
+
+```
+lhpc update <stack> --yes
+lhpc build <stack> --yes
+```
+
 The [release bot](https://github.com/makrohard/lhpc-release-bot) does steps 1–5 for the pins it
 may move, with the release-verification lane in place of step 6.
 

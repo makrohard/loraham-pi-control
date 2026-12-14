@@ -6,8 +6,8 @@ release **installs and comes up** from nothing on the reference box (the two hea
 compiles run on the [second box](#bench)).
 
 **When:** before the tag of a minor release; which release runs what:
-[maintenance](maintenance.md#branches-and-releases). The daemon, RadioLib and the shared chat
-source are moved by hand and proved here. Results go into the run report.
+[maintenance](maintenance.md#branches-and-releases). The pins moved by hand
+([daemon release](../MAINTAINING.md#daemon-release)) are proved here. Results go into the run report.
 
 Evidence is the controller's typed outcome plus the stack's own state (`lhpc status`, the node's
 info, an HTTP answer, `rnstatus` counters), never a log grep.
@@ -32,6 +32,8 @@ info, an HTTP answer, `rnstatus` counters), never a log grep.
 | Channels | `binary` (daemon, meshtastic, meshcom), `pinned` and `dev` ([selections](provenance.md#selections)); see [Coverage](#coverage) |
 | Console | running for the light stacks; **stopped for the heavy compiles** (`systemctl --user stop lhpc-web lhpc-nginx`; [why](maintenance.md#running-on-a-pi)) |
 | RF on air | the hardware test line, RF fast and RF full ([hardware proof](../testlab/hardware/hardware-proof.md)); its RF fast is not this matrix's [fast lane](#fast-lane) |
+| Uplink | the box that builds the from-source rows downloads one PlatformIO package (the registry answers 429 per public address when over its limit); if not, arrange another uplink |
+| Transmit go | one owner per band gives the go for every transmitting step |
 | Radio budget | one stack per radio at a time: the 433 radio belongs to the daemon chain (kiss, graywolf, meshcom), the 868 radio to one of meshtastic / MeshCore / Reticulum. Stop the previous owner before starting the next |
 
 ## Procedure per stack
@@ -56,6 +58,10 @@ t lhpc stack stop <stack>@<rid> --yes         # 6. stop; `lhpc status` shows not
   component depends on the `*-gps` feed, which cannot verify without a receiver
   (`GPS feed never reached its source`, then `[blocked] … depends on …-gps`). The bench box has
   a u-blox.
+- **After a purge a Meshtastic node has a new key:** remove the peer's old entry before the
+  direct-message rows, and let the peer send one broadcast.
+- **A BLE peer's pairing** is proven by one connection with the stored bond, not by the host's
+  list of paired devices.
 - **A binary row's build is REFUSED** ([operations](operations.md#install-channels)); record the
   typed refusal as its build result.
 - **Times:** `install` = step 2, `build` = step 3, `start` = step 4 (returns once components are
