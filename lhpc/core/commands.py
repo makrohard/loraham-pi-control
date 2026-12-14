@@ -20,8 +20,8 @@ Placeholders:
     {rid}             -> the radio id inside a literal token; without a radio it is left and raises
     {runtime}/{source}/{controller_python} -> controller paths, also INSIDE a literal token
     {asset}/REL       -> a read-only packaged-data path (_asset_token)
-    {pkgconfig:NAME}  -> build/test steps: the tokens of `pkg-config --cflags --libs NAME`
-    {gps_mode}/{gps_fixed_args}/{gps_args} -> post-step argv: the GPS plan's values (_expand_gps_tokens)
+    {pkgconfig:NAME}  -> the tokens of `pkg-config --cflags --libs NAME`
+    {gps_mode}/{gps_fixed_args}/{gps_args} -> post-step argv (_expand_gps_tokens)
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ TEMPLATE = Instance()             # the manifest's template values (the bases, n
 
 def stack_instances(stack, paths=None) -> tuple:
     """The stack's instances (its firewall rows, its web pages): one on each radio the hardware list gives it
-    (instances.radios_of); a fixed-ports-only stack one, on the recorded radio or the first. Without `paths` (a
+    (instances.radios_of); a fixed-ports-only stack at most one, on the recorded radio or the first. Without `paths` (a
     manifest-level caller), the template values only."""
     if paths is None:
         return (TEMPLATE,)
