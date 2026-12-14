@@ -1049,8 +1049,9 @@ def test_a_snapshot_over_the_bound_is_refused_before_any_live_change(tmp_path, m
     monkeypatch.setattr(fh, "MAX_SNAPSHOT_BYTES", len(json.dumps(lab.snapshot(), sort_keys=True)) + 1)
     sysx = _Sys()
     assert lab.apply(sysx) == fh.EXIT_CANDIDATE
-    out = capsys.readouterr().out                                         # refused: the limit and "nothing changed"
-    assert "candidate refused" in out and str(fh.MAX_SNAPSHOT_BYTES) in out and "nothing was changed" in out
+    out = capsys.readouterr().out                                         # refused: over the limit, nothing changed
+    assert "candidate refused" in out and f"over the {fh.MAX_SNAPSHOT_BYTES}-byte limit" in out
+    assert "nothing was changed" in out
     assert not any(c[:2] == ["nft", "-f"] for c in sysx.calls)            # nothing loaded
     assert not os.path.exists(fw.JOURNAL_DEST)
     assert {p: open(p).read() for p in before} == before                  # the applied evidence is untouched

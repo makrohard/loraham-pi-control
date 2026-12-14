@@ -1194,8 +1194,8 @@ def op_check(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
                           list_foreign_tables(sysx) or [], run_dir=run_dir)
             return EXIT_FAIL
         if snap.get("protocol") != PROTOCOL_VERSION:
-            write_receipt(sysx, "error", "the installed firewall helper does not match this LHPC "
-                          "— setup/update required", "", "", [], run_dir=run_dir)
+            write_receipt(sysx, "error", "the saved firewall state is from another firewall helper "
+                          "version — setup/update required", "", "", [], run_dir=run_dir)
             return EXIT_PROTOCOL
         verdict, detail = _verify_snapshot_live(sysx, snap)
         write_receipt(sysx, verdict, detail, snap["intent_hash"], snap["model_hash"],
@@ -1300,7 +1300,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             os.makedirs(etc_dir, exist_ok=True)
             atomic_write(p["meta"], json.dumps(meta, sort_keys=True), 0o644)
         if meta.get("protocol") != PROTOCOL_VERSION:
-            print("the installed firewall helper does not match this LHPC — setup/update required")
+            print("the saved firewall state is from another firewall helper version — setup/update required")
             return EXIT_PROTOCOL
         comment = f"lhpc-owned:{meta['ownership_id']}"
         state, _listing = live_table_state(sysx, comment)
