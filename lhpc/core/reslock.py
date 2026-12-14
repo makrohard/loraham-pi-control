@@ -1,4 +1,4 @@
-"""Controller-owned operation locks for claimed resources (Workstream §12).
+"""Controller-owned operation locks for claimed resources.
 
 Mutating operations (build/update/uninstall, start/stop/restart, and per-resource
 start/stop) must not overlap on the same claimed resource. This module provides a
@@ -30,7 +30,7 @@ _KEY_RE = re.compile(r"[^A-Za-z0-9._-]+")
 class LockOpenError(OSError):
     """A lock file could not be opened or created (e.g. an unwritable lock folder or lock file).
     A failure to open the lock does not establish that anyone holds it, so it is not reported as
-    "busy". An OSError, so existing `except OSError` handlers still catch it."""
+    "busy". An OSError, so `except OSError` handlers catch it."""
 
 
 class ResourceBusy(Exception):
@@ -77,19 +77,11 @@ def read_owner(paths: Paths, key: str) -> dict | None:
         return None
 
 
-# IN-PROCESS PUBLICATION LOCK, one per resource key.
-#
-# The flock and the `.owner` record cannot be made atomic against other PROCESSES — the
-# kernel grants the flock, and only then can we write who we are. But every ambiguous
-# report we have actually seen came from our OWN process: this service is shared across
-# waitress threads, so two threads routinely contend for the same claim, and the second
-# one could observe "flock held, owner not yet written" and be told it was busy by a
-# holder it could not identify. The same window exists on RELEASE (owner already removed,
-# flock not yet dropped).
-#
-# Serializing acquire+publish and unpublish+release per key makes that in-between state
-# unobservable WITHIN this process, which is what lets the contender path treat an
-# unidentifiable holder as genuinely external and fail fast instead of polling a timeout.
+# IN-PROCESS PUBLICATION LOCK, one per resource key. The flock and the `.owner` record cannot be made atomic
+# against other processes: the kernel grants the flock, and only then can the owner be written. This service is
+# shared across waitress threads, so two threads here contend for one claim; serializing acquire+publish and
+# unpublish+release per key means no thread here ever sees a held flock without its owner (or the reverse on
+# release), so a holder that cannot be identified is another process.
 _PUBLISH_LOCKS: dict = {}
 _PUBLISH_LOCKS_GUARD = threading.Lock()
 
@@ -124,7 +116,7 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
     owner = json.dumps({
         "resource": key, "operation": operation, "target": target,
         "pid": os.getpid(), "acquired": stamp if stamp is not None else time.time(),
-        # the holder's own process identity, so a reader can tell it from a later process at the same pid (G1-B2-RG N1)
+        # the holder's own process identity, so a reader can tell it from a later process at the same pid
         "ident": procident.proc_identity(os.getpid()),
     })
     try:

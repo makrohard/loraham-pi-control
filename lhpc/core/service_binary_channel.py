@@ -1,4 +1,4 @@
-"""Binary channel — resolution helpers and coverage predicates (B3).
+"""Binary channel — resolution helpers and coverage predicates.
 
 The "binary" channel is a fourth SELECTOR beside pinned/dev/stable, never a persisted
 preference: a stack that DECLARES `[stack.binary]` and runs on a supported target defaults to
@@ -73,7 +73,7 @@ class BinaryChannelMixin:
         return self.BINARY_CHANNEL if ok else "pinned"
 
     def stack_lane(self, target: str) -> str:
-        """A bare `update`'s lane (R1, CLI and web): `binary` while binary-installed and for a fetched release, else ""
+        """A bare `update`'s lane (CLI and web): `binary` while binary-installed and for a fetched release, else ""
         (`update` keeps each source on its own recorded selector; a source without a valid record: `pinned`)."""
         sid = self.stack_of(target) or target
         if target != WEB_CLIENT and sid and (self.fetched_version_state(sid) or self.on_binary_channel(sid)):
@@ -114,7 +114,7 @@ class BinaryChannelMixin:
     def _receipt_backup(self, stack_id: str) -> tuple:
         """(the receipt's raw text a transaction journals before a change, refusal); None = no receipt, so the
         rollback removes the failed change's one. A receipt file that is there but whose text cannot be read
-        refuses: taken for none, the rollback would delete it (G2-UPDCHAIN-A D2)."""
+        refuses: taken for none, the rollback would delete it."""
         raw = brx.read_raw(self._paths, stack_id)
         if raw is None and os.path.lexists(brx.receipt_path(self._paths, stack_id)):
             return None, "the installed binary receipt could not be read for its backup"
@@ -145,7 +145,7 @@ class BinaryChannelMixin:
         return ""
 
     def _binary_missing(self, sid: str, rec) -> list:
-        """THE binary readiness rule (U8): the covered components the installed receipt records no commit for. The
+        """THE binary readiness rule: the covered components the installed receipt records no commit for. The
         start refuses each (`_binary_ready`), freshness never calls such an install current (`binary_freshness`)
         and the install never keeps it (`_binary_current`): one rule, so the three cannot disagree."""
         spec = self.binary_spec(sid)
@@ -182,8 +182,7 @@ class BinaryChannelMixin:
         return self.on_binary_channel(sid)
 
     # The remedy an artifact-managed runtime dependency needs — ONE string, so the dependency
-    # report and the start refusal cannot drift apart (they did: the report said "not needed" for
-    # exactly what the start gate refused to start without).
+    # report and the start refusal cannot drift apart.
     ARTIFACT_MISSING_NOTE = "binary-managed runtime dependency is missing — reinstall the binary artifact"
 
     def binary_requirement_class(self, comp_id: str, req) -> str:
@@ -194,8 +193,7 @@ class BinaryChannelMixin:
         binary channel there is no build — but that does not make them all irrelevant:
 
           * PURE BUILD TOOLS (PlatformIO) are nothing the artifact ships and nothing the operator
-            can act on -> "irrelevant". Blocking start on one is a dead end: MeshCom refused to
-            start with "missing pio" on a box whose firmware came prebuilt.
+            can act on -> "irrelevant". Blocking start on one would be a dead end.
           * Things the ARTIFACT delivers (the Meshtastic CLI venv, the QEMU binary) are real runtime
             prerequisites -> "artifact-missing". The manifest is explicit that a box lacking the CLI
             venv must be "refused up front instead of starting and silently failing to apply the
@@ -268,8 +266,7 @@ class BinaryChannelMixin:
         miss = self._lifecycle().missing_requirements(comp)
         # A CONDITIONAL soft dependency must never block a start. `gpsd` is only real when the
         # configured position source is a gpsd on THIS box; with the source off, remote, or
-        # reading a device directly there is nothing to install, and treating it as missing
-        # made a whole stack refuse to start over a package it does not need.
+        # reading a device directly there is nothing to install.
         src = deps.requirement_source(self, comp)     # a build tool / -dev probe skips on the binary lane
         miss = [r for r in miss
                 if not (getattr(r, "gps", False) and not self._local_gpsd_needed()) and r.holds_on(src)]

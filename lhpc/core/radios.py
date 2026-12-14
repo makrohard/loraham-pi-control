@@ -1,16 +1,16 @@
-"""The hardware list: `config/radios.toml`, one `[[radio]]` row per radio (plan A §2.2, stage L5).
+"""The hardware list: `config/radios.toml`, one `[[radio]]` row per radio.
 
 A row names a hidden id (`r1` … `r99`, the lowest free number at creation, never renamed), a name, a model of the
 model table (`lhpc/core/radio_models.py`), a band, `enabled`, the model's settings (`ce`, the variant of a model with
-more than one; `usb_serial` and `usb_port`, USB sticks) and the per-radio daemon settings as fields of the row
-(B4-D3a): `high_power` (with `high_power_band`, the band it was given on), `txmode`, `cadmon`, `cadrssi`, `ocp_ma` and
-`dp_<PARAM>`. A settings field that is absent is
-"not set" (None) and is resolved at start (`radio_settings`); a set field, an explicit false included, wins.
+more than one; `usb_serial` and `usb_port`, USB sticks) and the per-radio daemon settings as fields of the row:
+`high_power` (with `high_power_band`, the band it was given on), `txmode`, `cadmon`, `cadrssi`, `ocp_ma` and
+`dp_<PARAM>`. A settings field that is absent is "not set" (None) and is resolved at start (`radio_settings`); a set
+field, an explicit false included, wins.
 
-Every read is an explicit state, never a guess (QUALITY-RULES-v1 rule 2): `load` returns ABSENT (no file), VALID
+Every read is an explicit state, never a guess: `load` returns ABSENT (no file), VALID
 (the rows) or INVALID (the reasons), and never raises for the file's content or path. Starts are refused unless the
-list is VALID (B4-D1 R1): the list alone is the state. A save is checked whole and written whole: a temp file, fsync,
-rename, a directory fsync (B4-D1 H6). A failure before the rename leaves the old file byte-unchanged; a failure after
+list is VALID: the list alone is the state. A save is checked whole and written whole: a temp file, fsync,
+rename, a directory fsync. A failure before the rename leaves the old file byte-unchanged; a failure after
 it is reported as written but not durable.
 """
 from __future__ import annotations
@@ -28,16 +28,16 @@ from .paths import PathContainmentError
 
 FILE = ("config", "radios.toml")
 MAX_RADIOS = 99
-SERIAL_PREFIX = 8          # pine64 and the daemon compare the first 8 serial characters (A:185, A:288)
+SERIAL_PREFIX = 8          # pine64 and the daemon compare the first 8 serial characters
 TXMODES = ("managed", "direct")
 CADMONS = ("off", "on")
 CADRSSI_RANGE = (-130, 0)
-# Every pattern below is matched whole (re.fullmatch): `$` would also match before a trailing newline (Q10).
+# Every pattern below is matched whole (re.fullmatch): `$` would also match before a trailing newline.
 _ID = re.compile(r"r([1-9][0-9]?)")
 _NAME = re.compile(r"[A-Za-z0-9 ._-]{1,12}")
 _PORT = re.compile(r"[0-9]+-[0-9]+(?:\.[0-9]+)*")      # sysfs bus-port, e.g. 1-1.3
-_SERIAL = re.compile(rf"[\x21-\x7a\x7c\x7e]{{{SERIAL_PREFIX},64}}")   # bytes 0x21-0x7E without { and } (Q3, Q5)
-_CANON_INT = re.compile(r"0|-?[1-9][0-9]*")      # a canonical decimal integer: no sign on 0, no leading zero, no "+" (Q12)
+_SERIAL = re.compile(rf"[\x21-\x7a\x7c\x7e]{{{SERIAL_PREFIX},64}}")   # bytes 0x21-0x7E without { and }
+_CANON_INT = re.compile(r"0|-?[1-9][0-9]*")      # a canonical decimal integer: no sign on 0, no leading zero, no "+"
 _BASE_KEYS = ("id", "name", "model", "band", "enabled", "ce", "usb_serial", "usb_port")
 _SETTING_KEYS = ("high_power", "high_power_band", "txmode", "cadmon", "cadrssi", "ocp_ma")
 _DP_KEYS = tuple(f"dp_{p}" for p in ALL_PARAMS)
@@ -60,7 +60,7 @@ class Radio:
     usb_serial: str = ""
     usb_port: str = ""
     high_power: bool | None = None
-    high_power_band: str | None = None     # the band the grant was given on: it holds only there (W311)
+    high_power_band: str | None = None     # the band the grant was given on: it holds only there
     txmode: str | None = None
     cadmon: str | None = None
     cadrssi: int | None = None
@@ -74,18 +74,18 @@ class State:
     kind: str
     radios: tuple = ()
     reasons: tuple = field(default=())
-    retired: tuple = ()        # DEC-W39: the ids of removed radios, never given again
+    retired: tuple = ()        # the ids of removed radios, never given again
 
     @property
     def startable(self) -> bool:
-        """Starts are allowed only on a valid list (R1)."""
+        """Starts are allowed only on a valid list."""
         return self.kind == VALID
 
 
 @dataclass(frozen=True)
 class RadioSettings:
-    """The settings a radio's daemon starts with, each resolved from the row, the old band params or the defaults;
-    `notes` names every legacy value that was not carried and why."""
+    """The settings a radio's daemon starts with, each from the row, else the defaults; `notes` names a value that
+    was not applied and why."""
     txmode: str
     cadmon: str
     cadrssi: int
@@ -101,7 +101,7 @@ def path(paths):
 
 def exists_at_all(p) -> bool:
     """Whether anything sits at `p` (a dangling symlink too), by lstat; an lstat that fails for any reason other than
-    a missing entry counts as present, so a read failure behind it is never taken for absence (Q13, Q14)."""
+    a missing entry counts as present, so a read failure behind it is never taken for absence."""
     try:
         os.lstat(p)
         return True
@@ -112,13 +112,13 @@ def exists_at_all(p) -> bool:
 
 
 def load(paths, models: dict | None = None) -> State:
-    """The hardware list's state; never raises for the file's content or its path (Q2)."""
+    """The hardware list's state; never raises for the file's content or its path."""
     p = None
     try:
         p = path(paths)
         text = p.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
-        if p is None or exists_at_all(p):                             # Q13: a path that exists but cannot be read is not absent
+        if p is None or exists_at_all(p):                             # a path that exists but cannot be read is not absent
             return State(INVALID, reasons=(f"{FILE[-1]} cannot be read ({type(exc).__name__}: {exc})",))
         return State(ABSENT)
     except (OSError, UnicodeDecodeError, PathContainmentError) as exc:
@@ -127,7 +127,7 @@ def load(paths, models: dict | None = None) -> State:
 
 
 def load_text(text: str, models: dict | None = None) -> State:
-    """`load` on a text: the same structure checks, the row checks and the save checks (Q6)."""
+    """`load` on a text: the same structure checks, the row checks and the save checks."""
     rows = _rows(text)
     if isinstance(rows, State):
         return rows
@@ -144,7 +144,7 @@ def _rows(text: str):
     nothing is ever stale. The save checks (`check`) are never cached: they take the caller's models."""
     try:
         data = tomllib.loads(text)
-    except (tomllib.TOMLDecodeError, RecursionError, ValueError) as exc:      # never BaseException (Q9)
+    except (tomllib.TOMLDecodeError, RecursionError, ValueError) as exc:      # never BaseException
         return State(INVALID, reasons=(f"{FILE[-1]} is not valid TOML ({type(exc).__name__}: {exc})",))
     rows = data.get("radio", [])
     if set(data) - {"radio", "retired"} or not isinstance(rows, list):
@@ -160,7 +160,7 @@ def _rows(text: str):
 
 
 def _retired_error(retired) -> str:
-    """DEC-W39: `retired` is a list of distinct radio ids; the reason it is not, or ""."""
+    """`retired` is a list of distinct radio ids; the reason it is not, or ""."""
     if not isinstance(retired, list) or not all(isinstance(x, str) and _ID.fullmatch(x) for x in retired):
         return f"{FILE[-1]}: retired must be a list of radio ids r1 … r99"
     if len(set(retired)) != len(retired):
@@ -169,9 +169,9 @@ def _retired_error(retired) -> str:
 
 
 def stored_retired(paths) -> tuple | None:
-    """The reserved ids the file holds now (DEC-W39), read on their own so a save that is not given them keeps them:
+    """The reserved ids the file holds now, read on their own so a save that is not given them keeps them:
     () when there is no file; None when the file is there but cannot be read, is no TOML, or its `retired` is not a
-    valid list (G1-C4: a save must not write over ids it could not read)."""
+    valid list (a save must not write over ids it could not read)."""
     p = None
     try:
         p = path(paths)
@@ -195,7 +195,7 @@ def _row(row, i):
         if k not in row:
             return None, f"{where}: {k} is required"
     for k, v in row.items():
-        if type(v) not in _TYPES[k]:            # exact types: a bool is no int, an int no str (rule 3)
+        if type(v) not in _TYPES[k]:            # exact types: a bool is no int, an int no str
             return None, f"{where}: {k} must be {' or '.join(t.__name__ for t in _TYPES[k])}"
     base = {k: v for k, v in row.items() if not k.startswith("dp_")}
     dp = tuple(sorted((k[3:], v) for k, v in row.items() if k.startswith("dp_")))
@@ -203,7 +203,7 @@ def _row(row, i):
 
 
 def check(radios, models: dict | None = None, retired: tuple = ()) -> list:
-    """The save checks over the whole list (A §2.2, B4-D3a); [] when the list holds. Each reason names its row."""
+    """The save checks over the whole list; [] when the list holds. Each reason names its row."""
     models = radio_models.load() if models is None else models
     out = []
     if len(radios) > MAX_RADIOS:
@@ -281,7 +281,7 @@ def _setting_errors(txmode, cadmon, cadrssi, ocp, dp, chip, high_power, power_to
 
 def _dp_error(name, value, chip, high_power, power_top=None) -> str:
     """One dp value's rule: a known param; an integer param in canonical form (daemon_control.validate_set admits
-    "08" and "-090", Q12); then validate_set's own range and choice rules."""
+    "08" and "-090"); then validate_set's own range and choice rules."""
     if name not in ALL_PARAMS:
         return "unknown"
     if daemon_control.int_range(name, chip) is not None and not _CANON_INT.fullmatch(value):
@@ -300,7 +300,7 @@ def _ocp_error(ocp, chip):
 
 def pick_variant(m, band, key):
     """Of the model's variants that fit `band`: the one `key` names when it is set, else the only one, else None.
-    The one rule for a list row, Add and Detect (F4)."""
+    The one rule for a list row, Add and Detect."""
     fit = [v for v in m.variants if v.band in ("", band)]
     if key:
         return next((v for v in fit if v.key == key), None)
@@ -313,8 +313,8 @@ def variant(r, m):
 
 
 def _claims(radios, models):
-    """Pins unique across every SPI row, enabled or not (W13, D24); serials unique in their first 8 characters;
-    at most one USB row without a serial (W19)."""
+    """Pins unique across every SPI row, enabled or not; serials unique in their first 8 characters; at most one
+    USB row without a serial."""
     out, pins, serials, serialless = [], {}, {}, []
     for r in radios:
         m = models.get(r.model)
@@ -339,7 +339,7 @@ def _claims(radios, models):
 
 
 def next_id(radios, retired: tuple = ()) -> str:
-    """The lowest free id (A:123), never a reserved one (DEC-W39); ValueError when r1 … r99 are all taken."""
+    """The lowest free id, never a reserved one; ValueError when r1 … r99 are all taken."""
     used = {r.id for r in radios} | set(retired)
     for n in range(1, MAX_RADIOS + 1):
         if f"r{n}" not in used:
@@ -348,8 +348,8 @@ def next_id(radios, retired: tuple = ()) -> str:
 
 
 def default_name(radios, model) -> str:
-    """`<short> <band>` (at most 11 characters), or `<short> <n>` (n = 2 …) when that is taken (A §2.2). ValueError
-    when the result is no valid name (Q7)."""
+    """`<short> <band>` (at most 11 characters), or `<short> <n>` (n = 2 …) when that is taken. ValueError
+    when the result is no valid name."""
     taken = {r.name.casefold() for r in radios}
     name = next((f"{model.short} {b}" for b in model.bands if f"{model.short} {b}".casefold() not in taken), None)
     if name is None:
@@ -364,7 +364,7 @@ def default_name(radios, model) -> str:
 
 def render(radios, retired: tuple = ()) -> str:
     """The file text for `radios`, one [[radio]] table each, fields in a fixed order. Empty strings of the model
-    settings and None settings are omitted; a set false is written (Q8). The reserved ids lead (DEC-W39)."""
+    settings and None settings are omitted; a set false is written. The reserved ids lead."""
     out = ["# The hardware list (LHPC): one [[radio]] per radio. Edited by the Hardware section and `lhpc hardware`.", ""]
     if retired:
         out += ["retired = [" + ", ".join(_toml(x) for x in retired) + "]   # removed radios: never given again", ""]
@@ -390,8 +390,8 @@ def _toml(v):
 
 def save(paths, radios, models: dict | None = None, retired: tuple | None = None) -> list:
     """Check the whole list, then write it whole. Returns [] on success, else the reasons. Before the rename the old
-    file stays byte-unchanged; a failure after it is reported as written, not durable (Q1). `retired` None keeps the
-    reserved ids the file holds (DEC-W39), so no writer that is not about them can drop them."""
+    file stays byte-unchanged; a failure after it is reported as written, not durable. `retired` None keeps the
+    reserved ids the file holds, so no writer that is not about them can drop them."""
     retired = stored_retired(paths) if retired is None else tuple(retired)
     if retired is None:
         return [f"{FILE[-1]} cannot be read, so its reserved ids (retired) are unknown; nothing written"]
@@ -403,13 +403,13 @@ def save(paths, radios, models: dict | None = None, retired: tuple | None = None
         return ["the rendered hardware list does not read back (a bug; nothing written)"]
     try:
         p = path(paths)
-    except PathContainmentError as exc:                  # Q2: nothing written
+    except PathContainmentError as exc:                  # nothing written
         return [f"{FILE[-1]} has no safe path ({exc}); nothing written"]
     tmp = None
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        # W217: a temp name of its own (mkstemp: O_EXCL, never a shared `radios.toml.tmp`), so no other writer can
-        # truncate it or have its rename publish this list; the readers' mode as before.
+        # a temp name of its own (mkstemp: O_EXCL, never a shared `radios.toml.tmp`), so no other writer can
+        # truncate it or have its rename publish this list; mode 0644 for the readers.
         fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=p.name + ".", suffix=".tmp")
         try:
             os.fchmod(fd, 0o644)
@@ -444,9 +444,9 @@ def save(paths, radios, models: dict | None = None, retired: tuple | None = None
 
 def radio_settings(radio, model, defaults: dict) -> RadioSettings:
     """The settings a radio's daemon starts with: each field from the row (an explicit false included), else
-    `defaults`, else "auto" for ocp. No old per-band value is read (CLEANUP-DESIGN-v13 13.7, W311). The +20 dBm
+    `defaults`, else "auto" for ocp. No old per-band value is read. The +20 dBm
     permission is the row's grant AND the model's high-power switch, default denied. The dp PARAMs are the row's alone
-    (DEC-W384az: a client stack's own set is its instance's, applied by SET at its start). Nothing is written (W12).
+    (a client stack's own set is its instance's, applied by SET at its start). Nothing is written.
     ValueError names a value that fails its rule."""
     band, chip, notes = radio.band, model.chip, []
 
@@ -461,7 +461,7 @@ def radio_settings(radio, model, defaults: dict) -> RadioSettings:
     except ValueError:
         raise ValueError(f"cadrssi from {src_cr}: {cadrssi!r} is not a canonical integer") from None
     hp = _flag(hipower, src_hp)
-    if hp and radio.high_power_band != band:             # a hand-moved band: the grant does not follow it (W311)
+    if hp and radio.high_power_band != band:             # a hand-moved band: the grant does not follow it
         hp = False
         given = f"on {radio.high_power_band} MHz" if radio.high_power_band else "with no band on record"
         notes.append(f"{radio.id}: the +20 dBm permission was given {given}, the radio is on {band} MHz now: denied; "
@@ -480,7 +480,7 @@ def radio_settings(radio, model, defaults: dict) -> RadioSettings:
 
 
 def daemon_control_int(value) -> int:
-    """A canonical decimal integer string ("0", "-90"; never "-0", "-090", "+5", "1_0" or Unicode digits; Q12),
+    """A canonical decimal integer string ("0", "-90"; never "-0", "-090", "+5", "1_0" or Unicode digits),
     else ValueError."""
     if isinstance(value, str) and len(value) <= 5 and _CANON_INT.fullmatch(value):
         return int(value)
@@ -496,7 +496,7 @@ def _flag(value, source) -> bool:
 
 
 def effective_ocp(settings: RadioSettings) -> int:
-    """The mA passed as `--ocp`: the set value, or for "auto" 140 with high power, else 100 (A:295)."""
+    """The mA passed as `--ocp`: the set value, or for "auto" 140 with high power, else 100."""
     if settings.ocp == "auto":
         return 140 if settings.hipower else 100
     ma = daemon_control.ocp_ma(settings.ocp)

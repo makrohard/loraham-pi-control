@@ -24,9 +24,9 @@ from . import known_bands
 from .model import Component, ResourceClaim, ResourceConflict, ResourceMode
 
 RADIO_KEY_PREFIX = "loraham.radio."
-# A radio key names its band's radio as a template (the shipped manifest) or, in a 0.13.x-shaped manifest, the
-# band itself: both are that band's radio, so neither is ever dropped as "not a radio claim". The pattern takes any
-# number as the band; `_band_radio` keeps only a known band (known_bands.ALL).
+# A radio key names its band's radio as a template (the shipped manifest) or, in an older manifest, the band
+# itself: both are that band's radio, so neither is ever dropped as "not a radio claim". The pattern takes any
+# number as the band; `_band_radio` keeps only a known band.
 _BAND_RADIO = re.compile(r"(loraham\.(?:radio|daemon-socket))\.(?:\{radio:([0-9]+)\}|([0-9]+))")
 
 
@@ -36,9 +36,9 @@ def _band_radio(key):
 
 
 def radio_claim(band: str, prefix: str = RADIO_KEY_PREFIX) -> str:
-    """The claim key of `band`'s radio (stage L5, W4-4): `loraham.radio.{radio:<band>}`. One key per radio
+    """The claim key of `band`'s radio: `loraham.radio.{radio:<band>}`. One key per radio
     as the hardware list resolves the band (radio_start.key_for): its one enabled radio, else the band, so two
-    radios of one band share the key and conflict (fail-closed, B4-D39)."""
+    radios of one band share the key and conflict (fail-closed)."""
     return f"{prefix}{{radio:{band}}}"
 
 

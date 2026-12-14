@@ -1,4 +1,4 @@
-"""The Reticulum node's LoRa interfaces in its one generated config (pure, no I/O; plan reti v21 §1c-§1d, B3).
+"""The Reticulum node's LoRa interfaces in its one generated config (pure, no I/O).
 
 One RNS node per box: the owner radio's interface and each intended member's, one `[[LoRa <rid>]]` section each, in rid
 order. The base ships one `[[LoRa]]` block; `expand` copies it per interface, `per_interface` points the LoRa params at
@@ -60,7 +60,7 @@ def for_owner(params, rid: str):
 
 def for_member(params, rid: str):
     """A member `rid`'s LoRa params on its own section, rendered disabled: RNS starts it only through an attach
-    (force_attach), so a node start never collides with the member's attach (plan §1d, a25 F2)."""
+    (force_attach), so a node start never collides with the member's attach."""
     return (*per_interface(params, rid), FileParam(name="__member_enabled", key="enabled", section=f"{SECTION} {rid}",
                                                    default="no", hidden=True))
 

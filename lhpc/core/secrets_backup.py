@@ -1,5 +1,5 @@
 """`lhpc backup` / `lhpc restore`: ONE plain tar of the box's certificates, secrets, stack
-identities, settings and radio logs, and its restore (A5). The service layer (`service_secrets.py`)
+identities, settings and radio logs, and its restore. The service layer (`service_secrets.py`)
 holds the locks and knows the stacks; this module reads and checks the files, writes the backup file
 and, on a restore, the targets.
 

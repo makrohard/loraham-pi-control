@@ -57,11 +57,9 @@ def read_marker(paths: Paths, stack_id: str) -> dict | None:
         return _unsafe("restart-required marker is malformed — restart it to clear this")
     if not isinstance(d, dict) or d.get("version") != MARKER_VERSION or d.get("stack") != stack_id:
         return _unsafe("restart-required marker fails validation — restart it to clear this")
-    # FULL field schema (a structurally-invalid-but-parseable marker was
-    # trusted — an unknown mode silently downgraded to restart, a string params value
-    # iterated character-by-character in the merge, an integer raised uncaught). ONE
-    # schema, here: every consumer (display AND the global-change merge) reads through
-    # this function, and any invalid shape stays byte-identical, safe-side UNSAFE.
+    # FULL field schema, ONE place: every consumer (display AND the global-change merge) reads through this
+    # function, so a parseable marker with an unknown mode, malformed params or a bad time is reported UNSAFE
+    # and the file stays byte-identical.
     if d.get("mode") not in MODES:
         return _unsafe("restart-required marker carries an unknown mode — restart it to clear this")
     params_v = d.get("params")
@@ -83,8 +81,8 @@ def read_marker(paths: Paths, stack_id: str) -> dict | None:
 
 
 def _real_time(v) -> bool:
-    """A finite, non-negative int or float (the writer stores time.time()); never a bool. NaN,
-    ±inf and a 401-digit integer once passed as a valid marker (L24 F6)."""
+    """A finite, non-negative int or float (the writer stores time.time()); never a bool, NaN,
+    ±inf or an integer too large for a float."""
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return False
     try:
@@ -110,8 +108,7 @@ def merged_payload(current: dict | None, stack_id: str, params, band: str,
     """The MERGED marker JSON for `stack_id`, given the marker committed RIGHT NOW (`current`,
     as `read_marker` returned it) so a concurrent writer's reason is merged, not overwritten.
 
-    MERGE (a blind replace destroyed a stronger build requirement, its reasons and its band):
-    build outranks restart, reasons are unioned without duplication, an existing CONCRETE band is
+    MERGE: build outranks restart, reasons are unioned without duplication, an existing CONCRETE band is
     retained. Unreadable CONTENT (an unsafe `current`) is replaced, never merged.
 
     `launched`: the launch values of the keys this write adds. An already-recorded value is kept

@@ -1,4 +1,4 @@
-"""One authoritative runtime-owned filesystem API (Workstream §6).
+"""One authoritative runtime-owned filesystem API.
 
 Every mutation of a controller-owned runtime path (config, state, logs, markers,
 launchers, locks) goes through this module so containment and no-follow
@@ -298,7 +298,7 @@ class OwnedMarker:
         try:
             os.ftruncate(self.file_fd, 0)
             os.lseek(self.file_fd, 0, os.SEEK_SET)
-            self._write_all(text.encode("utf-8"))       # COMPLETE write (no partial-write bug)
+            self._write_all(text.encode("utf-8"))       # COMPLETE write (loops over partial writes)
             os.fsync(self.file_fd)
         except OSError:
             return False
@@ -401,7 +401,7 @@ def open_existing_marker(paths: Paths, path: Path) -> OwnedMarker:
 _DEFAULT_READ_MAX = 1 << 23
 
 
-# The start-log cap (M19). A start log is opened O_APPEND by LHPC and held by the component for its
+# The start-log cap. A start log is opened O_APPEND by LHPC and held by the component for its
 # whole run; nothing else bounds it.
 START_LOG_MAX_BYTES = 8 * 1024 * 1024
 START_LOG_KEEP_BYTES = 1 * 1024 * 1024
@@ -525,7 +525,7 @@ def open_lock(paths: Paths, path: Path):
     """Open a runtime lock file for exclusive flock, anchored O_NOFOLLOW+O_NONBLOCK; refuse a
     non-regular leaf (a FIFO/socket/device lock target is never valid). Caller flocks.
     A folder it creates under the runtime root is 0700 and the lock file 0600 whatever the
-    caller's umask: under a strict umask (0277) they came out 0500/0400, and the next lock could
+    caller's umask: under a strict umask (0277) they would be 0500/0400, and the next lock could
     not be created. A missing runtime root itself is still made under the umask."""
     fd = _open_leaf(paths, path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600,
                     create_dirs=True, dir_mode=0o700)

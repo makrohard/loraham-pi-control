@@ -1,7 +1,7 @@
 """ControllerService mixin: the daemon's radio parameters (per radio, and per instance for a client stack), power, TX mode
 and feed.
 
-Adapters import lhpc.core.services only. Split from service_params.py and service_lifecycle_ops.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 import time
@@ -15,10 +15,9 @@ from .snapshot_memo import invalidates_snapshot
 
 class DaemonParamsMixin:
 
-    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so we must
-    # scan far more than we display and filter FIRST — tailing 400 lines and filtering afterwards
-    # made "recent" mean "within the last 400 log lines", not "recent in time", and a chatty client
-    # (beacons + digipeat + RX) evicted a seconds-old TX while a quiet chat kept it for minutes.
+    # Feed scan window. The RX/TX lines are a SMALL fraction of the daemon's stdout, so scan far more than is
+    # displayed and filter FIRST: "recent" means recent in time, not "within the last N log lines", so a chatty
+    # client (beacons + digipeat + RX) cannot evict a seconds-old TX.
     # Bounded + no-follow; ~200 KB typical per 3 s poll, which stays cheap on a Pi.
     _FEED_SCAN_LINES = 2000
     _FEED_SCAN_BYTES = 512 * 1024
@@ -114,13 +113,13 @@ class DaemonParamsMixin:
                                                radio_start.power_window(self, self._one_rid(band, rid))[1])
 
     def _granted(self, band: str, rid: str = "") -> bool:
-        """The +20 dBm grant of radio `rid`, else of `band`'s one enabled radio (radio_start.effective_high_power,
-        W311); False when the band names no one radio: default denied, never a per-band switch."""
+        """The +20 dBm grant of radio `rid`, else of `band`'s one enabled radio (radio_start.effective_high_power);
+        False when the band names no one radio: default denied, never a per-band switch."""
         rid = self._one_rid(band, rid)
         return bool(rid) and radio_start.effective_high_power(self, rid)
 
     def _one_rid(self, band: str, rid: str = "") -> str:
-        """`rid`, else `band`'s one enabled radio, else "" (the per-band console entries, carried over W409aa)."""
+        """`rid`, else `band`'s one enabled radio, else "" (the per-band console entries)."""
         t = radio_start.band_rid(self, band) if not rid and band in known_bands.ALL else None
         return rid or (t.rid if t is not None and t.outcome == "proceed" else "")
 
@@ -172,7 +171,7 @@ class DaemonParamsMixin:
     @invalidates_snapshot
     def set_high_power(self, rid: str, value: str) -> ActionResult:
         """Grant or withdraw radio `rid`'s +20 dBm permission (`off`/`on`, taken literally) in its row, with the band it
-        is given on (`high_power_band`: a hand-moved band drops it, W311), under the hardware list's lock; restarts
+        is given on (`high_power_band`: a hand-moved band drops it), under the hardware list's lock; restarts
         NOTHING (`lhpc hardware --high-power <rid> on|off`). The grant authorises the daemon's next launch
         (`--high-power` in its argv); the running process keeps whatever permission it was started with until it is
         restarted. A model without the switch is refused by the list's own check."""
@@ -187,7 +186,7 @@ class DaemonParamsMixin:
 
     def radio_chip_family(self, rid: str) -> str:
         """Chip family of radio `rid` ("sx127x" / "sx1262"), or "" when the hardware list has no such
-        radio or the preset is unknown: its row's model (W5-2; per radio, W400).
+        radio or the preset is unknown: its row's model.
         The accepted POWER range depends on it: daemon 1.0.0 enforces 2..17 on SX127x (below 2
         RadioLib drives RFO instead of PA_BOOST, and 18..20 are refused) against 0..20 on SX1262.
         "" deliberately narrows nothing — see `daemon_control.int_range`."""
@@ -195,10 +194,10 @@ class DaemonParamsMixin:
         return fam or ""
 
     def _daemon_feed_source(self, band: str, rid: str = "") -> Path | None:
-        """The SINGLE feed source log of one radio's daemon (item 16: radio_start.start_log_name), or None. Never a
+        """The SINGLE feed source log of one radio's daemon (radio_start.start_log_name), or None. Never a
         concatenation: the band-agnostic tokens ([TX], [RX], TXOK, ...) match any radio's lines."""
         try:
-            p = self._paths.under("logs", radio_start.start_log_name(self.DAEMON_ID, band, rid))       # item 16
+            p = self._paths.under("logs", radio_start.start_log_name(self.DAEMON_ID, band, rid))       # per radio
         except PathContainmentError:
             return None
         return p if p.is_file() else None
@@ -226,7 +225,7 @@ class DaemonParamsMixin:
         it can never break a start/stop. Called at every start (daemon OR any stack) and daemon stop."""
         if not known_bands.is_known(band):
             return
-        for r in [rid] if rid else radio_start.band_rids(self._paths, band) or [""]:   # item 16: each radio's window
+        for r in [rid] if rid else radio_start.band_rids(self._paths, band) or [""]:   # each radio's window
             p = self._daemon_feed_source(band, r)
             st = runtime_fs.stat_leaf_nofollow(self._paths, p) if p is not None else None
             try:
@@ -303,7 +302,7 @@ class DaemonParamsMixin:
 
     def _daemon_param_applies(self, stack_id: str, rid: str) -> dict:
         """The daemon params lhpc APPLIES for this stack on radio `rid` — the effective value (the instance's own set
-        `<sid>@<rid>` over what it inherits, radio_start.panel_dp, over the source default; DEC-W384az) of EVERY param that has one.
+        `<sid>@<rid>` over what it inherits, radio_start.panel_dp, over the source default) of EVERY param that has one.
         Applied ONCE after the daemon is up and before the stack's own components start; the app then overwrites the
         radio params it owns. Ordered radio-first. Empty for non-daemon stacks, SAVE_ONLY stacks and a rid that is no
         enabled radio."""
@@ -312,7 +311,7 @@ class DaemonParamsMixin:
         if why or not self._has_daemon_params(stack_id) or stack_id in daemon_params.SAVE_ONLY:
             return {}                   # SAVE_ONLY (Reticulum): its interface sends its section, LHPC sends nothing
         ov = radio_start.panel_dp(self, stack_id, rid)                    # the instance's set wins
-        out, pdef = {}, radio_start.power_window(self, rid)[0]    # one list + model read for every param (G1-B3-CODE N3)
+        out, pdef = {}, radio_start.power_window(self, rid)[0]    # one list + model read for every param
         for name in daemon_params.ALL_PARAMS:
             eff = ov.get(name) or daemon_params.default_value(stack_id, band, name, pdef)
             if eff:
@@ -357,18 +356,18 @@ class DaemonParamsMixin:
         return lines, tx_ok, ""
 
     def daemon_params_view(self, target: str, *, rid: str) -> dict:
-        """Web view for the daemon-params panel of `target` on radio `rid` (DEC-W384az, radio_start.params_view): the
+        """Web view for the daemon-params panel of `target` on radio `rid` (radio_start.params_view): the
         daemon's own = rid's row; a client stack's = its instance set `<sid>@<rid>` over the row. {} for a target
         without daemon params, a rid that is no enabled radio, or a client that cannot run on it."""
         return radio_start.params_view(self, target, rid)
 
     @invalidates_snapshot
     def save_daemon_params(self, target: str, values: dict, *, rid: str) -> ActionResult:
-        """Persist `target`'s daemon params on radio `rid` (DEC-W384az, radio_start.save_params): the daemon's own into
+        """Persist `target`'s daemon params on radio `rid` (radio_start.save_params): the daemon's own into
         rid's row, a client stack's into its instance set `<sid>@<rid>`. A param NOT in `values` is left unchanged; a
         BLANK clears it; a value is validated for rid's chip and grant, then canonicalised (`fsk` -> `FSK`). Never
         applies live — but a changed section of a radio joined to the running Reticulum node reloads its interface
-        (B2b: the same reload as a Config save, reticulum_members.after_save)."""
+        (the same reload as a Config save, reticulum_members.after_save)."""
         from . import commands, reticulum_members
         if not self._has_daemon_params(target):
             return ActionResult(False, f"{target} has no configurable daemon parameters")
@@ -421,7 +420,7 @@ class DaemonParamsMixin:
                 if not daemon_control.read_view(self._system, radio_start.daemon_key(self, rid)).reachable:
                     return ActionResult(False, radio_start.socket_refusal(self._paths, b, rid) or f"{rid}'s daemon is not running — start it first",
                                         data={"band": b, "rid": rid, "persisted": True})
-                applies = self._daemon_param_applies(sid, rid)          # B1: the app puts an at-start POWER back
+                applies = self._daemon_param_applies(sid, rid)          # the app puts an at-start POWER back
                 holder = next((o for o in ([f"{sid}@{rid}"] if not is_daemon else others)    # the daemon's: a running one
                                if o.partition("@")[0] in daemon_params.POWER_AT_START), "")
                 at_start = ["POWER"] if holder and applies.pop("POWER", None) else []

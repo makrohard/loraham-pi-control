@@ -1,7 +1,7 @@
 """Cross-field rules for the Reticulum stack's optional Internet interface (pure, no I/O).
 
 Every other Reticulum setting stands alone: a frequency is valid or it is not. The Internet
-interface is the first one whose fields only make sense together, and upstream RNS does not
+interface's fields only make sense together, and upstream RNS does not
 check the combinations for us:
 
   * `TCPClientInterface` reads `target_host` and does `int(target_port)` while it is being

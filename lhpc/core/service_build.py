@@ -1,6 +1,6 @@
 """ControllerService mixin: build and test, the build artifacts and inputs, and the install preconditions.
 
-Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 import contextlib
@@ -68,7 +68,7 @@ class BuildOpsMixin:
             return ActionResult(False, err, next_commands=["lhpc list"])
         # _resolve returns RUNNABLE components; the build must ALSO cover buildable
         # non-runnable sources (libraries like RadioLib — their artifacts are consumed
-        # via build_requires, so skipping them silently pushed builds onto external
+        # via build_requires, so skipping them would push builds onto external
         # fallbacks outside the runtime root). The one selection rule: `build_plan.select`.
         from . import build_plan, jobresult
         by_all = {c.id: c for st in self.stacks() for c in st.components}
@@ -79,9 +79,9 @@ class BuildOpsMixin:
         # MISSING-SOURCE PREFLIGHT — BEFORE the GUI one, and for the same reason: decide
         # explicitly instead of letting the build discover it. `Lifecycle.build` joins the
         # source path lexically and hands it to Popen as `cwd`, so an absent directory
-        # surfaced as a bare rc-127 "Build FAILED", indistinguishable from a missing tool.
-        # ORDER MATTERS: after the GUI preflight, a direct `lhpc build loraham-voice` on a
-        # headless box returned the GUI no-work SUCCESS instead of saying it is not installed.
+        # would surface as a bare rc-127 "Build FAILED", indistinguishable from a missing tool.
+        # ORDER MATTERS: run after the GUI preflight, a direct `lhpc build loraham-voice` on a
+        # headless box would return the GUI no-work SUCCESS instead of saying it is not installed.
         # APPLY ONLY: a dry run executes nothing, so there is no cwd to be wrong and no
         # reason to refuse a plan. Gating it too would stop the console planning a build for
         # a stack the operator is about to install.
@@ -211,7 +211,7 @@ class BuildOpsMixin:
                 build_meta: dict = {}
                 for _, comp in buildable:
                     if comp.id == web_client.COMPONENT and (_w := web_client.kept_index_install(self)):
-                        ok = ok and _w.ok                 # a kept stable/dev client (D3)
+                        ok = ok and _w.ok                 # a kept stable/dev client
                         details += [f"  [{'done' if _w.ok else 'failed'}] {_w.summary}", *_w.details]
                         continue
                     # auto-install / HMAC: run-specific log base + DURABLE ordered registration BEFORE the
@@ -360,7 +360,7 @@ class BuildOpsMixin:
             try:
                 with self._source_operation_guard(src_paths, op="host-test"):
                     for _, comp in items:
-                        # An integration test needs the stack already running. An auto-install/auto-install
+                        # An integration test needs the stack already running. An auto-install
                         # sweep builds without starting, so DEFER it there (never a false failure);
                         # an explicit `lhpc test` (no auto_install_ctx) runs it against the running stack.
                         if comp.test_argv and comp.test_requires_running and auto_install_ctx is not None:
@@ -410,7 +410,7 @@ class BuildOpsMixin:
                 if b and b not in wanted:
                     wanted.append(b)
         served = [b for b in wanted if self.band_active(b)] if wanted else list(self.radio_bands())
-        if not served:  # the hardware list's bands only (S2): a client is never moved to another band
+        if not served:  # the hardware list's bands only: a client is never moved to another band
             on = f"on {' or '.join(wanted)} MHz " if wanted else ""
             return ActionResult(False, f"Cannot TX-test '{target}': no radio {on}in the hardware list.",
                                 next_commands=["lhpc hardware"])
@@ -433,8 +433,7 @@ class BuildOpsMixin:
         # the global operator identity: that transmission is the operator's own.
         # A TX operation MUST identify the station. There is no unidentified payload to fall back
         # to: an empty identity refuses the whole test, before the plan is rendered and before any
-        # frame is transmitted (the suffix was conditional, so a box with no global
-        # callsign put a bare `LHPC TX TEST` frame on the air).
+        # frame is transmitted.
         # Per-BAND: a band-scoped local override identifies the transmission on ITS band.
         # The identity must be VALID, not merely present. A stack's own identity was validated
         # when it was stored; the global fallback (daemon, kiss) was not — the stored global may be a
@@ -448,8 +447,8 @@ class BuildOpsMixin:
                 # A stack with its OWN identity is judged by THE identity gate, per band. An
                 # explicit local value that the current rules reject must REFUSE, never fall back
                 # to the global: `effective_identity` returns "" both when no local value exists
-                # and when one exists but is invalid, and treating those alike transmitted under a
-                # different callsign than the operator configured.
+                # and when one exists but is invalid, and treating those alike would transmit under a
+                # callsign the operator did not configure.
                 ok, _fields, msg = self.enforce_identity(target, b)
                 if not ok:
                     return ActionResult(
@@ -498,7 +497,7 @@ class BuildOpsMixin:
         # An app stack's TX test also holds each band's `claim.loraham.radio.<band>` (lock order #2,
         # after admission) and re-checks under it: a start taking one of those bands after the check
         # above waits for the frames or is refused, never transmitted over.
-        claims = ["claim." + radio_start.claim_key(self._paths, b) for b in bands] if app_target else []   # W4-4
+        claims = ["claim." + radio_start.claim_key(self._paths, b) for b in bands] if app_target else []   # per radio
         try:
             with self._admission_guard("tx-test", target), self._keys_guard("tx-test", target, claims):
                 if app_target and (refused := self._tx_band_conflict(target, bands)):
@@ -545,8 +544,7 @@ class BuildOpsMixin:
         This, not `is_built`, is what the console's removal buttons must gate on: an
         interrupted fetch (binary landed, completion marker never written) or a bumped pin
         (marker mismatches) reads NOT built, yet the stale artifact is exactly what the
-        operator needs to remove before retrying. Gating removal on fully-built hid the
-        buttons in precisely the states that need them.
+        operator needs to remove before retrying.
         """
         s = self.stack(target)
         for c in (s.components if s else ()):
@@ -568,9 +566,7 @@ class BuildOpsMixin:
         Two shapes qualify. A SOURCED component counts once its checkout exists and its artifact
         does not. A SOURCE-LESS component with build steps counts whenever its artifact is
         missing — that is a package-managed stack whose binary is fetched rather than compiled
-        (graywolf), and it has no checkout to wait for. Without the second case the console
-        showed no "build needed" state at all for such a stack, while the start gate still
-        refused it as not built.
+        (graywolf), and it has no checkout to wait for.
         """
         s = self.stack(target)
         # A gui_optional component whose GUI toolkit is absent can NEVER be built here —
@@ -605,9 +601,8 @@ class BuildOpsMixin:
         compiles nothing OR declares no build output to check. A component that compiles via
         `build_steps` (e.g. the RadioLib library, or a venv-based Python node) declares its real
         output via `bin` (the .a, or `.venv/bin/python`) so `is_built` is honest. `exec_name` is a
-        process-match NAME, never a build-output PATH, so it is NOT used here — using it made venv
-        components (exec_name="python") check a non-existent `<src>/python` and read "not built"
-        forever."""
+        process-match NAME, never a build-output PATH, so it is NOT used here (a venv
+        component's exec_name is "python", no file in its checkout)."""
         if not comp.build_steps:
             return None
         return comp.bin or None
@@ -618,15 +613,13 @@ class BuildOpsMixin:
         then one `input <name> <value>` per declared non-source build input.
 
         Recorded into the build marker and recomputed by `is_built`, so the marker is a
-        receipt for the exact inputs consumed — a static marker stayed "built" after
-        `rns-lora-interface` (or Reticulum itself) was updated, leaving the OLD driver
-        installed in the venv while lhpc reported the component built.
+        receipt for the exact inputs consumed: an update of `rns-lora-interface` (or Reticulum
+        itself) reads NOT built until the component is rebuilt.
 
         The non-source `build_inputs` are recorded BESIDE the marker, not inside it — see
-        `build_inputs_path`. Putting them in the marker made the two sides of a release
-        impossible to order: an artifact carrying them reads NOT built to a controller that does
-        not know about them, and an artifact without them reads NOT built to one that does, so
-        neither publishing first nor releasing first was safe.
+        `build_inputs_path`. Inside the marker they would make the two sides of a
+        release impossible to order: an artifact carrying them would read NOT built to a controller
+        that does not know about them, and one without them NOT built to one that does.
         """
         if not comp.build_marker:
             return ""
@@ -675,8 +668,7 @@ class BuildOpsMixin:
     def build_inputs_path(self, comp):
         """Where a component's recorded non-source build inputs live: beside its BUILT ARTIFACT.
 
-        A separate file, and in that particular place, for two different compatibility reasons
-        that were each learned the hard way.
+        A separate file, and in that particular place, for two compatibility reasons.
 
         Separate, because the marker's content is compared byte for byte by every version of this
         controller that ever shipped: adding to it would make a published artifact read NOT built
@@ -685,9 +677,8 @@ class BuildOpsMixin:
         Beside `bin` rather than beside the marker, because a published artifact may only contain
         members inside the PUBLISH ROOTS of the manifest doing the installing — and those come
         from the installed controller, not from the artifact. A file next to the source marker
-        needed a new root, which a released controller does not have, so the whole artifact was
-        refused on every box while installing perfectly on the candidate that had widened its own
-        roots. `bin` is inside a publish root by definition for a stack with a binary channel.
+        would need a new root, which a released controller does not have, so it would refuse the
+        whole artifact. `bin` is inside a publish root by definition for a stack with a binary channel.
         """
         rel = comp.bin
         if "{" in rel:                       # the same run-param substitution `is_built` applies to `bin`

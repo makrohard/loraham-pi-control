@@ -1,6 +1,6 @@
 """ControllerService mixin: task admission and the resource locks (keys, guards, the lock order).
 
-Adapters import lhpc.core.services only. Split from services.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 import contextlib
@@ -17,7 +17,7 @@ class AdmissionOpsMixin:
 
     @contextmanager
     def _source_operation_guard(self, source_paths, op: str = "source-op"):
-        """ONE atomic source-operation boundary (P0.1) — no preflight/acquire gap:
+        """ONE atomic source-operation boundary — no preflight/acquire gap:
           1. acquire the source-transaction INDEX lock;
           2. recover + validate journals;
           3. block (raise `SourceTxnBlocked`) if ANY unresolved journal remains;
@@ -44,7 +44,7 @@ class AdmissionOpsMixin:
                 # Lock order #1: task admission, held across the whole source mutation (build/test/
                 # install/update/uninstall/clean). Reentrant, so a source op nested inside an admitted
                 # auto-install reuses the held lock.
-                # The target names the sources, so a contender reads WHAT is busy (it said '').
+                # The target names the sources, so a contender reads WHAT is busy.
                 target = ", ".join(sorted(source_paths))
                 self._admit(src_stack, op, target)
                 if missing:
@@ -126,16 +126,15 @@ class AdmissionOpsMixin:
                                      if b != band and own & set(self._daemon_pids_for_band(b))}
                 # Whole-daemon stop: every band an owned/observed daemon PROCESS claims.
                 return self._daemon_claimed_bands()
-            # START: clamp to the hardware list's bands (M-1, S2) — never lock/serve an excluded band, never
+            # START: clamp to the hardware list's bands — never lock/serve an excluded band, never
             # 'both'. A serve-all start is ALSO arbitrated away from bands a running radio-direct stack
             # owns, so this single source of truth for the conflict set + lock set matches what the
             # daemon will actually serve (it starts the free band(s), not the owned one).
             # An EMPTY requested radio means "serve every active band after direct-owner
             # arbitration" (one process per radio of those bands) — exactly what _ensure_daemon launches. NEVER
-            # fall back to the saved/manifest default of the daemon's `radio` run param: its
-            # manifest default is a single band, which UNDER-LOCKED a dual-band serve-all start
-            # (locked 433 while both bands were launched). Enforced by
-            # test_daemon_all_active_start_locks_every_band (tests/test_boot_restore.py).
+            # fall back to the saved/manifest default of the daemon's `radio` run param: that default is a
+            # single band, so a dual-band serve-all start would lock only one of the bands it launches.
+            # Enforced by test_daemon_all_active_start_locks_every_band (tests/core/test_boot_restore.py).
             kept, _ = self._daemon_arbitrated_bands(radio or "")
             return set(kept)
         # Client.
@@ -144,13 +143,12 @@ class AdmissionOpsMixin:
             if eb in known_bands.ALL:
                 return {eb}
         # A LIVE multi-band owner with NO band evidence must claim EVERY band it could be
-        # on. Falling back to the declared primary here meant a node actually running on
-        # 433 with a lost/unreadable marker was arbitrated as an 868 owner — and a second
-        # exclusive 433 owner could then be admitted onto the same radio. Unknown is not
-        # the default band; unknown is all of them.
+        # on: taken for the declared primary, a node running on another band with a lost marker
+        # would let a second exclusive owner onto its radio. Unknown is not the default band;
+        # unknown is all of them.
         allowed = self.stack_bands(sid) if sid else ()
         if len(allowed) > 1 and not self._effective_band(sid, "") and self._band_owner_is_up(sid):
-            return set(allowed)                        # K6: _effective_band is the running instances' launch band
+            return set(allowed)                        # _effective_band is the running instances' launch band
         cfg_band = self._config_band(target, band)    # declared/default (start, or stop w/o evidence)
         return {cfg_band} if cfg_band else {c.band for _, c in order if c.band}
 
@@ -169,21 +167,20 @@ class AdmissionOpsMixin:
         keys = set()
         # PER-BAND daemon claims are scoped by `_operation_bands`, never taken wholesale. The
         # daemon is a PROVIDER of BOTH `loraham.daemon-socket.433` and `.868`, and it is in every
-        # daemon-backed stack's run order — so adding its provider claims verbatim made an 868-only
-        # stack (meshcore) lock the 433 socket, and a 433-only stack (meshcom) lock the 868 one.
-        # They then serialized against each other across bands that neither touches. The radio key
-        # already worked this way; the socket key has to follow the same rule.
+        # daemon-backed stack's run order — so taking its provider claims verbatim would make an 868-only
+        # stack (meshcore) lock the 433 socket and serialize against a 433-only stack (meshcom) across
+        # bands neither touches. The socket key follows the radio key's rule.
         _band_scoped = ("loraham.radio.", "loraham.daemon-socket.")
         for _, c in order:
             for r in c.resources:
                 if (r.mode in (ResourceMode.EXCLUSIVE, ResourceMode.PROVIDER)
                         and not r.key.startswith(_band_scoped)):
-                    keys.add(instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst)))   # K8f: its own
+                    keys.add(instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst)))   # its own
         # Only a DAEMON-BACKED operation claims a daemon socket. A radio-direct stack
         # (meshtastic, reticulum) drives the hardware itself and never touches one — adding the
         # key for it would invent a conflict with every daemon client on the same band.
         serves_daemon = any(c.id == self.DAEMON_ID for _, c in order)
-        from . import radio_start  # stage L5 (W4-4): each band's radio by its id
+        from . import radio_start  # each band's radio by its id
         for b in self._operation_bands(target, band, radio, op):
             keys.add(radio_start.claim_key(self._paths, b))
             if serves_daemon:
@@ -331,9 +328,7 @@ class AdmissionOpsMixin:
         deadline = time.monotonic() + self._SELF_LOCK_WAIT_S
         # `operation_lock` serializes taking the flock with publishing its `.owner` record — per
         # key, within this process — so a holder in ANOTHER THREAD HERE can never be observed
-        # mid-publication. That is what removes the old timing-based grace: waiting a fixed
-        # fraction of a second for an owner record to appear was a race against SD-card write
-        # latency, and it lost under load, which is exactly when two controller threads overlap.
+        # mid-publication.
         #
         # An unidentifiable holder is therefore, by construction, NOT one of ours: it is another
         # process mid-publication or a corrupt record. Both are external conflicts and fail fast.
@@ -365,8 +360,8 @@ class AdmissionOpsMixin:
                 # held GPS flock with NO owner record for a moment. On a GPS claim during a
                 # start that momentarily unidentifiable holder is re-read within the deadline
                 # until it becomes identifiable (then: the monitor -> keep waiting; anything
-                # else -> fail fast as before) or the lock is free. Every other key keeps the
-                # existing rule unchanged; nothing waits past the deadline.
+                # else -> fail fast) or the lock is free. Every other key keeps the rule above;
+                # nothing waits past the deadline.
                 gps_start = op in ("start", "restart") and k.startswith("claim.gps.")
                 if pid is None or not str(pid).strip():
                     if gps_start and time.monotonic() < deadline:
@@ -378,7 +373,7 @@ class AdmissionOpsMixin:
                             and time.monotonic() < deadline):
                         time.sleep(0.1)
                         continue
-                    raise                   # a genuinely EXTERNAL holder -> fail fast, as before
+                    raise                   # a genuinely EXTERNAL holder -> fail fast
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.1)             # our own overlapping op -> bounded serialization
@@ -404,7 +399,7 @@ class AdmissionOpsMixin:
         try:
             with contextlib.ExitStack() as stack:
                 # Lock order #1: task admission, held across the whole lifecycle op. start/restart are
-                # task-STARTS (gated); stop is NOT (it must run to quiesce during uninstall — item 2).
+                # task-STARTS (gated); stop is NOT (it must run to quiesce during uninstall).
                 # restart's admission is reused reentrant by its nested stop/start.
                 if op in ("start", "restart"):
                     self._admit(stack, op, target)

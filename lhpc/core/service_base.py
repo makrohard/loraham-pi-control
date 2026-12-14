@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from . import procident
 
-# The (pid, start_time) identity lives in procident (L24 F2); the names stay for the callers.
+# The (pid, start_time) identity lives in procident; these names are the callers'.
 _proc_ceased = procident.recorded_ceased
 _proc_start_time = procident.stat_start_time
 

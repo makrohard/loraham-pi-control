@@ -307,10 +307,8 @@ def local_state(system: System) -> dict:
 
 
 def local_changes(system: System, limit: int = 20) -> tuple[str, ...]:
-    """NETWORK-FREE: the actual `git status --porcelain` lines behind `local_state()["dirty"]`.
-
-    `dirty` is a bool, which told the operator *that* an overwrite was needed but never *why*. The
-    overwrite path runs `git reset --hard` + `git clean -ffd`, so these are precisely the paths that
+    """NETWORK-FREE: the actual `git status --porcelain` lines behind `local_state()["dirty"]`: *why* an overwrite
+    is needed. The overwrite path runs `git reset --hard` + `git clean -ffd`, so these are precisely the paths that
     would be discarded — name them before asking anyone to tick the box. Bounded, and truncation is
     DISCLOSED ("… and N more") rather than silent. Fail-soft: any git error -> ()."""
     root = repo_root()
@@ -400,9 +398,8 @@ def check_upstream(system: System, branch: str = "", official: str = "") -> dict
         return {"ok": False, "error": "not a git checkout"}
     org = origin_info(system, root, official)
     br = branch or local_state(system).get("branch") or "main"
-    # `--` ends option parsing so a branch name can never be read as a git flag (S5:
-    # defense-in-depth — `br` is derived locally today, but guard it if it ever becomes
-    # operator-settable).
+    # `--` ends option parsing so a branch name can never be read as a git flag (defence
+    # in depth: `br` is derived locally).
     # Explicit forced refspec into the remote-tracking ref: THIS fetch updates
     # `refs/remotes/origin/<br>` regardless of the `remote.origin.fetch` config or a rewritten
     # upstream, so the ancestry below is computed against a fresh ref.
@@ -481,8 +478,7 @@ def _is_int(v) -> bool:
 
 
 def _is_stamp(v) -> bool:
-    """A time stamp: a non-negative int below 2**63 (never a bool). A negative or 401-digit one
-    once rendered as days ago or "just now" (L24 F7)."""
+    """A time stamp: a non-negative int below 2**63 (never a bool)."""
     return _is_int(v) and 0 <= v < 1 << 63
 
 
@@ -757,8 +753,8 @@ def apply_update(system: System, paths: Paths, *, force: bool = False, before_mu
     if local.get("dirty") and not force:
         # Name the paths in `changes` (the caller renders them as details). `message` stays SINGLE
         # LINE — it is flashed verbatim in the GUI, and the sanitizer contract forbids newlines.
-        # "Local changes are present" alone left the operator unable to tell an accidental artifact
-        # from real work before consenting to `reset --hard` + `clean -ffd`.
+        # The paths let the operator tell an accidental artifact from real work before consenting to
+        # `reset --hard` + `clean -ffd`.
         return {"ok": False, "dirty": True, "changes": list(local_changes(system)),
                 "message": "Local changes are present (modified or untracked files) — updating would "
                            "overwrite them. Re-run with 'overwrite local changes' to discard them "
@@ -798,10 +794,9 @@ def apply_update(system: System, paths: Paths, *, force: bool = False, before_mu
                 "and completes the update."}
     if m.returncode != 0:
         detail = _summarize_output(m.stderr)
-        # THREE distinct outcomes share this branch — conflating them offered a DESTRUCTIVE remedy
-        # for faults it cannot repair: `--overwrite` runs `reset --hard` + `clean -ffd`, so
-        # a lock file, a read-only filesystem, a full disk or a corrupt index would have cost the
-        # operator their untracked work while leaving the real fault in place.
+        # THREE distinct outcomes share this branch, kept apart: `--overwrite` runs `reset --hard` +
+        # `clean -ffd`, which for a lock file, a read-only filesystem, a full disk or a corrupt index
+        # would cost the operator their untracked work and leave the real fault in place.
         if force:
             # The forced path already IS the reset; its failure is not a divergence.
             return {"ok": False,

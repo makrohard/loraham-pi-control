@@ -65,14 +65,11 @@ class BootRestoreOpsMixin:
 
     # ---- operator stop intent -------------------------------------------------------------
     #
-    # An operator stop whose cessation could
-    # not be verified RETAINS the ownership records — correct for the running system (never
-    # assume a process died), but after a reboot those leftovers are indistinguishable from
-    # "was running at shutdown", so boot-restore resurrected a stack the operator had
-    # explicitly stopped. And once restored, each run leaves fresh shutdown evidence — one
-    # missed cleanup made the stack immortal. The intent tombstone is the missing bit of
-    # truth: an applied STACK stop writes it, an applied STACK start clears it, and restore
-    # skips (and prunes) any evidence for a stack whose tombstone exists. EXISTENCE is the
+    # An operator stop whose cessation could not be verified RETAINS the ownership records — correct
+    # for the running system (never assume a process died), but after a reboot those leftovers look
+    # like "was running at shutdown", and each restore leaves fresh shutdown evidence. The intent
+    # tombstone is the missing bit of truth: an applied STACK stop writes it, an applied STACK start
+    # clears it, and restore skips (and prunes) any evidence for a stack whose tombstone exists. EXISTENCE is the
     # signal, never timestamps — an RTC-less Pi's clock restarts from the image build date
     # every boot, so cross-boot time comparisons would point backwards.
 
@@ -111,7 +108,7 @@ class BootRestoreOpsMixin:
     def _stop_intent_stacks(self) -> set | None:
         """Stacks with a standing operator stop intent. Unreadable/malformed files count as
         INTENT PRESENT — the file's existence is the signal; failing toward restore would
-        resurrect a stack the operator stopped, which is the exact bug this exists to end.
+        resurrect a stack the operator stopped.
         A missing directory is "no intents"; one that cannot be read returns None (any stack
         may have one)."""
         try:
@@ -131,7 +128,7 @@ class BootRestoreOpsMixin:
         evidence, skipped = [], []
         for rec in valid:
             if rec.get("role", "") != "" or rec.get(instances.MEMBER_OF):
-                continue        # B5: a node member is no item of its own: its owner's start reconciles it (its intent)
+                continue        # a node member is no item of its own: its owner's start reconciles it (its intent)
             rec_boot = str(rec.get("boot_id") or "")
             if rec_boot:
                 if rec_boot == cur_boot:
@@ -146,7 +143,7 @@ class BootRestoreOpsMixin:
                 launched_at=float(rec.get("launched_at", 0)), rid=boot_restore.rid_of(rec.get("rid")),
                 start_scope=rec.get("start_scope", ""),
                 requested_target=rec.get("requested_target", "")))
-        # OPERATOR STOP INTENT beats leftover evidence (see the section note above), per instance key (7e). The
+        # OPERATOR STOP INTENT beats leftover evidence (see the section note above), per instance key. The
         # skipped records are pruned by the CALLER; the intent is cleared only by an applied operator start.
         intents = self._stop_intent_stacks()
         if intents is None:
@@ -158,7 +155,8 @@ class BootRestoreOpsMixin:
             for ev in evidence:
                 if (key := boot_restore.instance_key(ev.stack, ev.rid)) in intents:
                     # NOT pruned here: like every other skip reason, the CALLER prunes, after the admission gates and
-                    # with the journal in place (a prune inside classification destroyed a later-disabled run's evidence).
+                    # with the journal in place (a prune inside classification would destroy the evidence of a
+                    # run the gates then disable).
                     skipped.append({"stack": key,
                                     "reason": self.INTENT_SKIP_REASON,
                                     "evidence_ids": [ev.launch_id]})
@@ -173,7 +171,7 @@ class BootRestoreOpsMixin:
             main = next((c for c in st.components if c.id == st.main), None)
             if main is None:
                 continue
-            declared = () if (fixed := instances.fixed_band(st)) else instances.stack_bands(st)   # S2: judged by rid
+            declared = () if (fixed := instances.fixed_band(st)) else instances.stack_bands(st)   # judged by rid
             metas[st.id] = StackMeta(
                 stack_id=st.id, main=st.main,
                 interactive_main=bool(getattr(main, "interactive", False)),
@@ -318,7 +316,7 @@ class BootRestoreOpsMixin:
         metas = self._boot_stack_metas()
         plan = boot_restore.derive_plan(evidence, metas, self.DAEMON_STACK_ID)
         plan.skipped.extend(skipped)
-        boot_restore.radio_filter(plan, radios.load(self._paths))   # D14/D15, 7e
+        boot_restore.radio_filter(plan, radios.load(self._paths))   # items without a usable radio are skipped
 
         journal = boot_restore.new_journal(boot_id=cur_boot, pid=os.getpid(),
                                            process_start_time=self._own_start_time(),
@@ -397,9 +395,9 @@ class BootRestoreOpsMixin:
 
     def _prune_skips(self, journal, write: bool = True) -> None:
         """Prune every skipped item's leftovers but the two transient ones, and persist the results — AFTER the
-        journal is durable (pruning first left destruction unrecorded on a crash or an unwritable journal; the
-        disabled path documents the same journal-first order). They are dead prior-boot records: left, a later boot
-        restored the stack from an OLDER boot (a plan skip), or re-classified a stopped one on every boot."""
+        journal is durable (pruned first, a crash or an unwritable journal would leave the deletion unrecorded; the
+        disabled path keeps the same journal-first order). They are dead prior-boot records: left, a later boot would
+        restore the stack from an OLDER boot (a plan skip) or re-classify a stopped one on every boot."""
         touched = False
         for _sk in journal.get("skipped", ()):
             if _sk.get("reason") not in (self.INTENTS_UNREADABLE_REASON, boot_restore.RADIOS_INVALID_REASON) and "prune" not in _sk:
@@ -439,8 +437,8 @@ class BootRestoreOpsMixin:
             return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.")
         for it in items:
             it["prune"] = self._boot_prune_evidence(it["evidence_ids"])
-        # write=False: the checked write on the next line is the durable one — the helper
-        # writing too was a back-to-back double serialization on SD-card boxes.
+        # write=False: the checked write on the next line is the durable one, so the journal
+        # is serialized once (SD-card boxes).
         self._prune_skips(journal, write=False)
         if not boot_restore.write_journal(self._paths, journal):
             return ActionResult(False, "Boot restore: cannot write state/boot-restore.json.")
@@ -454,7 +452,7 @@ class BootRestoreOpsMixin:
     def _boot_claim_hook(self, journal, item):
         """The `_before_start_locked` closure for ONE item: under every start lock, revalidate the
         exact evidence and durably transition pending -> attempting. Returning an ActionResult
-        cancels the start (only its first-start save precedes the hook, MT v6 §3.3)."""
+        cancels the start (only its first-start save precedes the hook)."""
         def hook():
             life = self._lifecycle()
             valid, _issues, dir_state = life.owned_inventory()
@@ -535,7 +533,7 @@ class BootRestoreOpsMixin:
         return "failed", mine.summary or r.summary
 
     def _boot_run_stack_item(self, journal, item) -> None:
-        sid, inst, band, why = boot_restore.resolve_item(self, item)        # 7e: a listed instance on its radio
+        sid, inst, band, why = boot_restore.resolve_item(self, item)        # a listed instance on its radio
         hook = self._boot_claim_hook(journal, item)      # an unresolvable item is claimed, then failed with its why
         res = (hook() or ActionResult(False, why)) if why else self.start(
             sid, apply=True, band=band or item.get("band", ""), _before_start_locked=hook, inst=inst)
@@ -561,11 +559,11 @@ class BootRestoreOpsMixin:
         kept, _owners = self._daemon_arbitrated_bands("")
         served, why = (set(self._daemon_claimed_bands()), "") if not rid else boot_restore.daemon_served(
             radio_start._daemon_procs(self), rid, recorded)
-        if why:                                    # G1-K8F-S4-4A B1/B2: fails by name, nothing started
+        if why:                                    # fails by name, nothing started
             item["state"], item["result"] = "failed", {"ok": False, "summary": f"daemon: {why}; not started"}
             boot_restore.write_journal(self._paths, journal) or item.update(_integrity="journal unwritable at settle")
             return
-        residual = [b for b in recorded if b in kept and b not in served]      # K8f D3 B4: by the item's radio
+        residual = [b for b in recorded if b in kept and b not in served]      # by the item's radio
         if not residual:
             item["state"] = "succeeded"
             item["result"] = {"ok": True, "summary": "daemon: nothing left to start "

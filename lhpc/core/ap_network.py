@@ -134,7 +134,8 @@ def _ap_interface(svc) -> str:
 
 def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
-    the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile unchanged."""
+    the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile
+    unchanged."""
     cfg = svc.config()
     if not cfg.network.valid:
         return ActionResult(False, "Cannot switch to AP: the local configuration cannot be read, so the AP subnet "

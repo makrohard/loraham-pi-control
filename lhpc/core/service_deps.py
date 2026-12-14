@@ -1,6 +1,6 @@
 """ControllerService mixin: the GUI and system-dependency gates of a stack's install and start.
 
-Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
+Adapters import lhpc.core.services only."""
 from __future__ import annotations
 
 from . import deps
@@ -31,8 +31,7 @@ class DepsGatesMixin:
         sibling may be offered.
 
         Where the GUI main IS usable it owns the shared configuration and the exclusive audio
-        device, so the fallback is never presented, marked or pre-stepped: desktop behaviour
-        stays exactly what it was before the fallback existed. Start and `_all_components_healthy`
+        device, so the fallback is never presented, marked or pre-stepped. Start and `_all_components_healthy`
         both consult this, so the two can never disagree about whether the fallback exists here."""
         main = next((c for c in stack.components if c.id == stack.main), None)
         if main is None or not main.gui_optional:
@@ -80,7 +79,7 @@ class DepsGatesMixin:
         sweep, so neither depends on manifest declaration order. A requirement that does not hold on the install
         source (`source`, else the component's own, `Requirement.holds_on`) is left out."""
         life = self._lifecycle()
-        s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # B1 note M7: the backends in use
+        s = _instances.stack_as(self, self.stack(target), _instances.in_use)     # the backends in use
         out, by_key, decls, not_here = [], {}, {}, set()
         for c in (s.components if s else ()):
             missing = life.missing_requirements(c)
@@ -90,17 +89,16 @@ class DepsGatesMixin:
                 if not key:
                     continue
                 # CONDITIONAL soft dependency: `gpsd` is only real when the configured
-                # position source is a gpsd on THIS box. Dropped entirely otherwise — a
-                # remote-gpsd operator has nothing to install here, and surfacing it made the
-                # install/start gate demand a package the box does not need.
+                # position source is a gpsd on THIS box. Dropped entirely otherwise: a
+                # remote-gpsd box has nothing to install here.
                 if getattr(req, "gps", False) and not self._local_gpsd_needed():
                     continue
                 if not req.holds_on(src):                  # e.g. a build tool on the binary lane
                     continue
                 is_gui = bool(getattr(req, "gui", False))
                 # ORDER-INDEPENDENT MERGE: collect the raw declaration facts here and derive
-                # `gui` / `mandatory` from ALL of them after the sweep (below). Deriving them
-                # incrementally made the verdict depend on which component declared the dep first.
+                # `gui` / `mandatory` from ALL of them after the sweep (below), so the verdict
+                # does not depend on which component declared the dep first.
                 decls.setdefault(key, []).append((is_gui, bool(c.optional)))
                 if key in by_key:
                     continue
