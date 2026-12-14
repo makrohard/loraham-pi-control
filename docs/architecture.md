@@ -155,20 +155,15 @@ Status is reconstructed on each call, never from a stale PID file: process ident
 (`/proc/<pid>/cmdline`), TCP listeners, Unix sockets + a bounded daemon `GET STATUS`, systemd unit
 state, and local git source/pin state. Every probe is bounded and turns errors into evidence. A
 missing runtime root reports `not-installed`, not an error.
-The console reuses a source's git status for up to 30 s while the checkout's git metadata and the
-directories of its tracked files are unchanged: a hand edit of an existing file inside an unchanged
-directory, or a build (from the console or the CLI) that patches files in place, a change inside a
-submodule, or any other change made outside LHPC that leaves the git metadata and those directories
-unchanged, shows within 30 s. The 30 s count from when the probe ran, not from its last reuse. Every
-mutating service call in the console clears it; a change from another process shows through the key
-or within 30 s; a recheck under the operation locks never uses it (`core/source_cache.py`).
+The console reuses a source's git status for up to 30 s from the probe while the checkout's git
+metadata and the directories of its tracked files are unchanged; every mutating service call in the
+console clears it, and a recheck under the operation locks never uses it (`core/source_cache.py`).
 `RunState` ∈ {running, degraded, stopped, failed, unknown, not-applicable, not-installed}.
 
 ## Radios, bands and resource claims
 
 The LoRaHAM daemon runs one process per enabled radio of the hardware list (`--radio <band> --id <rid>`), each with
-its own CONF socket (`/tmp/loraconf-<rid>.sock`; `/run/loraham/loraconf-<rid>.sock` when that exists), raw data
-socket (`/tmp/lora-<rid>.sock`) and framed socket (`/tmp/loraf-<rid>.sock`). Components declare **resource claims** in the manifest
+its own CONF, raw data and framed socket ([sockets](stacks/daemon.md)). Components declare **resource claims** in the manifest
 (`[[stack.component.resource]]`: key, kind, mode); `core/resources.py` turns declared claims plus
 observed state into conflicts, and a start is blocked, with the holder named, if a running stack
 already holds a resource it needs. The modes:
@@ -193,8 +188,7 @@ radio of the band does not block a start, one whose radio is not known holds the
   Reticulum node) serialise every transfer through the daemon's fail-closed
   `<runtime>/state/loraham/spi0.lock` flock, so they may share the bus on different radios.
 - `spi.bus.0.unlocked` — meshtasticd on backend `spi` drives the bus without that lock and claims this key
-  **exclusive**; so does the Reticulum node on backend `spi`. `meshtastic + reticulum` is refused; `daemon +
-  meshtastic` on different radios is allowed (the policy below).
+  **exclusive**; so does the Reticulum node on backend `spi`. Which pairs share the bus: the policy below.
 
 **SPI policy.** With soft chip selects there is one SPI node, `/dev/spidev0.0` (overlay `spi0-0cs`;
 the chip selects are driven from userspace as GPIOs); kernel chip selects are below. The daemon's 433 radio
@@ -251,17 +245,11 @@ The start refusals and their fixes:
 filter that does not apply to this board is counted anyway and reads as *reboot required*. Keep
 the spi lines outside conditional sections.
 
-Measured (dual-TX soak, 2026-10-03, Pi 5: 15 min of non-overlapping transmissions as control, then
-1 h with 16 forced overlaps; the records are kept outside this repository): no frame was
-corrupted on either band — 433: 8/8 control and 15/16 soak frames received intact; 868: 10/10 and
-39/40. At one of the 16 overlaps (22:56:59Z) meshtasticd logged RadioLib `err=-16`
-(`RADIOLIB_ERR_SPI_WRITE_FAILED`) and aborted on its `setStandby` assertion, and the daemon's frame
-of that second was never transmitted (`STATS TXERR 1`, no daemon log line). So on the shared bus
-the pair daemon 433 + meshtasticd 868 (backend `spi`) is **not safe under concurrent transmission**: one real
-overlap gave an SPI write failure, a meshtasticd crash and a lost daemon frame.
+Measured on a Pi 5 (1 h, 16 forced overlaps): no frame was corrupted on either band, but one overlap
+gave an SPI write failure, a meshtasticd crash and a lost daemon frame. So on the shared bus the pair
+daemon 433 + meshtasticd 868 (backend `spi`) is **not safe under concurrent transmission**.
 
-Decided by the maintainer (2026-10-04): **allow, but warn.** The pair stays admitted, with this
-warning where it is admitted: "daemon 433 and meshtastic 868 share one SPI bus; transmitting at the
+The pair is admitted with this warning: "daemon 433 and meshtastic 868 share one SPI bus; transmitting at the
 same moment can crash meshtasticd (measured) — avoid simultaneous transmission". The warning is
 shown where the start is admitted: a `[warning]` line in the start's plan and in its result (the
 console's start and restart banner shows it too), in both directions (meshtastic on 868 while the daemon serves 433, or the daemon on 433 while
@@ -278,7 +266,7 @@ absent.
 
 ## Daemon control
 
-Live settings go to the radio's CONF socket (`/tmp/loraconf-<rid>.sock`). The daemon answers every line with one `OK` or
+Live settings go to the radio's CONF socket. The daemon answers every line with one `OK` or
 `ERR <reason>`; `lhpc` reads that reply to each `SET` (an `ERR`, or no `OK` within 1 s, is a failure)
 and confirms a key the daemon reports back by reading back `GET STATUS` (`GET CHANNEL NOSCAN` for `MODE`). Only whitelisted keys are allowed (the list:
 [stacks/daemon.md](stacks/daemon.md#radio-parameters)); nothing transmits by itself.
@@ -377,10 +365,7 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   public `ControllerService` entry that writes anything is `@invalidates_snapshot`; the rest are
   listed with a reason in `snapshot_memo.SNAPSHOT_NEUTRAL`. The
   neutral writers whose writes no snapshot input observes (lock files, the native RF-log roll,
-  the GPS receiver's tty mode) name them in `SNAPSHOT_NEUTRAL_WRITERS`. Every neutral entry is
-  driven under a write trace on a live runtime root: a "read-only" one that writes fails, a
-  writer must write exactly its listed paths; a trace of a fresh snapshot on that state proves
-  none is read.
+  the GPS receiver's tty mode) name them in `SNAPSHOT_NEUTRAL_WRITERS`.
 - **Detached web jobs** (install, build, test, start, restart). The console reserves an attempt
   marker (`state/jobresults/<log>.json`), spawns the child under task admission, captures its
   process identity, releases its own admission, and only then publishes the `.job` tracking
