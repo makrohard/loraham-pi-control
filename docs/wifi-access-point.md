@@ -86,9 +86,8 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # the p
 Until they are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
 mode** is refused (it saves the AP rules, the apply above makes them live). AP rules that are live
 but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
-on …` that keeps them; the switch then goes on and saves them. With the AP rules on,
-the console and stack proxy ports are open to every source address, as on the Lite image; the
-console's allow-list and client certificates still decide who gets in.
+on …` that keeps them; the switch then goes on and saves them. What the AP rules open:
+[firewall scenarios](firewall.md#scenarios).
 
 ## Reaching the console over the AP
 
