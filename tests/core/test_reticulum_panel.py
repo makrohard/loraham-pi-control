@@ -140,7 +140,7 @@ def _shown(svc, rid):
 
 
 def _fields(svc, rid):
-    return {f["name"] for f in svc.config_param_fields("reticulum", "", instances.copy_of(svc, "reticulum", rid)[0])}
+    return {f["name"] for f in svc.config_param_fields("reticulum", instances.copy_of(svc, "reticulum", rid)[0])}
 
 
 def test_the_config_page_drops_the_radio_values_on_the_daemon_backend_and_keeps_them_on_spi(tmp_path):

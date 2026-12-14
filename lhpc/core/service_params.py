@@ -197,7 +197,7 @@ class ParamsConfigMixin:
         return [p for p in (comp.config_file.params if comp.config_file else ())
                 if not p.hidden and not (panel and p.from_panel)]
 
-    def config_param_fields(self, target: str, band: str = "", inst=None) -> list[dict]:
+    def config_param_fields(self, target: str, inst=None) -> list[dict]:
         """Config-page editable run + file parameters as {component, name, kind ('run'|'file'), field
         (`c_`/`f_` scheme), key (canonical API key), flag, default} — the single source of truth for
         the Config POST parser to fold each submitted field into its canonical API key. [] for a

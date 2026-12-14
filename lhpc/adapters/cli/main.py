@@ -430,7 +430,6 @@ def _cmd_config(svc, args) -> int:
             print(f"ERR   {stack} can run on no radio of the hardware list: add or enable one on the Hardware page")
             print("\nNext:\n  lhpc hardware")
             return 1
-    band = getattr(inst, "band", "")              # only for the core calls that still take one (S3/S4): its radio's
     if daemon_mode and not svc._has_daemon_params(stack):      # never another stack's way into a radio's settings
         print(f"ERR   {stack} has no configurable daemon parameters")
         return 1
@@ -488,7 +487,7 @@ def _cmd_config(svc, args) -> int:
         return _config_list(svc, stack, inst)
 
     # show / set a single parameter — resolve the name to its canonical key (NO first-match).
-    fields = svc.config_param_fields(stack, band, inst)
+    fields = svc.config_param_fields(stack, inst)
     matches = [f for f in fields
                if f["name"] == args.param or f"{f['component']}.{f['name']}" == args.param]
     if not matches and svc._panel_owned(stack, inst) and (panel := next(   # reti B2: on the daemon backend, the panel's

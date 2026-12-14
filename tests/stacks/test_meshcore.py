@@ -637,7 +637,7 @@ def test_the_plugins_switch_renders_into_the_repeater_table(tmp_path):
     gen = _generated(tmp_path)
     rep = gen.split("[repeater]", 1)[1]
     assert '\nplugins = "on"\n' in rep
-    fld = next(f for f in svc.config_param_fields("meshcore", "") if f["name"] == "plugins")
+    fld = next(f for f in svc.config_param_fields("meshcore") if f["name"] == "plugins")
     res = svc.save_config_bundle("meshcore", values={f"file_{fld['key']}": "off"}, band="")
     assert res.ok, res.summary
     svc.write_config_files("meshcore")

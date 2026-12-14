@@ -2544,7 +2544,7 @@ def test_the_settings_card_refusal_does_not_ask_for_two_saves(tmp_path, web, csr
     tok = csrf(c)
     svc = ControllerService(paths=Paths(runtime_root=tmp_path))
     form = {"_csrf": tok, "radio": "r2"}                                    # W3: the 868 radio's settings
-    for f in svc.config_param_fields("meshcore", ""):
+    for f in svc.config_param_fields("meshcore"):
         if f["flag"]:
             continue
         form[f["field"]] = {"mode": "repeater", "repeater_name": ""}.get(f["name"], f["default"])
