@@ -27,8 +27,8 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
   - `requirements.txt` is complete: a clean venv installs from the lock alone, hash-checked, then
     `pip check`, the web app import and `lhpc --version`
   - `ruff check lhpc testlab` (the frozen ruleset) and `ruff check tests --select F,E9`
-  - `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py`: no dead code; a name
-    kept on purpose goes in the whitelist with its reason
+  - `vulture --min-confidence 100 lhpc testlab demo tools tools/vulture_whitelist.py`: no unused parameter and no
+    unreachable code (vulture's 100 % checks); a name kept on purpose goes in the whitelist with its reason
   - on the 3.11 leg only: the house-rules check over the pushed range ([Policy](#policy))
   - `python -m pytest -q -rfEs -n auto --dist loadfile --cov=lhpc --cov-branch`: the whole suite in
     parallel processes, no `-m` lane; branch

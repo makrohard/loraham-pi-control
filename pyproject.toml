@@ -46,7 +46,8 @@ dev = [
     # In-process Zstandard (genuine .zst) for the binary-channel archive tests, so they no longer
     # shell out to build fixtures. Production extraction still uses the host `zstd`.
     "zstandard",
-    # Dead-code check of CI's "Vulture" step (100 % confidence only; kept names: tools/vulture_whitelist.py).
+    # CI's "Vulture" step: unused parameters and unreachable code (100 % confidence;
+    # kept names: tools/vulture_whitelist.py).
     "vulture",
 ]
 
