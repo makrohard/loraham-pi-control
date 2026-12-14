@@ -57,7 +57,7 @@ EXIT_OUTPUT = 4          # could not publish the consumer-facing endpoint
 # backoff and reports it through readiness instead of dying. Exiting would turn a 10-second
 # gpsd blip into a stack component that stays down until someone notices.
 
-_READY_STALE_S = 20.0    # no sentence for this long => no longer ready
+_READY_STALE_S = 20.0    # no position fix for this long => no longer ready
 _READY_REFRESH_S = 10.0  # rewrite the marker this often so `updated` shows liveness
 _RECONNECT_MIN_S = 1.0
 _RECONNECT_MAX_S = 30.0

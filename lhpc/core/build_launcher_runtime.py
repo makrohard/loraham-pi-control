@@ -84,7 +84,7 @@ def _bias_child_oom() -> None:
     except OSError:
         pass
     # CPU-deprioritize the build child too: sustained full-speed compiles can kill a Pi Zero 2W's brcmfmac Wi-Fi.
-    # Never fatal; only build steps run through this launcher.
+    # Never fatal; it applies to every step this launcher runs (build and test), never to run/start services.
     try:
         os.nice(10)
     except OSError:

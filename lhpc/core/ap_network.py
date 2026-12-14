@@ -5,7 +5,7 @@ The setting drives the AP profile's `ipv4.addresses` (<first host>/<prefix>), th
 previous effective setting and keeps one that differs; one that happens to equal it moves too, because nothing
 records who saved it. The AP start saves the candidate to the firewall only when nothing is saved; its gate then
 requires the saved firewall AP subnet to equal the candidate, with the rules live, before the profile is modified.
-A refusal changes nothing.
+A refusal leaves the AP profile unchanged.
 """
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ def _ap_interface(svc) -> str:
 
 def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
-    the switch may go on (the profile now carries the candidate), else the refusal; a refusal changes nothing."""
+    the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile unchanged."""
     cfg = svc.config()
     if not cfg.network.valid:
         return ActionResult(False, "Cannot switch to AP: the local configuration cannot be read, so the AP subnet "

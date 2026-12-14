@@ -80,7 +80,8 @@ def _gps_time(severity, what):
 def gps_time_line(runner) -> list:
     """The doctor's GPS-time finding: [] when there is nothing to say. Read-only: `chronyc -n -c sources` (the `#`
     row named GPS; field 5 is its reach), `pgrep -x gpsd` (a gpsd process) and `systemctl is-active gpsd.service`.
-    - reach 0, a gpsd process, the unit not active: a gpsd started by hand as a user; it serves positions but cannot write chrony's root-only SHM, so the clock never follows the GPS;
+    - reach 0, a gpsd process, the unit not active: a gpsd started by hand as a user; it serves positions but cannot
+      write chrony's root-only SHM, so the clock never follows the GPS;
     - reach 0 with the unit active: chrony has no GPS samples yet (a receiver without a fix);
     - unreadable chronyc: "not known", never "fine"; no chronyc at all (exit 127), no GPS refclock, samples arriving,
       or no gpsd running: nothing to say."""

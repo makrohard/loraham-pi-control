@@ -1,8 +1,8 @@
 """The Auto-Install page keeps the operator's selection.
 
-The selection a POST submitted is kept in the console's signed cookie (`to_session`), and the page renders each row from it (`view`):
-install, version, tests and TX per stack. A saved row that no longer fits (an unknown stack, a version the
-stack does not offer, a value of the wrong type) is ignored, so that row shows today's default.
+The selection a POST submitted is kept in the console's signed cookie (`to_session`), and the page renders each
+row from it (`view`): install, version, tests and TX per stack. A saved row that no longer fits (an unknown stack,
+a version the stack does not offer, a value of the wrong type) is ignored, so that row shows today's default.
 """
 from __future__ import annotations
 
