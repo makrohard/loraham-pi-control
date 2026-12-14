@@ -51,8 +51,8 @@ docker pull ghcr.io/makrohard/lhpc-testlab
 
 The stacks (kiss, graywolf, meshcore, reticulum with sideband, voice, meshcom, meshtastic) come
 built in the image; in a lab without them (no `state/testlab/populated` marker) they install and
-build in the background after the console is up (the binary channel wherever our binaries cover the host:
-meshcom + meshtastic on aarch64 and x86_64; else source; log: `~/lhpc-populate.log`). To run
+build in the background after the console is up (the binary channel wherever our binaries cover the host,
+[What is real](#what-is-real-what-is-simulated); else source; log: `~/lhpc-populate.log`). To run
 one: **Apps** → the stack → **Start** (a stack is listed once its background install has fetched
 it; **Build → Start** if its build has not finished). Fault scenarios and traffic injection: the
 **Test Lab** panel (top banner link).
@@ -102,7 +102,6 @@ lhpc-testlab init        # the ONLY verb that works before the lab root exists;
                          # refuses any non-empty root that is not already a lab root
 lhpc-testlab reset       # bootstrap + hardware + callsign + fakes + fake daemon;
                          # plus the host's binary-channel stacks
-                         # (meshcom + meshtastic on aarch64 and x86_64)
 lhpc-testlab web         # console (real lhpc + the lab panel) on http://127.0.0.1:8770
 ```
 
@@ -181,41 +180,22 @@ subprocesses import `lhpc` and `lhpc_testlab` from the editable installs, i.e. w
 `pip install -e`'d, and can pass on another checkout's code. CI installs from the commit itself.
 
 **What a CI lane may fetch.** A lane reaches an external service only where that service is what it
-proves. Everything else is acquired before the lane's tests run, with the transfer backoff
-(`backoff` in `.github/scripts/retry.sh`: retry at once, then after 1, 2, 5 and 10 min, then
-every 10 min until the waits would pass 30 min): the lab image and the upstream git sources of the
-testlab and release-verify lanes in workflow steps of their own, release-verify's Python packages
-at the start of its lane's step. The testlab lane's own Python packages, Chromium and the
-Meshtastic web client's `build.tar` are acquired in a step of their own, proved complete in a
-container with no network by the lane's own install commands (`.github/scripts/lab-lane-install.sh`),
-and read by the lane: its installs with `--no-index --find-links`, Chromium through
-`PLAYWRIGHT_BROWSERS_PATH`, the tarball through `LHPC_MESHTASTIC_WEB_TARBALL` (the web client
-script's own offline input, verified against the same sha256 pin). The product's own pip steps
-(the Meshtastic CLI venv, the meshcore builds) still fetch from PyPI, as they do for a user. The sources are git mirrors
-(`.github/scripts/mirror-sources.py`): the lane copies a git config with one `insteadOf` per
-remote to the lab user's `~/.gitconfig`, so the product's own, unchanged `git clone` resolves to
-them. It is a file in `HOME` because the product's command runner passes `HOME` to git and drops
-`GIT_CONFIG_GLOBAL`. A step with no network proves every listed remote resolves locally, and the
-lane proves, through that runner, that each one resolves to its mirror before its tests start;
-the list is every manifest remote but the few that script names, each with its reason. Release-verify
-then points the firmware mirror's `develop` at `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`),
-so its dev lane clones that one recorded commit; a commit the mirror lacks stops the job there. The
-lhpc-binaries artifacts the testlab lane's reset installs (the job's `BIN_STACKS`: meshcom and
-meshtastic, on the aarch64 job and on [the x86 leg](#the-x86-leg)) are mirrored the same way
-(`.github/scripts/mirror-binaries.py`: every candidate for the image's target, through the
-API asset URL with the job's token), proved complete with no network, and read by the product
-through `LHPC_BINARY_MIRROR=/binmirror`. That variable is the lab's only: in mirror mode the mirrored
-index is the root of trust (its sha256 and sizes still decide every file), the mirror fails closed
-(a URL outside the one release or a file it lacks is a refusal, never a live fetch), and production
-never sets it. So the lanes no longer exercise a live GitHub download; the product's own retry of
-one is proven by unit tests. A pinned release download and a build step's packages are still
-fetched in the lane, as the product fetches them; an install or a build whose
-DECISIVE error line (the last one its step ended with) is a failed transfer is repeated with the
-same backoff, only that attempt, never a test. One still failing leads its failure with
-`EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in `testlab/lhpc_testlab/release.py`), never with
-a stack-regression marker; a transfer error the step recovered from does not count. A deterministic
-failure of an acquisition (a broken Dockerfile, say) turns red only after the backoff's waits,
-about half an hour.
+proves. Everything else is acquired before the lane's tests run, in steps of their own with the
+transfer backoff (`backoff` in `.github/scripts/retry.sh`: retry at once, then after 1, 2, 5 and 10 min,
+then every 10 min until the waits would pass 30 min): the lab image (built from the commit's
+Dockerfile) and, each proved complete with no network, the upstream git sources as mirrors
+(`.github/scripts/mirror-sources.py`, which the product's own `git clone` reaches through the lab
+user's `~/.gitconfig`); the lhpc-binaries artifacts of the job's `BIN_STACKS`
+(`.github/scripts/mirror-binaries.py`, read through the lab-only
+`LHPC_BINARY_MIRROR`, which fails closed); the testlab lane's Python packages, Chromium and the
+Meshtastic web client's `build.tar` (`.github/scripts/lab-lane-install.sh`). Release-verify's
+Python packages are fetched at the start of its lane's step, and its dev lane clones the commit
+in `testlab/meshtastic-develop.sha` (`mirror-sources.py pin-dev`; a commit the mirror lacks stops
+the job there). The product's own pip steps, a
+pinned release download and a build step's packages still fetch, as for a user: an install or a
+build whose decisive error line is a failed transfer is repeated with the same backoff, and one
+still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
+`testlab/lhpc_testlab/release.py`), never with a stack-regression marker.
 
 `testlab/tests/unit` tests the simulator itself and `testlab/tests/hardware` the hardware test line in dry mode
 ([hardware proof](../testlab/hardware/hardware-proof.md)); the four opt-in lanes:
@@ -251,18 +231,12 @@ about half an hour.
     `STACK-REGRESSION stack=<id> phase=<install|build|start|readiness>` (grammar and unmarked
     sites: `lhpc_testlab.release.stack_regression`); a build only at a step the manifest marks
     `attributable = true` (a compile, a patch, a check over fetched code), never at a fetch. A
-    service whose port or page did not answer within its window is marked only when LHPC's status
-    reports the component stopped or failed; one still running, or a status that cannot be read,
-    is unmarked and carries the component's run-log tail (`readiness_failed`). An
-    interactive program's readiness is marked only when it exited or drew a traceback or an
-    exception line; a timeout without that evidence is unmarked and carries the tails of its logs.
-    Such a timeout is never retried (a test body is not re-run because it failed): it captures the
-    program's stack (SIGABRT with Python's faulthandler) and fails. NomadNet's case also records,
-    before anything is stopped, the shared instance's sockets and every Reticulum process's stack
-    (`reticulum_peers_snapshot`; the release lane runs with `PYTHONFAULTHANDLER=1`).
-    A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is
-    released and nothing frozen (a deliberate trade). An automation may freeze a stack only on a
-    marked failure.
+    readiness failure is marked only when LHPC's status reports the component stopped or failed, or
+    an interactive program exited or drew a traceback or an exception line; otherwise it is unmarked, carries the logs'
+    tails and is never retried (`readiness_failed`); its timeout captures the program's stack (SIGABRT
+    with Python's faulthandler), and NomadNet's case also records every Reticulum process's stack
+    (`reticulum_peers_snapshot`). A regression that only hangs is therefore unmarked: the release stops at its proof, nothing is released and nothing frozen. An automation
+    may freeze a stack only on a marked failure.
   - **No fail-fast (`-x`):** every case is evaluated; the cases chain over one radio pair, so a case
     that depends on an earlier one is skipped when that one did not pass. A failing case's cleanup
     stops what it holds and proves the lab clean, or raises an unmarked teardown error. A run with
@@ -271,30 +245,15 @@ about half an hour.
     uploads `junit-release.xml`, the recorded versions and the lab's own logs.
 - **slow-build** is row C of the [slow-target build row](maintenance.md#branches-and-releases):
   the CI job `slow-build` runs it inside a container throttled to a Pi Zero 2 W's CPU, disk and
-  memory (`--cpus=$SLOW_CPUS --memory=$SLOW_MEM --memory-swap=$SLOW_SWAP` and
-  `--device-write-iops`/`--device-read-iops` on the disk behind the container's writable layer,
-  measured as the overlay upperdir a container from the lab image reports for its root (a root
-  that is not an overlay stops the job), on the disk behind Docker's storage, which holds the
-  `/tmp` volume, each of which must resolve or the job stops before measuring, and on each
-  resolvable swap disk; the memory and disk numbers and their measured rationale are the job's `env`, and
-  `SLOW_CPUS` is sized per run from the runner by `testlab/slowbuild/cpu_quota.py`, at most 0.25). Under the
-  production limits it times
-  each lane stack's install (clone, checkout, the Meshtastic CLI venv), every component's build
-  (wall time and longest quiet gap), the graywolf upstream fetch and a self-update from the
-  previous release tag, then checks them with `lhpc.core.slow_target` against
-  `tests/data/slow-target-builds.toml`. The transfers of the timed clones, the graywolf fetch,
-  the Meshtastic CLI venv, the self-update's pip sync and every timed build's `pip install`
-  (`.github/scripts/build-wheels.py`) are made before the lane, in a step of their own with the
-  transfer backoff, and each one's wall time is written to `transfers.toml` in the evidence:
-  recorded, never judged. The lane times those operations against the local copies (the git
-  mirrors through `~/.gitconfig`, `GRAYWOLF_BASE_URL=file://…`, and for every pip a `pip.conf`
-  with no index and the wheel directory, through `XDG_CONFIG_HOME`; the product's command runner
-  forwards those two and drops `GIT_CONFIG_GLOBAL` and `PIP_*`), and checks through that runner,
-  before timing, that git and pip see them. So the budget judges local work, with one transfer
-  still under test inside a timed build: the graywolf build's `.deb`, which its only build step
-  (`graywolf-fetch.sh`, run through the runner, which drops `GRAYWOLF_BASE_URL`) fetches from
-  GitHub, so that build's time is that transfer. No timed build runs npm, and the build logs carry
-  no per-step timestamps.
+  memory (the limits and their measured rationale are the job's `env`; `SLOW_CPUS` is sized per run
+  by `testlab/slowbuild/cpu_quota.py`, at most 0.25). It times each lane stack's install (clone,
+  checkout, the Meshtastic CLI venv), every component's build (wall time and longest quiet gap), the
+  graywolf upstream fetch and a self-update from the previous release tag, then checks them with
+  `lhpc.core.slow_target` against `tests/data/slow-target-builds.toml`. Their transfers are made
+  before the lane, with the transfer backoff, and each one's wall time is written to
+  `transfers.toml` in the evidence: recorded, never judged. The lane times against the local copies
+  and checks, before timing, that git and pip see them, so the budget judges local work; the one
+  transfer still timed is the graywolf build's `.deb`, which its only build step fetches from GitHub.
   - `test_slow_build_env` fails unless the throttle is in force — `io.max` holds a tight line for
     the writable layer's disk the job measured (`SLOW_IO_ROOT_DISK`) and for the disk behind the
     calibration work dir, each by name — and no
