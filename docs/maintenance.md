@@ -387,8 +387,9 @@ its move changes only that step, republishes nothing, and a box on `binary` read
 - **Republishing the meshtastic binary** (step 4); the artifact ships the CLI's marker.
 - **Moving the matching `build_inputs` entry** on the meshtastic component. Each entry names the
   build step that consumes it (`command = "pip"`) and the argv token it fills
-  (`token = "meshtastic=={value}"`); the loader requires exactly one such token in that command's
-  steps, so moving one without the other fails to load. The values are recorded in a sidecar file
+  (`token = "meshtastic=={value}"`); the loader requires that token in that command's steps and
+  every other copy of the requirement there to carry the same value, so moving one without the
+  other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value). The values are recorded in a sidecar file
   beside the completion marker, so a built box offers a rebuild and still starts (binary channel:
   reinstall the artifact).
 

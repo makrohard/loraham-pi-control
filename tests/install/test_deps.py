@@ -1109,6 +1109,37 @@ def test_a_rebuild_at_the_new_inputs_reads_built_again(tmp_path, manifest_with_m
     assert svc.is_built(comp) is True
 
 
+def test_a_moved_sbapp_pin_makes_a_built_sideband_read_not_built(tmp_path, manifest_with_moved_input):
+    """Sideband installs sbapp from PyPI at a pinned version, a value no source sha carries. Before
+    the pin was recorded, a bump left every built box saying Sideband was current while it ran the
+    old version; a rebuild at the new pin must read built again."""
+    from lhpc.core.lifecycle import BUILD_MARKER_TEXT
+
+    def sideband(svc):
+        return next(c for c in svc.stack("reticulum").components if c.id == "sideband")
+
+    def mark_built(svc, comp):
+        marker = svc._lifecycle().source_dir(comp) / comp.build_marker
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(BUILD_MARKER_TEXT + svc._consumed_source_lines(comp))
+        write_own_rev(svc, comp)
+        _stamp_inputs(svc.build_inputs_path(comp), svc.build_inputs_text(comp))
+
+    built = _svc(tmp_path)
+    mark_built(built, sideband(built))
+    assert built.is_built(sideband(_svc(tmp_path))) is True, "the baseline must read built"
+    moved = tmp_path / "moved-manifest.toml"
+    moved.write_text(manifest_with_moved_input("sideband", "sbapp", "9.9.9")[0])
+    svc = ControllerService(manifest_path=moved,
+                            system=FakeSystem(commands=readable_heads(tmp_path)).system,
+                            paths=Paths(runtime_root=tmp_path))
+    comp = sideband(svc)
+    assert ("sbapp", "9.9.9") in comp.build_inputs
+    assert svc.is_built(comp) is False
+    mark_built(svc, comp)
+    assert svc.is_built(comp) is True
+
+
 def test_the_recorded_inputs_are_the_literals_the_build_actually_uses(tmp_path, manifest_with_moved_input):
     """Two copies of one version can disagree. The marker would then record a value the build
     never used, so the manifest refuses to load rather than answering about the wrong thing."""
@@ -1116,7 +1147,7 @@ def test_the_recorded_inputs_are_the_literals_the_build_actually_uses(tmp_path, 
     text, _old = manifest_with_moved_input("meshtastic", "meshtastic-cli", "9.9.9", drift=True)
     bad = tmp_path / "drifted.toml"
     bad.write_text(text)
-    with pytest.raises(ManifestError, match="must be exactly one argv token"):
+    with pytest.raises(ManifestError, match="must be an argv token"):
         load_manifest(bad)
 
 

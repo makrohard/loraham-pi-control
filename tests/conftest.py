@@ -686,7 +686,7 @@ def lane_split_manifest(tmp_path):
 def manifest_with_moved_input():
     """The shipped manifest's text with one `build_inputs` entry moved — the way a bump does it:
     the recorded `value` and the token the consuming step renders move together
-    (`drift=False`), or only the recipe's token moves and the recorded value stays behind
+    (`drift=False`; every copy of the token moves), or only the recipe's tokens move and the recorded value stays behind
     (`drift=True`, which the loader must refuse). The current values are read from the manifest,
     never written into a test, so a routine pin bump changes nothing here. Returns
     `(text, old_value)`; with `decoy=True` a step carrying the OLD token is added right after
@@ -711,12 +711,16 @@ def manifest_with_moved_input():
         if new_value is None:                    # a value that merely STARTS with the recorded one
             new_value = old + "0"
         rendered, moved = entry["token"].replace("{value}", old), entry["token"].replace("{value}", new_value)
-        out, hits = [], 0
+        out, hits, header = [], 0, None
         for line in text.splitlines(keepends=True):
+            if line.strip() == "[[stack.component.build_steps]]":
+                header = len(out)
             if "argv" in line and entry["command"] in line and f'"{rendered}"' in line:
                 line = line.replace(f'"{rendered}"', f'"{moved}"')
                 hits += 1
-                if decoy:
+                if decoy and line.lstrip().startswith("argv"):   # a [[build_steps]] table: a table of its own
+                    out.insert(header, f'[[stack.component.build_steps]]\nargv = ["printf", "{rendered}"]\n')
+                elif decoy:
                     indent = line[:len(line) - len(line.lstrip())]
                     out.append(line)
                     line = f'{indent}{{ argv = ["printf", "{rendered}"] }},\n'
@@ -724,7 +728,7 @@ def manifest_with_moved_input():
                 line, n = _re.subn(r'value = "%s"' % _re.escape(old), f'value = "{new_value}"', line, count=1)
                 assert n == 1, line
             out.append(line)
-        assert hits == 1, f"the step consuming {name!r} must render its token exactly once ({hits})"
+        assert hits >= 1, f"no step running {entry['command']!r} renders {rendered!r}"
         return "".join(out), old
     return _apply
 

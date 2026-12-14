@@ -810,7 +810,9 @@ def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
     passed as a token of its own). Only `{value}` is substituted, so a token may carry LHPC's
     own `{runtime}`/`{source}` placeholders verbatim.
 
-    The rendered string must be EXACTLY ONE argv token of the steps running that command."""
+    The rendered string must be an argv token of the steps running that command, and every other
+    token there with the same name part (the text before `{value}`) must equal it; a bare
+    `"{value}"` must be exactly one token."""
     items = raw.get("build_inputs", [])
     if not items:
         return ()
@@ -847,13 +849,20 @@ def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
                 f"component {cid!r} build_input {name!r} must name the build step that consumes "
                 f"it and the argv token it fills, e.g. command = \"pip\", token = "
                 f"\"meshtastic=={{value}}\" — got command={command!r}, token={token!r}")
+        # A pinned requirement may appear in more than one step running that command (Sideband
+        # installs sbapp, then force-reinstalls the same pin): every copy of it there must then
+        # carry the recorded value, so no copy can disagree. A bare `"{value}"` has no name to
+        # find its copies by, so it stays exactly one token.
         want = token.replace("{value}", value)
-        n = sum([str(t) for t in st.get("argv", [])].count(want)
-                for st in steps if _step_command(st) == command)
-        if n != 1:
+        prefix = token.split("{value}")[0]
+        tokens = [str(t) for st in steps if _step_command(st) == command for t in st.get("argv", [])]
+        n = tokens.count(want)
+        copies = {t for t in tokens if prefix and t.startswith(prefix)}
+        if n == 0 or (not prefix and n != 1) or copies - {want}:
             raise ManifestError(
-                f"component {cid!r} build_input {name!r} = {value!r}: {want!r} must be exactly one argv "
-                f"token of a build step running {command!r} (found {n})")
+                f"component {cid!r} build_input {name!r} = {value!r}: {want!r} must be an argv token of "
+                f"a build step running {command!r}, and every {prefix or want!r} token there must be "
+                f"it (found {n}; other copies: {sorted(copies - {want})})")
         out.append((name, value))
     return tuple(out)
 
