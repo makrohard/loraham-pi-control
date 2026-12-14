@@ -21,14 +21,11 @@ hardware list (`config/radios.toml`), added on the console's *Add Hardware* page
 | [PINE64 USB LoRa adapter](https://pine64.org/documentation/Pinedio/USB_adapter/) (Pinedio) | SX1262 | 868 / 915 MHz (LHPC uses 868) | `pinedio-usb-1262` | supported |
 | CH341A + RFM98PW, a self-built stick ([build guide](usb-lora-diy-build.md)) | SX127x (RFM98PW, high power) | 433 MHz | `ch341-rfm98pw-433` | supported |
 
-The release that ships these sticks is listed in the [changelog](../CHANGELOG.md).
-
 **PINE64 adapter:** PINE64's page above is the reference for its wiring and drivers. Its IRQ and
 BUSY lines sit on the CH341's INT# and SLCT status pins, not on the D0–D7 lines the other sticks use.
 
-**Power:** every stick starts at `POWER` 14 dBm; its range is its chip's: SX1262 0–20 (the Meshstick up to 22), the
-RFM98PW stick 2–17 (exactly 20 with its high-power switch); the Meshstick's 21–22 need the radio's high-power
-switch too.
+**Power:** every stick starts at `POWER` 14 dBm. For model-specific ranges and high-power permissions, see
+[daemon](stacks/daemon.md#radio-parameters).
 
 ## Which stacks a stick runs
 
@@ -60,9 +57,9 @@ guesses a stick's model from the id or from its serial:
 
 On *Add Hardware* (`/hardware/add`) each listed stick shows its serial (or, without one, its port). **Add**
 creates a radio for the chosen model on that stick; **Re-bind** on a radio's detail page points that radio at a
-stick. A start is refused by name when the radio's stick or the access to it is missing. Two radios on one band
-each run their own daemon: address one by its radio id (`lhpc stack stop daemon@rN`). On a box with no hardware
-list and no board set up (a fresh PC), the first stick added also creates the list.
+stick. A start is refused by name when the radio's stick or the access to it is missing. Two radios on one band:
+[daemon](stacks/daemon.md#the-hardware-list). On a box with no hardware list and no board set up (a fresh PC),
+the first stick added also creates the list.
 
 A stick's serial must not be just `-` or `?`: the daemon's status shows those for "no serial" and "unreadable".
 
