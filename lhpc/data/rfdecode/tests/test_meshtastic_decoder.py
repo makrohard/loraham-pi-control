@@ -231,6 +231,4 @@ def test_an_opened_payload_without_a_summary_is_shown_whole(tmp_path):
 
 
 def test_the_argument_tail_the_rf_log_sends_is_parsed(sender_main_args):
-    # The tail is the one the sender's own test checks (sender_argv.json): a dropped or renamed option on
-    # either side fails here, under the stack's interpreter.
     assert sender_main_args(dec, "meshtastic") == [("/rt/state/meshtasticd/prefs",)]

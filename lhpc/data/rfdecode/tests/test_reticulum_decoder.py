@@ -334,6 +334,4 @@ def test_the_driver_checkout_given_on_argv_provides_the_framing_module(tmp_path,
 
 
 def test_the_argument_tail_the_rf_log_sends_is_parsed(sender_main_args):
-    # The tail is the one the sender's own test checks (sender_argv.json): a dropped or renamed option on
-    # either side fails here, under the stack's interpreter.
     assert sender_main_args(dec, "reticulum") == [("/rt/state/reticulum", "/rt/state/meshchat", "", "")]
