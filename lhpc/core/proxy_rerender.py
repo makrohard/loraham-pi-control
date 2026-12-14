@@ -1,8 +1,8 @@
-"""The stack proxies re-rendered after a self-update (CO-14).
+"""The stack proxies re-rendered after a self-update.
 
 A release can change what the nginx config renders for the SAME saved settings: a stack's deny
-list, a notice. An updated box kept serving the previous release's render until someone pressed
-Apply, while a fresh install rendered the new one (field find, 10-19).
+list, a notice. So an update re-renders the proxies, as a fresh install would, without waiting
+for someone to press Apply.
 
   * BEFORE the checkout moves, the old process writes `state/webserver-render.pending` (`mark`).
     A plain marker carries no version dependency; a marker the update cannot write stops it.
@@ -75,7 +75,7 @@ def _keep(paths: Paths, why: str) -> tuple[bool, str]:
 
 
 # A running nginx can still serve the old config after its file is gone: owed unless nginx's pid file and the applied
-# record are both proven absent (B3-D22, B3-D22a, B3-D22b, B3-D24, B3-D25).
+# record are both proven absent.
 _MISSING = "deployed nginx config is missing — Apply the webserver configuration"
 
 
@@ -109,11 +109,11 @@ def _evidence_state(paths: Paths) -> str:
     except Exception:                                   # ValueError, or RecursionError from deep nesting
         return "unknown"
     schema = data.get("schema") if isinstance(data, dict) else None
-    if type(schema) is not int or schema != EVIDENCE_SCHEMA:     # exact type: True == 1 and 1.0 == 1 (B3-D27)
+    if type(schema) is not int or schema != EVIDENCE_SCHEMA:     # exact type: True == 1 and 1.0 == 1
         return "unknown"
     if "applied_snapshot" not in data:                         # verified, never applied: the product writes this
         return "absent"
-    snap = data["applied_snapshot"]                             # a null is corruption: unknown (B3-D28)
+    snap = data["applied_snapshot"]                             # a null is corruption: unknown
     if isinstance(snap, dict) and isinstance(snap.get("console"), dict) and isinstance(snap.get("proxies"), list):
         return "present"
     return "unknown"
@@ -121,8 +121,8 @@ def _evidence_state(paths: Paths) -> str:
 
 def _nginx_may_run(paths: Paths) -> bool:
     """Whether an nginx may still serve an old config. Only when nginx's pid file AND the applied record are both
-    proven absent can nothing serve one (a box that never set up nginx); PRESENT or UNKNOWN keeps the Apply owed
-    (B3-D25). An installed nginx unit file is no sign: every update writes the whole managed unit set (B3-D22b)."""
+    proven absent can nothing serve one (a box that never set up nginx); PRESENT or UNKNOWN keeps the Apply owed.
+    An installed nginx unit file is no sign: every update writes the whole managed unit set."""
     return not (_pid_state(paths) == "absent" and _evidence_state(paths) == "absent")
 
 
@@ -202,7 +202,7 @@ def after_update(paths: Paths) -> tuple[bool, str]:
         return _missing(paths)
     from . import selfupdate
     argv = [_python(paths), "-m", "lhpc", "_webserver-rerender", "--root", str(paths.runtime_root)]
-    if (limit := selfupdate.clip(_TIMEOUT_S)) <= 0:     # the helper's budget is spent: the re-render starts not
+    if (limit := selfupdate.clip(_TIMEOUT_S)) <= 0:     # the helper's budget is spent: no re-render starts
         return _keep(paths, "the proxy configuration was not refreshed: the update ran out of time — "
                      "Apply the webserver configuration")
     try:

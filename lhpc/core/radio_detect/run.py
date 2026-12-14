@@ -1,4 +1,4 @@
-"""Detect live (DEC-W43 W1/W2): find a radio's chip without its daemon, on the radio's own bus.
+"""Detect: find a radio's chip without its daemon, on the radio's own bus.
 
 `detect_radio` (a radio of the hardware list), `detect_stick` (a listed USB stick before Add) and
 `detect_board` (a HAT before it is in the list) each return one `Detected`. The order is fixed:
@@ -58,7 +58,7 @@ def _port_tuple(port: str) -> tuple:
 
 
 def _stick_port(svc, serial: str, port: str):
-    """(port, "") of the stick to open, or ("", why): radio_start.stick_port on this module's scan (DEC-W35)."""
+    """(port, "") of the stick to open, or ("", why): radio_start.stick_port on this module's scan."""
     from .. import radio_start
     return radio_start.stick_port(serial, port, _scan(svc))
 
@@ -123,7 +123,7 @@ def _direct_owner(svc, band: str) -> str:
 
 
 def detect_radio(svc, rid: str) -> Detected:
-    """W1: Detect on radio `rid` of the hardware list."""
+    """Detect on radio `rid` of the hardware list."""
     from .. import radio_models, radio_start, radios
     state = radios.load(svc._paths)
     row = next((r for r in state.radios if r.id == rid), None) if state.kind == radios.VALID else None
@@ -151,15 +151,15 @@ _UNKNOWN_DAEMON = "Detect refused: a daemon process of unknown identity is runni
 
 
 def _list_refusal(state, who: str):
-    """G1-C5: Detect before an Add refuses an invalid hardware list (an absent one is fine: nothing to add to yet)."""
+    """Detect before an Add refuses an invalid hardware list (an absent one is fine: nothing to add to yet)."""
     from .. import radios
     return _refused(who, "the hardware list is not valid") if state.kind == radios.INVALID else None
 
 
 def _running(svc, rows, listed, band: str = "") -> str:
     """The first of `rows` whose daemon runs (radio_start.daemon_running, the answer Remove uses); else a daemon no
-    `listed` radio explains (R7v6): "?" for one of unknown identity, its id for an `--id` daemon whose row is absent,
-    "the <band> MHz radio" for a no-id (0.13.x) daemon on `band`; else ""."""
+    `listed` radio explains: "?" for one of unknown identity, its id for an `--id` daemon whose row is absent,
+    "the <band> MHz radio" for a no-id daemon on `band`; else ""."""
     from .. import radio_start
     procs = radio_start._daemon_procs(svc)
     if hit := next((r.id for r in rows if radio_start.daemon_running(svc, r, procs)), ""):
@@ -175,7 +175,7 @@ def _daemon_line(rid: str, chip: str = "") -> Detected:
 
 
 def detect_stick(svc, model_id: str, port: str) -> Detected:
-    """W2: Detect on the listed USB stick on sysfs `port` as model `model_id`, before it is added."""
+    """Detect on the listed USB stick on sysfs `port` as model `model_id`, before it is added."""
     from .. import radio_models, radio_start, radios
     from ..usb_access import Probe
     model = radio_models.load().get(model_id) if isinstance(model_id, str) else None
@@ -190,7 +190,7 @@ def detect_stick(svc, model_id: str, port: str) -> Detected:
     dev = next((d for d in scan.devices if d.port == port), None)
     serial = dev.serial.value if dev is not None and dev.serial.state is Probe.PRESENT else ""
     unread = dev is not None and dev.serial.state is Probe.UNKNOWN
-    # the radios this stick may be (G1-C5): every USB row whose stick resolves to this port; with its serial
+    # the radios this stick may be: every USB row whose stick resolves to this port; with its serial
     # unreadable, also every serial row whose stick is listed nowhere else
     holders = [r for r in rows if (r.usb_serial or r.usb_port) and (
         radio_start.stick_port(r.usb_serial, r.usb_port, scan)[0] == port
@@ -208,7 +208,7 @@ def detect_stick(svc, model_id: str, port: str) -> Detected:
 
 
 def detect_board(svc, model_id: str, variant_key: str, band: str) -> Detected:
-    """W2: Detect on a HAT (`model_id`, its variant `variant_key`) for `band`, before it is in the list."""
+    """Detect on a HAT (`model_id`, its variant `variant_key`) for `band`, before it is in the list."""
     from .. import radio_models, radios
     model = radio_models.load().get(model_id) if isinstance(model_id, str) else None
     who = f"{model_id} {band} MHz"
@@ -220,7 +220,7 @@ def detect_board(svc, model_id: str, variant_key: str, band: str) -> Detected:
     rows = state.radios if state.kind == radios.VALID else ()
     if rid := _running(svc, [r for r in rows if r.band == band], rows, band):   # FIRST: the band's radios' daemons
         return _daemon_line(rid, model.chip)
-    variant = radios.pick_variant(model, band, variant_key) if band in model.bands else None   # F4: Add's pick
+    variant = radios.pick_variant(model, band, variant_key) if band in model.bands else None   # Add's pick
     if variant is None:
         fit = [v.key for v in model.variants if v.band in ("", band)]
         if band in model.bands and not variant_key and len(fit) > 1:

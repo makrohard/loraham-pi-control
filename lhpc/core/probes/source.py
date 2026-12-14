@@ -97,7 +97,7 @@ def probe_source(system: System, spec: SourceSpec, abs_path: str, git: bool = Tr
     # ONE `git status --porcelain=v2 --branch` answers both questions in one call: `# branch.oid` is the
     # full HEAD commit, and every non-header line is a TRACKED-file change (-uno excludes
     # untracked files: build artifacts, *.log and app runtime data the programs write into
-    # their own repo are NOT source edits). Two subprocesses per source instead of three.
+    # their own repo are NOT source edits).
     status_res = system.runner.run(
         ["git", "-C", abs_path, "status", "--porcelain=v2", "--branch", "--untracked-files=no"],
         timeout=_TIMEOUT_S, env=_READ_ONLY,

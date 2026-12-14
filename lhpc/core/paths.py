@@ -48,7 +48,7 @@ class Paths:
         """`realpath(runtime_root)`, resolved ONCE per `Paths` (a frozen dataclass; the cache
         lives in the instance dict). One process has one runtime root, whose own symlinks exist
         before the controller starts — the TARGET of every `under()`/`contains()` is still
-        resolved per call, so a symlink-escape of a mutable path is caught exactly as before."""
+        resolved per call, so a symlink-escape of a mutable path is still caught."""
         return Path(os.path.realpath(self.runtime_root))
 
     def _lexical_under(self, rel: str) -> Path:

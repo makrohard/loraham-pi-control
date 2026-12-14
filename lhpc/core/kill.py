@@ -1,6 +1,6 @@
-"""`kill`, the operator's hard stop (A §2.12, stage L3-K): its final state is the only promise, no process of
-the stack (or of the one component) is left; data loss and inconsistent states are accepted (W45); nothing else
-calls it (T-K6). Functions over the controller service: the CLI and the console call `kill(service, …)`."""
+"""`kill`, the operator's hard stop: its final state is the only promise, no process of the stack (or of the one
+component) is left; data loss and inconsistent states are accepted. Functions over the controller service: only the
+CLI and the console call `kill(service, …)`."""
 from __future__ import annotations
 
 import contextlib
@@ -15,25 +15,25 @@ from .outcomes import CompResult, Outcome
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
-GRACE_S = 5.0          # W47a: SIGTERM, then SIGKILL after 5 s to whatever is left
-# The NO_INSTANCE_ARG exemptions whose argv names no instance before L5, so only their verified ownership record
-# says which band they serve (G2-B2 F4).
+GRACE_S = 5.0          # SIGTERM, then SIGKILL after 5 s to whatever is left
+# The NO_INSTANCE_ARG specs whose argv names no instance: only their verified ownership record says which band
+# they serve.
 BAND_BY_RECORD = {"loraham-voice", "loraham-voice-cli", "loraham-kiss-serial"}
-sleep = time.sleep     # the injected clock (H3); tests replace it
+sleep = time.sleep     # the injected clock; tests replace it
 monotonic = time.monotonic     # its reading, for the admission deadline; tests replace it with the same clock
 _TERM_BUDGET_S = GRACE_S + 2.5  # one admission holder's termination: the SIGTERM grace, then the SIGKILL wait
 
 
 def _parse(svc, target: str, component: str):
-    """`<stack>[@<rid>]` and an optional component of that stack → (stack, copy, comps) or an error (W298: a kill is
-    per radio). `<stack>` is the whole stack (copy None; the CLI refuses it first, W323, and the console follows);
+    """`<stack>[@<rid>]` and an optional component of that stack → (stack, copy, comps) or an error (a kill is
+    per radio). `<stack>` is the whole stack (copy None; the CLI refuses it first, and the console follows);
     `<stack>@<rid>` is parse_target's instance on that radio, for the daemon that radio's own. A disabled radio's is
     still addressed."""
     sid, at, rid = target.partition("@")
     stk = svc.stack(sid)
     if stk is None:
         return None, None, [], f"Unknown stack '{sid}' (kill takes a stack id)."
-    if known_bands.is_known(rid):                         # W405 (his yes): `<stack>@<band>` is no kill form
+    if known_bands.is_known(rid):                         # `<stack>@<band>` is no kill form
         run = instances.running_keys(svc, sid)
         return None, None, [], (f"Cannot kill {target}: a band is no instance; {sid} runs on "
                                 f"{', '.join(k.partition('@')[2] for k in run)}: use {' or '.join(run)}." if run else
@@ -51,9 +51,9 @@ def _parse(svc, target: str, component: str):
 
 def _targets(svc, stk, copy, comps) -> tuple[list[dict], list[str]]:
     """The instance's processes: the exact matcher's hits over /proc (incl. a user-started
-    component, W46) plus the processes its verified ownership records name (T-R6, W88), scoped
-    to `comps`. Each target carries the identity it was verified by, so nothing reused is signalled.
-    → (targets, unresolved): a candidate that cannot be verified is named, never dropped (G2-B2 F3)."""
+    component) plus the processes its verified ownership records name, scoped to `comps`. Each target
+    carries the identity it was verified by, so nothing reused is signalled.
+    → (targets, unresolved): a candidate that cannot be verified is named, never dropped."""
     from .probes.process import matches
     life = svc._lifecycle()
     band = copy.band if copy is not None else ""
@@ -66,30 +66,29 @@ def _targets(svc, stk, copy, comps) -> tuple[list[dict], list[str]]:
         recs = {r["pid"]: r for r in life.owned_records(comp.id) if life.verify_owned(r)[0]
                 and not r.get(instances.MEMBER_OF)}      # one verified scan; a member's record is its owner's process
         if comp.id == svc.DAEMON_ID:
-            # The daemon of one radio by its exact `--id <rid>` (L5), else every daemon.
+            # The daemon of one radio by its exact `--id <rid>`, else every daemon.
             pids = [p for p, a in table.items() if a and posixpath.basename(a[0]) == "loraham_daemon"
                     and (copy is None or _arg(a, "--id") == copy.rid)]
         else:
-            # A spec exempt in NO_INSTANCE_ARG (voice, voice_cli, kiss-serial) matches by its
-            # stack identity, i.e. any instance: sound only while today's one-band rule allows
-            # one instance per box, until L5 gives them a socket token (W98).
-            # stage L5 (W3): an instance's value names its radio, as its start renders it (the one token rule,
-            # instances._token). G1-K4B 5 / -RE 2: a bare KILL keeps its promise that no process of the stack is left,
-            # so it matches the spec without any token (W46: an unrecorded process of the spec is the stack's), a radio
-            # that left the list included. KILL only: stop and restart keep the instance's token (slice 2's safety).
+            # A spec in NO_INSTANCE_ARG (voice, voice_cli, kiss-serial) matches by its stack identity, i.e. any
+            # instance; for one radio only a verified ownership record names its band (BAND_BY_RECORD below).
+            # Any other spec: an instance's value names its radio, as its start renders it (instances._token).
+            # A bare kill keeps its promise that no process of the stack is left, so it matches the spec without
+            # any token (an unrecorded process of the spec is the stack's), a radio that left the list included.
+            # Only kill does this: stop and restart keep the instance's token.
             tokens = [None]
             if copy is not None:
                 with contextlib.suppress(Exception):       # an unresolvable value: records only
                     tokens = [instances._token(svc, comp, copy, copy.band or cfg_band or comp.band)]
             if comp.process.instance_arg and copy is not None and None in tokens:
                 # A value cannot be resolved, so the matcher cannot scope this component: a process of
-                # its spec that runs is a gap, not a non-target (G2-B2 F3).
+                # its spec that runs is a gap, not a non-target.
                 pids = []
                 unresolved += [f"pid {p} {comp.id}: its instance value cannot be resolved"
                                for p, a in sorted(table.items()) if matches(comp.process, a, None)]
             else:
                 pids = [p for p, a in sorted(table.items()) if any(matches(comp.process, a, t) for t in tokens)]
-            # One ownership decision per pid (G1-C35): another instance's verified process is not this one's; with no
+            # One ownership decision per pid: another instance's verified process is not this one's; with no
             # record a token hit is this instance's; a bare kill of the stack takes every instance's (its promise).
             pids = [p for p in pids if p not in recs or _mine(recs[p], copy)]
             if comp.id in BAND_BY_RECORD and copy is not None:
@@ -104,7 +103,7 @@ def _targets(svc, stk, copy, comps) -> tuple[list[dict], list[str]]:
                 found[rec["pid"]] = {"pid": rec["pid"], "component": comp.id, "group": True,
                                      "pgid": rec["pgid"], "record": rec,
                                      "argv": " ".join(table.get(rec["pid"], []))}
-    # G2-B2 F1: a record target keeps the identity its record was verified against, never a later read. A
+    # A record target keeps the identity its record was verified against, never a later read. A
     # matcher hit is bound to one identity: read, the argv re-read, read again, the same start time.
     out = [{**t, "ident": {k: t["record"][k] for k in ("starttime", "pgid", "sid")}}
            for t in found.values() if "record" in t]
@@ -122,7 +121,7 @@ def _targets(svc, stk, copy, comps) -> tuple[list[dict], list[str]]:
 
 
 def _mine(rec: dict, copy) -> bool:
-    """An ownership record is the selected instance's: its radio (13.12.5: by component and rid only)."""
+    """An ownership record is the selected instance's: its radio (by component and rid only)."""
     return copy is None or rec.get("rid", "") == copy.rid
 
 
@@ -137,7 +136,7 @@ def _arg(argv, opt: str) -> str:
 
 
 def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
-    """Q-K2: the admission flock's holder from its own owner record, verified against /proc.
+    """The admission flock's holder from its own owner record, verified against /proc.
     → (pid, identity to terminate, "") for a start of this stack, else (pid or 0, None, why).
     No record, or a corrupt one, is an unverifiable holder: refused, never waited on."""
     if not isinstance(holder, dict) or not holder:      # ResourceBusy gives {} for none
@@ -153,14 +152,14 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
     named = (f"pid {pid} ({' '.join(argv) or 'cmdline unreadable'}; "
              f"{holder.get('operation', '?')} {holder.get('target', '')})")
     # The owner record names the identity of the process that took the admission; only that process is ever ended,
-    # never a later one at the same pid (G1-B2-RG N1). A record without it (an earlier writer) proves nothing.
+    # never a later one at the same pid. A record without it proves nothing.
     took = holder.get("ident")
     if not procident.identity_complete(took):
         return pid, None, f"another task is running ({named}) and its record has no process identity"
     if not procident.identity_matches(took, pid):
         return pid, None, f"the running task's record no longer matches pid {named}"
     sid, _, rid = key.partition("@")
-    def same(target) -> bool:            # a start of this copy (G1-C35 (3)): its stack and its radio, `<stack>@<rid>`
+    def same(target) -> bool:            # a start of this copy: its stack and its radio, `<stack>@<rid>`
         t_sid, _, t_rid = str(target).partition("@")
         return svc.stack_of(t_sid) == sid and t_rid == rid
     if holder.get("operation") not in ("start", "restart") or not same(holder.get("target", "")):
@@ -169,7 +168,7 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
     for job in svc.active_jobs(cleanup=False):
         raw = svc._read_job_marker(job.get("log") or "")
         if (raw and raw.get("pid") == pid and raw.get("op") in ("start", "restart")      # the owner record named the copy
-                and procident.identity_matches(raw, pid)):       # the marker's operation agrees (G2-B2 N1)
+                and procident.identity_matches(raw, pid)):       # the marker's operation agrees
             return pid, took, ""
     # A CLI `lhpc stack start|restart <stack>`: named by its own cmdline, identity read now.
     verb = argv[argv.index("stack") + 1:argv.index("stack") + 3] if "stack" in argv else []
@@ -180,7 +179,7 @@ def _holder(svc, holder, key: str) -> tuple[int, dict | None, str]:
 
 
 def _admission(svc, stack, key: str, notes: list) -> str:
-    """Flock first (A §2.12), on one deadline of the injected clock (G2-B2 N2): `_SELF_LOCK_WAIT_S` of waiting
+    """Flock first, on one deadline of the injected clock: `_SELF_LOCK_WAIT_S` of waiting
     for the admission flock, extended by `_TERM_BUDGET_S` for the one start of this stack that may be ended
     while holding it (through the identity-verified terminate with its KILL leg). A second start taking it
     after that, or any other holder, is refused by name. "" once held, else the refusal."""
@@ -238,7 +237,7 @@ def _signal(svc, targets: list[dict]) -> list[dict]:
 
     def left_of(t):                    # a survivor unless provably gone or provably another process; an unreadable
         if t["group"]:                 # read is not proof of either, so it keeps the target. A group lives while a
-            if reused(t):              # member does (G2-B2 F2); its leader's pid in another process proves it gone
+            if reused(t):              # member does; its leader's pid in another process proves it gone
                 return False
             members = life._group_members(t["pgid"], int(t["ident"]["sid"]))
             return members is None or bool(members)
@@ -252,7 +251,7 @@ def _signal(svc, targets: list[dict]) -> list[dict]:
         return now is not None and str(now["starttime"]) != str(t["ident"]["starttime"])
 
     def send(t, sig):
-        if t["group"] and not same(t):  # the leader is gone: the group is reached by its members (G2-B2 F2)
+        if t["group"] and not same(t):  # the leader is gone: the group is reached by its members
             if not reused(t):
                 life._signal_members(t["pgid"], int(t["ident"]["sid"]), sig)
             return
@@ -291,7 +290,7 @@ def kill(svc, target: str, component: str = "", apply: bool = False) -> ActionRe
     if copy is not None and (owner := next((r[instances.MEMBER_OF] for r in svc._lifecycle().owned_inventory()[0]
                                             if r.get("stack") == stk.id and r.get("rid") == copy.rid
                                             and r.get(instances.MEMBER_OF)), "")):
-        # B5 M8: a node member runs in its owner's process: killing "it" would kill the node
+        # a node member runs in its owner's process: killing "it" would kill the node
         return ActionResult(False, f"Cannot kill {target}: it is a member of the node on {owner}; "
                                    f"`lhpc stack stop {target}` disconnects it, `lhpc kill {stk.id}@{owner}` ends the node.")
     key = instances.key(stk.id, copy)   # the copy whose in-flight start may end
@@ -308,7 +307,7 @@ def kill(svc, target: str, component: str = "", apply: bool = False) -> ActionRe
             if not why:
                 details.append(f"  [kill] pid {pid} the in-flight start of {stk.id}")
                 pids.append(pid)
-        if unresolved:          # never a successful plan while a candidate is unverifiable (G2-B2 F3)
+        if unresolved:          # never a successful plan while a candidate is unverifiable
             return ActionResult(False, f"Kill {what}: {len(unresolved)} candidate(s) cannot be verified; "
                                 "nothing is signalled until they can.",
                                 details=details + [f"  [unverifiable] {u}" for u in unresolved],
@@ -343,7 +342,7 @@ def kill(svc, target: str, component: str = "", apply: bool = False) -> ActionRe
         summary="killed by operator") for c in comps)
     details = notes + [f"  pid {t['pid']} {t['component']}: "
                        f"{'still running' if t in left else 'gone'}" for t in targets]
-    if unresolved:              # an unverifiable candidate gets no signal, and no "none left" (G2-B2 F3)
+    if unresolved:              # an unverifiable candidate gets no signal, and no "none left"
         return ActionResult(False, f"Kill {what}: {len(unresolved)} candidate(s) could not be verified: "
                             f"{'; '.join(unresolved)}", details=details, results=results)
     if left:

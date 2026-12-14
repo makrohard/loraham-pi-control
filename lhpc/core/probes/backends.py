@@ -163,13 +163,10 @@ def _decode_hex_ip(ip_hex: str) -> str:
 # tools write their caches into the runtime-owned location the unit points them at — never into
 # ~/.platformio, ~/.espressif or ~/.cache. See deploy/lhpc-web.service.
 def _runner_path() -> str:
-    """PATH for every runner subprocess. Starts from lhpc's own PATH, then ensures ~/.local/bin is
-    on it (appended, so system tools still win). Under the systemd --user web service the inherited
-    PATH omits ~/.local/bin, so pipx-installed CLIs (e.g. PlatformIO's `pio`, needed by the meshcom
-    firmware build) would be findable in the operator's login shell yet NOT under lhpc — the same
-    environment-mismatch that bit the qemu ~/.espressif lookup. Appending it here fixes it for BOTH
-    the direct runner and the detached build launcher (which inherits this env), deployment-independent
-    of whether the unit sets PATH. ProtectHome=read-only still permits execute from ~/.local/bin."""
+    """PATH for every runner subprocess: lhpc's own PATH plus ~/.local/bin (appended, so system tools still win).
+    The systemd --user web service's PATH omits ~/.local/bin, where pipx-installed CLIs live (e.g. PlatformIO's
+    `pio` for the meshcom firmware build); the detached build launcher inherits this env too, whether or not the
+    unit sets PATH. ProtectHome=read-only still permits execute from ~/.local/bin."""
     base = os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
     home = os.environ.get("HOME") or os.path.expanduser("~")
     local_bin = os.path.join(home, ".local", "bin") if home and home != "~" else ""
@@ -177,7 +174,7 @@ def _runner_path() -> str:
     # Guarantee the standard system dirs are present. A non-login ssh env, or a systemd unit without an
     # explicit PATH, can omit /usr/sbin — where ldconfig/iw and friends live — which then breaks a
     # stack's run/build script that calls one of them (meshcom's run.sh probes
-    # `ldconfig -p` for libslirp and falsely reported it MISSING because ldconfig was off-PATH).
+    # `ldconfig -p` for libslirp).
     # Appended (not prepended), so an inherited tool still wins by order.
     for d in ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"):
         if d not in parts:
@@ -192,16 +189,13 @@ _FIXED_ENV = {
     "LANG": "C",
     "LC_ALL": "C",
 }
-# Forward ONLY vars a managed build step actually reads — NEVER wildcard LHPC_*. Counter-example:
-# build-qemu.sh (from-source) does NOT read LHPC_QEMU_TARBALL — that is fetch-qemu.sh's OWN standalone
-# interface — so forwarding it would falsely imply `lhpc build meshcom` honors it. LHPC_QEMU_MIN_FREE_INODES
-# IS build-qemu.sh's own documented knob (its inode preflight reads it directly): forwarding it lets an
-# operator relax the check on dynamic-inode filesystems (btrfs/xfs/overlay report `df -i` favail as 0, so
-# the default 200000 preflight falsely aborts). Unset on a real Pi -> the 200000 guard is unchanged there.
-# LHPC_MESHTASTIC_WEB_TARBALL IS meshtastic-web-assets.sh's own documented offline input (a local
-# build.tar, verified against the same sha256 pin); the test lab sets it to its pre-fetched copy.
-# PLATFORMIO_BUILD_CACHE_DIR IS PlatformIO's own build cache (compiled objects reused across rebuilds): set, every
-# PlatformIO build shares it; unset, no cache — the same build as before. The test lab keys one by the develop sha.
+# Forward ONLY vars a managed build step actually reads, never a wildcard LHPC_*: build-qemu.sh does not read
+# LHPC_QEMU_TARBALL (fetch-qemu.sh's own input), so forwarding it would imply `lhpc build meshcom` honours it.
+# LHPC_QEMU_MIN_FREE_INODES is build-qemu.sh's inode-preflight knob: btrfs/xfs/overlay report `df -i` favail as 0,
+# where the default 200000 check aborts; unset (a real Pi), the guard is unchanged. LHPC_MESHTASTIC_WEB_TARBALL is
+# meshtastic-web-assets.sh's offline input (a local build.tar, verified against the same sha256 pin; the test lab
+# sets it). PLATFORMIO_BUILD_CACHE_DIR is PlatformIO's build cache: set, every PlatformIO build shares it; unset,
+# no cache. The test lab keys one by the develop sha.
 for _k in ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "DBUS_SESSION_BUS_ADDRESS",
            "PLATFORMIO_CORE_DIR", "IDF_TOOLS_PATH", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "TMPDIR",
            "LHPC_QEMU_MIN_FREE_INODES", "LHPC_MESHTASTIC_WEB_TARBALL", "PLATFORMIO_BUILD_CACHE_DIR"):
@@ -244,8 +238,8 @@ def _drain_fd(stream, emit, stop) -> bool:
 
 def _wait_exit(proc, timeout: float) -> None:
     """`proc.wait(timeout=timeout)` without its sleep loop: CPython polls a timed wait in sleeps of
-    1 to 50 ms, so every short probe was noticed late. Block on a pidfd until the child exits or the
-    timeout passes (TimeoutExpired, as before), then reap. An interrupted poll is resumed by Python
+    1 to 50 ms, so a short probe would be noticed late. Block on a pidfd until the child exits or the
+    timeout passes (TimeoutExpired, as proc.wait), then reap. An interrupted poll is resumed by Python
     with the time left (PEP 475); without pidfd, or when the poll itself fails, the timed wait runs
     for what is left of the same deadline."""
     import select
@@ -349,7 +343,7 @@ class RealCommandRunner:
     def _nice_build_child() -> None:
         """preexec (runs IN the child, pre-exec): CPU-deprioritize heavy build/host-test children —
         `run_streaming` is exactly that path (detached build steps use their own launcher). Sustained
-        full-tilt compiles have killed a Pi Zero 2W's brcmfmac Wi-Fi; nice 10 is free when the box is
+        full-tilt compiles can kill a Pi Zero 2W's brcmfmac Wi-Fi; nice 10 is free when the box is
         otherwise idle. Generic `run()` (git/systemd/probes/service starts) is deliberately NOT
         niced, and run/start/post-start services never pass through here. Never blocks the exec."""
         try:
@@ -376,7 +370,7 @@ class RealCommandRunner:
         """Like run(), but the child's output streams LIVE into `log_fh`. Two paths:
 
         * FAST (default, `redactor` and `should_cancel` both None): kernel-level fd redirect
-          (stdout+stderr straight into `log_fh`, no in-process copy) — unchanged behaviour.
+          (stdout+stderr straight into `log_fh`, no in-process copy).
 
         `low_priority=True` CPU/IO-deprioritizes the child (nice + best-effort ionice idle) —
         for BUILD and HOST-TEST work only, so a long compile can't starve the box (or its
@@ -969,7 +963,7 @@ class FakeSystem:
     links: dict[str, str] = field(default_factory=dict)          # path -> target (fs.readlink)
     calls: list[list[str]] = field(default_factory=list)
     # Distinct names from the group methods (a dataclass field cannot share a method's name). Permissive
-    # defaults so existing tests that start hardware stacks stay green; the missing-capability case is
+    # defaults, so a test that starts a hardware stack needs no group setup; the missing-capability case is
     # opted into with effective_group_names=frozenset(), and a "granted, restart pending" state with
     # configured_group_names={...} while effective_group_names=frozenset().
     effective_group_names: frozenset[str] = frozenset({"spi", "gpio"})

@@ -1,7 +1,7 @@
 """The platforms LHPC installs on, held as data: one row per platform, read by the bootstrap script, the USB
 doctor and the install steps that differ between a Raspberry Pi and a PC.
 
-A Pi is known by its CPU alone (whatever Debian-based OS it runs, as before). A PC is an x86 machine with one of
+A Pi is known by its CPU alone (whatever Debian-based OS it runs). A PC is an x86 machine with one of
 the listed distributions; any other machine or distribution is unsupported, which is a warning and never a stop.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ PLATFORMS = (
 )
 
 # Packages only a Pi installs: liblgpio-dev is the RadioLib Raspberry Pi HAL's headers, published in the
-# Raspberry Pi archive and not in Debian or Ubuntu for x86 (measured 11-28 on Debian 13 amd64).
+# Raspberry Pi archive and not in Debian or Ubuntu for x86.
 PI_ONLY_PACKAGES = ("liblgpio-dev",)
 
 # The support list: the stack backends a PC cannot run, with the reason. Keyed by stack AND backend, so another

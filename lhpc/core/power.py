@@ -44,8 +44,8 @@ def parse_pending_marker(raw: str) -> tuple[str, str, float]:
     """(kind, boot_id, requested_uptime) of a pending-power marker, or raise on ANY malformed
     content — the caller refuses conservatively and leaves the marker for the operator.
 
-    Types are validated before use: `str()`/`float()` coercion once laundered a null boot_id
-    ("None") and a NaN uptime (every comparison False) straight into the fail-open prune path.
+    Types are validated before use, never coerced: `str()`/`float()` would turn a null boot_id into "None" and
+    pass a NaN uptime (every comparison False) on to the fail-open prune path.
     Closed-set kind, nonempty string boot id, finite nonnegative numeric uptime."""
     rec = json.loads(raw or "")
     kind = rec["kind"]

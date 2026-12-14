@@ -28,7 +28,7 @@ def _walk_parent():
     # symlink in the operator's setup, so it is opened WITHOUT O_NOFOLLOW; every component UNDER
     # it is opened O_DIRECTORY|O_NOFOLLOW relative to its parent's fd, so a parent swapped to a
     # symlink or a non-directory between validation and use is refused AT THE SYSCALL. O_NOFOLLOW
-    # on the leaf alone never covered that. Returns the fd list (deepest last) or None.
+    # on the leaf alone does not cover that. Returns the fd list (deepest last) or None.
     fds = []
     try:
         fds.append(os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY))
@@ -64,8 +64,8 @@ def _flush_results(done=False):
                 return        # symlink / dir / FIFO / device leaf -> never publish through it
         except FileNotFoundError:
             pass              # first write: no leaf yet
-        # UNIQUE temp leaf created RELATIVE to the held parent fd. NOTHING is pre-unlinked: the
-        # old code deleted a path it had only predicted. O_EXCL means a collision is retried,
+        # UNIQUE temp leaf created RELATIVE to the held parent fd. NOTHING is pre-unlinked (a path
+        # only predicted is never deleted). O_EXCL means a collision is retried,
         # never consumed.
         fd = None
         for _ in range(64):
@@ -476,13 +476,12 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                     acked = False
                     try:
                         if probing:
-                            # READINESS-GATED (18 buffered callsign-push replays
-                            # per start): the guest accepts connects long before its console
+                            # READINESS-GATED: the guest accepts connects long before its console
                             # is alive, and it serves ONE exchange per connection. Probe on
                             # its OWN connection; NO REPLY = still booting -> retry WITHOUT
                             # sending; a matching reply = already set -> ZERO sends, ever.
                             if lined:
-                                _hit = lambda t: False                  # the whole reply (G2 B2: every power line)
+                                _hit = lambda t: False                  # the whole reply (every power line)
                             elif valued:
                                 _hit = lambda t, rx=s["probe_value"]: _re.search(rx, t) is not None
                             else:
@@ -538,7 +537,7 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                             c.sendall(s["data"].encode())
                             if lined:
                                 ans, _ = _read(c, lambda t: False)   # the whole reply: a refusal after an ACK is seen
-                                # the LAST firmware refusal of the step: a later silent attempt never erases it (G2 N1)
+                                # the LAST firmware refusal of the step: a later silent attempt never erases it
                                 refusal = next((m.group(1) for ln in _full(ans)
                                                 if (m := _re.fullmatch(s["refused_line"], ln))), refusal)
                                 acked = _has(s["ack_line"], ans)     # only starts the confirming probe below
@@ -547,7 +546,7 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                         sent += 1                # one complete connect + sendall succeeded
                         if acked and lined:
                             # An ACK line only says the console printed one: the set holds when a FRESH probe reports
-                            # exactly the wanted value (G2 B3). Unconfirmed until then, a failed probe included.
+                            # exactly the wanted value. Unconfirmed until then, a failed probe included.
                             acked = False
                             vals = _values(s, _probe_values(s))
                             if vals:
@@ -581,9 +580,8 @@ if __name__ == "__main__":                 # the launcher run; an import (a test
                 elif valued and answered:
                     # The node answered but never reported the wanted value (a cut reply, another
                     # format, or a send it never took): record it as UNVERIFIED so `lhpc status` says
-                    # so. Diagnostic only: the step exits 0, as 0.9.2 did for a console that answered
-                    # (it sent blind and passed as `sent-unacked`); failing the start here would be a
-                    # changed refusal. A console that never answered still ends `exhausted` below.
+                    # so. Diagnostic only: the step exits 0 for a console that answered
+                    # (the send may have been taken). A console that never answered still ends `exhausted` below.
                     _done(s, t0, "unverified", n, reported, refusal)
                     sys.stderr.write("tcp_send %s:%s: value never confirmed in %d attempt(s); the node may use %s%s\n"
                                      % (s["host"], s["port"], n,

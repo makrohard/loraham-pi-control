@@ -1,4 +1,4 @@
-"""Typed lifecycle outcomes (§3).
+"""Typed lifecycle outcomes.
 
 A component lifecycle action resolves to exactly one `Outcome`. Success and
 "verified" are derived from the typed outcome — never from matching free-form text.

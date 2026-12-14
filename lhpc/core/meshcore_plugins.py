@@ -35,7 +35,7 @@ def marker_path(paths) -> Path:
 
 
 def marker_paths(paths) -> list:
-    """Slot 0's marker, then every instance's on disk (7d: state/<rid>/openhop, a removed instance's included)."""
+    """Slot 0's marker, then every instance's on disk (state/<rid>/openhop, a removed instance's included)."""
     return [marker_path(paths), *sorted(paths.runtime_root.glob(f"state/*/openhop/{MARKER_NAME}"))]
 
 
@@ -83,8 +83,7 @@ def unclean_refusal(paths, action: str) -> ActionResult | None:
 
 def touches_meshcore(service, component_ids) -> bool:
     """Whether an operation over these component ids reaches the MeshCore stack — the stack id
-    itself, any of its components (the repeater and the manager run from its venv), or a source
-    another of its components consumes."""
+    itself or any of its components (the repeater and the manager run from its venv)."""
     stack = service.stack(_meshcore_mode.STACK_ID)
     if stack is None:
         return False

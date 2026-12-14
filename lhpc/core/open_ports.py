@@ -132,7 +132,7 @@ def initial_rows(old_ssh_ports, old_extra, sshd_ports) -> list[dict]:
             key = (int(e["port"]), str(e["proto"]))
             groups.setdefault(key, []).append(str(ipaddress.ip_network(e["cidr"], strict=False)))
         except (KeyError, TypeError, ValueError):
-            continue                                   # a broken hand-edit was never applied either
+            continue                                   # a broken hand-edit is not in force: no row
     for (port, proto), cidrs in sorted(groups.items()):
         if proto in _PROTOS:
             rows.append({"name": f"port {port} {proto}", "port": str(port), "proto": proto,

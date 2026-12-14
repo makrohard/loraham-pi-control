@@ -17,7 +17,7 @@ enforcement and the optional Companion clients can never disagree:
   * whether the stack consumes the box's position at all (`position_consumed`).
 
 Deliberately MeshCore-specific: no generic conditional-endpoint or conditional-parameter
-machinery in the manifest model (audited decision). The host application re-checks the same
+machinery in the manifest model. The host application re-checks the same
 rules at startup from the generated config.
 """
 
@@ -55,7 +55,7 @@ def clients_available(mode) -> bool:
 
 
 def running_reads_position(svc) -> bool:
-    """Does a RUNNING MeshCore instance read a position (K8f, D3 B8): each running instance's own running role; an
+    """Does a RUNNING MeshCore instance read a position: each running instance's own running role; an
     unknown running set (instances.running_insts None) counts as reading, the conservative side."""
     from . import instances
     ri = instances.running_insts(svc, STACK_ID)
@@ -114,12 +114,12 @@ def start_refusal(svc, target: str, inst):
     from .service_base import ActionResult
     if target not in (STACK_ID, NODE_ID, *CLIENT_IDS):
         return None
-    mode = svc.meshcore_mode(inst)                  # 7f: a listed instance's own (DEC-W60)
+    mode = svc.meshcore_mode(inst)                  # a listed instance's own
     if target in CLIENT_IDS and _node_live(svc, inst):
         # TCP 5000 exists per the launch that is RUNNING, not per a saved-but-not-restarted
         # mode (status and stop verification judge by the same running mode) — the copy's own.
         mode = svc._meshcore_running_role(inst)
-        if mode is None:                 # G1-C40: a live node whose mode cannot be read is never assumed to serve TCP 5000
+        if mode is None:                 # a live node whose mode cannot be read is never assumed to serve TCP 5000
             from . import instances
             key = instances.key(STACK_ID, inst)
             return ActionResult(False, f"Cannot start '{target}': the running mode of {key} cannot be read (its "
@@ -144,7 +144,7 @@ def start_refusal(svc, target: str, inst):
 
 
 def _named(svc, inst) -> str:
-    """`meshcore@<rid>` for a remedy lhpc prints: the instance the operator named (W323: a bare stack is refused)."""
+    """`meshcore@<rid>` for a remedy lhpc prints: the instance the operator named (a bare stack is refused)."""
     from . import instances
     return instances.named(svc, STACK_ID, inst)
 

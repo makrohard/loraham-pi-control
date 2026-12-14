@@ -54,7 +54,7 @@ _CRL_DAYS_DEFAULT = 30
 # material that expires early, a fast one material that is "not yet valid" to a correct-clock
 # browser from the first minute. The lower bound is the clock gate's own floor; the upper bound is
 # the last instant expressible as UTCTime, so the encoding never crosses into GeneralizedTime
-# (Phase 0, 2026-09-17: verified with OpenSSL 3.5, Python TLS, NSS and GnuTLS).
+# (verified with OpenSSL 3.5, Python TLS, NSS and GnuTLS).
 PROVISIONAL_NOT_BEFORE = _dt.datetime.fromtimestamp(PKI_NOT_BEFORE, _dt.UTC)
 PROVISIONAL_NOT_AFTER = _dt.datetime(2049, 12, 31, 23, 59, 59, tzinfo=_dt.UTC)
 PROVISIONAL_VALIDITY = (PROVISIONAL_NOT_BEFORE, PROVISIONAL_NOT_AFTER)
@@ -290,7 +290,7 @@ def _save_index(paths: Paths, idx: dict) -> None:
                             mode=0o600)
 
 
-# Durable recovery marker (correction B): a certificate whose CRL entry was written but whose
+# Durable recovery marker: a certificate whose CRL entry was written but whose
 # inventory commit failed. Such a cert is CRL-revoked on disk but still 'active' in the (stale)
 # inventory — status must show it as 'revocation-pending', never ordinary active.
 _PENDING = "revocation-pending.json"
@@ -618,7 +618,7 @@ def _crl_revoked_serials(paths: Paths):
 
 
 def list_client_certs(paths: Paths) -> list:
-    """The client-cert inventory with a FAIL-SAFE truth source (correction): a certificate whose
+    """The client-cert inventory with a FAIL-SAFE truth source: a certificate whose
     serial the CRL revokes is NEVER shown as ordinary 'active' — it becomes 'revocation-pending'
     even if the inventory still says active and the pending marker is missing/unreadable. The
     CRL is authoritative; the pending marker is secondary evidence (also honoured, and used when

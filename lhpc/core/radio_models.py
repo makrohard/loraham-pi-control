@@ -2,7 +2,7 @@
 
 A model names its transport, chip, bands, power default (and an optional raised top) and, per variant, the daemon `--hw` preset with
 the BCM lines it claims. Loading validates every row against one schema, so a new model within the
-supported chips and transports is one row and no code. Unused until the hardware list (stage L5).
+supported chips and transports is one row and no code.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ _MODEL_KEYS = {"id", "label", "short", "transport", "chip", "bands", "power_defa
 _RAISED_TOP = {"sx1262": range(21, 23)}
 _VARIANT_KEYS = {"key", "preset", "band", "pins"}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-# A USB stick's pins are its CH341 bridge's lines (T1.4b point 7): D0-D7, plus the two status pins the bridge
+# A USB stick's pins are its CH341 bridge's lines: D0-D7, plus the two status pins the bridge
 # reports in its input word: INT# (10) as an interrupt, SLCT (11) as a read line.
 _USB_D_LINES = frozenset(range(8))
 _USB_STATUS = {"irq": 10, "gpio": 11}

@@ -90,7 +90,7 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
     )
     path = raw["path"]
     base = raw.get("base", "")
-    # Static containment policy (P1): a generated-config path/base must be a `{runtime}/...`
+    # Static containment policy: a generated-config path/base must be a `{runtime}/...`
     # destination OR a RELATIVE path under the managed source — never an arbitrary absolute
     # path, unknown `{placeholder}`, or a `..` traversal. A BASE may additionally be
     # `{asset}/...` (a template shipped as lhpc package data, read-only); a generated
@@ -420,7 +420,7 @@ def _validate_graph(stacks: tuple[Stack, ...]) -> None:
             comp_of[c.id] = c
             comp_stack[c.id] = s.id
 
-    for s in stacks:                                   # F25: card_component names a component of the SAME stack
+    for s in stacks:                                   # card_component names a component of the SAME stack
         own = {c.id for c in s.components}
         for c in s.components:
             for e in c.endpoints:
@@ -592,9 +592,8 @@ def _resolve_pin_tokens(data: dict) -> None:
     """Replace `{pin:<source path>}` build-step argv tokens by that source's `pin_commit`.
 
     A build that fetches a repository by ref (the MeshCom QEMU build's `setup.sh --ref …`)
-    must fetch THE PIN, never a literal commit written next to it: from 0.2.10 to 0.9.1 the
-    step carried a hardcoded 674413c while the `meshcom-firmware` pin moved on to 80b85a5, so
-    the published artifact was labelled with a commit it did not contain. Resolved here, at
+    must fetch THE PIN, never a literal commit written next to it: a literal stays behind when the pin
+    moves, and the published artifact is then labelled with a commit it does not contain. Resolved here, at
     parse time, the step follows the pin wherever the pin goes (the release bot moves pins by
     editing `pin_commit` lines only), and the pin-literal guard in `tests/repo` refuses a
     literal in its place. An unknown path is a manifest error, not a silent literal.
@@ -643,7 +642,7 @@ def parse_manifest(data: dict) -> tuple[Stack, ...]:
         )
         for comp in components:
             _validate_component(comp)
-        lic = stack_raw.get("license", "")                         # F32: the card's licence mark
+        lic = stack_raw.get("license", "")                         # the card's licence mark
         if lic not in ("", "ham", "free"):
             raise ManifestError(f"[{stack_raw.get('id', '?')}]: license must be \"ham\" or \"free\", got {lic!r}")
         access = stack_raw.get("radio_access", "daemon")
@@ -840,11 +839,9 @@ def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
         # bound to the token of the step that actually consumes it — the CONSUMER is selected
         # first, and only then is the token compared.
         #
-        # Selecting the consumer is what a token match alone does not do. Matching a rendered
-        # token anywhere in the recipe accepted a recorded CLI pin of "2.7.11" while the pip
-        # step installed `meshtastic==2.7.110`, because a decoy elsewhere (a `printf
-        # meshtastic==2.7.11`, another tool's argument) carried the same full token; and the
-        # bare `"{value}"` of the web entry was satisfied by any unrelated bare version.
+        # A token match alone does not select the consumer: a decoy elsewhere in the recipe (a
+        # `printf` of the same pin, another tool's argument) can carry the same full token, and a
+        # bare `"{value}"` matches any unrelated bare version.
         if not command or "{value}" not in token:
             raise ManifestError(
                 f"component {cid!r} build_input {name!r} must name the build step that consumes "
@@ -1028,7 +1025,7 @@ def _parse_param(p: dict, cid: str) -> RunParam:
 
 
 def _card_ident(p: dict, cid: str) -> int:
-    """F30: a param shown in the Home card's Running on line: a positive int (its order), else absent (0)."""
+    """A param shown in the Home card's Running on line: a positive int (its order), else absent (0)."""
     v = p.get("card_ident", 0)
     if isinstance(v, bool) or not isinstance(v, int) or v < 0:
         raise ManifestError(f"{cid}: param {p.get('name', '?')!r}: card_ident must be a positive int, got {v!r}")

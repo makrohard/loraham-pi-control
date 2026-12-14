@@ -41,10 +41,9 @@ def has_instance_token(argv: list[str], option: str, value: str) -> bool:
     return any(a == option and b == value for a, b in pairwise(argv))
 
 
-# The process specs that carry NO `instance_arg`, by component id, each with its reason (A §2.3,
-# r17): the daemon keeps its exact `--radio <band>` parse until L5's `--id`; Reticulum is one
-# node; the three argv-less daemon clients are named by their verified ownership record until
-# L5 gives them a socket argument (W98, W99).
+# The process specs that carry NO `instance_arg`, by component id, each with its reason: the daemon is named
+# by its own `--id` / `--radio` parse (radio_daemon.parse_daemon_proc); Reticulum is one node; the three
+# argv-less daemon clients are named by their verified ownership record.
 NO_INSTANCE_ARG = {
     "loraham-daemon": "the exact --radio <band> parse until L5's --id",
     "loraham-voice": "argv names no instance before L5: the verified ownership record",

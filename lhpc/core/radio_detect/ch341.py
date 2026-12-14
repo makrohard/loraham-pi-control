@@ -1,6 +1,6 @@
 """The CH341 USB-to-SPI bridge for `chips` (the Meshstick), with libpinedio's byte sequences at b0694ec8.
 
-Selection (A §2.11, F2) opens only the configured stick, identified before any write:
+Selection opens only the configured stick, identified before any write:
 - by serial: the vid:pid devices' serials are read without a claim; exactly one whose first 8 characters
   equal the radio's is opened and claimed (interface 0), then its serial and port are read again and must
   still match;
@@ -57,7 +57,7 @@ class UsbError(OSError):
 
 
 def _by_port(listed, serial: str, port: tuple) -> list:
-    """With a port the stick on it is the target, whatever the others are (P2, DEC-W35): another stick's
+    """With a port the stick on it is the target, whatever the others are: another stick's
     unreadable serial, or a second stick without one, never blocks it. A readable serial must be the row's (the
     first 8 characters); an unreadable one proceeds by port (a stick whose descriptors stall)."""
     hits = [d for d in listed if d.port == port]
@@ -147,7 +147,7 @@ class Ch341Bus:
         self._h.write(bytes([GET_INPUT]))
         o = self._h.read(6)
         # the bridge's whole input word, as libch341's poll thread builds it: D0-D7, then the status bits (ERR 8,
-        # PEMP 9, INT# 10, SLCT 11); the PINE64's BUSY is SLCT (T1.3, measured on box H)
+        # PEMP 9, INT# 10, SLCT 11); the PINE64's BUSY is SLCT (measured)
         word = ((o[2] & 0x80) << 16) | ((o[1] & 0xEF) << 8) | o[0]
         return bool(word & (1 << self._busy))
 

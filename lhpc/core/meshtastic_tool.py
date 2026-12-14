@@ -35,9 +35,9 @@ LOCAL_API = "127.0.0.1:4403"
 
 
 def instance_api(target: str, running: list, argv=()) -> tuple[str, str]:
-    """`meshtastic@rN` -> (its key, its node's API host:port, 4403 + 133 x (N - 1), DEC-W348); a bare `meshtastic`: the
+    """`meshtastic@rN` -> (its key, its node's API host:port, 4403 + 133 x (N - 1)); a bare `meshtastic`: the
     one running instance's ("", LOCAL_API when none runs). ValueError when two run and none is named (never a guess),
-    but only for a command that needs a node (`argv` the forwarded args; help/version need none, G1-K7A 5).
+    but only for a command that needs a node (`argv` the forwarded args; help/version need none).
     """
     from .commands import Instance, rid_port
     if "@" not in target and not _needs_node(split_wrapper_args(list(argv))[1]):
@@ -231,7 +231,7 @@ def _match_factory_flag(name: str) -> str | None:
 
 def classify(argv: list[str], target: str = "meshtastic@<rid>") -> Decision:
     """Classify forwarded argv (WITHOUT the wrapper's own options) against LHPC's boundary; a pointer names `target`,
-    the instance (W323: a bare `lhpc config meshtastic` is refused with two radios)."""
+    the instance (a bare `lhpc config meshtastic` is refused with two radios)."""
     remote = _has_remote_dest(argv)
     factory: str | None = None
     bulk = False
@@ -392,7 +392,7 @@ def run(argv: list[str], *, runtime_root, stack_running: Callable[[str], bool],
     # Force the local node. PREPEND the transport so a user `--` end-of-options marker in `forwarded`
     # cannot demote it to a positional; upstream `--host host:port` splits the port itself. User
     # transport flags were already refused by classify(), so there is never a competing --host.
-    final = ["--host", local_api, *forwarded]                   # K7: the named (or one running) instance's node
+    final = ["--host", local_api, *forwarded]                   # the named (or one running) instance's node
     if decision.bulk_config:
         # We do not parse Meshtastic's config/URL formats. Run the mutator normally, then reuse
         # LHPC's post-start convergence to reassert ONLY what LHPC owns (region/name/GPS). Run via
