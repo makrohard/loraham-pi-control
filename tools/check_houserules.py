@@ -15,6 +15,16 @@ else it is a WARN, unless it relaxes or deletes a profile <base> has (a layer ad
 dropped or changed, any other key changed): HARD. Without it the constants below apply. Attribution, markers and
 the HARD patterns are the same for every repository; attribution also reads the branch name from CI's environment
 (else the current branch). A malformed profile exits 2.
+An empty profile value turns that rule off; a budgeted file that is not Python (a `.c` file) has its
+public-method column N/A.
+
+The `ids` row reads the commit messages: a review row (`G1`/`G2`, an optional `-` or `row`, a number of two or more
+digits), a plan's sha (`plan [note|delta] [vN] [XN] <sha>` or `PLAN-<name> <sha>`; X a capital letter, N digits, the
+sha 7 to 40 hex digits) or a mutant id (`mutant XN`); `plan`, `note`, `delta` and `mutant` in any case; an id broken
+over two lines passes. The `code-ids` row reads the added lines of code files (`.py`, `.sh`, `.c`, `.h`, `.cpp`,
+`.html`, `.js`, `.css`, `.toml`; the two vendored web builds under `lhpc/data/` aside): `W` with two to four digits,
+`DEC-<name>`, `G1-<letters><digits>` or `G2-...`, or a `§` section ref unless the line names a datasheet, RFC or
+standard directly in front of it.
 
 The gate is two runs, the program at <base> first (docs/maintenance.md has the command); the exit code is
 the worse of the two, so a range cannot weaken the checker that judges it. A direct run does the same itself

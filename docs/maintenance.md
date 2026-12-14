@@ -150,39 +150,28 @@ repositories.
 - **Version bump** = `pyproject.toml` **and** `lhpc/version.py` (a test pins them equal and
   requires the matching `CHANGELOG.md` heading) + tag.
 - **The house-rules check.** `python tools/check_houserules.py <base>..<head> [--fact <literal>]`
-  prints the item's HOUSE RULES KEPT block (CHANGELOG, docs, tests, patterns, markers, attribution,
-  internal ids in commit messages and in code, module budgets, profile, wallclock); a HARD line fails it. An item that only corrects a released CHANGELOG section
-  passes `--correction`. A commit holds at most two CHANGELOG bullets, except one that changes only
-  `CHANGELOG.md`, inside its top section: the release's section (R10), which is not held to two
-  entries; nor is one that copies a released section whole (as at tag `v<version>`, CHANGELOG alone) to
-  wherever it sits, as a merge-back to a `dev` that opened a newer cycle does. A bullet longer than two lines
-  fails it in every commit (R8). A pull request is judged on its
-  own head, so a pull request into `dev` lands by fast-forward to that head only: a squash lands the section
-  with the other files in one commit and `dev` goes red. An entry's place is judged per commit, against the
-  CHANGELOG that commit saw: a bullet below its own top section, or a `## ` heading added below its parent's
-  top heading, or a removed `## ` heading, is a misplaced entry; a newer section opened above it later moves
-  nothing. Attribution words count in the commit messages and on every line the range adds, moved or not
-  (a file renamed unchanged adds none); the row names the file and line of each. An AI tool's name in a
-  commit message, or in the branch's name (in CI a pull request's source branch, else the pushed or
-  dispatched ref; locally the current branch), is HARD. A run-internal id on one line of a commit message is
-  HARD too: a review row (`G1`/`G2`, an optional `-` or `row`, a number of two or more digits), a plan's sha
-  (`plan [note|delta] [vN] [XN] <sha>` or `PLAN-<name> <sha>`; X a capital letter, N digits, the sha 7 to 40 hex
-  digits) or a mutant id (`mutant XN`); `plan`, `note`, `delta` and `mutant` in any case. The row names the commit,
-  the kind and the match; an id broken over two lines passes. A local plan or review id on an added line of a code
-  file (`.py`, `.sh`, `.c`, `.h`, `.cpp`, `.html`, `.js`, `.css`, `.toml`; the two vendored web builds under
-  `lhpc/data/` aside) is HARD in the `code-ids` row: `W` with two to four digits, `DEC-<name>`,
-  `G1-<letters><digits>` or `G2-...`, or a `§` section ref unless the line names a datasheet, RFC or standard
-  directly in front of it. A line a change edits that still carries an old id is an added line: strip the id in the
-  same edit and keep a still-true reason in plain words.
-  It checks form, not truth: a PASS says nothing about whether a
-  stated red-before ran, a CHANGELOG line is precise or a claim in a report holds. Another own
-  repository runs the same tool; its `.houserules.toml` at `<base>` names its layers, test files and
-  test definitions, changelog and budget file (empty: that rule off; a budgeted file that is not Python, a
-  `.c` file, is held to its lines only, its public-method column N/A) and warn patterns. Without one,
-  LHPC's layout applies; a malformed one exits 2. A range that changes it is HARD unless it changes
-  nothing else, and HARD when it relaxes or deletes a profile `<base>` has (a layer added, a test glob or
-  warn pattern dropped or changed, another key changed); a first profile or a tightening is a WARN, the
-  reviewer's to judge. The
+  prints the item's HOUSE RULES KEPT block, one row per rule (CHANGELOG, docs, tests, patterns, markers,
+  attribution, internal ids in commit messages and in code, module budgets, profile, wallclock); a HARD row
+  fails it, a WARN row is the reviewer's to judge. An item that only corrects a released CHANGELOG section
+  passes `--correction`. It checks form, not truth: a PASS says nothing about whether a stated red-before
+  ran, a CHANGELOG line is precise or a claim in a report holds. The test rows (tests, patterns, markers,
+  wallclock, modules): [tests/README.md](../tests/README.md#rules-by-area). The rows this page owns:
+
+  | row | HARD | WARN |
+  |---|---|---|
+  | `changelog` | a commit with more than two CHANGELOG bullets; a bullet longer than two lines (R8), in every commit; a misplaced entry: a bullet below its own top section, a `## ` heading added below its parent's top heading, or a removed `## ` heading, judged against the CHANGELOG that commit saw (a newer section opened above it later moves nothing) | |
+  | `attribution` | an AI tool's name in a commit message or in the branch's name (in CI a pull request's source branch, else the pushed or dispatched ref; locally the current branch); a co-author trailer in a commit message; a commit author other than the maintainer's account or the release bot | attribution words in the commit messages and on every line the range adds, moved or not (a file renamed unchanged adds none); the row names the file and line of each |
+  | `ids` | a run-internal id on one line of a commit message: a review row, a plan's sha or a mutant id; the row names the commit, the kind and the match | |
+  | `code-ids` | a local plan or review id on an added line of a code file; a line a change edits that still carries an old id is an added line: strip the id in the same edit and keep a still-true reason in plain words | |
+  | `profile` | a range that changes `.houserules.toml` and anything else, or relaxes or deletes a profile `<base>` has (a layer added, a test glob or warn pattern dropped or changed, another key changed) | a first profile or a tightening |
+
+  The two-bullet cap does not hold for a commit that changes only `CHANGELOG.md` inside its top section (the
+  release's section, R10), nor for one that copies a released section whole (as at tag `v<version>`, CHANGELOG
+  alone) to wherever it sits, as a merge-back to a `dev` that opened a newer cycle does. A pull request is judged
+  on its own head, so a pull request into `dev` lands by fast-forward to that head only: a squash lands the section
+  with the other files in one commit and `dev` goes red. The id patterns, the code files the `code-ids` row reads
+  and the `.houserules.toml` keys another own repository sets (without one, LHPC's layout applies; a malformed
+  one exits 2) are in the checker's docstring. The
   gate is two runs, the checker at `<base>` first; its exit code is the worse of the two (without a checker at
   `<base>`, the head run alone is the gate; the head run repeats the first itself when they differ):
 
@@ -262,38 +251,29 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     unit template or the manifest model is a minor. Changing a **default** (what happens when the
     operator names nothing) is a patch if every explicit selector keeps its meaning and the
     release lane proves every stack on the new default.
-  - **Recorded exceptions.** 0.3.10 (Voice) and 0.8.1 (chat) dropped `artifact = true` as a patch:
-    the installed bytes were unchanged (pin and branch tip identical, or differing in docs only)
-    and the release lane proved both variants; in 0.8.1 the flag had made the v0.8.0 image
-    unbuildable. 0.6.2, by the maintainer's decision, narrowed `POWER` to the fitted chip (a
-    changed refusal) inside the pin patch that moved the daemon to 1.0.0, because that daemon
-    introduces the narrower range, so controller and daemon agree; a refusal change still needs a
-    minor's justification. 0.12.1, by the maintainer's decision, shipped the first half of a unit
-    change as a patch: the verifier accepts the next release's three units as `compatible`, while
-    no installed unit byte changes; 0.13.0 ships them. Going back below 0.12.1 after 0.13.0 restores
-    at boot only after the older release's `lhpc self-update --repair-integration`.
-    0.12.2, by the maintainer's decision, changed a refusal and added a selector as a patch: the
-    start refusal for a band the daemon holds names the narrower, correct remedy, and
-    `lhpc stack stop daemon` took a band selector (that remedy; daemon only; 0.14.0 replaced it with
-    `daemon@rN`); no format or default changes.
+  - **Recorded exceptions**, patches that changed what a minor changes (a refusal change still needs a
+    minor's justification):
+    - 0.3.10 (Voice), 0.8.1 (chat): dropped `artifact = true`; installed bytes unchanged, both variants proved.
+    - 0.6.2, the maintainer's decision: narrowed `POWER` to the fitted chip, with the pin to daemon 1.0.0,
+      which introduces that range.
+    - 0.12.1, the maintainer's decision: accepted the next release's three units as `compatible`.
+    - 0.12.2, the maintainer's decision: the start refusal for a band the daemon holds names the narrower
+      remedy; `lhpc stack stop daemon` took a band selector.
+    - 0.14.7, the maintainer's decision: accepted and shipped the five service units without
+      `ProtectKernelModules=` in one release.
   - **Changing a unit** takes two releases, so a box restores at boot after an update and after a
     downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
     `verify` reads an installed unit equal to its render as `compatible`, and boot restore runs on
     it. Then the release that ships them, by data only: the staged bytes become the templates and
     their digests are appended to the released history, the `staged` variants and their pin lines go,
-    and the previous bytes become a `released` variant that reads `compatible` (0.13.0 did this for
-    0.12.1's three units). 0.14.7, by the maintainer's decision, accepted and shipped the five service
-    units without `ProtectKernelModules=` in one release: a downgrade to 0.14.6 or older restores at
-    boot only after that release's `lhpc self-update --repair-integration`. Two rules bind every later
+    and the previous bytes become a `released` variant that reads `compatible`. Two rules bind every
     release: the operator `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
     `lhpc self-update --repair-integration` (one-click already needs `ok` units), and the byte
     families an ungated 0.12.x updater can carry stay accepted, current or `compatible` (the guard
     enforces it): the 0.12.0/0.12.1 and the 0.13.0..0.14.6 units of web, nginx and boot restore, and
-    the 0.5.0..0.14.6 units of the helper and the nginx restart. No 0.12.x has the update gate and
-    0.12.1 or later reads the 0.13.0 units `compatible`, so a box can carry any of them into any later
-    release: back to 0.12.1 after 0.13.0, or repaired on 0.13.0, back to any 0.12.x and then
-    straight on with that release's updater. Other accepted digests are append-only
+    the 0.5.0..0.14.6 units of the helper and the nginx restart; no 0.12.x has the update gate, so a
+    box can carry any of them into any later release. Other accepted digests are append-only
     within a minor line; a minor may prune them, with a CHANGELOG note naming the releases whose units
     then need the repair after the update. A downgrade to a release older than the accepting one
     (also skipping over it) does not restore at boot until that older release's repair rewrites its
@@ -314,34 +294,20 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     Anything that changes behaviour on hardware is proved on the box
     ([hardware proof](../testlab/hardware/hardware-proof.md)).
 - **Every release has one slow-target build row:** the `slow-build` job (row C,
-  [testlab.md](testlab.md#running-the-verification-lanes)) runs on the release SHA of every
-  release, minor, patch and bot alike, and is green with `test_slow_build_calibrated` and
-  `test_slow_build_budget` PASSED (a skip is not a pass); its artifact is the evidence. A pin moved
+  [testlab.md](testlab.md#running-the-verification-lanes), which names the cases that must pass)
+  runs on the release SHA of every release, minor, patch and bot alike, and must be green; its
+  artifact is the evidence. A pin moved
   by a patch or bot release needs no Zero row: it is budgeted against the latest Zero entry of that
   (component, op), however old (a carried entry never expires), held to the margin rule (every
   limit at least twice everything measured); a fresh row A is required only when that
   (component, op) has no Zero entry at all. A minor runs rows 6, 7, 8, the self-update and `calibrate.sh` on the Zero 2 W
   before the tag and commits the numbers ([test matrix](test-matrix.md#slow-target-baseline)),
-  which refreshes the baselines and the calibration. Run from the installed checkout
-  `<runtime root>/src/loraham-pi-control` while `<runtime root>/state` exists, `calibrate.sh` works
-  in `<runtime root>/state/lhpc-calib` on the SD card (any other checkout, or no `state` dir:
-  `$HOME/.cache/lhpc-calib`; `--work-dir DIR` overrides both). It needs 256 MB + 64 MB free there, never works in `/tmp`, a
-  ~200 MB tmpfs on the Zero, and refuses a tmpfs work dir, one with too little free space and an
-  existing one. Bootstrap: while
-  `tests/data/slow-target-builds.toml` holds no measured entry at all (before the first row A),
-  `test_coverage`, `test_slow_build_calibrated` and `test_slow_build_budget` SKIP with a
-  "bootstrap: no row A yet" reason naming every unmeasured operation, and the `slow-build` gate
-  accepts those skips only then; every row-C case must still pass. The first committed entry ends
-  it: from then on every unmeasured operation is red. L4 (`selfupdate-pip`) has **no evidence on
-  the release that introduces its `[selfupdate] pip sync` line — measured from the next release
-  on**: that release's self-update runs the previous tag's helper, which cannot print the line,
-  in row C and in row A alike. The lane detects it (the previous tag's
-  `lhpc/core/service_selfupdate.py` lacks the line), still times the whole helper (L3), and names
-  the gap in the job summary (and the bootstrap skip reason). The gap is waived, by name, up to
-  and including that release (`lhpc.core.slow_target.PIP_SYNC_SINCE`, 0.12.0): the coverage
-  test reports the L4 pair as waived, not missing, and the lane's budget case waives its missing
-  evidence and Zero baseline when the previous tag lacks the line too. From the next release on
-  both require it.
+  which refreshes the baselines and the calibration (`calibrate.sh`: the calibration row there).
+  Bootstrap (before the first row A, no measured entry in `tests/data/slow-target-builds.toml`):
+  `test_coverage`, `test_slow_build_calibrated` and `test_slow_build_budget` skip with "bootstrap: no
+  row A yet", the `slow-build` gate accepts those skips only then (every row-C case must still pass),
+  and the first entry ends it. L4
+  (`selfupdate-pip`) is waived up to and including `lhpc.core.slow_target.PIP_SYNC_SINCE` (0.12.0).
 - **A release reaches `main` only with its binaries findable.** `testlab.yml` with
   `release_verify=true` is dispatched on the candidate sha and must be green before the
   fast-forward to `main`; its release lane is red when a binary stack has no published entry
