@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.16.11
 
+0.16.11 is a patch release; nothing breaks.
+
+- Web console and CLI: unused code, settings and style rules removed (internal clean-up).
 - Fixed the first-boot firewall error that stopped all OS image builds with LHPC 0.16.10.
 - Console: scripts and styles are sent compressed and cached until the next update, hidden tabs stop asking for
   live data, and greyed settings are easier to read.
