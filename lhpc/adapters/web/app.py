@@ -165,11 +165,9 @@ _HOST_ECHO_OK = set("abcdefghijklmnopqrstuvwxyz0123456789.:-_")
 
 
 def _ws_fetch_commands(host: str, root: str, active_labels=None) -> dict:
-    """Copy-paste `scp` commands (Linux PC as host, this box as guest) for the trust material:
-    {"ca": <cmd>, "p12": {label: cmd}}. Built server-side so user, runtime root and the
-    viewer-reached host are all REAL. Only characters the
-    host allow-list admits are echoed; a weird Host header yields no commands rather than a
-    shell-hostile string.
+    """Copy-paste `scp` commands for the trust material: {"ca": <cmd>, "p12": {label: cmd}}.
+    An empty `host` or one the allow-list refuses yields no commands rather than a shell-hostile
+    string.
 
     `active_labels` limits the .p12 commands to active certificates, as the browser Download link
     does. None = no gating."""
@@ -3079,8 +3077,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware/add")
     def hardware_add_page():
-        """Add Hardware: the sticks `hardware_view` lists as addable (none while the list is not valid), each with
-        its models; the HAT boards; the board setup."""
+        """Add Hardware: the sticks `hardware_view` lists as addable while the list is valid or may take its first
+        stick (`usb_first_list_ok`), each with its models; the HAT boards; the board setup."""
         from lhpc.core import radio_models, radio_start
         models, sticks, view = radio_models.load(), {}, radio_start.hardware_view(service)
         # the first stick is added here (it writes the list); an unreadable list or an old [radio] offers nothing
