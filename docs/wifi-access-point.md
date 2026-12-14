@@ -48,8 +48,9 @@ command when it is missing.
   [open ports](firewall.md#open-ports) still are, as far as their From allows.
 - **AP fallback.** Client profiles are created `autoconnect no`, so after a reboot the box is
   its AP again; a lost WLAN brings the AP back within seconds, a failed join (wrong password,
-  network gone) within about a minute. The console is `https://<hostname>.local:8443` on a
-  joined network and `https://10.42.0.1:8443` on the AP.
+  network gone) within about a minute. On a joined network, the console uses the configured
+  scheme and port (default `https://<hostname>.local:8443`); on the AP, the same (default
+  `https://10.42.0.1:8443`).
 - **Prefer** (exactly one stored network): its profile gets `autoconnect yes`, priority 10,
   so NM picks it at boot when visible; while the box sits on the AP a watchdog retries it
   every 10 minutes, but only while no client is associated with the AP (`iw` station table),

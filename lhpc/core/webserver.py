@@ -493,7 +493,7 @@ def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: st
             w.append({"level": "warn", "text": "Remote exposure is enabled but the listener is still "
                                                "loopback-only — run Apply to rebind nginx to 0.0.0.0."})
         else:            # "absent" — and `live_scope is None` (nothing proven) honestly lands here too
-            w.append({"level": "warn", "text": "Remote exposure is enabled but no listener is active — run "
+            w.append({"level": "warn", "text": "Remote exposure is enabled but no listener is confirmed — run "
                                                "`lhpc webserver start-service`, or apply/repair the webserver."})
     elif live_scope == "exposed":
         # Desired disabled, but the LIVE listener is still off-loopback — the common saved-but-not-applied

@@ -1401,7 +1401,7 @@ def test_monitor_never_infers_active_from_desired(tmp_path):
     assert view["desired"]["remote_exposed"] is True
     assert view["effective"] == {}                        # unknown, NOT inferred active
     # No proof of a listener (scope None) -> the honest 'absent' branch, prompting an activation step.
-    assert any("no listener is active" in w["text"] and w["level"] == "warn"
+    assert any("no listener is confirmed" in w["text"] and w["level"] == "warn"
                for w in view["warnings"])
 
 
@@ -1425,7 +1425,7 @@ def test_monitor_live_scope_exposed_shows_active_and_no_false_warning(tmp_path):
     assert any(w["level"] == "ok" and "Remote listener active on 0.0.0.0:8443" in w["text"]
                for w in view["warnings"])
     assert not any("not active" in t or "unproven" in t or "loopback-only" in t
-                   or "no listener is active" in t for t in texts)
+                   or "no listener is confirmed" in t for t in texts)
     assert view["effective"]["remote_listener"] is True
     assert view["effective"]["listener_scope"] == "exposed"
 
@@ -1440,7 +1440,7 @@ def test_monitor_live_scope_loopback_prompts_apply(tmp_path):
 def test_monitor_live_scope_absent_prompts_start_service(tmp_path):
     # 'absent' is distinct from 'loopback' — a bool would have mislabelled a not-running nginx.
     view = webserver.monitor_view(_paths(tmp_path), _exposed_cfg(), live_listener_scope="absent")
-    assert any(w["level"] == "warn" and "no listener is active" in w["text"]
+    assert any(w["level"] == "warn" and "no listener is confirmed" in w["text"]
                and "start-service" in w["text"] for w in view["warnings"])
     assert not any("loopback-only" in w["text"] for w in view["warnings"])
 
@@ -1460,7 +1460,7 @@ def test_monitor_desired_disabled_but_live_listener_exposed_warns(tmp_path):
     view = webserver.monitor_view(_paths(tmp_path), cfg, live_listener_scope="exposed")  # …live exposed
     assert any(w["level"] == "warn" and "disabled" in w["text"] and "still exposed" in w["text"]
                and "run Apply" in w["text"] for w in view["warnings"])
-    assert not any("listens on loopback only" in w["text"] for w in view["warnings"])
+    assert not any("loopback only" in w["text"] for w in view["warnings"])
     assert view["effective"]["remote_listener"] is True     # honest about what is reachable
 
 

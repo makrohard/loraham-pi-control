@@ -2844,7 +2844,7 @@ def test_a_blocked_or_pending_spawn_flashes_and_returns(tmp_path, monkeypatch, w
     assert "already in progress" in c.get("/").get_data(as_text=True)
     _spy_spawns(monkeypatch, admission="pending")
     c.post("/action", data={"_csrf": tok, "op": "start", "target": "chat@r1", "from": "dash"})
-    assert "not confirmed" in c.get("/").get_data(as_text=True)
+    assert "requested — not confirmed running yet; follow it in the banner." in c.get("/").get_data(as_text=True)
 
 
 def test_a_pending_build_flashes_admission_not_yet_confirmed(monkeypatch, web, csrf):
@@ -2856,7 +2856,7 @@ def test_a_pending_build_flashes_admission_not_yet_confirmed(monkeypatch, web, c
     r = c.post("/action", data={"_csrf": csrf(c), "op": "build", "target": "kiss", "source": "pinned",
                                 "confirmed": "yes"}, follow_redirects=True)
     body = r.get_data(as_text=True)
-    assert "build starting" in body and "not confirmed" in body
+    assert "build starting — not confirmed running yet; watch the live output below." in body
 
 
 def test_the_dashboard_lists_the_meshtastic_cli_with_its_launch_line(tmp_path, monkeypatch, web):

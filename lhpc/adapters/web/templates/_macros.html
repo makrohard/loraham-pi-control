@@ -291,7 +291,7 @@
    row and a listed copy's settings share (cleanup C7). #}
 {% macro restart_note(rr) %}
   {% if rr.unsafe %}
-    <span class="ver ver-yellow">Restart required (marker damaged)</span> — {{ rr.reason }}
+    <span class="ver ver-yellow">Restart required</span> — {{ rr.reason }}
   {% else %}
     <span class="ver ver-yellow">Restart required</span> — saved
     {{ 'compile-time' if rr.mode == 'build' else 'start-time' }} settings

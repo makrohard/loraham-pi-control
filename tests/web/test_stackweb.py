@@ -1361,7 +1361,7 @@ def test_monitor_live_refreshes_the_console_listener_scope(tmp_path):
     assert any(w["level"] == "ok" and "Remote listener active on 0.0.0.0:8443" in w["text"]
                for w in warns)
     assert not any("not active" in t or "unproven" in t or "loopback-only" in t
-                   or "no listener is active" in t for t in texts)
+                   or "no listener is confirmed" in t for t in texts)
 
 
 def test_monitor_loopback_console_prompts_apply(tmp_path):
@@ -1376,7 +1376,7 @@ def test_monitor_not_exposed_console_says_disabled(tmp_path):
     svc = _svc_stackweb_verify(tmp_path, [{"family": "ipv4", "ip": "127.0.0.1", "port": 8443, "inode": 9}])
     warns = svc.webserver_monitor().data["warnings"]
     assert any(w["level"] == "info" and "Remote exposure is disabled" in w["text"] for w in warns)
-    assert not any("loopback-only" in w["text"] or "no listener is active" in w["text"]
+    assert not any("loopback-only" in w["text"] or "no listener is confirmed" in w["text"]
                    for w in warns)
 
 

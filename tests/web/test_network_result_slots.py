@@ -3,6 +3,8 @@ network A the list is [B], and A's result must not show up in B's row (a positio
 import re
 from unittest.mock import patch
 
+from htmlq import parse
+
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.service_base import ActionResult
@@ -99,14 +101,15 @@ def test_network_page_addresses_use_the_configured_scheme_and_port(web, tmp_path
     from lhpc.core import config as _config
     c = _client(web, tmp_path, [])
     _config.save_webserver_config(Paths(runtime_root=tmp_path), scheme="http", port=9443, access_mode="no-auth")
-    for fqdn, n in (("zero2w-ref.home.lan", 2), ("", 3)):
+    for fqdn, want in (("zero2w-ref.home.lan", ["http://zero2w-ref.local:9443", "http://zero2w-ref.home.lan:9443"]),
+                       ("", ["http://zero2w-ref.local:9443", "http://192.168.1.7:9443", "http://zero2w-ref.local:9443"])):
         view = dict(_view([]), mode="client", active={"name": "HomeNet", "address": "192.168.1.7/24"},
                     outcome={"uuid": "aaaa-1111", "ok": True, "ssid": "HomeNet", "address": "192.168.1.7/24",
                              "fqdn": fqdn, "console": "off"})
         with patch.object(ControllerService, "network_view", lambda self, v=view: v), \
                 patch.object(ControllerService, "network_supported", lambda self: True):
             body = c.get("/stacks").get_data(as_text=True)
-        shown = [a for a in re.findall(r"<code>(\w+://[^<]*)</code>", body)
-                 if "zero2w-ref" in a or "192.168.1.7" in a]
-        assert len(shown) == n, shown              # the Current line + the last join's address(es)
-        assert all("http://" in a and ":9443" in a and ":8443" not in a for a in shown), shown
+        doc = parse(body)
+        seg = doc.within(doc.by_id("controller-network"))
+        shown = [" ".join(c.text.split()) for c in seg.find("code") if "://" in c.text]
+        assert shown == want, shown                # the Current line + the last join's address(es)
