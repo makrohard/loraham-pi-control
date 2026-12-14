@@ -1021,8 +1021,8 @@ def _read_json_state(path):
 
 
 def _durable_unlink(path):
-    """Best-effort removal: unlink a file, then fsync its parent directory. Any error is ignored:
-    a journal that stays is finished by recover(), a stray staging file is never read. The removals
+    """Best-effort removal: unlink a file, then fsync its parent directory. Any OSError is ignored:
+    a retained journal is retried by recover(), a stray staging file is never read. The removals
     a journal guards are made durable by the retire sync (`_retire_journal`)."""
     try:
         os.unlink(path)

@@ -5,8 +5,9 @@ writes the new snapshot to a staging name, journals `snapshot-staged`, loads and
 live table, promotes the staging file over the canonical snapshot, records or drops the
 transition file, writes the receipt `check.json` and its log line, syncs the etc directory and
 removes the journal. The helper writes with its own `atomic_write`, `_durable_unlink`, `os.replace`
-and `os.unlink` and syncs with `_fsync_dir` (it imports nothing from lhpc), which the harness gates. Each case fails ONE write (disk full, I/O error, Ctrl-C) while a changed
-candidate replaces an applied one, and proves: the next check (`op_check`, the timer's and the
+and `os.unlink` and syncs with `_fsync_dir` (it imports nothing from lhpc), which the harness
+gates. Each case interrupts one write or directory sync (disk full, I/O error, Ctrl-C) while a
+changed candidate replaces an applied one, and proves: the next check (`op_check`, the timer's and the
 boot loader's entry, which run `recover()` first) leaves no journal or staging file and a live
 table that is the canonical snapshot — old or new, never a mix — with a `verified` receipt, and
 the same apply then succeeds.
@@ -40,7 +41,7 @@ POINTS = [
     ("firewall_helper.atomic_write", "run/check.json"),                          # the receipt
     ("firewall_helper.atomic_write", "run/firewall.log"),                        # its log line
     ("firewall_helper._fsync_dir", "etc"),                                       # the retire sync
-    ("firewall_helper._durable_unlink", "etc/firewall.journal.json"),           # then the journal (G2 NOTE b)
+    ("firewall_helper._durable_unlink", "etc/firewall.journal.json"),           # then the journal
 ]
 
 

@@ -1152,8 +1152,8 @@ def test_an_error_receipt_published_after_the_status_read_refuses(tmp_path, monk
 
 
 def test_a_successful_apply_writes_its_receipt_before_it_removes_the_journal(tmp_path, monkeypatch, capsys):
-    # G2 NOTE b (the coordinator: must-fix, the plan's order): red on 254d9e10, where the journal went first; a receipt
-    # write that fails now leaves the journal, so the integration reads partial and recover() finishes the apply
+    # The receipt comes before the journal removal: a receipt write that fails leaves the journal, so the
+    # integration reads partial and recover() finishes the apply
     lab = _box(tmp_path, monkeypatch, console=False)
     lab.radios((R1, R2, R3))
     seen, real = [], fh.write_receipt
