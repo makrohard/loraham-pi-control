@@ -64,10 +64,8 @@ On the binary channel:
 - **Switching to source is transactional** — a dirty, foreign or wrong-remote checkout refuses the
   switch with the artifact untouched.
 - **No binary rollback**: going back means installing from source.
-- **The newest binary**: lhpc installs the newest published entry for its platform, proven or not,
-  whatever commits it was built from, when it names every component lhpc's binary spec covers. An
-  update offers it only when it is newer than the installed one; a withdrawn installed binary stays.
-  None for this box: self-update first, else install from source ([provenance](provenance.md#the-binary-channel)).
+- **The newest binary**: which entry lhpc installs, when an update offers it, and the refusal when none
+  covers this box: [the binary channel](provenance.md#the-binary-channel).
 - **A box without internet or DNS**: the console does not wait for download retries: Update/Install answers after
   one try ('could not read …'); Check for updates and the self-update check share one 45 s network budget per page
   request; the install or update itself, the CLI and the background check keep their retries.
@@ -89,7 +87,7 @@ What to run in each situation and what you will see. The channels themselves:
 
 | situation | run | what you see |
 |---|---|---|
-| first install | `lhpc install <stack> --yes`, then on the source channel `lhpc build <stack> --yes` (on the binary channel the stack's build refuses; a backend's source part the binary does not cover builds: [Meshtastic](stacks/meshtastic.md#backends)); or `lhpc auto-install --yes` for every stack (install and build) | the plan, then the install on the stack's default channel: the published binary where there is one for this platform, else `pinned` |
+| first install | `lhpc install <stack> --yes`, then on the source channel `lhpc build <stack> --yes` (on the binary channel the stack's build refuses; a backend's source part the binary does not cover builds: [Meshtastic](stacks/meshtastic.md#backends)); or `lhpc auto-install --yes` for every stack (install and build) | the plan, then the install on the stack's [default channel](provenance.md#selections) |
 | keep current on the installed lane | `lhpc self-update --apply`, then `lhpc update <stack> --yes` | each source stays on the lane it was installed from (`dev`, `stable`; on `pinned` the release's manifest pin) — and the stack is built again when the new sources need it (in the console, as a build job with its live log). A binary-installed stack updates to the published binary; one already installed and intact is not downloaded again; a backend's source part it fetched moves to the release pin, whatever lane it came from before (a move records its selector as `pinned`; one already at the pin is kept as it is) |
 | follow development | `lhpc update <stack> --source dev --yes` | the branch tip; when adopting it fails, the update retries once at the manifest pin and says *FELL BACK* |
 | follow stable | `lhpc update <stack> --source stable --yes` | the latest GitHub release, unless a plain version tag on the component's branch comes after it; without releases that branch's newest version tag, else its tip; refused while the releases cannot be checked ([provenance](provenance.md#selections)) |
