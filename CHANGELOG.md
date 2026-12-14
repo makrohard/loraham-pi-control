@@ -6,6 +6,13 @@
   every image build stopped there.
 - Console: scripts and styles are sent compressed and cached until the next update, hidden tabs stop asking for
   live data, and greyed settings are easier to read.
+- CLI: help and messages are shorter and say what each command does; removed internal codes from CLI
+  messages.
+- Install, update and build messages are shorter and name the file or command to check.
+- Radio, network, firewall and web server messages are shorter; shown addresses use the configured web
+  scheme and port.
+- Web pages: shorter texts; the start refusal names `lhpc webserver expose`.
+- Settings pages: shorter texts; *Reset to defaults* says it turns stack web proxies off.
 
 ## 0.16.10
 
