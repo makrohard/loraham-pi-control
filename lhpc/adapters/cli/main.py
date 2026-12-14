@@ -118,7 +118,7 @@ def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) ->
     """`lhpc stack start`: `_apply_flow`, except when the plan names running stacks that hold what
     the start needs. Then it asks, as the console's confirm page does, whether to stop them and
     start; `--yes` answers yes. A no, or no terminal to ask on, refuses with nothing stopped; its
-    suggested retry names the instance (`<stack>@<rid>`, W323)."""
+    suggested retry names the instance (`<stack>@<rid>`)."""
     plan = run(False)
     blockers = (plan.data.get("blockers") or []) if plan.ok else []
     if not blockers:
@@ -131,7 +131,7 @@ def _start_flow(run, stack: str, yes: bool, stop_cmds=None, stop_labels=None) ->
     if yes or (sys.stdin.isatty() and sys.stdout.isatty() and _confirm(
             f"\n{held} held by {who} — stop them and start {stack}? [y/N] ")):
         return _render(run(True, stop_owners=True))
-    retry = f"lhpc stack start {stack} --yes"                 # `stack` names its radio (W323); no --band (13.3)
+    retry = f"lhpc stack start {stack} --yes"                 # `stack` names its radio; no --band
     return _render(ActionResult(
         False, f"Cannot run '{stack}': {who} must be stopped first.",
         details=[f"  `{retry}` stops them and starts it without asking"],
@@ -244,7 +244,7 @@ def _render_daemon(view, channel: dict[str, str] | None = None, *, start: str) -
           f"CADIDLE {s.get('CADIDLE','?')}ms")
     print(f"Stats: RX {st.get('RX','?')}  TXOK {st.get('TXOK','?')}  TXERR {st.get('TXERR','?')}  "
           f"uptime {st.get('UPTIME','?')}s")
-    rid = start.partition("@")[2]                              # K8: the radio's daemon, never a band
+    rid = start.partition("@")[2]                              # the radio's daemon, never a band
     print(f"\nNext:\n  lhpc daemon {rid} --feed\n  lhpc daemon {rid} --set TXMODE=DIRECT")
     return 0
 
@@ -401,7 +401,7 @@ def _cmd_config(svc, args) -> int:
         print("ERR   --callsign applies only to 'lhpc config operator'")
         return 2
     from lhpc.core import instances, radios
-    target, (stack, inst, _band, why) = stack, instances.resolve(svc, stack)     # 7f: `<stack>@<rid>`, its own
+    target, (stack, inst, _band, why) = stack, instances.resolve(svc, stack)     # `<stack>@<rid>`: its own
     if why:
         print(f"ERR   {why}")
         return 1
@@ -411,8 +411,8 @@ def _cmd_config(svc, args) -> int:
         return 1
     daemon_mode = bool(args.daemon_param or args.apply_daemon or args.reset_daemon)
     if inst is None and not daemon_mode and not svc._is_daemon_target(stack):
-        # G4-web, DEC-W384da: a bare `lhpc config <stack>` never picks among several radios by band: one radio able to
-        # run it is that instance (exact); several are refused by name with the instances (W323)
+        # a bare `lhpc config <stack>` never picks among several radios by band: one radio able to run it is that
+        # instance (exact); several are refused by name with the instances
         rids = instances.radios_able(svc, stack)
         if len(rids) > 1:
             print(f"ERR   {stack} can run on {' or '.join(rids)}: use "
@@ -425,8 +425,8 @@ def _cmd_config(svc, args) -> int:
                 print(f"ERR   {why or f'{stack}@{rids[0]} cannot be addressed'}")
                 return 1
         elif radios.load(svc.paths).kind != radios.ABSENT:
-            # G1-G4W B1 (DEC-W384dd): a list on which no radio can run it has no instance whose settings these are;
-            # never the global file (instances.saved_insts, G1-K6C-RE 3). Without a list, the global settings stay.
+            # a list on which no radio can run it has no instance whose settings these are; never the global file.
+            # Without a list, the global settings stay.
             print(f"ERR   {stack} can run on no radio of the hardware list: add or enable one on the Hardware page")
             print("\nNext:\n  lhpc hardware")
             return 1
@@ -434,8 +434,8 @@ def _cmd_config(svc, args) -> int:
         print(f"ERR   {stack} has no configurable daemon parameters")
         return 1
     if daemon_mode and inst is None:
-        # the bare form (an app stack's or the daemon's) addresses the one radio able to run it, as before K8 (W290);
-        # several are named, and a radio the resolver refuses is refused (G1-K8E 1, 2): never the band's store
+        # the bare form (an app stack's or the daemon's) addresses the one radio able to run it; several are named,
+        # and a radio the resolver refuses is refused: never the band's store
         rids = instances.radios_able(svc, stack)
         if len(rids) != 1:
             print(f"ERR   {stack} runs on {', '.join(rids) or 'no radio'}: name the instance, "
@@ -462,8 +462,8 @@ def _cmd_config(svc, args) -> int:
         if sum(bool(x) for x in (args.daemon_param, args.apply_daemon, args.reset_daemon)) > 1:
             print("ERR   choose one of --daemon-param / --apply-daemon / --reset-daemon")
             return 2
-        # DEC-W384az: daemon@<rid> = the radio's own settings (its row); <stack>@<rid> = that instance's own set, applied
-        # over the row when it starts there; never the band's
+        # daemon@<rid> = the radio's own settings (its row); <stack>@<rid> = that instance's own set, applied over the
+        # row when it starts there; never the band's
         drid = inst.rid                         # every daemon-param form has its instance by now (no rid "": no band)
         if args.apply_daemon:
             return _render(svc.apply_daemon_params(stack, rid=drid))
@@ -490,7 +490,7 @@ def _cmd_config(svc, args) -> int:
     fields = svc.config_param_fields(stack, inst)
     matches = [f for f in fields
                if f["name"] == args.param or f"{f['component']}.{f['name']}" == args.param]
-    if not matches and svc._panel_owned(stack, inst) and (panel := next(   # reti B2: on the daemon backend, the panel's
+    if not matches and svc._panel_owned(stack, inst) and (panel := next(   # on the daemon backend: its daemon panel's
             (p.from_panel for c in svc.stack(stack).components for p in (c.config_file.params if c.config_file else ())
              if p.name == args.param and p.from_panel), "")):
         print(f"ERR   {args.param} of {target} is on its daemon panel: lhpc config {target} --daemon-param {panel}=VALUE")
@@ -549,7 +549,7 @@ def _cmd_rflog(svc, args) -> int:
         print("usage: lhpc rflog <stack>@<rid> [--lines N] [--clear] [--decrypt [--follow]]"
               " | --all on|off | --clear-all", file=sys.stderr)
         return 2
-    args.surface, _, rid = args.surface.partition("@")      # K8 (W308/W310): `<stack>@<rid>`, the radio's own file
+    args.surface, _, rid = args.surface.partition("@")      # `<stack>@<rid>`: the radio's own file
     if _rflog.entry(args.surface) is None:
         print(f"ERR   '{args.surface}' has no RF log (one of: "
               f"{', '.join(x.surface for x in _rflog.REGISTRY)})")
@@ -757,11 +757,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ss.add_argument("target")
     p_ss.add_argument("--web-result", default="", help=argparse.SUPPRESS)
     p_ss.add_argument("--attempt-id", default="", help=argparse.SUPPRESS)
-    p_ss.add_argument("--radio", default="", help=argparse.SUPPRESS)       # W286: one radio's daemon
+    p_ss.add_argument("--radio", default="", help=argparse.SUPPRESS)       # one radio's daemon
     p_ss.add_argument("--stop-owners", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--cascade", action="store_true", help=argparse.SUPPRESS)
     p_ss.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
-    p_ss.add_argument("--plan-hash", default=None, help=argparse.SUPPRESS)   # W2: the confirmed plan
+    p_ss.add_argument("--plan-hash", default=None, help=argparse.SUPPRESS)   # the confirmed plan's hash
     p_ss.add_argument("--join", action="store_true", help=argparse.SUPPRESS)  # Connect: the start joins the node
 
     # Internal: uninstall.sh's quiescence gate — refuses on active jobs / unresolved auto-install|HMAC
@@ -782,7 +782,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gr.add_argument("--root", default="")
     p_gr.add_argument("--nonce", required=True)
 
-    # Internal: the NEW checkout's re-render of the stack proxies after a self-update (CO-14), run
+    # Internal: the NEW checkout's re-render of the stack proxies after a self-update, run
     # out of process by the update itself. Not for direct use.
     p_wr = sub.add_parser("_webserver-rerender")
     p_wr.add_argument("--root", required=True, help=argparse.SUPPRESS)
@@ -799,17 +799,17 @@ def build_parser() -> argparse.ArgumentParser:
                           ("poststart", "Re-run post-start steps against a RUNNING stack "
                                         "(no restart — e.g. re-apply the MeshCom callsign)")):
         sp = stack_sub.add_parser(action, help=ahelp)
-        # W323/W326 (CLEANUP-DESIGN-v13 13.2): every instance by name, `<stack>@<rid>`; a bare stack is refused
-        # with the radios it can run on. No --band: the band is the radio's (13.3).
+        # every instance by name, `<stack>@<rid>`; a bare stack is refused with the radios it can run on. No
+        # --band: the band is the radio's.
         sp.add_argument("stack", metavar="stack@rid", help="<stack>@<rid> (or <component>@<rid>)")
-        if action in ("start", "stop", "restart"):          # 13.8: `--radio RID` stays for scripts: daemon@RID
+        if action in ("start", "stop", "restart"):          # `--radio RID` stays for scripts: daemon@RID
             sp.add_argument("--radio", default="", metavar="RID", help="The daemon of this radio: daemon@RID")
-        if action == "start":                               # B5: a further radio of the running Reticulum node
+        if action == "start":                               # a further radio of the running Reticulum node
             sp.add_argument("--join", action="store_true",
                             help="Connect this radio to the running Reticulum node (live, no restart)")
         sp.add_argument("--yes", action="store_true", help="Apply without confirmation")
 
-    # The operator's hard stop (A §2.12): SIGTERM, 5 s, SIGKILL over one instance's processes.
+    # The operator's hard stop: SIGTERM, 5 s, SIGKILL over one instance's processes.
     p_kill = sub.add_parser("kill", help="Hard-stop a stack, or one component of it (SIGKILL after 5 s)")
     p_kill.add_argument("target", metavar="stack@rid", help="<stack>@<rid>: the stack's instance on radio rid")
     p_kill.add_argument("component", nargs="?", default="", help="Only this component of the stack")
@@ -886,7 +886,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hw.add_argument("rid", nargs="?", help="with remove or detect: the radio id (r1 … r99)")
     p_hw.add_argument("--confirm-phrase", default="", dest="hw_confirm_phrase",
                       help="with remove: remove-<rid>; without it the remove is a dry run that changes nothing")
-    # The per-radio +20 dBm permission (daemon 1.2.0 --high-power, W311) and OCP, in the radio's row of the
+    # The per-radio +20 dBm permission (daemon 1.2.0 --high-power) and OCP, in the radio's row of the
     # hardware list: `lhpc config daemon` deliberately exposes none of the daemon's run params, so this is the CLI
     # for them. Saves; restarts nothing.
     p_hw.add_argument("--high-power", nargs=2, metavar=("RID", "off|on"),
@@ -996,7 +996,7 @@ def build_parser() -> argparse.ArgumentParser:
                             default="",
                             help="Version to fetch: prebuilt binary / latest dev / latest stable / pinned (default: "
                                  "the channel each source was installed from; pinned if unknown)")
-            # The old name of `--source stable` for a fetched package (graywolf); kept, unlisted.
+            # An alias of `--source stable` for a fetched package (graywolf); accepted, not listed.
             sp.add_argument("--upstream", action="store_true", help=argparse.SUPPRESS)
 
     p_clean = sub.add_parser("clean", help="DESTRUCTIVE: purge a stack (sources, config, "
@@ -1086,7 +1086,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ws_init.add_argument("--ip", action="append", default=[], help="IP SAN (repeatable)")
     p_ws_init.add_argument("--confirm-recreate", action="store_true",
                            help="Confirm DESTRUCTIVE re-init when a CA already exists")
-    # No clock override on init (0.7.0): it is not clock-gated, and under an unverified clock it
+    # No clock override on init: it is not clock-gated, and under an unverified clock it
     # uses the fixed provisional window rather than dating from the clock -- the flag would have
     # nothing to override and its help text would describe the opposite of what happens.
     p_ws_cfg = ws_sub.add_parser("configure", help="Set desired webserver config")
@@ -1177,8 +1177,7 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
-# K8 (W308/W310): the flag that named a band; refused by name wherever it is given (a W328 grep named exemption:
-# this refusal is its only use)
+# `--band` is refused by name wherever it is given: the instance's radio names the band.
 GONE_BAND = "--band"
 
 
@@ -1230,7 +1229,7 @@ def _run(argv: list[str] | None = None) -> int:
     raw = sys.argv[1:] if argv is None else list(argv)
     if raw and raw[0].partition("@")[0] == "meshtastic":
         return _cmd_meshtastic(raw[0], raw[1:])
-    if any(t == GONE_BAND or t.startswith(GONE_BAND + "=") for t in raw):     # G1-K8A 7: in any position
+    if any(t == GONE_BAND or t.startswith(GONE_BAND + "=") for t in raw):     # in any position
         print(f"ERR   {GONE_BAND} is gone: name the instance, `<stack>@<rid>` "
               "(e.g. lhpc config kiss@r2 …, lhpc rflog daemon@r1); `lhpc hardware` lists the radios")
         return 2
@@ -1506,7 +1505,7 @@ def _run(argv: list[str] | None = None) -> int:
         # untracked child exits without touching the box. The start/restart itself is the ordinary
         # locked operation; the hook marks the attempt RUNNING under every lock, right before the
         # first mutation (for a restart: before the stop) — a superseded attempt cancels there, only a
-        # first-start save before it (MT v6 §3.3). ONE terminal marker write across all exits.
+        # first-start save before it. ONE terminal marker write across all exits.
         from lhpc.core import instances, jobresult, reticulum_members
         from lhpc.core.outcomes import manual_required_only
         from lhpc.core.services import ActionResult as _AR
@@ -1521,7 +1520,7 @@ def _run(argv: list[str] | None = None) -> int:
             from lhpc.core import radio_start
             if (svc.stack_of(args.target) or args.target) == (svc.stack_of(svc.DAEMON_ID) or "daemon"):
                 inst, _band, why = radio_start.daemon_radio(svc, args.radio)
-            else:                                   # W325: a listed copy's start/restart from its card or marker
+            else:                                   # a listed copy's start/restart from its card or marker
                 inst, why = instances.copy_of(svc, svc.stack_of(args.target) or args.target, args.radio)
             if why or inst is None:
                 print(f"web {op}: {why or 'no such copy'}", flush=True)    # the job log (spawn_start_job), before its end
@@ -1537,7 +1536,7 @@ def _run(argv: list[str] | None = None) -> int:
                 return 1
 
         def _admitted():
-            # G4-web: the web and this job hash the same instance's plan (its band: instances.radio_band, K8f)
+            # the web and this job hash the same instance's plan
             if args.plan_hash is not None and args.plan_hash != instances.plan_hash(svc, op, args.target, inst):
                 return _AR(False, f"Cannot {op} '{args.target}': the plan changed since it was confirmed — check it "
                                   "and confirm again (nothing was run).")
@@ -1596,15 +1595,14 @@ def _run(argv: list[str] | None = None) -> int:
 
             from lhpc.core import instances
             from lhpc.core.outcomes import manual_required_only
-            if getattr(args, "radio", ""):                # 13.8: `daemon --radio rN` is daemon@rN
+            if getattr(args, "radio", ""):                # `daemon --radio rN` is daemon@rN
                 if args.stack not in (svc.DAEMON_ID, svc.stack_of(svc.DAEMON_ID) or "daemon"):
                     print("ERR   --radio applies to the daemon only: daemon@RID", file=sys.stderr)
                     return 2
                 args.stack = f"{args.stack}@{args.radio}"
-            # W323/W326: `<stack>@<rid>`, one parser for every operator entry (instances.parse_target).
-            sid, inst, _band, why = instances.parse_target(svc, args.stack, args.stack_action)    # G4-web, K8f: the
-            # instance names its band, the daemon's too (instances.radio_band)
-            if why and not (inst is not None and args.stack_action == "stop"):   # G1-C7 B3: a stop still reaches it
+            # `<stack>@<rid>`, one parser for every operator entry; the instance names its band, the daemon's too.
+            sid, inst, _band, why = instances.parse_target(svc, args.stack, args.stack_action)
+            if why and not (inst is not None and args.stack_action == "stop"):   # a stop still reaches the instance
                 print(f"ERR   {why}", file=sys.stderr)
                 return 2 if instances.lacks_rid(svc, args.stack, args.stack_action) else 1
 
@@ -1619,7 +1617,7 @@ def _run(argv: list[str] | None = None) -> int:
                 return res
             if args.stack_action == "start" and getattr(args, "join", False):
                 from lhpc.core import reticulum_members
-                ok, msg = reticulum_members.save_join(svc, sid, inst)          # B5: the intent, then the start joins
+                ok, msg = reticulum_members.save_join(svc, sid, inst)          # the intent, then the start joins
                 if not ok:
                     print(f"ERR   {msg}", file=sys.stderr)
                     return 1
@@ -1631,9 +1629,8 @@ def _run(argv: list[str] | None = None) -> int:
                                    stop_cmds=svc.owner_stop_commands,
                                    stop_labels=svc.owner_stops)
             return _apply_flow(_run, yes=args.yes)
-        # argparse's --help action calls sys.exit(0), so routing a usage error through
-        # it exited 0 and `lhpc stack || handle_error` silently passed. Every sibling
-        # (config, logs, build, daemon, ...) exits 2 on a missing argument; match them.
+        # Not through argparse's --help action: it calls sys.exit(0), so `lhpc stack || handle_error` would pass.
+        # Every sibling (config, logs, build, daemon, ...) exits 2 on a missing argument; match them.
         print("usage: lhpc stack <action> <stack>@<rid> [--yes]\n"
               "lhpc stack: an action is required (start|stop|restart|poststart)",
               file=sys.stderr)
@@ -1641,7 +1638,7 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "kill":
         from lhpc.core import instances
         from lhpc.core import kill as _kill
-        if "@" not in args.target:                       # W323: a kill names its instance (parse_target's refusal)
+        if "@" not in args.target:                       # a kill names its instance (parse_target's refusal)
             print(f"ERR   {instances.parse_target(svc, args.target, 'kill')[3]}", file=sys.stderr)
             return 2 if instances.lacks_rid(svc, args.target, "kill") else 1
         return _apply_flow(lambda a: _kill.kill(svc, args.target, args.component, apply=a),
@@ -1698,7 +1695,7 @@ def _run(argv: list[str] | None = None) -> int:
                     or (args.setup == "detect" and args.hw_confirm_phrase)):
                 print("ERR   usage: lhpc hardware remove <rid> [--confirm-phrase remove-<rid>] | lhpc hardware detect <rid>")
                 return 2
-            if args.setup == "detect":                       # W4 (DEC-W43): the chip of one listed radio
+            if args.setup == "detect":                       # the chip of one listed radio
                 from lhpc.core.radio_detect import run as detect
                 from lhpc.core.services import ActionResult as _AR
                 found = detect.detect_radio(svc, args.rid)
@@ -1845,7 +1842,7 @@ def _run(argv: list[str] | None = None) -> int:
         return _cmd_rflog(svc, args)
     if args.command == "daemon":
         from lhpc.core import radio_start
-        rid = args.rid                          # K8 (W308/W310): a radio's daemon, never a band
+        rid = args.rid                          # a radio's daemon, never a band
         _inst, band, why = radio_start.daemon_radio(svc, rid)
         if why:
             print("ERR   lhpc daemon takes a radio id, not a band: lhpc daemon <rid> (lhpc hardware "
@@ -1858,8 +1855,8 @@ def _run(argv: list[str] | None = None) -> int:
             feed = svc.daemon_feed(band, rid=rid)
             print("\n".join(feed) if feed else "(no recent RX/TX activity)")
             return 0
-        # An operator ran `lhpc daemon <rid>` by hand, ONCE: that is a deliberate request to
-        # measure the channel, so this is the one place that still runs a real CAD scan.
+        # An operator ran `lhpc daemon <rid>` by hand, ONCE: a deliberate request to measure the channel, so this
+        # runs a real CAD scan (the CLI's only one).
         _dview = svc.daemon_view(band, rid=rid)
         return _render_daemon(_dview, svc.daemon_channel_scan(band, rid=rid) if _dview.reachable else {}, start=f"daemon@{rid}")
     if args.command == "update":

@@ -182,9 +182,8 @@ class DemoService(ControllerService):
             return str(cid)
         return self._comp_map().get(str(cid), str(cid))
 
-    # --- dependencies: present a satisfied box. Mark every NON-GUI system dependency
-    #     satisfied (mandatory + runtime), leaving GUI-only deps as reported, so the
-    #     dashboard banner is green and install/build are never dep-blocked. --------------
+    # --- dependencies: present a satisfied box (_satisfy), so the dashboard banner is green and no non-GUI
+    #     dependency blocks install or build. -------------------------------------------------------------------
     @staticmethod
     def _satisfy(d: dict) -> dict:
         """THE dependency normalization of every view (stack deps, the overview, LHPC's own): a non-GUI dependency
@@ -202,7 +201,7 @@ class DemoService(ControllerService):
         sec = super().dependency_section(stack_id)
         return self._section({**sec, "deps": [self._satisfy(d) for d in sec["deps"]]})   # its fold counts again
 
-    def controller_system_deps(self) -> list:                    # service_selfupdate.py:115, LHPC's own (the LHPC row)
+    def controller_system_deps(self) -> list:                    # LHPC's own dependencies
         groups = super().controller_system_deps()
         for g in groups:
             g["deps"] = [self._satisfy(d) for d in g.get("deps", [])]
@@ -263,20 +262,17 @@ class DemoService(ControllerService):
                 if not d["installed"]:
                     cs.run_state = RunState.NOT_INSTALLED
                 elif d["running"] and (not optional or self._opt_running(ss.stack.id, cid)):
-                    # A running stack runs its REQUIRED components. Optional parts are opt-in
-                    # extras (e.g. the mutually-exclusive kiss-serial, or meshcom's GPS) and
-                    # stay stopped — the demo has no per-component control, so it must not show
-                    # them spuriously running as part of the stack.
+                    # A running stack runs its required components; an optional part (e.g. kiss-serial, or
+                    # meshcom's GPS) runs only after its own Run (_opt_running).
                     cs.run_state = RunState.RUNNING
                 else:
                     cs.run_state = RunState.STOPPED
         return snap
 
-    # --- simulated daemon: make the radio panels LIVE. lhpc runs ONE daemon process PER
-    #     radio (--radio 433 / --radio 868), so the daemon serves a band when it was started
-    #     for THAT band, or when a stack running on that band auto-started it — never both
-    #     bands from a single start. The per-band running set lives in the daemon model dict
-    #     (`bands`) so it persists through localStorage like the rest of the demo state. -----
+    # --- simulated daemon: make the radio panels LIVE. lhpc runs one daemon process per radio, so the daemon
+    #     serves a band when a start named that band (a start without one serves the configured bands, both if none
+    #     is) or when a stack runs on it. The set lives in the daemon model dict (`bands`), so it persists through
+    #     localStorage. ------------------------------------------------------------------------------------------------
     def _dbands(self) -> set:
         raw = self._d("daemon").get("bands")
         return {b for b in raw if b in known_bands.ALL} if isinstance(raw, list) else set()
@@ -400,7 +396,7 @@ class DemoService(ControllerService):
         return lc
 
     def _up(self, band: str, rid: str) -> bool:
-        """A radio's daemon (`rid`), or without one the band, as before."""
+        """A radio's daemon (`rid`) is up, or without a radio the band's daemon."""
         return bool(self._radio_up(rid)) if rid else self._daemon_up_on(band)
 
     def _sim_status(self, band: str, rid: str = "") -> dict:
@@ -439,10 +435,8 @@ class DemoService(ControllerService):
     def daemon_channel(self, band: str, rid: str = "") -> dict:
         """Passive channel read — the simulated counterpart of `GET CHANNEL NOSCAN`.
 
-        The real controller no longer puts channel fields in `daemon_view()`, so the demo has to
-        answer here too or the dashboard's RSSI telemetry simply vanishes in the browser. No scan
-        is simulated: `CADSCAN=0` and the state says no verdict was taken, exactly as the daemon
-        answers it."""
+        The core's `daemon_view()` leaves `channel` empty, so the dashboard's RSSI telemetry comes from here. No
+        scan is simulated: `CADSCAN=0` and the state says no verdict was taken, as the daemon answers it."""
         if not self._up(band, rid):
             return {}
         from . import daemon_sim
@@ -546,26 +540,26 @@ class DemoService(ControllerService):
 
     # --- auto-install and the binary channel, from the model: the demo models a Raspberry Pi 5 on Trixie (box H), whose
     #     binary target offers the manifest's prebuilt stacks; Pyodide's own platform (wasm32) is not a target. ---------
-    def binary_target(self) -> str:                  # service_binary_channel.py:36 reads platform.machine()
+    def binary_target(self) -> str:                  # the core reads the CPU and /etc/os-release
         return "aarch64-trixie"
 
-    def on_binary_channel(self, stack_id: str) -> bool:      # service_binary_channel.py:128 reads the binary receipt
+    def on_binary_channel(self, stack_id: str) -> bool:      # the core reads the binary receipt
         """An installed stack whose prebuilt binary this target is offered sits on the binary channel: the demo's install
         is the default one a box makes (binary where available, service_binary_channel default_channel). binary_covers
         and every binary gate read it."""
         return bool(self._d(stack_id)["installed"] and self.binary_available(stack_id)[0])
 
-    def _inputs_current(self, comp) -> bool:                  # service_build.py:737 reads the build-input sidecars
+    def _inputs_current(self, comp) -> bool:                  # the core reads the build-input sidecars
         """A built component's build inputs are the ones it was built from (the demo builds nothing to drift)."""
         return self._d(self._sid(comp))["built"]
 
-    def fetched_artifacts_present(self, target: str) -> bool:   # a fetched package's tree on disk (lhpc/adapters/web/app.py:1298)
+    def fetched_artifacts_present(self, target: str) -> bool:   # the core looks for a fetched package's files on disk
         return self._d(self._sid(target))["installed"]
 
-    def _auto_install_stack_installed(self, st) -> bool:   # service_auto_install.py:767 reads the source leaves
+    def _auto_install_stack_installed(self, st) -> bool:   # the core reads the source leaves
         return self._d(st.id)["installed"]
 
-    def auto_install_mode(self) -> str:              # service_auto_install.py:1693, the same three answers
+    def auto_install_mode(self) -> str:              # the core's three answers, from the model
         got = {self._d(st.id)["installed"] for st in self.stacks() if st.id != "loraham-pi-control"}
         return "update" if got == {True} else "install" if got <= {False} else "mixed"
 
@@ -581,7 +575,7 @@ class DemoService(ControllerService):
         return SourceState.MATCH, pin.pin_tag or pin.pin_commit[:7]
 
     # --- self-update: one simulated view, the cached one a box's last check leaves (up to date, its identity checked),
-    #     at the bundled build's own commit; BOTH readers of the product's cached view take it (G1-R2 B3). -------------
+    #     at the bundled build's own commit; both readers of the product's cached view take it. -------------------
     def _selfupdate_view(self) -> dict:
         import time
 
@@ -599,21 +593,21 @@ class DemoService(ControllerService):
                   "identity": {"ok": True, "status": "ok", "reason": "", "checked_at": now}})
         return v
 
-    def self_update_status(self) -> dict:                      # service_selfupdate.py:87 (footer, update panel)
+    def self_update_status(self) -> dict:                      # footer, update panel
         return self._selfupdate_view()
 
-    def controller_status(self):                              # service_selfupdate.py:93 (the LHPC row)
+    def controller_status(self):                              # the LHPC row
         d, v = super().controller_status(), self._selfupdate_view()
         if d is not None:
             d.update({k: v[k] for k in ("version", "head_short", "update_available", "identity", "origin_line")})
         return d
 
-    def self_update_check(self):                              # service_selfupdate.py:310 runs `git fetch` (no network)
+    def self_update_check(self):                              # the core runs `git fetch` (no network here)
         """"Check for updates": the simulated view's answer, as a box's up-to-date check flashes it."""
         v = self._selfupdate_view()
         return ActionResult(True, f"Up to date (simulated): the demo runs its bundled build. {v['origin_line']}", data=v)
 
-    def source_check_view(self) -> dict:                      # service_maintenance.py:255, read by stackupdates.verdicts
+    def source_check_view(self) -> dict:                      # read by stackupdates.verdicts
         """The cached freshness view a box's last "Check for updates" leaves: each installed component current, on the
         head and lane key the snapshot reads (stackupdates.effective_status honours an entry only on those)."""
         import time
@@ -630,7 +624,7 @@ class DemoService(ControllerService):
                                       "lane_key": stackupdates.lane_key(self, comp, binary, lhpc)}
         return {"checked_at": view.get("checked_at") or int(time.time()), "components": comps}
 
-    def fetched_version_state(self, target: str) -> dict:     # service_maintenance.py:712: the stamp a fetch writes
+    def fetched_version_state(self, target: str) -> dict:     # the core reads the build marker a fetch writes
         r = super().fetched_version_state(target)
         if r and not r.get("installed") and self._d(self._sid(target))["installed"]:
             r = {**r, "installed": r.get("pinned", "")}       # an installed fetched stack is at its pin
@@ -646,7 +640,7 @@ class DemoService(ControllerService):
 
     # --- Reboot / Shut down: a box with the reboot/shutdown authorization installed offers both (box H does); the
     #     demo answers them as simulated and its box keeps running. -------------------------------------------------
-    def power_supported(self, kind: str | None = None) -> bool:        # service_maintenance.py:559, read at app.py:663
+    def power_supported(self, kind: str | None = None) -> bool:        # the core asks logind
         return True
 
     def power_action(self, kind: str, apply: bool = False, client: str = ""):
@@ -792,7 +786,7 @@ class DemoService(ControllerService):
                                      "holder": o} for o in owners]} if owners else {})
 
     def _cascade_targets(self, sid) -> list:
-        """SHARED by stop/uninstall/clean — the RUNNING stacks taken down when `sid` goes
+        """SHARED by uninstall + clean — the RUNNING stacks taken down when `sid` goes
         away: every band-stack for the daemon (it owns the whole radio), else the TRANSITIVE
         closure of dependents (a dependent's own dependents lose their indirect provider too)."""
         if sid == "daemon":
@@ -814,8 +808,7 @@ class DemoService(ControllerService):
         # An unbuilt stack must not start (mirrors the real unbuilt-components gate).
         if sid != "daemon" and not d["built"]:
             return ActionResult(False, f"{sid} needs building before it can run.")
-        # An optional component can't be run on its own in the stack-level model — be honest
-        # instead of reporting a start the dashboard then shows as stopped.
+        # An optional component starts on its own, inside its running stack (_run_optional).
         raw = str(getattr(target, "id", target) or "")
         if raw and raw != sid and self.stack(sid) is not None:
             comp = self.stack(sid).component(raw)
@@ -896,8 +889,7 @@ class DemoService(ControllerService):
 
     def stop(self, target: str, apply: bool = False, **k):
         sid = self._sid(target)
-        # An optional component can't be stopped on its own in the stack-level model — refuse
-        # (symmetric with start), instead of tearing down the whole stack.
+        # An optional component stops on its own; its stack keeps running (_run_optional).
         raw = str(getattr(target, "id", target) or "")
         if raw and raw != sid and self.stack(sid) is not None:
             comp = self.stack(sid).component(raw)
@@ -940,8 +932,8 @@ class DemoService(ControllerService):
             return ActionResult(False, f"{sid} is not installed yet.")
         if sid != "daemon" and not d["built"]:
             return ActionResult(False, f"{sid} needs building before it can run.")
-        # Same refusal as start/stop: restarting the STACK for an optional part would report a
-        # restart the dashboard then shows as stopped.
+        # An optional part is not restarted on its own: restarting the stack for it would report a restart the
+        # dashboard then shows as stopped.
         raw = str(getattr(target, "id", target) or "")
         if raw and raw != sid and self.stack(sid) is not None:
             comp = self.stack(sid).component(raw)
@@ -956,9 +948,8 @@ class DemoService(ControllerService):
             verb = "Restarted" if apply else "Would restart"
             return ActionResult(True, f"{verb} the daemon on "
                                 f"{' + '.join(bands)} MHz (simulated).")
-        # restart brings the FULL stack back and uses the SAME hardened dependency check as
-        # start: refuse if a dependency is absent, unbuilt, or won't start (the audit's
-        # "restart graywolf while KISS is missing"). Honour the band selector too (dry run + apply).
+        # restart brings the FULL stack back with start's dependency check: refuse if a dependency is absent,
+        # unbuilt, or won't start. The band selector counts too (dry run + apply).
         req_band = self._req_band(k)
         if (refused := self._identity_refusal(sid, self._launch_band_hint(sid, req_band),
                                               "restart")) is not None:
@@ -987,10 +978,9 @@ class DemoService(ControllerService):
                             data={} if apply else plan_data)
 
     def spawn_web_job(self, op: str, target: str, source: str = "pinned"):
-        """The web routes install/build/test through here as DETACHED jobs — which Pyodide
-        cannot run, so they no-op yet reported "started". Run the simulated op SYNCHRONOUSLY
-        (mutating the model) and return the (None, 'blocked', reason) shape, so the web flashes
-        the real result and returns to the stack instead of an empty live-log view."""
+        """The web routes install/build/test through here as DETACHED jobs, which Pyodide cannot run. Run the
+        simulated op SYNCHRONOUSLY (mutating the model) and return the (None, 'blocked', reason) shape, so the web
+        flashes the real result and returns to the stack instead of an empty live-log view."""
         fn = {"install": lambda: self.install(target, apply=True, source=source),
               "build": lambda: self.build(target, apply=True),
               "test": lambda: self.test(target, apply=True)}.get(op)
@@ -1018,10 +1008,8 @@ class DemoService(ControllerService):
             reticulum_members.drop_join(self, inst)
         return None, "blocked", res.summary
 
-    # The remaining visible actions must SIMULATE against the model too — inheriting the
-    # production methods made e.g. "Uninstall applied" report success while the stack stayed
-    # installed (the real code no-ops with no filesystem/process to act on). Each mutates the
-    # in-memory model so the dashboard reflects it, honouring `apply` (dry-run vs commit).
+    # The remaining visible actions SIMULATE against the model too: the production methods have no filesystem or
+    # process to act on here. Each mutates the in-memory model so the dashboard reflects it, honouring `apply`.
     def uninstall(self, target: str, apply: bool = False, **k):
         sid = self._sid(target)
         dependents = self._cascade_targets(sid)     # daemon -> all band-stacks; else dependents
@@ -1045,10 +1033,9 @@ class DemoService(ControllerService):
         d = self._d(sid)
         if not d["installed"]:
             return ActionResult(False, f"{sid} is not installed yet.")
-        # A real update fetches new source but leaves the CURRENT build running until it is
-        # rebuilt + restarted — so it must NOT flip built=False on a running stack (that made
-        # build_snapshot show it RUNNING while restart refused it as unbuilt). The demo has no
-        # "source differs" state, so update is a no-op with a note.
+        # A real update fetches new source but leaves the CURRENT build running until it is rebuilt + restarted,
+        # so it keeps built=True (else build_snapshot shows it running while restart refuses it as unbuilt). The
+        # demo has no "source differs" state, so update is a no-op with a note.
         return ActionResult(True, f"Updated {sid} (simulated) — rebuild + restart to apply." if apply
                             else f"Would update {sid} (simulated).")
 
