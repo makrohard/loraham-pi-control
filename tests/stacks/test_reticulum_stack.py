@@ -382,7 +382,7 @@ def test_sideband_installs_one_pinned_sbapp_version():
     # pip skips an already-present version, so a venv holding a BROKEN build of the same
     # version survives a rebuild. One step must force the package itself back.
     forced = [a for a in argvs if a and "--force-reinstall" in a and "--no-deps" in a]
-    assert forced, "a rebuild must be able to repair a bad install of the same version"
+    assert any(target in a for a in forced), "a rebuild must force-reinstall the pinned sbapp package"
 
 
 def test_sideband_records_the_sbapp_pin_its_steps_install():

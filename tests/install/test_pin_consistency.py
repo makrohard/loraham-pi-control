@@ -143,9 +143,11 @@ def test_platformio_version_agrees_across_manifest_and_docs():
     found = set()
     for step in steps:
         found |= {str(a).split("==", 1)[1] for a in step["argv"] if str(a).startswith("platformio==")}
-        found |= set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)", step.get("announce", "")))
+        named = set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)\b(?!\.\d)", step.get("announce", "")))
+        assert named, "PlatformIO install step has no announced version"
+        found |= named
     for page in ("docs/stacks/meshcom.md", "docs/stacks/meshtastic.md"):
-        named = set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)", (_REPO / page).read_text()))
+        named = set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)\b(?!\.\d)", (_REPO / page).read_text()))
         assert named, f"{page} names no PlatformIO version"
         found |= named
     assert len(found) == 1, f"split PlatformIO version across manifest and docs: {sorted(found)}"
