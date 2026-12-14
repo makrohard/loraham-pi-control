@@ -1239,20 +1239,25 @@ def _endpoint_scope(ep):
             "port": ep["port"], "allow_cidrs": list(ep.get("allow_cidrs", []))}
 
 
-def _transition_sets(old_cand, new_cand):
+def _transition_sets(old_cand, new_cand, carried):
     """Preserve unselected scopes and proxy ingress from the last applied
-    candidate while building the next transitional ruleset."""
+    candidate, plus the scopes that apply already preserved (`carried`, the
+    transition record), while building the next transitional ruleset;
+    --cleanup drops them. A carried scope whose key the last candidate sets
+    itself is left out: after a crash before the record write the record is
+    one apply old, and the candidate's own scope is the current one."""
     if not old_cand:
         return [], []
-    new_unsel = {(e["proto"], e["family"], e["addr"], e["port"])
-                 for e in new_cand["endpoints"] if not e["selected"]}
-    t_drop = [_endpoint_scope(e) for e in old_cand["endpoints"]
-              if not e["selected"]
-              and (e["proto"], e["family"], e["addr"], e["port"]) not in new_unsel]
-    new_ing = {(e["proto"], e["family"], e["addr"], e["port"])
-               for e in new_cand["proxy_ingress"]}
-    t_allow = [dict(e) for e in old_cand["proxy_ingress"]
-               if (e["proto"], e["family"], e["addr"], e["port"]) not in new_ing]
+    old_unsel = {_scope_key(e) for e in old_cand["endpoints"] if not e["selected"]}
+    old_ing = {_scope_key(e) for e in old_cand["proxy_ingress"]}
+    new_unsel = {_scope_key(e) for e in new_cand["endpoints"] if not e["selected"]}
+    new_ing = {_scope_key(e) for e in new_cand["proxy_ingress"]}
+    drops = ([_endpoint_scope(e) for e in old_cand["endpoints"] if not e["selected"]]
+             + [dict(e) for e in carried.get("old_drop", []) if _scope_key(e) not in old_unsel])
+    allows = ([dict(e) for e in old_cand["proxy_ingress"]]
+              + [dict(e) for e in carried.get("old_allow", []) if _scope_key(e) not in old_ing])
+    t_drop = [e for e in drops if _scope_key(e) not in new_unsel]
+    t_allow = [e for e in allows if _scope_key(e) not in new_ing]
     return t_allow, t_drop
 
 
@@ -1324,8 +1329,17 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
             print("an owned inet lhpc table is live but its accepted snapshot is missing — "
                   "refusing apply (reset first)")
             return EXIT_INTERNAL
+        carried = {}
+        if not cleanup and (old_snap or {}).get("transitional"):
+            # The scopes the last (transitional) apply preserved stay until --cleanup.
+            rstate, record = _read_json_state(p["transition"])
+            if rstate == "present-invalid" or (rstate == "valid" and not isinstance(record, dict)):
+                print("the firewall transition record is present but unreadable — refusing apply; "
+                      "run the firewall cleanup to end the transition")
+                return EXIT_INTERNAL
+            carried = record or {}
         t_allow, t_drop = ([], []) if cleanup else _transition_sets(
-            (old_snap or {}).get("candidate"), cand)
+            (old_snap or {}).get("candidate"), cand, carried)
         transitional = bool(t_allow or t_drop)
         model = resolve_model(cand, ownership_id=meta["ownership_id"],
                               transition_allow=t_allow, transition_drop=t_drop)

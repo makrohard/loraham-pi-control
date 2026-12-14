@@ -499,6 +499,159 @@ def test_apply_transition_then_cleanup(tmp_path):
     assert receipt["transitional"] is False
     assert not (tmp_path / "etc" / "firewall.transition.json").exists()
 
+# A repeated apply while a transition cleanup is pending: the transition record carries the
+# scopes the last apply preserved, so they stay until --cleanup.
+_OLD_8443 = {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8443,
+             "allow_cidrs": ["192.168.178.0/24"]}
+_OLD_4403 = {"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 4403, "allow_cidrs": []}
+
+
+def _with_proxy(port, cidrs=("192.168.178.0/24",), **over):
+    c = _candidate(**over)
+    c["proxy_ingress"] = [{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": port,
+                           "allow_cidrs": list(cidrs)}]
+    return c
+
+
+def _moves(kind):
+    """(C1, C2, listing keywords for C2) of one move that leaves a transition scope behind."""
+    if kind == "allow":                                   # secure default: proxy 8443 -> 9444
+        return _candidate(), _with_proxy(9444), {"transition_allow": [_OLD_8443]}
+    c1 = _candidate(mode="compatibility")                 # an unselected listener 4403 -> 4404
+    c2 = _candidate(mode="compatibility")
+    c2["endpoints"][0] = _ep(id="meshtastic.api.tcp-4404", port=4404)
+    return c1, c2, {"transition_drop": [_OLD_4403]}
+
+
+class _Box:
+    """One etc/run pair and the fake system; apply(cand, **listing_kw) serves the listing of
+    exactly that model and returns the helper's rc."""
+
+    def __init__(self, tmp_path):
+        self.tmp, self.etc, self.run = tmp_path, str(tmp_path / "etc"), str(tmp_path / "run")
+        _seed_meta(self.etc)
+        self.sysx = _FakeSys()
+        self.record = tmp_path / "etc" / "firewall.transition.json"
+        self.snapshot = tmp_path / "etc" / "firewall.snapshot.json"
+
+    def apply(self, cand, *, cleanup=False, **listing_kw):
+        import json as _json
+        from lhpc.core import firewall_helper as fh
+        p = self.tmp / "cand.json"
+        p.write_text(_json.dumps(cand))
+        self.sysx.listing = _expected_live_json(cand, **listing_kw)
+        return fh.op_apply(self.sysx, str(p), cleanup=cleanup, etc_dir=self.etc, run_dir=self.run)
+
+    def receipt(self):
+        import json as _json
+        return _json.loads((self.tmp / "run" / "check.json").read_text())
+
+
+@pytest.mark.parametrize("kind", ["allow", "drop"])
+def test_a_repeated_apply_keeps_the_transition_until_cleanup(tmp_path, kind):
+    import json as _json
+    from lhpc.core import firewall_helper as fh
+    box = _Box(tmp_path)
+    c1, c2, kept = _moves(kind)
+    assert box.apply(c1) == fh.EXIT_OK
+    assert box.apply(c2, **kept) == fh.EXIT_OK
+    assert box.apply(c2, **kept) == fh.EXIT_OK            # again, the cleanup still pending
+    assert box.receipt()["transitional"] is True
+    record = _json.loads(box.record.read_text())
+    assert record["old_allow"] == kept.get("transition_allow", [])
+    assert record["old_drop"] == kept.get("transition_drop", [])
+    assert _json.loads(box.snapshot.read_text())["transitional"] is True
+
+    assert box.apply(c2, cleanup=True) == fh.EXIT_OK      # the cleanup ends it
+    assert box.receipt()["transitional"] is False
+    assert not box.record.exists()
+
+
+@pytest.mark.parametrize("case", ["absent", "stale"])
+def test_the_transition_record_is_read_only_after_a_transitional_apply(tmp_path, case):
+    from lhpc.core import firewall_helper as fh
+    box = _Box(tmp_path)
+    c1, c2, kept = _moves("allow")
+    assert box.apply(c1) == fh.EXIT_OK
+    assert box.apply(c2, **kept) == fh.EXIT_OK
+    saved = box.record.read_text()
+    if case == "absent":                                  # no record: nothing is carried
+        box.record.unlink()
+    else:                                                 # a record left after the cleanup
+        assert box.apply(c2, cleanup=True) == fh.EXIT_OK
+        box.record.write_text(saved)
+    assert box.apply(c2) == fh.EXIT_OK                    # the final listing only
+    assert box.receipt()["transitional"] is False
+
+
+@pytest.mark.parametrize("text", ["not json", "[]"])
+def test_an_unreadable_transition_record_refuses_the_apply(tmp_path, capsys, text):
+    from lhpc.core import firewall_helper as fh
+    box = _Box(tmp_path)
+    c1, c2, kept = _moves("allow")
+    assert box.apply(c1) == fh.EXIT_OK
+    assert box.apply(c2, **kept) == fh.EXIT_OK
+    box.record.write_text(text)
+    snap = box.snapshot.read_bytes()
+    n_loads = sum(1 for a in box.sysx.calls if a[:2] == ["nft", "-f"])
+    capsys.readouterr()
+    assert box.apply(c2, **kept) == fh.EXIT_INTERNAL
+    out = capsys.readouterr().out.lower()
+    assert "transition record" in out and "cleanup" in out
+    assert sum(1 for a in box.sysx.calls if a[:2] == ["nft", "-f"]) == n_loads   # nothing loaded
+    assert box.snapshot.read_bytes() == snap
+    assert box.apply(c2, cleanup=True) == fh.EXIT_OK      # the cleanup is the way out
+    assert not box.record.exists()
+
+
+def test_transition_sets_carry_and_filter_the_recorded_scopes():
+    from lhpc.core import firewall_helper as fh
+    allow_7000 = dict(_OLD_8443, port=7000)
+    drop_7001 = dict(_OLD_4403, port=7001)
+    c = _candidate()
+    # Carried scopes no candidate sets itself are kept.
+    assert fh._transition_sets(c, c, {"old_allow": [allow_7000], "old_drop": [drop_7001]}) == (
+        [allow_7000], [drop_7001])
+    # The new candidate's own ingress / unselected scope wins over a carried one.
+    new = _with_proxy(8443)
+    new["endpoints"].append(_ep(id="x.tcp-7001", port=7001))
+    t_allow, t_drop = fh._transition_sets(_with_proxy(9444), new,
+                                          {"old_allow": [_OLD_8443], "old_drop": [drop_7001]})
+    assert [a["port"] for a in t_allow] == [9444] and drop_7001 not in t_drop
+    # A one-apply-old record: the OLD candidate's scope for the same key is the current one.
+    narrow = _with_proxy(8443, ["10.1.2.0/24"])            # old lists 8443, the new one does not
+    broad = dict(_OLD_8443, allow_cidrs=["10.0.0.0/8"])
+    t_allow, _ = fh._transition_sets(narrow, _with_proxy(9555), {"old_allow": [broad]})
+    assert t_allow == [narrow["proxy_ingress"][0]]
+    selects = _candidate()                                 # old leaves 4403 unselected, new selects it
+    selects["endpoints"][0] = _ep(selected=True)
+    _, t_drop = fh._transition_sets(_candidate(), selects, {"old_drop": [_OLD_4403]})
+    assert [d["port"] for d in t_drop] == [4403]
+    assert fh._transition_sets(None, c, {"old_allow": [allow_7000]}) == ([], [])
+
+
+def test_a_stale_transition_record_never_reopens_a_narrowed_scope(tmp_path):
+    # A crash after an apply's snapshot promotion but before its record write leaves the
+    # record one apply old; it must not bring back a scope that apply had narrowed.
+    import json as _json
+    from lhpc.core import firewall_helper as fh
+    box = _Box(tmp_path)
+    narrow = ["10.1.2.0/24"]
+    c1, c2, c3, c4 = (_with_proxy(8443, ["10.0.0.0/8"]), _with_proxy(9444, narrow),
+                      _with_proxy(8443, narrow), _with_proxy(9555, narrow))
+    assert box.apply(c1) == fh.EXIT_OK
+    assert box.apply(c2, transition_allow=c1["proxy_ingress"]) == fh.EXIT_OK
+    c2_record = box.record.read_text()                    # holds 8443 from 10.0.0.0/8
+    assert box.apply(c3, transition_allow=c2["proxy_ingress"]) == fh.EXIT_OK
+    box.record.write_text(c2_record)                      # the crash state
+    only_narrow = [{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8443,
+                    "allow_cidrs": narrow}]
+    assert box.apply(c4, transition_allow=only_narrow) == fh.EXIT_OK
+    assert _json.loads(box.record.read_text())["old_allow"] == only_narrow
+    model = _json.loads(box.snapshot.read_text())["model"]
+    assert [r.get("saddr") for r in model["rules"]
+            if r["action"] == "accept" and r.get("port") == 8443] == narrow
+
 
 @pytest.mark.contract
 @pytest.mark.safety("firewall-fail-closed")

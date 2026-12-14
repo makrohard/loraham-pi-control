@@ -92,7 +92,11 @@ class Lab:
             with open(dest, "w") as f:
                 f.write(text)
         old = self.applied
-        t_allow, t_drop = fh._transition_sets(old, cand)
+        carried = {}     # the helper carries the transition record while the last apply was transitional
+        if old is not None and self.snapshot().get("transitional") and os.path.exists(fw.TRANSITION_DEST):
+            with open(fw.TRANSITION_DEST) as f:
+                carried = json.load(f)
+        t_allow, t_drop = fh._transition_sets(old, cand, carried)
         sysx = sysx or _Sys()
         sysx.preexisting = old is not None
         sysx.listing = _expected_live_json(cand, transition_allow=t_allow, transition_drop=t_drop)
