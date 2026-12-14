@@ -1875,8 +1875,6 @@ def _resolve_journal_target(paths: Paths, rec) -> Path:
     from .commands import _RID_RE
     if kind == "openhop" and parts != ["state", "openhop", "config.yaml"] and not (
             len(parts) == 4 and parts[0] == "state" and _RID_RE.fullmatch(parts[1]) and parts[2:] == ["openhop", "config.yaml"]):
-        # openHop's own settings file (issue #5): its one-store rows commit WITH the stack config; an instance's is
-        # state/<rid>/openhop/config.yaml (K6: every instance's own)
         raise ConfigError("openhop journal target must be state/[<rid>/]openhop/config.yaml")
     try:
         p = paths.under(*parts)        # lexical + symlink-parent containment
@@ -2096,9 +2094,7 @@ def _apply_config_transaction_locked(paths: Paths, targets: list[tuple[str, Path
 # --- per-stack user configuration (set via the web Config page) -----------
 
 def _stack_config_path(paths: Paths, stack_id: str, inst=None) -> Path:
-    # K6 (K6-SCOPE-v2): an instance's settings are its own "<id>@<rid>.toml" (DEC-W60), whatever other radios the
-    # list holds; without an instance, the stack's global "<id>.toml" (a list-less box). A "<id>@<band>.toml" is
-    # never read or written (13.8).
+    # An instance's settings are its own "<id>@<rid>.toml"; without a radio, the stack's global "<id>.toml".
     # Defence in depth: the id and the rid are single path components. The result is
     # then proven to stay inside config/stacks/ (rejects any symlink/escape).
     from . import commands, validators
@@ -2208,8 +2204,8 @@ def _render_stack_config(stack_id: str, values: dict) -> str:
 
 
 def save_stack_config(paths: Paths, stack_id: str, values: dict, band: str = "", inst=None) -> Path:
-    """Persist a stack's configuration (flat key/value, stored as strings): the instance's own file, else the
-    global one (K6). Atomic + locked so concurrent web saves cannot corrupt or interleave."""
+    """Persist a stack's configuration (flat key/value): the instance's own file, else the global one. Atomic +
+    locked so concurrent saves cannot interleave."""
     path = _stack_config_path(paths, stack_id, inst)
     with config_lock(paths):
         _atomic_write(paths, path, _render_stack_config(stack_id, values), mode=0o644)

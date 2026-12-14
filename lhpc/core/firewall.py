@@ -339,11 +339,11 @@ def render_reset_script() -> str:
     return "\n".join(lines) + "\n"
 
 
-# ---- candidate rows per instance (A §2.5; K4b: one per radio of the stack, `<component>-<rid>`) ----
+# ---- candidate rows per instance ----
 
 def instance_port(port: int, inst) -> int:
-    """An instance's port: the base port (configured or not) + 133 x (n - 1) for rN (DEC-W348; r1 and the template:
-    the base); refused outside 1024..65535 and above r64 (Instance.port over commands.rid_port)."""
+    """An instance's port for the base `port`: Instance.port (its saved base, else `port`, + 133 x (n - 1) on rN;
+    r1 and the template: no step); refused outside 1024..65535 and above r64."""
     from .commands import TEMPLATE
     return (inst or TEMPLATE).port(port)
 
@@ -364,17 +364,15 @@ def base_id(eid: str) -> str:
 
 def endpoint_rows(stack, bands, resolve, selected, paths=None) -> list:
     """The candidate rows of one endpoint, for each instance of the stack (`commands.stack_instances`).
-    `resolve(band, inst)` is the endpoint's scope. An instance is resolved on its radio's band only (K4b); the template
-    (no radio) on each band, and DISTINCT scopes are kept,
-    never two bands merged into one row: when every band yields the same scope (the common case) there is
-    ONE band-agnostic row (band=""), so the model and its hash are unchanged; only genuinely diverging
-    per-band scopes get band-labelled rows (so compatibility mode drops the real per-band port). A
-    loopback-only scope without a knob gives no row. A tick on the base id selects every instance's row."""
+    `resolve(band, inst)` is the endpoint's scope, asked on the instance's radio's band when the radio list has that
+    radio, else on each band. Equal scopes share one row: band-agnostic (band="") when all are equal, else each row
+    carries its band. A loopback scope without `deny` gives no row. A tick on the base id selects every instance's
+    row."""
     from . import commands, radios
     rows, on = [], {r.id: r.band for r in radios.load(paths).radios} if paths is not None else {}
-    for inst in commands.stack_instances(stack, paths):              # item 7: each instance
+    for inst in commands.stack_instances(stack, paths):
         per_scope = {}
-        for band in ([on[inst.rid]] if commands.own_rid(inst) in on else bands):   # K4b: an instance, its radio's band
+        for band in ([on[inst.rid]] if commands.own_rid(inst) in on else bands):   # a listed radio: its band
             sc = resolve(band, inst)
             if sc["loopback"] and not sc["deny"]:
                 continue

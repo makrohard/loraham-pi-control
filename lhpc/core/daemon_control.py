@@ -171,7 +171,6 @@ def _prefer_run_socket(system: System, name: str) -> str:
     return f"{system.daemon_dir}/{name}"
 
 
-# radio_start.socket_key's "" (ledger L27): a hardware list exists and does not name one radio for the band.
 NO_SOCKET = "no daemon socket: the hardware list names no one radio for this band"
 
 
@@ -181,10 +180,10 @@ def _valid_key(key) -> bool:
 
 
 def conf_socket(system: System, band: str) -> str:
-    """The daemon CONF socket path for a VALIDATED key: a radio id r1..r99 (stage L5: that radio's own
-    `loraconf-<rid>.sock`, W3-1) or a band 433/868 (`loraconf<band>.sock` of a daemon started without `--id`, never
-    read as any radio's socket, W3-6). Any other key is refused, so a direct caller can never construct an
-    arbitrary path. Each path prefers /run/loraham, else the daemon folder of `system` (W3-3)."""
+    """The daemon CONF socket path for a VALIDATED key: a radio id r1..r99 (that radio's own
+    `loraconf-<rid>.sock`) or a band 433/868 (`loraconf<band>.sock` of a daemon started without `--id`). Any other
+    key is refused, so a direct caller can never construct an arbitrary path. Each path prefers /run/loraham, else the
+    daemon folder of `system`."""
     if commands.is_rid(band):
         return _prefer_run_socket(system, f"loraconf-{band}.sock")
     if not known_bands.is_known(band):
@@ -270,19 +269,17 @@ def read_socket_line(system: System, band: str, command: bytes = b"GET STATUS\n"
 
 
 def read_view(system: System, band: str, *, stats: bool = True) -> DaemonView:
-    """Read STATUS + STATS for a band — PASSIVE BY CONSTRUCTION, never touches the radio.
+    """Read STATUS + STATS for a band: PASSIVE, it sends only `GET STATUS` and `GET STATS`.
     `stats=False` reads STATUS only (a poll that needs `.ready` alone).
 
-    `view.channel` is left empty here on purpose. It used to be filled from `GET CHANNEL`, which
-    runs a CAD scan; because this is the generic status read (15 of its callers want only
-    `.ready`/`.reachable`/`.status`), every admission check, blocker test and SET read-back was
-    scanning the channel and destroying frames in flight. Channel data is now an EXPLICIT call:
+    `view.channel` stays empty: `GET CHANNEL` runs a CAD scan (read_channel_scan), and this is the generic
+    status read. Channel data is an EXPLICIT call:
 
       * `read_channel_passive()` — for anything periodic (RSSI meters, noise floor, read-backs);
-      * `read_channel_scan()`    — a real CAD verdict, only when an operator asks for one.
+      * `read_channel_scan()`    — a real CAD verdict.
 
-    Deliberately not a `channel=True` flag on this function: a flag makes it easy to reintroduce a
-    destructive scan into a generic status read, which is exactly how the defect arose."""
+    Not a `channel=True` flag on this function: a flag makes it easy to put a destructive scan into a generic
+    status read."""
     view = DaemonView(band=band, reachable=False)
     if not _valid_key(band):
         view.error = NO_SOCKET if band == "" else f"invalid band {band!r}"

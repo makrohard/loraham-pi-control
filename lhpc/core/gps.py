@@ -382,9 +382,8 @@ def gpsd_owns_device(device: str, host: str, port: int,
             return True, p
         # A reported LOCAL device path we cannot resolve is not evidence of freedom: gpsd
         # opens the path it was given, and that path can be a symlink that was repointed or
-        # removed while the receiver stays open. Answering "free" here (as this once did) let a
-        # sampler open a receiver gpsd still held. A non-path source (`tcp://`, `udp://`,
-        # `gpsd://`, a pty name) is not this device and is skipped.
+        # removed while the receiver stays open. A non-path source (`tcp://`, `udp://`, `gpsd://`)
+        # is not this device and is skipped.
         if not pkey and p.startswith("/"):
             unresolved.append(p)
     if unresolved:
@@ -411,13 +410,12 @@ def bridge_state_dir(runtime_root, consumer: str, rid: str = "") -> str:
     (docs/backlog.md), so anything new that must be writable belongs here rather than in a
     unit's ReadWritePaths.
     """
-    return str(os.path.join(str(runtime_root), "state", *([rid] if rid else []), "gps", consumer))   # K7: its instance's
+    return str(os.path.join(str(runtime_root), "state", *([rid] if rid else []), "gps", consumer))
 
 
 def feed_state_dirs(paths, consumer: str) -> list:
-    """Every feed state dir of `consumer` that exists: the bare one (no hardware list), then each listed radio's
-    instance's state/<rid>/gps/<consumer> in rid order (K7: one feed per instance). From the hardware list, never a
-    listing of state/ (a snapshot input must not list the neutral writers' directories)."""
+    """Every feed state dir of `consumer` that exists: the bare one, then each listed radio's
+    state/<rid>/gps/<consumer> in rid order. From the hardware list, never a listing of state/."""
     from pathlib import Path
 
     from . import radios

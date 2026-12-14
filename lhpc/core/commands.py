@@ -1,32 +1,25 @@
-"""Structured command model — turns a component's typed launch spec into a real
-argv list, environment, and controller-owned pre/post steps, with NO shell.
+"""Structured command model: a component's typed launch spec -> argv list, environment and controller-owned
+pre/post steps, with no shell.
 
-A run/build/test command is an argv TOKEN TEMPLATE: an ordered list where each
-entry is either a literal token or a single whole placeholder. Placeholders:
+A run/build/test command is an argv token template: each entry is a literal token or one whole placeholder.
+Placeholders:
 
     {param:NAME}      a run-param -> 0+ validated argv tokens (emit_param)
-    {operator:callsign}   -> one validated token — the GLOBAL operator identity only
-                             (standalone semantics; it never resolves a per-stack override,
-                             and it FAILS the launch when the global is unset — stack
-                             identities belong in an identity param, not this token)
-    {band}            -> one token (the selected band)
-    {port:BASE}       -> BASE + 133 x (n - 1) on rN (DEC-W348; r1: BASE), anywhere in a token
-    {port_of:STACK:BASE} -> the port of STACK's instance on the same radio
-    {daemon:power}    -> one token: the POWER the instance applies to its radio's daemon (the MeshCom bridge's
-                         --max-power ceiling); a launch without that value is refused (`daemon=` of expand_argv)
-    {instance_dir}    -> "<rid>/": a per-radio path level ("" for the manifest's TEMPLATE values only)
-    {instance_suffix} -> "-<rid>": a per-radio file name in a shared directory
-    {instance_index}  -> N - 1 on rN ("0" for r1 and the TEMPLATE): a helper's own instance number (meshcom's run.sh
-                         --instance, K7); {instance_index_dir} -> "<N - 1>/" ("" for 0): that helper's run directory
-                          (/dev/shm, where a per-radio directory could be pre-created by another user)
-    {instance_mac}    -> the radio's own node MAC in a generated config file: rN (n >= 2) always, r1 only on a host
-                         without Bluetooth; "" on r1 with Bluetooth and the TEMPLATE (the base's line is then kept)
-    {runtime}/{source}  -> may appear INSIDE a literal token to build a path
-                          (controller-derived, never user input)
+    {operator:callsign}   -> one token, the operator callsign passed in; an empty or invalid one raises
+    {band}            -> the band as one token (none without a band)
+    {port:BASE}       -> BASE + 133 x (n - 1) on rN (r1: BASE), anywhere in a token
+    {port_of:STACK:BASE} -> BASE on this instance's radio, as {port:BASE}
+    {daemon:power}    -> one token: the POWER the instance applies to its radio's daemon; a missing or malformed
+                         value raises
+    {instance_dir}    -> "<rid>/" ("" without a radio)
+    {instance_suffix} -> "-<rid>" ("" without a radio)
+    {instance_index}  -> N - 1 on rN ("0" for r1 and without a radio); {instance_index_dir} -> "<N - 1>/" ("" for 0)
+    {instance_mac}    -> the radio's own node MAC in a generated config file (service_config_files)
+    {runtime}/{source}  -> controller paths, also INSIDE a literal token
+    {asset}/REL       -> a read-only packaged-data path (_asset_token)
 
-A user value is always its own validated token and can never merge with an option,
-change the executable/cwd/env, or become shell syntax. Tokens are executed with
-`subprocess.Popen(argv, shell=False, cwd=..., env=...)`.
+A user value becomes whole validated tokens only (emit_param). Any other literal token takes only `_paths_subst`'s
+values; a placeholder left in it raises.
 """
 
 from __future__ import annotations
@@ -51,14 +44,13 @@ class CommandError(Exception):
     """A command template / step could not be built safely."""
 
 
-PORT_STEP, PORT_RADIOS = 133, 64     # DEC-W348: rN's port is base + 133 x (n - 1), for r1..r64
+PORT_STEP, PORT_RADIOS = 133, 64     # rN's port is base + 133 x (n - 1), for r1..r64
 RID_PATTERN = r"r[1-9][0-9]?"
 _RID_RE = re.compile(RID_PATTERN)
 
 
 def is_rid(value) -> bool:
-    """`value` is an instance's radio id (r1..r99), the one rule an Instance is built under. A launch record's rid is
-    read through it: a record with another rid is no instance's (STATUS-DEAD-SOCKET: a malformed one crashed status)."""
+    """`value` is a radio id, r1..r99 (the pattern an Instance checks)."""
     return isinstance(value, str) and bool(_RID_RE.fullmatch(value))
 
 
@@ -68,8 +60,7 @@ def rid_number(rid: str) -> int:
 
 
 def own_rid(inst) -> str:
-    """The radio whose own settings file `config/stacks/<sid>@<rid>.toml` the instance reads (DEC-W60, K6: every
-    instance); "" without one (the stack's global `<sid>.toml`)."""
+    """`inst`'s radio id; "" without one."""
     return getattr(inst, "rid", "") or ""
 
 
@@ -78,12 +69,10 @@ _PORT_OF_RE = re.compile(r"\{port_of:([a-z][a-z0-9_-]*):(\d{1,5})\}")
 
 
 class Instance:
-    """One stack instance, `<stack>@<rid>` (CLEANUP-DESIGN-v13, DEC-W327: no slots): its radio id and its radio's
-    band. Its ports are its radio's (DEC-W348: base + 133 x (n - 1) for rN, r1 the base) and its paths sit under
-    `<rid>/`; `{port_of:STACK:BASE}` follows the same rule. `Instance()` without a radio is only the manifest's
-    template values (TEMPLATE: the bases, no `<rid>/`), never a running instance. Its key is
-    `instances.key(<stack>, inst)`. `bases` ({manifest base: saved base}, DEC-W384ac): the stack's saved ports, so
-    every use of a base (its endpoint, claim, a sibling's target) follows the saved value (instances.with_bases)."""
+    """One stack instance, `<stack>@<rid>`: its radio id and its radio's band. `port(base)` is rN's port (base +
+    133 x (n - 1), r1 the base; for `{port:BASE}` and `{port_of:STACK:BASE}`), from the saved base in `bases`
+    ({manifest base: saved base}) when there is one; its paths sit under `<rid>/`. `Instance()` without a radio
+    (TEMPLATE) gives the manifest's template values: the bases, no `<rid>/`."""
 
     __slots__ = ("band", "bases", "rid")
 
@@ -103,13 +92,13 @@ class Instance:
         text = text.replace("{instance_suffix}", f"-{self.rid}" if self.rid else "")
         n = instance_index(self.rid)
         text = text.replace("{instance_index_dir}", f"{n}/" if n else "").replace("{instance_index}", str(n))
-        if self.rid:                                     # stage L5: a daemon client's sockets are its radio's (W3)
+        if self.rid:
             text = text.replace("{rid}", self.rid)
         return text.replace("{instance_dir}", f"{self.rid}/" if self.rid else "")
 
 
 def instance_index(rid: str) -> int:
-    """rN's helper instance number, N - 1 (r1 and no radio: 0, a helper's single-instance layout; K7)."""
+    """rN's helper instance number, N - 1 (r1 and no radio: 0)."""
     return rid_number(rid) - 1 if rid else 0
 
 
@@ -133,25 +122,17 @@ def stack_instances(stack, paths=None) -> tuple:
         return (TEMPLATE,)
     from . import instances
     rids = instances.radios_of(stack, paths)
-    if rids and instances.fixed_ports_only(stack):       # transitional: per-radio Reticulum (next week), DEC-W384h
+    if rids and instances.fixed_ports_only(stack):       # fixed ports: one instance, the recorded radio or the first
         rids = (instances.recorded_radio(paths, stack.id, rids) or rids[0],)
     return tuple(Instance(rid) for rid in rids)
 
 
 def _controller_python() -> str:
-    """Absolute path of the interpreter running THIS controller.
+    """Absolute path of the interpreter running this controller: controller-derived like `{runtime}` and
+    `{source}`, never a user value.
 
-    Controller-derived, exactly like `{runtime}` and `{source}` — it is never influenced by
-    a saved or ephemeral user value. Components that are lhpc's own internal services (the
-    GPS bridge) run through it, so they cannot pick up whatever `python3`/`lhpc` happens to
-    be on PATH — the same reasoning as the managed Meshtastic CLI being invoked by absolute
-    path in its post-steps.
-
-    Prefers the sibling `python3` when it exists, so the running process's executable
-    BASENAME is deterministic. Process identity is matched on that basename, and
-    `sys.executable` is `.../bin/python` in a venv on some boxes and `.../bin/python3` on
-    others — which silently made a live component read as stopped.
-    """
+    Prefers the sibling `python3` when it exists, so the executable basename that process identity matches
+    (procident) does not depend on whether `sys.executable` is `.../bin/python` or `.../bin/python3`."""
     import os
     import sys
     exe = sys.executable or "python3"
@@ -173,8 +154,8 @@ def _paths_subst(text: str, runtime: str, source: str, band: str, inst: Instance
 
 
 def rid_port(port: int, rid: str) -> int:
-    """rN's port derived from the base (r1's, a saved or static port): + 133 x (n - 1) (DEC-W348); r1 and no radio keep
-    it. A radio above r64, or a derived port that leaves 1024..65535, is refused by name (B3-D15)."""
+    """rN's port: `port` + 133 x (n - 1); r1 and no radio keep `port`. A radio above r64, or a derived port outside
+    1024..65535, raises CommandError."""
     n = rid_number(rid) if rid else 1
     if n > PORT_RADIOS:
         raise CommandError(f"radio {rid} has no ports: an instance with listeners runs on r1..r{PORT_RADIOS}")
@@ -185,15 +166,15 @@ def rid_port(port: int, rid: str) -> int:
 
 
 def _param_raw(p, params, inst: Instance) -> str:
-    """A run param's raw value for one instance. The default is its template, rendered for the instance. A saved
-    value of a radio-derived port param (its default a whole `{port:B}`) is the base (r1's) port; rN derives from it,
-    + 133 x (n - 1) (DEC-W348): Instance.port, the rule the firewall rows follow (firewall.instance_port)."""
+    """A run param's raw value for one instance: the saved value, else its default template, rendered for the
+    instance. A saved all-digit value of a param whose default is a whole `{port:B}` is the base port; rN derives
+    from it (rid_port)."""
     saved = (params or {}).get(p.name)
     raw = str(p.default_template or p.default) if saved is None else str(saved)
     if saved is not None and _PORT_RE.fullmatch(p.default_template or str(p.default)) and raw.strip().isdigit():
-        return str(rid_port(int(raw), inst.rid))          # the saved base itself, never mapped again (G2 4)
+        return str(rid_port(int(raw), inst.rid))          # the saved base itself, not mapped through `bases`
     raw = inst.subst(raw)
-    if "{rid}" in raw:                               # W3-1: never a socket path without this instance's radio
+    if "{rid}" in raw:
         raise CommandError(f"{p.name}: needs this instance's radio (no radio id given)")
     return raw
 
@@ -224,8 +205,8 @@ def expand_argv(tokens, comp, params, op, runtime: str, source: str,
                 if p is None:
                     raise CommandError(f"unknown run-param token {tok}")
                 raw = _param_raw(p, params, inst)
-                # W7-8: the daemon's RF-log path is checked as its raw template, before any substitution, and
-                # only one form passes; there is no default, so an empty value is refused too.
+                # the daemon's RF-log path: only the `_RFLOG` form passes, checked before `{runtime}` is filled
+                # in; an empty value fails too.
                 if getattr(p, "validator", "") == "rflog" and not _RFLOG.fullmatch(str(raw)):
                     raise validators.ValidationError(
                         f"{p.name}: {raw!r} is not {{runtime}}/logs/r<1-99>/rf-daemon.log")
@@ -696,13 +677,9 @@ def _resolve_tcp(step, kind, optional, inst, expand) -> dict:
             d["label"] = _post_label(step["label"])
         if step.get("on_exhausted") == "warn":     # a console that never answers warns, never fails
             d["on_exhausted"] = "warn"
-        # ACKNOWLEDGEMENT-AWARE sending (17 blind --setcall
-        # connects starved the MeshCom node's heap and killed its web UI):
-        #  * stop_on: read the reply after each send; a match STOPS the repeats
-        #    (one acknowledged send instead of the full blind window);
-        #  * probe/probe_stop_on: query first and SKIP every send when the
-        #    device already has the desired state (idempotent across restarts —
-        #    NVS-persisted settings never get re-pushed).
+        # Reply-aware sending (post_runner.py):
+        #  * stop_on: read the reply after each send; a match STOPS the repeats;
+        #  * probe/probe_stop_on: query first and SKIP every send when the reply matches;
         #  * probe_value/probe_expect: the VALUE form — a regex with one group captures
         #    the device's current value; send only when a COMPLETE value is reported and
         #    differs. A reply without it (empty, cut, other format) proves nothing: no send.
@@ -726,11 +703,11 @@ def _resolve_tcp(step, kind, optional, inst, expand) -> dict:
                 raise CommandError("tcp_send: probe_value needs exactly one capture group")
             d["probe_value"] = str(pv)          # a pattern: never placeholder-expanded
             d["probe_expect"] = expand(str(pe))
-        #  * probe_line/ack_line/refused_line: the LINE form (MeshCom's TX power, G2 B2-B4) — fixed
-        #    templates, each matched against WHOLE reply lines only, compiled here into linear patterns
-        #    (no manifest regex reaches the runner). The probe's lines that match give the device's
-        #    value (the whole reply is read); two different ones prove nothing. A send is confirmed only by
-        #    a fresh probe after its ACK line; a refusal line in the reply is named.
+        #  * probe_line/ack_line/refused_line: the LINE form — fixed templates, each matched against WHOLE
+        #    reply lines only, compiled here into linear patterns (no manifest regex reaches the runner). The
+        #    probe's lines that match give the device's value (the whole reply is read); two different ones
+        #    prove nothing. A send is confirmed only by a fresh probe after its ACK line; a refusal line in the
+        #    reply is recorded.
         if any(step.get(k) is not None for k in _LINE_KEYS):
             d.update(_line_form(step, expand))
     return d
@@ -738,8 +715,8 @@ def _resolve_tcp(step, kind, optional, inst, expand) -> dict:
 
 def _resolve_log_wait(step, optional, runtime, source, band, inst) -> dict:
     """One log_wait post-step, resolved and checked for the runner (the path under the runtime or source root)."""
-    # B2a: wait for a line in a log file (MeshCom: the firmware's own console announcement); the path is
-    # opened fresh on every poll, so a guest reboot's new log (a moved symlink) is read from its start.
+    # wait for a line in a log file; the runner opens the path afresh on every poll, so a new log behind a
+    # moved symlink is read too.
     from .lifecycle import LOG_WAIT_MAX_S
     path, pattern, timeout = step.get("path"), step.get("pattern"), step.get("timeout", 0)
     if not isinstance(path, str) or not path:
@@ -764,7 +741,7 @@ def _resolve_log_wait(step, optional, runtime, source, band, inst) -> dict:
             **({"clock": clock} if clock else {})}
 
 
-# The line form's template slots (G2 B4): bounded atoms only, so a compiled line pattern is linear in the line.
+# The line form's template slots: bounded atoms only, so a compiled line pattern is linear in the line.
 _LINE_SLOTS = {"{value}": "(-?[0-9]{1,3})", "{int}": "-?[0-9]{1,3}", "{float}": "[0-9]{1,4}[.][0-9]{1,6}",
                "{word}": "[A-Za-z]{1,16}"}
 _LINE_KEYS = ("probe_line", "ack_line", "refused_line")
