@@ -321,11 +321,16 @@ restored `config/` drives the rebuild.
 The console runs every action through the same service layer as the `lhpc` verbs; serving and
 exposure: [webserver.md](webserver.md).
 
-- **Dashboard** — per band: the daemon monitor (RSSI/stats/CAD), the stacks on that band, a
-  start control for the installed stacks ("No stacks installed" when there is none); the System box
-  (host metrics, Autostart, Reboot / Shut down). Drag a card by its header into any
-  order and rows (on a phone: press and hold the header; by keyboard: the card's **Move** button, then the arrow
-  keys); this browser keeps the layout, and **Reset layout** below the cards restores the default.
+- **Home** — one card per enabled radio (`<name> (<rid>, <band> MHz)`): a USB radio's stick (green when its stick
+  is plugged in, its port on hover; red when a start would be refused for its stick, the reason on hover), the
+  daemon monitor (RSSI/stats/CAD) and its state, Stop daemon, Radio config, Daemon log and its RF logs, each
+  running stack's heading linking its RF log and each component with a working web UI linking to it, a start
+  control for the installed stacks ("No stacks installed" when there is none); a daemon running without a listed
+  radio gets its own card with Stop. Also on Home: the banners (*Needs attention* among them), the Webserver box
+  and the System box (host metrics, Autostart, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
+  Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
+  keyboard: the card's **Move** button, then the arrow keys); this browser keeps the layout, and **Reset layout**
+  below the cards restores the default.
 - **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it
   runs; **Auto-install** in the controller row installs the others) with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself
