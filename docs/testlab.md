@@ -17,8 +17,8 @@ against deterministic fake hardware and OS backends. No Pi, no radio, no root.
 ## Quick start
 
 **On your PC** (Linux x86-64 with Docker or Podman; no GitHub account, no Codespace). Docker Engine older
-than 28.3.3 can let other hosts on the same network segment reach the console port: update Docker or use
-rootless Podman.
+than 28.3.3 can let other hosts on the same network segment reach the ports the line publishes: update
+Docker or use rootless Podman.
 
 ```sh
 docker run --rm -p 127.0.0.1:8770:8771 ghcr.io/makrohard/lhpc-testlab bash -c 'bash .devcontainer/start.sh && exec socat TCP-LISTEN:8771,fork,reuseaddr TCP:127.0.0.1:8770'
@@ -27,8 +27,11 @@ docker run --rm -p 127.0.0.1:8770:8771 ghcr.io/makrohard/lhpc-testlab bash -c 'b
 With Podman, type `podman` for `docker`. The first run downloads the [lab image](#the-lab-image) (about 2 GB),
 later runs start the downloaded one. Open the console at <http://127.0.0.1:8770>; if port 8770 is taken on your
 PC, put a free port in place of the first `8770` in the line and in the address. **Ctrl-C** stops the lab and
-discards its state. The line publishes the console only, not the stack UIs: for the stack UI links under
-[Launch](#launch), use a Codespace. To move to a later release's image:
+discards its state. The line publishes the console only. Meshtastic's web UI listens on all interfaces in the
+lab: add `-p 127.0.0.1:9443:9443` to the line (`9576` for meshtastic on r2) and open <https://127.0.0.1:9443>
+(self-signed certificate). The other stack UIs listen on the lab's loopback only: for them, use a Codespace.
+If the line cannot connect to the Docker API, start the Docker service (Fedora ships it off) or use Podman.
+To move to a later release's image:
 
 ```sh
 docker pull ghcr.io/makrohard/lhpc-testlab
