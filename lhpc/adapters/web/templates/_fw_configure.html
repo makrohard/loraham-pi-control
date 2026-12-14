@@ -4,8 +4,8 @@
         <section class="cfgsec">
           {% if firewall_view.recommend_compatibility %}
             <p class="depnote depnote-warn">A foreign firewall configuration was detected —
-              <strong>Compatibility</strong> mode is recommended: it adds only LHPC-owned drops;
-              Secure default blocks traffic not explicitly allowed across the box.</p>
+              Compatibility adds only LHPC-owned drops; Secure default blocks traffic not explicitly
+              allowed across the box.</p>
           {% endif %}
           <form method="post" action="{{ url_for('firewall_configure') }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
