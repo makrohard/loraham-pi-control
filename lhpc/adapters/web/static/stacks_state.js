@@ -115,8 +115,8 @@
   // ACCORDION: opening one MAIN header (a direct .stacklist child row, incl. the controller row)
   // auto-closes the OTHER rows AND their sub-panels, and resets the freshly opened row's OWN sub-panels
   // to closed (a native <details> keeps children's open state across a close/reopen, so we clear it
-  // ourselves). The FIRST submenu level is an accordion too (see attachSubAccordion); deeper levels stay
-  // independently openable. Only the top-level `.stackrow` rows are bound here; each sits inside a
+  // ourselves). The submenu levels inside a row's body are an accordion too, at every depth (see
+  // attachSubAccordion). Only the top-level `.stackrow` rows are bound here; each sits inside a
   // `.stackrow-wrap`, so this is a descendant selector, not a direct child.
   function attachAccordion() {
     document.querySelectorAll(".stacklist .stackrow").forEach(function (row) {

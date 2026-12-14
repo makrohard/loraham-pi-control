@@ -62,7 +62,7 @@ def boot(state_json: str = "") -> str:
     _client = app.test_client()
     _seed(_svc)
     # Restore ONLY a current-schema save. A save with a missing or other _schema is discarded,
-    # so the visitor gets the current default instead of a stale layout.
+    # so the visitor gets the current default instead of a stale state.
     restored = None
     if state_json:
         try:
