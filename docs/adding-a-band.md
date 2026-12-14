@@ -1,8 +1,7 @@
 # Adding a band
 
-For any future coder, human or agent: how LHPC knows its radio bands, and what to change to add one (for example
-915 MHz), to take one away from a stack, or to switch one off in an upstream app. Each step names the file and the
-symbol; no line numbers. The worked examples are the 433/868 split of Voice and Reticulum (0.14.0).
+How LHPC knows its radio bands, and what to change to add one (for example 915 MHz), to take one away from a stack,
+or to switch one off in an upstream app.
 
 ## Contents
 
@@ -53,7 +52,7 @@ The dual-board SPI rule (`lhpc/core/service_lifecycle_ops.py` `_spi_shared_warni
 
 ## One band left: a fixed-band stack
 
-Taking a band away from a stack (0.14.0: Voice keeps 433, Reticulum keeps 868):
+Taking a band away from a stack (examples: Voice keeps 433, Reticulum keeps 868):
 
 1. Delete `bands` on **every** component of the stack; each keeps its `band`. With no `bands` the web band chooser
    disappears (`lhpc/core/service_lifecycle_ops.py`: `multi = bool(self.stack_bands(...))`), launch records carry no
@@ -95,5 +94,10 @@ the hidden `active_band = 0`. Then the LHPC pin follows the fork (binary first, 
   daemon profiles), and one patch of `known_bands.ALL` with a third band reaches every caller.
 - `tests/repo/test_one_band_list.py`: no copy of the list in code (comments and docstrings ignored); its exemptions
   are named by file and symbol.
-- `git grep -nE '"433",\s*"868"|433\|868' -- lhpc demo testlab/lhpc_testlab` shows only band-keyed values and docs.
+- This search shows only band-keyed values and docs:
+
+  ```bash
+  git grep -nE '"433",\s*"868"|433\|868' -- lhpc demo testlab/lhpc_testlab
+  ```
+
 - Run the stack tests of every stack whose bands changed, `tests/golden/`, and the demo tests (`demo/tests/`).
