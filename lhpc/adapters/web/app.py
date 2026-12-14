@@ -89,7 +89,8 @@ from lhpc.version import __version__
 _RUNNING = ("running", "degraded")
 
 # The one-click update's request marker is written this long after the "Restarting" response is
-# closed: the marker starts the updater, which stops this console (Conflicts=), so the page goes out first.
+# closed (time for any remaining output to flush): the marker starts the updater, which stops this console
+# (Conflicts=).
 _UPDATE_QUEUE_DELAY_S = 1.0
 
 
@@ -1443,7 +1444,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # settings view
                     "restart_required": (_rr if not (_inst and _rr and _rr.get("stack") == _instances.key(stack.id, _inst))
                                          else None) if (_rr := service.restart_required(stack.id)) else None,
-                    # The shown listed copy's own marker (its settings view), keyed `<sid>@<rid>`.
+                    # The page radio's copy marker, keyed `<sid>@<rid>`, when that copy exists.
                     "copy_key": _instances.key(stack.id, _inst),
                     "copy_restart_required": service.restart_required(_instances.key(stack.id, _inst)) if _inst else None,
                 })
@@ -1511,10 +1512,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return None
 
     def _page_radio() -> tuple:
-        """The page's radio, resolved ONCE per request from its row: (rid, band, why).
-        Every per-stack view keys on that rid; no stack row is hidden. No `?radio=`: ("", "", ""); an empty one is a
-        400 by name; a rid the list does not have: ("", "", why), reported on the page; a `?band=` is a 400 by name
-        (the band is a radio's attribute)."""
+        """The request's cached (rid, band, why). A per-radio level overrides the query's radio.
+        No radio query gives ("", "", ""); an unknown radio carries a reason.
+        An empty radio or a band query is a 400 by name."""
         if "lhpc.page_radio" not in request.environ:
             if "band" in request.args:
                 _refuse(_BAND_REFUSAL, 400)
@@ -1901,8 +1901,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """A POST sent from a level's page returns to the
         page of the level that holds its form (or that level's nearest ancestor on the way up from
         the sent page), with the action's owner and radio. Only when the view redirects to the Stacks
-        page with navigation keys only (`_NAV_KEYS`); otherwise its own redirect stays, and a Stacks
-        redirect that names no stack gets the action's `open` and `radio` (`_stacks_fallback`)."""
+        page with navigation keys only (`_NAV_KEYS`). Otherwise the view's redirect stays, subject to
+        `_stacks_fallback` for a Stacks redirect without a named stack."""
         ret = request.form.get("return", "") if request.method == "POST" else ""
         if not ret or response.status_code not in (301, 302, 303, 307, 308):
             return response
@@ -2039,7 +2039,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     @app.get("/stacks")
     def stacks_overview():
         _page_radio()                                                      # an empty ?radio= is a 400
-        if request.args.get("rid") and "radio" not in request.args:        # a `?rid=` without `?radio=` reads `?radio=`
+        # Redirect a nonempty `rid` to `radio` when `radio` is absent.
+        if request.args.get("rid") and "radio" not in request.args:
             args = {k: v for k, v in request.args.items() if k != "rid"}
             return redirect(url_for("stacks_overview", **args, radio=request.args["rid"]))
         return _render_stacks()
@@ -2322,7 +2323,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     def daemon_api(rid: str):
         # The dashboard's per-radio column polls this every 3 s. It is a GET, so by this app's
         # contract it must be READ-ONLY: the channel fields come from the PASSIVE read, which never
-        # puts the radio into CAD (a CAD scan destroys frames in flight).
+        # puts the radio into CAD (a CAD scan can destroy a frame in flight).
         band = _api_radio(rid)
         view = service.daemon_view(band, rid)
         channel = service.daemon_channel(band, rid) if view.reachable else {}
@@ -2642,7 +2643,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(f"{result.summary.replace('`', '') if op == 'stop' else result.summary} {' '.join(result.details[:6])}",
               "ok" if result.ok else "warn")       # a stop's command hint (`lhpc kill ...`) reads as plain text
         if op == "stop" and not result.ok and service.stack(target) is not None:
-            # A failed, timed-out or refused stop goes on to _render_kill for THAT instance.
+            # A failed stop reaches _render_kill with the instance's radio when available.
             return _render_kill(target, "", failed=result, rid=rid)
         return _redirect_for(target, rid)
 
@@ -2853,8 +2854,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # rows share
         flash(result.summary + (" " + "; ".join(result.details) if result.details else ""),
               ("ok" if result.ok else "warn") + f" @stack-cfgacts-{stack_id}")
-        # A repeater mode refused for its missing repeater name marks both node-name rows (shown only with this
-        # result, _stack_settings.html); nothing is persisted
+        # A missing repeater name marks both node-name fields; the template requires a
+        # page-wide warning or error to show the marks.
         named = (not result.ok and stack_id == _meshcore_mode.STACK_ID
                  and (result.data or {}).get("reason") == _meshcore_mode.REASON_REPEATER_NAME_REQUIRED)
         return redirect(url_for("stacks_overview", radio=inst.rid if inst else None, cfg=stack_id,
@@ -3168,7 +3169,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(msg + (" — run the USB setup on the Hardware page to give this account access" if box else ""),
               "ok" if ok else "warn")
         from lhpc.core import radios
-        known = rid in {r.id for r in radios.load(service.paths).radios}      # never a redirect to a 404
+        # Only redirect to a listed radio's detail page.
+        known = rid in {r.id for r in radios.load(service.paths).radios}
         return redirect(url_for("hardware_view") + "#usb-setup" if box
                         else url_for("hardware_radio", rid=rid) if known else url_for("hardware_view"))
 
@@ -3384,9 +3386,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                show_url=_show_url(_submenus.CONTROLLER, "controller-logs"))
 
     # The Apps page's preview of the controller's, the webserver's and the firewall's logs.
-    # A fixed whitelist, each source the bounded tail reader its full page uses; any other value is 404. The answer
-    # is the source and its LAST 30 lines (no file path); never cached (every answer's no-store, _SECURITY_HEADERS).
-    # `?lines=N` (1..300, the full pages' history depth) for a full log page's 3 s refresh.
+    # A fixed whitelist, each source the bounded tail reader its full page uses; any other value is 404.
+    # Return the source and its bounded tail without a file path: 30 lines by default,
+    # or `?lines=N` (1..300) for full-page refreshes. Responses use no-store.
     _PREVIEW = {"controller-web": lambda n: service.controller_log_tail("web", n),
                 "controller-selfupdate": lambda n: service.controller_log_tail("selfupdate", n),
                 "controller-boot-restore": lambda n: service.controller_log_tail("boot-restore", n),
@@ -3566,8 +3568,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/backup/upload")
     def backup_upload():
-        """Restore, step 1: the uploaded file is staged as it is (state/backup-upload, 0600) and
-        checked like `lhpc restore` without --overwrite; the plan page. Nothing on the box changes."""
+        """Stage the upload in state/backup-upload (0600) and preview the restore without applying it."""
         if not _csrf_ok():
             abort(400)
         state = _Path(service.runtime_root) / "state"
@@ -3862,13 +3863,9 @@ def _disk_level_log(svc) -> None:
 
 
 def network_watch_pass(svc) -> float:
-    """ONE pass of the console's network watchdog; returns the seconds to sleep before the next.
-    The disk-level log and the maintenance pass each run in their own try, so neither stops the other
-    or the AP tick; the AP probe and tick rely on the caller's loop-level catch:
-      1. the disk-space level (`_disk_level_log`);
-      2. the maintenance pass (`maintenance.run`, its tasks in `maintenance.TASKS`); a failed task is
-         logged here;
-      3. the AP-box tick, where `network_supported()`."""
+    """Run the watchdog pass and return the next sleep interval. Disk logging and maintenance handle exceptions
+    separately. Maintenance runs even without AP support because an expired client-CA CRL can prevent console
+    access. The caller handles AP probe and tick exceptions."""
     try:                            # the disk-space level: one log line per change
         _disk_level_log(svc)
     except Exception:

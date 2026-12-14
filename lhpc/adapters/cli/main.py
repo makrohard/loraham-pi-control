@@ -1178,8 +1178,8 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
-# `--band` is refused by name wherever it is given, except after `lhpc meshtastic` (its args go to the guarded
-# upstream CLI passthrough): the instance's radio names the band.
+# Reject --band everywhere except the meshtastic[@rN] passthrough.
+# The instance's radio determines its band.
 GONE_BAND = "--band"
 
 
@@ -1505,10 +1505,9 @@ def _run(argv: list[str] | None = None) -> int:
         # Detached web Start/Restart runner (stdout/stderr stream to logs/web-<op>-<target>[-<rid>].log).
         # GATE FIRST: the parent must have identity-tracked THIS attempt before this job runs anything; an
         # untracked child exits without touching the box. The start/restart itself is the ordinary
-        # locked operation; the hook marks the attempt RUNNING under every lock, right before the
-        # first mutation (for a restart: before the stop) — a superseded attempt cancels there; before it
-        # only a first-start save and, for a Connect, the join intent (a failed start drops it). Past the gate,
-        # every return writes ONE terminal marker.
+        # locked operation; the hook marks the attempt RUNNING under the operation's locks, before the
+        # start (for a restart: before the stop) — a superseded attempt cancels there. A first-start save and,
+        # for a Connect, the join intent (a failed start drops it) may come before it.
         from lhpc.core import instances, jobresult, reticulum_members
         from lhpc.core.outcomes import manual_required_only
         from lhpc.core.services import ActionResult as _AR

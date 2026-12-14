@@ -5,7 +5,7 @@ schema-versioned file with ONE canonical item list. An item is consumed the mome
 leaves `pending` — there are no parallel plan/attempted/results structures. A malformed journal
 must BLOCK automatic restoration (and gate-based evidence retirement), never look empty.
 
-The PLANNER is deterministic and service-free: it consumes evidence records that a service-side
+The PLANNER is service-free: it consumes evidence records that a service-side
 classifier has already validated (liveness, current-boot) and produces plan items; a record whose stack the
 manifest does not name is skipped as "unknown stack". Band policy: the ownership record's band, else the manifest's
 fixed band; no marker is read (no running-band or last-start marker) — never a fallback to another TX band.
@@ -33,9 +33,8 @@ RUN_STATES = ("running", "done", "failed", "disabled", "no-plan", "unsafe")
 
 
 def daemon_served(procs, rid: str, recorded) -> tuple[set, str]:
-    """(served bands, why) of a radio's daemon item: its radio's daemon process (by id) serves; it running on ANOTHER
-    band than recorded, or an untold daemon process (which may be it) with none of its own, is a why: the item fails
-    by name and nothing is started (never a second start, never a false success)."""
+    """Return matching recorded bands and a reason if a matching process lacks a band,
+    none of its bands match, or an unidentified daemon may be the missing instance."""
     mine = [p for p in procs if p.kind == "id" and p.rid == rid]
     if any(not p.band for p in mine):                    # an untold band is refused, never ""
         return set(), f"daemon@{rid} runs, but its command line names no band (no single --radio {'|'.join(known_bands.ALL)})"
@@ -305,11 +304,8 @@ def _band_candidates(ev: Evidence, meta: StackMeta) -> tuple[str, str]:
 
 
 def derive_plan(evidence: list[Evidence], metas: dict[str, StackMeta], daemon_stack_id: str) -> Plan:
-    """Deterministic plan from CLASSIFIED evidence. One non-daemon item per instance key (`<stack>@<rid>`);
-    conflicts are typed ambiguities. An instance's band is its record's, else a fixed-band stack's
-    manifest band; items run in the order of their records'
-    `launched_at`. Daemon evidence makes `daemon-reconcile` items, LAST: one per radio, and one over the bands of the
-    records without a radio."""
+    """Plan at most one stack item per instance key, ordered by launch time.
+    Daemon reconciliation follows, once per radio and once for records without a radio."""
     plan = Plan()
     by_stack: dict[str, list[Evidence]] = {}
     for ev in evidence:

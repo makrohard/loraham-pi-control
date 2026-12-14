@@ -1,8 +1,6 @@
 """Binary-channel install transaction — index → verify → extract → publish → probe → receipt.
 
-Every step is a typed operation (the download's bounds: the transfer note below; the supporting-checkout steps
-take the service), and every failure
-leaves the runtime root either untouched or recoverable through the crash journal. The
+The journal records changes for recovery, including changes to supporting checkouts. The
 precedent for the publish half is meshcom-qemu's fetch-qemu.sh/lib-publish.sh (stage → back up
 → rename → restore-on-failure), the precedent for the verification half is lhpc's own
 descriptor-safe runtime_fs discipline.
@@ -24,9 +22,8 @@ Ordering is the security contract:
      crash mid-rename is recoverable;
   6. the exec probe runs from the FINAL path (a staged probe proves nothing about the
      installed tree), with honest missing-library classification;
-  7. the receipt is written after the probes, inside the open transaction, before its commit (the commit point):
-     a failure or crash before that commit is unwound by the recovery (`binary_recover`), which puts back the
-     previous files, receipt and auth.
+  7. the receipt is written after the probes and before commit. Recovery uses the journal to restore previous
+     state; a newly adopted checkout may remain.
 """
 
 from __future__ import annotations
@@ -148,7 +145,7 @@ class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
         return req
 
 
-# --- a transfer failure is retried ---------------------------------------------------------------
+# --- transfer retries outside fail-fast mode -------------------------------------------------
 
 _RETRY_WAITS = (0, 5, 15, 45, 120)    # the first retry at once, then growing: about 3 min while a user waits
 _DEADLINE_S = 600.0                   # one download (all its attempts and waits) ends by about then
@@ -400,10 +397,9 @@ def newest_entry(entries: list, target: str, covers) -> IndexEntry:
 def is_newer(entry: IndexEntry, rec, entries) -> bool | None:
     """`entry` is offered over the installed receipt `rec` only when it was published later (a withdrawn
     installed binary stays, never replaced by an older one). The installed artifact's publication time is its
-    receipt's. A receipt an older lhpc wrote records none: its install time and every listed stamp of its sha (any
-    of them may be a re-publication, under any target) are only upper bounds on that publication, so an entry
-    published after the earliest of them is newer; else it cannot be ordered: None, never False (never offered,
-    never "current": could not check)."""
+    receipt's. For a receipt without a publication time, its install time and every listed stamp of its sha are
+    only upper bounds on that publication, so an entry
+    published after the earliest of them is newer; else it cannot be ordered: None, never False."""
     published = entry.published_at or ""
     installed = rec.provenance.get("published_at")
     if _utc_stamp(installed):
@@ -439,7 +435,7 @@ def download_artifact(entry: IndexEntry, dest_path) -> None:
     size BEFORE the caller may extract anything. Streaming matters: this feature exists for
     small boxes, and buffering a 50 MB artifact in RAM on a 512 MB Zero is how you OOM the
     controller before the hash could ever reject it. A failed verification removes the file.
-    A transfer failure is retried (`_retrying`); each attempt starts its file, hash and count afresh."""
+    Transfer failures are retried outside fail-fast mode; each attempt starts its file, hash and count afresh."""
     if os.environ.get(MIRROR_ENV) and entry.url.rsplit("/", 1)[-1] != entry.filename:
         raise BinaryInstallError(f"the binary mirror serves {entry.filename} only at its own name, not {entry.url}")
 
@@ -640,8 +636,7 @@ def clear_journal(paths: Paths) -> bool:
 
 
 def open_txn(paths: Paths, stack_id: str, txn: str, *, old_receipt=None, auth=None) -> None:
-    """Open the transaction BEFORE anything is changed, the auth setting included: the journal holds its previous
-    value, so the recovery can put it back after a crash. From here on every mutation is recorded and can be undone."""
+    """Record the previous receipt and auth before changing either, for crash recovery."""
     if not write_journal(paths, {"state": "prepared", "stack": stack_id, "txn": txn,
                                  "roots": [], "backups": {}, "created": [], "removed": {},
                                  "dirs": {}, "created_dirs": [],
@@ -726,12 +721,8 @@ def inspect_clones(svc, stack_id: str, spec, commits: dict, src_cmd: str):
     install it, the installed receipt's to keep it) [(component, its binary commit, its commit now or "")], or the
     refusal of an unproven or dirty one. Reads only: the plan and the apply (under its locks) ask the same
     question."""
-    # HYBRID stacks: some covered components still need their PINNED clone, because the
-    # artifact only overlays build OUTPUT while the run scripts live in the repo (meshcom's
-    # run.sh / gps-relay.py). Adopt them first — without this the stack installs "fine" and
-    # then cannot start on a box that never had the checkout. A clean checkout of ours at
-    # another commit is moved to the binary's commit by the same adoption (the checkout
-    # follows the binary); a dirty, foreign or unproven tree is refused.
+    # Hybrid stacks need run scripts from the checkout at the artifact's commit.
+    # Adopt a missing checkout or move a verified clean one; refuse dirty or unproven trees.
     from .service_base import ActionResult
     _moves = []                                 # (component, the binary's commit, its commit now or "")
     if spec.clone_required:
@@ -872,9 +863,8 @@ def displace(paths: Paths, txn: str, rels) -> dict:
     j, state = read_journal(paths)
     if state != "valid" or j is None:
         raise BinaryInstallError("state/binary/install.journal.json is missing or unreadable during the install")
-    # Any NON-DIRECTORY leaf, symlinks included: a virtualenv's `bin/python3` is a symlink, and one left behind
-    # makes `python3 -m venv` take the environment as existing, skip ensurepip, and the next pip step fails.
-    # `os.replace` moves the symlink itself; a dangling one is moved too.
+    # Move non-directory entries, including dangling symlinks.
+    # os.replace moves the symlink itself.
     planned = {rel: backup_path(txn, rel) for rel in rels
                if os.path.lexists(paths.under(*rel.split("/")))
                and not os.path.isdir(paths.under(*rel.split("/")))}
@@ -893,10 +883,8 @@ def displace_dir(paths: Paths, txn: str, rel_dir: str) -> bool:
 
     Used for a provisioned virtualenv: it is half symlinks pointing outside the runtime root,
     so it can neither be owned file-by-file nor emptied leaf-by-leaf through the runtime path
-    guard. One rename moves it intact — no traversal, no symlink ever followed — and an unwind
-    renames it straight back, which is the only way a failed provisioning can hand the operator
-    their WORKING venv again (displacing only the regular files would leave `bin/python3` behind, so
-    `python3 -m venv` would skip ensurepip and pip would be missing)."""
+    guard. One rename moves the environment intact, so rollback can restore it without traversing its symlinks or
+    reconstructing individual files."""
     live = paths.under(*rel_dir.split("/"))
     if not os.path.isdir(live) or os.path.islink(live):
         return False
