@@ -55,9 +55,8 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
 
 `.github/workflows/testlab.yml`, on the same events: the `testlab` job runs the lab lanes on an
 aarch64 runner (`testlab-x86` runs them on x86_64 outside release runs, not a required check:
-[testlab.md](testlab.md#the-x86-leg)); `release-verify` installs, builds, starts and
-identity-proves every stack a pin release may move, on pushes to `main` and on dispatch with
-`release_verify=true` only
+[testlab.md](testlab.md#the-x86-leg)); `release-verify`, the release lane, on pushes to `main` and on
+dispatch with `release_verify=true` only
 ([testlab.md](testlab.md#running-the-verification-lanes)); `slow-build`, on the same triggers
 and only after `testlab` passed, is the slow-target build row below; `release-verify-x86` runs
 `release-verify`'s steps on x86_64, only on dispatch with `pc_verify=true`, in a run of its own
@@ -345,12 +344,9 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
   both require it.
 - **A release reaches `main` only with its binaries findable.** `testlab.yml` with
   `release_verify=true` is dispatched on the candidate sha and must be green before the
-  fast-forward to `main`; its release-verify lane first runs the binary channel's
-  newest-compatible selection for every binary stack of the packaged manifest against the
-  published index, so a stack with no entry compatible with the candidate (built for its pins and
-  inputs) is red.
-- **Every release is followed by an image.** `loraham-images` is tagged with the same version once
-  the binaries a moved pin needs are published ([binary channel](provenance.md#the-binary-channel)).
+  fast-forward to `main`; its release lane is red when a binary stack has no published entry
+  compatible with the candidate ([testlab.md](testlab.md#running-the-verification-lanes)).
+- **Every release is followed by an image** of the same version ([Moving a pin](#moving-a-pin), step 5).
 - **The release bot** runs the pin patch (watch, repin, binaries, proof, release, image) and opens
   an issue instead of releasing when anything is red. When the release lane blames one stack, the
   bot holds that stack's pins and retries once; the hold is lifted by hand. What it moves, pausing,
@@ -468,14 +464,11 @@ from source, and a toolchain change upstream breaks the recipe silently. Builder
 short: `low` below max(1.5 GiB, 10 %) free or below 10 % free inodes, `critical` below
 max(500 MiB, 5 %) or below 5 % free inodes; `critical` makes `lhpc doctor` non-OK. Free first: the
 build trees of stacks installed from binaries, the PlatformIO caches, old job logs, and
-`/var/cache/apt` (`sudo apt-get clean`). For scale: a from-zero reinstall on Raspberry Pi OS Lite
-used 4.5 G of a 29 G root filesystem (2026-09-28).
+`/var/cache/apt` (`sudo apt-get clean`).
 
-**The test suite.** Give pytest a dedicated basetemp and remove exactly that path afterwards
-(`python -m pytest --basetemp="$HOME/pt-lhpc"`, then `rm -rf -- "$HOME/pt-lhpc"`): the default lands on the
-`/tmp` tmpfs (208 MB on a Zero 2W), which the full suite fills (ENOSPC). Run under `setsid` or the
-`needs_session` tests skip (boot-restore/ownership coverage); install `zstd` or the `requires_zstd`
-tests skip; don't run as root or the `needs_nonroot` tests skip
+**The test suite.** Give pytest a dedicated basetemp ([how to run](../tests/README.md#how-to-run)): the
+default lands on the `/tmp` tmpfs (208 MB on a Zero 2W), which the full suite fills (ENOSPC). Run
+under `setsid`, with `zstd` installed and not as root, or the matching tests skip
 ([markers](../tests/README.md#markers)). One full-suite or coverage run at a time (full `--cov`
 ~13 min on a Pi 5).
 
