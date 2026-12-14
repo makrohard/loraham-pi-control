@@ -584,7 +584,12 @@ def test_the_transition_record_is_read_only_after_a_transitional_apply(tmp_path,
     assert box.receipt()["transitional"] is False
 
 
-@pytest.mark.parametrize("text", ["not json", "[]"])
+_NO_CIDRS = '{"old_allow": [{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": 8443}]}'
+
+
+# A recorded allowance without its source CIDRs would read as open to everyone.
+@pytest.mark.parametrize("text", ["not json", "[]", _NO_CIDRS, '{"old_drop": [7001]}'],
+                         ids=["not-json", "list", "allow-without-cidrs", "drop-not-object"])
 def test_an_unreadable_transition_record_refuses_the_apply(tmp_path, capsys, text):
     from lhpc.core import firewall_helper as fh
     box = _Box(tmp_path)
@@ -631,8 +636,8 @@ def test_transition_sets_carry_and_filter_the_recorded_scopes():
 
 
 def test_a_stale_transition_record_never_reopens_a_narrowed_scope(tmp_path):
-    # A crash after an apply's snapshot promotion but before its record write leaves the
-    # record one apply old; it must not bring back a scope that apply had narrowed.
+    # A record one apply old (written before the apply journal carried the record) must not
+    # bring back a scope the last apply had narrowed.
     import json as _json
     from lhpc.core import firewall_helper as fh
     box = _Box(tmp_path)

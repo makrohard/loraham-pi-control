@@ -142,7 +142,53 @@ def test_an_interrupted_apply_recovers_and_retries(tmp_path, box, point, failure
 
     # (a)+(b) the next check recovers: old or new ruleset whole, live == canonical, verified
     assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
-    assert _settled(nft, etc, run) in (v1, v2)
+    settled = _settled(nft, etc, run)
+    assert settled in (v1, v2)
+    # the transition record belongs to the settled snapshot: v2's (keeps v1's proxy ingress)
+    # when the apply was finished, v1's (none) when it was rolled back
+    record = etc / "firewall.transition.json"
+    if settled == v2:
+        assert json.loads(record.read_text())["old_allow"] == V1["proxy_ingress"]
+    else:
+        assert not record.exists()
     # (c) the retry applies v2
     assert apply() == fh.EXIT_OK
     assert _settled(nft, etc, run) == v2
+
+
+def _proxy(port, allow):
+    c = _candidate("192.168.178.0/24")
+    c["proxy_ingress"] = [{"proto": "tcp", "family": "ipv4", "addr": "0.0.0.0", "port": port,
+                           "allow_cidrs": [allow]}]
+    return c
+
+
+def test_interrupted_record_writes_never_reopen_a_narrowed_scope(tmp_path, box):
+    # Two transitional applies in a row are cut at their transition record write; the recovery
+    # must leave the record of the apply it finished, or a later apply brings back an
+    # allowance an earlier apply had narrowed.
+    nft, _apply, etc, run = box
+    narrow, broad = "192.168.178.0/24", "10.0.0.0/8"
+
+    def apply(cand, name):
+        (tmp_path / name).write_text(json.dumps(cand))
+        return fh.op_apply(nft, str(tmp_path / name), etc_dir=str(etc), run_dir=str(run))
+
+    record_write = POINTS.index(("firewall_helper.atomic_write", "etc/firewall.transition.json"))
+    assert apply(_proxy(8443, broad), "c1.json") == fh.EXIT_OK
+    assert apply(_proxy(9444, narrow), "c2.json") == fh.EXIT_OK       # keeps 8443 from /8
+    c2_record = (etc / "firewall.transition.json").read_text()
+    staging = POINTS.index(("firewall_helper.atomic_write", "etc/firewall.snapshot.json.staging-*"))
+    run_interrupted(tmp_path, lambda: apply(_proxy(8443, narrow), "c3.json"),
+                    fail_at=staging, exc=FAILURES["EIO"], raw=RAW)
+    assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    assert (etc / "firewall.transition.json").read_text() == c2_record  # rolled back: old record
+    for port, name in ((8443, "c3.json"), (9555, "c4.json")):           # 8443 narrowed, then moved
+        run_interrupted(tmp_path, lambda: apply(_proxy(port, narrow), name),
+                        fail_at=record_write, exc=FAILURES["EIO"], raw=RAW)
+        assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    assert apply(_proxy(9555, narrow), "c4.json") == fh.EXIT_OK
+    _settled(nft, etc, run)
+    model = json.loads((etc / "firewall.snapshot.json").read_text())["model"]
+    assert [r.get("saddr") for r in model["rules"]
+            if r["action"] == "accept" and r.get("port") == 8443] == [narrow]

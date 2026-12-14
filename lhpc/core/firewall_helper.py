@@ -1096,6 +1096,8 @@ def _recover_apply(sysx, p, j):
             cstate, canon = _read_json_state(p["snapshot"])
             if cstate == "valid":
                 _load_snapshot_live(sysx, canon)
+            if "transition" in j:          # the record this apply meant to leave
+                _write_transition(p, j["transition"])
             if staged:
                 _durable_unlink(staged)
             _durable_unlink(p["journal"])
@@ -1239,13 +1241,36 @@ def _endpoint_scope(ep):
             "port": ep["port"], "allow_cidrs": list(ep.get("allow_cidrs", []))}
 
 
+def _transition_record_ok(record):
+    """The recorded scopes pass the candidate's scope and CIDR checks: an allowance without
+    its source CIDRs would otherwise open the port to everyone."""
+    if not isinstance(record, dict):
+        return False
+    errors = []
+    for key in ("old_allow", "old_drop"):
+        entries = record.get(key, [])
+        if type(entries) is not list or any(type(e) is not dict for e in entries):
+            return False
+        for i, e in enumerate(entries):
+            _scope(e, f"{key}[{i}]", errors)
+            _cidrs(e.get("allow_cidrs"), e.get("family"), f"{key}[{i}].allow_cidrs", errors)
+    return not errors
+
+
+def _write_transition(p, record):
+    """Write the transition record, or remove it when the apply left no transition."""
+    if record:
+        atomic_write(p["transition"], json.dumps(record, sort_keys=True), 0o644)
+    elif os.path.exists(p["transition"]):
+        _durable_unlink(p["transition"])
+
+
 def _transition_sets(old_cand, new_cand, carried):
     """Preserve unselected scopes and proxy ingress from the last applied
     candidate, plus the scopes that apply already preserved (`carried`, the
     transition record), while building the next transitional ruleset;
     --cleanup drops them. A carried scope whose key the last candidate sets
-    itself is left out: after a crash before the record write the record is
-    one apply old, and the candidate's own scope is the current one."""
+    itself is left out: the candidate's own scope is the current one."""
     if not old_cand:
         return [], []
     old_unsel = {_scope_key(e) for e in old_cand["endpoints"] if not e["selected"]}
@@ -1333,7 +1358,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         if not cleanup and (old_snap or {}).get("transitional"):
             # The scopes the last (transitional) apply preserved stay until --cleanup.
             rstate, record = _read_json_state(p["transition"])
-            if rstate == "present-invalid" or (rstate == "valid" and not isinstance(record, dict)):
+            if rstate == "present-invalid" or (rstate == "valid" and not _transition_record_ok(record)):
                 print("the firewall transition record is present but unreadable — refusing apply; "
                       "run the firewall cleanup to end the transition")
                 return EXIT_INTERNAL
@@ -1361,7 +1386,12 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         txid = os.urandom(8).hex()
         staged = p["snapshot"] + ".staging-" + txid
         new_hash = _sha256_text(snap_json)
-        jrec = {"op": "apply", "old_snapshot": old_snap, "new_hash": new_hash, "staged": staged}
+        # The journal carries the transition record too, so a recovery that finishes this apply
+        # leaves its record, never the one before it.
+        record = ({"old_allow": t_allow, "old_drop": t_drop, "cleanup": "apply --cleanup"}
+                  if transitional else None)
+        jrec = {"op": "apply", "old_snapshot": old_snap, "new_hash": new_hash, "staged": staged,
+                "transition": record}
         journal = json.dumps({**jrec, "phase": "snapshot-staged"}, sort_keys=True)
         for name, text in (("snapshot", snap_json), ("journal", journal)):
             size = len(text.encode("utf-8"))
@@ -1404,12 +1434,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         # PROMOTE: atomic rename staged -> canonical, then fsync the directory.
         os.replace(staged, p["snapshot"])
         _fsync_dir(etc_dir)
-        if transitional:
-            atomic_write(p["transition"], json.dumps({
-                "old_allow": t_allow, "old_drop": t_drop,
-                "cleanup": "apply --cleanup"}, sort_keys=True), 0o644)
-        elif os.path.exists(p["transition"]):
-            _durable_unlink(p["transition"])
+        _write_transition(p, record)
         # Receipt before journal, as on the failure path: while the journal exists the controller reads
         # the integration as partial; a receipt write that fails leaves the journal for recover().
         write_receipt(sysx, "verified", "", snap["intent_hash"], snap["model_hash"],
