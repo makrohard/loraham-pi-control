@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.16.13
+
+- meshcore-cli: bde74dc89 -> d99ad1bbb (v1.6.18), used by meshcore-cli
+- LHPC libraries: click 8.5.0 -> 8.5.1, pycparser 3.11 -> 3.12, setuptools 84.0.0 -> 84.2.1
 
 - LoRaHAM daemon and chat v1.7.7: the chat refuses another user's daemon socket under `/tmp`. Run `lhpc update
   daemon --yes`, `lhpc update chat --yes`, `lhpc build chat --yes` (a source-built daemon: `lhpc build daemon --yes`).
