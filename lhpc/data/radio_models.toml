@@ -1,16 +1,18 @@
-# Radio models: one row per board or stick model (lhpc/core/radio_models.py loads and validates it).
+# Radio models: one row per board or stick model, loaded and validated by lhpc/core/radio_models.py.
 # A new model within the supported chips and transports is one row here plus its daemon preset; no code.
 #
-# Per row: `id`, `label`, `short` (<= 7 characters, for default radio names), `transport` (spi | usb-ch341),
-# `chip` (sx127x | sx1262), `bands`, `power_default_dbm` (the POWER every stack starts at, at most: USB 14, SPI 17;
-# a default, not a limit: the chip range is the limit), an optional `power_max_dbm` (only an SX1262 rated above the
-# chip table's 20: the Meshstick's 22, its daemon preset's ceiling; above 20 only with the switch) and
-# `high_power_switch` (the daemon's `--high-power` permission applies: SX127x 20, a raised SX1262 top), `usb`
-# ({vid, pid} and an optional `product`; USB rows only; the Meshstick's bridge reports no product string).
-# Each `variant` is one daemon `--hw` preset with the lines it uses, named as the daemon's profile fields (BCM
-# lines on SPI; on a USB stick the bridge's D-lines, no Pi line claimed); `band` fixes the band (a board with
-# one module per band), absent = either band.
-# tests/core/test_radio_models.py holds the presets, pins and chips to the daemon source at the manifest pin.
+#   short               up to 7 characters, for the default radio name
+#   transport           spi | usb-ch341
+#   chip                sx127x | sx1262
+#   power_default_dbm   the highest POWER a stack starts at by default (USB 14, SPI 17); a default, not a limit
+#   power_max_dbm       optional, SX1262 only: a top above the chip's 20, equal to the daemon preset's
+#   high_power_switch   the daemon's `--high-power` applies: POWER 20 on an SX127x, the raised top on an SX1262
+#   usb                 USB rows only: vid, pid and an optional product
+#
+# A variant is the daemon `--hw` preset and the lines it uses, under the daemon profile's field names. On SPI they are
+# BCM lines, on USB the bridge's D0-D7, INT# (10) and SLCT (11). `band` ties a variant to one band (a board with one
+# module per band).
+# tests/core/test_radio_models.py compares presets, pins and chips with the daemon source at the manifest pin.
 
 [[model]]
 id = "loraham"

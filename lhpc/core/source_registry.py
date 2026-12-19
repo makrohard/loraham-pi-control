@@ -1,15 +1,8 @@
-"""Durable source ownership registry — LHPC's record of WHAT it adopted and WHY.
+"""Ownership records: one JSON file per managed source under `state/source-registry/`, which says what LHPC installed
+there.
 
-One JSON record per managed source path under `state/source-registry/`, written INSIDE the
-source-activation transaction (install.py): the journal carries the record data (v5 payload), the
-record is persisted after the activation rename and BEFORE the journal is cleared, and recovery
-re-completes the write from the journal — so an activated source always has an ownership record,
-and a source without one is NOT LHPC's to update/uninstall (re-adopt it with `lhpc install`).
-
-Records are strictly-validated, descriptor-safe reads (`runtime_fs.read_text_regular`): a
-symlinked/malformed/unversioned record is treated as ABSENT (fail toward "no ownership proven",
-which refuses destructive operations), never followed or trusted.
-"""
+install.py writes the record before it removes the journal of the source activation. The journal holds what the record
+needs, so recovery can still write it. `verify_identity` refuses a source without a valid record."""
 
 from __future__ import annotations
 
@@ -27,13 +20,13 @@ _SELECTORS = ("pinned", "dev", "stable")
 
 @dataclass(frozen=True)
 class RegistryRecord:
-    source_rel: str            # runtime-relative managed source path (e.g. "src/RadioLib")
-    remote: str                # the remote URL actually used ("" for pure local adoptions)
+    source_rel: str            # runtime-relative path of the source, e.g. "src/RadioLib"
+    remote: str                # the remote URL configured for the component, "" = none
     selector: str              # pinned | dev | stable
-    resolved_commit: str       # exact commit adopted ("" when the tree is not a git checkout)
+    resolved_commit: str       # the checked-out commit, "" when git could not read it
     adopted_at: float
     txn_id: str                # source-transaction id
-    components: tuple[str, ...]  # every manifest component consuming this source path
+    components: tuple[str, ...]  # ids of the components that use this source
 
 
 def registry_dir(paths: Paths) -> Path:
@@ -41,8 +34,7 @@ def registry_dir(paths: Paths) -> Path:
 
 
 def record_path(paths: Paths, source_rel: str) -> Path:
-    """Record identity mirrors the journal identity: readable stem + full domain-separated
-    SHA-256 of the runtime-relative source path (distinct paths can never collide)."""
+    """`<last part of the path>-<SHA-256 made from the whole path>.json`, so `src/a/app` and `src/b/app` differ."""
     digest = hashlib.sha256(("lhpc-registry:" + source_rel).encode("utf-8")).hexdigest()
     stem = validators.path_component(source_rel.rsplit("/", 1)[-1], field="source")
     return registry_dir(paths) / f"{stem}-{digest}.json"
@@ -51,11 +43,11 @@ def record_path(paths: Paths, source_rel: str) -> Path:
 def _valid(d: object, source_rel: str) -> bool:
     if not isinstance(d, dict) or d.get("version") != REGISTRY_VERSION:
         return False
-    # Unknown extra fields (e.g. `strategy`) are ignored.
+    # Unknown extra fields are ignored.
     for f in ("source_rel", "remote", "selector", "resolved_commit", "txn_id"):
         if not isinstance(d.get(f), str):
             return False
-    if d["source_rel"] != source_rel:                       # record must describe ITS path
+    if d["source_rel"] != source_rel:
         return False
     if d["selector"] not in _SELECTORS:
         return False
@@ -66,8 +58,7 @@ def _valid(d: object, source_rel: str) -> bool:
 
 
 def write_record(paths: Paths, rec: RegistryRecord) -> bool:
-    """Atomically persist (replace) the ownership record. Returns False on ANY failure so the
-    activation transaction can fail closed instead of reporting an un-owned activation."""
+    """Write (or replace) the record atomically. False when that fails: the activation then rolls back."""
     payload = {
         "version": REGISTRY_VERSION, "source_rel": rec.source_rel, "remote": rec.remote,
         "selector": rec.selector, "resolved_commit": rec.resolved_commit,
@@ -83,15 +74,13 @@ def write_record(paths: Paths, rec: RegistryRecord) -> bool:
 
 
 def record_state(paths: Paths, source_rel: str) -> tuple:
-    """TRI-STATE registry read — the registry is UNTRUSTED persistent state:
+    """`(state, record, reason)`:
 
-      * ("absent", None, "")       — safely proven absent (FileNotFoundError only);
-      * ("valid",  record, "")     — safely readable, strictly valid;
-      * ("unsafe", None, reason)   — PRESENT but malformed, symlinked, a directory, special,
-                                     inaccessible, mismatched, or otherwise unreadable.
+      * `absent`: there is no file;
+      * `valid`: the record is readable and passes `_valid`;
+      * `unsafe`: anything else, e.g. a symlink, a directory or malformed JSON.
 
-    "absent" proves no ownership; every "unsafe" state must BLOCK destructive operations
-    and confirmation with zero mutation (the leaf is retained as evidence)."""
+    Code that deletes or overwrites the source must refuse `unsafe` too: it does not prove that there is no record."""
     rp = record_path(paths, source_rel)
     try:
         raw = runtime_fs.read_text_regular(paths, rp)
@@ -117,24 +106,22 @@ def record_state(paths: Paths, source_rel: str) -> tuple:
 
 
 def read_record(paths: Paths, source_rel: str) -> RegistryRecord | None:
-    """Convenience non-destructive read: a record only when SAFELY VALID; absent/unsafe ->
-    None. Mutation authorities must use `record_state` (tri-state) instead — an unsafe
-    record must BLOCK, never look absent."""
+    """The record when its state is `valid`, else None. Code that deletes or overwrites the source needs `record_state`:
+    here an unsafe record looks like an absent one."""
     state, rec, _ = record_state(paths, source_rel)
     return rec if state == "valid" else None
 
 
 def recorded_selector(paths: Paths, source_rel: str, default: str = "pinned") -> str:
-    """The selector a source was installed from (its valid record), else `default` (U2: the lane a bare update keeps)."""
+    """The selector in the source's valid record, else `default`."""
     rec = read_record(paths, source_rel)
     return rec.selector if rec is not None else default
 
 
 def stale_build_verb(paths: Paths, stack, comp_id: str, state) -> str:
-    """`update` or `build`, the command a stale build's start block names (`lhpc <verb> <stack>`): a clean checkout off
-    its pin (`state` DIFFERS, the caller's probe) installed from the `pinned` selector is moved back to its pin and
-    built by `lhpc update`; one on `dev` or `stable` (an update would fetch its lane's newer tip), one without a valid
-    record, or one dirty or at its pin is rebuilt as it is (`lhpc build`)."""
+    """`update` or `build`: the verb in the `lhpc <verb> <stack>` line of a stale build's start block. `update` moves a
+    checkout back to its pin and builds it: for a source installed from `pinned` whose `state` is DIFFERS. On `dev` or
+    `stable` an update could fetch a newer version, so the checkout is built as it is."""
     from .model import SourceState
     spec = getattr(stack.component(comp_id) if stack is not None and comp_id else None, "source", None)
     pinned = spec is not None and state == SourceState.DIFFERS and recorded_selector(paths, spec.path, default="") == "pinned"
@@ -142,9 +129,8 @@ def stale_build_verb(paths: Paths, stack, comp_id: str, state) -> str:
 
 
 def update_components(paths: Paths, source_rel: str, components) -> bool:
-    """Rewrite ONLY the record's live consumer membership (departure decrement / install
-    re-join). Refuses an empty membership — the caller removes the leaf+record instead.
-    Returns False when the record is absent/unsafe or the write fails."""
+    """Replace the record's `components`: a stack left the shared checkout or joined it again. False when the record is
+    not valid, `components` is empty or the write fails."""
     state, rec, _why = record_state(paths, source_rel)
     if state != "valid" or not components:
         return False
@@ -154,7 +140,7 @@ def update_components(paths: Paths, source_rel: str, components) -> bool:
 
 
 def remove_record(paths: Paths, source_rel: str) -> bool:
-    """Remove the record for an uninstalled source (no-follow; missing is success)."""
+    """Delete the record. True also when there is none."""
     try:
         runtime_fs.unlink(paths, record_path(paths, source_rel))
         return True
@@ -166,24 +152,15 @@ def remove_record(paths: Paths, source_rel: str) -> bool:
 
 def verify_identity(paths: Paths, system, config, comp, dest: Path,
                     components: tuple = (), handle=None, accept_head: str = "") -> tuple:
-    """THE authoritative CURRENT ownership-and-identity proof for an EXISTING managed source
-    leaf — required (under the applicable source lock) before every destructive action
-    (update overwrite, uninstall, clean). A valid
-    registry file alone is NOT sufficient: the leaf must match it NOW, with a POSITIVE
-    identity proof. Returns `(record, "verified")` or `(None, typed-reason)` —
-    the caller must fail closed.
+    """Prove that the source at `dest` is the one its record describes: `(record, "verified")` or `(None, reason)`.
+    The caller must leave the source alone on None.
 
-      * registry PRESENT-BUT-UNSAFE -> BLOCK (never treated as absent);
-      * the leaf must be a DIRECTORY (a symlink or any other leaf is identity drift);
-      * at least ONE positive proof must succeed — HEAD equals the
-        recorded resolved commit, or the actual origin matches the recorded/effective
-        remote. Path + leaf kind alone (a non-Git directory with nothing provable) is NOT
-        ownership: destructive authorization is refused (re-adopt or remove manually);
-      * a source without a record is not LHPC's: refused (re-adopt it with `lhpc install`).
+    A valid record is not enough: `dest` must be a directory (not a symlink), and its origin and HEAD must match. With
+    neither a remote nor a commit to compare, nothing is proven.
 
-    `handle` (a `source_fs.SourceLeafHandle`) BINDS the proof to a captured leaf: the kind
-    comes from the capture and every git query runs against the handle's fd-pinned path —
-    so the identity verified is EXACTLY the inode later re-proven at the irreversible step."""
+    `accept_head`: the HEAD the user confirmed for this update.
+    `handle` (a `source_fs.SourceLeafHandle`): check the captured directory, by its pinned path, so a directory swapped
+    in after the capture is not the one that was verified."""
     from . import source_fs
     rel = _rel(paths, dest)
     state, rec, why = record_state(paths, rel)
@@ -197,15 +174,14 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
         kind = handle.kind
     else:
         try:
-            kind = source_fs.leaf_kind(paths, dest)   # descriptor-proven, no-follow
+            kind = source_fs.leaf_kind(paths, dest)   # a symlink is not followed
         except PathContainmentError as exc:
             return None, f"source parent unsafe: {exc}"
     if kind != "dir":
         return None, (f"identity drift: expected a directory, found {kind} "
                       "— refusing")
     proven = False
-    # Remote checks: the recorded remote AND the current effective remote must both match
-    # the tree's actual origin (where non-empty) — a changed remote is identity drift.
+    # The origin must match the recorded remote, and the configured one unless the manifest moved it.
     spec = comp.source
     effective = (config.remotes.get(comp.id) or (spec.remote if spec else "") or "")
     try:
@@ -219,16 +195,15 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
         if rec.remote and _norm_remote(actual) != _norm_remote(rec.remote):
             return None, (f"identity drift: origin {actual or '(none)'!r} != recorded "
                           f"remote {rec.remote!r} — refusing")
-        # The manifest moving its remote (no local.toml override) is not drift: the origin = the
-        # recorded remote and the commit check below prove LHPC's clone; the update re-clones.
+        # A remote moved by the manifest (no override in local.toml) is no drift: the origin matched the recorded remote
+        # above, and the commit is checked below.
         moved = bool(rec.remote and rec.resolved_commit) and comp.id not in config.remotes
         if effective and not moved and _norm_remote(actual) != _norm_remote(effective):
             return None, (f"identity drift: origin {actual or '(none)'!r} != configured "
                           f"remote {effective!r} — refusing")
-        proven = bool(actual)                     # a positive, non-vacuous origin match
-    # Commit check: the tree must be at exactly the HEAD a move the user confirmed named (`accept_head`, only the
-    # source update path; STABLE-LANE R11/R-1; then the origin match above is the proof), else at exactly the recorded
-    # resolved commit: a confirmed HEAD is never stood in for by the record (G2-STABLELANE-S2 B1).
+        proven = bool(actual)                     # no origin proves nothing
+    # HEAD must be the recorded commit. With `accept_head` it must be that commit instead: the recorded one is then
+    # refused, the user did not confirm it.
     if rec.resolved_commit:
         actual_head = head(system.runner, git_dest)
         if actual_head != (accept_head or rec.resolved_commit):
@@ -238,8 +213,7 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
                           "; refusing")
         proven = proven or actual_head == rec.resolved_commit
     if not proven:
-        # Path + leaf kind alone is NOT ownership: a manually replaced clean non-Git
-        # directory must never be destroyed merely because it occupies a registered path.
+        # A directory put here by hand must not be deleted just because a record names its path.
         return None, ("content identity unprovable (no commit or origin proof for this "
                       "managed directory) — non-destructive; re-adopt or remove it manually")
     return rec, "verified"
@@ -251,20 +225,18 @@ def _rel(paths: Paths, dest: Path) -> str:
 
 
 def head(runner, dest, timeout: float = 5.0) -> str:
-    """`dest`'s checked-out commit (`git rev-parse HEAD`, stripped), "" when git fails."""
+    """The checked-out commit of `dest`, "" when git fails."""
     r = runner.run(["git", "-C", str(dest), "rev-parse", "HEAD"], timeout)
     return (r.stdout or "").strip() if r.returncode == 0 else ""
 
 
 def norm_remote(url: str) -> str:
-    """Public alias of the remote normalizer (shared-remote coherence uses the same
-    comparison)."""
+    """`_norm_remote` for other modules."""
     return _norm_remote(url)
 
 
 def _norm_remote(url: str) -> str:
-    """Compare remotes ignoring trivial spelling differences (trailing `/`, `.git`,
-    `https://` vs `git@host:` forms)."""
+    """The remote in one spelling: lower case, no trailing `/` or `.git`, `git@host:path` as `https://host/path`."""
     u = url.strip().rstrip("/")
     u = u.removesuffix(".git")
     if u.startswith("git@") and ":" in u:

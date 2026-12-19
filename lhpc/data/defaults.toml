@@ -1,51 +1,39 @@
-# LoRaHAM Pi Control — tracked default settings.
+# LoRaHAM Pi Control: default settings.
 #
-# Operator identity and secrets are NOT here — they live only in the runtime-local
-# layer (config/local.toml, config/secrets.toml under the runtime root). This file
-# is safe to commit.
+# No callsign and no secrets here, this file is public: they go into the runtime root's config/ directory.
 
 [web]
-# Background upstream update check (git fetch) inside the web console, so the footer's
-# "Update ->" indicator appears without pressing "Check for updates". Hours between
-# checks; clamped 1..168; 0 disables the loop (one check at startup still runs).
+# Hours between the web console's background checks for updates (git fetch), 1 to 168.
+# 0: only the check at console start.
 update_check_hours = 12
 
 [install]
-# `lhpc install` clones the component's remote and checks out its pinned commit; a verified
-# local checkout under `adopt_search_root` is used as a fallback when one is configured.
-# Where "adopt" looks for existing local checkouts (operator-overridable).
-# Local adoption fallback: DISABLED by default (containment — LHPC never reads
-# outside the runtime root). When set, the directory MUST lie inside the runtime
-# root or every adoption that would use it is refused typed.
+# Directory with local checkouts, used for a source that cannot be cloned; empty = not used.
+# It must lie inside the runtime root, otherwise the install is refused.
 adopt_search_root = ""
 
 [operator]
-# Filled in only in the runtime-local config/local.toml (never here):
+# Set in config/local.toml, not here:
 #   callsign = "YOURCALL"
 
 [webserver]
-# DESIRED production-webserver configuration (Nginx -> Waitress/Unix-socket -> Flask).
-# This is intent only; whether the proxy is actually active/exposed is proven separately
-# in state/webserver.json and is never inferred from these values.
-bind = "127.0.0.1"          # default loopback; "0.0.0.0" only after explicit remote exposure
-port = 8443                 # standard high port (no root / privileged bind required)
-# Client-certificate (mTLS) policy. There are NO user accounts — a client cert is a named
-# device credential with equal full access. One of:
-#   local-open-remote-auth  loopback open; non-loopback requires a valid client cert (default)
-#   auth-everywhere         every client (incl. loopback) requires a valid client cert
-#   no-auth                 HTTPS only, no client cert anywhere (dangerous when exposed)
+# The wanted settings. What is active is recorded in state/webserver.json.
+bind = "127.0.0.1"          # for remote access "0.0.0.0", together with remote_exposed = true
+port = 8443                 # above 1023: needs no root
+# Who needs a client certificate:
+#   local-open-remote-auth  remote clients, not the box itself
+#   auth-everywhere         every client, the box itself too
+#   no-auth                 nobody (dangerous when exposed)
 access_mode = "local-open-remote-auth"
-remote_exposed = false      # remote access is opt-in and stays off until explicitly enabled + proven
-# Lists are stored as comma-separated scalars (local.toml is flat-scalar). IPv4 CIDRs only
-# for remote allowed sources (IPv6 remote CIDRs are rejected; ::1 is local).
-allowed_cidrs = ""          # e.g. "192.168.0.0/24" — at least one required before remote exposure
-dns_sans = ""               # e.g. "pi.local,lhpc.example" — real hostnames for the server cert
-ip_sans = ""                # e.g. "192.168.0.10" — LAN IP SANs (never 0.0.0.0)
-server_cert_days = 825      # HTTPS server leaf lifetime (renewed under the same server TLS CA)
-client_cert_days = 825      # client/device certificate lifetime
+remote_exposed = false      # false: the console listens on loopback, whatever `bind` says
+# Lists are comma-separated. allowed_cidrs takes IPv4 ranges only.
+allowed_cidrs = ""          # e.g. "192.168.0.0/24"; remote access needs at least one
+dns_sans = ""               # e.g. "pi.local,lhpc.example": host names in the server certificate
+ip_sans = ""                # e.g. "192.168.0.10": IP addresses in the server certificate, never 0.0.0.0
+server_cert_days = 825      # lifetime of the server certificate
+client_cert_days = 825      # lifetime of a client certificate
 
 [boot]
-# Restart the stacks that were running when the box last shut down (the lhpc-boot-restore user
-# unit stays enabled either way — this switch gates the action, so the web console can toggle it).
-# Applies at the NEXT boot. Strictly boolean: any other type disables restore (fail closed).
+# At the next boot, start the stacks again that were not stopped before it.
+# A value other than true or false switches this off.
 restore = true
