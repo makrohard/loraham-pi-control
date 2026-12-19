@@ -176,13 +176,13 @@ NO_SOCKET = "no daemon socket: the hardware list names no one radio for this ban
 
 
 def _valid_key(key) -> bool:
-    """A daemon key: a band 433/868 (a 0.13.x daemon) or a radio id r1..r99 (stage L5), as conf_socket takes."""
+    """A daemon key: a band 433/868 (a daemon started without `--id`) or a radio id r1..r99, as conf_socket takes."""
     return known_bands.is_known(key) or commands.is_rid(key)
 
 
 def conf_socket(system: System, band: str) -> str:
     """The daemon CONF socket path for a VALIDATED key: a radio id r1..r99 (stage L5: that radio's own
-    `loraconf-<rid>.sock`, W3-1) or a band 433/868 (a 0.13.x daemon's `loraconf<band>.sock`, which is never
+    `loraconf-<rid>.sock`, W3-1) or a band 433/868 (`loraconf<band>.sock` of a daemon started without `--id`, never
     read as any radio's socket, W3-6). Any other key is refused, so a direct caller can never construct an
     arbitrary path. Each path prefers /run/loraham, else the daemon folder of `system` (W3-3)."""
     if commands.is_rid(band):

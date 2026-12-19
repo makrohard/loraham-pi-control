@@ -34,13 +34,15 @@ SKIP_COMPONENTS = {"meshcom-gps-relay"}
 RUNTIME = r"(?:\{runtime\}/|(?<![\w/{]))(?:(?:state|logs|config/files|config/secrets)/(?=[\w.{-])|config/files(?=[\"' ]|$))"
 WHERE = RUNTIME + r"|^/dev/shm/"
 RUNTIME_BARE = re.compile(RUNTIME + r"(?!\{instance_dir\})")
+# The daemon's socket of one radio, in the one folder all daemons share: the radio, not the instance, names it.
+DAEMON_SOCKET = re.compile(r"\{runtime\}/state/loraham/lora(?:f|conf)?-\{rid\}\.sock")
 TOKENS = ("{instance_dir}", "{instance_suffix}")
 
 
 def _bare(text: str) -> bool:
     if text.startswith("/dev/shm/"):
         return "{instance_suffix}" not in text or "{instance_dir}" in text
-    return bool(RUNTIME_BARE.search(text))
+    return bool(RUNTIME_BARE.search(DAEMON_SOCKET.sub("", text)))
 
 
 INSTANCES = [commands.TEMPLATE] + [commands.Instance(rid) for rid in ("r1", "r12", "r2", "r21", "r9", "r99", "r3")]

@@ -241,7 +241,7 @@ def test_the_daemon_is_named_only_when_it_runs_alone(tmp_path, web, daemon_proc)
     doc = parse(web(service_factory=lambda: alone).get("/", headers=LOCAL).get_data(as_text=True))
     assert _line(doc, "r1") == "Running on r1 LoRaHAM daemon"
     kiss = _running(tmp_path / "b", "kiss", "loraham-kiss-tnc", ("r1",), radios=(radios_fixture.R1,))
-    chat = _running(tmp_path / "c", "chat", "loraham-chat", ("r1",), radios=(radios_fixture.R1,))
+    chat = _running(tmp_path / "b", "chat", "loraham-chat", ("r1",), radios=(radios_fixture.R1,))
     paths = Paths(runtime_root=tmp_path / "b")
     plain = ControllerService(system=FakeSystem().system, paths=paths)
     assert plain.save_config_bundle("chat", values={"file_call": "XX0XXA-10"},

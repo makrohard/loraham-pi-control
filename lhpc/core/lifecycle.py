@@ -1850,7 +1850,7 @@ class Lifecycle:
     # -- daemon readiness + bounded TX test --------------------------------
 
     # The daemon's raw data socket (daemon_protocol.h), found by the same rule as the CONF
-    # socket (`daemon_control.conf_socket`): the band's radio's `lora-<rid>.sock` at stage L5 (W3), else 0.13.x's.
+    # socket (`daemon_control.conf_socket`): the band's radio's `lora-<rid>.sock` at stage L5 (W3), else the band's.
     def raw_socket(self, band: str) -> str:
         from .daemon_control import _prefer_run_socket
         key = radio_start.socket_key(self.paths, band)
@@ -1887,7 +1887,7 @@ class Lifecycle:
         """Send exactly one frame on `band` via the daemon's raw socket and verify
         TXOK++ via its CONF STATS. Real RF. The caller MUST confirm and ensure a
         dummy load is attached."""
-        if (why := radio_start.socket_refusal(self.paths, band)):      # ledger L27: never the 0.13.x band socket
+        if (why := radio_start.socket_refusal(self.paths, band)):      # never the band socket with a hardware list
             return TxTestResult(False, band, None, None, f"refused: {why}")
         before = self._stats_txok(band)
         try:

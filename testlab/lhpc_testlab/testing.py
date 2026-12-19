@@ -229,11 +229,11 @@ def run_lhpc(env: dict, *args: str, timeout: float = 300.0,
     return r
 
 
-# W389: a loraham_daemon on this host is every lab root's daemon to the product (the radio sockets are the host's, and
-# the run state matches the exec name host-wide), so ONE holder per host may run one: a LabServer from its init/reset or
-# start until its stop, a test that resets a lab or runs a fake daemon (`lab_serial`, testlab/tests/conftest.py) for its
-# own run. Holders of one process share the lock (the run-wide lab fixture, a case's own root); a holder of another
-# process (another worker, another run) is waited for up to `wait_s`, then the lab refuses, naming it.
+# A loraham_daemon on this host is every lab root's daemon to the product (the run state matches the exec name
+# host-wide), so ONE holder per host may run one: a LabServer from its init/reset or start until its stop, a test that
+# resets a lab or runs a fake daemon (`lab_serial`, testlab/tests/conftest.py) for its own run. Holders of one process
+# share the lock (the run-wide lab fixture, a case's own root); a holder of another process (another worker, another
+# run) is waited for up to `wait_s`, then the lab refuses, naming it.
 LAB_LOCK_PATH = os.environ.get("LHPC_TESTLAB_LOCK", "/tmp/lhpc-testlab-radio.lock")   # the env: a test's own lock
 LAB_LOCK_WAIT_S = 120.0          # a LabServer rides out a test's short hold; another lab's lifetime it refuses
 _LAB_LOCKS: dict = {}              # path -> [fd, holders] of this process (a test may point LAB_LOCK_PATH elsewhere)
@@ -256,8 +256,8 @@ def _hold_lab_lock(root, wait_s: float | None = None) -> str:
                     continue
                 holder = os.read(fd, 512).decode("utf-8", "replace").strip()
                 os.close(fd)
-                raise RuntimeError(f"another lab holds this host's radio sockets ({holder or 'holder unknown'}, lock "
-                                   f"{path}): one lab per host, stop it first") from None
+                raise RuntimeError(f"another lab runs on this host ({holder or 'holder unknown'}, lock {path}): "
+                                   "one lab per host, stop it first") from None
         os.ftruncate(fd, 0)
         os.write(fd, f"pid {os.getpid()} root {root}\n".encode())
         _LAB_LOCKS[path] = [fd, 0]

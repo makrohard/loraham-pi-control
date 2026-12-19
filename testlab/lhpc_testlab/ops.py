@@ -251,7 +251,8 @@ def _reset(svc) -> ActionResult:
                             details=[*details, *(f"  live socket: {p}" for p in foreign)])
     if foreign:
         return ActionResult(False, "Reset refused — another daemon serves " + ", ".join(foreign)
-                            + ": LHPC reads these sockets of this host before the lab's own; stop it first.", details=[*details, *(f"  live foreign socket: {p}" for p in foreign)])
+                            + ": LHPC reads these sockets of this host before the lab's own; stop it first.",
+                            details=[*details, *(f"  live foreign socket: {p}" for p in foreign)])
     if stop_failed and manual:
         return ActionResult(False, f"Reset aborted — could not stop: {', '.join(stop_failed)}: manual intervention "
                             "required (" + "; ".join(manual) + ").", details=details)
