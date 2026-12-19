@@ -15,7 +15,7 @@
   counts from now on: this box must have it, and Graywolf and the serial link need 127.0.0.1 or 0.0.0.0.
 - Install and self-update work on a system whose Python `packaging` is older than 24.2.
 - A start refused for a missing callsign or name links to the field to fill in.
-- Home: a newly added radio's card goes first.
+- Home puts a newly added radio's card first in the default layout.
 - A start, build or update blocked by a running auto-install says so and since when.
 - New console tab icon.
 

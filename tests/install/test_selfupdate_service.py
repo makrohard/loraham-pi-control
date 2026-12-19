@@ -102,12 +102,13 @@ def test_trigger_refuses_foreground_process(tmp_path, monkeypatch, op_svc):
 @pytest.mark.parametrize(("holder", "says"), [("auto-install", "auto-install running since"),
                                               ("web-job", "task is starting right now")])
 def test_trigger_names_the_auto_install_that_blocks_it(tmp_path, monkeypatch, op_svc, holder, says):
+    """The `web-job` case is a control: a job only just being started is not named."""
     svc, _fake = op_svc(units=True, invocation=True)
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
     _seed_available(tmp_path, ok=True, status="ok", reason="ok", checked_at=1)
     with reslock.operation_lock(svc._paths, svc.ADMISSION_KEY, holder):
         r = svc.self_update_trigger()
-    assert not r.ok and says in r.summary, r.summary
+    assert not r.ok and r.data.get("contended") and says in r.summary, r
     assert not (tmp_path / "state" / "selfupdate.request").exists()
 
 
