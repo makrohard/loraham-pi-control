@@ -1,12 +1,15 @@
 """The daemon's own "Daemon radio parameters" page of one radio. It shows the values the radio uses now, and its form is acted
 on only as the operator saw it: the form carries the stack and the values the page showed, and they are compared with now
-under the radio's claim. A client stack's card and the CLI do not come here."""
+under the radio's claim (Reset: the stack alone). A client stack's card and the CLI do not come here."""
 from __future__ import annotations
 
 from . import daemon_control, daemon_params, radio_start, reslock
 from .service_base import ActionResult
 
 comparable = daemon_control.comparable
+STALE = "page-out-of-date"                  # data["reason"] of a form whose page is out of date
+NOTHING = {"apply": "Nothing to apply: change a value first.",
+           "save": "Nothing to save: change or apply a value on this page first."}
 
 
 def live_values(system, rid: str, view) -> dict:
@@ -26,7 +29,8 @@ def running_stack(svc, rid: str) -> str:
 
 def add_live(svc, rid: str, page: dict) -> dict:
     """`page` (radio_start.params_view of the daemon) with the live values in its rows, in the spelling of an equal choice,
-    saved value or default, and with what runs there and why a button is grey ("" = it is not)."""
+    saved value or default, and with what runs there and why a button is grey ("" = it is not). A row's `shown`: the value
+    the page opens with; `live`: the radio reports it."""
     view = daemon_control.read_view(svc._system, rid, stats=False)
     live, stack = live_values(svc._system, rid, view), running_stack(svc, rid)
     for row in page["rows"]:
@@ -35,30 +39,54 @@ def add_live(svc, rid: str, page: dict) -> dict:
             row["value"] = next((s for s in spelled if comparable(s) == comparable(value)), value)
             if row["choices"] and row["value"] not in row["choices"]:
                 row["choices"].append(row["value"])
+        row.update(shown=row["value"], live=bool(value))
     why = "" if live else "The radio does not report its values."
     if why and stack:
         label = daemon_params.LABELS[stack]
         why += f" {label}'s saved values can be changed on {label}'s own page."
-    page.update(live=bool(live), running=stack, apply_why=why, save_why=why if stack else "", can_apply=not why)
+    page.update(live=bool(live), running=stack, running_label=daemon_params.LABELS.get(stack, ""), apply_why=why,
+                save_why=why if stack else "", can_apply=not why)
+    return page
+
+
+def hand_on(shown: dict, rid: str, sent: dict) -> str:
+    """The `applied` query of the page an action returns to: the values applied on it so far and `sent`, with the stack and
+    the radio they were applied for; "" for none."""
+    values = {**shown["applied"], **sent}
+    return ",".join([f"{shown['stack']}@{rid}", *(f"{n}:{v.strip()}" for n, v in values.items())]) if values else ""
+
+
+def returned(page: dict, args) -> dict:
+    """`page` as an action of its own form returns to it (the query `args`). After a Reset the fields hold the defaults. A
+    value applied on it is marked while it is still shown, for the same stack on the same radio."""
+    if page.get("is_daemon"):
+        where, *pairs = args.get("applied", "").split(",")
+        applied = dict(p.split(":", 1) for p in pairs if ":" in p) if where == f"{page['running']}@{page['rid']}" else {}
+        for row in page["rows"]:
+            row["applied"] = row["name"] in applied and comparable(applied[row["name"]]) == comparable(row["shown"])
+            if args.get("reset"):
+                row["value"] = row["default"]
     return page
 
 
 def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) -> tuple:
-    """({PARAM: posted value that is not the shown one}, "") of the page's form for `action` (apply, save, reset), or ({}, why
-    not). `shown`: the form's {"stack": ..., "values": {PARAM: ...}}, None for a field it does not carry. The caller holds
-    the radio's claim."""
-    page, seen = svc.daemon_params_view(target, rid=rid), shown["values"]
-    stale = not page or shown["stack"] != page["running"] or (action != "reset" and any(
-        seen.get(r["name"]) is None or comparable(seen[r["name"]]) != comparable(r["value"]) for r in page["rows"]))
-    if stale:
-        return {}, (f"What runs on {rid}, or its values, changed after this page was opened. Nothing was changed; here are "
-                    "the current values.")
+    """(page, picked, None) of the page's form for `action` (apply, save, reset), or (page, {}, the refusal). `picked`: {PARAM:
+    posted value} changed on the page and, for a Save, applied on it and still shown. `shown`: the form's {"stack": ...,
+    "values": {PARAM: ...}, "applied": {PARAM: ...}}, None for a field it does not carry. `target`: the daemon, or the
+    running stack of Save <stack>. The caller holds the radio's claim."""
+    page, seen, applied = svc.daemon_params_view(svc.DAEMON_STACK_ID, rid=rid), shown["values"], shown["applied"]
+    own = not svc._is_daemon_target(target)                                   # Save <stack>
+    if (not page or shown["stack"] != page["running"] or (own and target != page["running"]) or (action != "reset" and any(
+            seen.get(r["name"]) is None or comparable(seen[r["name"]]) != comparable(r["shown"]) for r in page["rows"]))):
+        return page, {}, ActionResult(False, f"What runs on {rid}, or its values, changed after this page was opened. Nothing "
+                                      "was changed; here are the current values.", data={"reason": STALE})
     if action == "reset":
-        return {}, ""
+        return page, {}, None
     if why := page[f"{action}_why"]:
-        return {}, why
-    out = {n: v for n, v in values.items() if comparable(v) != comparable(seen[n])}
-    return out, "" if out else f"Nothing to {action}: change a value first."
+        return page, {}, ActionResult(False, why)
+    picked = {n: v for n, v in values.items() if comparable(v) != comparable(seen[n])
+              or (action == "save" and n in applied and comparable(applied[n]) == comparable(seen[n]))}
+    return page, picked, None if picked or own else ActionResult(False, NOTHING[action])
 
 
 def _claimed(svc, target: str, rid: str, values: dict, shown: dict, action: str) -> tuple:
@@ -67,19 +95,48 @@ def _claimed(svc, target: str, rid: str, values: dict, shown: dict, action: str)
         with svc._keys_guard(action, target, ["claim." + radio_start.claim_key(svc._paths, rid)]):
             return changes(svc, target, rid, values, shown, action)
     except reslock.ResourceBusy as busy:
-        return {}, f"radio {rid} is busy ({busy}); try again"
+        return {}, {}, ActionResult(False, f"radio {rid} is busy ({busy}); try again")
+
+
+def _as_own(svc, sid: str, rid: str, page: dict, values: dict, picked: dict) -> tuple:
+    """({PARAM: value} Save <stack> hands to the save of `<sid>@<rid>`, a line per value it leaves out): the stack's two
+    frequencies when they differ; POWER and a value the radio does not report, unless `picked`."""
+    label, split = daemon_params.LABELS[sid], radio_start.split_freq(svc, sid, rid)
+    saved = {r["name"]: r["value"] for r in radio_start.params_view(svc, sid, rid)["rows"]}
+    out, lines = {}, []
+    for n, live in ((r["name"], r["live"]) for r in page["rows"]):
+        if n == "FREQ" and split:
+            lines.append(f"FREQ: not saved, {label} has RX {split[0]} and TX {split[1]}. Change them in {label}'s Settings.")
+        elif n in picked or (live and n != "POWER") or n in daemon_params.APP_SETS.get(sid, ()):
+            out[n] = values[n]
+        else:
+            lines.append(f"{n}: not changed here, {saved[n] or 'the default'}{' dBm' if n == 'POWER' else ''} stays saved.")
+    return out, lines
 
 
 def save(svc, target: str, rid: str, values: dict, shown: dict) -> ActionResult:
-    """Save on the page: the values changed on it, for the radio."""
-    out, why = _claimed(svc, target, rid, values, shown, "save")
-    return ActionResult(False, why) if why else svc.save_daemon_params(target, out, rid=rid)
+    """Save (global): what was changed or applied on the page, for the radio. Save <stack> (`target`): the shown values as the
+    running stack's own; a joined Reticulum radio is not reloaded."""
+    page, picked, refused = _claimed(svc, target, rid, values, shown, "save")
+    if refused:
+        return refused
+    lines, start = [], "start"
+    if svc._is_daemon_target(target):
+        res = svc.save_daemon_params(target, picked, rid=rid)
+        named = ": " + ", ".join(f"{n} {v.strip() or 'cleared'}" for n, v in picked.items())
+    else:
+        out, lines = _as_own(svc, target, rid, page, values, picked)
+        res, named = svc.save_daemon_params(target, out, rid=rid, reload=False), ""
+        start = "start or connect" if target in daemon_params.SAVE_ONLY else start
+    if not res.ok:
+        return res
+    return ActionResult(True, " ".join([f"{res.summary}{named}. Used from the next {start}; the radio keeps its current values.",
+                                        *lines]), data=res.data)
 
 
 def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
     """Reset on the page: clears the radio's saved values."""
-    why = _claimed(svc, target, rid, {}, shown, "reset")[1]
-    return ActionResult(False, why) if why else svc.reset_daemon_params(target, rid=rid)
+    return _claimed(svc, target, rid, {}, shown, "reset")[2] or svc.reset_daemon_params(target, rid=rid)
 
 
 def power_line(holder: str) -> str:
@@ -90,12 +147,12 @@ def power_line(holder: str) -> str:
 
 
 def to_apply(svc, target: str, rid: str, values: dict, shown: dict) -> tuple:
-    """({PARAM: canonical value}, "") Apply live sends for the page's form, or ({}, why): each is checked for the radio's chip
-    and permission before the first SET."""
-    out, why = changes(svc, target, rid, values, shown, "apply")
+    """({PARAM: canonical value}, None) Apply live sends for the page's form, or ({}, the refusal): each is checked for the
+    radio's chip and permission before the first SET."""
+    _page, out, refused = changes(svc, target, rid, values, shown, "apply")
     chip, grant = radio_start.chip_family(svc, rid) or "", radio_start.effective_high_power(svc, rid)
     top = radio_start.power_window(svc, rid)[1]
     for name, value in out.items():
         if err := daemon_control.validate_set(name, value.strip(), chip, grant, top):
-            return {}, f"{name}: {err}"
-    return {n: daemon_control.canonical_value(n, v) for n, v in out.items()}, why
+            return {}, ActionResult(False, f"{name}: {err}")
+    return {n: daemon_control.canonical_value(n, v) for n, v in out.items()}, refused

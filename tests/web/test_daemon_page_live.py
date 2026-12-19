@@ -4,7 +4,7 @@ import contextlib
 
 import pytest
 import radios_fixture
-from daemon_page_fixture import LIVE, PATH, LiveDaemon, form, page, runs
+from daemon_page_fixture import LIVE, PATH, Box, LiveDaemon, page, runs
 from htmlq import parse
 
 from lhpc.core import radio_start, radios
@@ -14,32 +14,6 @@ from lhpc.core.services import ControllerService
 ROW = (("BW", "125.0"), ("FREQ", "869.525"), ("SF", "12"))
 STALE = "changed after this page was opened"
 NO_VALUES = "The radio does not report its values."
-
-
-class Box:
-    def __init__(self, client, token, daemon, on, root):
-        self.c, self.token, self.daemon, self.on, self.root = client, token, daemon, on, root
-
-    @property
-    def live(self):
-        return self.daemon.radios["r5"]
-
-    @property
-    def row(self):
-        return dict(next(r for r in radios.load(Paths(runtime_root=self.root)).radios if r.id == "r5").dp)
-
-    def form(self, **changed):
-        return form(self.c, "r5", **changed)
-
-    def post(self, action, fields):
-        """Posts the form to `action` ("" = Save); the (text, classes) of the result shown on the page it returns to."""
-        r = self.c.post(PATH + action, data={**fields, "_csrf": self.token})
-        assert r.status_code == 302 and "dp=daemon" in r.headers["Location"], r.headers.get("Location")
-        (flash,) = parse(self.c.get(r.headers["Location"]).get_data(as_text=True)).find("p", class_="flash")
-        return flash.text, flash.classes
-
-    def button(self, text):
-        return next(b for b in page(self.c, "r5").find("button") if b.text == text)
 
 
 @pytest.fixture
@@ -88,7 +62,7 @@ def test_without_live_values_apply_is_refused_and_save_too_while_a_stack_runs(bo
     assert page(box.c, "r5").field_default("dp_FREQ") == "869.525"
     assert "The saved values; the radio does not report its own." in " ".join(box.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True).split())
     assert box.button("Apply live")["title"] == NO_VALUES + own_page and box.button("Apply live").has_attr("disabled")
-    assert box.button("Save").has_attr("disabled") is bool(stack)
+    assert box.button("Save (global)").has_attr("disabled") is bool(stack)
     assert not box.button("Reset to defaults").has_attr("disabled")
     assert box.post("/apply", box.form(CADWAIT="1400"))[0] == "Apply live: " + NO_VALUES + own_page
     text, _classes = box.post("", box.form(CADWAIT="1400"))
@@ -127,6 +101,13 @@ def test_a_stack_started_or_stopped_after_the_page_makes_it_stale(box, before, a
     text, classes = box.post(action, fields)
     assert STALE in text and "depnote-warn" in classes
     assert box.daemon.sets == [] and box.row == dict(ROW)
+
+
+@pytest.mark.parametrize("action", ["", "/apply"])
+def test_a_form_without_one_of_the_shown_values_is_stale(box, action):
+    fields = box.form(CADWAIT="1400")
+    del fields["shown_FREQ"]
+    assert STALE in box.post(action, fields)[0] and box.daemon.sets == [] and box.row == dict(ROW)
 
 
 @pytest.mark.parametrize("action", ["", "/apply", "/reset"])
@@ -189,7 +170,7 @@ def test_the_result_of_the_pages_apply_says_what_was_sent_and_that_nothing_was_s
     box.on["r5"] = stack
     svc = ControllerService(system=box.daemon.system, paths=Paths(runtime_root=box.root))
     view = svc.daemon_params_view("daemon", rid="r5")
-    shown = {"stack": view["running"], "values": {r["name"]: r["value"] for r in view["rows"]}}
+    shown = {"stack": view["running"], "values": {r["name"]: r["value"] for r in view["rows"]}, "applied": {}}
     sent = svc.apply_daemon_params("daemon", rid="r5", values={**shown["values"], **change}, shown=shown)
     assert (sent.ok, sent.data["applied"], sent.data["persisted"]) == (ok, applied, False)
     assert svc.apply_daemon_params("daemon", rid="r5").data["persisted"] is True

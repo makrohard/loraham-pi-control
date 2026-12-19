@@ -3,6 +3,7 @@
    + `stack_id`. #}
 {% if daemon_params %}
   {% set dp_pref = "dp_" %}
+  {% set save_stack = "Save " ~ (daemon_params.running_label or "stack") %}
   <details class="advcfg dparams" id="stack-daemon-params-{{ stack_id }}"{% if request.args.get('dp') == stack_id %} open data-force-open="1"{% endif %}>
     <summary>Daemon radio parameters</summary>
     {% if daemon_params.save_only %}
@@ -17,14 +18,16 @@
       effect at the stack's next start. <em>Save</em> stores; <em>Reset</em> restores defaults.</p>
     {% elif daemon_params.is_daemon %}
     <p class="muted">{% if daemon_params.live %}The values this radio uses now.{% else %}The saved values; the radio does not
-      report its own.{% endif %} <em>Apply live</em> sends what you changed to the radio at once and saves nothing; the next
-      start of a stack on it overwrites that. <em>Save</em> stores what you changed for this radio; <em>Reset</em> clears the
-      values saved for it.</p>
+      report its own.{% endif %} <em>Apply live</em> (all changes) changes the radio at once and saves nothing; the stack's next
+      start overwrites that; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next message. <em>Save (global)</em>
+      stores what you changed or applied on this page for this radio; its stacks take <code>TXMODE</code>, the
+      listen-before-talk values and <code>POWER</code> from it unless they have their own. <em>{{ save_stack }}</em> stores the
+      shown values as that stack's own. <em>Reset to defaults</em> clears the values saved for the radio and fills in the
+      defaults.</p>
     {% else %}
-    <p class="muted">The stack starts with these values. LHPC sends them to the daemon <strong>once</strong>, right after it
-      starts and before this stack's own components.{% if daemon_params.setter %} {{ daemon_params.setter }} sets the
+    <p class="muted">The stack starts with these values.{% if daemon_params.setter %} {{ daemon_params.setter }} sets the
       <span class="greyed">greyed</span> values.{% endif %} <em>Save</em> stores what you changed; <em>Apply live</em> stores it
-      too and sends the values to the running daemon now (only while the stack is running); <em>Reset</em> restores
+      too and sends the values to the running daemon now (only while the stack runs); <em>Reset</em> restores the stack's
       defaults.</p>
     {% endif %}
     {% if daemon_params.high_power and daemon_params.high_power.warn %}
@@ -49,9 +52,10 @@
           action="{{ url_for('daemon_params_save', stack_id=stack_id) }}">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
       <input type="hidden" name="radio" value="{{ daemon_params.rid }}">
-      {# what this panel showed: the daemon's page acts only while it is still so, a stack's card saves only what differs #}
+      {# what this panel showed: the daemon's page acts only while it is still so (Reset: the stack alone), a stack's card saves only what differs #}
       {% if daemon_params.is_daemon %}<input type="hidden" name="shown_stack" value="{{ daemon_params.running }}">{% endif %}
-      {% for r in daemon_params.rows %}<input type="hidden" name="shown_{{ r.name }}" value="{{ r.value }}">
+      {% for r in daemon_params.rows %}<input type="hidden" name="shown_{{ r.name }}" value="{{ r.shown if daemon_params.is_daemon else r.value }}">
+      {% if r.applied %}<input type="hidden" name="applied_{{ r.name }}" value="{{ r.shown }}">{% endif %}
       {% endfor %}
       <table class="paramgrid dptab">
         {% for r in daemon_params.rows %}
@@ -83,7 +87,12 @@
       {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
       <div class="actrow">
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
-                  {% if daemon_params.save_why %}disabled title="{{ daemon_params.save_why }}"{% endif %}>Save</button>
+                  {% if daemon_params.save_why %}disabled title="{{ daemon_params.save_why }}"{% endif %}>Save{% if daemon_params.is_daemon %} (global){% endif %}</button>
+          {% if daemon_params.is_daemon %}
+          <button type="submit" class="act" name="_slot" value="{{ _dps }}"
+                  {% if daemon_params.running %}formaction="{{ url_for('daemon_params_save', stack_id=daemon_params.running) }}"{% endif %}
+                  {% if daemon_params.save_why or not daemon_params.running %}disabled title="{{ daemon_params.save_why or 'No stack runs on this radio.' }}"{% endif %}>{{ save_stack }}</button>
+          {% endif %}
           {% if not daemon_params.save_only and not daemon_params.app_applied %}
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
                   {% if not daemon_params.can_apply %}disabled title="{{ daemon_params.apply_why or 'Available only while the stack is running' }}"{% endif %}

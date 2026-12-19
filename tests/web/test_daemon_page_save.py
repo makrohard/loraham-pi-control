@@ -1,0 +1,415 @@
+"""The daemon's "Daemon radio parameters" page stores what the operator asks for: Save (global) what was changed or applied on
+the page, for the radio; Save <stack> the shown values as the running stack's own; Reset clears the radio's values and fills
+in the defaults. Through the console's routes, against a daemon that keeps its values."""
+import tomllib
+
+import pytest
+import radios_fixture
+from daemon_page_fixture import LIVE, PATH, Box, LiveDaemon, page, runs
+from htmlq import parse
+
+from lhpc.core import commands, radios, reticulum_members
+from lhpc.core import config as cfgmod
+from lhpc.core.paths import Paths
+from lhpc.core.services import ControllerService
+
+NOTHING = "Nothing to save: change or apply a value on this page first."
+USED = "Used from the next start; the radio keeps its current values."
+BAND = {"r1": "433", "r5": "868"}
+LIVE_433 = {**LIVE, "FREQ": "433.900", "SF": "12", "BW": "125", "CR": "5", "PREAMBLE": "8", "LDRO": "AUTO", "POWER": "17"}
+
+
+class SaveBox(Box):
+    def svc(self):
+        return ControllerService(system=self.daemon.system, paths=Paths(runtime_root=self.root))
+
+    def put(self, stack, **stored):
+        cfgmod.update_stack_config(Paths(runtime_root=self.root), stack, stored, inst=commands.Instance(self.rid))
+
+    def stored(self, stack):
+        own = cfgmod.load_stack_config(Paths(runtime_root=self.root), stack, inst=commands.Instance(self.rid))
+        return {k: str(v) for k, v in own.items() if str(v)}
+
+    def card(self, stack):
+        """{PARAM: value} the stack's own card shows: what its next start uses."""
+        return {r["name"]: r["value"] for r in self.svc().daemon_params_view(stack, rid=self.rid)["rows"]}
+
+    def save_stack(self, stack, fields):
+        return self.post("", fields, stack)[0]
+
+
+@pytest.fixture
+def box(web, tmp_path, csrf, monkeypatch):
+    def make(stack, rid="r5", row=(), **live):
+        radios_fixture.write(tmp_path, (radios.Radio(rid, "one", "uputronics", BAND[rid], ce="ce1", dp=row),))
+        daemon = LiveDaemon(radios={rid: {**(LIVE if rid == "r5" else LIVE_433), **live}})
+        runs(monkeypatch, on := {rid: stack})
+        c = web(system=daemon.system)
+        return SaveBox(c, csrf(c, "/stacks?dp=daemon"), daemon, on, tmp_path, rid)
+    return make
+
+
+# ---- the buttons ----
+
+@pytest.mark.parametrize("stack, rid, label", [("kiss", "r1", "Save KISS"), ("chat", "r1", "Save Chat"), ("voice", "r1", "Save Voice"),
+                                               ("meshcom", "r1", "Save MeshCom"), ("meshcore", "r5", "Save MeshCore")])
+def test_the_second_save_button_is_the_running_stacks(box, stack, rid, label):
+    button = box(stack, rid).button(label)
+    assert button["formaction"] == f"/stacks/{stack}/daemon-params" and not button.has_attr("disabled")
+
+
+def test_under_graywolf_the_button_is_kiss(web, tmp_path, csrf, monkeypatch):
+    # the real lookup of what uses the daemon, not the fixture's
+    radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),))
+    daemon = LiveDaemon(radios={"r1": dict(LIVE_433)})
+    monkeypatch.setattr(ControllerService, "running_keys", lambda self: {"graywolf@r1", "kiss@r1"}, raising=False)
+    monkeypatch.setattr(ControllerService, "lora_clients_on", lambda self, rid: ["graywolf", "kiss"])
+    names = [b.text for b in page(web(system=daemon.system), "r1").find("button")]
+    assert "Save KISS" in names
+
+
+def test_without_a_stack_the_button_is_grey(box):
+    button = box("").button("Save stack")
+    assert button.has_attr("disabled") and button["title"] == "No stack runs on this radio." and not button.has_attr("formaction")
+
+
+def test_a_stacks_own_card_keeps_its_one_save(box):
+    body = box("kiss", "r1").c.get("/stacks/kiss/menu/stack-daemon-params-kiss?radio=r1").get_data(as_text=True)
+    doc = parse(body)
+    names = [b.text for b in doc.within(doc.find("form", action="/stacks/kiss/daemon-params")[0]).find("button")]
+    assert names == ["Save", "Apply live", "Reset to defaults"]
+
+
+# ---- Save (global) ----
+
+@pytest.mark.parametrize("stack, row, change, after", [
+    ("meshcore", (("FREQ", "868.1"),), {"CADWAIT": "1400"}, {"FREQ": "868.1", "CADWAIT": "1400"}),  # the live FREQ is not taken
+    ("kiss", (("CADWAIT", "300"),), {"CADWAIT": "500"}, {"CADWAIT": "500"}),                       # the stack's own value too
+    ("meshtastic", (), {"CADWAIT": "1500"}, {"CADWAIT": "1500"}),                                    # the daemon's default too
+    ("meshcore", (("CADWAIT", "900"),), {"CADWAIT": ""}, {}),                                        # emptied: cleared
+])
+def test_save_global_stores_the_changed_value_alone(box, stack, row, change, after):
+    b = box(stack, row=row, CADWAIT="1000")
+    if stack == "kiss":
+        b.put("kiss", dp_CADWAIT="500")
+        b.live["CADWAIT"] = "600"
+    text, classes = b.post("", b.form(**change))
+    (name, value), = change.items()
+    assert b.row == after and b.daemon.sets == [] and "depnote-ok" in classes
+    assert text == f"saved the daemon settings of r5: {name} {value or 'cleared'}. {USED}"
+
+
+def test_meshtastic_starts_with_the_default_saved_for_the_radio(box):
+    # Meshtastic's own CADWAIT is 1000; the radio's saved 1500 is also the daemon's default, and must be kept as a saved value
+    b = box("meshtastic", CADWAIT="1000")
+    radios_fixture.reticulum_backend(b.root, ["r5"], "daemon", sid="meshtastic")
+    assert b.card("meshtastic")["CADWAIT"] == "1000"
+    b.post("", b.form(CADWAIT="1500"))
+    assert b.card("meshtastic")["CADWAIT"] == "1500"
+
+
+def test_two_saves_after_each_other_keep_both_values(box):
+    b = box("meshcore")
+    b.post("", b.form(CADWAIT="1400"))
+    b.post("", b.again(CADRSSI="-80"))
+    assert b.row == {"CADWAIT": "1400", "CADRSSI": "-80"}
+
+
+def test_save_without_a_change_stores_nothing(box):
+    b = box("meshcore", row=(("SF", "9"),))
+    text, classes = b.post("", b.form())
+    assert text == NOTHING and "depnote-warn" in classes and b.row == {"SF": "9"}
+
+
+# ---- what was applied on the page ----
+
+def test_an_applied_value_is_saved_and_only_once(box):
+    b = box("meshcore", row=(("FREQ", "868.1"),))
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.post("", b.again())
+    assert b.row == {"FREQ": "868.1", "CADWAIT": "500"}
+    assert b.post("", b.again())[0] == NOTHING                        # the Save ended it
+
+
+@pytest.mark.parametrize("fsk", [False, True])
+def test_a_sync_word_the_daemon_spells_another_way_is_the_applied_one(box, fsk):
+    b = box("meshcore", row=(("SYNC", "0x2b"),) if fsk else ())
+    if not fsk:
+        b.post("/apply", b.form(SYNC="0x2b"))
+        b.live["SYNC"] = "0x2B"
+        b.post("", b.again())
+        assert b.row["SYNC"].lower() == "0x2b"
+    else:
+        b.live.update(MODE="FSK", SF="-")
+    text = b.post("/apply", b.form(CADWAIT="1400"))[0]
+    assert "applied 1/1" in text and b.daemon.sets[-1] == ("r5", "CADWAIT=1400")
+
+
+def test_a_new_visit_forgets_what_was_applied(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    assert b.post("", b.form())[0] == NOTHING and b.row == {}
+
+
+def test_applied_then_edited_stores_the_edited_value(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.post("", b.again(CADWAIT="700"))
+    assert b.row == {"CADWAIT": "700"}
+
+
+def test_an_applied_value_is_not_sent_again(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    assert b.post("/apply", b.again())[0] == "Apply live: Nothing to apply: change a value first."
+    assert b.daemon.sets == [("r5", "CADWAIT=500")]
+
+
+def test_a_second_apply_keeps_the_first_ones_value(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.post("/apply", b.again(CADRSSI="-80"))
+    b.post("", b.again())
+    assert b.row == {"CADWAIT": "500", "CADRSSI": "-80"}
+
+
+@pytest.mark.parametrize("then_apply, after", [(False, {}), (True, {"CADRSSI": "-80"})])
+def test_an_applied_value_the_radio_no_longer_has_is_not_saved(box, then_apply, after):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.live["CADWAIT"] = "700"
+    fields = b.again()
+    if then_apply:
+        b.post("/apply", {**fields, "dp_CADRSSI": "-80"})
+        b.live["CADWAIT"] = "500"                                     # and has it again: still not this page's
+        fields = b.again()
+    b.post("", fields)
+    assert b.row == after
+
+
+def test_a_value_applied_under_another_stack_is_not_saved(box):
+    b = box("kiss")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.on["r5"] = "meshcore"
+    b.post("", b.again(CADRSSI="-80"))
+    assert b.row == {"CADRSSI": "-80"}
+
+
+def test_a_value_applied_on_another_radio_is_not_saved(box):
+    b = box("meshcore", CADWAIT="500")
+    for where, row in (("r1", {}), ("r5", {"CADWAIT": "500"})):
+        b.url = f"/stacks?dp=daemon&radio=r5&applied=meshcore@{where},CADWAIT:500"
+        b.post("", b.again())
+        assert b.row == row
+
+
+def test_a_refused_set_is_not_marked_as_applied(box, monkeypatch):
+    b = box("meshcore", CADRSSI="-80")
+    real = LiveDaemon.request
+    monkeypatch.setattr(LiveDaemon, "request", lambda self, path, payload, *a: (
+        b"ERR BUSY\n" if payload.startswith(b"SET CADWAIT") else real(self, path, payload, *a)))
+    fields = b.form(CADWAIT="500", CADIDLE="300")
+    b.live["CADWAIT"] = "1500"
+    assert "PARTIAL" in b.post("/apply", fields)[0]
+    b.live["CADWAIT"] = "500"                                         # set by someone else since
+    b.post("", b.again())
+    assert b.row == {"CADIDLE": "300"}
+
+
+def test_a_refusal_keeps_the_mark_and_a_page_out_of_date_drops_it(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.post("/apply", b.again(FREQ="12"))                             # refused: not a frequency of this radio
+    assert b.again()["applied_CADWAIT"] == "500"
+    b.post("", b.again(FREQ="12"))
+    assert b.again()["applied_CADWAIT"] == "500"
+    fields = b.again()
+    b.live["CADRSSI"] = "-70"
+    assert "changed after this page was opened" in b.post("", fields)[0]
+    assert "applied_CADWAIT" not in b.again()
+
+
+# ---- Save <stack> ----
+
+def test_save_meshcore_keeps_what_was_tried_live(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(SF="9"))
+    text = b.save_stack("meshcore", b.again())
+    assert text.startswith("saved the daemon settings of meshcore@r5; ") and USED in text
+    assert "MODE, TXMODE: not saved, MeshCore sets them" in text and "POWER: not changed here, 14 dBm stays saved." in text
+    svc = b.svc()
+    svc.write_config_files("meshcore", inst=commands.Instance("r5"))
+    (path,) = [p for p in (b.root / "config" / "files").rglob("meshcore.toml")]
+    assert str(tomllib.loads(path.read_text())["radio"]["spreading_factor"]) == "9" and b.row == {}
+
+
+@pytest.mark.parametrize("change, power, named", [({"CADWAIT": "1400"}, "10", True), ({"POWER": "12"}, "12", False)])
+def test_save_kiss_takes_power_only_when_it_was_changed(box, change, power, named):
+    b = box("kiss", "r1", FREQ="433.775")
+    b.put("kiss", dp_POWER="10")                                     # waits for KISS's next start; the radio still has 17
+    text = b.save_stack("kiss", b.form(**change))
+    assert b.card("kiss")["POWER"] == power and ("POWER: not changed here, 10 dBm stays saved." in text) is named
+    assert b.card("kiss")["CADWAIT"] == change.get("CADWAIT", "1500")
+
+
+def test_an_applied_power_is_saved_with_the_stack(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(POWER="12"))
+    text = b.save_stack("meshcore", b.again())
+    assert b.card("meshcore")["POWER"] == "12" and "POWER" not in text
+
+
+def test_a_power_apply_live_skipped_is_not_saved_as_applied(box):
+    b = box("kiss", "r1", FREQ="433.775")
+    b.post("/apply", b.form(POWER="10", CADWAIT="1400"))
+    b.save_stack("kiss", b.again())
+    assert b.card("kiss")["POWER"] == "17" and b.card("kiss")["CADWAIT"] == "1400"
+
+
+def test_a_value_the_radio_does_not_report_stays_the_stacks(box):
+    b = box("meshcore", row=(("SF", "12"),), MODE="FSK", SF="-")
+    b.put("meshcore", dp_SF="8")
+    text = b.save_stack("meshcore", b.form(CADWAIT="1400"))
+    assert b.card("meshcore")["SF"] == "8" and b.card("meshcore")["CADWAIT"] == "1400"
+    assert "SF: not changed here, 8 stays saved." in text
+
+
+SPLITS = [("kiss", {"tx_freq": "433.900"}, "433.775", "433.900"),                              # RX its default
+          ("kiss", {"rx_freq": "433.800", "tx_freq": "433.900"}, "433.800", "433.900"),
+          ("kiss", {"rx_freq": "433.800"}, "433.800", "433.775"),                                # TX its default
+          ("chat", {"file_tx_freq": "433.900"}, "433.775", "433.900"),
+          ("chat", {"file_rx_freq": "433.800", "file_tx_freq": "433.900"}, "433.800", "433.900"),
+          ("chat", {"file_rx_freq": "433.800"}, "433.800", "433.775")]
+
+
+@pytest.mark.parametrize("freq", ["left", "the RX value", "433.850", "applied"])
+@pytest.mark.parametrize("stack, stored, rx, tx", SPLITS)
+def test_save_stack_never_touches_two_different_frequencies(box, stack, stored, rx, tx, freq):
+    b = box(stack, "r1")                                                         # the radio reports 433.900
+    b.put(stack, **stored)
+    fields = b.form(CADWAIT="1400")
+    if freq == "applied":
+        fields = {**fields, "dp_FREQ": "433.900", "applied_FREQ": "433.900"}
+    elif freq != "left":
+        fields["dp_FREQ"] = rx if freq == "the RX value" else freq
+    text = b.save_stack(stack, fields)
+    label = {"kiss": "KISS", "chat": "Chat"}[stack]
+    assert f"FREQ: not saved, {label} has RX {rx} and TX {tx}. Change them in {label}'s Settings." in text
+    assert {k: v for k, v in b.stored(stack).items() if "freq" in k} == stored       # absent keys stay absent
+    assert b.card(stack)["CADWAIT"] == "1400"
+
+
+@pytest.mark.parametrize("stored", [{}, {"rx": "433.8", "tx": "433.800"}], ids=["defaults", "equal, other decimals"])
+@pytest.mark.parametrize("stack, rx, tx", [("kiss", "rx_freq", "tx_freq"), ("chat", "file_rx_freq", "file_tx_freq")])
+def test_save_stack_stores_one_frequency_for_both(box, stack, rx, tx, stored):
+    b = box(stack, "r1")
+    if stored:
+        b.put(stack, **{rx: stored["rx"], tx: stored["tx"]})
+    text = b.save_stack(stack, b.form(FREQ="433.850"))
+    assert "FREQ: not saved" not in text
+    assert {k: v for k, v in b.stored(stack).items() if "freq" in k} == {rx: "433.850", tx: "433.850"}
+
+
+def test_save_meshcom_names_the_nodes_values_and_stores_power(box):
+    b = box("meshcom", "r1", POWER="14")
+    text = b.save_stack("meshcom", b.form(SF="9", POWER="12"))
+    assert "MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC, TXMODE, TXQUEUE: not saved, MeshCom's node sets them" in text
+    assert b.card("meshcom")["POWER"] == "12" and b.card("meshcom")["SF"] == "11"
+
+
+def test_a_nodes_value_the_radio_does_not_report_is_named_as_the_nodes(box):
+    text = (b := box("meshcom", "r1", MODE="FSK", SF="-")).save_stack("meshcom", b.form(CADWAIT="1400"))
+    assert "FREQ, SF, BW" in text and "SF: not changed here" not in text
+
+
+def test_save_kiss_names_a_mode_of_fsk_as_its_own(box):
+    b = box("kiss", "r1", FREQ="433.775")
+    text = b.save_stack("kiss", b.form(MODE="FSK", CADWAIT="1400"))
+    assert "MODE: not saved, KISS sets it" in text and b.card("kiss")["CADWAIT"] == "1400" and b.card("kiss")["MODE"] == "LORA"
+
+
+def test_save_reticulum_refuses_fsk(box):
+    b = box("reticulum", FREQ="868.500")
+    radios_fixture.reticulum_backend(b.root, ["r5"], "daemon")
+    assert "MODE stays LORA" in b.save_stack("reticulum", b.form(MODE="FSK", CADWAIT="1400"))
+    assert b.card("reticulum")["CADWAIT"] == "1500"
+
+
+def test_save_reticulum_on_the_daemons_page_reloads_nothing(box, monkeypatch):
+    b = box("reticulum", FREQ="868.500")
+    radios_fixture.reticulum_backend(b.root, ["r5"], "daemon")
+    asked = []
+    monkeypatch.setattr(reticulum_members, "after_save", lambda svc, target, inst: asked.append(inst.rid) or [])
+    text = b.save_stack("reticulum", b.form(CADWAIT="1400"))
+    assert asked == [] and b.card("reticulum")["CADWAIT"] == "1400" and "Used from the next start or connect;" in text
+    b.c.post("/stacks/reticulum/daemon-params", data={"_csrf": b.token, "radio": "r5", "dp_CADWAIT": "1300"})    # its own page
+    assert asked == ["r5"]
+
+
+@pytest.mark.parametrize("now", ["", "meshcore"])
+def test_save_stack_after_the_stack_changed_stores_nothing(box, now):
+    b = box("kiss")
+    fields = b.form(CADWAIT="1400")
+    b.on["r5"] = now
+    assert "changed after this page was opened" in b.save_stack("kiss", fields) and b.stored("kiss") == {}
+
+
+def test_save_stack_is_the_running_stacks_alone(box):
+    # the page showed KISS, the form is posted to Voice's save
+    b = box("kiss", "r1")
+    assert "changed after this page was opened" in b.save_stack("voice", b.form(CADWAIT="1400"))
+    assert b.stored("voice") == b.stored("kiss") == {}
+
+
+# ---- Reset ----
+
+def test_reset_fills_in_the_defaults_and_save_kiss_takes_them(box):
+    b = box("kiss", "r1", row=(("SF", "9"), ("POWER", "10")), FREQ="433.500", SF="10", POWER="17")
+    b.put("kiss", dp_POWER="5", dp_SF="7")
+    before = b.stored("kiss")
+    b.post("/reset", b.form())
+    assert b.row == {} and b.stored("kiss") == before and b.daemon.sets == []
+    fields = b.again()
+    assert (fields["dp_SF"], fields["shown_SF"]) == ("12", "10") and fields["dp_POWER"] == fields["shown_POWER"] == "17"
+    text = b.save_stack("kiss", fields)
+    assert b.card("kiss")["SF"] == "12" and b.card("kiss")["POWER"] == "5" and "POWER: not changed here, 5 dBm stays saved." in text
+
+
+def test_reset_then_save_kiss_takes_a_default_power_that_differs_from_the_live_one(box):
+    b = box("kiss", "r1", FREQ="433.775", POWER="11")
+    b.put("kiss", dp_POWER="5")
+    b.post("/reset", b.form())
+    b.save_stack("kiss", b.again())
+    assert b.card("kiss")["POWER"] == "17"
+
+
+def test_reset_then_apply_live_sends_the_defaults(box):
+    b = box("meshcore", CADWAIT="900")
+    b.post("/reset", b.form())
+    b.post("/apply", b.again())
+    assert ("r5", "CADWAIT=1500") in b.daemon.sets and ("r5", "SF=12") in b.daemon.sets
+
+
+def test_reset_forgets_what_was_applied(box):
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    b.post("/reset", b.again())
+    assert "applied_CADWAIT" not in b.again()
+
+
+# ---- back to the page's own address ----
+
+@pytest.mark.parametrize("button, query", [("Apply live", "applied="), ("Save (global)", ""), ("Save MeshCore", ""),
+                                           ("Reset to defaults", "reset=1")])
+def test_every_button_returns_to_the_pages_own_address(box, button, query):
+    b = box("meshcore")
+    url = "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r5"
+    doc = parse(b.c.get(url).get_data(as_text=True))
+    b1 = next(x for x in doc.within(doc.find("form", action=PATH)[0]).find("button") if x.text == button)
+    fields = {**b.form(CADWAIT="1400"), "return": url, "_slot": b1["value"], "_csrf": b.token}
+    r = b.c.post(b1["formaction"] if b1.has_attr("formaction") else PATH, data=fields)
+    back = r.headers["Location"]
+    assert back.startswith(url) and query in back
+    if query:                                                         # and the page there carries it on
+        fields = {n: v for n, v in ((h["name"], h["value"]) for h in parse(b.c.get(back).get_data(as_text=True)).find("input"))}
+        assert fields.get("applied_CADWAIT") == "1400" if query == "applied=" else fields["dp_CADWAIT"] == "1500"

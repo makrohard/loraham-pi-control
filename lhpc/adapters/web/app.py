@@ -316,7 +316,8 @@ def _open_first_details(html: str) -> str:
 
 class _FormScan(HTMLParser):
     """The POST forms of a rendered page: (action, {hidden field: [values]}, {submitter (name, value)}). F28: submitter-
-    aware: a submit button inside the form, or outside it naming the form (`form="<id>"`), is one of its submitters."""
+    aware: a submit button inside the form, or outside it naming the form (`form="<id>"`), is one of its submitters. A
+    button's `formaction` is one more target: the same hidden fields, that button."""
 
     def __init__(self):
         super().__init__()
@@ -338,6 +339,8 @@ class _FormScan(HTMLParser):
             pair = (a.get("name") or "", a.get("value") or "")
             if a.get("form"):
                 self._ext_submitters.append((a["form"], pair))
+            elif self._open and a.get("formaction"):
+                self.forms.insert(-1, (a["formaction"], self.forms[-1][1], {pair}))
             elif self._open:
                 self.forms[-1][2].add(pair)
 
@@ -416,7 +419,8 @@ def _open_result_nodes(html: str) -> str:
 
 # U4: the Stacks redirect's query keys that only navigate; any other (`pw=` one-time passphrase, `bad=`
 # marked fields) carries what the Stacks page shows once, so that redirect is kept.
-_NAV_KEYS = frozenset({"open", "cfg", "dp", "inst", "fw", "comp", "wsg", "radio"})
+_DP_KEYS = ("applied", "reset")           # what an action of the daemon's radio page hands to the page it returns to
+_NAV_KEYS = frozenset({"open", "cfg", "dp", "inst", "fw", "comp", "wsg", "radio", *_DP_KEYS})
 
 
 def _row_needs_body(inline: bool, only_sid) -> bool:
@@ -1447,9 +1451,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     "needs_build_deps": [c for c in service.unbuilt_build_deps(stack.id)
                                          if dict(_sr[0]).get(c, "").startswith("not built")],
                     # UI-REORG s1/s3: in the daemon's Settings the panel follows the Settings switch: ITS radio
-                    "daemon_params": service.daemon_params_view(stack.id, rid=(
+                    "daemon_params": _daemon_page.returned(service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
-                        else _dp_rid(stack.id, _live_radios, _view_inst))),
+                        else _dp_rid(stack.id, _live_radios, _view_inst))), request.args),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
                     # K5: any instance's marker, with that instance's own button; not twice beside its settings view
@@ -2031,7 +2035,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             menus = _owner_menus(owner)[1]
         if stack_owner is None and not _submenus.chain(menus, dest):
             return ""                                                      # not this owner's action
-        return url_for("menu_page", owner=owner, mid=level_id, radio=radio or want or None) + "#" + level_id
+        return url_for("menu_page", owner=owner, mid=level_id, radio=radio or want or None,
+                       **{k: action_query[k][0] for k in _DP_KEYS if k in action_query}) + "#" + level_id
 
     def _stacks_fallback(query: dict, dest: str) -> str:
         """K4 / ERRATA-UI-v5-1: a POST from a level page that does not return there lands on the Stacks
@@ -2943,22 +2948,29 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         _api_radio(rid)                                  # a rid that is no enabled radio: a 404 by name
         return rid, {name: request.form.get("dp_" + name, "") for name in _dp.ALL_PARAMS}
 
-    def _shown_params() -> dict:
+    def _shown_params(prefix: str = "shown_") -> dict:
         """{PARAM: value} the panel showed when its form was made (its hidden `shown_<PARAM>` fields)."""
         from lhpc.core import daemon_params as _dp
-        return {n: v for n in _dp.ALL_PARAMS if (v := request.form.get("shown_" + n)) is not None}
+        return {n: v for n in _dp.ALL_PARAMS if (v := request.form.get(prefix + n)) is not None}
 
     def _daemon_page_form(stack_id: str) -> dict | None:
         """What the daemon's page showed when its form was made (core/daemon_page.py); None for a client stack's card."""
-        if not service._is_daemon_target(stack_id):
+        if not service._is_daemon_target(stack_id) and "shown_stack" not in request.form:
             return None
-        return {"stack": request.form.get("shown_stack"), "values": _shown_params()}
+        return {"stack": request.form.get("shown_stack"), "values": _shown_params(), "applied": _shown_params("applied_")}
 
-    def _dp_back(stack_id: str, rid: str):
+    def _daemon_page_back(rid: str, shown: dict, result, sent: dict | None = None):
+        """Back to the daemon's page. The values applied on it (with `sent`, an Apply's) stay marked until a Save or a Reset
+        is done or the page is out of date."""
+        over = result.data.get("reason") == _daemon_page.STALE or (sent is None and result.ok)
+        return _dp_back(service.DAEMON_STACK_ID, rid, applied=None if over else _daemon_page.hand_on(shown, rid, sent or {}) or None,
+                        reset="1" if request.endpoint == "daemon_params_reset" and result.ok else None)
+
+    def _dp_back(stack_id: str, rid: str, **page):
         # TARGET-SPECIFIC: reopen ONLY this stack's row + its daemon-params panel (never every
         # daemon panel on the page). `dp=<stack_id>` opens just the matching per-stack panel; the
         # `open=<stack_id>` forces the row and the anchor scrolls to it.
-        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id)    # W3, K8d: always its radio
+        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id, **page)   # W3, K8d: always its radio
                         + "#stack-daemon-params-" + stack_id)
 
     @app.get("/api/gps")
@@ -3258,7 +3270,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         result = (_daemon_page.save(service, stack_id, rid, values, shown) if shown
                   else service.save_daemon_params(stack_id, values, rid=rid, shown=_shown_params()))
         flash(result.summary, "ok" if result.ok else "warn")
-        return _dp_back(stack_id, rid)
+        return _daemon_page_back(rid, shown, result) if shown else _dp_back(stack_id, rid)
 
     @app.post("/stacks/<stack_id>/daemon-params/apply")
     def daemon_params_apply(stack_id: str):
@@ -3271,7 +3283,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             result = service.apply_daemon_params(stack_id, rid=rid, values=values, shown=shown)
             flash("; ".join(["Apply live: " + result.summary, *(d for d in result.details if d != result.summary)]),
                   "ok" if result.ok and not result.data.get("at_start") else "warn")
-            return _dp_back(stack_id, rid)
+            return _daemon_page_back(rid, shown, result, {n: values[n] for n in result.data.get("applied", ())})
         save = service.save_daemon_params(stack_id, values, rid=rid, shown=_shown_params())   # persist first
         if not save.ok:
             flash(save.summary, "warn")
@@ -3295,7 +3307,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         result = (_daemon_page.reset(service, stack_id, rid, shown) if shown
                   else service.reset_daemon_params(stack_id, rid=rid))
         flash(result.summary, "ok" if result.ok else "warn")
-        return _dp_back(stack_id, rid)
+        return _daemon_page_back(rid, shown, result) if shown else _dp_back(stack_id, rid)
 
     def _meshcore_name_fields() -> str:
         """F26: the Settings form fields of the chat node name and the repeater node name, comma-joined (`?bad=`)."""

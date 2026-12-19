@@ -1,10 +1,11 @@
 """The daemon's own radio settings page in web tests: a daemon per radio that keeps what it is sent (`LiveDaemon`), the page's
-form as a browser posts it (`form`), and a client stack that runs on a radio (`runs`)."""
+form as a browser posts it (`form`), a client stack that runs on a radio (`runs`), and all of it for one radio (`Box`)."""
 import dataclasses
 
 from htmlq import parse
 
-from lhpc.core import radio_start
+from lhpc.core import radio_start, radios
+from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
@@ -50,15 +51,15 @@ def _fields(live, names):
     return " ".join(f"{n}={live[n]}" for n in names)
 
 
-def page(client, rid):
-    """The page's form on radio `rid`, as an htmlq scope."""
-    doc = parse(client.get(f"/stacks?dp=daemon&radio={rid}").get_data(as_text=True))
+def page(client, rid, url=""):
+    """The page's form on radio `rid` (or at `url`, where an action returned to), as an htmlq scope."""
+    doc = parse(client.get(url or f"/stacks?dp=daemon&radio={rid}").get_data(as_text=True))
     return doc.within(doc.find("form", action=PATH)[0])
 
 
-def form(client, rid, **changed):
+def form(client, rid, url="", **changed):
     """Every field the form of `rid`'s page posts, with the `dp_<PARAM>` of `changed` typed over them."""
-    doc = page(client, rid)
+    doc = page(client, rid, url)
     names = [el["name"] for tag in ("input", "select") for el in doc.find(tag) if el["name"]]
     return {**{n: doc.field_default(n) or "" for n in names}, **{f"dp_{k}": v for k, v in changed.items()}}
 
@@ -68,3 +69,37 @@ def runs(monkeypatch, on):
     monkeypatch.setattr(ControllerService, "lora_clients_on", lambda self, rid: [on[rid]] if on.get(rid) else [])
     monkeypatch.setattr(radio_start, "radio_clients", lambda svc, rid, sid: (
         [f"{on[rid]}@{rid}"] if on.get(rid) and on[rid] != sid else [], on.get(rid) == sid))
+
+
+class Box:
+    """The page of radio `rid` in a browser: `on[rid]` the stack that runs there, `row` the radio's saved values."""
+
+    def __init__(self, client, token, daemon, on, root, rid="r5"):
+        self.c, self.token, self.daemon, self.on, self.root, self.rid, self.url = client, token, daemon, on, root, rid, ""
+
+    @property
+    def live(self):
+        return self.daemon.radios[self.rid]
+
+    @property
+    def row(self):
+        return dict(next(r for r in radios.load(Paths(runtime_root=self.root)).radios if r.id == self.rid).dp)
+
+    def form(self, **changed):
+        """The form of the page opened now."""
+        return form(self.c, self.rid, **changed)
+
+    def again(self, **changed):
+        """The form of the page the last action returned to."""
+        return form(self.c, self.rid, self.url, **changed)
+
+    def post(self, action, fields, stack="daemon"):
+        """Posts the form to `action` ("" = Save) of `stack`; the (text, classes) of the result on the page it returns to."""
+        r = self.c.post(f"/stacks/{stack}/daemon-params{action}", data={**fields, "_csrf": self.token})
+        assert r.status_code == 302 and "dp=daemon" in r.headers["Location"], r.headers.get("Location")
+        self.url = r.headers["Location"]
+        (flash,) = parse(self.c.get(self.url).get_data(as_text=True)).find("p", class_="flash")
+        return flash.text, flash.classes
+
+    def button(self, text):
+        return next(b for b in page(self.c, self.rid).find("button") if b.text == text)

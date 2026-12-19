@@ -860,11 +860,11 @@ def power_window(svc, rid: str, sid: str = "") -> tuple:
     return model.power_default_dbm, None if "POWER" in daemon_params.OWN_KEYS.get(sid, {}) else model.power_max_dbm
 
 
-def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=None, inherited=None, pwin=(None, None)) -> tuple:
+def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, inherited=None, pwin=(None, None)) -> tuple:
     """The daemon-param edits of a settings save, ({PARAM: canonical value, or "" to clear}, ""), or ({}, why): a
-    param not in `values` is left out; a blank clears; a value is validated for the chip, then canonicalised, and one
-    equal to what it inherits (`inherited`, an instance's: its radio's row; else its default) clears. A radio's save (`shown`: the values its panel shows) keeps only what the operator
-    changed, a default included; a value as shown stays inherited (G1-C21 B2)."""
+    param not in `values` is left out; a blank clears; a value is validated for the chip, then canonicalised. A radio's
+    save keeps each value, a default included; an instance's (`inherited`: what it inherits) clears one equal to what it
+    would get anyway, its default else."""
     out = {}
     for name in daemon_params.ALL_PARAMS:
         if name not in values:
@@ -873,10 +873,8 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=N
         if raw and (err := daemon_control.validate_set(name, raw, chip, high_power, pwin[1])):
             return {}, f"{name}: {err}"
         canon = daemon_control.canonical_value(name, raw) if raw else ""
-        if shown is None:
-            out[name] = "" if canon == (inherited or {}).get(name, daemon_params.default_value(sid, band, name, pwin[0])) else canon
-        elif not raw or canon != shown.get(name, daemon_params.default_value(sid, band, name, pwin[0])):
-            out[name] = canon
+        same = inherited is not None and canon == inherited.get(name, daemon_params.default_value(sid, band, name, pwin[0]))
+        out[name] = "" if same else canon
     return out, ""
 
 
@@ -885,6 +883,18 @@ def _own_row(svc, sid: str, key: str) -> tuple:
     kind, name = ("file" if key.startswith("file_") else "run"), key.removeprefix("file_")
     comp, param, _err = svc._param_ref(sid, kind, name)
     return param, svc._scoped_key(kind[0], comp.id, name)
+
+
+def split_freq(svc, sid: str, rid: str) -> tuple:
+    """(RX, TX) of instance `<sid>@<rid>`, each stored or default, when the two differ; () for one frequency."""
+    if sid not in daemon_params.TX_KEY:
+        return ()
+    both = []
+    for key in (daemon_params.OWN_KEYS[sid]["FREQ"], daemon_params.TX_KEY[sid]):
+        kind, name = ("file" if key.startswith("file_") else "run"), key.removeprefix("file_")
+        comp, _param, _err = svc._param_ref(sid, kind, name)
+        both.append(svc._resolved_param_value(sid, kind, comp.id, name, inst=commands.Instance(rid)))
+    return tuple(both) if len({daemon_control.comparable(v) for v in both}) == 2 else ()
 
 
 def instance_dp(svc, sid: str, rid: str) -> dict:
@@ -1053,7 +1063,8 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
     if is_daemon:
         return set_row_dp(svc, rid, None, (target, values))
     left = [n for n in values if n in daemon_params.APP_SETS.get(sid, ())]
-    note = "; ".join(f"{n}: not saved, {daemon_params.setter(sid)} sets it" for n in left if str(values[n]).strip())
+    named = [n for n in left if str(values[n]).strip()]
+    note = f"{', '.join(named)}: not saved, {daemon_params.setter(sid)} sets {'them' if named[1:] else 'it'}" if named else ""
     values = {n: v for n, v in values.items() if n not in left}
     if note and not values:
         return ActionResult(False, note)
@@ -1097,14 +1108,12 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
 
 def _radio_updates(svc, target: str, rid: str, values: dict) -> tuple:
     """(updates, why) of a radio's save, judged on the list as it reads under its lock (G1-C21 B1): the radio's band,
-    chip and high-power permission, and the values its panel shows."""
+    chip and high-power permission."""
     _inst, band, why = daemon_radio(svc, rid)
     if why:
         return {}, f"Cannot save the settings of {rid}: {why}"
-    sid = svc._owner_stack_id(target)
-    shown = row_dp(svc, rid)
-    return dp_updates(svc, sid, band, values, svc.radio_chip_family(rid), effective_high_power(svc, rid),
-                      {k: daemon_control.canonical_value(k, str(v)) for k, v in shown.items()}, pwin=power_window(svc, rid))
+    return dp_updates(svc, svc._owner_stack_id(target), band, values, svc.radio_chip_family(rid), effective_high_power(svc, rid),
+                      pwin=power_window(svc, rid))
 
 
 def effective_high_power(svc, rid: str) -> bool:

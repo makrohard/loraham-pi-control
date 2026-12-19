@@ -364,17 +364,17 @@ class DaemonParamsMixin:
         return daemon_page.add_live(self, rid, page) if page.get("is_daemon") else page
 
     @invalidates_snapshot
-    def save_daemon_params(self, target: str, values: dict, *, rid: str, shown: dict | None = None) -> ActionResult:
+    def save_daemon_params(self, target: str, values: dict, *, rid: str, shown: dict | None = None, reload: bool = True) -> ActionResult:
         """Persist `target`'s daemon params on radio `rid` (radio_start.save_params): the daemon's own into
         rid's row, a client stack's into its instance set `<sid>@<rid>`. A param NOT in `values` is left unchanged; a
         BLANK clears it; a value is validated for rid's chip and grant, then canonicalised (`fsk` -> `FSK`). Never
         applies live — but a changed section of a radio joined to the running Reticulum node reloads its interface
-        (the same reload as a Config save, reticulum_members.after_save)."""
+        (the same reload as a Config save, reticulum_members.after_save), unless `reload` is False."""
         from . import commands, reticulum_members
         if not self._has_daemon_params(target):
             return ActionResult(False, f"{target} has no configurable daemon parameters")
         res = radio_start.save_params(self, target, rid, values, shown)
-        lines = reticulum_members.after_save(self, target, commands.Instance(rid)) if res.data.get("changed") else []
+        lines = reticulum_members.after_save(self, target, commands.Instance(rid)) if reload and res.data.get("changed") else []
         return ActionResult(res.ok, "; ".join([res.summary, *(ln.strip() for ln in lines)]), details=lines,
                             data=res.data) if lines else res
 
@@ -425,10 +425,10 @@ class DaemonParamsMixin:
                 if not daemon_control.read_view(self._system, radio_start.daemon_key(self, rid)).reachable:
                     return ActionResult(False, radio_start.socket_refusal(self._paths, b, rid) or f"{rid}'s daemon is not running — start it first",
                                         data={"band": b, "rid": rid, "persisted": persisted})
-                applies, why = ((self._daemon_param_applies(sid, rid), "") if persisted      # the app puts an at-start value back
-                                else daemon_page.to_apply(self, target, rid, values, shown))
-                if why:
-                    return ActionResult(False, why, data={"band": b, "rid": rid, "persisted": persisted})
+                applies, refused = ((self._daemon_param_applies(sid, rid), None) if persisted      # the app puts an at-start value back
+                                    else daemon_page.to_apply(self, target, rid, values, shown))
+                if refused:
+                    return ActionResult(False, refused.summary, data={"band": b, "rid": rid, "persisted": persisted, **refused.data})
                 held = {o: [n for n in daemon_params.AT_START.get(o.partition("@")[0], ()) if not is_daemon or n == "POWER"]
                         for o in (others if is_daemon else [f"{sid}@{rid}"])}
                 holder = next((o for o, names in held.items() if names), "")
