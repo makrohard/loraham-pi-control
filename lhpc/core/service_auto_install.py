@@ -27,7 +27,7 @@ from .snapshot_memo import invalidates_snapshot
 # hands it to its builds and tests as `should_cancel`.
 _auto_install_abort = AbortFlag()
 
-# Named in the refusals that ask for an acknowledgement.
+# The command `_recover_cmd_hint` adds.
 _RECOVER_CMD = "lhpc auto-install --recover"
 
 
@@ -621,7 +621,7 @@ class AutoInstallOpsMixin:
                                 pid, child_ident,
                                 "job tracking failed and the run may still be running")
                         return None, settle_gone(err)
-                    # No identity or no binding: `_terminate_unobserved` says whether the child's end is proven.
+                    # No identity or no binding: stop the child, see whether its end is proven.
                     if life._terminate_unobserved(pid, child_ident):
                         return None, settle_gone(
                             "the started auto-install run could not be tracked — it was stopped")
@@ -742,8 +742,8 @@ class AutoInstallOpsMixin:
 
     def _auto_install_selection_errors(self, scope, selection) -> list:
         """Why the selection is refused ([] = ok): an unknown stack, a channel it does not offer, tests or a channel
-        switch a binary row cannot do, TX without install and tests, a shared checkout selected in part, a dependency
-        neither selected nor ready."""
+        switch a binary row cannot do, TX on a stack without a TX test or without install and tests, a shared checkout
+        selected in part, a dependency neither selected nor ready."""
         errs: list = []
         ids = {st.id for st, _ in scope}
         for sid, sel in selection.items():
@@ -1116,8 +1116,7 @@ class AutoInstallOpsMixin:
                             continue
                         emit(f"  [skip] {st.id}: optional GUI component(s) not installable here: "
                              f"{', '.join(w.skipped)} — {GUI_MISSING_HINT}")
-                    # Binary row: the artifact is downloaded instead of adopting and building sources; a failure blocks
-                    # the row and names the way on.
+                    # Binary row: the artifact is downloaded in place of the sources it covers; a failure blocks it.
                     if selection[st.id].get("version") == self.BINARY_CHANNEL:
                         emit(f"==== {st.id}: binary channel ====")
                         r["status"] = "downloading"
@@ -1574,7 +1573,8 @@ class AutoInstallOpsMixin:
 
     def _auto_install_scope(self) -> list:
         """(stack, StackWork) for the stacks of the manifest, in dependency order (depends_on + build_requires). A
-        package-managed stack without sources has its row too, and optional components are included."""
+        package-managed stack without sources has its row too. Optional components are included; one whose GUI toolkit
+        is missing is only named in `skipped`."""
         stacks = list(instances.stacks_in_use(self))
         by_comp = {c.id: st.id for st in stacks for c in st.components}
         edges = {st.id: set() for st in stacks}
@@ -1645,5 +1645,5 @@ class AutoInstallOpsMixin:
                 if not ai_mod.clear_reservation(self._paths):
                     fails.append("auto-install-start reservation")
                 if fails:
-                # what is left blocks the next run; the driver reads this flag for its result
+                    # what is left blocks the next run; the driver reads this flag for its result
                     self._lock_state.auto_install_cleanup_failed = " + ".join(fails)
