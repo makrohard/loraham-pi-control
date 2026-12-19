@@ -284,8 +284,8 @@ class _Request:
 def test_the_radio_route_reads_only_classified_fields(monkeypatch):
     """openHop's `update_radio_config`, called with an empty request, with every user field and with
     every user and radio field: it reads exactly the classified fields, stores a radio field with
-    the conversion the guard compares with, and never touches a radio value the request does not
-    name. An openHop whose route reads one more field fails here until it is classified."""
+    the conversion the guard compares with, and changes nothing LHPC owns when the request names
+    no radio field. An openHop whose route reads one more field fails here until it is classified."""
     pytest.importorskip("repeater.main")
     from types import SimpleNamespace
 
@@ -300,28 +300,31 @@ def test_the_radio_route_reads_only_classified_fields(monkeypatch):
         api._set_cors_headers = lambda: None
         body = _Request(fields)
         monkeypatch.setattr(cherrypy, "request", SimpleNamespace(method="POST", json=body))
-        return api.update_radio_config(), body.read, api.config["radio"]
+        return api.update_radio_config(), body.read, api.config
+
+    def owned(conf):
+        return guards.owned_view(conf, True, KEY)
 
     user = {"tx_delay_factor": 1, "direct_tx_delay_factor": 1, "rx_delay_base": 1, "node_name": "R",
             "owner_info": "o", "latitude": 1, "longitude": 1, "max_flood_hops": 3,
             "flood_advert_interval_hours": 3, "advert_interval_minutes": 1,
             "direct_advert_interval_hours": 1, "path_hash_mode": 1, "loop_detect": "off"}
-    radio = {"frequency": "868100000.4", "tx_power": "10", "bandwidth": "125000.0",
+    radio = {"frequency": "868100000.6", "tx_power": "10", "bandwidth": "125000.6",
              "spreading_factor": "7", "coding_rate": "5", "preamble_length": "32.0"}
     assert set(user) == set(guards.RADIO_ROUTE_USER) and set(radio) == set(guards.RADIO_FIELDS)
     classified = {*user, *radio, *guards.RADIO_ROUTE_REMOVED, "radio_id"}
 
-    _answer, read, stored = call({})
-    assert read == classified and stored == _conf()["radio"]
+    _answer, read, conf = call({})
+    assert read == classified and owned(conf) == owned(_conf())
 
-    answer, _read, stored = call(user)
+    answer, _read, conf = call(user)
     assert answer["success"], answer
-    assert stored == _conf()["radio"]
+    assert owned(conf) == owned(_conf())
 
-    answer, read, stored = call(user | radio)
+    answer, read, conf = call(user | radio)
     assert answer["success"], answer
     assert read == classified
-    assert stored == {key: guards.RADIO_FIELDS[key](value) for key, value in radio.items()}
+    assert conf["radio"] == {key: guards.RADIO_FIELDS[key](value) for key, value in radio.items()}
 
 
 def test_a_failing_upstream_open_releases_the_slot_at_once(installed, monkeypatch):
