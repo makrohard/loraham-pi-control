@@ -32,7 +32,7 @@ def test_k8_an_instance_plans_on_its_radios_band(svc, op, inst, caller, band):
 
 
 @pytest.mark.parametrize("inst", [Instance("r2"), Instance("r2", band="868")])
-def test_k8_a_stop_of_kiss_at_r2_addresses_r2_alone_beside_an_ambient_433(svc, monkeypatch, inst):
+def test_k8_a_stop_of_kiss_at_r2_addresses_r2_alone_beside_an_ambient_433(svc, monkeypatch, inst, tmp_path):
     # G1-K8D1: the stop needs no band rule: it addresses the instance by its rid, token and endpoints (r1 on 433 runs)
     stops = []
 
@@ -44,7 +44,7 @@ def test_k8_a_stop_of_kiss_at_r2_addresses_r2_alone_beside_an_ambient_433(svc, m
     monkeypatch.setattr(instances, "instance_runs", lambda s, c, i, band: i.rid in ("r1", "r2"))
     assert svc.stop("kiss", apply=True, band="433", inst=inst).ok
     assert stops == [("loraham-kiss-serial", "r2", (), ("state/r2/loraham_kiss",)),
-                     ("loraham-kiss-tnc", "r2", ("--data-socket", "/tmp/loraf-r2.sock"), ("127.0.0.1:8134",))], stops
+                     ("loraham-kiss-tnc", "r2", ("--data-socket", f"{tmp_path}/state/loraham/loraf-r2.sock"), ("127.0.0.1:8134",))], stops
 
 
 @pytest.mark.parametrize("op", ["start", "restart"])
@@ -89,7 +89,7 @@ def test_k8_the_started_tnc_of_kiss_at_r2_runs_on_r2s_band_and_sockets(tmp_path,
     (log, argv), = [s for s in spawned if s[1][0].endswith("loraham-kiss-tnc")]
     flags = {f: argv[argv.index(f) + 1] for f in ("--rx-freq", "--data-socket", "--conf-socket")}
     assert (log, flags) == ("start-loraham-kiss-tnc-868-r2.log", {"--rx-freq": "869.525",
-                            "--data-socket": "/tmp/loraf-r2.sock", "--conf-socket": "/tmp/loraconf-r2.sock"})
+                            "--data-socket": f"{tmp_path}/state/loraham/loraf-r2.sock", "--conf-socket": f"{tmp_path}/state/loraham/loraconf-r2.sock"})
 
 
 def test_k8d_graywolf_on_r2_is_not_refused_by_kiss_running_on_r1(tmp_path, monkeypatch, set_call):

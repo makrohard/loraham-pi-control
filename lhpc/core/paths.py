@@ -12,8 +12,8 @@ CONTAINMENT: LHPC never reads or writes outside the runtime root. Exactly two
 deliberate boundary crossings exist and are allowlisted:
   1. the `~` expansion of the runtime-root setting itself (below) — it DEFINES the
      root, so it is in-root by definition;
-  2. CLIENT connects to the external LoRaHAM daemon's own /tmp IPC sockets
-     (daemon_control/lifecycle) — the daemon creates and owns those; LHPC performs
+  2. CLIENT connects to the sockets of a daemon systemd runs, in /run/loraham
+     (daemon_control/lifecycle) — that daemon creates and owns those; LHPC performs
      no file operation there.
 Everything else — sources, builds, venvs, configs, secrets, logs, markers, the
 socat PTY — lives under the runtime root; a configured adopt_search_root must lie
@@ -42,6 +42,12 @@ class Paths:
     @property
     def runtime_root_exists(self) -> bool:
         return self.runtime_root.is_dir()
+
+    @property
+    def daemon_dir(self) -> str:
+        """The folder of the sockets of the daemon LHPC starts: the manifest gives it to the daemon
+        (LORAHAM_SOCKET_DIR) and to every client."""
+        return str(self.runtime_root / "state" / "loraham")
 
     @functools.cached_property
     def _root_real(self) -> Path:

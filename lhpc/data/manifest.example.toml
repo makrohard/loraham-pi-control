@@ -69,10 +69,10 @@ main = "loraham-daemon"
   # Structured (shell-free) execution (W7-9: the daemon has no `run` shorthand; run_argv is its only command).
   run_argv = ["loraham_daemon/loraham_daemon", "--radio", "{param:radio}", "--hw", "{param:hw}", "--tx-mode", "{param:txmode}", "--cad-monitor", "{param:cadmon}", "--cad-rssi", "{param:cadrssi}", "{param:hipower}", "--ocp", "{param:ocp}", "{param:rf_log}", "{param:rflog_path}", "{param:id}", "{param:usb_port}"]
   run_cwd = "{source}"
-  # v112 sockets default to /run/loraham (systemd, tmpfiles-provisioned). lhpc runs the daemon DIRECT
-  # as a user, so point its sockets at /tmp — the daemon has no /tmp fallback of its own, and all
-  # clients prefer /run/loraham then fall back to /tmp. LORAHAM_RUNTIME_DIR keeps the locks in-root.
-  run_env = { LORAHAM_RUNTIME_DIR = "{runtime}/state/loraham", LORAHAM_SOCKET_DIR = "/tmp" }
+  # The daemon's own default is /run/loraham (systemd, tmpfiles-provisioned). lhpc runs it DIRECT as a
+  # user, so its sockets and its locks go to the private folder the mkdir step below makes; every client
+  # is given its socket paths there.
+  run_env = { LORAHAM_RUNTIME_DIR = "{runtime}/state/loraham", LORAHAM_SOCKET_DIR = "{runtime}/state/loraham" }
   # build.sh consumes the RadioLib checkout as the sibling src/RadioLib — a hard BUILD-time
   # dependency (not "optional"): update includes it, uninstall refuses to remove it while
   # the daemon source is installed. RADIOLIB_DIR pins the build to the MANAGED in-root
@@ -210,7 +210,7 @@ main = "loraham-daemon"
     # bands are live depends on the chosen --radio). Readiness is used by the monitor.
     [[stack.component.endpoint]]
     kind = "unix"
-    address = "/tmp/loraconf-{rid}.sock"
+    address = "state/loraham/loraconf-{rid}.sock"
     role = "data"
     readiness = "daemon-status"
     description = "Each enabled radio's CONF/status socket (stage L5: one per row of the hardware list)."
@@ -322,7 +322,7 @@ main = "loraham-chat"
   name = "LoRaHAM Chat"
   kind = "service"
   band = "433"
-  # 433-only. The daemon LHPC runs serves its sockets in /tmp (LORAHAM_SOCKET_DIR): chat is
+  # 433-only. The daemon LHPC runs serves its sockets in state/loraham (LORAHAM_SOCKET_DIR): chat is
   # given both on its command line (chat >= daemon 1.3.0 takes --data-socket/--conf-socket and uses
   # them at every open), so it talks to that daemon, and the data socket names its instance.
   purpose = "Interactive APRS/chat TUI using the daemon (manual-first)."
@@ -397,7 +397,7 @@ main = "loraham-chat"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/lora-{rid}.sock"
+    default = "{runtime}/state/loraham/lora-{rid}.sock"
     label = "Daemon raw data socket"
     advanced = true
     [[stack.component.param]]
@@ -405,7 +405,7 @@ main = "loraham-chat"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket"
     advanced = true
     [stack.component.process]
@@ -488,7 +488,7 @@ main = "loraham-voice"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/lora-{rid}.sock"
+    default = "{runtime}/state/loraham/lora-{rid}.sock"
     label = "Daemon raw data socket (this instance's radio)"
     advanced = true
 
@@ -497,7 +497,7 @@ main = "loraham-voice"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket (this instance's radio)"
     advanced = true
 
@@ -682,7 +682,7 @@ main = "loraham-voice"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/lora-{rid}.sock"
+    default = "{runtime}/state/loraham/lora-{rid}.sock"
     label = "Daemon raw data socket (this instance's radio)"
     advanced = true
 
@@ -691,7 +691,7 @@ main = "loraham-voice"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket (this instance's radio)"
     advanced = true
 
@@ -797,7 +797,7 @@ main = "loraham-kiss-tnc"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/loraf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraf-{rid}.sock"
     label = "Daemon data socket"
     advanced = true
     [[stack.component.param]]
@@ -805,7 +805,7 @@ main = "loraham-kiss-tnc"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket"
     advanced = true
     [[stack.component.param]]
@@ -1795,7 +1795,7 @@ main = "meshtastic"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket (this instance's radio)"
     advanced = true
 
@@ -1804,7 +1804,7 @@ main = "meshtastic"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/loraf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraf-{rid}.sock"
     label = "Daemon framed data socket (this instance's radio)"
     advanced = true
 
@@ -1943,7 +1943,7 @@ main = "meshcom-qemu"
     kind = "str"
     validator = "path"
     arg = "--data-socket"
-    default = "/tmp/loraf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraf-{rid}.sock"
     label = "Daemon framed data socket (this instance's radio)"
     advanced = true
 
@@ -1952,7 +1952,7 @@ main = "meshcom-qemu"
     kind = "str"
     validator = "path"
     arg = "--conf-socket"
-    default = "/tmp/loraconf-{rid}.sock"
+    default = "{runtime}/state/loraham/loraconf-{rid}.sock"
     label = "Daemon config socket (this instance's radio)"
     advanced = true
 
@@ -2617,7 +2617,7 @@ main = "meshcore-node"
       section = "radio"
       kind = "str"
       validator = "path"
-      default = "/tmp/loraf-{rid}.sock"
+      default = "{runtime}/state/loraham/loraf-{rid}.sock"
       label = "Daemon framed data socket (this instance's radio)"
       hidden = true
       [[stack.component.config_file.param]]
@@ -2626,7 +2626,7 @@ main = "meshcore-node"
       section = "radio"
       kind = "str"
       validator = "path"
-      default = "/tmp/loraconf-{rid}.sock"
+      default = "{runtime}/state/loraham/loraconf-{rid}.sock"
       label = "Daemon config socket (this instance's radio)"
       hidden = true
       [[stack.component.config_file.param]]
@@ -3477,7 +3477,7 @@ hidden = true
 from_backend = { daemon = "LoRaDaemonInterface", spi = "LoRaSPIInterface" }
 label = "Interface type (from the radio's backend)"
 # The daemon interface's two REQUIRED sockets (rns-lora-interface docs/daemon-interface.md): this radio's CONF socket
-# and its FRAMED data socket, in the daemon component's LORAHAM_SOCKET_DIR (/tmp, its run_env) as
+# and its FRAMED data socket, in the daemon component's LORAHAM_SOCKET_DIR (its run_env) as
 # radio_daemon.socket_paths names them. `{rid}` = the rendered interface's radio; on spi blank, so left out.
 [[stack.component.config_file.param]]
 name = "daemon_conf_socket"
@@ -3486,7 +3486,7 @@ section = "interfaces/LoRa"
 kind = "str"
 hidden = true
 omit_if_empty = true
-from_backend = { daemon = "/tmp/loraconf-{rid}.sock", spi = "" }
+from_backend = { daemon = "{runtime}/state/loraham/loraconf-{rid}.sock", spi = "" }
 label = "Daemon CONF socket (from the radio's backend)"
 [[stack.component.config_file.param]]
 name = "daemon_data_socket"
@@ -3495,7 +3495,7 @@ section = "interfaces/LoRa"
 kind = "str"
 hidden = true
 omit_if_empty = true
-from_backend = { daemon = "/tmp/loraf-{rid}.sock", spi = "" }
+from_backend = { daemon = "{runtime}/state/loraham/loraf-{rid}.sock", spi = "" }
 label = "Daemon framed data socket (from the radio's backend)"
 [[stack.component.config_file.param]]
 name = "hardware"

@@ -19,7 +19,7 @@ class _DaemonSocket:
     nothing, as a socket nobody serves. Every other request (SET included) and send() go to the stock fake unchanged;
     a radio param SET it acks (OK) is what that radio's RADIO and STATUS report from then on (DemoService._radio_set)."""
     _GETS = (b"GET STATUS\n", b"GET STATS\n", b"GET RADIO\n")
-    _PATH = re.compile(r"(?:.*/loraham|/tmp)/loraconf-(r[0-9]+)\.sock")
+    _PATH = re.compile(r".*/loraham/loraconf-(r[0-9]+)\.sock")
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
@@ -89,7 +89,8 @@ class _DemoFs:
         self._svc, self._inner = svc, inner
 
     def _sock(self, path) -> bool:
-        return any(k == "unix" and a == path for p in self._svc._projection() for k, a in p[6])
+        root = self._svc.paths.runtime_root
+        return any(k == "unix" and str(root / a) == path for p in self._svc._projection() for k, a in p[6])
 
     def exists(self, path):
         return self._sock(path) or self._inner.exists(path)

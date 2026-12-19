@@ -727,7 +727,7 @@ def test_the_clean_lab_proof_checks_every_rendered_endpoint_the_lane_waits_on(tm
         assert f"127.0.0.1:{port_of(env, stack, base)}" in tcp, (stack, base, sorted(tcp))
     assert f"127.0.0.1:{rel.MESHCHAT_UI}" in tcp                       # the lane waits on it unrendered
     assert {"127.0.0.1:5133", "127.0.0.1:8133", "127.0.0.1:8921", "127.0.0.1:4536"} <= tcp, sorted(tcp)
-    assert {"/tmp/loraconf-r1.sock", "/tmp/loraconf-r2.sock"} <= unix, sorted(unix)
+    assert {f"{tmp_path}/state/loraham/loraconf-r{n}.sock" for n in (1, 2)} <= unix, sorted(unix)
     assert not [a for _s, _c, _k, a in eps if "{" in a], eps
 
 

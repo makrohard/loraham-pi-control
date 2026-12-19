@@ -139,8 +139,8 @@ def test_the_daemon_backend_runs_the_daemon_and_the_bridge_and_makes_no_spi_clai
     argv = commands.expand_argv(bridge.run_argv, bridge, {}, Config().operator, "/rt", "/rt/src/b", "868",
                                 inst=instances.copy_of(_svc(tmp_path), SID, "r4")[0], daemon={"power": "14"})
     assert argv == [".venv/bin/loraham-meshtastic-bridge",        # its own venv: a launch runs in its source
-                    "--listen", "127.0.0.1:24779", "--conf-socket", "/tmp/loraconf-r4.sock",   # r4: 24380 + 3 x 133
-                    "--data-socket", "/tmp/loraf-r4.sock", "--max-power", "14"]
+                    "--listen", "127.0.0.1:24779", "--conf-socket", "/rt/state/loraham/loraconf-r4.sock",   # r4: 24380 + 3 x 133
+                    "--data-socket", "/rt/state/loraham/loraf-r4.sock", "--max-power", "14"]
     assert _fw_listeners(svc, "r4") == {"meshtastic-r4.tcp-4403", "meshtastic-r4.tcp-9443",   # the start's firewall gate
                                         "meshtastic-bridge-r4.tcp-24380"}
 

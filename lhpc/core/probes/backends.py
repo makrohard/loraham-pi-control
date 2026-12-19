@@ -886,7 +886,7 @@ class System:
     procfs: ProcFs
     fs: FileSystem
     unix: UnixClient
-    daemon_dir: str = ""           # the folder of the sockets of the daemon LHPC starts
+    daemon_dir: str = ""           # the folder of the sockets of the daemon LHPC starts (Paths.daemon_dir)
     sys_root: str | None = None
     etc_root: str | None = None
     usb_groups: Callable[[], tuple] | None = None
@@ -925,13 +925,13 @@ def host_usb_groups() -> tuple:
     return effective, configured, euid
 
 
-def RealSystem() -> System:
+def RealSystem(daemon_dir: str = "") -> System:
     return System(
         runner=RealCommandRunner(),
         procfs=RealProcFs(),
         fs=RealFileSystem(),
         unix=RealUnixClient(),
-        daemon_dir="/tmp",
+        daemon_dir=daemon_dir,
         sys_root="/sys",
         etc_root="/",
         usb_groups=host_usb_groups,
@@ -948,8 +948,8 @@ FAKE_DAEMON_DIR = "/fake/state/loraham"
 class FakeSystem:
     """A fully data-driven System for tests. Build it, then read `.system`.
 
-    The daemon's sockets have one fixed folder here: a socket in `/tmp` is looked up, and recorded in `sent`, as
-    FAKE_DAEMON_DIR/<name>."""
+    A test's runtime root is a new temp folder, so the daemon's sockets have one fixed folder here: a socket in
+    any root's `state/loraham` is looked up, and recorded in `sent`, as FAKE_DAEMON_DIR/<name>."""
 
     commands: dict[tuple[str, ...], CommandResult] = field(default_factory=dict)
     cmdlines_data: dict[int, list[str]] = field(default_factory=dict)
@@ -1003,7 +1003,8 @@ class FakeSystem:
 
     @staticmethod
     def _socket(path: str) -> str:
-        return FAKE_DAEMON_DIR + path.removeprefix("/tmp") if path.startswith("/tmp/lora") else path
+        _root, sep, name = path.rpartition("/state/loraham/")
+        return f"{FAKE_DAEMON_DIR}/{name}" if sep else path
 
     # FileSystem
     def exists(self, path: str) -> bool:

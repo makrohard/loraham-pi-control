@@ -1,6 +1,6 @@
 """Must-fix 1 of the stack-copy cleanup: a generated config's `{rid}` sockets are the copy's own radio's. With two
 radios on one band, a band caller's copy and a listed copy each name their own radio (`band_rid` refuses a band with two radios,
-which left `/tmp/loraf-{rid}.sock` in both files)."""
+which left `loraf-{rid}.sock` in both files)."""
 import tomllib
 
 import radios_fixture
@@ -27,7 +27,7 @@ def test_a_listed_copys_config_names_its_own_radios_sockets(tmp_path):
     copy, why = instances.copy_of(svc, "meshcore", "r4")
     assert why == ""
     svc.write_config_files("meshcore-node", "868", inst=copy)
-    assert _sockets(tmp_path, "r4/meshcore.toml") == ("/tmp/loraf-r4.sock", "/tmp/loraconf-r4.sock")
+    assert _sockets(tmp_path, "r4/meshcore.toml") == (f"{tmp_path}/state/loraham/loraf-r4.sock", f"{tmp_path}/state/loraham/loraconf-r4.sock")
 
 
 def test_a_band_callers_config_names_the_bands_first_radio_on_a_two_radio_band(tmp_path):
@@ -35,7 +35,7 @@ def test_a_band_callers_config_names_the_bands_first_radio_on_a_two_radio_band(t
     copy, why = instances.copy_of(svc, "meshcore", band="868")
     assert (copy.rid, why) == ("r2", "")
     svc.write_config_files("meshcore-node", "868", inst=copy)
-    assert _sockets(tmp_path, "r2/meshcore.toml") == ("/tmp/loraf-r2.sock", "/tmp/loraconf-r2.sock")   # K4b: r2's dir
+    assert _sockets(tmp_path, "r2/meshcore.toml") == (f"{tmp_path}/state/loraham/loraf-r2.sock", f"{tmp_path}/state/loraham/loraconf-r2.sock")   # K4b: r2's dir
 
 
 def test_a_band_callers_config_without_a_copy_names_the_bands_first_radio(tmp_path):
@@ -44,4 +44,4 @@ def test_a_band_callers_config_without_a_copy_names_the_bands_first_radio(tmp_pa
     radios_fixture.write(tmp_path, ROWS)
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
     svc.write_config_files("meshcore-node", "868")
-    assert _sockets(tmp_path, "r2/meshcore.toml") == ("/tmp/loraf-r2.sock", "/tmp/loraconf-r2.sock")   # K4b: r2's dir
+    assert _sockets(tmp_path, "r2/meshcore.toml") == (f"{tmp_path}/state/loraham/loraf-r2.sock", f"{tmp_path}/state/loraham/loraconf-r2.sock")   # K4b: r2's dir

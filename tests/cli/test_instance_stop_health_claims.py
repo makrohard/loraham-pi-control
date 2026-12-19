@@ -28,29 +28,29 @@ def _disable_r3(tmp_path):
 
 
 def test_b3_a_disabled_radios_instance_is_stopped(box, tmp_path, capsys):
-    box((R1, R2_868, R3), procs={4200: kiss_on("r3")})
+    box((R1, R2_868, R3), procs={4200: kiss_on("r3", tmp_path)})
     _disable_r3(tmp_path)
     cli.main(["stack", "stop", "kiss@r3", "--yes"])
     got = capsys.readouterr()
     assert "is disabled" not in got.err and "Stop plan for 'kiss'" in got.out, (got.out, got.err)
 
 
-def test_b4_a_running_instance_without_its_readiness_port_is_not_already_healthy(box):
+def test_b4_a_running_instance_without_its_readiness_port_is_not_already_healthy(box, tmp_path):
     # kiss@r3's process runs and r3's daemon is READY, but 127.0.0.1:8267 does not listen: the start runs.
-    run = box((R1, R2_868, R3), procs={4200: kiss_on("r3")})
+    run = box((R1, R2_868, R3), procs={4200: kiss_on("r3", tmp_path)})
     rc, out, launches = run("start", "kiss@r3")
     assert "already healthy" not in out, out
 
 
-def test_b4_the_bare_stacks_degraded_state_is_kept(box):
+def test_b4_the_bare_stacks_degraded_state_is_kept(box, tmp_path):
     from lhpc.core import instances
-    box((R1, R2_868, R3), procs={4100: kiss_on("r1")})
+    box((R1, R2_868, R3), procs={4100: kiss_on("r1", tmp_path)})
     svc = cli.ControllerService()
     comp = svc.stack("kiss").component("loraham-kiss-tnc")
     assert instances.start_state(svc, "kiss", comp, None, "433", RunState.DEGRADED) == RunState.DEGRADED
 
 
-def test_b5_another_stacks_running_instance_holds_its_derived_claim(box, monkeypatch):
+def test_b5_another_stacks_running_instance_holds_its_derived_claim(box, monkeypatch, tmp_path):
     # kiss@r3 runs and holds tcp.port.8267 (r3, DEC-W348); a chat start that would claim it is blocked by it.
     real = manifest_mod.load_manifest
 
@@ -65,7 +65,7 @@ def test_b5_another_stacks_running_instance_holds_its_derived_claim(box, monkeyp
             out.append(s)
         return tuple(out)
     monkeypatch.setattr(manifest_mod, "load_manifest", load)
-    box((R1, R2_868, R3), procs={4200: kiss_on("r3")})
+    box((R1, R2_868, R3), procs={4200: kiss_on("r3", tmp_path)})
     svc = cli.ControllerService()
     blockers = svc.run_blockers("chat", "433")
     assert any(b["resource"].endswith("8267") and b["holder_stack"] == "kiss" for b in blockers), blockers

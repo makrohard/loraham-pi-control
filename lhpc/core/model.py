@@ -249,7 +249,7 @@ class EndpointSpec:
     """A local endpoint a component exposes that can be probed read-only."""
 
     kind: str                    # "tcp" | "unix" | "path"
-    address: str                 # "127.0.0.1:7000" | "/tmp/loraconf433.sock"
+    address: str                 # "127.0.0.1:7000" | "state/loraham/loraconf-{rid}.sock"
     role: str = "listener"       # "listener" (tcp) | "provider"/"data" (unix)
     readiness: str = "none"      # "none" | "daemon-status" (bounded GET STATUS probe)
     ready: bool = False          # participates in start readiness + stop endpoint-cessation

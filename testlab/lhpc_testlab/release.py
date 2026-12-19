@@ -332,14 +332,15 @@ def lab_endpoints(env: dict) -> list:
     instance as `instances.resolve` gives it to `port_of`, and the address rendered the way the
     product renders an instance's endpoint (`inst.subst(address_template or address)`,
     lhpc/core/model.py) — which also names the daemon's `loraconf-{rid}.sock` per radio, a template
-    `endpoints_for` leaves alone. What a component of this lab can hold. A unit lane's stubbed env
-    (no lab root) has none."""
+    `endpoints_for` leaves alone. A socket path the manifest gives relative to the runtime root is in
+    the lab root. What a component of this lab can hold. A unit lane's stubbed env (no lab root) has none."""
     if "LHPC_RUNTIME_ROOT" not in env:
         return []
     from lhpc.core import instances
     from lhpc.core.paths import Paths
     from lhpc.core.services import ControllerService
-    svc = ControllerService(paths=Paths(runtime_root=Path(env["LHPC_RUNTIME_ROOT"])))
+    root = Path(env["LHPC_RUNTIME_ROOT"])
+    svc = ControllerService(paths=Paths(runtime_root=root))
     out = set()
     for stack in svc.stacks():
         for saved in instances.saved_insts(svc, stack.id):
@@ -348,7 +349,7 @@ def lab_endpoints(env: dict) -> list:
                 out |= {(stack.id, comp.id, ep.kind,
                          inst.subst(ep.address_template or ep.address) if inst is not None else ep.address)
                         for ep in comp.endpoints if ep.kind in ("tcp", "unix")}
-    return sorted(out)
+    return sorted((s, c, kind, str(root / a) if kind == "unix" else a) for s, c, kind, a in out)
 
 
 def _endpoint_held(kind: str, address: str) -> str:

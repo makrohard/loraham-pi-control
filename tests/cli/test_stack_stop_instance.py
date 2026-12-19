@@ -32,22 +32,22 @@ def _tnc(calls):
     return [kw for cid, kw in calls if cid == "loraham-kiss-tnc"]
 
 
-def test_an_instance_stop_takes_its_radios_records_its_token_and_its_endpoints(box, stops):
+def test_an_instance_stop_takes_its_radios_records_its_token_and_its_endpoints(box, stops, tmp_path):
     rc, out, _ = box((R1, R2_868, R3))("stop", "kiss@r3")
     assert rc == 0, out
     (kw,) = _tnc(stops)
-    assert (kw["rid"], kw["token"]) == ("r3", ("--data-socket", "/tmp/loraf-r3.sock"))
+    assert (kw["rid"], kw["token"]) == ("r3", ("--data-socket", f"{tmp_path}/state/loraham/loraf-r3.sock"))
     assert [e.address for e in kw["endpoints"]] == ["127.0.0.1:8267"]          # DEC-W348: 8001 + 133 x 2
 
 
 @pytest.mark.parametrize("rows", [(R1, R2_868, R3), (R1, R3)], ids=["another-868-instance", "one-per-band"])
-def test_kiss_at_r1s_stop_takes_only_r1s_records_and_token(box, stops, rows):
+def test_kiss_at_r1s_stop_takes_only_r1s_records_and_token(box, stops, rows, tmp_path):
     # Every pass (the stop, then the daemon stop's dependents check while the faked process still runs) is r1's.
-    run = box(rows, procs={4100: _kiss_on("r1")})
+    run = box(rows, procs={4100: _kiss_on("r1", tmp_path)})
     rc, out, _ = run("stop", "kiss@r1")
     tnc = _tnc(stops)
     assert tnc, (stops, out)
-    assert {(kw["rid"], kw["token"]) for kw in tnc} == {("r1", ("--data-socket", "/tmp/loraf-r1.sock"))}
+    assert {(kw["rid"], kw["token"]) for kw in tnc} == {("r1", ("--data-socket", f"{tmp_path}/state/loraham/loraf-r1.sock"))}
     assert all("exclude_rids" not in kw for _cid, kw in stops)
 
 
@@ -99,17 +99,17 @@ def test_owned_records_filter_by_rid_and_role(tmp_path):
 def test_an_instance_stop_with_no_record_never_names_another_instances_process(tmp_path):
     comp = _tnc_comp()
     inst = commands.Instance("r3")
-    life = _life(tmp_path, [], procs={4100: _kiss_on("r1")}, ports=(8001,))     # only kiss@r1 runs, on 8001
+    life = _life(tmp_path, [], procs={4100: _kiss_on("r1", tmp_path)}, ports=(8001,))     # only kiss@r1 runs, on 8001
     from lhpc.core import instances
-    res = life.stop(comp, rid="r3", token=("--data-socket", "/tmp/loraf-r3.sock"),
+    res = life.stop(comp, rid="r3", token=("--data-socket", f"{tmp_path}/state/loraham/loraf-r3.sock"),
                     endpoints=instances.endpoints_for(comp.endpoints, inst))
     assert res.outcome == Outcome.ALREADY_STOPPED, res.summary
 
 
 def test_an_unowned_process_of_the_instance_itself_is_named(tmp_path):
     comp = _tnc_comp()
-    life = _life(tmp_path, [], procs={4100: _kiss_on("r1"), 4200: _kiss_on("r3")})
-    res = life.stop(comp, rid="r3", token=("--data-socket", "/tmp/loraf-r3.sock"))
+    life = _life(tmp_path, [], procs={4100: _kiss_on("r1", tmp_path), 4200: _kiss_on("r3", tmp_path)})
+    res = life.stop(comp, rid="r3", token=("--data-socket", f"{tmp_path}/state/loraham/loraf-r3.sock"))
     assert res.outcome == Outcome.MANUAL_REQUIRED and res.summary.split("kill ")[1] == "4200", res.summary
 
 
@@ -117,8 +117,8 @@ def test_an_instance_stop_never_takes_another_radios_record(tmp_path):
     # K4b: kiss@r1's stop takes r1's records alone; kiss@r3's record (and its process, by r3's token) are r3's
     comp = _tnc_comp()
     recs = [{"component": "loraham-kiss-tnc", "role": "", "band": "868", "rid": "r3", "pid": 4200}]
-    life = _life(tmp_path, recs, procs={4200: _kiss_on("r3")})
-    res = life.stop(comp, rid="r1", token=("--data-socket", "/tmp/loraf-r1.sock"))
+    life = _life(tmp_path, recs, procs={4200: _kiss_on("r3", tmp_path)})
+    res = life.stop(comp, rid="r1", token=("--data-socket", f"{tmp_path}/state/loraham/loraf-r1.sock"))
     assert res.outcome == Outcome.ALREADY_STOPPED and res.pid is None, res.summary
 
 

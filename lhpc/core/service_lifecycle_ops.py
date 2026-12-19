@@ -184,8 +184,7 @@ class LifecycleOpsMixin:
                     continue
                 else:
                     # A RELATIVE unix/path endpoint address is runtime-root-relative —
-                    # contained by construction (the manifest never names outside-root
-                    # paths LHPC-side; the daemon's own /tmp sockets are `external`).
+                    # contained by construction.
                     addr = e.address
                     if not Path(addr).is_absolute():
                         try:

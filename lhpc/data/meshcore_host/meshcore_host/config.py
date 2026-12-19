@@ -68,8 +68,8 @@ class HostConfig:
     key: str = ""
 
     # [radio]
-    data_socket: str = "/tmp/lora868f.sock"
-    config_socket: str = "/tmp/loraconf868.sock"
+    data_socket: str = "/run/loraham/lora868f.sock"
+    config_socket: str = "/run/loraham/loraconf868.sock"
     frequency: int = 0
     bandwidth: int = 0
     spreading_factor: int = 0

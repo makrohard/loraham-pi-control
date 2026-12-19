@@ -135,10 +135,10 @@ def test_13_12_1_the_global_controls_are_on_every_instances_page(box):
 
 
 def test_an_instances_page_shows_its_own_run_command(box):
-    c, _post, _tmp = box
-    page = c.get("/stacks?cfg=chat&radio=r3").get_data(as_text=True)
-    assert "--data-socket /tmp/lora-r3.sock --conf-socket /tmp/loraconf-r3.sock" in page
-    assert "/tmp/lora-r1.sock" not in page
+    c, _post, tmp = box
+    page, run = c.get("/stacks?cfg=chat&radio=r3").get_data(as_text=True), f"{tmp}/state/loraham"
+    assert f"--data-socket {run}/lora-r3.sock --conf-socket {run}/loraconf-r3.sock" in page
+    assert "lora-r1.sock" not in page
 
 
 # ---- Meshtastic's backend (plan MT v6 §3.3, T5e): unsaved, a save stores it only when it differs from the static

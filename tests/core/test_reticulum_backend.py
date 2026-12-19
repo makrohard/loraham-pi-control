@@ -203,28 +203,29 @@ def _lora_keys(tmp_path, svc, rid):
     return out
 
 
-def _daemon_socket_dir():
+def _daemon_socket_dir(tmp_path):
     """Where the daemon LHPC runs serves its sockets: the daemon component's LORAHAM_SOCKET_DIR (manifest run_env)."""
     comp = next(c for st in manifest.load_manifest() for c in st.components if c.id == DAEMON[1])
-    return dict(comp.run_env)["LORAHAM_SOCKET_DIR"]
+    return dict(comp.run_env)["LORAHAM_SOCKET_DIR"].replace("{runtime}", str(tmp_path))
 
 
-def test_the_daemon_interface_names_its_radios_conf_and_framed_sockets(tmp_path):
+def test_the_daemon_interface_names_its_radios_conf_and_framed_sockets(short_tmp_path):
     # RETI-SOCKET (R-P1 on 666d3661): rns-lora-interface v0.4.0 requires both, absolute; the data one is the FRAMED socket
     from lhpc.core import radio_daemon
+    tmp_path = short_tmp_path                 # a socket path may have 107 bytes
     svc = _svc(tmp_path)
     keys = _lora_keys(tmp_path, svc, "r2")
-    want = radio_daemon.socket_paths("r2", _daemon_socket_dir())
+    want = radio_daemon.socket_paths("r2", _daemon_socket_dir(tmp_path))
     # red-before (666d3661): KeyError 'conf_socket' (neither key rendered: "conf_socket: is required" on box H)
-    assert (keys["conf_socket"], keys["data_socket"]) == (want.conf, want.frame) == ("/tmp/loraconf-r2.sock",
-                                                                                    "/tmp/loraf-r2.sock")
+    assert (keys["conf_socket"], keys["data_socket"]) == (want.conf, want.frame) == (
+        f"{tmp_path}/state/loraham/loraconf-r2.sock", f"{tmp_path}/state/loraham/loraf-r2.sock")
     _backend(tmp_path, "r2", "spi")
     keys = _lora_keys(tmp_path, svc, "r2")
     assert keys["type"] == "LoRaSPIInterface" and "conf_socket" not in keys and "data_socket" not in keys
 
 
 def test_a_render_without_a_radio_names_no_socket(tmp_path, monkeypatch):
-    # C3: an instance without a radio id never gets "/tmp/loraconf-.sock". Measured: the render refuses it before any
+    # C3: an instance without a radio id never gets "loraconf-.sock". Measured: the render refuses it before any
     # key ("is not a radio of the hardware list"), so no file is written; the from_backend fill also blanks an empty
     # id (the key is then left out). The render always picks the band's radio when the list has one, so the one
     # collaborator that picks it, instances.copy_of, is stubbed to find none.

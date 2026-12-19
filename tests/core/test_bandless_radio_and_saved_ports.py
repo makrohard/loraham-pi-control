@@ -43,7 +43,7 @@ def test_home_judges_an_instance_at_its_saved_port(tmp_path):
     # NOTE 11 (red on 01d3d09e: "listener absent: 127.0.0.1:8134"): kiss@r2 saved at 9000 listens on 9133 (+ 133)
     rows = (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"), radios.Radio("r2", "b", "uputronics", "433", ce="ce1"))
     radios_fixture.write(tmp_path, rows)
-    fake = FakeSystem(cmdlines_data={4200: radios_fixture.kiss_on("r2")}, listeners=[Listener("ipv4", "127.0.0.1", 9133, 1)])
+    fake = FakeSystem(cmdlines_data={4200: radios_fixture.kiss_on("r2", tmp_path)}, listeners=[Listener("ipv4", "127.0.0.1", 9133, 1)])
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     assert svc.save_config_bundle("kiss", values={"kiss_port": "9000"}, inst=instances.copy_of(svc, "kiss", "r2")[0]).ok
     live = {c: cs for ss in svc.build_snapshot().stacks for c, cs in ss.components.items()}

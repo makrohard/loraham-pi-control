@@ -186,7 +186,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         if system is None and manifest_path is None:
             _ext = _load_system_provider(self._paths)
         self._manifest_path = manifest_path or (_ext.manifest_path if _ext else None)
-        self._system = system or (_ext.system if _ext else RealSystem())
+        self._system = system or (_ext.system if _ext else RealSystem(self._paths.daemon_dir))
         self._ext = _ext
         self._stacks: tuple[Stack, ...] | None = None
         # Derived-from-manifest GPS sets, same lifetime as _stacks (dropped together by use_manifest).

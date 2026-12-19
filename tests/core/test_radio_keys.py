@@ -88,7 +88,7 @@ def test_status_lists_every_radios_conf_socket(tmp_path):
     comp = next(c for st in ControllerService(system=sys, paths=Paths(runtime_root=tmp_path)).stacks()
                 for c in st.components if c.id == "loraham-daemon")
     obs, *_ = prober._assess_endpoints(comp)
-    assert [o.spec.address for o in obs] == ["/tmp/loraconf-r1.sock", "/tmp/loraconf-r2.sock"]
+    assert [o.spec.address for o in obs] == ["state/loraham/loraconf-r1.sock", "state/loraham/loraconf-r2.sock"]
 
 
 @_ABSENT

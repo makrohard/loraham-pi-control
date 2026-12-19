@@ -36,11 +36,11 @@ EXCEPTIONS = {
 # Stage L5 (W3, an I11 difference, A:142): a daemon client's socket pairs are its radio's. They are compared apart
 # from the rest of the argv: each client carries exactly these pairs (on r1), and every other token is the base's.
 SOCKETS = {
-    "loraham-chat": [("--data-socket", "/tmp/lora-r1.sock"), ("--conf-socket", "/tmp/loraconf-r1.sock")],
-    "loraham-kiss-tnc": [("--data-socket", "/tmp/loraf-r1.sock"), ("--conf-socket", "/tmp/loraconf-r1.sock")],
-    "meshcom-bridge": [("--data-socket", "/tmp/loraf-r1.sock"), ("--conf-socket", "/tmp/loraconf-r1.sock")],
-    "loraham-voice": [("--data-socket", "/tmp/lora-r1.sock"), ("--conf-socket", "/tmp/loraconf-r1.sock")],
-    "loraham-voice-cli": [("--data-socket", "/tmp/lora-r1.sock"), ("--conf-socket", "/tmp/loraconf-r1.sock")],
+    "loraham-chat": [("--data-socket", "/rt/state/loraham/lora-r1.sock"), ("--conf-socket", "/rt/state/loraham/loraconf-r1.sock")],
+    "loraham-kiss-tnc": [("--data-socket", "/rt/state/loraham/loraf-r1.sock"), ("--conf-socket", "/rt/state/loraham/loraconf-r1.sock")],
+    "meshcom-bridge": [("--data-socket", "/rt/state/loraham/loraf-r1.sock"), ("--conf-socket", "/rt/state/loraham/loraconf-r1.sock")],
+    "loraham-voice": [("--data-socket", "/rt/state/loraham/lora-r1.sock"), ("--conf-socket", "/rt/state/loraham/loraconf-r1.sock")],
+    "loraham-voice-cli": [("--data-socket", "/rt/state/loraham/lora-r1.sock"), ("--conf-socket", "/rt/state/loraham/loraconf-r1.sock")],
 }
 
 
@@ -48,8 +48,8 @@ SOCKETS = {
 # r1's listen port (the base 24380), r1's daemon sockets, its POWER ceiling (here 14).
 NEW = {
     "meshtastic-bridge": [".venv/bin/loraham-meshtastic-bridge",                       # run_cwd = its source
-                          "--listen", "127.0.0.1:24380", "--conf-socket", "/tmp/loraconf-r1.sock",
-                          "--data-socket", "/tmp/loraf-r1.sock", "--max-power", "14"],
+                          "--listen", "127.0.0.1:24380", "--conf-socket", "/rt/state/loraham/loraconf-r1.sock",
+                          "--data-socket", "/rt/state/loraham/loraf-r1.sock", "--max-power", "14"],
 }
 
 
@@ -135,3 +135,13 @@ def test_r1_argv_equals_the_base_but_for_the_two_named_exceptions():
             assert old[at:at + len(DROPPED[cid])] == DROPPED[cid], cid
             old = old[:at] + old[at + len(DROPPED[cid]):]
         assert _without_sockets(rest) == [moved.get(t, t) for t in _without_sockets(old)], cid   # nothing else
+
+
+def test_the_daemon_lhpc_starts_and_lhpcs_own_read_use_the_clients_folder():
+    """intended: the clients' socket pairs (SOCKETS, NEW) name /rt/state/loraham: so do the daemon's environment, the folder LHPC
+    reads its sockets in, and the endpoint `lhpc status` probes."""
+    svc = ControllerService(paths=Paths(runtime_root=RT))
+    daemon = next(c for st in svc.stacks() for c in st.components if c.id == svc.DAEMON_ID)
+    env = commands.build_env(daemon.run_env, str(RT), str(RT))
+    assert env["LORAHAM_SOCKET_DIR"] == svc._system.daemon_dir == "/rt/state/loraham"
+    assert [e.address for e in daemon.endpoints] == ["state/loraham/loraconf-{rid}.sock"]      # relative to /rt

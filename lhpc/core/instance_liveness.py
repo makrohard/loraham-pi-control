@@ -5,7 +5,7 @@ its own (instances.endpoint_statuses, Home's rule) and its own daemon CONF socke
 A live process with an endpoint that does not answer is DEGRADED, the endpoint named. An instance whose launch
 record of this boot is left while its process is gone (it ended without a stop: a crash, a lost USB stick, a kill)
 is NOT RUNNING. One live instance never speaks for another (box H 11-15: daemon@r4 kept "running" on screen while
-daemon@r3's process was gone and /tmp/loraconf-r3.sock refused). Read-only; the snapshot's component states, which
+daemon@r3's process was gone and loraconf-r3.sock refused). Read-only; the snapshot's component states, which
 start and stop decide by, are not changed here."""
 from __future__ import annotations
 
@@ -73,6 +73,8 @@ def _probe(svc, addr) -> tuple:
     """(ready, detail) of a daemon CONF socket the snapshot did not probe (its radio not enabled), as status.py reads
     one: absent, unreadable, or its RADIO state."""
     from .probes.unixsock import probe_daemon_status, probe_socket
+    from .status import StatusProber
+    addr = StatusProber(svc._system, svc._paths)._resolve_addr(addr)
     if not probe_socket(svc._system, addr).is_socket:
         return False, "absent"
     ds = probe_daemon_status(svc._system, addr)

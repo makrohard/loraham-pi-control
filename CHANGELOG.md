@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Breaking release!
+
+What breaks
+
+- After the update a running radio shows as offline, because the radio sockets moved from `/tmp` to LHPC's private
+  folder.
+
+How to fix
+
+- Upgrading from 0.16.14: restart each running stack on each of its radios once
+  (`lhpc stack restart <stack>@<radio>`; where Graywolf runs, restart only Graywolf, not KISS), or reboot.
+
 ## 0.16.14
 
 - MeshCom-Firmware: 546716e6e -> 507e59991 (v4.41a.12.19.PA), used by meshcom-firmware

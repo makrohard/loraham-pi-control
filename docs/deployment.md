@@ -155,7 +155,7 @@ loginctl enable-linger "$USER"     # keep running after logout
 | `KillMode=process` on `lhpc-web.service` and `lhpc-boot-restore.service` | the stacks and jobs LHPC starts live in the unit's control group; the default `control-group` would kill them whenever the unit stops or restarts |
 | `PLATFORMIO_CORE_DIR`, `IDF_TOOLS_PATH`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` → `build/tool-cache/` | toolchain caches stay under the runtime root (install the ESP QEMU/toolchain into `IDF_TOOLS_PATH`); a `PLATFORMIO_BUILD_CACHE_DIR` set for LHPC reaches every build |
 | `MemoryDenyWriteExecute` omitted | QEMU's TCG JIT (the meshcom emulator) needs writable-executable memory |
-| `PrivateTmp=false` | the console must see the daemon's shared sockets in `/tmp`, one set per radio (`/tmp/loraconf-<rid>.sock`, `/tmp/lora-<rid>.sock`, `/tmp/loraf-<rid>.sock`) |
+| `PrivateTmp=false` | the console must see the display's socket in `/tmp/.X11-unix` (the Voice and Sideband windows) |
 
 ## Controller status & updates on the web console
 

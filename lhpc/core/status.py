@@ -108,8 +108,7 @@ class StatusProber:
 
     def _resolve_addr(self, address: str, *, lenient: bool = False) -> str:
         """A RELATIVE unix/path endpoint address is runtime-root-relative (contained by
-        construction); absolute addresses (the external daemon's own /tmp sockets) pass
-        through untouched — LHPC only connects to those as a client.
+        construction); an absolute address passes through untouched.
 
         `lenient=True` (for `path` endpoints) contains the leaf LEXICALLY without
         realpath-following it: a path endpoint may LEGITIMATELY be a SYMLINK to a device

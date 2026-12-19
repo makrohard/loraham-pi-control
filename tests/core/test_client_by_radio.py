@@ -65,11 +65,11 @@ def test_an_unresolved_radio_template_never_renders(tmp_path):
         commands.instance_value(tpl, comp, {}, str(tmp_path), src, "433")
     assert e.value.args[0].endswith(want)
     with pytest.raises(commands.CommandError):            # a saved value carrying the template is refused too
-        commands.expand_argv(comp.run_argv, comp, {"data_socket": "/tmp/loraf-{rid}.sock"}, Config().operator,
+        commands.expand_argv(comp.run_argv, comp, {"data_socket": "{runtime}/state/loraham/loraf-{rid}.sock"}, Config().operator,
                              str(tmp_path), src, "433")
     argv = commands.expand_argv(comp.run_argv, comp, {}, Config().operator, str(tmp_path), src, "433",
                                 inst=commands.Instance("r7"))
-    assert "/tmp/loraf-r7.sock" in argv and not any("{rid}" in a for a in argv)
+    assert f"{tmp_path}/state/loraham/loraf-r7.sock" in argv and not any("{rid}" in a for a in argv)
 
 
 @pytest.mark.parametrize("rows,band", [
@@ -98,7 +98,7 @@ def test_the_manual_command_names_the_radio(tmp_path):
     svc = _svc(tmp_path, radios_fixture.RADIOS)
     chat = svc.stack("chat").component("loraham-chat")
     cmd = svc.manual_start_command(chat)
-    assert "--data-socket /tmp/lora-r1.sock --conf-socket /tmp/loraconf-r1.sock" in cmd and "{rid}" not in cmd
+    assert f"--data-socket {tmp_path}/state/loraham/lora-r1.sock --conf-socket {tmp_path}/state/loraham/loraconf-r1.sock" in cmd and "{rid}" not in cmd
 
 
 @_ABSENT
@@ -116,7 +116,7 @@ def test_a_config_file_client_names_its_bands_radio(tmp_path):
     svc = _svc(tmp_path, radios_fixture.RADIOS)
     assert all(w.status == "written" for w in svc.write_config_files("meshcore"))
     toml = (tmp_path / "config" / "files" / "r2" / "meshcore.toml").read_text()
-    assert 'data_socket = "/tmp/loraf-r2.sock"' in toml and 'config_socket = "/tmp/loraconf-r2.sock"' in toml, toml
+    assert f'data_socket = "{tmp_path}/state/loraham/loraf-r2.sock"' in toml and f'config_socket = "{tmp_path}/state/loraham/loraconf-r2.sock"' in toml, toml
     assert "-r1.sock" not in toml and "{rid}" not in toml
     doc, node = tomllib.loads(toml), svc.stack("meshcore").component("meshcore-node")
     eps = {int(e.address.rsplit(":", 1)[1]) for e in instances.endpoints_for(node.endpoints, commands.Instance("r2"))

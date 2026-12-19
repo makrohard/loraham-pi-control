@@ -656,6 +656,9 @@ def test_a_restart_of_each_radio_renews_the_node_whose_daemons_lost_their_socket
     new = daemons.live("r1") | daemons.live("r2")
     assert len(new) == 2 and not new & old
     assert _member(box, "r2") and _intent(box, "r2") == "r1"
+    node = (box.root / "state" / "reticulum" / "config").read_text()
+    folder = re.escape(f"{box.root}/state/loraham/")
+    assert sorted(re.findall(rf"^ *conf_socket = {folder}(.+)$", node, re.M)) == ["loraconf-r1.sock", "loraconf-r2.sock"]
 
 
 def test_a_member_restart_starts_no_meshchat_by_default_either(box):

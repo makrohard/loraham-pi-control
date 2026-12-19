@@ -18,7 +18,7 @@ READY = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"
 
 def _svc(tmp_path):
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))          # r1 and r2, both on 433
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY, "/tmp/loraconf-r2.sock": READY},
+    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": READY for r in ("r1", "r2")},
                       paths=seed_installed(tmp_path, "chat", "voice", "meshtastic"))        # the apps these cards list
     return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
 
@@ -43,9 +43,9 @@ def test_an_app_shown_on_two_radios_of_one_band_shows_each_card_its_own_command(
         assert svc.mark_shown("chat", Instance(rid, band="433"))
     page = web(service_factory=lambda: svc).get("/").get_data(as_text=True)
     r1, r2 = (" ".join(_boxes(_card(page, rid))) for rid in ("r1", "r2"))
-    assert "/tmp/lora-r2.sock" in r2 and "/config/files/r2/" in r2, r2
-    assert "/tmp/lora-r1.sock" not in r2, r2
-    assert "/tmp/lora-r1.sock" in r1 and "/tmp/lora-r2.sock" not in r1, r1
+    assert "/state/loraham/lora-r2.sock" in r2 and "/config/files/r2/" in r2, r2
+    assert "/state/loraham/lora-r1.sock" not in r2, r2
+    assert "/state/loraham/lora-r1.sock" in r1 and "/state/loraham/lora-r2.sock" not in r1, r1
 
 
 def test_a_copy_button_copies_its_own_cards_command(tmp_path, web):
@@ -60,7 +60,7 @@ def test_a_copy_button_copies_its_own_cards_command(tmp_path, web):
         assert ids, rid
         for i in ids:
             box = re.search(rf'<pre class="next" id="{re.escape(i)}">(.*?)</pre>', page, re.S)
-            assert box and f"/tmp/lora-{rid}.sock" in box.group(1), (rid, i)
+            assert box and f"/state/loraham/lora-{rid}.sock" in box.group(1), (rid, i)
 
 
 def _component_command(comp, rid):
@@ -78,7 +78,7 @@ def test_an_interactive_component_carries_a_command_per_radio(tmp_path):
         rid = card["rid"]
         other = "r1" if rid == "r2" else "r2"
         cmd = _component_command(cli, rid)
-        assert f"/tmp/lora-{rid}.sock" in cmd and f"/tmp/lora-{other}.sock" not in cmd, (rid, cmd)
+        assert f"/state/loraham/lora-{rid}.sock" in cmd and f"/state/loraham/lora-{other}.sock" not in cmd, (rid, cmd)
 
 
 # A stack settings file that does not read (as the settings-save rows of tests/core/test_listener_ports_per_instance.py):
@@ -126,7 +126,7 @@ def test_the_dashboard_renders_while_a_stack_settings_file_does_not_read(tmp_pat
     svc = _svc(tmp_path)
     assert svc.mark_shown("chat", Instance("r2", band="433"))
     control = _r2_boxes(web(service_factory=lambda: svc))
-    assert sum("/tmp/lora-r2.sock" in b for b in control) == 1, control          # anchor: chat's command box
+    assert sum("/state/loraham/lora-r2.sock" in b for b in control) == 1, control          # anchor: chat's command box
     _unreadable(tmp_path, b"node_name = \n")
     svc = _svc(tmp_path)
     c = web(service_factory=lambda: svc)

@@ -13,14 +13,21 @@ kiss-serial, the MeshCom bridge and the MeshCore node get their pairs when their
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from lhpc.core import commands
+import radios_fixture
+from lhpc.adapters.cli import main as cli
+from lhpc.core import commands, instances
 from lhpc.core.config import Config
 from lhpc.core.manifest import load_manifest
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.services import ControllerService
 
 RT, SRC = "/rt", "/rt/src/x"
-SOCKET_DIR = "/tmp"
+SOCKET_DIR = f"{RT}/state/loraham"
 COMPS = {c.id: c for st in load_manifest() for c in st.components}
 
 # component id -> the (option, socket kind) pairs it must carry at L5
@@ -71,3 +78,25 @@ def test_graywolf_claims_no_daemon_socket():
     assert gw
     for c in gw:
         assert not [r for r in c.resources if "daemon-socket" in r.key or "radio-user" in r.key], c.id
+
+
+def test_a_saved_tmp_socket_path_stays_until_its_default_is_saved(tmp_path, monkeypatch, capsys):
+    """The CHANGELOG's step for a socket setting typed before 0.16.15: the default `lhpc config` lists, saved,
+    removes the saved path, and the program is started with its radio's socket in the daemon folder."""
+    radios_fixture.write(tmp_path, radios_fixture.RADIOS)
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+    r1, comp = instances.copy_of(svc, "kiss", "r1")[0], COMPS["loraham-kiss-tnc"]
+
+    def data_socket():
+        argv = commands.expand_argv(comp.run_argv, comp, svc.stack_config("kiss", "433", inst=r1), Config().operator,
+                                    str(tmp_path), SRC, "433", inst=r1)
+        return argv[argv.index("--data-socket") + 1]
+    assert svc.save_config_bundle("kiss", values={"data_socket": "/tmp/loraf-r1.sock"}, inst=r1).ok
+    assert data_socket() == "/tmp/loraf-r1.sock"
+    capsys.readouterr()
+    assert cli.main(["config", "kiss@r1"]) == 0
+    default = re.search(r"data_socket = /tmp/\S+ +\[default: (\S+)\]", capsys.readouterr().out).group(1)
+    assert cli.main(["config", "kiss@r1", "data_socket", default]) == 0
+    assert data_socket() == f"{tmp_path}/state/loraham/loraf-r1.sock"
+    assert "data_socket" not in (tmp_path / "config" / "stacks" / "kiss@r1.toml").read_text()      # nothing stored

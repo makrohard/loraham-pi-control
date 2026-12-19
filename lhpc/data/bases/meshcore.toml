@@ -13,8 +13,8 @@ port = 5000
 
 [radio]
 preset = "eu_uk_narrow"
-data_socket = "/tmp/lora868f.sock"
-config_socket = "/tmp/loraconf868.sock"
+data_socket = "/run/loraham/lora868f.sock"
+config_socket = "/run/loraham/loraconf868.sock"
 enable_tx = true
 
 [persistence]

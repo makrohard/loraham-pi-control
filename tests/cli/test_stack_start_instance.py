@@ -19,23 +19,23 @@ def test_a_listed_instance_starts_on_its_radio_as_its_slot(box):
     assert rc == 0, out
 
 
-def test_an_instance_that_runs_is_already_healthy_and_nothing_launches(box):
-    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3")}, ports=(8267,))
+def test_an_instance_that_runs_is_already_healthy_and_nothing_launches(box, tmp_path):
+    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3", tmp_path)}, ports=(8267,))
     rc, out, launches = run("start", "kiss@r3")
     assert rc == 0 and "already healthy" in out and launches == [], (out, launches)
 
 
-def test_kiss_at_r1_is_not_healthy_because_kiss_at_r3_runs(box):
+def test_kiss_at_r1_is_not_healthy_because_kiss_at_r3_runs(box, tmp_path):
     # Only kiss@r3 runs; kiss@r1 is on r1 (433) and launches, never reads r3's process as its own.
-    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3")}, ports=(8001,))
+    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3", tmp_path)}, ports=(8001,))
     rc, out, launches = run("start", "kiss@r1")                     # K3: named on its radio
     assert ("loraham-kiss-tnc", "433", "r1") in launches, (launches, out)
 
 
-def test_kiss_at_r1_that_runs_beside_kiss_at_r3_is_already_healthy(box):
+def test_kiss_at_r1_that_runs_beside_kiss_at_r3_is_already_healthy(box, tmp_path):
     # kiss@r1 runs while kiss@r3 is listed: its start is the no-op, judged on its own copy from copy_of, never a
     # re-derived radio.
-    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r1")}, ports=(8001,))
+    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r1", tmp_path)}, ports=(8001,))
     rc, out, launches = run("start", "kiss@r1")                     # K3: named on its radio
     assert rc == 0 and "already healthy" in out and launches == [], (out, launches)
 
@@ -126,10 +126,10 @@ def test_a_start_writes_no_per_stack_band_marker(box, tmp_path):
     assert not (tmp_path / "state" / "running" / "kiss.band").exists()
 
 
-def test_an_instance_on_another_band_starts_while_kiss_at_r1_runs(box):
+def test_an_instance_on_another_band_starts_while_kiss_at_r1_runs(box, tmp_path):
     # K4b: kiss@r1 running on 433 holds back no other instance: a band caller on 868 plans 868's first radio's
     # instance (kiss@r2), and kiss@r3 starts on its own radio.
-    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r1")}, ports=(8001, 8267))
+    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r1", tmp_path)}, ports=(8001, 8267))
     svc = cli.ControllerService()
     plan = svc.start("kiss", apply=False, band="868")
     assert plan.ok and plan.summary == "Run plan for 'kiss@r2': 2 component(s) in order.", plan.summary
@@ -137,13 +137,13 @@ def test_an_instance_on_another_band_starts_while_kiss_at_r1_runs(box):
     assert ("loraham-kiss-tnc", "868", "r3") in launches, (launches, out)
 
 
-def test_a_running_copy_the_start_pass_reaches_is_judged_at_its_own_port(box, monkeypatch):
+def test_a_running_copy_the_start_pass_reaches_is_judged_at_its_own_port(box, monkeypatch, tmp_path):
     # K4ac: when the start pass runs (here: the no-op check says no, as when another component of the order still
     # needs starting), a running kiss@r3 is judged by its own listener (8267), never kiss@r1's 8001: it is "already
     # running", not "foreign or half-started", and nothing launches it twice.
     from lhpc.core import instances
     monkeypatch.setattr(instances, "already_healthy", lambda *a, **k: False)
-    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3")}, ports=(8267,))
+    run = box((R1, R2_868, R3), procs={4100: _kiss_on("r3", tmp_path)}, ports=(8267,))
     rc, out, launches = run("start", "kiss@r3")
     assert "running but not ready" not in out and "already running" in out, out
     assert rc == 0 and not [x for x in launches if x[0] == "loraham-kiss-tnc"], (launches, out)
@@ -207,13 +207,13 @@ def test_graywolf_at_r2_runs_on_kiss_at_r2_and_r2s_daemon(box, monkeypatch, save
     assert "127.0.0.1:8213" in commands.expand_argv(comp.run_argv, comp, params, op, "/rt", "/src", "868", inst=inst)
 
 
-def test_graywolf_at_r2_leaves_a_running_kiss_at_r1_alone(box, monkeypatch):
-    run, seen = _graywolf_box(box, monkeypatch, procs={4100: _kiss_on("r1")})
+def test_graywolf_at_r2_leaves_a_running_kiss_at_r1_alone(box, monkeypatch, tmp_path):
+    run, seen = _graywolf_box(box, monkeypatch, procs={4100: _kiss_on("r1", tmp_path)})
     rc, out, launches = run("start", "graywolf@r2")
     assert rc == 0, out
     assert [x for x in launches if x[0] == "loraham-kiss-tnc"] == [("loraham-kiss-tnc", "868", "r2")], (launches, out)
     assert [s for s in seen["stop"] if s[0] == "loraham-kiss-tnc"] == [], seen["stop"]     # never stopped nor replaced
-    assert cli.ControllerService()._system.procfs.cmdlines()[4100] == _kiss_on("r1")       # its process untouched
+    assert cli.ControllerService()._system.procfs.cmdlines()[4100] == _kiss_on("r1", tmp_path)       # its process untouched
 
 
 def _meshtastic_at_r2(box, tmp_path, monkeypatch):

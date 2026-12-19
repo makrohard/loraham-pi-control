@@ -98,6 +98,10 @@ def test_the_lab_system_reads_its_hosts_usb_bus(tmp_path, monkeypatch):
     assert (real.sys_root, real.etc_root) == ("/sys", "/")
 
 
+def test_the_lab_system_reads_the_daemons_sockets_in_the_lab_root(tmp_path, monkeypatch):
+    assert build_lab_system(make_lab_root(tmp_path, monkeypatch)).daemon_dir == str(tmp_path / "state" / "loraham")
+
+
 def test_runner_denies_and_logs(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner
@@ -377,15 +381,15 @@ def _web(tmp_path, monkeypatch, lab=True):
     return build_app().test_client(), None
 
 
-def test_web_testlab_404_when_off_and_banner_when_on(tmp_path, monkeypatch, lab_banner):
-    c, _svc = _web(tmp_path, monkeypatch, lab=False)
+def test_web_testlab_404_when_off_and_banner_when_on(short_tmp_path, monkeypatch, lab_banner):
+    c, _svc = _web(short_tmp_path, monkeypatch, lab=False)
     assert c.get("/testlab").status_code == 404
     with c.session_transaction() as sess:          # a VALID token, so the request gets past
         sess["_csrf"] = "t"                       # CSRF and actually reaches the lab-off gate
     assert c.post("/testlab/reset", data={"_csrf": "t"}).status_code == 404
     body = c.get("/").get_data(as_text=True)
     assert not lab_banner.search(body)
-    c2, _svc2 = _web(tmp_path / "lab", monkeypatch, lab=True)
+    c2, _svc2 = _web(short_tmp_path / "lab", monkeypatch, lab=True)
     body2 = c2.get("/").get_data(as_text=True)
     assert lab_banner.search(body2), "the lab overlay's banner is missing from a lab page"
     page = c2.get("/testlab").get_data(as_text=True)
@@ -1316,7 +1320,7 @@ def test_power_reboot_does_not_tombstone(tmp_path, monkeypatch):
 @pytest.mark.slow
 @pytest.mark.parametrize("admission", ["free", "held-by-the-console"])
 @pytest.mark.wallclock("real process groups die and another process holds the admission for a real 2 s")
-def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(tmp_path, monkeypatch,
+def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(short_tmp_path, monkeypatch,
                                                                     admission):
     """A reboot is a power cut, then a boot: the owned process group dies of SIGKILL with its
     ownership record kept, and the PRODUCTION boot restore consumes that record into its journal
@@ -1331,14 +1335,14 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(tmp_path, mon
     import signal
     import time
 
-    paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
-    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    paths = make_lab_root(short_tmp_path, monkeypatch, overlay=True)
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(short_tmp_path))
     monkeypatch.setenv("LHPC_BOOT_ID_FILE", str(supervisor.boot_file(paths)))   # as lab_env sets it
     boot1 = supervisor.ensure_boot_identity(paths)
     import threading
 
     from lhpc.core.lifecycle import Lifecycle
-    proc, child, launch_id = _owned_group_with_descendant(tmp_path, boot1)
+    proc, child, launch_id = _owned_group_with_descendant(short_tmp_path, boot1)
     events = []
     real_advance, real_killpg, real_spawn = supervisor.advance_boot, os.killpg, Lifecycle._real_spawn
 
@@ -1389,7 +1393,7 @@ def test_simulated_reboot_kills_owned_groups_and_runs_boot_restore(tmp_path, mon
             assert os.waitpid(holder, 0)[1] == 0
     finally:
         _reap_group(proc)
-    journal = json.loads((tmp_path / "state" / "boot-restore.json").read_text())
+    journal = json.loads((short_tmp_path / "state" / "boot-restore.json").read_text())
     assert journal["boot_id"] == supervisor.boot_file(paths).read_text().strip() != boot1
     item = next(i for i in journal["items"] if i.get("target") == "kiss@r1")       # K4b: the instance's key
     assert item["state"] in ("succeeded", "failed") and item["evidence_ids"] == [launch_id]

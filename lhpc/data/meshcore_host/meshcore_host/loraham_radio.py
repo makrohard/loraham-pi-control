@@ -119,9 +119,9 @@ VALID_BANDWIDTHS_HZ = {
 
 
 def resolve_socket_path(configured: str) -> str:
-    """systemd deployments serve the daemon sockets under /run/loraham; direct/user starts
-    under /tmp (LORAHAM_SOCKET_DIR). Prefer the /run/loraham path when the socket already
-    exists there, else the configured path — mirrors the daemon's other clients.
+    """systemd deployments serve the daemon sockets under /run/loraham; a direct/user start in
+    the folder its LORAHAM_SOCKET_DIR names. Prefer the /run/loraham path when the socket
+    already exists there, else the configured path.
 
     LOCKSTEP: this policy also lives in lhpc/core/daemon_control.py
     (_prefer_run_socket). It must stay runtime-resolved here (the daemon can restart

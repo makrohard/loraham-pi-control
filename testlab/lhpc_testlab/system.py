@@ -15,7 +15,7 @@ from . import nm, rules, scenarios, supervisor, sysd
 
 
 def build_lab_system(paths) -> System:
-    real = RealSystem()
+    real = RealSystem(paths.daemon_dir)
     return System(runner=LabRunner(real.runner, paths),
                   procfs=real.procfs,
                   fs=LabFs(real.fs, paths),

@@ -86,7 +86,8 @@ def test_every_daemon_interface_the_node_renders_has_the_keys_the_interface_requ
         assert k["type"] == "LoRaDaemonInterface", (rid, k)
         # red-before (666d3661): conf_socket missing in both blocks
         assert [key for key in DAEMON_REQUIRED if not k.get(key)] == [], (rid, k)
-        assert (k["conf_socket"], k["data_socket"]) == (f"/tmp/loraconf-{rid}.sock", f"/tmp/loraf-{rid}.sock"), rid
+        assert (k["conf_socket"], k["data_socket"]) == (f"{tmp_path}/state/loraham/loraconf-{rid}.sock",
+                                                        f"{tmp_path}/state/loraham/loraf-{rid}.sock"), rid
         assert k.get("rf_log") != "on" or k.get("rf_log_path") == f"{tmp_path}/logs/{rid}/rf-reticulum.log", (rid, k)
 
 

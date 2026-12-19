@@ -68,8 +68,8 @@ R2_868 = radios.Radio("r2", "high", "loraham", "868")
 INSTANCE_READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
 
 
-def kiss_on(rid):                                      # a kiss-tnc process of radio `rid`, by its instance token
-    return ["loraham-kiss-tnc", "--data-socket", f"/tmp/loraf-{rid}.sock"]
+def kiss_on(rid, root):        # a kiss-tnc process of radio `rid` of the runtime root `root`, by its instance token
+    return ["loraham-kiss-tnc", "--data-socket", f"{root}/state/loraham/loraf-{rid}.sock"]
 
 
 # STATUS-DEAD-SOCKET: box H's radios of 11-15 (r3 the CH341 433 stick, r4 the PineDio 868 stick) and its launch records.

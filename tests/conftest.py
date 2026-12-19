@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 
@@ -654,6 +655,23 @@ def _no_host_gpsd(monkeypatch):
     themselves (the memo lives inside the real function, so patching here bypasses it too)."""
     from lhpc.core import gps as gps_mod
     monkeypatch.setattr(gps_mod, "local_gpsd_listening", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_daemon_socket_is_no_connect(monkeypatch):
+    """The real unix client on a path where no file is answers like the kernel, before the socket guard (rule C9)
+    sees a connect: a service built without an injected System asks for the daemon's sockets in its own runtime
+    root, a long path under the pytest basetemp."""
+    from lhpc.core.probes import backends
+
+    def wrapped(real):
+        def call(self, path, *args):
+            if not os.path.exists(path):
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+            return real(self, path, *args)
+        return call
+    for name in ("request", "send"):
+        monkeypatch.setattr(backends.RealUnixClient, name, wrapped(getattr(backends.RealUnixClient, name)))
 
 
 @pytest.fixture(autouse=True)
