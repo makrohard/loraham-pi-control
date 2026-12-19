@@ -1009,8 +1009,8 @@ class ParamsConfigMixin:
     def reset_config(self, target: str, band: str = "", inst=None) -> ActionResult:
         """Reset a stack/band's NORMAL Config-page settings (run params, file config, autostart)
         to defaults. Owns ONLY those keys — daemon-profile `dp_*` overrides, another band's
-        overrides, and unrelated manual scalars are PRESERVED (use the daemon panel's own Reset
-        for `dp_*`)."""
+        overrides, and unrelated manual scalars are PRESERVED, as is every other value only the
+        daemon panel shows (radio_start.card_keys): that panel has its own Reset."""
         if self.stack(target) is None:
             return self._unknown_stack(target)
         inst = _instances.saved_inst(self, target, self._config_band(target, band), inst)   # K6: a band caller's
@@ -1022,12 +1022,12 @@ class ParamsConfigMixin:
         # The generic Config form's run params: the HMAC-managed password_file is never reset here.
         run_names = {p.name for c in self.stack(target).components for p in self._form_run_params(c)}
         file_inst = inst if own else None                # A29 B: one radio's own file, its ticks included
-        cleared: list = []
-        _gps_busy: dict = {}
+        cleared, _gps_busy = [], {}
+        card = _radio_start.card_keys(self, target)
 
         def _normal(stored) -> list:
-            return [k for k in stored
-                    if k in run_names or k.startswith(("file_", "autostart_", "__r__", "__f__"))]
+            return [k for k in stored if k not in card
+                    and (k in run_names or k.startswith(("file_", "autostart_", "__r__", "__f__")))]
 
         def _render_reset(pth, i):
             # Rendered INSIDE the transaction lock from the LATEST file: clear ONLY the
@@ -1056,7 +1056,7 @@ class ParamsConfigMixin:
                   for c in self.stack(target).components
                   for kind, ps in (("r", self._form_run_params(c)),
                                    ("f", c.config_file.params if c.config_file else ()))
-                  for p in ps]
+                  for p in ps if kind == "r" or f"file_{p.name}" not in card]
         try:
             # ONE transaction for the instance's file and the marker: both are written, or neither is.
             apply_config_transaction(self._paths, [

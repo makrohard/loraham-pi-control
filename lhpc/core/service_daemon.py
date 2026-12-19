@@ -216,9 +216,9 @@ class DaemonOpsMixin:
                                  f"config left unchanged")
                     continue
                 # The SAME rule for THIS stack's own running components. The params below are
-                # applied once before a stack's components start, and the app then overwrites the
-                # radio params it owns; when a component is ALREADY running on this band there is
-                # no such overwrite, so re-applying would move the radio off the frequency that app
+                # applied once before a stack's components start, and the app then sets the same
+                # values again or its own; when a component is ALREADY running on this band it does
+                # not set them again, so re-applying would move the radio off the frequency that app
                 # tuned — the band goes silent while every status still reads healthy, and only a
                 # restart of the app recovers it. Starting a second component (kiss-serial next to
                 # a running kiss-tnc) must therefore leave the band's config alone.

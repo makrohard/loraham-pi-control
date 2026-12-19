@@ -73,6 +73,14 @@ def test_the_rows_a_stack_sets_itself_cannot_be_typed_over(box):
     assert "MeshCom's node sets the greyed values" in " ".join(panel.text.split())
 
 
+@pytest.mark.parametrize("button", ["", "/reset"], ids=["save", "reset"])
+def test_the_page_names_no_greyed_row_after_save_or_reset(box, button):
+    c = box("433")
+    _text, fields = _card(c, "meshcom", "apps-page")
+    text = c.post(f"/stacks/meshcom/daemon-params{button}", data={**fields, "dp_CADWAIT": "900"}, follow_redirects=True).get_data(as_text=True)
+    assert "saved the daemon settings of meshcom@r1" in text and "not saved" not in text
+
+
 @pytest.mark.parametrize("older", ["rebuild-pending", "update-available"])
 @pytest.mark.parametrize("page", PAGES)
 def test_the_card_says_that_the_installed_program_is_older(box, monkeypatch, page, older):

@@ -249,6 +249,13 @@ def test_a_changed_frequency_is_both_directions(box, sid, rx, tx):
     assert b.stored() == {rx: "433.800", tx: "433.800"}
 
 
+def test_a_changed_frequency_replaces_the_send_frequency_of_the_component_alone(box):
+    b = box("kiss")
+    b.put(**{"__r__loraham-kiss-tnc__tx_freq": "433.900"})
+    assert b.save_card(FREQ="433.800").ok
+    assert b.stored() == {"rx_freq": "433.800", "tx_freq": "433.800"}
+
+
 def test_a_changed_value_equal_to_the_default_clears(box):
     b = box("kiss")
     b.put(dp_CADWAIT="900")
@@ -267,7 +274,91 @@ def test_a_value_changed_elsewhere_is_no_change_of_an_open_card(box, monkeypatch
     assert b.stored() == {"dp_POWER": "14", "dp_CADWAIT": "900"}
 
 
+# ---- a running stack needs a restart ----
+
+RUNS = {"kiss": ["loraham-kiss-tnc"], "chat": ["loraham_chat"], "voice": ["loraham_voice"],
+        "meshcore": ["python", "-m", "meshcore_host", "{root}/config/files/r1/meshcore.toml"]}
+
+
+def _running(box, sid, **stored):
+    """Stack `sid` runs, with `stored` saved before."""
+    b = box(sid)
+    b.fake.cmdlines_data[555] = [a.format(root=b.tmp) for a in RUNS[sid]]
+    b.put(**stored)
+    assert b.svc.active_config_consumer(sid, inst=R1)[0]
+    return b
+
+
+def _mark(b):
+    return (b.svc.restart_required(f"{b.sid}@r1") or {}).get("params", [])
+
+
+@pytest.mark.parametrize("sid, name, value, param", [("meshcore", "FREQ", "869.525", "frequency"), ("meshcore", "POWER", "9", "txpower"),
+                                                     ("voice", "SF", "9", "sf"), ("kiss", "SF", "9", "dp_SF"), ("chat", "FREQ", "433.9", "rx_freq")])
+def test_a_changed_radio_value_marks_the_running_stack(box, sid, name, value, param):
+    b = _running(box, sid)
+    assert b.save_card(CADWAIT="900").ok and _mark(b) == []                          # sent live, no restart needed
+    assert b.save_card(**{name: value}).ok and _mark(b) == [param]
+
+
+def test_a_stopped_stack_gets_no_mark(box):
+    b = box("kiss")
+    assert b.save_card(SF="9").ok and _mark(b) == []
+
+
+def test_a_save_that_leaves_the_running_values_as_they_are_sets_no_mark(box):
+    b = _running(box, "kiss")
+    assert b.svc.reset_daemon_params("kiss", rid="r1").ok and _mark(b) == []         # nothing was saved
+    b.put(dp_SF=b.rows()["SF"]["default"])
+    assert b.svc.reset_daemon_params("kiss", rid="r1").ok and _mark(b) == []         # the saved value was the default
+    assert "dp_SF" not in b.stored()
+
+
+def test_the_end_of_a_split_frequency_marks_the_running_stack(box):
+    b = _running(box, "kiss", tx_freq="433.900")                                     # RX at the default
+    assert b.svc.reset_daemon_params("kiss", rid="r1").ok
+    assert "tx_freq" not in b.stored() and _mark(b) == ["rx_freq"]
+
+
+def test_a_mark_that_cannot_be_written_saves_nothing(box, monkeypatch):
+    b = _running(box, "kiss")
+
+    def full(_paths, _targets):
+        raise OSError("no space left")
+    monkeypatch.setattr(cfgmod, "apply_config_transaction", full)
+    res = b.save_card(SF="9")
+    assert not res.ok and "could not mark the stack for restart (no space left)" in res.summary
+    assert b.stored() == {}
+
+
 # ---- Reset ----
+
+@pytest.mark.parametrize("alone", [False, True], ids=["of-the-stack", "of-the-component"])
+@pytest.mark.parametrize("sid, comp, saved, config", [
+    ("voice", "loraham-voice", {"freq": "434.500", "power": "5", "sf": "9"}, {}),
+    ("meshcore", "meshcore-node", {"frequency": "869525000", "txpower": "7"}, {"file_preset": "eu_uk_long"})])
+def test_the_settings_reset_leaves_what_the_card_holds(box, sid, comp, saved, config, alone):
+    card = {(f"__f__{comp}__{k}" if alone else f"file_{k}"): v for k, v in saved.items()}
+    b = _running(box, sid, **card, dp_CADWAIT="900")
+    before = b.file()
+    b.put(**config)
+    assert b.svc.reset_config(sid, inst=R1).ok
+    assert b.stored() == {**card, "dp_CADWAIT": "900"} and b.file() == before
+    assert not set(saved) & set(_mark(b))
+
+
+def test_the_settings_reset_clears_the_frequencies_its_page_shows(box):
+    b = box("kiss")
+    b.put(rx_freq="433.800", tx_freq="433.900", dp_SF="9")
+    assert b.svc.reset_config("kiss", inst=R1).ok
+    assert b.stored() == {"dp_SF": "9"}
+
+
+@pytest.mark.parametrize("sid", ["meshcom", "meshcore"])
+def test_reset_names_no_value_the_stack_sets_itself(box, sid):
+    res = box(sid).svc.reset_daemon_params(sid, rid="r1")
+    assert res.ok and "not saved" not in res.summary, res.summary
+
 
 @pytest.mark.parametrize("sid, key, saved, want", [("meshcore", "txpower", {"file_txpower": "7"}, "14"),
                                                    ("kiss", "power", {"dp_POWER": "7"}, "5")])
@@ -291,6 +382,14 @@ def test_reset_clears_the_split_and_gives_the_stacks_channel_wait(box):
 
 
 # ---- what a stack's own program or node sets ----
+
+@pytest.mark.parametrize("sid, freq", [("meshcore", "869.525"), ("voice", "434.500")])
+def test_an_old_panel_power_or_frequency_is_not_used(box, sid, freq):
+    b = box(sid)
+    card, file = b.card(), b.file()
+    b.put(dp_POWER="20", dp_FREQ=freq)
+    assert (b.card(), b.file()) == (card, file)
+
 
 def test_meshcoms_node_values_are_neither_taken_from_old_settings_nor_from_the_radio(box):
     b = box("meshcom")

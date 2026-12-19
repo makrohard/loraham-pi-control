@@ -885,6 +885,13 @@ def _own_row(svc, sid: str, key: str) -> tuple:
     return param, svc._scoped_key(kind[0], comp.id, name)
 
 
+def card_keys(svc, sid: str) -> set:
+    """The keys of `sid`'s settings that only its card shows (OWN_KEYS rows the Config page leaves out): its Reset's, never the
+    Settings page's. KISS's and Chat's RX and TX frequency are on the Config page."""
+    rows = [(key, *_own_row(svc, sid, key)) for key in daemon_params.OWN_KEYS.get(sid, {}).values()]
+    return {k for key, param, scoped in rows if getattr(param, "from_panel", "") for k in (key, scoped)}
+
+
 def split_freq(svc, sid: str, rid: str) -> tuple:
     """(RX, TX) of instance `<sid>@<rid>`, each stored or default, when the two differ; () for one frequency."""
     if sid not in daemon_params.TX_KEY:
@@ -1046,9 +1053,9 @@ def apply_result(rid: str, data: dict, details: list):
 def reset_values(svc, target: str, rid: str) -> dict:
     """What "Reset to defaults" saves: nothing of its own ("" clears); a client stack's LBT rows: the stack's defaults,
     so a value saved for the whole radio does not come back. Its POWER falls back to the one saved for the radio
-    (an OWN_KEYS one: to the stack's default)."""
+    (an OWN_KEYS one: to the stack's default). A greyed row (APP_SETS) is left blank, as the save drops it."""
     sid, is_daemon, band, why = dp_target(svc, target, rid)
-    lbt = () if why or is_daemon else daemon_params.LBT_PARAMS
+    lbt = () if why or is_daemon else set(daemon_params.LBT_PARAMS) - set(daemon_params.APP_SETS.get(sid, ()))
     return {n: daemon_params.default_value(sid, band, n) if n in lbt else "" for n in daemon_params.ALL_PARAMS}
 
 
@@ -1056,7 +1063,8 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
     """DEC-W384az: save `target`'s daemon settings on radio `rid`, never applied live. The daemon's own: rid's row (its
     dp_* fields only, under the list's lock, W217). A client stack's: its instance set `dp_<PARAM>` in
     `<sid>@<rid>.toml` (locked merge; other keys survive): only what differs from what the card shows; a changed
-    value equal to what it inherits (the row, else the default) clears."""
+    value equal to what it inherits (the row, else the default) clears. A radio value that changes what a running stack
+    started with sets its restart-required marker first, as the Config page does."""
     sid, is_daemon, band, why = dp_target(svc, target, rid)
     if why:
         return ActionResult(False, f"Cannot save the daemon settings of {target} on {rid}: {why}")
@@ -1070,8 +1078,9 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
         return ActionResult(False, note)
     if sid in daemon_params.SAVE_ONLY and str(values.get("MODE", "")).strip().upper() not in ("", "LORA"):
         return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: MODE stays LORA for {sid}")
+    inherits = inherited_dp(svc, sid, rid)
     edits, err = dp_updates(svc, sid, band, values, chip_family(svc, rid) or "", effective_high_power(svc, rid),
-                            inherited=inherited_dp(svc, sid, rid), pwin=power_window(svc, rid, sid))
+                            inherited=inherits, pwin=power_window(svc, rid, sid))
     if err:
         return ActionResult(False, err)
     own, tx = daemon_params.OWN_KEYS.get(sid, {}), daemon_params.TX_KEY.get(sid)
@@ -1088,10 +1097,19 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
     if gate[0]:
         return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {gate[0]}")
     if "POWER" in edits and sid in running_ceiling_stacks(svc, rid):
-        why = ceiling_change(svc, rid, {sid: edits["POWER"] or inherited_dp(svc, sid, rid).get("POWER", "")},
+        why = ceiling_change(svc, rid, {sid: edits["POWER"] or inherits.get("POWER", "")},
                              cfgmod.apply_config_transaction)
         if why:
             return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {why}")
+    unset = {**{n: daemon_params.default_value(sid, band, n, dflt) for n in edits}, **inherits}
+    before = {**unset, **instance_dp(svc, sid, rid)}
+    changed = [own.get(n, f"dp_{n}").removeprefix("file_") for n, v in edits.items() if n in daemon_params.RADIO_PARAMS
+               and (daemon_control.comparable(v or unset[n]) != daemon_control.comparable(before[n])
+                    or (n == "FREQ" and split_freq(svc, sid, rid)))]
+    runs = (changed and sid not in daemon_params.SAVE_ONLY
+            and svc.active_config_consumer(sid, fresh=True, inst=commands.Instance(rid, band=band))[0])
+    if runs and (why := mark_ceiling_restart(svc, rid, [sid], cfgmod.apply_config_transaction, changed)):
+        return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {why}")
     new = {own.get(n, f"dp_{n}"): daemon_params.own_value(sid, n, v, store=True) for n, v in edits.items()}
     try:
         if tx and "FREQ" in edits:
