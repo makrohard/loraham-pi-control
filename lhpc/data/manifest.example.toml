@@ -3763,8 +3763,8 @@ label = "IFAC passphrase (config/secrets.toml only)"
 name = "rns_bind"
 key = "listen_ip"
 section = "interfaces/Client access"
-# enum, NOT str: `choices` is only enforced for enums, so a str param still let the
-# CLI, the API or a hand-edited config save a non-loopback address.
+# enum, NOT str: `choices` is only enforced for enums; with a str param the CLI, the
+# API or a hand-edited config could set a non-loopback address.
 kind = "enum"
 default = "127.0.0.1"
 choices = ["127.0.0.1"]
