@@ -3,6 +3,7 @@ POST /hardware/add — fail-closed, through the list's own save checks. Asserted
 import pytest
 import radios_fixture
 import repo_paths
+from htmlq import parse
 
 from lhpc.core import config, radio_daemon, radio_start, radios, usb_access
 from lhpc.core.paths import Paths
@@ -47,8 +48,8 @@ def test_b2_a_serialless_stick_becomes_r3_on_its_port(web, tmp_path, monkeypatch
     r = c.post("/hardware/add", data={"_csrf": csrf(c), "model": "meshstick-1262", "port": "1-1.3"})
     assert r.status_code in (302, 303) and r.headers["Location"].endswith("/hardware")
     st = _list(tmp_path)
-    assert st.kind == radios.VALID and st.radios[:2] == SPI
-    r3 = st.radios[2]
+    assert st.kind == radios.VALID and st.radios[1:] == SPI
+    r3 = st.radios[0]
     assert (r3.id, r3.name, r3.model, r3.band, r3.usb_serial, r3.usb_port, r3.enabled) == (
         "r3", NAME, "meshstick-1262", "868", "", "1-1.3", True)
     page = " ".join(c.get("/hardware").get_data(as_text=True).split())
@@ -129,7 +130,16 @@ def test_b10_the_lowest_free_id(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch, rows=(SPI[0], radios.Radio("r3", "high", "loraham", "868")))
     assert radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3") == (
         True, "r2 added: meshstick-1262 on 868 MHz, port 1-1.3 (no serial)", False)
-    assert [r.id for r in _list(tmp_path).radios] == ["r1", "r3", "r2"]
+    assert [r.id for r in _list(tmp_path).radios] == ["r2", "r1", "r3"]
+
+
+def test_an_added_sticks_card_is_the_first_on_home(web, tmp_path, monkeypatch, csrf):
+    """The card of a radio just added goes first on Home, the others keep their order (red-before: last)."""
+    _env(tmp_path, monkeypatch)
+    c = web()
+    c.post("/hardware/add", data={"_csrf": csrf(c), "model": "meshstick-1262", "port": "1-1.3"})
+    cards = [d["data-radio-rid"] for d in parse(c.get("/").get_data(as_text=True)).find("div", class_="radio-col")]
+    assert cards == ["r3", "r1", "r2"]
 
 
 def test_b9_no_free_id(tmp_path, monkeypatch):

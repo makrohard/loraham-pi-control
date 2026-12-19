@@ -28,6 +28,11 @@ def test_one_entry_per_enabled_radio_each_with_its_own_daemon_view(tmp_path):
     assert all(e["rid"] for e in svc.radio_overview()) and svc.stray_daemons() == []
 
 
+def test_the_entries_keep_the_hardware_lists_order(tmp_path):
+    """The cards follow the list, not the radio ids (red-before: r1, r3)."""
+    assert [e["rid"] for e in _svc(tmp_path, rows=TWO_433[::-1]).radio_overview()] == ["r3", "r1"]
+
+
 def test_a_stack_running_on_r1_is_startable_on_r3_of_the_same_band(tmp_path, monkeypatch):
     # kiss@r1 runs (its process, told as r1's): r1's card lists it running, r3's card offers it (one app stack per
     # RADIO, W286/W322). red on 8289f771: the band's one entry listed kiss running and offered it nowhere on 433

@@ -90,8 +90,8 @@ def test_b1_a_stick_with_a_serial_is_added_by_its_serial_with_no_port(tmp_path, 
     ok, msg, box = _add(tmp_path)
     assert ok and not box, msg
     st = _rows(tmp_path)
-    assert st.kind == radios.VALID and st.radios[:2] == _spi()
-    (new,) = st.radios[2:]
+    assert st.kind == radios.VALID and st.radios[1:] == _spi()
+    (new,) = st.radios[:1]
     assert (new.id, new.model, new.band, new.usb_serial, new.usb_port, new.enabled) == (
         "r3", STICK, "868", "ABCDEFGH12", "", True)
     assert "r3" in msg and "ABCDEFGH12" in msg
@@ -115,7 +115,7 @@ def test_b4_a_stick_whose_serial_no_row_holds_is_a_new_stick(tmp_path, monkeypat
     _env(tmp_path, monkeypatch, [_dev("1-1.4", serial="ABCDEFGH99")], rows=(*_spi(), held))
     ok, msg, _box = _add(tmp_path)
     assert ok, msg
-    assert [r.id for r in _rows(tmp_path).radios] == ["r1", "r2", "r4", "r3"]
+    assert [r.id for r in _rows(tmp_path).radios] == ["r3", "r1", "r2", "r4"]
 
 
 # ---- B7: a list that cannot be read --------------------------------------------------------------------
@@ -172,7 +172,7 @@ def test_a_taken_name_gets_the_models_next_default_name(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch, [_dev("1-1.4", serial="ABCDEFGH12")], rows=(_spi()[0], taken))
     ok, msg, _box = _add(tmp_path)
     assert ok, msg
-    new = _rows(tmp_path).radios[-1]
+    new = _rows(tmp_path).radios[0]
     assert new.name.casefold() != f"{short} 868".casefold() and new.name.startswith(short)  # rule-10: a unique name: the stick's short name leads, a distinct suffix follows
 
 
@@ -251,9 +251,9 @@ def test_an_add_over_a_random_scan_adds_one_good_row_or_refuses_and_writes_nothi
         assert _file(tmp_path) == before
         return
     st = _rows(tmp_path)
-    assert st.kind == radios.VALID and st.radios[:2] == _spi() and len(st.radios) == 3
+    assert st.kind == radios.VALID and st.radios[1:] == _spi()
     assert radios.check(st.radios) == []
-    new = st.radios[2]
+    new = st.radios[0]
     device = next(d for p, d in picked if p == port)
     assert _ua().match(device, radio_models.load()[STICK]) is _ua().Probe.PRESENT
     assert (new.usb_serial or new.usb_port) and not (new.usb_serial and new.usb_port)

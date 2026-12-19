@@ -190,8 +190,8 @@ def test_two_overlapping_adds_of_distinct_sticks_keep_both_rows_and_true_message
         pages[port] = c.get("/hardware").get_data(as_text=True)
     _run_all([lambda: add(0, "1-1.3"), lambda: add(1, "1-1.4")])
     rows = _rows(tmp_path, load)
-    assert [r[0] for r in rows] == ["r1", "r2", "r3", "r4"], rows                 # no row lost
-    by_stick = {(r[1] or r[2]): r[0] for r in rows[2:]}
+    assert [r[0] for r in rows] == ["r4", "r3", "r1", "r2"], rows                 # no row lost
+    by_stick = {(r[1] or r[2]): r[0] for r in rows[:2]}
     assert set(by_stick) == {"1-1.3", "MSTICK0002"}, rows                         # both sticks, one row each
     # each page's message is exactly its own stick's, with the row that stick holds in the file
     assert _flash(pages["1-1.3"]) == [f"{by_stick['1-1.3']} added: meshstick-1262 on 868 MHz, port 1-1.3 (no serial)"]
@@ -208,7 +208,7 @@ def test_an_add_overlapping_a_bind_keeps_both_changes(tmp_path, monkeypatch):
               lambda: out.__setitem__("add", radio_start.add_usb(svc, "meshstick-1262", "1-1.4"))])
     assert out["bind"][0] and out["add"][0], out
     rows = {r[0]: r[1:] for r in _rows(tmp_path, load)}
-    assert list(rows) == ["r1", "r2", "r3", "r4"], rows                           # the add's row is not lost
+    assert list(rows) == ["r4", "r1", "r2", "r3"], rows                           # the add's row is not lost
     assert rows["r3"] == ("1-1.3", "") and rows["r4"] == ("", "MSTICK0002"), rows
 
 

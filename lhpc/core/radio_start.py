@@ -592,7 +592,9 @@ def _add_hat(svc, model_id: str, band: str, variant: str) -> tuple:
     if any(r.name.casefold() == name.casefold() for r in state.radios):
         name = radios.default_name(state.radios, m)
     row = radios.Radio(rid, name, m.id, band, ce=v.key if several else "")
-    reasons = radios.save(svc._paths, (*state.radios, row), models)
+    # A new radio goes first in the list (its card on Home); the check has it last, as it blames the later row of two.
+    reasons = (radios.check((*state.radios, row), models, state.retired)
+               or radios.save(svc._paths, (row, *state.radios), models))
     if reasons:
         return False, "Not added: " + "; ".join(reasons)
     return True, f"{rid} added: {m.id}" + (f" ({v.key})" if several else "") + f" on {band} MHz"
@@ -665,7 +667,8 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
     if any(r.name.casefold() == name.casefold() for r in state.radios):
         name = radios.default_name(state.radios, m)
     row = radios.Radio(rid, name, m.id, band, usb_serial=choice.serial, usb_port="" if choice.serial else port)
-    reasons = radios.save(svc._paths, (*state.radios, row), models)
+    reasons = (radios.check((*state.radios, row), models, state.retired)
+               or radios.save(svc._paths, (row, *state.radios), models))
     if reasons:
         return False, "; ".join(reasons), False
     device = next((d for d in found.devices if d.port == port), None)

@@ -40,7 +40,7 @@ def test_a_found_chip_adds_the_row(web, tmp_path, monkeypatch, csrf):
         "found", f"{model} on port {port}: SX1262 found (SX1261 V2D 2D02)", "sx1262", "SX1261 V2D 2D02"))
     assert _add(c, csrf).status_code in (302, 303)
     assert seen == [("meshstick-1262", "1-1.3")]
-    assert [r.id for r in radios.load(Paths(runtime_root=tmp_path)).radios] == ["r1", "r2", "r3"]
+    assert [r.id for r in radios.load(Paths(runtime_root=tmp_path)).radios] == ["r3", "r1", "r2"]
 
 
 def test_no_answer_writes_nothing_and_says_check_the_model(web, tmp_path, monkeypatch, csrf):

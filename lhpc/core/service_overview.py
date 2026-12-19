@@ -3,7 +3,7 @@
 Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
 from __future__ import annotations
 
-from . import commands, daemon_control, instances, known_bands, radio_start, radios
+from . import daemon_control, instances, known_bands, radio_start, radios
 from . import reticulum_members as _rm
 from .model import UP_STATES
 from .status import component_note
@@ -190,14 +190,14 @@ class OverviewOpsMixin:
         return bool(dstat) and radio_start.stack_installed(self, self.stack(self.stack_of(self.DAEMON_ID)), {self.DAEMON_ID: dstat})
 
     def radio_overview(self, strays: list | None = None) -> list[dict]:
-        """DEC-W384bu: the radio dashboard, ONE entry per enabled radio in rid order (radio_start.overview_entry; every
-        entry has its rid); `strays` gets stray_daemons()'s rows of the same pass (G1-K8D3 N2). Live RSSI/CAD/feed: /api."""
+        """The radio dashboard, ONE entry per enabled radio in the hardware list's order
+        (radio_start.overview_entry; every entry has its rid); `strays` gets stray_daemons()'s rows of the same pass (G1-K8D3 N2). Live RSSI/CAD/feed: /api."""
         all_ = self._band_entries()
         if strays is not None:
             strays.extend(radio_start.strays(all_))
         bands = {e["band"]: e for e in all_}                           # a stray band has no enabled radio to look it up
-        rows = sorted((r for r in radios.load(self._paths).radios if r.enabled), key=lambda r: commands.rid_number(r.id))
-        return [radio_start.overview_entry(self, row, bands[row.band]) for row in rows if row.band in bands]
+        return [radio_start.overview_entry(self, row, bands[row.band]) for row in radios.load(self._paths).radios
+                if row.enabled and row.band in bands]
 
     def stray_daemons(self) -> list[dict]:
         """DEC-W384bv (§6, W290 kept): each band with a live daemon and no enabled radio of the hardware list, in band
