@@ -1,12 +1,5 @@
-"""Status composition — maps probe evidence onto component status.
-
-Stateless and bounded. On every call it reconstructs real state from systemd,
-process identity, endpoint probes and source state. It never trusts a stale PID
-file: a "running" verdict always carries process and/or systemd evidence. Every
-probe error becomes evidence (UNKNOWN), never an exception.
-
-The status state rules are implemented in `_run_state_for_service`.
-"""
+"""Component status from probe evidence: systemd units, processes, endpoints and source state. Read-only.
+A component reads running only with process or systemd evidence."""
 
 from __future__ import annotations
 
@@ -78,45 +71,30 @@ class StatusProber:
         self._sources = sources                  # False: no git per source (`build_snapshot`)
         self._cache = cache                      # a `source_cache.SourceCache` for the git part, or None
         self._paths = paths
-        # {component id: endpoints}, or a callable giving it from this snapshot's ONE process table: the running
-        # instances' own (instances.status_endpoints, A17; the MeshCore node in its mode, K8f S4-5); not listed: the
-        # template's in the default mode. Status and start readiness agree.
+        # {component id: endpoints} of the running instances, or a callable that gives it from the process table of the
+        # snapshot. A component that is not listed has its template's endpoints in the default mode.
         self._endpoints_of = instance_endpoints if callable(instance_endpoints) else None
         self._instance_endpoints = {} if self._endpoints_of else (instance_endpoints or {})
-        # {component_id: BinaryReceipt} for components currently provided by a verified
-        # artifact. Passed in by the service (which owns the receipt read) so status stays a
-        # pure, bounded assessor.
+        # {component_id: BinaryReceipt} of the components that a binary install covers; the service reads the receipts.
         self._binary_cover = binary_cover or {}
-        # {component_id: [pid, ...]} of processes named by a VERIFIED ownership record (the same
-        # verification stop uses), passed in by the service like `binary_cover`. Such a process is
-        # running even when the spec no longer matches its argv: one started by an older LHPC,
-        # before its argv gained an instance token (A §2.3 "across the update", T-R6).
+        # {component_id: [pid, ...]} of the processes that a verified ownership record names. Such a process runs even
+        # when its argv does not match the spec, e.g. one started by an older LHPC.
         self._owned_running = owned_running or {}
-        # The configured `[gps] source`, passed in by the service like `binary_cover`: under `auto` a feed that
-        # never heard from a receiver is healthy without position (gps.auto_no_receiver).
+        # The configured `[gps] source`: under `auto` a feed that never heard from a receiver is healthy without a
+        # position (gps.auto_no_receiver).
         self._gps_source = gps_source
-        # {component_id: pids} the listed copies run (their own token or record): never another instance's (C7, W286).
-        # ONE /proc/net/tcp read and ONE /proc cmdline table per whole-snapshot assessment (set by
-        # `assess_stacks`); None outside it, so a standalone `assess_component` still reads fresh.
+        # The TCP listeners and the process table, read once per `assess_stacks`; None outside it.
         self._listeners = None
         self._cmdlines = None
-        # ONE git probe per identical (checkout, pin) for the life of this prober — several
-        # components share a checkout (loraham-kiss-tnc and loraham-kiss-serial both come from src/loraham-kiss-tnc), and the
-        # probe's answer depends on nothing but the path and the pin. A prober lives for one
-        # snapshot, so this needs no invalidation; a different pin is a different key.
+        # One git probe per (checkout, pin): components can share a checkout, e.g. loraham-kiss-tnc and
+        # loraham-kiss-serial. A prober lives for one snapshot, so nothing is invalidated.
         self._source_probes: dict = {}
 
     def _resolve_addr(self, address: str, *, lenient: bool = False) -> str:
-        """A RELATIVE unix/path endpoint address is runtime-root-relative (contained by
-        construction); an absolute address passes through untouched.
+        """A relative unix or path endpoint address under the runtime root; an absolute one unchanged.
 
-        `lenient=True` (for `path` endpoints) contains the leaf LEXICALLY without
-        realpath-following it: a path endpoint may LEGITIMATELY be a SYMLINK to a device
-        node OUTSIDE the root — e.g. a socat PTY link `state/loraham_kiss -> /dev/pts/N`.
-        Strict `under()` realpath-resolves that to `/dev/pts/N`, sees it escape the root,
-        and refuses — which would read the running PTY bridge as ABSENT. Lexical
-        containment keeps the resolved path the in-root leaf (never CWD-relative),
-        mirroring how observe-only source dirs allow a symlink leaf."""
+        `lenient` (`path` endpoints) does not follow the leaf: it can be a symlink to a device node outside the root,
+        e.g. a socat PTY link, which strict containment would refuse and so show a running bridge as absent."""
         import os
         from pathlib import Path as _P
         if address and not _P(address).is_absolute():
@@ -125,10 +103,8 @@ class StatusProber:
                 return str(self._paths._lexical_under(rel) if lenient
                            else self._paths.under(*_P(address).parts))
             except Exception:
-                # A containment refusal must read as ABSENT: return a guaranteed-absent
-                # absolute sentinel under the runtime root, never the CWD-relative original
-                # (a same-named file/socket in the controller's CWD would otherwise report
-                # the component present/ready).
+                # A containment refusal reads as absent: an address that does not exist, not the relative one, which a
+                # file in the working directory could satisfy.
                 return str(self._paths.runtime_root / "state" / ".unresolved-endpoint")
         return address
 
@@ -146,7 +122,7 @@ class StatusProber:
             self._cmdlines = self._system.procfs.cmdlines()         # once for every process match
         except Exception:
             self._cmdlines = None
-        if self._endpoints_of is not None:                          # the same table (G1-B1-PLAN-RE N2)
+        if self._endpoints_of is not None:
             self._instance_endpoints = self._endpoints_of(self._cmdlines) if self._cmdlines is not None else {}
         try:
             self._prefetch_sources([c for s in stacks for c in s.components])
@@ -179,7 +155,7 @@ class StatusProber:
         running = {cid for cid, s in index.items()
                    if s.run_state in UP_STATES}
         snap.conflicts = resources_mod.interpret_conflicts(
-            all_components, running, lambda b: _radio_start.radio_name(self._paths, b))   # W4-4: radios by id
+            all_components, running, lambda b: _radio_start.radio_name(self._paths, b))
         return snap
 
     # -- single component --------------------------------------------------
@@ -192,10 +168,8 @@ class StatusProber:
         status.source_head = src.head
         status.profile_state = _profile_from_source(src.state)
 
-        # Libraries/firmware have no run state. Oneshots normally don't either —
-        # EXCEPT interactive apps (meshtastic-cli, meshcore-cli), which are long-running
-        # processes the operator starts by hand: assess them by process so the dash
-        # shows running/stopped (not "not applicable").
+        # No run state: libraries, firmware and oneshots, but not an interactive oneshot (meshtastic-cli, meshcore-cli),
+        # which the operator starts by hand and which is assessed by its process.
         if comp.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE) or (
                 comp.kind == ComponentKind.ONESHOT and not comp.interactive):
             status.run_state = RunState.NOT_APPLICABLE
@@ -221,18 +195,15 @@ class StatusProber:
         endpoints, all_ready, has_expected = self._assess_endpoints(comp)
         status.endpoints = endpoints
 
-        # A GPS feed's health is its UPSTREAM SOURCE, not a path. Its endpoint exists from the
-        # moment it is created, so without this a feed whose gpsd died would keep reading
-        # RUNNING while delivering nothing. Feeding the verdict through the SAME
-        # ready/not-ready channel the endpoint machinery uses gives DEGRADED on loss and a
-        # clean return to RUNNING on recovery, with no restart.
+        # A GPS feed's health is its upstream source: its endpoint can exist while nothing is delivered. Through the
+        # endpoint verdict it reads DEGRADED on a loss and RUNNING again on recovery.
         if comp.readiness == "gps-feed":
             feed_ready, feed_note, feed_state = self._gps_feed_verdict(comp, status.pids)
             has_expected = True
             all_ready = feed_ready
             status.evidence["gps.feed"] = feed_note
-            # F2: a feed reachable without a fix is healthy (a cold receiver takes minutes), but it reads
-            # "no fix" until it has one: the clock cannot follow a fix that does not exist yet.
+            # A reachable feed without a fix is healthy (a cold receiver takes minutes), but reads "no fix" until it has
+            # one.
             status.evidence["gps.fix"] = {"ready": "fix", "connected": "no-fix",
                                           "no-receiver": "no-receiver"}.get(feed_state, "")
 
@@ -246,10 +217,8 @@ class StatusProber:
             runtime_root_exists=self._paths.runtime_root_exists,
         )
 
-        # NOTE: this is the FIRST of two tx_state sites. The prober cannot resolve operator
-        # identity, so it never emits ENABLED; `ControllerService._overlay_licensed_tx_enabled`
-        # upgrades UNKNOWN -> ENABLED for a running LICENSED stack. DISABLED set here is
-        # authoritative and the overlay never touches it. Do not "simplify" UNKNOWN away.
+        # ENABLED is not set here: `ControllerService._overlay_licensed_tx_enabled` turns UNKNOWN into it for a licensed
+        # stack, never DISABLED.
         if not comp.tx_capable:
             status.tx_state = TxState.DISABLED
         elif status.run_state in UP_STATES:
@@ -265,10 +234,8 @@ class StatusProber:
             return _NA_SOURCE
         rec = self._binary_cover.get(comp.id)
         if rec is not None:
-            # BINARY channel: there is no checkout to compare against the pin (and for a
-            # covered component none is expected). Report the artifact's provenance instead —
-            # without this branch a binary stack reads NOT_A_REPO/MISSING and therefore
-            # NOT_INSTALLED (see `_run_state_for_service`).
+            # A binary-covered component has no checkout to compare: report the artifact, or it would read not
+            # installed.
             commit = rec.components.get(comp.id, "")
             return SourceProbe(
                 SourceState.BINARY, head=commit,
@@ -289,12 +256,9 @@ class StatusProber:
         return (str(self._paths.resolve_source(comp.source.path)), comp.source.pin_commit or "")
 
     def _prefetch_sources(self, comps) -> None:
-        """Probe a snapshot's distinct checkouts side by side, `SOURCE_WORKERS` at a time: git mostly waits
-        on the disk, so a page with a cache miss pays for the slowest checkout instead of the sum. Each
-        answer is the one `_assess_source` computes for the same (path, pin); a probe that raises stores
-        nothing, so `_assess_source` runs it again and its error surfaces exactly as before. Where no thread
-        can start (Pyodide, a box at its thread limit) the pool raises RuntimeError: nothing is stored and
-        `_assess_source` probes every checkout in turn."""
+        """Probe the distinct checkouts side by side, `SOURCE_WORKERS` at a time: git mostly waits on the disk. A probe
+        that raises stores nothing, so `_assess_source` runs it again and its error shows there. Where no thread can
+        start (Pyodide, a box at its thread limit) `_assess_source` probes each in turn."""
         if not self._sources:
             return
         todo = {}
@@ -320,23 +284,16 @@ class StatusProber:
         return self._gps_feed_verdict(comp, pids)[:2]
 
     def _gps_feed_verdict(self, comp, pids=None) -> tuple[bool, str, str]:
-        """(healthy, note, the marker's state or "") for a GPS feed, from the marker it writes about its UPSTREAM.
+        """(healthy, note, the marker's state or "") of a GPS feed, from the marker it writes about its source.
 
-        `ready` (sentences flowing) and `connected` (source reachable, no fix yet — a cold
-        start can take minutes) both count as healthy. Anything else means the position is not
-        arriving, which must show as DEGRADED rather than a confident RUNNING.
-
-        Read-only and failure-tolerant: this runs on every status GET.
-        """
+        `ready` (sentences arrive) and `connected` (source reachable, no fix yet) are healthy, and `auto` without a
+        receiver. Anything else shows as DEGRADED."""
         from .gps import consumer_for_component
-        # DERIVED from the ONE feed mapping — see gps.FEED_COMPONENTS.
         consumer = consumer_for_component(comp.id)
         if not consumer:
             return True, "not a GPS feed", ""
-        # K7 (G1-K7A 1/4): one feed per instance. The feeds that RUN are the expected ones (each process's --state
-        # token, state/<rid>/gps/<consumer>; none: the bare one): the component is healthy when every one of them is,
-        # a running feed without a marker included, and an unhealthy one is named. With no feed running, the markers
-        # that exist (the hardware list's instances') speak, as before.
+        # One feed per instance: each running feed must be healthy, and one without a marker is not. An unhealthy
+        # one is named. With no feed running, the existing markers count.
         from .commands import _RID_RE
         dirs = self._gps_feed_dirs(comp, consumer, pids) or [d for d in gps.feed_state_dirs(self._paths, consumer)
                                                              if (d / "readiness.json").exists()]
@@ -378,12 +335,10 @@ class StatusProber:
             return False, "no readiness marker", ""
         if not isinstance(got, dict):
             return False, "unreadable readiness marker", ""
-        # Same rule as the start gate: a marker from a previous run, or one nobody has
-        # refreshed, does not describe the feed that is supposed to be running now.
+        # As at the start gate: a marker that was not refreshed does not describe a running feed.
         if not gps.marker_is_fresh(got, time.time(), gps.MARKER_MAX_AGE_S):
             return False, "readiness marker is stale", ""
-        # A feed killed moments after its last refresh leaves a marker that is still RECENT, so
-        # the owning process is what says it is still there — the same rules as the start gate.
+        # A feed killed just after its last refresh leaves a fresh marker, so its process must exist too.
         pid = gps.marker_owner_pid(got)
         if pid is None:
             return False, "readiness marker has no usable owner pid", ""
@@ -409,10 +364,7 @@ class StatusProber:
         for spec in _radio_start.radio_endpoints(self._paths, specs):
             obs = EndpointObservation(spec=spec)
             if spec.kind == "tcp":
-                # Use the ONE host/family-aware matcher (not a port-only check): a listener
-                # on the wrong address family/host must NOT satisfy this endpoint, and the
-                # retained owner PID is that of the MATCHED listener. Keeps status in exact
-                # agreement with start readiness and stop cessation.
+                # Not a port-only check: a listener on another address family or host does not satisfy the endpoint.
                 present, detail = tcp_endpoint_match(
                     self._system, spec.address, listeners=self._listeners)
                 obs.present = present
@@ -428,15 +380,13 @@ class StatusProber:
                         obs.detail = f"RADIO={ds.radio or '?'}"
                         if ds.tx_mode:
                             obs.detail += f" TXMODE={ds.tx_mode}"
-                        # Present-but-not-ready keeps it out of the "ready" set.
+                        # Present but not ready does not count as present.
                         obs.present = ds.ready
                     else:
                         obs.present = False
                         obs.detail = ds.evidence.get("error", "status unreadable")
             elif spec.kind == "path":
-                # A path endpoint (e.g. a socat PTY link) may be a symlink to a device
-                # node outside the root — contain it lexically so the legitimate link is
-                # not mistaken for a containment escape and reported absent.
+                # A path endpoint can be a symlink to a device node outside the root (a socat PTY link).
                 present = self._system.fs.exists(
                     self._resolve_addr(spec.address, lenient=True))
                 obs.present = present
@@ -498,8 +448,7 @@ _SEVERITY = {
 
 
 def summarize(snapshot: Snapshot) -> dict:
-    """Component counts for `lhpc status` (presentation-neutral): `components` is their number,
-    `states` counts them by run state."""
+    """Component counts for `lhpc status`: their number and, in `states`, by run state."""
     states: dict[str, int] = {}
     components = 0
     for ss in snapshot.stacks:
@@ -526,17 +475,10 @@ def stack_dependencies(stacks) -> dict[str, list[str]]:
 
 
 def rollup_states(snapshot: Snapshot) -> dict[str, str]:
-    """Worst (highest-severity) run state per stack, as a value string.
+    """The worst run state per stack, as a value string.
 
-    An OPTIONAL component that was never installed does not count. `NOT_INSTALLED` outranks
-    `STOPPED`, so a never-installed optional helper would otherwise roll an installed, merely stopped stack's badge to "not-installed" — telling the operator their installed,
-    merely stopped stack was missing. The COMPONENT still reports `not-installed`
-    truthfully; only this summary looks past it.
-
-    Deliberately narrow: an optional component that IS installed keeps its full weight, so a
-    `FAILED` or `DEGRADED` optional is never hidden, and a missing MANDATORY component still
-    rolls the stack up to not-installed.
-    """
+    An optional component that is not installed does not count: `NOT_INSTALLED` outranks `STOPPED`, so it would make
+    an installed, stopped stack read "not-installed". An installed optional one counts in full."""
     out: dict[str, str] = {}
     for ss in snapshot.stacks:
         optional_ids = {c.id for c in ss.stack.components if c.optional}
@@ -546,10 +488,8 @@ def rollup_states(snapshot: Snapshot) -> dict[str, str]:
                 continue
             if _SEVERITY[st.run_state] > _SEVERITY[worst]:
                 worst = st.run_state
-        # A stack whose MAIN component is stopped (or not installed) while another of its components
-        # runs has lost its main process (e.g. the node crashed, its GPS bridge and web UI still
-        # up): failed — not degraded, which means the main runs but an endpoint is not ready. An
-        # interactive main never runs under lhpc, so it cannot trigger this.
+        # A stopped or missing main while another component runs: the stack lost its main process, so failed. An
+        # interactive main never runs under lhpc, so it is left out.
         main = next((c for c in ss.stack.components if c.id == ss.stack.main), None)
         main_st = ss.components.get(ss.stack.main)
         if (worst in UP_STATES               # a helper is still live
@@ -565,7 +505,7 @@ def _profile_from_source(source_state: SourceState) -> ProfileState:
         SourceState.MATCH: ProfileState.INSTALLED_UNVALIDATED,
         SourceState.DIFFERS: ProfileState.INSTALLED_UNVALIDATED,   # a candidate is the lane verdict's word
         SourceState.DIRTY: ProfileState.LOCALLY_MODIFIED,
-        # A verified artifact is installed material, not a validated known-working profile.
+        # A binary install is installed, not a validated profile.
         SourceState.BINARY: ProfileState.INSTALLED_UNVALIDATED,
     }.get(source_state, ProfileState.UNKNOWN)
 
@@ -579,9 +519,8 @@ def _find(stacks: tuple[Stack, ...], component_id: str) -> Component | None:
 
 
 def component_note(status) -> str:
-    """One short line on why a component is not plainly running, for the console and `lhpc status` ("" = nothing to
-    add): a GPS feed without a fix (F2); for a degraded or failed component its reason (F3b): the GPS feed's own note,
-    else the listeners that are absent."""
+    """One short line on why a component is not plainly running, for the console and `lhpc status`; "" for none. A GPS
+    feed without a fix or a receiver; for a degraded or failed component its feed's note, else the absent listeners."""
     ev = getattr(status, "evidence", None) or {}
     if ev.get("gps.fix") == "no-fix":
         return "no fix yet (the receiver is reachable)"
