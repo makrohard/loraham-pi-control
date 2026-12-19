@@ -1,7 +1,7 @@
 """Everything LHPC keeps of one radio, found by the radio's id, and its delete (`lhpc hardware remove`).
 
 Files go by their names, so the data of a stack that is not installed any more is found too. The purge and the backup
-use `instances.instance_rels` instead: it works per installed stack."""
+use `instances.instance_rels` instead: it works per stack of the manifest."""
 from __future__ import annotations
 
 import re
@@ -15,14 +15,15 @@ from .config import (
     _split_stackweb_key,
     _stack_config_path,
     _write_local_tables,
+    update_stack_config,
 )
 from .paths import PathContainmentError
 
 READ_ERRORS = (OSError, ConfigError, PathContainmentError)
 
 _FOLDERS = (("config", "files"), ("config", "secrets"), ("logs",), ("state",))          # each holds one <rid> entry
-_PER_INSTANCE = (("config", "stacks"), ("state", "restart-required"), ("state", "stop-intent"),
-                 ("state", "interactive"))                                              # files <stack>@<rid>.<ext>
+_PER_INSTANCE = {("config", "stacks"): "toml", ("state", "restart-required"): "json", ("state", "stop-intent"): "json",
+                 ("state", "interactive"): "show"}                                      # files <stack>@<rid>.<this>
 _RID = f"({commands.RID_PATTERN})"
 
 
@@ -30,7 +31,6 @@ _RID = f"({commands.RID_PATTERN})"
 class RadioData:
     files: tuple = ()          # files and folders, relative to the runtime directory
     page_keys: tuple = ()      # its web pages' keys in [stackweb] of config/local.toml
-    pages_on: tuple = ()       # those of its web pages that are on
     ticks: tuple = ()          # its "Allow direct access" ticks: endpoint ids in [firewall] of config/local.toml
     records: tuple = ()        # its launch records
     joined: tuple = ()         # the other radios whose Reticulum joins this radio's node
@@ -46,11 +46,8 @@ def on_disk(paths) -> list:
         return [(m[1], "/".join([*parts, n])) for n, _link in names(*parts) if (m := re.fullmatch(pattern, n))]
 
     found = [hit for parts in _FOLDERS for hit in matching(parts, _RID)]
-    for name, link in names("state"):
-        if not link and paths.under("state", name).is_dir():
-            found += matching(("state", name), _RID)
-    for parts in _PER_INSTANCE:
-        found += matching(parts, rf"[^@]+@{_RID}\..+")
+    for parts, ext in _PER_INSTANCE.items():
+        found += matching(parts, rf"[^@]+@{_RID}\.{ext}")
     found += matching(("logs",), rf"(?:start|web)-.+-{_RID}(?:\.prev)?\.log")
     found += matching(("state", "jobresults"), rf"web-.+-{_RID}\.log\.json")
     found += matching(("state",), rf"daemon-feed-floor-.+-{_RID}")
@@ -70,12 +67,10 @@ def find_all(paths, rows) -> dict:
     if state == "unsafe":
         raise PathContainmentError("the folder of the launch records (state/owned) cannot be read")
     hits = [(rid, "files", rel) for rid, rel in on_disk(paths)]
-    for key, value in (local.get("stackweb") or {}).items():
+    for key in local.get("stackweb") or {}:
         page = (_split_stackweb_key(key) or ("",))[0]
         if commands.is_rid(rid := page.partition("@")[2]):
             hits.append((rid, "page_keys", key))
-            if key.endswith("_port") and str(value) not in ("", "0"):
-                hits.append((rid, "pages_on", page))
     hits += [(m[1], "ticks", t) for t in _ticks(local) if (m := re.search(rf"-{_RID}\.tcp-\d+$", t))]
     hits += [(r["rid"], "records", r) for r in records if commands.is_rid(r.get("rid"))]
     for row in rows:
@@ -109,9 +104,9 @@ def delete(svc, rid: str, data: RadioData) -> list:
         attempt("config/local.toml", _forget_local, svc._paths, data)
     for rec in data.records:
         attempt(f"state/owned/{rec['_path'].rsplit('/', 1)[-1]}", svc._lifecycle()._remove_record, rec)
-    if data.joined:
-        attempt("the Reticulum settings of " + ", ".join(data.joined), reticulum_members.clear_joined, svc, rid,
-                hold_lock=False)
+    for other in data.joined:
+        attempt(f"the Reticulum settings of {other}", update_stack_config, svc._paths, reticulum_members.STACK_ID,
+                {instances.MEMBER_OF: ""}, inst=commands.Instance(other), hold_lock=False)
     for rel in data.files:
         attempt(rel, source_fs.rmtree_at, svc._paths, svc._paths.runtime_root / rel, allow_ipc=True)
     svc._invalidate_config()

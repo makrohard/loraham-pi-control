@@ -231,7 +231,7 @@ lhpc hardware remove r3 --confirm-phrase remove-r3   # remove r3 and delete its 
 ```
 
 **A stack you add again on the stick is a new node**, and the others must forget the old one. To keep the radio
-for later, disable it instead; `lhpc backup` saves a copy first.
+for later, disable it instead. For a copy, run `lhpc backup` before you remove it.
 
 - It is refused while the radio runs: its own daemon, or a stack on it. The refusal names each
   ("stop meshcore and stop its daemon, then remove r2"). The Hardware page greys its Remove with the same line.
@@ -241,8 +241,9 @@ for later, disable it instead; `lhpc backup` saves a copy first.
 - What stays: the stick (plugged in, it shows up again as a new stick), the other radios and their
   stacks, and what the box has once: the Reticulum and MeshChat identity and MeshCom's password. MeshCom's
   console log in its source folder stays until its next start writes a new one.
-- nginx keeps a web page of the radio that was on until `lhpc webserver apply`, and LHPC's firewall keeps its
-  open ports until `lhpc firewall --script` is applied; the result names both.
+- nginx keeps a web page it has of the radio until `lhpc webserver apply`, and LHPC's firewall keeps its open
+  ports until `lhpc firewall --script` is applied. The result names the first while nginx may still have a page,
+  the second when a radio of the list had firewall ticks and the firewall now has changes to apply.
 - A path that cannot be deleted is named, and the command fails; the radio is out of the list by then.
 - The id is free again: a new radio gets the lowest id that is not in the list and has no old data. An id whose web
   page nginx may still have is skipped until `lhpc webserver apply`. `retired` in an older list is ignored.

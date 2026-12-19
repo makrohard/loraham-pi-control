@@ -58,13 +58,13 @@ def test_the_confirm_page_is_one_question(web, tmp_path, monkeypatch, csrf):
 
 def test_the_confirm_page_warns_and_lists_what_is_deleted(web, tmp_path, monkeypatch):
     (tmp_path / "logs" / "r3").mkdir(parents=True)
-    (tmp_path / "state" / "kiss" / "r3").mkdir(parents=True)
+    (tmp_path / "state" / "r3").mkdir(parents=True)
     page = _box(web, tmp_path, monkeypatch).get("/hardware/remove/r3").get_data(as_text=True)
     warning = _text(re.search(r'<p class="depnote depnote-bad">.*?</p>', page, re.S).group(0))
     assert "deletes everything of r3" in warning and "disable it instead" in warning and "lhpc backup" in warning
     facts = re.search(r'<dl[^>]*id="remove-facts".*?</dl>', page, re.S).group(0)
     items = [html.unescape(x) for x in re.findall(r"<li>(.*?)</li>", facts)]
-    assert items[0].startswith("its row in the hardware list") and items[1:] == ["logs/r3", "state/kiss/r3"]
+    assert items[0].startswith("its row in the hardware list") and items[1:] == ["logs/r3", "state/r3"]
     assert "State disabled Binding port 1-1.9 (no serial)" in _text(re.sub(r"<[^>]+>", " ", facts))
 
 
@@ -80,11 +80,12 @@ def test_a_page_older_than_the_hardware_list_removes_nothing(web, tmp_path, monk
     assert _file(tmp_path) == before and (tmp_path / "logs" / "r3").is_dir()
 
 
-def test_the_web_answer_names_the_apply_of_a_page_that_was_on(web, tmp_path, monkeypatch, csrf):
+def test_the_web_answer_names_the_apply_of_a_page_nginx_has(web, tmp_path, monkeypatch, csrf):
     c = _box(web, tmp_path, monkeypatch)
-    (tmp_path / "config" / "local.toml").write_text('[stackweb]\n"meshcore@r3_port" = 9000\n')
+    (tmp_path / "config" / "nginx").mkdir()
+    (tmp_path / "config" / "nginx" / "lhpc.conf").write_text("    # meshcore@r3 web UI -> 127.0.0.1:8446\n")
     r = c.post("/hardware/remove", data=_form(c, csrf), follow_redirects=True)
-    assert "A web page of r3 was on. Press Apply on the Webserver page" in html.unescape(r.get_data(as_text=True))
+    assert "nginx may still have a web page of r3. Press Apply on the Webserver page" in html.unescape(r.get_data(as_text=True))
 
 
 def _form(c, csrf, rid="r3", phrase=""):
@@ -104,7 +105,10 @@ def test_the_hardware_page_lists_old_data_only_when_there_is_some(web, tmp_path,
     for rid in ("r3", "r4", "r10"):                                    # r3 is in the list
         (tmp_path / "logs" / rid).mkdir(parents=True)
     assert line() == "Old data of removed radios: r4 Remove , r10 Remove"
-    page = _text(c.get("/hardware/remove/r4").get_data(as_text=True))
+    links = re.findall(r'href="(/hardware/remove/[^"]+)"', re.search(
+        r'<p[^>]*id="hardware-old-data".*?</p>', c.get("/hardware").get_data(as_text=True), re.S).group(0))
+    assert links == ["/hardware/remove/r4", "/hardware/remove/r10"]
+    page = _text(c.get(links[0]).get_data(as_text=True))
     assert "Remove the old data of r4?" in page and "r4 is no longer in the hardware list" in page
     assert "<li>logs/r4</li>" in page and "disable it" not in page
     r = c.post("/hardware/remove", data=_form(c, csrf, "r4"), follow_redirects=True)

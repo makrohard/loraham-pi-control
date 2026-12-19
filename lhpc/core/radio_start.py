@@ -17,6 +17,7 @@ from . import (
     known_bands,
     meshcore_mode,
     procident,
+    proxy_rerender,
     radio_daemon,
     radio_data,
     radio_models,
@@ -392,7 +393,7 @@ def _remove_warning(rid: str, listed: bool) -> tuple:
             f"{rid} is no longer in the hardware list. This deletes everything left of it:",
             "the settings of its stacks, their node identities and keys, and its logs.",
             "A stack you add again is a new node, and the others must forget the old one.",
-            (f"To keep {rid} for later, disable it instead. " if listed else "") + "lhpc backup saves a copy first.")
+            (f"To keep {rid} for later, disable it instead. " if listed else "") + "For a copy, run lhpc backup before you remove it.")
 
 
 def old_data(svc) -> tuple:
@@ -442,9 +443,13 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
     if listed and (reasons := radios.save(svc._paths, radios.without(plan["state"].radios, rid))):
         return ActionResult(False, f"Not removed: {'; '.join(reasons)}", data={"reason": "save-refused"})
     failed, notes, commands_ = radio_data.delete(svc, rid, data), [], []
-    if data.pages_on:
-        notes.append(f"A web page of {rid} was on. Press Apply on the Webserver page, then nginx drops it. Until then "
-                     "a new radio may get another id.")
+    try:
+        in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
+    except ValueError:                                 # its config cannot be read: an Apply repairs that
+        in_nginx = True
+    if in_nginx:
+        notes.append(f"nginx may still have a web page of {rid}. Press Apply on the Webserver page, then nginx drops it. "
+                     "Until then a new radio may get another id.")
         commands_.append("lhpc webserver apply")
     if listed and data.ticks and svc.firewall_status()["reason"] == "changes-pending":
         notes.append(f"The firewall keeps the rules of {rid} until you apply it again: lhpc firewall --script")

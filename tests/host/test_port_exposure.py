@@ -497,12 +497,14 @@ def test_a_process_lhpc_launched_is_its_own_whatever_its_command_line(tmp_path, 
             assert _whose(svc) == "other"
             assert svc._lifecycle().record_launch(stack, stack.component(stack.main), p.pid, band="433", extra={"rid": "r4"})
             assert _whose(box()) == "ours" and _seen(box())[1]["level"] == "bad"
-            assert _whose(box(777)) == "other"               # the launch runs, the port is another process's
 
             real = procident.proc_identity
-            with monkeypatch.context() as m:                 # a process that is not identified may be the launch's child
-                m.setattr(procident, "proc_identity", lambda pid: None if pid == 777 else real(pid))
-                assert _whose(box(777)) == "unknown"
+            for seen, whose in (({"sid": 777}, "other"),     # the launch runs, the port is another process's
+                                ({"sid": p.pid}, "ours"),    # a child of the launch
+                                (None, "unknown")):          # not identified: it may be the launch's child
+                with monkeypatch.context() as m:
+                    m.setattr(procident, "proc_identity", lambda pid, seen=seen: seen if pid == 777 else real(pid))
+                    assert _whose(box(777)) == whose
             later = box()                                    # the launch verifies, then its identity cannot be read again
             later._request_memo(("launched-sids",), lambda: {p.pid})
             monkeypatch.setattr(procident, "proc_identity", lambda pid: None)
@@ -605,12 +607,12 @@ def test_the_socket_table_names_each_sockets_user_and_one_walk_its_processes(mon
         it = iter(times)
         monkeypatch.setattr(backends.time, "monotonic", lambda: next(it, times[-1]))
 
-    monkeypatch.setattr(os, "listdir", lambda path: ["777"] if path == "/proc" else ["3", "4"])
+    monkeypatch.setattr(os, "listdir", lambda path: ["777", "778"] if path == "/proc" else ["3", "4"])
     links = {"3": "socket:[1]", "4": "socket:[2]"}
     monkeypatch.setattr(os, "readlink", lambda path: links[path.rsplit("/", 1)[1]])
     clock(0)
-    assert _REAL_SOCKET_OWNERS(None, 1) == {1: {777}, 2: {777}}
-    for late in range(1, 4):                                 # out of time before the process, at a descriptor
+    assert _REAL_SOCKET_OWNERS(None, 1) == {1: {777, 778}, 2: {777, 778}}
+    for late in range(1, 7):                                 # out of time before the process, at a descriptor
         clock(*[0] * late, 2)
         assert _REAL_SOCKET_OWNERS(None, 1) == {}, late
 

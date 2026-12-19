@@ -108,7 +108,7 @@ def test_no_such_radio_and_a_removed_one_are_refused(tmp_path, monkeypatch):
 
 # Every kind of file and folder a radio has; {r} is its id. A name that only starts or ends like it is another radio's.
 KINDS = ("config/files/{r}/meshtasticd.yaml", "config/secrets/{r}/key", "logs/{r}/rf.log", "state/{r}/gps/feed",
-         "state/kiss/{r}/id", "config/stacks/kiss@{r}.toml", "state/restart-required/daemon@{r}.json",
+         "config/stacks/kiss@{r}.toml", "state/restart-required/daemon@{r}.json",
          "state/stop-intent/kiss@{r}.json", "state/interactive/chat@{r}.show", "logs/start-kiss-868-{r}.log",
          "logs/start-daemon-{r}.prev.log", "logs/web-start-kiss-{r}.log",
          "state/jobresults/web-start-kiss-{r}.log.json", "state/daemon-feed-floor-868-{r}")
@@ -135,8 +135,12 @@ def test_every_file_of_the_radio_goes_and_the_others_stay(tmp_path, monkeypatch,
     with socket.socket(socket.AF_UNIX) as s:                  # a killed GPS bridge leaves its socket
         monkeypatch.chdir(tmp_path / "state" / gone / "gps")
         s.bind("gps.sock")
-    copy = tmp_path / "config" / "files" / f"{gone}.bak"       # a copy the operator made
-    copy.mkdir()
+    copies = [tmp_path / rel for rel in (                     # the operator's own, one per place LHPC looks in
+        f"config/files/{gone}.bak/x", f"config/stacks/kiss@{gone}.toml.bak", f"state/restart-required/kiss@{gone}.json.old",
+        f"state/stop-intent/kiss@{gone}.json.old", f"state/interactive/chat@{gone}.show.bak", f"state/old/{gone}/x")]
+    for copy in copies:
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text("mine")
     (tmp_path / "state" / "locks").mkdir()
     (tmp_path / "state" / "locks" / f"daemon-{gone}.lock").write_text("")
     dry = radio_start.remove_radio(svc, gone, "")
@@ -146,7 +150,7 @@ def test_every_file_of_the_radio_goes_and_the_others_stay(tmp_path, monkeypatch,
     assert _left(tmp_path, files[gone]) == {} and not (tmp_path / "state" / gone).exists()
     for r in stay:
         assert _left(tmp_path, files[r]) == files[r], r
-    assert (tmp_path / "state" / "locks" / f"daemon-{gone}.lock").exists() and copy.is_dir()
+    assert (tmp_path / "state" / "locks" / f"daemon-{gone}.lock").exists() and all(c.read_text() == "mine" for c in copies)
     named = {d.removeprefix("  [goes] ") for d in dry.details if d.startswith("  [goes] ")}
     tops = {"/".join(rel.split("/")[:rel.split("/").index(gone) + 1]) if gone in rel.split("/") else rel
             for rel in files[gone]}
@@ -170,6 +174,8 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
         update_stack_config(svc._paths, "reticulum", {instances.MEMBER_OF: owner}, inst=commands.Instance(rid))
     for rid in ("r3", "r1"):
         _launched(svc, rid)
+    (tmp_path / "config" / "nginx").mkdir()
+    (tmp_path / "config" / "nginx" / "lhpc.conf").write_text("    # meshcore@r3 web UI -> 127.0.0.1:8446\n")
     monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"reason": "changes-pending"})
     dry = _all(radio_start.remove_radio(svc, "r3", ""))
     assert "kiss will not be restored at the next boot" in dry and "r1 no longer joins the Reticulum node of r3" in dry
@@ -180,7 +186,7 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
     assert data["firewall"]["allow_endpoints"] == "kiss-r1.tcp-8001"
     assert [r["rid"] for r in svc._lifecycle().owned_inventory()[0]] == ["r1"]
     assert [instances.member_of(svc, "reticulum", r) for r in ("r1", "r2")] == ["", "r1"]
-    assert "A web page of r3 was on." in res.summary and "lhpc firewall --script" in res.summary
+    assert "nginx may still have a web page of r3." in res.summary and "lhpc firewall --script" in res.summary
     assert res.next_commands == ["lhpc webserver apply", "lhpc firewall --script"]
 
 
@@ -210,6 +216,24 @@ def test_a_delete_that_fails_is_named_and_the_rest_still_goes(tmp_path, monkeypa
     assert not res.ok and "logs/r3 (no)" in res.summary
     assert [r.id for r in radios.load(svc._paths).radios] == ["r1", "r2"]
     assert list(_left(tmp_path, files)) == ["logs/r3/rf.log"]
+
+
+def test_an_nginx_config_that_cannot_be_read_asks_for_the_apply_that_repairs_it(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, monkeypatch)
+    (tmp_path / "config" / "nginx" / "lhpc.conf").mkdir(parents=True)
+    res = radio_start.remove_radio(svc, "r3", "remove-r3")
+    assert res.ok and res.next_commands == ["lhpc webserver apply"]
+
+
+def test_the_other_members_are_freed_when_one_cannot_be(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, monkeypatch)
+    for rid in ("r1", "r2"):
+        update_stack_config(svc._paths, "reticulum", {instances.MEMBER_OF: "r3"}, inst=commands.Instance(rid))
+    with open(tmp_path / "config" / "stacks" / "reticulum@r1.toml", "a") as fh:
+        fh.write("\n[own]\nx = 1\n")                            # a table of the operator's own: LHPC does not write it back
+    res = radio_start.remove_radio(svc, "r3", "remove-r3")
+    assert not res.ok and "the Reticulum settings of r1 (" in res.summary and "r2" not in res.summary
+    assert [instances.member_of(svc, "reticulum", r) for r in ("r1", "r2")] == ["r3", ""]
 
 
 def test_a_launch_record_that_stays_is_named(tmp_path, monkeypatch):

@@ -252,17 +252,10 @@ def end_node(svc, owner: str, intents: bool = True) -> None:
         life._remove_record(rec)
     if not intents:
         return
-    clear_joined(svc, owner)
-    svc._invalidate_config()
-
-
-def clear_joined(svc, owner: str, hold_lock: bool = True) -> None:
-    """No radio joins the node of `owner` any more: every radio of the list, not only the ones that may join now.
-    `hold_lock=False`: the caller holds the config lock."""
-    for r in instances.radios.load(svc._paths).radios:
+    for r in instances.radios.load(svc._paths).radios:          # every radio, not only the ones eligible now (G2 F3)
         if r.id != owner and instances.member_of(svc, STACK_ID, r.id) == owner:
-            update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=commands.Instance(r.id),
-                                hold_lock=hold_lock)
+            update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=commands.Instance(r.id))
+    svc._invalidate_config()
 
 
 def _file_values(merged: dict) -> dict:

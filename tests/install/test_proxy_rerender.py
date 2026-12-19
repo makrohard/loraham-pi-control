@@ -520,7 +520,8 @@ def test_the_id_of_a_page_nginx_may_still_serve_is_skipped_until_an_apply_works(
         local.write_bytes(older)
     elif then == "a self-update":
         svc().self_update_apply_operator()
-    assert radio_start.remove_radio(svc(), "r3", "remove-r3").ok
+    res = radio_start.remove_radio(svc(), "r3", "remove-r3")
+    assert res.ok and res.next_commands == ["lhpc webserver apply"]     # the page is off in the settings, nginx has it
     assert _next(paths) == "r4"
     assert radios.next_id(THREE[1:2], paths) == "r1"            # r1 never had a page
     fake.commands[reload] = CR(0, "", "")
