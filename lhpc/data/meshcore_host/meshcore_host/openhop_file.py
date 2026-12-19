@@ -198,7 +198,7 @@ def unusable(conf: dict):
     """The first one-store value upstream cannot run with, as (dotted key, message), else None, on
     a config upstream's loader produced (`load_checked`). It fails closed on every one-store value whose
     shape upstream does not check before using it: the dashboard password must be non-empty text (its
-    login takes `len()` of it, any length is allowed, only its /auth/change_password route asks for 8
+    login takes any length, only its /auth/change_password route asks for 8
     characters) or a hash openHop stored (`_password_runs`), and the duty cycle must be one the pinned
     airtime code computes with (`_duty_runs`, by running it: 0, false, non-numbers and integers too large for a float fail; negatives, NaN, +inf and
     YAML true run; `enforcement_enabled` is read as a truth value, any value runs). Every refusal

@@ -297,7 +297,7 @@ def test_the_radio_route_reads_only_classified_fields(monkeypatch):
         api.config = _conf()
         api.config_manager = SimpleNamespace(
             update_and_save=lambda **kw: {"saved": True, "live_updated": True})
-        api._set_cors_headers = lambda: None
+        api._set_cors_headers = lambda: None            # no live HTTP response in this route test
         body = _Request(fields)
         monkeypatch.setattr(cherrypy, "request", SimpleNamespace(method="POST", json=body))
         return api.update_radio_config(), body.read, api.config
@@ -317,8 +317,9 @@ def test_the_radio_route_reads_only_classified_fields(monkeypatch):
     _answer, read, conf = call({})
     assert read == classified and owned(conf) == owned(_conf())
 
-    answer, _read, conf = call(user)
+    answer, read, conf = call(user)
     assert answer["success"], answer
+    assert read <= classified
     assert owned(conf) == owned(_conf())
 
     answer, read, conf = call(user | radio)

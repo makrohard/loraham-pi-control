@@ -79,11 +79,10 @@ These five live only in openHop's file, so LHPC and openHop never show different
   disk. A restart of a running chat node cannot be that first start: stop the stack, then start it.
 
 LHPC's own rules apply to its writes: the name is required and should not be your callsign, the
-password is 15-128 printable characters without spaces.
+password is 15-128 printable ASCII characters without spaces.
 openHop's own rules differ (its password change asks for 8 characters; a shorter password in
-the file still logs in, with a warning in openHop's log). Newer openHop versions take no new
-password over 15 bytes, so 15 characters fit both rules. A password openHop stored hashed is kept;
-LHPC cannot show it.
+the file still logs in). Newer openHop versions take no new password over 15 bytes, so 15 such
+characters fit both rules. A password openHop stored hashed is kept; LHPC cannot show it.
 
 A repeater name equal to the operator callsign, or a plain-text dashboard password outside LHPC's rule,
 set in openHop is kept, and the start shows it as a `[warning]` line, e.g. "Repeater name equals the

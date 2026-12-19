@@ -206,7 +206,7 @@ HASH = {"version": 1, "argon2id": "$argon2id$..."}
     (HASH, lambda value: False, True),
     (HASH, None, True),                       # an openHop without the check cannot log in with a mapping
     (5, lambda value: True, True),            # only a mapping is ever asked about
-], ids=["its-hash", "another-mapping", "no-check", "number"])
+], ids=["its-hash", "another-mapping-control", "no-check-control", "number-control"])
 def test_a_password_openhop_hashed_is_usable(monkeypatch, password, check, refused):
     """openHop stores a hashed dashboard password as a mapping; its own check says whether it is one.
     A stand-in for that check, so the rule is the same at an openHop with and without it."""
