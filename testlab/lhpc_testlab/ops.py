@@ -162,14 +162,14 @@ def _seed_node_identities(svc) -> tuple[list[str], ActionResult | None]:
     return seeded, None
 
 
-# W389 (2): the daemon serves its sockets in the HOST's /run/loraham or /tmp (the manifest's LORAHAM_SOCKET_DIR, and its
-# clients' paths too), never per lab root, so two lab roots on one host would share loraconf-<rid>.sock.
-RADIO_SOCKET_DIRS = ("/run/loraham", "/tmp")
+# A lab's own daemon sockets are in its root (the manifest's LORAHAM_SOCKET_DIR). LHPC reads the HOST's
+# /run/loraham first, so a systemd daemon's loraconf-<rid>.sock there would answer for every lab root's radio.
+RADIO_SOCKET_DIRS = ("/run/loraham",)
 
 
 def _foreign_live_sockets() -> list:
-    """The radio CONF sockets a daemon may serve right now: after a reset stopped its own stacks, every one is another
-    lab's or a real daemon's. Only a socket proven stale is left out: the file is gone, or nobody listens (the connect is
+    """The radio CONF sockets a daemon may serve right now: every one is a daemon of this host,
+    none of this lab's. Only a socket proven stale is left out: the file is gone, or nobody listens (the connect is
     refused). Any other answer (no permission, a full backlog's timeout) cannot rule out a live daemon: it is named, with
     the error."""
     import glob
@@ -247,12 +247,11 @@ def _reset(svc) -> ActionResult:
     foreign = _foreign_live_sockets()
     if foreign and stop_failed:
         return ActionResult(False, f"Reset refused — could not stop: {', '.join(stop_failed)}, and a daemon still serves "
-                            + ", ".join(foreign) + " (this lab's own or another lab's on this host); stop it first.",
+                            + ", ".join(foreign) + " on this host; stop it first.",
                             details=[*details, *(f"  live socket: {p}" for p in foreign)])
     if foreign:
         return ActionResult(False, "Reset refused — another daemon serves " + ", ".join(foreign)
-                            + ": a second lab root (or a real daemon) on this host shares the radio sockets; stop it "
-                            "first.", details=[*details, *(f"  live foreign socket: {p}" for p in foreign)])
+                            + ": LHPC reads these sockets of this host before the lab's own; stop it first.", details=[*details, *(f"  live foreign socket: {p}" for p in foreign)])
     if stop_failed and manual:
         return ActionResult(False, f"Reset aborted — could not stop: {', '.join(stop_failed)}: manual intervention "
                             "required (" + "; ".join(manual) + ").", details=details)

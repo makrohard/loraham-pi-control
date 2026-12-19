@@ -174,7 +174,7 @@ w = time.monotonic() - t0; print("CANCEL", "%.1f" % w, (c.get("lxmf_message") or
 # rc 0 therefore never stands for a frame the daemon dropped (a refusal in its TX worker prints nothing in its log).
 TXTEXT_PY='import os, socket, struct, sys, time
 p = "/run/loraham/loraf-{rid}.sock"
-p = p if os.path.exists(p) else "/tmp/loraf-{rid}.sock"
+p = p if os.path.exists(p) else "state/loraham/loraf-{rid}.sock"
 b = sys.argv[1].encode(); w = float(sys.argv[2]); end = time.monotonic() + w
 s = socket.socket(socket.AF_UNIX); s.connect(p); s.sendall(bytes([2]) + struct.pack("<H", len(b)) + b)
 names = ("OK", "BUSY", "CHANNEL_BUSY", "RADIO_NOT_READY", "RADIO_ERROR", "INVALID_PACKET", "INVALID_BAND")
@@ -228,7 +228,7 @@ declare -A F=(
   [rt_join]='{LH} stack start reticulum@{rid} --join --yes'
   [rt_announce]="python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8790/api/v1/announce', timeout=30).read().decode()[:80])\""
   [chat_client]='{LH} stack start chat@{rid} --yes'
-  [tx_text]="python3 -c '$TXTEXT_PY' '{n}' {to}"
+  [tx_text]="cd {RT} && python3 -c '$TXTEXT_PY' '{n}' {to}"
   [rx_rf]="grep -hF -- '{n}' {RT}/logs/{rid}/rf-*.log 2>/dev/null | grep -F ' RX '"
   [rx_mt]="{LH} rflog meshtastic@{rid} --decrypt 2>/dev/null | grep -F ' RX ' | grep -F -- '{n}'"
   [rx_mc]="{LH} rflog meshcore@{rid} --decrypt 2>/dev/null | grep -F ' RX ' | grep -F -- '{n}'"
@@ -265,19 +265,21 @@ rforms() { if [ "$(rowf "$1" kind)" = frame ]; then echo "start stop tx_text rx_
 # ---- 4. the box-side helpers (python, run on the box) ----------------------------------------------------------------------
 # STATUS_PY: a radio's daemon STATUS line (read only); a line of another kind (the daemon's pushed RADIO=, TX=, CAD=, RSSI=) is skipped; two
 # STATUS lines in the answer are its assert (one GET STATUS has one reply)
-STATUS_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r; s=socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(b"GET STATUS\n"); b=b""; t=None
+STATUS_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","state/loraham") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r; s=socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(b"GET STATUS\n"); b=b""; t=None
 while t is None and len(b) < 4096:
  c=s.recv(4096); assert c, "EOF before the STATUS line"; b+=c; t=[x for x in b.split(b"\n")[:-1] if x.startswith(b"STATUS ")] or None
 assert t, "no STATUS line"; assert len(t) == 1, "more than one STATUS line"; print(t[0].decode().strip())'
+RUNSTATUS="cd {RT} && ./venv/lhpc/bin/python -c '$STATUS_PY'"
 # TXSTAT_PY: a radio's daemon STATUS and STATS lines (read only), one connection each; a line of another kind is skipped;
 # two STATUS (STATS) lines in one answer are its assert
-TXSTAT_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","/tmp") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r
+TXSTAT_PY='import socket,sys,os; r=sys.argv[1]; p=next((d+"/loraconf-"+r+".sock" for d in ("/run/loraham","state/loraham") if os.path.exists(d+"/loraconf-"+r+".sock")),None); assert p, "no conf socket of "+r
 for q in ("STATUS", "STATS"):
     s = socket.socket(socket.AF_UNIX); s.settimeout(30); s.connect(p); s.sendall(("GET " + q + "\n").encode()); b = b""; t = None
     while t is None and len(b) < 8192:
         c = s.recv(4096); assert c, "EOF before the " + q + " line"; b += c
         t = [x for x in b.split(b"\n")[:-1] if x.startswith(q.encode() + b" ")] or None
     assert t, "no " + q + " line"; assert len(t) == 1, "more than one " + q + " line"; s.close(); print(t[0].decode())'
+RUNTXSTAT="cd {RT} && ./venv/lhpc/bin/python -c '$TXSTAT_PY'"
 # MCHASH_PY: the LXMF delivery address of the box's MeshChat, read only from its identity file (the manifest runs MeshChat with
 # --storage-dir {runtime}/state/meshchat and no --identity-file: its identity is <storage>/identity); prints the hash only
 # MCID: R0's prerequisite read of the Reticulum rows' boxes (read only): MeshChat's identity exists (it is written at MeshChat's
@@ -922,7 +924,7 @@ pnum() {
 hpgrant() { pmust "$1" "HG-$3.txt" radios; [ "$MODE" = dry ] && return 0
   local o; o=$(jgrant "$(body "HG-$3.txt")" "$2") || stop "$3: $o: no TX"; }
 dpower() {   # dpower <box> <rid> <key>: the daemon's STATUS of that radio: POWER <= min(17, model cap), HIGHPOWER=0, no grant
-  hpgrant "$1" "$2" "$3"; must "$1" "PW-$3.txt" "{RT}/venv/lhpc/bin/python -c '$STATUS_PY' $2"; radk "$3" "$1:$2"; [ "$MODE" = dry ] && { pwok "$1:$2"; return 0; }
+  hpgrant "$1" "$2" "$3"; must "$1" "PW-$3.txt" "$RUNSTATUS $2"; radk "$3" "$1:$2"; [ "$MODE" = dry ] && { pwok "$1:$2"; return 0; }
   local p o; p=$(jstatus "$(body "PW-$3.txt" | head -n 1)") || stop "$3: $p: no TX"; o=$(jmodel "$1" "$2" "$p") || stop "$3: $o: no TX"
   keep "P_$3" "$p"; pwok "$1:$2"; ok "$3: power as-is $p dBm, HIGHPOWER=0, no high-power grant, within its model's cap"; }
 spower() {   # spower <box> <form> <rid> <key>: a stack's own power value (MeshCore transmits through the daemon: its STATUS too)
@@ -961,7 +963,7 @@ txron() {   # txron <row> <a|b> <box> <rid> <key>: the row's own daemon of that 
   if [ "$MODE" = dry ]; then v=0; else v=$(jfield "$(body "PW-$5.txt" | head -n 1)" TXRESULT) || stop "row $1: $w:$r: $v: no TX"; fi
   case "$v" in 0|1) ;; *) stop "row $1: $w:$r: TXRESULT '$v' (want 0 or 1): no TX";; esac
   undo_push "$w" "$(form dtxr rid="$r" v="$v")"; must "$w" "$1-txr-$2.txt" "$(form dtxr rid="$r" v=1)"
-  must "$w" "$1-txr-$2-st.txt" "{RT}/venv/lhpc/bin/python -c '$STATUS_PY' $r"; [ "$MODE" = dry ] && return 0
+  must "$w" "$1-txr-$2-st.txt" "$RUNSTATUS $r"; [ "$MODE" = dry ] && return 0
   v=$(jfield "$(body "$1-txr-$2-st.txt" | head -n 1)" TXRESULT) && [ "$v" = 1 ] || stop "row $1: $w:$r reads TXRESULT '$v' after the set: no TX"; }
 txwait() {   # txwait <key>: the frame send's wait for its TX_RESULT in s: the sender's CADWAIT (its STATUS, ms) + 10 (airtime, margin)
   local c; [ "$MODE" = dry ] && { echo 12; return 0; }; c=$(jfield "$(body "PW-$1.txt" | head -n 1)" CADWAIT) || { echo "$c"; return 1; }
@@ -971,11 +973,11 @@ txframe() {   # txframe <row> <key> <box> <rid> <nonce>: one frame (tx_text) and
   # the after-read BEFORE the verdict (a FAIL's undos stop that daemon). The send's exit status is kept at once (the reads after
   # it set XRC again): 0 = sent; 2 refused, 3 frame error, 4 NO_TX_RESULT (cause unknown) = the row's FAIL; any other = STOP
   local f="$1-tx-$3-$4.txt" s0="$1-txstat0-$3-$4.txt" s="$1-txstat-$3-$4.txt" tw tc sr v w; tw=$(txwait "$2") || stop "row $1: $3:$4: $tw: no TX"
-  must "$3" "$s0" "{RT}/venv/lhpc/bin/python -c '$TXSTAT_PY' $4"
+  must "$3" "$s0" "$RUNTXSTAT $4"
   [ "$MODE" = dry ] || { v=$(jfield "$(body "$s0" | grep '^STATUS ' | head -n 1)" TXRESULT) && [ "$v" = 1 ]; } \
     || stop "row $1: $3:$4 reads TXRESULT '$v' before the send (a daemon restart resets it): no TX"
   tx "$2" 1 "$5" -- X "$3" "$f" "$(form tx_text rid="$4" n="$5" to="$tw")"; tc=$XRC
-  X "$3" "$s" "{RT}/venv/lhpc/bin/python -c '$TXSTAT_PY' $4"; sr=$XRC
+  X "$3" "$s" "$RUNTXSTAT $4"; sr=$XRC
   w="the daemon's STATUS and STATS before/after in $s0, $s$([ "$sr" = 0 ] || echo "; the read after the send failed, rc $sr")"
   case "$tc" in 0) [ "$sr" = 0 ] || stop "$s: exit status $sr ($OUT/$s)";;
     2) case "$(body "$f" | tail -n 1)" in   # refused before the radio is keyed: its daemon sent nothing for it (RS may count 0)
@@ -1370,7 +1372,7 @@ USBPORT='n=0; for d in /sys/bus/usb/devices/[0-9]*-*; do case $d in *:*) continu
 if [ -n "$p" ] && [ -e "$p/disable" ]; then echo "MODE disable $p/disable"; else echo "MODE authorized $D/authorized"; fi'
 radiowait() {   # radiowait <s> <state> <timeout word> <rid>: the box command that reads the daemon's STATUS of <rid> each second while
   # it is `RADIO=<state>`; the first other answer is printed as `RC=<the reader's rc> <its output>` (exit 0), none in <s> = the word (exit 3)
-  printf '%s' "for i in \$(seq 1 $1); do s=\$({RT}/venv/lhpc/bin/python -c '$STATUS_PY' $4 2>&1); rc=\$?; case \"\$rc \$s\" in '0 STATUS RADIO=$2 '*) sleep 1;; *) echo \"RC=\$rc \$s\"; exit 0;; esac; done; echo $3; exit 3"; }
+  printf '%s' "for i in \$(seq 1 $1); do s=\$($RUNSTATUS $4 2>&1); rc=\$?; case \"\$rc \$s\" in '0 STATUS RADIO=$2 '*) sleep 1;; *) echo \"RC=\$rc \$s\"; exit 0;; esac; done; echo $3; exit 3"; }
 jradio() {   # jradio <XRC> "<radiowait's answer>": exactly one line `RC=0 STATUS ...` with exactly one RADIO= word -> its value, else the reason, rc 1
   local -a ws; local w v= n=0 o; o=$(printf '%s' "$2" | head -c 160 | tr '\n' '|')
   [ "$1" = 0 ] || { printf 'the box command failed (rc %s)' "$1"; return 1; }
@@ -1730,7 +1732,7 @@ row_13() {   # Reticulum: two radios, one node: the owner (A) opens as row 12 do
 # chatcmd <file> <rid>: the chat client's call, BUILT from four paths parsed out of the box's start output as data, never the
 # box's line itself: each a plain absolute path (/[A-Za-z0-9._/-]), the client .../loraham_chat, the sockets .../lora-<rid>.sock
 # and .../loraconf-<rid>.sock. Prints the built call (rc 0), or the box's line (rc 1) when it is not that form.
-chatcmd() { local l p='(/[A-Za-z0-9._/-]+)' re; if [ "$MODE" = dry ]; then l="cd /dry/files/$2/ && /dry/LoRaHAM_Daemon/loraham_chat --data-socket /tmp/lora-$2.sock --conf-socket /tmp/loraconf-$2.sock; stty sane 2>/dev/null"
+chatcmd() { local l p='(/[A-Za-z0-9._/-]+)' re; if [ "$MODE" = dry ]; then l="cd /dry/files/$2/ && /dry/LoRaHAM_Daemon/loraham_chat --data-socket /dry/state/loraham/lora-$2.sock --conf-socket /dry/state/loraham/loraconf-$2.sock; stty sane 2>/dev/null"
   else l=$(body "$1" | grep -A1 -F 'run it yourself in a terminal:' | sed -n '2s/^ *//p'); fi
   re="^cd $p && $p/loraham_chat --data-socket $p/lora-$2[.]sock --conf-socket $p/loraconf-$2[.]sock; stty sane 2>/dev/null\$"
   [[ "$l" =~ $re ]] || { echo "$l"; return 1; }
@@ -1916,10 +1918,10 @@ selfcheck() {
   # a form a row prints is one it needs (RFORMS): else a live run would send it unconfirmed (FORMS_OK)
   t=$(sed -n 2p <<< "$fd"); [ -z "$t" ] || sc every-form-needed "printed but not needed by its row: ${t%,}"; scok every-form-needed
   ( MODE=live; body() { printf '%s\n' "  [manual] loraham-chat is interactive — the daemon is ensured, then run it yourself in a terminal:" "    $CC"; }
-    CC="cd /home/u/loraham-pi-control/config/files/r1/ && /home/u/loraham-pi-control/src/LoRaHAM_Daemon/loraham_chat --data-socket /tmp/lora-r1.sock --conf-socket /tmp/loraconf-r1.sock; stty sane 2>/dev/null"
+    CC="cd /home/u/loraham-pi-control/config/files/r1/ && /home/u/loraham-pi-control/src/LoRaHAM_Daemon/loraham_chat --data-socket /home/u/loraham-pi-control/state/loraham/lora-r1.sock --conf-socket /home/u/loraham-pi-control/state/loraham/loraconf-r1.sock; stty sane 2>/dev/null"
     chatcmd x r1 > /dev/null || exit 1; ! chatcmd x r2 > /dev/null || exit 1
-    CC="cd /x/ && /x/loraham_chat --data-socket /tmp/lora-r1.sock --conf-socket /tmp/loraconf-r1.sock; rm -rf ~; stty sane 2>/dev/null"; ! chatcmd x r1 > /dev/null || exit 1
-    CC="cd /x/ && /x/lorachat --data-socket /tmp/lora-r1.sock --conf-socket /tmp/loraconf-r1.sock; stty sane 2>/dev/null"; ! chatcmd x r1 > /dev/null ) || sc chat-judge "the chat command judge"
+    CC="cd /x/ && /x/loraham_chat --data-socket /x/state/loraham/lora-r1.sock --conf-socket /x/state/loraham/loraconf-r1.sock; rm -rf ~; stty sane 2>/dev/null"; ! chatcmd x r1 > /dev/null || exit 1
+    CC="cd /x/ && /x/lorachat --data-socket /x/state/loraham/lora-r1.sock --conf-socket /x/state/loraham/loraconf-r1.sock; stty sane 2>/dev/null"; ! chatcmd x r1 > /dev/null ) || sc chat-judge "the chat command judge"
   printf '%s\n' "$MCSEND_PY" | python3 -I -c 'import ast, sys; ast.parse(sys.stdin.read())' || sc chat-judge "the MeshCom send helper does not parse"; scok chat-judge
   ( d=$(mktemp -d "$SCRATCH/pw.XXXXXX") || exit 1; T=$(printf "$PROVWAIT" r9 | sed 's|{RT}/logs|"$PWLOGS"|; s/seq 1 120/seq 1 2/; s/sleep 5/sleep 0/')
     pw() { local want=$1; shift; printf '%s\n' "$@" > "$d/start-meshcom-qemu-r9.log"; PWLOGS=$d bash -c "$T" > /dev/null; [ $? = "$want" ]; }   # the path as data

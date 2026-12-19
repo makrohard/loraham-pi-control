@@ -872,13 +872,14 @@ def test_a_status_after_the_off_that_is_not_unplugged_stops_with_the_port_undo_j
     assert "USBL_H" not in st and "USBT_H" not in st                            # the guard baseline stays on R0
 
 
-def run_reader(tmp_path, monkeypatch, var, answers):
-    # the real reader program <var>, its socket dirs swapped for "." (it runs in the socket's own dir: a short AF_UNIX
+def run_reader(tmp_path, monkeypatch, run, answers):
+    # the real reader program of the call <run>, its socket dirs swapped for "." (it runs in the socket's own dir: a short AF_UNIX
     # path, no host /tmp), against a fake conf socket: connection k gets the chunks answers[k]; returns the run and the
     # requests the socket got
-    r, _ = source_only(tmp_path, f'printf "%s" "${var}"')
-    prog = r.stdout
-    assert prog.count('("/run/loraham","/tmp")') == 1
+    r, _ = source_only(tmp_path, f'printf "%s" "${run}"')
+    call = re.fullmatch(r"cd \{RT\} && \./venv/lhpc/bin/python -c '([^']+)'", r.stdout)   # its folder is under {RT}
+    prog = call.group(1)
+    assert prog.count('("/run/loraham","state/loraham")') == 1
     sd = tmp_path / "s"
     sd.mkdir()
     srv = socket.socket(socket.AF_UNIX)
@@ -898,7 +899,7 @@ def run_reader(tmp_path, monkeypatch, var, answers):
 
     th = threading.Thread(target=serve, daemon=True)
     th.start()
-    p = subprocess.run([sys.executable, "-I", "-c", prog.replace('("/run/loraham","/tmp")', '(".",)'), "r9"], cwd=sd,
+    p = subprocess.run([sys.executable, "-I", "-c", prog.replace('("/run/loraham","state/loraham")', '(".",)'), "r9"], cwd=sd,
                        capture_output=True, text=True, timeout=60, check=False)
     th.join(30)
     srv.close()
@@ -923,7 +924,7 @@ def test_the_status_reader_prints_only_the_daemons_status_line(tmp_path, monkeyp
     # the daemon pushes RADIO=/TX= lines to every CONF client (a health change during the unplug): the reader skips them.
     # red-before (f975dbd6): the first line was printed (the push), rc 0 without a STATUS line; (a7609700)
     # two STATUS lines in one answer: the first printed, rc 0
-    p, got = run_reader(tmp_path, monkeypatch, "STATUS_PY", [chunks])
+    p, got = run_reader(tmp_path, monkeypatch, "RUNSTATUS", [chunks])
     assert got == [b"GET STATUS\n"]
     assert p.returncode == rc, p.stdout + p.stderr
     assert outcome(p, rc) == out
@@ -941,7 +942,7 @@ def test_the_tx_status_reader_prints_one_status_and_one_stats_line(tmp_path, mon
     # TXSTAT_PY (the frame rows' STATUS + STATS read, one connection each), the same one-reply rule as STATUS_PY.
     # red-before (a7609700): two lines of a kind in one answer: the first printed, rc 0. answers = the connections the
     # reader makes (a failed STATUS read opens no STATS connection)
-    p, got = run_reader(tmp_path, monkeypatch, "TXSTAT_PY", answers)
+    p, got = run_reader(tmp_path, monkeypatch, "RUNTXSTAT", answers)
     assert got == [b"GET STATUS\n", b"GET STATS\n"][:len(answers)]
     assert p.returncode == rc, p.stdout + p.stderr
     assert outcome(p, rc) == out

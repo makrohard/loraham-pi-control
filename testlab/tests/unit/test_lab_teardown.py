@@ -69,9 +69,9 @@ def test_a_fake_that_ignores_term_is_killed_with_its_whole_group(tmp_path):
 
 
 def test_a_lab_reset_refuses_while_a_foreign_daemon_serves_its_radio_sockets(tmp_path, monkeypatch):
-    """W389 (2): the daemon's sockets are the host's (/run/loraham or /tmp, LORAHAM_SOCKET_DIR, the clients' paths
-    too), so two lab roots on one host collide on loraconf-r1.sock. A reset (the lab's start) refuses while a live one
-    exists that its own stopped stacks no longer explain, naming it; a stale socket file does not refuse."""
+    """LHPC reads the host's /run/loraham before the lab's own folder, so a systemd daemon's
+    loraconf-r1.sock would answer for the lab's radio. A reset (the lab's start) refuses while a live one exists, naming
+    it; a stale socket file does not refuse. The lab looks in no other folder of the host."""
     import socket
     import tempfile
 
@@ -79,6 +79,7 @@ def test_a_lab_reset_refuses_while_a_foreign_daemon_serves_its_radio_sockets(tmp
     from lhpc_testlab.testing import make_lab_root, stop_lab_fakes
 
     from lhpc.core.services import ControllerService
+    assert ops.RADIO_SOCKET_DIRS == ("/run/loraham",)
     sockdir = Path(tempfile.mkdtemp(prefix="lab-", dir="/tmp"))     # short: an AF_UNIX path has a limit
     monkeypatch.setattr(ops, "RADIO_SOCKET_DIRS", (str(sockdir),), raising=False)
     live = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -108,8 +109,7 @@ def test_a_lab_reset_refuses_while_a_foreign_daemon_serves_its_radio_sockets(tmp
         monkeypatch.setattr(svc, "stop", lambda *a, **k: SimpleNamespace(ok=False))
         r = ops.reset(svc)
         assert not r.ok and str(sockdir / "loraconf-r1.sock") in r.summary, r.summary
-        assert f"could not stop: {first}" in r.summary and "this lab's own or another lab's" in r.summary, r.summary
-        assert "another daemon serves" not in r.summary               # it may be this lab's own that did not stop
+        assert f"could not stop: {first}" in r.summary, r.summary
         assert f"stop failed: {first}" in "\n".join(r.details)
     finally:
         live.close()

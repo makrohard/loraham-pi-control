@@ -17,8 +17,9 @@ def rendered_send(tmp_path, text="rfkit 0000aaaa", wait=3):
     r, _ = source_only(tmp_path, f'printf "%s" "$(form tx_text rid={RID} n="{text}" to={wait})"')
     assert r.returncode == 0, r.stderr
     cmd = r.stdout
-    assert f'"/tmp/loraf-{RID}.sock"' in cmd
-    return cmd.replace(f'"/tmp/loraf-{RID}.sock"', f'"loraf-{RID}.sock"')   # relative: AF_UNIX paths are short
+    folder, program = "cd {RT} && ", f'"state/loraham/loraf-{RID}.sock"'
+    assert cmd.startswith(folder) and program in cmd                         # LHPC's folder under the box's runtime path
+    return cmd.removeprefix(folder).replace(program, f'"loraf-{RID}.sock"')  # relative: AF_UNIX paths are short
 
 
 def frame(kind, payload):
