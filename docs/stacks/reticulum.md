@@ -166,8 +166,8 @@ file (a pip configuration may still move where pip installs; the build then fail
 its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
 the LXMF version pip resolves under the node's RNS constraint, and lxmd runs the `src/lxmf` checkout.
 MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`.
-`lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs, as
-MeshChat's `lxmf` does.
+`lhpc status --versions` shows each client's `rns`/`lxmf` and names a package they run in more than one
+version. For `lxmf` that is expected: MeshChat's is held back, the others are newer.
 
 MeshChat's own **propagation-node** switch (off by default) lives in its SQLite settings and is
 reachable over its WebSocket, so no proxy rule covers it. On while `lxmd` runs, the node has two

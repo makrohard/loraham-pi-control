@@ -1014,7 +1014,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
                     )
             for name, by_ver in seen.items():
                 if len(by_ver) > 1:
-                    details.append(f"  {ss.stack.id}: {name} differs — " + ", ".join(
+                    details.append(f"  {ss.stack.id}: {name} in {len(by_ver)} versions — " + ", ".join(
                         f"{v} ({', '.join(ids)})" for v, ids in sorted(by_ver.items())))
         return ActionResult(
             ok=True,

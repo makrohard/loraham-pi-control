@@ -447,7 +447,7 @@ def test_the_node_installs_the_drivers_two_interfaces():
     assert "loraham_rns.daemon" in next(a for a in argvs if a[:2] == [".venv/bin/python", "-c"])[2]
 
 
-def test_status_versions_names_a_package_that_differs(tmp_path):
+def test_status_versions_names_a_package_in_more_than_one_version(tmp_path):
     """The clients' venvs are what the operator runs; `status --versions` shows what they hold
     and names a package the stack runs in more than one version (MeshChat keeps its own set)."""
     from lhpc.core.paths import Paths
@@ -469,8 +469,8 @@ def test_status_versions_names_a_package_that_differs(tmp_path):
     assert line.endswith(" rns=1.5.4 lxmf=1.1.1"), line
     assert next(d for d in details if d.strip().startswith("sideband ")).endswith(    # rule-10: selects a component's line; its versions are compared below
         " rns=- lxmf=-")
-    assert "  reticulum: lxmf differs — 1.1.0 (lxmd), 1.1.1 (nomadnet, meshchat)" in details
-    assert not any("rns differs" in d for d in details)
+    assert "  reticulum: lxmf in 2 versions — 1.1.0 (lxmd), 1.1.1 (nomadnet, meshchat)" in details
+    assert not any("rns in " in d for d in details)
 
 
 @pytest.mark.parametrize("bad", ['"rns"', '[1]', '[""]', '["rns lxmf"]'])
