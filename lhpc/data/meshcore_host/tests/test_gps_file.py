@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import calendar
 import os
+import stat
 import time
 
 import pytest
@@ -39,6 +40,7 @@ def test_no_position_writes_an_empty_file(tmp_path):
     f.set_position(50.5, 8.0)
     f.write()
     assert "$GPRMC" in f.path.read_text()
+    assert stat.S_IMODE(f.path.stat().st_mode) == 0o600
     f.set_position(None, None)
     f.write()
     assert f.path.read_text() == ""

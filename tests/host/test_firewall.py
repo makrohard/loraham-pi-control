@@ -3813,9 +3813,9 @@ def test_the_status_line_names_the_open_ports(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("values,rows", [
-    ({}, []),
     ({"kiss_bind": "192.168.1.0/24"}, [("*", 8001, False)]),
     ({"kiss_bind": "0.0.0.0/0"}, [("*", 8001, False)]),
+    ({}, []),                                                                           # controls from here on
     ({"kiss_bind": "192.168.1.0/24", "kiss_host": "127.0.0.1"}, []),
     ({"kiss_host": "0.0.0.0"}, [("*", 8001, False)]),
 ])
