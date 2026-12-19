@@ -148,10 +148,27 @@ def box(tmp_path, monkeypatch):
 def test_a_restart_renews_a_live_daemon_whose_socket_is_gone(box):
     # red before: the stop skipped a daemon that did not answer, so the start refused ("still holds the radio")
     box.start("kiss@r1")
-    old = box.daemons("r1")
+    (old,) = box.daemons("r1")
     box.lose_sockets()
     assert cli.main(["stack", "restart", "kiss@r1", "--yes"]) == 0
-    assert box.daemons("r1") and not box.daemons("r1") & old
+    (new,) = box.daemons("r1")
+    assert new != old
+
+
+def test_a_stop_never_ends_a_daemon_this_root_did_not_start(box):
+    # another LHPC root's daemon of the same radio id, its socket not readable here: never signalled, never called released
+    box.start("kiss@r1")
+    (own,) = box.daemons("r1")
+    p, argv = box.procs[own]
+    other = box.run(argv)
+    p.kill()
+    p.wait()
+    (record,) = box.svc._paths.under("state", "owned").glob(f"loraham-daemon__*__{own}__*.json")
+    record.unlink()
+    box.lose_sockets()
+    res = box.svc.stop("kiss", apply=True, band="433", inst=instances.copy_of(box.svc, "kiss", "r1")[0])
+    assert box.daemons("r1") == {other.pid}
+    assert not res.ok and "daemon 433 release NOT verified" in "\n".join(r.summary for r in res.results)
 
 
 @pytest.mark.parametrize("missing", [("--id",), ("--id", "--radio")])
@@ -186,17 +203,18 @@ def test_a_daemon_another_running_program_needs_is_kept(box, stack, renewed):
     # leaves the daemon Graywolf still needs, so the start refuses
     assert box.svc.set_operator_identity(callsign="XX0XXA").ok
     box.start("graywolf@r1")
-    old = box.daemons("r1")
-    assert old
+    (old,) = box.daemons("r1")
     box.lose_sockets()
     assert (cli.main(["stack", "restart", f"{stack}@r1", "--yes"]) == 0) is renewed
-    assert bool(box.daemons("r1") & old) is not renewed
+    (now,) = box.daemons("r1")
+    assert (now != old) is renewed
 
 
 def test_a_daemon_restart_ends_a_daemon_whose_socket_is_gone(box):
     # the command the start's refusal names
     box.start("daemon@r1")
-    old = box.daemons("r1")
+    (old,) = box.daemons("r1")
     box.lose_sockets()
     assert cli.main(["stack", "restart", "daemon@r1", "--yes"]) == 0
-    assert box.daemons("r1") and not box.daemons("r1") & old
+    (new,) = box.daemons("r1")
+    assert new != old
