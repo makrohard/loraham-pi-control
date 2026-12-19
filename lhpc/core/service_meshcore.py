@@ -1,6 +1,4 @@
-"""Mixin of ControllerService: the MeshCore mode, identity guard and position.
-
-Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
+"""Mixin of ControllerService: the MeshCore mode, identity guard and position."""
 from __future__ import annotations
 
 from . import commands, runtime_fs
@@ -15,9 +13,9 @@ from .snapshot_memo import invalidates_snapshot
 class MeshcoreModeMixin:
 
     def meshcore_identity_candidates(self, inst=None) -> tuple:
-        """Files that may already hold the MeshCore identity, newest-authority first, from the MANIFEST (never
-        hardcoded paths): the generated config, then (the template only) the upstream template it is built from, where
-        an operator may have pinned the identity by hand. G1-K4B 2: an instance adopts only its own generated file."""
+        """Files that may already hold the MeshCore identity, in the order they are tried, from the manifest: the
+        generated config, then, without a radio, the base file it is built from, where an operator may have pinned the
+        identity by hand."""
         hit = self._component_index().get(MESHCORE_COMPONENT)
         comp = hit[1] if hit else None
         fc = getattr(comp, "config_file", None) if comp else None
@@ -27,13 +25,11 @@ class MeshcoreModeMixin:
         inst = self._meshcore_inst(inst)
         rid = commands.own_rid(inst)
         own = inst.subst(fc.path_template) if rid and fc.path_template else fc.path
-        # the shared base is one file for every radio: two instances could adopt one key (moved by hand, DEC-W384i)
+        # the shared base is one file for every radio: two instances could adopt one key
         for raw, is_base in ((own, False),) + (() if rid else ((fc.base, True),)):
             if not raw:
                 continue
-            # An lhpc-shipped asset base is OUR read-only packaged file: it never
-            # carries an identity, and resolving it against the runtime root would
-            # (correctly) refuse containment — which must not block adoption.
+            # An asset base ships with LHPC: no operator's identity is in it.
             if is_base and raw.startswith("{asset}"):
                 continue
             try:
@@ -45,69 +41,53 @@ class MeshcoreModeMixin:
         return tuple(out)
 
     def meshcore_position(self, target: str, inst=None) -> tuple[dict | None, str]:
-        """The STATIC coordinates for a MeshCore start — `(position, message)`.
+        """The static coordinates for a MeshCore start, `(position, message)`:
 
-          * `({...}, "")`     — write these coordinates into the config;
-          * `({}, note)`      — write none, and strip any stale pair;
-          * `(None, reason)`  — REFUSE the start; nothing has been touched yet.
+          * `({...}, "")`: write these coordinates into the config;
+          * `({}, "")`: write none;
+          * `(None, reason)`: refuse the start.
 
-        Only `fixed` produces coordinates. Every LIVE source is served by the `meshcore-gps`
-        bridge instead, which feeds NMEA to the node continuously — so its position follows
-        the box instead of freezing at whatever it was when the stack started. Writing a
-        snapshot as well would hand the node a stale fallback to revert to the moment the
-        live feed aged out, defeating the staleness clearing on both sides.
-
-        Liveness for a live source is therefore the FEED's business, gated by the bridge's
-        readiness exactly as it is for Meshtastic and MeshCom — not by a refusal here.
-        """
+        Only a `fixed` source gives coordinates. A live one comes through the `meshcore-gps` bridge, and a snapshot
+        written beside it would be a stale fallback once that feed ages out."""
         from .gps import CONSUMER_MESHCORE, plan_from_config
-        # `_run_order` is None for an unknown target — the caller reports that properly a
-        # moment later, so say "no position" rather than raising out of the start path.
+        # `_run_order` is None for an unknown target.
         if not any(c.id == MESHCORE_COMPONENT for _s, c in (self._run_order(target, inst) or ())):
             return {}, ""                              # not a MeshCore start
         if not self._meshcore_consumes_position(self.gps_owner_stack(target)):
             return {}, ""                              # repeater-only: nothing reads it
         if not self.gps_enabled_for(target, inst):
-            return {}, ""                              # use_gps off — omit, never refuse
+            return {}, ""                              # use_gps off
         plan = plan_from_config(self.config())
         if not plan.valid:
-            # A broken [gps] table is NOT an ordinary "off": the operator asked for a
-            # position and we cannot tell what they meant.
+            # A broken [gps] table is no "off": the operator asked for a position.
             return None, (f"the global position source is not usable: "
                           f"{plan.reason or 'invalid [gps] configuration'}")
         if plan.needs_bridge(CONSUMER_MESHCORE):
             return {}, ""                              # the live feed owns the position
         if plan.is_fixed:
-            # NORMALISE, never pass the saved strings through: `[gps]` validates with
-            # `float()`, which accepts forms TOML rejects — a European `fixed_lon = "007.6"`
-            # is a valid position and an invalid TOML number.
+            # Normalised: `float()` accepts "007.6", which TOML refuses as a number.
             try:
                 return ({"lat": f"{float(plan.fixed_lat):.7f}",
                          "lon": f"{float(plan.fixed_lon):.7f}"}, "")
             except (TypeError, ValueError):
                 return None, ("the configured fixed position is not a pair of numbers — "
                               "set it again with `lhpc gps --lat <n> --lon <n>`")
-        return {}, ""                                  # deliberately off
+        return {}, ""
 
     @invalidates_snapshot
     def meshcore_identity_guard(self, comps) -> str:
-        """Rescue the MeshCore identity before an operation replaces or removes its source.
+        """Rescue the MeshCore identity before an operation replaces or removes its source: "" to proceed, else the
+        reason to refuse. Call it with the operation's locks held, before the first source or config deletion: an
+        identity that lives only in a file about to go would be lost with it.
 
-        Returns "" to proceed, or a reason to REFUSE with. Call it after the authoritative
-        refusal/running checks, with the operation's locks held, and before the first source
-        or config deletion — an identity that still lives only in a file we are about to
-        overwrite has to be copied out first, or the node silently comes back as a stranger.
-
-        Adopts only: an operator updating or uninstalling a MeshCore they never ran must not
-        end up with a freshly minted key. A candidate that is present but invalid refuses,
-        rather than letting the destructive step proceed over an identity we could not read.
-        """
+        It adopts and never mints: an update or uninstall of a MeshCore that never ran must not leave a new key. A
+        candidate that is present but invalid refuses."""
         if not any(getattr(c, "id", "") == MESHCORE_COMPONENT for c in comps):
             return ""
         from . import meshcore_identity
         try:
             from .commands import stack_instances
-            for inst in stack_instances(self._component_index()[MESHCORE_COMPONENT][0], self._paths):   # each its own
+            for inst in stack_instances(self._component_index()[MESHCORE_COMPONENT][0], self._paths):
                 meshcore_identity.adopt_identity(self._paths, self.meshcore_identity_candidates(inst), rid=inst.rid)
         except meshcore_identity.MeshCoreIdentityError as exc:
             return str(exc)
@@ -116,13 +96,10 @@ class MeshcoreModeMixin:
         return ""
 
     def _controller_secret(self, name: str, inst=None) -> str:
-        """Resolve a `secret_file` FileParam to its value, creating it if this is first use.
-
-        Config generation is the ONE place allowed to mint a MeshCore identity: every other
-        caller adopts only. An unusable existing key raises rather than being replaced.
-        """
+        """The value of a `secret_file` FileParam, created on first use. For config generation; the identity guard only
+        adopts. An unusable existing key raises and is not replaced."""
         from . import meshcore_identity
-        rid = inst.rid if inst is not None and inst.rid else ""       # 7f: the instance's own (13.8: no legacy adoption)
+        rid = inst.rid if inst is not None and inst.rid else ""       # the instance's own
         if name == meshcore_identity.IDENTITY_FILENAME:
             return meshcore_identity.ensure_identity(self._paths, self.meshcore_identity_candidates(inst), rid=rid)
         if name == meshcore_identity.REPEATER_JWT_FILENAME:
@@ -130,37 +107,35 @@ class MeshcoreModeMixin:
         raise ValueError(f"unknown controller secret {name!r}")
 
     def meshcore_mode(self, inst=None) -> str:
-        """The MeshCore stack's SAVED (desired) mode (`meshcore_mode.MODES`), read from the node's
-        `mode` setting exactly like every other param — the mode the next start runs in. `chat`
-        (the default, the mode every box ran before the setting existed) when the stack or the
-        param is absent (a synthetic manifest). A corrupt stack config raises `ConfigError` like
-        every other read of it: the fail-closed contract, never a silent default."""
+        """The saved mode (`meshcore_mode.MODES`), the one the next start runs in, from the node's `mode` setting; the
+        default when the stack or the setting is absent. A corrupt stack config raises `ConfigError`, so a start does
+        not run in the default mode by mistake."""
         from . import meshcore_mode as _mm
         hit = self._component_index().get(_mm.NODE_ID)
         fc = getattr(hit[1], "config_file", None) if hit else None
         if fc is None or not any(p.name == "mode" for p in fc.params):
             return _mm.DEFAULT_MODE
-        if commands.own_rid(inst):          # 7f: an instance's own store's mode (DEC-W52)
+        if commands.own_rid(inst):          # an instance's own store
             return _mm.normalize(self.file_config_values(_mm.NODE_ID, "", inst).get("mode", _mm.DEFAULT_MODE))
         return _mm.normalize(self._resolved_param_value(_mm.STACK_ID, "file", _mm.NODE_ID, "mode"))
 
     def _meshcore_inst(self, inst=None):
-        """The MeshCore instance whose files a caller means: its own; without a radio (a band caller until K6) the one
-        write_config_files writes for (instances.copy_of: its running radio, else the band's first)."""
+        """The MeshCore instance whose files a caller means: its own; without a radio the one instances.copy_of picks
+        for the band."""
         if commands.own_rid(inst):
             return inst
         return _instances.copy_of(self, _meshcore_mode.STACK_ID, band=getattr(inst, "band", "") or "")[0] or inst
 
     def _meshcore_running_role(self, inst=None):
-        """The copy's node's RUNNING mode: the `[repeater] role` of its GENERATED config (written only by a start, so a
-        saved-but-not-restarted change never flips a healthy node), or None when it cannot be read (G1-C40)."""
+        """The node's running mode: the `[repeater] role` of its generated config, not the saved setting, which may be
+        newer; None when the role cannot be read."""
         import tomllib
         hit = self._component_index().get(_meshcore_mode.NODE_ID)
         fc = getattr(hit[1], "config_file", None) if hit else None
         inst = self._meshcore_inst(inst)
         if fc is not None:
             try:
-                dest = self._resolve_config_dest(hit[1], inst.subst(fc.path_template) if commands.own_rid(inst) and fc.path_template else fc.path, for_base=False)   # the instance's own file
+                dest = self._resolve_config_dest(hit[1], inst.subst(fc.path_template) if commands.own_rid(inst) and fc.path_template else fc.path, for_base=False)
                 if dest.status == "ok" and dest.path is not None:
                     raw = runtime_fs.read_bytes(self._paths, dest.path)
                     role = (tomllib.loads(raw.decode("utf-8", "replace"))
@@ -171,15 +146,13 @@ class MeshcoreModeMixin:
                 pass                       # unreadable/absent generated file: unknown
         return None
 
-    def meshcore_running_mode(self, inst=None) -> str:   # status and logic: the instance's running role, else saved
+    def meshcore_running_mode(self, inst=None) -> str:   # the running role, else the saved mode
         return self._meshcore_running_role(inst) or self.meshcore_mode_display(inst) or _meshcore_mode.DEFAULT_MODE
 
     def meshcore_mode_display(self, inst=None) -> str:
-        """The SAVED mode for read-only surfaces (status, the console, stop verification): ""
-        when the stack config cannot be read. Those surfaces must keep working for every stack
-        with one broken MeshCore file; the START path reads `meshcore_mode()` itself and fails
-        closed on the same file."""
+        """The saved mode for read-only surfaces: "" when the stack config cannot be read, so one broken MeshCore file
+        does not break them; `meshcore_mode()` raises."""
         try:
-            return self.meshcore_mode(inst)             # K8f S4-2 (D2-CTX B1): the radio's own mode
+            return self.meshcore_mode(inst)
         except ConfigError:
             return ""

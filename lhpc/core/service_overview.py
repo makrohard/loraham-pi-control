@@ -1,6 +1,4 @@
-"""ControllerService mixin: dashboard and status views, the radio overview, stray daemons, the daemon read-outs.
-
-Adapters import lhpc.core.services only. Split from service_lifecycle_ops.py unchanged."""
+"""ControllerService mixin: dashboard and status views, the radio overview, stray daemons, the daemon read-outs."""
 from __future__ import annotations
 
 from . import daemon_control, instances, known_bands, radio_start, radios
@@ -11,17 +9,10 @@ from .status import component_note
 
 class OverviewOpsMixin:
     def _radio_competitors(self, entries: list[dict]) -> list[str]:
-        """Names of the stacks in `entries` that genuinely compete for one radio's tuning.
-
-        Sharing a band is not the same as competing for it. A stack whose RF path runs THROUGH
-        another stack in the same group is that stack's CLIENT — graywolf transmits by handing
-        frames to loraham-kiss-tnc, which owns the tuning — so listing both as a conflict is
-        simply wrong, and it is the kind of red banner an operator learns to ignore. Drop any
-        entry that depends (directly or transitively) on a component of another entry, and a
-        group that collapses to one claimant is no conflict at all. K6: one app stack per RADIO (W286/W322):
-        instances compete only on the same radio (`rid`); an entry without one (not told by an instance) is on
-        every radio of the band (fail-safe), and an instance's stack is its `sid`.
-        """
+        """Names of the stacks in `entries` that compete for one radio's tuning. A stack whose RF path runs through
+        another listed stack is its client, no competitor (graywolf hands its frames to the KISS TNC), and is left out;
+        a group left with one name is no conflict. Instances compete only on the same radio (`rid`); an entry without
+        one competes on all of them."""
         if len(entries) < 2:
             return []
         stack_of = {c.id: st.id for st in self.stacks() for c in st.components}
@@ -54,23 +45,18 @@ class OverviewOpsMixin:
         return False
 
     def dash_signature(self, restart_required=None) -> str:
-        """A compact signature of the dashboard's STRUCTURAL state — which
-        components are running, which bands the daemon serves, and which
-        interactive apps are marked. The web polls this cheaply and only does a
-        full reload when it changes, so live-monitor fields (RSSI/feed/…) update in
-        place without the whole page reflowing. Excludes fast-changing telemetry."""
+        """A compact signature of the dashboard's structural state. The web polls it and reloads the page when it
+        changes; live fields (RSSI, feed) are not in it, they update in place."""
         snap = self.build_snapshot(sources=False)            # run states only: no git per poll
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
                          if st.run_state in UP_STATES)
-        # D: = bands with a USABLE radio (RADIO=READY), NOT merely reachable — a FAILED or
-        # UNINITIALIZED daemon must never appear "served".
+        # D: the bands with a usable radio (RADIO=READY), not merely a reachable one.
         usable = [b for b in known_bands.ALL if self.daemon_view(b, stats=False).ready]
         from . import runtime_fs
         from .paths import PathContainmentError
         idir = self._paths.runtime_root / "state" / "interactive"
         marks = []
-        # Descriptor-safe enumeration (no Path.exists()/glob): a symlinked/escaping marker
-        # dir or a symlinked marker leaf is skipped, never followed.
+        # A symlinked marker directory or leaf is skipped, not followed.
         try:
             entries = runtime_fs.scandir_nofollow(self._paths, idir)
         except PathContainmentError:
@@ -83,51 +69,44 @@ class OverviewOpsMixin:
                 marks.append(f"{stem}={runtime_fs.read_text(self._paths, idir / name).strip()}")
             except (OSError, ValueError):
                 marks.append(stem)
-        # dashboard reloads when the yellow flag flips; the route hands in the list it already read
+        # RR: the restart-required stacks; the route hands in the list it already read
         rr = self.restart_required_stacks() if restart_required is None else list(restart_required)
-        # BOOTING components (the post-start runner still applies settings, e.g. MeshCom's callsign push) flip it as they
-        # clear, or the dash shows 'booting' after the node serves; N: each running instance (W2: a second copy's start).
+        # B: components whose post-start runner still applies settings: the page reloads when it ends. N: the running
+        # instances, so a second copy's start shows.
         booting = sorted(cid for cid in running if self._component_booting(cid))
         insts = [k for ss in snap.stacks if set(ss.components) & set(running) for k in instances.running_keys(self, ss.stack.id)]
         return ("R:" + ",".join(running) + ";D:" + ",".join(usable) + ";I:" + ",".join(marks) + ";RR:" + ",".join(rr)
                 + ";B:" + ",".join(booting) + ";N:" + ",".join(insts) + ";U:" + radio_start.usb_signature(self)  # U: a stick plugged, pulled or moved
                 + ";M:" + "+".join(self.radio_bands())   # a band added or removed reflows the columns -> force a reload
-                + ";RM:" + _rm.members_signature(self)   # B6: a member connected, disconnected or removed
-                + ";S:" + radio_start.shown_signature(self, snap))  # B11: a Home row's shown state flipped
+                + ";RM:" + _rm.members_signature(self)   # a member connected, disconnected or removed
+                + ";S:" + radio_start.shown_signature(self, snap))  # a Home row's shown state flipped
 
     def _client_interfaces(self, status, stack_id: str = "", rid: str = "") -> list[dict]:
-        """User-facing interfaces a client connects to (KISS TCP, web UIs, serial
-        PTYs) that are currently present — NOT internal transport sockets.
+        """The present endpoints a client connects to (KISS TCP, web UIs, serial PTYs), without the internal transport
+        sockets.
 
-        Every pin must point at an address that WORKS for the current viewer. A proxied web UI links
-        to the PROXY, not its loopback upstream (handing a remote browser `http://127.0.0.1:18083` is
-        a dead link); its scope comes from `_stack_listen_scope`. For a NON-proxied listener the host
-        is decided from the LIVE socket table per port (`listener_scope`) — the ground truth, NOT the
-        saved bind policy: a fixed-loopback service with no bind knob (MeshCom QEMU forwards 127.0.0.1)
-        stays loopback, and a pending-restart bind change does not move the link until the RUNNING
-        listener actually changes. Only an "exposed" listener sets `remote_ok`, so the template points
-        the pin at `req_host` (127.0.0.1 locally, the AP/LAN IP remotely); loopback/absent stay
-        loopback-only (no dead remote link). With `rid` (an instance row) the page is exactly `<page>@<rid>`, never a
-        sibling's (G1-B1-PLAN N9); without one, the stack's first page of the component (the band entries)."""
+        A link must work for the current viewer. A proxied web UI links to its proxy: its loopback upstream is a dead
+        link for a remote browser. For any other listener the live socket table decides (`listener_scope`), not the
+        saved bind, which a running listener may not have yet: only an "exposed" one sets `remote_ok`, and the template
+        then links to `req_host`. With `rid` the page is `<page>@<rid>`, not a sibling's; without one, the component's
+        first page of the stack."""
         if status is None:
             return []
         from . import fw_card
         from . import webserver as _ws
-        # A status is per COMPONENT, so its web endpoint belongs to exactly one proxied page (a
-        # stack may have several): that page's saved policy — never a sibling's — decides "proxied".
+        # The status is one component's, so its own page's saved policy decides, not a sibling page's.
         pages = self.stack_web_pages(stack_id) if stack_id else ()
         page = next((p for p in pages if p.component_id == status.component_id
                      and (not rid or p.page_id.rpartition("@")[2] == rid)), None)
         swc = self.config().stackweb.get(page.page_id) if page is not None else None
         try:
-            # ONE /proc read per REQUEST for every component's pins (the Dashboard asks for each
-            # running component).
+            # One /proc read per request, for every component's links.
             snap = self._request_memo(("tcp-listeners",),
                                       self._system.procfs.tcp_listeners)
         except Exception:
             snap = []
-        # E3-2: the page's LIVE proxy (the Webserver panel's rule): its listener's port and scope, never the desired
-        # `swc.port`; a saved Disable whose proxy still listens stays proxied until Apply (pending)
+        # The page's live proxy, by the Webserver panel's rule: its listener's port and scope, not the saved `swc.port`.
+        # A saved Disable whose proxy still listens stays proxied until Apply.
         lp = (self._page_live_proxy(page.page_id, swc, snap,
                                     self._request_memo(("stackweb-applied",), lambda: _ws.read_applied(self._paths)))
               if swc is not None else None)
@@ -141,9 +120,8 @@ class OverviewOpsMixin:
             link = f"{sp.scheme}://{sp.address}" if is_web else ""   # loopback fallback
             label = sp.description or sp.address
             proxied = bool(is_web and lp is not None and (swc.enabled or lp["live"]))
-            # LIVE listener scope for THIS port from /proc/net/tcp (authoritative, per-port). Only a
-            # genuinely off-loopback listener earns a request-host link; a loopback/absent one never
-            # does (that was the dead-remote-link bug for fixed-loopback services like MeshCom QEMU).
+            # The live scope of this port: a loopback or absent listener gets no request-host link, a dead one for a
+            # remote viewer.
             scope = ""
             if port.isdigit() and not proxied:
                 try:
@@ -156,11 +134,8 @@ class OverviewOpsMixin:
                      "proxy_scope": "", "proxy_port": 0, "proxy_scheme": "", "proxy_remote": False,
                      "pending": False}
             if proxied:
-                # Truthful link: the reachable path is the nginx proxy on its LIVE port, so key off its
-                # EFFECTIVE live scope (/proc/net/tcp), NOT the desired `mode`. Carry the scope so the
-                # template links per viewer and NEVER turns a known-absent proxy into an anchor. A
-                # stale 0.0.0.0 listener reads "exposed"; a public mode not applied reads "loopback";
-                # `pending` marks any such desired-vs-live drift (an Apply reconciles it).
+                # The link follows the proxy's live port and scope, not the saved `mode`; `pending` marks a difference.
+                # The template links by the scope and makes no anchor for an absent proxy.
                 scope, eff = lp["listen_scope"], lp["eff"]
                 pport = lp["live_port"] if lp["live"] else swc.port
                 entry.update(proxy_scope=scope, proxy_scheme=eff.scheme, proxy_port=pport, pending=lp["pending"])
@@ -171,16 +146,14 @@ class OverviewOpsMixin:
                     entry["link"] = f"{eff.scheme}://127.0.0.1:{pport}/"   # works for a LOCAL viewer
                     entry["label"] = f"{label} (local only)"
                 else:                                # absent: proxy enabled but not listening yet
-                    entry["link"] = ""               # NO dead URL — the template shows an Apply link
+                    entry["link"] = ""               # no dead URL
                     entry["label"] = f"{label} (proxy not active — Apply)"
             out.append(entry)
         return out
 
     def _component_booting(self, comp_id: str, rid: str | None = None) -> bool:
-        """True while a detached post-start runner (e.g. MeshCom's `--setcall` retry) is STILL applying settings to a
-        just-launched component: a transient 'booting' badge until the runner finishes; its links follow its listeners
-        (his Q-B2-5 rule). `rid` None: any runner (the band entries); a rid: that radio's or one without a radio (an
-        older runner, radio unknown; G1-B1-PLAN-RE BLOCKING 2, N1)."""
+        """True while a detached post-start runner (e.g. MeshCom's callsign retry) still applies settings to the
+        component. `rid` None: any runner; a rid: that radio's or one whose record names no radio."""
         life = self._lifecycle()
         return any(not life._original_ceased(rec) for rec in life.owned_records(comp_id, role="post")
                    if rid is None or rec.get("rid", "") in ("", rid))
@@ -190,8 +163,8 @@ class OverviewOpsMixin:
         return bool(dstat) and radio_start.stack_installed(self, self.stack(self.stack_of(self.DAEMON_ID)), {self.DAEMON_ID: dstat})
 
     def radio_overview(self, strays: list | None = None) -> list[dict]:
-        """The radio dashboard, ONE entry per enabled radio in the hardware list's order
-        (radio_start.overview_entry; every entry has its rid); `strays` gets stray_daemons()'s rows of the same pass (G1-K8D3 N2). Live RSSI/CAD/feed: /api."""
+        """The radio dashboard: one entry per enabled radio, in the hardware list's order (radio_start.overview_entry).
+        `strays` gets stray_daemons()'s rows of the same pass."""
         all_ = self._band_entries()
         if strays is not None:
             strays.extend(radio_start.strays(all_))
@@ -200,8 +173,8 @@ class OverviewOpsMixin:
                 if row.enabled and row.band in bands]
 
     def stray_daemons(self) -> list[dict]:
-        """DEC-W384bv (§6, W290 kept): each band with a live daemon and no enabled radio of the hardware list, in band
-        order: {band, daemon, shared_with, rflogs}; its dashboard card keeps its Stop."""
+        """Each band with a live daemon and no enabled radio in the hardware list, in band order: {band, daemon,
+        shared_with, rflogs}."""
         return radio_start.strays(self._band_entries())
 
     def _band_entries(self) -> list[dict]:
@@ -214,16 +187,13 @@ class OverviewOpsMixin:
         daemon_up = bool(dstat and dstat.run_state in UP_STATES)
         daemon_installed = self._daemon_installed(dstat)
         dvs = {b: self.daemon_view(b) for b in known_bands.ALL}
-        # LIVERSSI only, and this renders on every dashboard load -> the PASSIVE read. A scan here
-        # would destroy an arriving frame just to draw a signal bar.
+        # The passive read: a CAD scan on each dashboard load could destroy an arriving frame.
         dch = {b: (self.daemon_channel(b) if dvs[b].reachable else {}) for b in known_bands.ALL}
-        # OCCUPIED = reachable (may physically hold SPI, used for conflict reasoning);
-        # USABLE = RADIO=READY (a working radio service). User-facing "served" summaries are
-        # USABLE — a FAILED/UNINITIALIZED band is never presented as served.
+        # Occupied: reachable, so it may hold the SPI. Usable: RADIO=READY, what the page calls served.
         occupied_bands = [b for b, v in dvs.items() if v.reachable]
         usable_bands = [b for b, v in dvs.items() if v.ready]
         out = []
-        _procs = instances.instance_processes(self, self._system.procfs.cmdlines())   # ONE read (G1-C51)
+        _procs = instances.instance_processes(self, self._system.procfs.cmdlines())   # one read for every band
         stacks = radio_start.installed_stacks(self, live)       # the Start dropdowns offer only installed stacks
         for band in self.radio_bands():                  # only the list's bands get a normal column
             dv = dvs[band]
@@ -237,33 +207,27 @@ class OverviewOpsMixin:
                 multi = bool(self.stack_bands(s.id))
                 running_up = any(c.id in live and live[c.id].run_state in UP_STATES
                                  for c in s.components if c.band or c.bands)
-                # A MULTI-band stack runs on exactly ONE band at a time, so "is a
-                # band-carrying component up?" is not enough — that answer is the same
-                # in every column and rendered the stack as "Running on 433" while it
-                # was actually on 868. Scope it to the band it is really on: the start
-                # marker, else the launch band, else its DECLARED primary — never "all
-                # bands it could use".
+                # A component that is up says nothing about the band of a multi-band stack: `_runs_on_band` decides for
+                # this column.
                 up_elsewhere = False
                 if running_up and multi:
                     running_up = self._runs_on_band(s.id, band)
                     up_elsewhere = not running_up
                 comps = []
                 for c in s.components:
-                    # E3-4: the one row schema; the band's state and note (F2, F3b), each radio's card its command
+                    # the one row schema; the run commands are each radio's card's own
                     comps.append(radio_start.component_row(
                         self, c, note=component_note(live.get(c.id)), version=radio_start.row_version(self, c, live.get(c.id)),
                         state=radio_start.shown_state(self, c, live[c.id].run_state, live[c.id].endpoints)
                         if c.id in live and live[c.id].run_state in UP_STATES else (live[c.id].run_state.value if c.id in live else "unknown"),
                         interfaces=self._client_interfaces(live.get(c.id), s.id),
                         commands=radio_start.commands_by_radio(self, c, band_rids) if c.interactive else {}))
-                entry = {"id": s.id, "name": s.name, "main": s.main, "license": s.license,    # F32; no F30 ident: no instance
+                entry = {"id": s.id, "name": s.name, "main": s.main, "license": s.license,
                          "components": radio_start.relocate_card_interfaces(comps), "multi_band": multi}
                 entries[s.id] = entry
                 main_comp = s.component(s.main)
-                # The command-bearing component: the interactive MAIN (chat, nomadnet), or
-                # — when the main is a non-interactive GUI app that cannot run here — the
-                # stack's interactive sidecar (voice's terminal variant on a Lite box), so
-                # the "Interactive apps" flow serves it exactly like chat.
+                # The component whose command the page shows: the main one, or, when that is a GUI app that cannot run
+                # here, the stack's interactive side part (voice's terminal variant on a Lite box).
                 if main_comp is not None and not main_comp.interactive:
                     _side = next((c for c in s.components if c.interactive), None)
                     _main_unusable = (
@@ -274,35 +238,32 @@ class OverviewOpsMixin:
                     if _side is not None and _main_unusable:
                         main_comp = _side
 
-                # Interactive stacks (chat/voice): in the dropdown until the operator
-                # "runs" them; after that a dismissable command block is shown in the
-                # band column they were started on.
+                # An interactive stack sits in the dropdown until the operator runs it, then as a command block in its
+                # band's column.
                 if main_comp is not None and main_comp.interactive:
-                    # K8: the box stays while the app is up, or while a shown instance is live: ITS radio's daemon
-                    # is ready (two radios on one band have no band view; a bare marker without a hardware list: its
-                    # band usable). Only live instances place it, in their bands' columns (G1-K8A 3: a stale marker of
-                    # another radio adds no column); no marker = the dropdown, never a permanent card.
+                    # The block stays while the app is up or a shown instance is live: its radio's daemon is ready, or,
+                    # for a marker without a radio, its band is usable. Only live instances place it, so a stale marker
+                    # adds no column.
                     shown = self.interactive_shown(s.id)
                     up_shown = {r: b for r, b in shown.items() if (daemon_control.read_view(self._system, r).ready if r
                                                                    else (b or min(sbands)) in usable_bands)}
                     active = running_up or bool(up_shown)
-                    cols = {b or min(sbands) for b in up_shown.values()}     # G1-K8A-RE: else the running band's
+                    cols = {b or min(sbands) for b in up_shown.values()}     # empty: the running band's
                     if not active:
                         startable.append(entry)                    # in the dropdown
                         continue
                     if band not in (cols or {self.launch_band(s.id, min(sbands)) if running_up else min(sbands)}):
                         continue                                   # block lives in its own column
                     entry["running"] = running_up
-                    # the radios it is live on (a live marker's, a running instance's): radio_overview's card(s)
+                    # the radios it is live on: radio_overview's cards
                     entry["on_rids"] = sorted(set(up_shown) | {k.partition("@")[2] for k in instances.running_keys(self, s.id)})
                     entry["commands"] = radio_start.commands_by_radio(self, main_comp, band_rids)
                     entry["blocker"] = self.install_blocker(main_comp)
                     interactive.append(entry)
                     continue
 
-                # A running multi-band stack belongs to the column of the band it
-                # was actually started on (tracked at start time).
-                if multi and running_up:                  # G1-K6C N2: in every band it was launched on
+                # A running multi-band stack belongs to the columns of the bands it was launched on.
+                if multi and running_up:
                     if band not in (self._launch_bands_of(s.id) or {min(sbands)}):
                         continue
                     is_up = True
@@ -316,15 +277,13 @@ class OverviewOpsMixin:
                 (running if is_up else startable).append(entry)
             out.append({
                 "band": band,
-                "stray": False, "shared_with": [], "radios": band_rows,   # W6-3
+                "stray": False, "shared_with": [], "radios": band_rows,
                 "installed_any": any(band in self._declared_bands(s) for s in stacks),   # none: "No stacks installed"
                 "daemon": {
                     "reachable": dv.reachable,     # CONF socket answered (daemon live)
-                    # OCCUPIED: reachable — the daemon may physically hold the radio/SPI even
-                    # if RADIO != READY (used for resource-conflict reasoning).
+                    # Occupied: the daemon may hold the radio's SPI even when RADIO is not READY.
                     "occupied": dv.reachable,
                     "ready": dv.ready,             # ...AND RADIO=READY (serves a usable band)
-                    # USABLE: only a READY radio is a usable service for dependents/TX.
                     "usable": dv.ready,
                     "radio_state": dv.radio_state or None,   # READY/FAILED/UNINITIALIZED
                     # A truthful one-word state for the UI: offline / occupied / usable.
@@ -342,27 +301,22 @@ class OverviewOpsMixin:
                     "cadrssi": dv.status.get("CADRSSI") if dv.reachable else None,
                     "cadwait": dv.status.get("CADWAIT") if dv.reachable else None,
                     "liverssi": dch[band].get("LIVERSSI") if dv.reachable else None,
-                    # daemon 1.2.0 witnesses: the RUNNING permission and family, off the
-                    # daemon's own STATUS — the SX127x +20 dBm banner keys on these, never on
-                    # the saved switch (a stray band after a Hardware change renders it too).
+                    # From the daemon's own STATUS, not the saved switch: the +20 dBm banner is about what runs.
                     "high_power": self.high_power_state(band, dv),
                 },
-                "running": [e for e in running if e["id"] not in {p[0] for p in _procs}]       # K5: told by instance
+                "running": [e for e in running if e["id"] not in {p[0] for p in _procs}]       # told by instance
                            + radio_start.running_instances(self, band, live, _procs),
                 "startable": startable,
                 "interactive": interactive,
                 "rflogs": self._rflogs_for_band(band),
-                # Two+ stacks sharing one radio (e.g. a manually-started chat plus a
-                # running chat) fight over the daemon's tuning — flag it red. Stacks that
-                # reach RF THROUGH another one are filtered out first: they are its client,
-                # not its rival (see _radio_competitors).
+                # Two stacks on one radio fight over the daemon's tuning. One that reaches RF through another is its
+                # client, not its rival (_radio_competitors).
                 "conflict": self._radio_competitors(
                     running + [e for e in interactive if e.get("running")]),
                 "entries": entries,
             })
-        # Strays (§6): a daemon still live on a band the hardware list has no enabled radio on, kept visible
-        # and stoppable (lhpc never auto-kills). M-2: the SAME process as an active band's daemon (a dual-band PID):
-        # disclose that stopping it stops the active band too.
+        # Strays: a daemon live on a band without an enabled radio in the hardware list, kept visible and stoppable.
+        # `shared_with`: the active bands the same process serves, which its stop ends too.
         active = list(self.radio_bands())
         active_pids = {b: set(self._daemon_pids_for_band(b)) for b in active}
         for band in known_bands.ALL:
@@ -370,11 +324,11 @@ class OverviewOpsMixin:
                 continue
             dv, live = dvs[band], [x for x in radio_start.band_radios(self, band) if x["reachable"]]
             if not dv.reachable and not live:
-                continue                                   # nothing live on this excluded band (W292: nor a radio's)
+                continue                                   # nothing live on this band
             shared_with = sorted(b for b, pids in active_pids.items()
                                  if pids & set(self._daemon_pids_for_band(band)))
             out.append({
-                "band": band, "stray": True, "shared_with": shared_with, "radios": live,   # W292: a card per live radio
+                "band": band, "stray": True, "shared_with": shared_with, "radios": live,   # a card per live radio
                 "daemon": {
                     "reachable": dv.reachable, "occupied": dv.reachable, "ready": dv.ready,
                     "usable": dv.ready, "radio_state": dv.radio_state or None,
@@ -388,9 +342,7 @@ class OverviewOpsMixin:
                     "cadrssi": dv.status.get("CADRSSI") if dv.reachable else None,
                     "cadwait": dv.status.get("CADWAIT") if dv.reachable else None,
                     "liverssi": dch[band].get("LIVERSSI") if dv.reachable else None,
-                    # daemon 1.2.0 witnesses: the RUNNING permission and family, off the
-                    # daemon's own STATUS — the SX127x +20 dBm banner keys on these, never on
-                    # the saved switch (a stray band after a Hardware change renders it too).
+                    # From the daemon's own STATUS, not the saved switch: the +20 dBm banner is about what runs.
                     "high_power": self.high_power_state(band, dv),
                 },
                 "running": [], "startable": [], "interactive": [], "conflict": [],

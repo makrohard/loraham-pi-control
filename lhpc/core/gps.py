@@ -451,7 +451,7 @@ def marker_is_fresh(got: dict, now: float, max_age: float = MARKER_MAX_AGE_S) ->
     real number (an int or float, never a bool or a string; the bridge writes int(time.time()))
     and finite. Up to `max_age` ahead of `now` is still fresh (a clock stepped back);
     further ahead is not this run's refresh. NaN compares false both ways, so it is refused
-    before any comparison (L24 F1)."""
+    before any comparison."""
     updated = got.get("updated")
     return _finite(updated) and -max_age <= now - updated <= max_age
 
@@ -605,7 +605,7 @@ def monitor_label(state: str) -> str:
 def _finite(x) -> bool:
     """A real, finite number: an int or float, never a bool. An integer too large for a float
     (a JSON or TOML literal of hundreds of digits) is not finite here; math.isfinite would
-    raise OverflowError on it (L24 F1)."""
+    raise OverflowError on it."""
     import math
     if isinstance(x, bool) or not isinstance(x, (int, float)):
         return False

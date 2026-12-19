@@ -1,5 +1,5 @@
-"""`lhpc backup` / `lhpc restore`: the locks, the stacks and the texts (A5). The files are read,
-checked and written by `secrets_backup`."""
+"""`lhpc backup` / `lhpc restore`: the locks, the stacks and the texts. The files are read, checked and written by
+`secrets_backup`."""
 from __future__ import annotations
 
 import errno
@@ -54,18 +54,18 @@ def _read_regular(p: Path) -> bytes | None:
 class SecretsOpsMixin:
 
     def _secrets_state_roots(self) -> list:
-        """Every declared `state_root`, and each listed instance's (7d): the set `clean --purge` collects, all stacks."""
+        """Every declared `state_root`, and each one a radio's instance has on disk (instances.instance_rels)."""
         return sorted({r for s in self.stacks() for r in instances.instance_rels(self._paths, s, [c.state_root for c in s.components if c.state_root], 1)})
 
     def _secrets_running(self, every: bool = False) -> list:
-        """The running stacks: all (`every`: a backup, a full restore) or those with a state root (--only pki)."""
+        """The running stacks: all with `every`, else those with a state root."""
         return sorted(s.id for s in self.stacks() if (every or any(c.state_root for c in s.components))
                       and self.stack_running(s.id))
 
     def _secrets_locked(self, op: str, *, console: bool):
-        """The locks in the product's fixed order, entered into one ExitStack: the task admission
-        FIRST, (restore) the controller-runtime lock EXCLUSIVE, the config lock (bounded), the PKI
-        lock. Each busy one raises; the caller turns it into a refusal before any write."""
+        """The locks in the product's fixed order, entered into one ExitStack: the task admission, with `console` the
+        controller-runtime lock exclusive, the config lock (bounded), the PKI lock. A busy one raises, and the caller
+        turns it into a refusal before any write."""
         import contextlib
 
         from . import config as _config
@@ -107,10 +107,9 @@ class SecretsOpsMixin:
     @invalidates_snapshot
     def secrets_backup(self, dest: str | None = None, password: str | None = None, *,
                        download: bool = False) -> ActionResult:
-        """Write ONE tar of config/tls, config/secrets, config/secrets.toml and every declared
-        state root (their modes, no timestamps or ownership) to `dest` or to $HOME, never over an
-        existing file and never inside the runtime root; with `password` encrypted by gpg.
-        `download`: into an UNNAMED file in state/, left open as `data["fd"]` (the caller closes it)."""
+        """Write one tar of the box's settings, secrets and saved state (secrets_backup.inventory) to `dest` or to
+        $HOME, not over an existing file and not inside the runtime root; with `password` encrypted by gpg. `download`:
+        into an unnamed file in state/, left open as `data["fd"]` (the caller closes it)."""
         from ..version import __version__
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
@@ -230,7 +229,7 @@ class SecretsOpsMixin:
         if revived:
             warnings.append("the backup's client index revives certificates revoked on this box: "
                             f"{', '.join(revived)}; revoke them again with lhpc webserver cert revoke <label>")
-        # The file's content is part of what was shown: the manifest lists every member's sha256.
+        # The plan covers the file's content: the manifest has each file's sha256.
         digest = hashlib.sha256(json.dumps(archive.manifest, sort_keys=True).encode()).hexdigest()
         plan = {**cls, "warnings": warnings, "hostname": theirs, "archive": digest}
 
@@ -257,11 +256,11 @@ class SecretsOpsMixin:
     def secrets_restore(self, file: str, *, only_pki: bool = False, choice: str = "",
                         expected_plan: dict | None = None, password: str | None = None,
                         from_console: bool = False) -> ActionResult:
-        """Check the backup (pass 1, on a private snapshot), print the plan; with `choice` "yes"
-        (no target exists) or "overwrite", apply it (pass 2) under the locks, after classifying
-        the box AGAIN and refusing if it differs from the plan shown (`expected_plan`, or the one
-        computed here before the locks). An encrypted file is decrypted with `password` into the snapshot.
-        `from_console`: the console's own restore (it holds the controller lock shared, so not exclusive)."""
+        """Check the backup on a private snapshot and return the plan; with `choice` "yes" (no target exists) or
+        "overwrite" apply it under the locks, after a second classification that must equal the plan shown
+        (`expected_plan`, or the one computed here before the locks). `password` decrypts an encrypted file into the
+        snapshot. `from_console`: the console's own restore, which holds the controller lock shared and so does not take
+        it exclusive."""
         from . import secrets_backup as sb
         root = Path(self._paths.runtime_root)
         state = root / "state"
