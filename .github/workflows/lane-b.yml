@@ -52,6 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           . .github/scripts/retry.sh
+          sudo -n rm -f /etc/apt/sources.list.d/microsoft-prod.*   # the runner image's source, unused here: its outage failed the update
           retry 3 sudo -n apt-get update -q
           retry 3 sudo -n apt-get install -y -q --download-only qemu-system-arm qemu-utils
           sudo -n apt-get install -y -q qemu-system-arm qemu-utils
