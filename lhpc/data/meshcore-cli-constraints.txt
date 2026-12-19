@@ -11,7 +11,7 @@
 bleak==3.1.0
 certifi==2026.11.20
 charset-normalizer==3.5.3
-dbus-fast==5.0.22
+dbus-fast==5.2.0
 idna==3.21
 ifaddr==0.2.0
 meshcore==2.3.24
