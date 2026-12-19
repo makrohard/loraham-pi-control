@@ -58,7 +58,7 @@ class FirewallOpsMixin:
         band = self._config_band(stk.id, band or "")
         static_host, _, static_port = str(ep.address).rpartition(":")
         port = _fw.instance_port(self._fw_param_int(stk, comp, meta.port_param, band, static_port, inst), inst)
-        bind = self._fw_param_str(stk, comp, meta.bind_param, band, static_host, inst)   # the copy's own values
+        bind = self._fw_param_str(stk, comp, meta.bind_param, band, "" if meta.allow_param else static_host, inst)
         allow = self._fw_param_str(stk, comp, meta.allow_param, band, "", inst)
         cidrs = _split_cidrs(allow)
         # STABLE id: the STATIC manifest port never changes even when the configured port does,
@@ -69,7 +69,7 @@ class FirewallOpsMixin:
             # EVERY non-loopback address of BOTH families, regardless of the probe address.
             return {"id": eid, "proto": "tcp", "family": "dual", "addr": "*", "port": port,
                     "allow_cidrs": [], "deny": True, "auth": _auth, "loopback": False}
-        if meta.bind_param:
+        if meta.bind_param and bind:
             # A bind-address listener (kiss --kiss-host, bridge --bind): exposure from the
             # RESOLVED bind; the source allow-list (if any) narrows it. A `::` socket of these
             # listeners also accepts IPv4 (bindv6only=0), unlike nginx's ipv6only `listen [::]`.
@@ -77,8 +77,8 @@ class FirewallOpsMixin:
             return {"id": eid, "proto": "tcp", "family": family, "addr": addr, "port": port,
                     "allow_cidrs": cidrs, "deny": False, "auth": _auth, "loopback": _is_loopback(bind)}
         if meta.allow_param:
-            # A source-allow-list listener with NO bind knob (meshcore wifi.allow): binds 0.0.0.0 (IPv4,
-            # as kiss's 0.0.0.0) once the list admits a non-loopback source, /0 too (no narrowing).
+            # An allow-list listener with no bind knob (meshcore) or an empty one (kiss): binds 0.0.0.0 (IPv4)
+            # once the list admits a non-loopback source, /0 too (no narrowing).
             from .webserver import cidr_set_is_public
             non_lo = [c for c in cidrs if not _cidr_is_loopback(c)]
             exposed = bool(non_lo) or cidr_set_is_public(str(allow).replace(",", " ").split())

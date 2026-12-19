@@ -5,6 +5,7 @@ base, dev after step D (0af1d413), token for token, with the named exceptions an
 - K4b (no slots): an instance's own paths sit under `<rid>/` on r1 too (K4B_PATHS, each base token named).
 - Sideband starts through LHPC's sideband-start.py (LAUNCHER).
 - RADIO-POWER 3b: the KISS TNC's `--config` is its instance's file (in K4B_PATHS, named).
+- the KISS TNC gets no `--kiss-host` by default: an empty "Bind host" follows the allow-list (DROPPED).
 
 The fixture `argv_r1_0af1d413.json` was resolved at 0af1d413 with this module's `_resolve`; the
 package's own directory reads `<lhpc>` and the controller's interpreter `<python>`, so neither the
@@ -50,6 +51,10 @@ NEW = {
                           "--listen", "127.0.0.1:24380", "--conf-socket", "/tmp/loraconf-r1.sock",
                           "--data-socket", "/tmp/loraf-r1.sock", "--max-power", "14"],
 }
+
+
+# base tokens a default start no longer passes
+DROPPED = {"loraham-kiss-tnc": ["--kiss-host", "127.0.0.1"]}
 
 
 # K4b: the base token -> r1's (its {instance_dir} path is `r1/` now, no instance keeps the base path)
@@ -124,4 +129,9 @@ def test_r1_argv_equals_the_base_but_for_the_two_named_exceptions():
         assert _pairs(rest) == SOCKETS.get(cid, []), cid             # the radio's sockets, exactly
         moved = K4B_PATHS.get(cid, {})
         assert set(moved) <= set(base[cid]), cid                      # each named path is really the base's
-        assert _without_sockets(rest) == [moved.get(t, t) for t in _without_sockets(base[cid])], cid   # nothing else
+        old = base[cid]
+        if cid in DROPPED:
+            at = old.index(DROPPED[cid][0])
+            assert old[at:at + len(DROPPED[cid])] == DROPPED[cid], cid
+            old = old[:at] + old[at + len(DROPPED[cid]):]
+        assert _without_sockets(rest) == [moved.get(t, t) for t in _without_sockets(old)], cid   # nothing else

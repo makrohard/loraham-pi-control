@@ -1199,3 +1199,14 @@ def test_applied_evidence_from_before_open_ports_reads_pending(tmp_path, monkeyp
     assert saved["extra_allow"]                                           # anchor: the SSH row's entries
     assert svc._fw_gate_decision(listeners=[], st={"candidate": saved, "config_ok": True,
                                                    "live_ok": True}) == "pending"
+
+
+def test_kiss_with_an_open_allow_list_needs_one_apply_after_the_update(tmp_path, monkeypatch):
+    lab = _box(tmp_path, monkeypatch)                                     # applied without a KISS row, as before 0.16.14
+    svc = lab.svc()
+    _kiss(svc, {"kiss_bind": "192.168.178.0/24"})
+    for sid in ("kiss", "graywolf"):
+        assert _gate(svc, sid, "r1")[:2] == (False, NOT_COVERED)
+    assert _gate(svc, "meshtastic", "r1")[0]
+    assert lab.apply() == fh.EXIT_OK
+    assert all(_gate(lab.svc(), sid, "r1")[0] for sid in ("kiss", "graywolf"))

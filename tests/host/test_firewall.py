@@ -3810,3 +3810,18 @@ def test_the_status_line_names_the_open_ports(tmp_path, monkeypatch):
     level, line = _active_line(tmp_path / "b", monkeypatch, [dict(_SSH_ROW, on=False), _WAEV_ROW, outpost])
     assert level == "warn"
     assert " · open: Waev 8792 (home network), Outpost 8010 (anywhere) · SSH off · " in line
+
+
+@pytest.mark.parametrize("values,rows", [
+    ({}, []),
+    ({"kiss_bind": "192.168.1.0/24"}, [("*", 8001, False)]),
+    ({"kiss_bind": "0.0.0.0/0"}, [("*", 8001, False)]),
+    ({"kiss_bind": "192.168.1.0/24", "kiss_host": "127.0.0.1"}, []),
+    ({"kiss_host": "0.0.0.0"}, [("*", 8001, False)]),
+])
+def test_the_firewall_page_lists_kiss_when_its_allow_list_is_open(tmp_path, values, rows):
+    svc = _svc(tmp_path)
+    _save_inst(svc, "kiss", values, svc._config_band("kiss", ""))
+    eps = svc.firewall_candidate()["endpoints"]
+    assert any(e["port"] == 4403 for e in eps)                            # the list is built: Meshtastic's row is there
+    assert [(e["addr"], e["port"], e["selected"]) for e in eps if e["id"].startswith("loraham-kiss-tnc")] == rows

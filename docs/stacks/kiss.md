@@ -26,8 +26,8 @@ socket consumer, never a radio owner: every frame goes out through the daemon in
 |---|---|---|
 | `kiss_port` | `8001` on r1 | further radios: [ports per radio](../cli.md#stack) |
 | `rx_freq` / `tx_freq` | 433: `433.775` / `433.775` · 868: `869.525` / `869.525` | LHPC defaults to 433.775 both ways; set RX 433.775 / TX 433.900 for the classic split if wanted. 868 uses the 869.4–869.65 MHz sub-band |
-| `kiss_bind` | `127.0.0.1` | allow-list — a LAN CIDR or `0.0.0.0/0` exposes the listener (no auth); drives the managed firewall |
-| `kiss_host` | `127.0.0.1` | bind host (advanced) |
+| `kiss_bind` | `127.0.0.1` | allow-list — a LAN CIDR or `0.0.0.0/0` exposes the listener (no auth) while `kiss_host` is empty; drives the managed firewall |
+| `kiss_host` | empty | bind host (advanced); empty follows `kiss_bind`, a typed address wins over it |
 | `data_socket` / `conf_socket` | `/tmp/loraf-<rid>.sock` / `/tmp/loraconf-<rid>.sock` | advanced; the instance's radio |
 | `rx_only` | off | `lhpc config kiss@<rid> rx_only on` — the TNC never transmits; visible in its argv and read by `lhpc status` |
 | `verbose` | off | |

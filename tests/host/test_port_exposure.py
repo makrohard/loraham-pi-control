@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import pytest
 
+from lhpc.core import commands
+from lhpc.core.config import Config
 from lhpc.core.model import emit_param
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -52,6 +54,21 @@ def test_kiss_run_argv_carries_bind_param(tmp_path):
     p = next(x for x in comp.run_params if x.name == "kiss_bind")
     assert p.arg == "--bind" and p.validator == "bind" and p.group == "Network exposure"
     assert emit_param(p, "192.168.0.0/24") == ["--bind", "192.168.0.0/24"]
+
+
+@pytest.mark.parametrize("values,tail", [
+    ({}, ["--bind", "127.0.0.1"]),
+    ({"kiss_bind": "10.0.0.0/24", "kiss_host": "127.0.0.1"}, ["--bind", "10.0.0.0/24", "--kiss-host", "127.0.0.1"]),
+])
+def test_kiss_starts_with_its_bind_host_after_the_allow_list(tmp_path, values, tail):
+    """--bind sets the address again, so a typed bind host counts only when it comes after it; empty passes none."""
+    svc = _svc(tmp_path)
+    assert not values or svc.save_stack_config("kiss", values).ok
+    comp = svc.stack("kiss").component("loraham-kiss-tnc")
+    argv = commands.expand_argv(comp.run_argv, comp, svc.stack_config(comp.id, comp.band), Config().operator,
+                                str(tmp_path), "src", comp.band, inst=commands.Instance("r1"))
+    at = argv.index("--bind")
+    assert argv[at:at + len(tail)] == tail and ("--kiss-host" in argv) == ("kiss_host" in values), argv
 
 
 # --- meshcore drives the upstream `wifi.allow` config key ----------------------------------------

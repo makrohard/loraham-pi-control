@@ -999,8 +999,8 @@ class WebserverOpsMixin:
         """The component's configured BIND HOST, from the endpoint's declared firewall metadata
         (`bind_param`) — not from scanning for a `validator="bind"` param, which finds the
         ALLOW-LIST instead. KISS declares both: `kiss_host` is the listen address, `kiss_bind` the
-        accepted-source filter. Returns None when the endpoint declares no bind_param (MeshCore
-        declares only allow_param)."""
+        accepted-source filter. None when the endpoint declares no bind_param (MeshCore declares
+        only allow_param) or its value is empty: the allow-list decides the address."""
         meta = getattr(ep, "firewall", None)
         name = getattr(meta, "bind_param", "") if meta is not None else ""
         if not name:
@@ -1009,7 +1009,7 @@ class WebserverOpsMixin:
                              ("file", comp.config_file.params if comp.config_file else ())):
             for p in params:
                 if p.name == name:
-                    return self._resolved_param_value(stk_id, kind, comp.id, p.name, self._config_band(stk_id, "", inst), inst)
+                    return self._resolved_param_value(stk_id, kind, comp.id, p.name, self._config_band(stk_id, "", inst), inst) or None
         return None
 
     def _bind_exposure(self, stk_id: str, comp, inst=None) -> tuple[str, str, bool]:
