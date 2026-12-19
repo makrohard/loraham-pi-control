@@ -139,7 +139,8 @@ def start_refusal(svc, target: str, inst):
                 False, f"Cannot start '{target}': mode '{mode}' needs the repeater's own node "
                        f"name — {exc}",
                 details=[f"lhpc config {_named(svc, inst)} repeater_name <name>"],
-                data={"reason": REASON_REPEATER_NAME_REQUIRED})
+                data={"reason": REASON_REPEATER_NAME_REQUIRED,
+                      "enforce_fields": [svc._config_field(STACK_ID, "file", NODE_ID, "repeater_name")]})
     return None
 
 

@@ -5,7 +5,7 @@ import pytest
 import radios_fixture
 from htmlq import parse
 
-from lhpc.core import instances, radios
+from lhpc.core import config, instances, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -80,6 +80,24 @@ def test_a_refused_repeater_mode_marks_both_names_only_with_its_result(tmp_path,
     hand = parse(c.get("/stacks?open=meshcore&cfg=meshcore&radio=r3&bad=f_node_name,f_repeater_name")
                  .get_data(as_text=True))
     assert not hand.find("tr", class_="field-bad")                                # a hand-typed bad= marks nothing
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+@pytest.mark.parametrize("frm", ["", "dash"])
+def test_a_start_without_the_repeater_name_opens_the_settings_at_its_field(tmp_path, web, csrf, monkeypatch, op, frm):
+    """Repeater mode with no repeater name: Start and Restart, from the stack's row and from Home, open the radio's
+    Settings with only that field marked (red-before: the row closed, or Home, and nothing marked)."""
+    monkeypatch.setattr(ControllerService, "is_installed", lambda self, t: True)
+    monkeypatch.setattr(ControllerService, "start_readiness", lambda self, t, inst=None: ([], []))   # built
+    svc = _box(tmp_path)
+    r3 = instances.parse_target(svc, "meshcore@r3", "start")[1]
+    config.update_stack_config(svc._paths, "meshcore", {"file_mode": "repeater"}, inst=r3)   # as an old save left it
+    c = web()
+    loc = c.post("/action", data={"_csrf": csrf(c), "op": op, "target": "meshcore@r3", "from": frm}).location
+    doc = parse(c.get(loc.split("#")[0]).get_data(as_text=True))
+    assert doc.by_id("stack-settings-meshcore").has_attr("open")
+    marked = [i["name"] for tr in doc.find("tr", class_="field-bad") for i in doc.within(tr).find("input")]
+    assert marked == ["f_repeater_name"]
 
 
 def test_the_settings_save_keeps_the_radio_contract(tmp_path, web, csrf):
