@@ -1,7 +1,7 @@
-"""The daemon per radio (plan A §2.7, stage L5): socket paths, the daemon's params, the /proc scan's decisions, the
-start-time checks of its STATUS, the old-config banner state and the boot-restore plan. Pure functions over the hardware list (`lhpc/core/radios.py`); the lifecycle calls them.
+"""The daemon per radio: socket paths, the daemon's params, the /proc scan's decisions, the start-time checks of its
+STATUS, the old-config banner state, the boot-restore plan and which radio a radio-stack verb acts on.
 
-Every answer that can be "cannot tell" is an explicit `Tri` (QUALITY-RULES-v1 rule 2); every pattern is matched whole.
+`daemon_entry` and `old_config_state` answer with a `Tri` (yes, no, cannot tell).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from . import commands, known_bands
 from . import radios as radios_mod
 from .paths import PathContainmentError
 
-SOCKET_PATH_MAX = 107                        # bytes, daemon v10 §8 (S1)
+SOCKET_PATH_MAX = 107                        # bytes: Linux sun_path holds 108 with its NUL
 DAEMON_BINARY = "loraham_daemon"
 
 
@@ -53,8 +53,8 @@ def socket_paths(rid: str, socket_dir: str) -> SocketPaths:
 
 
 def daemon_params(radio, model, settings, *, rf_log: str, usb_port: str = "") -> dict:
-    """The daemon component's per-process params for its run_argv (D13, T-D1, T-CO9). A USB stick is opened by
-    `usb_port`, the port its serial is listed on now (DEC-W35, daemon 1.4.0 `--usb-port`); "" for SPI."""
+    """The daemon component's per-process params for its run_argv; `usb_port` ("" by default, for SPI) is passed
+    as the daemon's `--usb-port`."""
     v = radios_mod.variant(radio, model)
     if v is None:
         raise ValueError(f"{radio.id}: no variant of {model.id} for band {radio.band}")
@@ -132,7 +132,7 @@ def start_refusal(radio, procs) -> str | None:
 
 
 def check_status_id(status: dict, rid: str) -> str | None:
-    """`ID=` must equal rid (D10); the caller never signals the process on that socket."""
+    """None when STATUS `ID=` equals rid, else why."""
     got = status.get("ID")
     return None if got == rid else f"wrong daemon on this socket: expected {rid}, got {got or 'missing'}"
 
@@ -153,9 +153,9 @@ def _pct_decode(text: str):
 
 
 def check_bound(status: dict, radio, model, port: str = "") -> str | None:
-    """BOUND= after READY against the binding (H10, A:170-176), in daemon 1.4.0's form `<serial>@<port>` (`-` no
-    serial, `?` unreadable). `port` is the port the start resolved (DEC-W35). A serial row needs its serial (its
-    first 8 characters), or `?` (the library could not read it) on exactly that port; a serial-less row `-` on it."""
+    """None when STATUS `BOUND=` (`<serial>@<port>`, `-` no serial, `?` unreadable) matches the
+    radio, else why: an SPI radio needs `-`; a USB row needs its serial's first `SERIAL_PREFIX` characters, or `?`,
+    at `port`; a serial-less row `-` at it."""
     raw = status.get("BOUND")
     if model.transport == "spi":
         return None if raw == "-" else f"wrong stick at start: expected -, got {raw if raw is not None else 'missing'}"
@@ -171,7 +171,7 @@ def check_bound(status: dict, radio, model, port: str = "") -> str | None:
 
 
 def old_config_state(paths) -> Tri:
-    """Whether the W12 banner applies (M1): the old `[radio]` table in config/local.toml and no hardware list."""
+    """Whether the old-config banner applies: the old `[radio]` table in config/local.toml and no hardware list."""
     try:
         os.lstat(radios_mod.path(paths))
         return Tri.NO
@@ -184,7 +184,7 @@ def old_config_state(paths) -> Tri:
         lp = paths.under("config", "local.toml")
         text = lp.read_text(encoding="utf-8")
     except FileNotFoundError:
-        # Q14: a path that exists (a dangling symlink too) but cannot be read is unreadable, never "a fresh box"
+        # a path that exists but cannot be read (a dangling symlink) is UNKNOWN, a missing one NO
         return Tri.UNKNOWN if lp is None or radios_mod.exists_at_all(lp) else Tri.NO
     except (OSError, UnicodeDecodeError, PathContainmentError):
         return Tri.UNKNOWN
@@ -198,10 +198,9 @@ def old_config_state(paths) -> Tri:
 
 
 def restore_plan(items: list, radios) -> tuple:
-    """(kept, refused) of boot-restore items (D14, D15): a pre-0.14.0 band item without `rid` is dropped silently
-    (W12); a band-less item without `rid` is kept; an item whose radio is gone, disabled or on another band now is
-    refused with its reason. Every other item (`<stack>@<rid>`, K4b) starts on its own radio, so that is all it needs.
-    The rest are kept in order."""
+    """(kept, refused) of boot-restore items: an item without `rid` is dropped silently when it names a band, else
+    kept; an item whose radio is gone, disabled or on another band now is refused with its reason; the rest are
+    kept, in order."""
     by_id = {r.id: r for r in radios}
     kept, refused = [], []
     for it in items:
@@ -223,7 +222,7 @@ def restore_plan(items: list, radios) -> tuple:
     return kept, refused
 
 
-# --- the wiring's pure decisions (INTERFACE-B4-W5 b2beded0; B4-WIRING-TABLES-v1 d9cc1faa) ------------------------
+# --- which radio a radio-stack verb acts on ---------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class Target:
@@ -232,7 +231,7 @@ class Target:
     reason: str                     # "" when an explicit rid proceeds; else why (incl. the chosen rid)
     candidates: tuple = ()          # the rids considered, radio order
     next_command: str = ""
-    kind: str = ""                  # SEVERAL for "two or more radios can run it" (package item 24); else ""
+    kind: str = ""                  # SEVERAL for "two or more radios can run it"; else ""
 
 
 SEVERAL = "several"
@@ -250,18 +249,18 @@ def _order(radios):
     return sorted(radios, key=lambda r: commands.rid_number(r.id))
 
 
-# W12 (A:201): the one wording of the old-config case, for the start refusal and the console banner alike.
+# The old-config wording, for the start refusal and the web banner alike.
 OLD_CONFIG_TEXT = ("the old [radio] configuration is present and nothing was converted: set up the radios in the "
                    "hardware list first")
 OLD_CONFIG_UNREADABLE = "the old configuration cannot be read"
-# PKT-D20 / item 16: the one wording for a band two radios share, for a band-addressed refusal, daemon.md, the Hardware
-# page and the CHANGELOG (tests/repo/test_radios_named_by_id_not_band).
+# The wording for a band two radios share; tests/repo/test_radios_named_by_id_not_band holds daemon.md, the Hardware
+# page and the CHANGELOG to it.
 SHARED_BAND_TEXT = ("two radios on one band each run their own daemon: address one by its radio id "
                     "(lhpc stack stop daemon@rN)")
 
 
 def _unstartable(state, old_config) -> Target:
-    """The W1-8 reason rule of resolve_target (and the parser's no-list refusal)."""
+    """The refusal when the hardware list cannot start anything: absent (old config, unreadable, none) or invalid."""
     if state.kind == radios_mod.ABSENT:
         if old_config is Tri.YES:
             return _refuse(OLD_CONFIG_TEXT, next_command="lhpc hardware")
@@ -272,7 +271,7 @@ def _unstartable(state, old_config) -> Target:
 
 
 def _given(x):
-    """None and "" mean "not given" (INTERFACE-B4-W5 §4.4); returns (given, ok-type)."""
+    """None and "" mean "not given"; returns (given, is a str)."""
     if x is None or (x == "" and type(x) is str):
         return False, True
     return True, type(x) is str
@@ -301,7 +300,7 @@ def _pick(cands, scope: str, stack_hint: str = "<stack>") -> Target:
 
 def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), fallback_rid=None,
                    old_config=Tri.NO) -> Target:
-    """Which radio a radio-stack verb acts on (W1-1…W1-6, W1-8…W1-11). Never raises; never first-wins."""
+    """Which radio a radio-stack verb acts on; it never picks the first of several candidates."""
     if not isinstance(state, radios_mod.State):
         return _refuse("state is not a hardware-list state")
     if not isinstance(models, dict):
@@ -359,11 +358,12 @@ def resolve_target(state, models, can_run, *, rid=None, band=None, running=(), f
     if fb_given:
         notes.append(f"the interactive marker's {fallback_rid} is not a candidate (ignored)")
     t = _pick(cands, where)
-    return Target(t.outcome, t.rid, "; ".join([t.reason, *notes]), t.candidates, t.next_command, t.kind)   # L20
+    return Target(t.outcome, t.rid, "; ".join([t.reason, *notes]), t.candidates, t.next_command, t.kind)
 
 
 def settings_save_refusals(old, new, users, procs=(), owned_pids=frozenset()) -> list:
-    """Why an edit of one radio's row may not be saved now (W5-8, H3, H4); [] = save, effective at the next start."""
+    """Why an edit of one radio's row may not be saved now: when a locked field changes, each user and each daemon
+    process that may hold the radio; [] = save."""
     if old.id != new.id:
         raise ValueError(f"the edit changes the id {old.id} -> {new.id}")
     if not isinstance(users, (tuple, list)) or not all(type(u) is str for u in users):

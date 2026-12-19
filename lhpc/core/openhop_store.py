@@ -1,19 +1,10 @@
-"""The one-store MeshCore repeater settings: they live ONLY in openHop's own file.
+"""The MeshCore repeater settings LHPC shares with openHop (`ROWS`), kept in openHop's own configuration file
+(`file_path`; docs/openhop-on-lhpc.md).
 
-openHop keeps its own configuration in `<runtime>/state/openhop/config.yaml` (the host's
-meshcore_host.openhop_file). Five settings the repeater shares with LHPC live there and nowhere
-else: the repeater name, its behaviour, the dashboard password, the repeater identity and the duty
-cycle (docs/openhop-on-lhpc.md). LHPC owns them while the repeater is stopped, openHop while it
-runs; one store, so LHPC Settings and openHop never differ.
-
-LHPC reads and renders the file only through the host's one helper (`python -m
-meshcore_host.openhop_file` in the stack venv, which carries PyYAML), and writes it only under the
-EXCLUSIVE config lock with no node process and no unverified stop: a Settings save commits the
-rows as one target of its own config transaction (`rows_target`), so a refusal anywhere in the
-save writes neither store. `ensure` runs after a MeshCore start's admission and before its shared
-config guard: it moves a pre-issue-5 value (the stack config, the secret files) into the file,
-mints what a repeater needs and the file lacks, and removes each legacy copy only after the file
-and its directory are durable.
+LHPC reads and renders the file through the host's helper (`python -m meshcore_host.openhop_file` in the stack venv)
+and does not write it while the repeater runs or its stop is unverified (`blocked`). A Settings save commits the rows
+as one target of its own config transaction (`rows_target`). Before a repeater-mode start `ensure` fills the rows the
+file lacks, from LHPC's own stores or minted.
 """
 
 from __future__ import annotations
@@ -48,17 +39,17 @@ TIMEOUT_S = 20
 
 
 class OneStoreError(ValueError):
-    """A one-store read or write could not be done; nothing legacy was removed."""
+    """openHop's file could not be read, written or prepared for a start."""
 
 
 def file_path(paths, inst) -> Path:
-    """openHop's file of `inst` (the template's when None): state/openhop/config.yaml, a listed instance's under state/<rid>/ (7d)."""
+    """openHop's file of `inst` (the template's when None): state/openhop/config.yaml, a listed instance's under state/<rid>/."""
     from .commands import TEMPLATE
     return Path(paths.runtime_root) / (inst or TEMPLATE).subst("state/{instance_dir}openhop") / "config.yaml"
 
 
 def _inst(svc, inst):
-    """The MeshCore instance a caller means (K6): its own; a band caller's, its band's (instances.store_inst)."""
+    """The MeshCore instance a caller means: its own, else the one instances.store_inst gives."""
     from . import instances
     return instances.store_inst(svc, STACK_ID, "", inst)
 
@@ -107,10 +98,10 @@ def to_file(name: str, text: str):
 
 
 def blocked(svc, inst) -> str:
-    """'' when LHPC may write the file (no node process, no unverified stop), else the reason. A listed instance
-    (7d) looks at its own process and records only; without one as before."""
+    """'' when LHPC may write the file (no node process, no unverified stop), else the reason. With a radio id the
+    instance's own process and records count, and a running node no instance claims; without one, the stack's."""
     svc.build_snapshot(fresh=True)
-    inst = _inst(svc, inst)                              # K6: the instance whose file it is
+    inst = _inst(svc, inst)                              # the instance whose file it is
     rid = inst.rid if inst is not None and inst.rid else None
     if rid is None and svc.stack_running(STACK_ID):
         return RUNNING
@@ -120,9 +111,8 @@ def blocked(svc, inst) -> str:
         if instances.instance_runs(svc, node, inst, instances.resolve(svc, f"{STACK_ID}@{rid}")[2]) or (
                 svc.stack_running(STACK_ID) and instances.unclaimed(svc, node)):    # fail-safe: maybe this one
             return RUNNING
-    # A record stamped with an EARLIER boot has no live process: it is a reboot's leftover (the very
-    # evidence boot restore claims), not an unverified stop. Unstamped records, an unreadable boot id
-    # and same-boot records still count (the rule of boot restore's evidence, fail closed).
+    # A record stamped with another boot is a reboot's leftover, not an unverified stop. An unstamped or same-boot
+    # record counts, and each record when this boot's id cannot be read.
     from .lifecycle import current_boot_id
     boot = current_boot_id()
     if any(not (boot and rec.get("boot_id") and rec["boot_id"] != boot)
@@ -139,9 +129,8 @@ _ROWS_SEEN: dict = {}          # file path -> ((inode, mtime_ns, size), every ro
 
 
 def _rows(svc, inst) -> dict:
-    """Every row key's value in ONE helper call, reused while the file is unchanged (a Settings
-    render reads five rows: one subprocess, not five). Any write replaces the file (a new inode)
-    or changes its mtime, so a changed file is read again."""
+    """Every row key's value in one helper call (a subprocess), reused while the file's inode, mtime and size stay
+    the same."""
     p = file_path(svc._paths, _inst(svc, inst))
     st = p.stat()
     stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
@@ -152,8 +141,7 @@ def _rows(svc, inst) -> dict:
 
 
 def row_value(svc, name: str, legacy: str, inst) -> str:
-    """The stopped row's value: openHop's file if it holds the key, else the legacy source
-    (the pre-first-start migration state)."""
+    """The row's value: openHop's file if it can be read and holds the key, else `legacy` (the caller's own value)."""
     try:
         value = _rows(svc, inst).get(ROWS[name][0])
     except (OSError, OneStoreError):
@@ -162,8 +150,8 @@ def row_value(svc, name: str, legacy: str, inst) -> str:
 
 
 def chat_name_taken(svc, name: str, inst) -> bool:
-    """Plan §13: a companion in openHop's file other than LHPC's chat node (found by the chat
-    node's identity key) already carries `name`. False without a file or a name."""
+    """A companion in openHop's file other than LHPC's chat node (told apart by the chat node's identity key) already
+    carries `name`. False without a file or a name."""
     if not name or not file_path(svc._paths, _inst(svc, inst)).exists():
         return False
     companions = read(svc, ["identities.companions"], inst).get("identities.companions") or []
@@ -174,10 +162,8 @@ def chat_name_taken(svc, name: str, inst) -> bool:
 
 
 def rows_target(svc, values: dict, inst) -> tuple:
-    """The config-transaction target that writes the named rows (each exactly its own key) into
-    openHop's file. Rendered INSIDE the transaction's exclusive lock: refused while the repeater
-    runs or its stop is unverified, and committed or rolled back together with every other target
-    of the same save (a refusal anywhere in the save writes nothing)."""
+    """The config-transaction target that writes the named rows into openHop's file; its render refuses while the
+    repeater runs or its stop is unverified."""
     keys = {ROWS[n][0]: to_file(n, v) for n, v in values.items()}
 
     def render(_paths):
@@ -192,7 +178,7 @@ def rows_target(svc, values: dict, inst) -> tuple:
 
 
 def save_rows(svc, values: dict, inst) -> str:
-    """The rows alone, as their own transaction. '' on success, else the refusal (nothing written)."""
+    """The rows alone, as their own transaction. '' on success, else the refusal."""
     try:
         cfgmod.apply_config_transaction(svc._paths, [rows_target(svc, values, inst)])
     except cfgmod.ConfigError as exc:
@@ -201,13 +187,11 @@ def save_rows(svc, values: dict, inst) -> str:
 
 
 def ensure(svc, legacy, airtime_default: str, inst) -> None:
-    """Before a repeater-mode start: every one-store key present in openHop's file. `legacy` maps
-    row name -> the pre-issue-5 stored value (or ''); None reads the stored values INSIDE the lock,
-    so a save committed before it is migrated, never removed unread. Legacy copies are removed only
-    after the write AND the fsyncs succeeded; any failure raises with everything legacy intact. K6 (DEC-W384p): every
-    instance writes its own file; its key and password come from its OWN config/secrets/<rid>/ files (where the
-    CHANGELOG step moves a 0.13.x box's), else are minted; the shared pre-issue-5 files in config/secrets/ are never
-    read nor removed (one key never lands on two radios). Its own legacy rows move from its own store into its file."""
+    """Before a repeater-mode start: fill the rows the instance's openHop file lacks, then run the host's `sync` and
+    `check` on it. `legacy` maps a row name to the value in LHPC's stack config (None: read here, inside the config
+    lock, so a save committed before it counts); a secret row comes from the instance's own config/secrets/<rid>/
+    file. A row without a value is minted (`_mint`); without a repeater name the start is refused. The stack-config
+    copies are removed after the check; the secret files stay."""
     inst = _inst(svc, inst)
     with cfgmod.config_lock(svc._paths):
         why = blocked(svc, inst)
@@ -215,7 +199,7 @@ def ensure(svc, legacy, airtime_default: str, inst) -> None:
             raise OneStoreError(why)
         if legacy is None:
             svc._invalidate_config()                     # the committed store, read under the lock
-            legacy = {n: svc._stored_param_value(STACK_ID, "file", NODE_ID, n, inst=inst)     # 7f: an instance's own
+            legacy = {n: svc._stored_param_value(STACK_ID, "file", NODE_ID, n, inst=inst)     # the instance's own
                       for n in ("repeater_name", "repeater_mode", "airtime")}
         have = read(svc, [k for k, _s in ROWS.values()], inst)
         missing = {}
@@ -223,8 +207,7 @@ def ensure(svc, legacy, airtime_default: str, inst) -> None:
             if have.get(key) is not None:
                 continue
             rid = commands.own_rid(inst)
-            # a secret row: the instance's OWN file config/secrets/<rid>/ (where the CHANGELOG step moves a 0.13.x
-            # one), never the shared legacy one (DEC-W384p); kept on disk
+            # a secret row: the instance's own file (config/secrets/<rid>/), not a shared one
             value = ((_mci.read_secret(svc._paths, _SECRET_ROWS[name], rid) if rid else "") if name in _SECRET_ROWS
                      else legacy.get(name, ""))
             if not value:
@@ -232,16 +215,15 @@ def ensure(svc, legacy, airtime_default: str, inst) -> None:
             if value:
                 missing[key] = to_file(name, value)
         if missing.get("duty_cycle.max_airtime_per_minute") == 0:
-            # a 0.12.x airtime of 0 % (its old minimum): name LHPC's own setting, write nothing
+            # a stored 0 % is below the setting's minimum: refuse before the write and name LHPC's own setting
             raise OneStoreError("LHPC Settings › Duty-cycle limit is 0 %; set 1-100 %, then start again")
         if have.get("repeater.node_name") is None and "repeater.node_name" not in missing:
             raise OneStoreError("set the repeater name in LHPC Settings (Repeater) first")
         if missing:
             _set(svc, missing, inst)
         _helper(svc, "sync", str(file_path(svc._paths, _inst(svc, inst))))
-        # usable by upstream's start rules (the host's own check, one seam) before any legacy goes
+        # the host's own check passes before the stack-config copies go
         _helper(svc, "check", str(file_path(svc._paths, _inst(svc, inst))))
-        # durable: now the instance's own legacy rows go, for every key the file holds
         cfgmod.remove_stack_keys(svc._paths, STACK_ID, NODE_ID, [n for n in ROWS if n not in _SECRET_ROWS], inst=inst)
 
 
@@ -260,14 +242,13 @@ def _mint(name: str, airtime_default: str):
 def for_start(svc, target: str, inst) -> bool:
     """Does a start of `target` run the repeater (the one-store steps apply)?"""
     from .meshcore_mode import repeater_on
-    return target in (STACK_ID, NODE_ID) and repeater_on(svc.meshcore_mode(inst))   # 7f: an instance's own mode
+    return target in (STACK_ID, NODE_ID) and repeater_on(svc.meshcore_mode(inst))   # the instance's own mode
 
 
 def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
-    """The start's step, after admission and before its shared config guard: `ensure` with the
-    legacy stack-config values, read under ensure's lock. Any failure refuses the start as a
-    OneStoreError. A repeater start nested under a held guard must come from a restart that ran
-    `restart_ensure` before it (the caller passes `_ensured`); any other is refused (fails closed)."""
+    """The start's step: `ensure` with the stack-config values read under its lock; a failure refuses the start as a
+    OneStoreError. `nested` (the start runs under a held config guard) is refused: `ensure` needs the exclusive
+    lock, so a restart runs `restart_ensure` before its guard."""
     if not for_start(svc, target, inst):
         return
     if nested:
@@ -281,11 +262,9 @@ def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
 
 
 def restart_ensure(svc, target: str, inst) -> None:
-    """A restart's step, after admission and BEFORE its shared config-stability guard: the start
-    nested under that guard cannot take the exclusive lock `ensure` needs (a second descriptor would
-    wait for the guard), so it skips `start_ensure`. With every one-store key in openHop's file there
-    is nothing to migrate; otherwise the first repeater-mode start migrates here, which needs the node
-    stopped (a running chat node switched to a repeater mode is refused before anything stops)."""
+    """A restart's step, before its shared config guard: the start nested under that guard cannot take the exclusive
+    lock `ensure` needs. With every row in openHop's file only the host's `check` runs; otherwise `start_ensure`
+    runs here, refused while the node runs or its stop is unverified."""
     if not for_start(svc, target, inst):
         return
     try:
@@ -294,8 +273,7 @@ def restart_ensure(svc, target: str, inst) -> None:
     except (OSError, ValueError, subprocess.SubprocessError):
         complete = False                             # unreadable: ensure reports it
     if complete:
-        # read-only, before any stop: openHop's own loader + the rule, as a plain start checks it. Legacy copies a
-        # crash left between the file write and their removal stay until the next plain start (the file wins).
+        # the check a plain start runs; stack-config copies still there stay until `ensure` runs (the file wins)
         try:
             _helper(svc, "check", str(file_path(svc._paths, _inst(svc, inst))))
         except (OSError, subprocess.SubprocessError) as exc:
@@ -308,11 +286,10 @@ def restart_ensure(svc, target: str, inst) -> None:
 
 
 def split_saves(svc, target: str, params: list, inst) -> tuple:
-    """A settings save: once openHop's file exists, the one-store rows go there, as one more
-    target of the save's own transaction (never cleared). Returns (refusal ActionResult or None,
-    the params left for LHPC's own store, the targets to commit with them, the recheck the save
-    runs inside its exclusive lock: "file exists?" is decided here, before that lock, and a first
-    start (`ensure`, the same lock) may create the file in between; a changed answer refuses)."""
+    """A settings save: with openHop's file there, the one-store rows go into it as one more target of the save's own
+    transaction; an empty row is refused. Returns (refusal ActionResult or None, the params left for LHPC's own
+    store, the targets to commit with them, a recheck for the save to run inside its lock: it refuses when the file
+    was created or removed since this call)."""
     rows = [ch for ch in params if ch.kind == "f" and ch.comp.id == NODE_ID and ch.param.name in ROWS]
     had = bool(rows) and file_path(svc._paths, _inst(svc, inst)).exists()
 
@@ -331,19 +308,19 @@ def split_saves(svc, target: str, params: list, inst) -> tuple:
 
 
 def pending_rows(params: list) -> dict:
-    """The one-store rows a settings save sets, by name (gate 2 r1 F3: the save is judged on them)."""
+    """The one-store rows a settings save sets, by name."""
     return {ch.param.name: str(ch.value) for ch in params
             if ch.kind == "f" and ch.comp.id == NODE_ID and ch.param.name in ROWS}
 
 
 def rendered(svc, name: str, target: str, inst):
     """The host-config value generation renders for a meshcore-node param of this feature, or
-    None for any other param: a one-store row is never rendered (the host reads openHop's file);
+    None for any other param: '' for a one-store row (the host reads openHop's file);
     `openhop_use_gps` is derived from the stack's `use_gps` switch."""
     if name in ROWS:
         return ""
     if name == "openhop_use_gps":
-        return "on" if svc.gps_enabled_for(target, inst) else "off"     # G1-C24 B2: an instance's own
+        return "on" if svc.gps_enabled_for(target, inst) else "off"     # the instance's own switch
     if name == "chat_node_id":                          # the pure repeater's handle, never secret
         try:
             return key_id(_mci.read_secret(svc._paths, _mci.IDENTITY_FILENAME, inst.rid if inst and inst.rid else ""))
@@ -359,9 +336,9 @@ def key_id(key_hex: str) -> str:
 
 
 def chat_name_refusal(svc, current: dict, merged: dict, inst) -> str:
-    """Plan §13 at save: in chat+repeater the chat node is an entry of openHop's companion list,
-    so a save that sets its name or turns that mode on is refused when another companion there
-    carries the name (the host refuses the same at start). "" = fine; an unreadable file refuses."""
+    """In chat+repeater the chat node is an entry of openHop's companion list, so a save that changes its name or
+    turns that mode on is refused when another companion there carries the name (the host refuses the same at
+    start). "" = fine; an unreadable file refuses."""
     from .meshcore_mode import normalize
     new, old = ({n: svc._resolve_stored(d, "f", NODE_ID, n, 1)[0] for n in ("mode", "node_name")}
                 for d in (merged, current))
@@ -392,10 +369,9 @@ def password_view(svc, comp, inst) -> dict | None:
 
 
 def start_warnings(svc, target: str, inst) -> list:
-    """The `[warning]` lines of a repeater-mode start (plan DELTA-2 a): a repeater name equal to the
-    operator callsign, or a plain-text dashboard password outside LHPC's rule, written the upstream way
-    is neither refused nor overwritten, only shown. [] when there is no file yet or it cannot be read
-    (the ensure step reports that)."""
+    """The `[warning]` lines of a repeater-mode start for two values in openHop's file: a repeater name equal to the
+    operator callsign, a plain-text dashboard password outside LHPC's rule. [] when the file is missing or cannot be
+    read."""
     if not for_start(svc, target, inst) or not file_path(svc._paths, _inst(svc, inst)).exists():
         return []
     try:

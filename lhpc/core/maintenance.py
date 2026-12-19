@@ -1,12 +1,6 @@
-"""The console's maintenance pass: the cross-stack housekeeping the web's watchdog thread runs every
-60 s (300 s on a box without the Wi-Fi feature), as one plain function with one outcome per task,
-and the record of each task's last success and last failure (`state/maintenance.json`), which
-`lhpc doctor` and the dashboard show.
-
-The tasks themselves live in the service (`ControllerService`); this module only runs them in a
-fixed order, contains each failure to its task, classifies it and records it. Absent record = the
-pass has never run on this box (a box upgraded from a release without it, or a console that has not
-started since)."""
+"""The console's maintenance pass: housekeeping tasks the web's watchdog pass (`network_watch_pass`) runs in a fixed
+order with one outcome each (`run`), and the record of each task's last success and last failure
+(`state/maintenance.json`), which `lhpc doctor` and the dashboard read."""
 
 from __future__ import annotations
 
@@ -21,10 +15,8 @@ from .paths import PathContainmentError
 RECORD = ("state", "maintenance.json")
 _RECORD_MAX = 64 * 1024
 _MESSAGE_MAX = 300
-# The pass runs every 60 s, or 300 s on a box without the Wi-Fi feature (web `network_watch_pass`):
-# a record whose newest pass is older than three of the longer interval is no longer being written.
-# A failed pass that cannot write its record is logged at once and shown within STALE_S; a backward
-# clock step delays that, a forward step shows it early.
+# A record whose newest pass is older than this is shown as stale: three times the longer sleep between two passes
+# (300 s, web `network_watch_pass`).
 STALE_S = 900
 
 
@@ -64,8 +56,7 @@ def _rf_logs(svc):
 
 
 def _attention(svc):
-    """G1-C23-RE F1: the Needs-attention ✕ is cleared once its set changed, seen here without a Home visit. A fault that
-    recovers and returns within one pass stays closed."""
+    """A stored ✕ of Needs attention (`attention.closed`) is cleared here once its set changed (`attention.banner`)."""
     from . import attention
     if not attention.closed(svc):
         return Outcome.OK, "nothing closed"
@@ -118,7 +109,7 @@ def _entry_ok(entry) -> bool:
 
 
 def read(paths) -> tuple[str, dict]:
-    """`(state, tasks)`: state "absent" (never run), "unreadable" (with the reason as the only
+    """`(state, tasks)`: state "absent" (no record file), "unreadable" (with the reason as the only
     task's message under the key "record") or "ok"; tasks `{name: {"last": "ok"|"failed",
     "last_success": {"at", "message"}, "last_failure": {"at", "message"}}}` (either may be
     missing)."""
@@ -156,9 +147,9 @@ def failing(paths) -> list[tuple[str, str, str]]:
     """`(task, UTC time of the failure or "", message)` per task whose last outcome failed — an
     unreadable record is one such row (task "record"), and so is a record whose newest pass is
     older than `STALE_S` (its writes fail, or no pass runs: what it shows is no longer current;
-    no failure time, the message names the last pass) — in pass order.
-    Empty when every task's last pass succeeded or the pass never ran (`read` tells those
-    apart)."""
+    no failure time, the message names the last pass).
+    Empty when every recorded task's last outcome is ok and the record is not stale, or there is no record (`read`
+    tells those apart)."""
     state, tasks = read(paths)
     order = [n for n, _ in TASKS] + sorted(set(tasks) - {n for n, _ in TASKS})
     rows = [(n, tasks[n].get("last_failure", {}).get("at", ""),
