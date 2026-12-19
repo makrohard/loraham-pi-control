@@ -1,9 +1,9 @@
 """The band-socket guard (Q16): a test with a hardware list must not fake a 0.13.x band socket.
 
 With `config/radios.toml` in a runtime root, the daemon serves its radios' sockets only (`loraconf-<rid>.sock`,
-`lora-<rid>.sock`); a band-form socket (`lora<band>.sock`, `lora<band>f.sock`, `loraconf<band>.sock`, in /tmp or
-/run/loraham) is never that radio's. A FakeSystem that answers on one there lets a test pass on a reply the real
-daemon never gives. Every FakeSystem handed to the product (through its `system` property) is watched:
+`lora-<rid>.sock`); a band-form socket (`lora<band>.sock`, `lora<band>f.sock`, `loraconf<band>.sock`, in the folder
+LHPC gives its daemon or in /run/loraham) is never that radio's. A FakeSystem that answers on one there lets a test
+pass on a reply the real daemon never gives. Every FakeSystem handed to the product (through its `system` property) is watched:
 - declared: a non-empty `unix_replies` entry for a band form (checked at teardown);
 - served: each call of its unix client is recorded WHEN IT HAPPENS: a `request` on a band form that returned
   bytes, or a `send` on a band form that returned, of a fake whose `send` is its own (the inherited one accepts

@@ -224,10 +224,10 @@
 2026-11-11 03:34:37,343 INFO meshcore-host: Starting MeshCore host: node=CMcore pubkey=0000000000000000000000000000000000000000000000000000000000000000 port=5399
 2026-11-11 03:34:37,344 INFO meshcore-host.persistence: Companion store open: /home/user/loraham-pi-control/state/r4/meshcore/companion.db (existed=True)
 2026-11-11 03:34:37,344 INFO meshcore-host.persistence: Restored companion state: 0 contacts, 1 channels, 15 prefs, 0 queued messages
-2026-11-11 03:34:37,344 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /tmp/loraf-r4.sock
+2026-11-11 03:34:37,344 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /home/user/loraham-pi-control/state/loraham/loraf-r4.sock
 2026-11-11 03:34:37,344 INFO Dispatcher: Registered RX callback with radio
 2026-11-11 03:34:37,344 INFO CompanionRadio: CompanionRadio started: name=CMcore, key=0000000000000000...
-2026-11-11 03:34:37,345 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /tmp/loraconf-r4.sock
+2026-11-11 03:34:37,345 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /home/user/loraham-pi-control/state/loraham/loraconf-r4.sock
 2026-11-11 03:34:37,345 INFO meshcore-host.gps: GPS feed connected
 2026-11-11 03:34:37,345 INFO LoRaHAMRadio: Applying LoRaHAM radio config: SET MODE=LORA FREQ=869.618 SF=8 BW=62.5 CR=8 CRC=1 PREAMBLE=16 SYNC=0x12 LDRO=0 POWER=14
 2026-11-11 03:34:37,345 INFO CompanionFrameServer: Companion frame server listening on 127.0.0.1:5399 (hash=0x55)
@@ -251,10 +251,10 @@
 2026-11-14 14:32:15,220 INFO meshcore-host: Starting MeshCore host: node=CMcore pubkey=0000000000000000000000000000000000000000000000000000000000000000 port=5399
 2026-11-14 14:32:15,230 INFO meshcore-host.persistence: Companion store open: /home/user/loraham-pi-control/state/r4/meshcore/companion.db (existed=True)
 2026-11-14 14:32:15,231 INFO meshcore-host.persistence: Restored companion state: 0 contacts, 1 channels, 15 prefs, 0 queued messages
-2026-11-14 14:32:15,231 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /tmp/loraf-r4.sock
+2026-11-14 14:32:15,231 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /home/user/loraham-pi-control/state/loraham/loraf-r4.sock
 2026-11-14 14:32:15,231 INFO Dispatcher: Registered RX callback with radio
 2026-11-14 14:32:15,231 INFO CompanionRadio: CompanionRadio started: name=CMcore, key=0000000000000000...
-2026-11-14 14:32:15,231 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /tmp/loraconf-r4.sock
+2026-11-14 14:32:15,231 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /home/user/loraham-pi-control/state/loraham/loraconf-r4.sock
 2026-11-14 14:32:15,232 INFO meshcore-host.gps: GPS feed connected
 2026-11-14 14:32:15,232 INFO LoRaHAMRadio: Applying LoRaHAM radio config: SET MODE=LORA FREQ=869.618 SF=8 BW=62.5 CR=8 CRC=1 PREAMBLE=16 SYNC=0x12 LDRO=0 POWER=14
 2026-11-14 14:32:15,232 INFO CompanionFrameServer: Companion frame server listening on 127.0.0.1:5399 (hash=0x55)
@@ -283,10 +283,10 @@
 2026-11-21 22:17:52,171 INFO meshcore-host: Starting MeshCore host: node=CMcore pubkey=0000000000000000000000000000000000000000000000000000000000000000 port=5399
 2026-11-21 22:17:52,174 INFO meshcore-host.persistence: Companion store open: /home/user/loraham-pi-control/state/r4/meshcore/companion.db (existed=True)
 2026-11-21 22:17:52,174 INFO meshcore-host.persistence: Restored companion state: 0 contacts, 1 channels, 15 prefs, 0 queued messages
-2026-11-21 22:17:52,175 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /tmp/loraf-r4.sock
+2026-11-21 22:17:52,175 INFO LoRaHAMRadio: Connecting LoRaHAM data socket: /home/user/loraham-pi-control/state/loraham/loraf-r4.sock
 2026-11-21 22:17:52,175 INFO Dispatcher: Registered RX callback with radio
 2026-11-21 22:17:52,175 INFO CompanionRadio: CompanionRadio started: name=CMcore, key=0000000000000000...
-2026-11-21 22:17:52,175 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /tmp/loraconf-r4.sock
+2026-11-21 22:17:52,175 INFO LoRaHAMRadio: Connecting LoRaHAM config socket: /home/user/loraham-pi-control/state/loraham/loraconf-r4.sock
 2026-11-21 22:17:52,175 INFO meshcore-host.gps: GPS feed connected
 2026-11-21 22:17:52,176 INFO LoRaHAMRadio: Applying LoRaHAM radio config: SET MODE=LORA FREQ=869.618 SF=8 BW=62.5 CR=8 CRC=1 PREAMBLE=16 SYNC=0x12 LDRO=0 POWER=14
 2026-11-21 22:17:52,176 INFO CompanionFrameServer: Companion frame server listening on 127.0.0.1:5399 (hash=0x55)
