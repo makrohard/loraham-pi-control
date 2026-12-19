@@ -112,9 +112,8 @@ outside lhpc's arbitration. While it is open your node serves its pages and file
 
 **Client access (TCP 4242)** is for EXTERNAL clients — Sideband on your laptop, another RNS node
 of yours. MeshChat joins the shared instance directly (`LocalInterface[37428]`) instead. 4242 is
-loopback-only: the setting offers no other value and the node refuses a non-loopback bind even
-from a hand-edited config, because the port has no authentication of its own. From another
-machine use an [SSH tunnel](../ssh-tunnel.md); add IFAC keys to authenticate the interface itself.
+loopback-only: the setting offers no other value, because the port has no authentication of its own.
+From another machine use an [SSH tunnel](../ssh-tunnel.md); add IFAC keys to authenticate the interface itself.
 
 **Sideband** is best run off the Pi (~277 MB resident, needs a display), pointed at the
 client-access port. On-box it is installed only where `--with-gui` has run ([cli](../cli.md#deps)) —
@@ -265,7 +264,6 @@ accounting state blocks transmit, never receive.
 |---|---|
 | start fails, "another Reticulum shared instance already owns this configuration" | a stray `rnsd`/node is running; stop it |
 | start fails, "interface … was not registered" | the radio or the SPI lock failed — the log above it names which |
-| start fails, "client access is bound to … loopback only" | a non-loopback bind |
 | "SPI bus lock not acquired within 2s" | a peer holding `spi0.lock` is wedged (usually a stuck daemon) |
 | TX seems to stall | the duty-cycle limiter is holding packets; check the airtime limits |
 

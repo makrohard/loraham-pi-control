@@ -16,6 +16,9 @@ How to fix
 - Only if you typed a `/tmp` path into a stack's daemon socket setting: first set it to the default that
   `lhpc config <stack>@<radio>` lists. An empty field is not the default.
 
+- Reticulum: from interface v0.4.5 on, a node you start by hand with your own config may open its client port to
+  the network. The port has no login: limit it with your firewall. The config LHPC writes keeps it on this box.
+
 ## 0.16.14
 
 - MeshCom-Firmware: 546716e6e -> 507e59991 (v4.41a.12.19.PA), used by meshcom-firmware
