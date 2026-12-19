@@ -271,7 +271,7 @@ def _unstartable(state, old_config) -> Target:
 
 
 def _given(x):
-    """None and "" mean "not given"; returns (given, is a str)."""
+    """None and "" mean "not given"; returns (given, x is None or a str)."""
     if x is None or (x == "" and type(x) is str):
         return False, True
     return True, type(x) is str

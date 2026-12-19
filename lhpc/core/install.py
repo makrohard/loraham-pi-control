@@ -1078,8 +1078,8 @@ class Installer:
     # The journal NEVER stores trusted absolute paths. It records logical, validated
     # RUNTIME-RELATIVE names; recovery derives the real paths from the runtime root and
     # rejects anything that is absolute, escaping, or that does not match the controller's
-    # candidate/prior naming patterns. An invalid journal is RETAINED and
-    # blocks the affected source — it is never followed or deleted blindly.
+    # candidate/prior naming patterns. An invalid journal is RETAINED, never
+    # followed or deleted blindly, and blocks source changes (`_pending_journals`).
 
     _VALID_STATES = ("planned", "prior-archived", "carrying", "activated", "prior-dirty-retained")
 
@@ -1755,8 +1755,8 @@ class Installer:
         gone (or was absent); False = retained (no `ident`, a substituted leaf, or a removal not
         proven).
 
-        `active` (`(name, ident)` of the active source) is re-proven right before the removal; a
-        swapped or unprovable active leaf retains `.prev`. With `dest`, `.prev` is first renamed
+        `active` (`(name, ident)` of the active source), when given, is re-proven before anything is
+        moved; a swapped or unprovable active leaf retains `.prev`. With `dest`, `.prev` is first renamed
         aside, checked for holders and scanned again (the directory's ident does not see an edit
         to a file inside it), and removed only if still clean; otherwise it is retained, renamed
         back when its name is free. `record(ident)` journals the renamed-aside tree's full
@@ -2476,7 +2476,7 @@ class Installer:
                 pass
 
         def step(argv, timeout, what: str):
-            """A post-clone git step (checkout/rev-parse/describe); a failure (timeout or exit
+            """A post-clone git step (checkout or rev-parse); a failure (timeout or exit
             code, stderr tail) goes into the adoption log when one is open."""
             t0 = time.monotonic()
             res = run(argv, timeout)
@@ -2495,8 +2495,8 @@ class Installer:
         def clone(argv, timeout):
             # Stream `git clone --progress` LIVE into the adoption log when the runner supports
             # it: git is silent off-TTY, so a multi-minute clone over slow Wi-Fi otherwise looks
-            # hung with its output buffered invisibly until completion. checkout/rev-parse/
-            # describe stay on the buffered run() — their stdout is parsed.
+            # hung with its output buffered invisibly until completion. The
+            # checkout and rev-parse steps stay on the buffered run().
             t0 = time.monotonic()
             if log_fh is not None and run_streaming is not None:
                 res = run_streaming([*argv[:2], "--progress", *argv[2:]], timeout, log_fh)

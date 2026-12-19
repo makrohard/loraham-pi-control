@@ -123,7 +123,7 @@ class BinaryOpsMixin:
             # The plan's text, in the apply's order: an installed binary the entry would not replace stays, then the
             # packages, then the same artifact. The apply decides again under its locks. An unreadable journal, a
             # checkout the recovery cannot move back and an unreadable receipt are refused here too. With an open
-            # journal the plan names only the recovery: what it restores decides the rest.
+            # journal the plan names the recovery and a download "if still needed": what it restores decides the rest.
             _j, _jstate = bi.read_journal(self._paths)
             if _jstate != "absent" and self._journal_prev_auth(_j) is None:
                 return self._binary_blocked(stack_id, _UNREADABLE_JOURNAL)
@@ -163,7 +163,7 @@ class BinaryOpsMixin:
                                 next_commands=[f"lhpc install {stack_id} --yes"],
                                 data={"changes": 1, "channel": "binary"})
 
-        # LOCK ORDER (mirrors the source ops): admission, then the covered source paths.
+        # Lock order: admission, the config, then the covered source paths.
         import contextlib as _ctx
         _stack = _ctx.ExitStack()
         try:
@@ -208,8 +208,8 @@ class BinaryOpsMixin:
             prev_receipt_raw, _bwhy = self._receipt_backup(stack_id)
             if _bwhy:
                 return self._binary_blocked(stack_id, _bwhy)
-            # The decision, after the recovery and before a clone is touched: an installed binary `entry` is not
-            # newer than stays, clones and files untouched; then the packages.
+            # The decision, after the recovery and before a clone is touched: another installed binary that
+            # `_binary_current` keeps stays, clones and files untouched; then the packages.
             _how, _rec, _stuck = self._binary_current(stack_id, entry, entries)
             if _stuck:
                 return self._binary_changed(stack_id, _stuck, src_cmd)
@@ -248,7 +248,7 @@ class BinaryOpsMixin:
                                     details=["  nothing to run here — the error above kept lhpc from creating a "
                                              "staging directory under state/; the box's operator "
                                              "fixes what it names, then retries"])
-            # Running check again, under the held locks: the binary update replaces the files the stack runs from.
+            # Running check under the held locks: the binary update replaces the files the stack runs from.
             if (_run := self._binary_running_refusal(stack_id)) is not None:
                 shutil.rmtree(tmpdir, ignore_errors=True)   # no transaction is open yet
                 return _run
@@ -473,9 +473,9 @@ class BinaryOpsMixin:
     @invalidates_snapshot
     def binary_recover(self, *, sources_locked: bool = False) -> tuple[bool, str]:
         """The recovery of an open or interrupted binary transaction: checkouts it moved, files, receipt and auth, in
-        one operation; the failure path of a running install uses it too. (False, why) keeps the journal. A moved
-        checkout goes back only with `sources_locked` (a binary install), under that checkout's own source locks
-        (`restore_clones`); without it the journal waits for the next binary install."""
+        one operation; the failure path of a running install uses it too. (False, why) keeps the journal. A
+        supporting checkout a binary install moved (the journal's `clones`) goes back only with `sources_locked`, under
+        that checkout's own source locks (`restore_clones`); without it the journal waits for the next binary install."""
         # A killed run (OOM, power cut) cannot clean up its staging directory, which holds a whole artifact.
         self._sweep_binary_staging()
         j, jstate = bi.read_journal(self._paths)
@@ -541,9 +541,9 @@ class BinaryOpsMixin:
                       if not any(rel == d or rel.startswith(d + "/") for d in owned))
 
     def _rel_files_under(self, rel_dir: str) -> list:
-        """Every non-directory leaf under a runtime-root-relative directory, as relative paths, symlinks included: a
-        venv whose links are left behind counts as existing for `python3 -m venv`, which then skips ensurepip. Raises
-        `OSError` when the tree cannot be fully listed: an unread directory is not an empty one."""
+        """Every non-directory leaf under a runtime-root-relative directory, as relative paths; a symlink counts
+        unless it leads to a directory. Raises `OSError` when the tree cannot be fully listed: an unread directory is
+        not an empty one."""
         base = self._paths.under(*rel_dir.split("/"))
         state, why, st = runtime_fs.probe_stat(base, follow=True)   # what os.walk(base) lists
         if state == "unknown":
@@ -880,10 +880,10 @@ class BinaryOpsMixin:
 
     def binary_freshness(self, stack_id: str) -> dict:
         """NETWORK (reads the index): the binary lane's verdict from the target an install takes (`bi.newest_entry`).
-        {state: current|behind|error|n/a, offer: file name[, why]}: `behind` = a newer entry is published, or one that
-        covers a component the installed binary lacks and the start needs (`_binary_missing`); `error` = the index could
-        not be read, or (with `why`) the order against the installed one cannot be checked or no published binary
-        covers the lacking component; otherwise the installed binary stays current."""
+        {state: current|behind|error|n/a, offer: file name[, why]}: `n/a` = no valid binary install; `behind` = a newer
+        entry is published, or one that covers a component `_binary_missing` names; `error` = the index could not be
+        read, or (with `why`) the order against the installed one cannot be checked or no published binary covers
+        the lacking component; otherwise the installed binary stays current."""
         state, rec, _why = self.binary_receipt_state(stack_id)
         spec = self.binary_spec(stack_id)
         if state != "valid" or rec is None or spec is None:
