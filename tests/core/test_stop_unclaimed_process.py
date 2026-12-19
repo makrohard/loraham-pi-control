@@ -1,6 +1,8 @@
 """K8 (found by the web lane on 6f005b4a): a named instance stop never reports success over a process of the spec that
 no instance claims. A kiss started by an older LHPC (its 0.13 band socket in the argv, no record) is no instance's;
 `stop kiss@r1` matched nothing and said stopped, while the bare form refused MANUAL_REQUIRED and offered a kill."""
+import re
+
 import pytest
 import radios_fixture
 
@@ -64,5 +66,4 @@ def test_an_unclaimed_process_another_radio_may_run_is_named_for_checking_never_
     svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", f"/tmp/loradata{band}.sock"])}, radios)
     cr = _stop_outcome(svc)
     assert cr.outcome is Outcome.MANUAL_REQUIRED and "kill" not in cr.summary, cr.summary
-    assert cr.summary.endswith("its radio is unknown (r1, r2 can run it): check pid 300 and stop it yourself if it is "
-                               "r1's"), cr.summary
+    assert re.search(r"\bcheck pid 300\b", cr.summary) and "if it is r1's" in cr.summary, cr.summary

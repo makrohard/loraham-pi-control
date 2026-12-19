@@ -6,6 +6,8 @@ reset aborted on a local pytest run whose argv named lhpc/data/meshcore_host ("a
 owned by LHPC — stop it yourself: kill <pytest>"), status read that pytest as a running meshcore-node, and a bare
 `lhpc kill meshcore` named it. Boundary: one LHPC install per box; components whose argv[0] is relative or bare
 (meshcore-node, meshchat, meshcom-gps-relay) are identified by `entry` alone."""
+import re
+
 import pytest
 from radios_fixture import NO_PID
 
@@ -94,7 +96,7 @@ def test_a_process_that_is_not_the_component_is_not_matched(tmp_path, cid, comp,
 def test_control_the_components_own_argv_still_matches(tmp_path, cid, comp, stack, other, real):
     # control (passes before and after the fix): the real argv, unrecorded, is still the component
     cr, state, named = _seen(_svc(tmp_path, _own(tmp_path, comp, real)), stack, comp)
-    assert cr.outcome is Outcome.MANUAL_REQUIRED and f" {NO_PID}" in cr.summary, cr.summary
+    assert cr.outcome is Outcome.MANUAL_REQUIRED and re.search(rf"\b{NO_PID}\b", cr.summary), cr.summary
     assert state in (RunState.RUNNING, RunState.DEGRADED)
     assert named
 
