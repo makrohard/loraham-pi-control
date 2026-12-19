@@ -20,6 +20,8 @@ Main features
 
 - Reticulum: from interface v0.4.5 on, a node you start by hand with your own config may open its client port to
   the network. The port has no login: limit it with your firewall. The config LHPC writes keeps it on this box.
+- Meshtastic 2.8 keeps GPS on with gpsd at a loopback address (`auto`, `localhost`; not this box's LAN address): the
+  node reads gpsd directly, not the LHPC feed it did not accept. Restart a running Meshtastic once after the update.
 
 ## 0.16.14
 

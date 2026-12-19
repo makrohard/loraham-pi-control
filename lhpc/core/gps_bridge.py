@@ -1,10 +1,11 @@
 """`lhpc _gps-bridge` — feeds ONE consumer the global `[gps]` position in the shape it reads: a
 device-shaped NMEA stream (meshtasticd, MeshCom) or a line-JSON position feed (MeshCore).
 
-Why this exists: meshtasticd accepts only `GPS: SerialPath:` (a serial device — no gpsd,
-no TCP), and MeshCom's pinned relay speaks only to a LOCAL gpsd. Neither can consume a
-remote gpsd, a direct NMEA device, or a fixed position. This bridge turns whatever the
-global `[gps]` setting says into the shape each consumer can actually read.
+Why this exists: meshtasticd 2.7 accepts only `GPS: SerialPath:` (a serial device — no gpsd,
+no TCP), and MeshCom's pinned relay speaks only to a LOCAL gpsd. This bridge turns whatever the
+global `[gps]` setting says into the shape each consumer can actually read. meshtasticd 2.8 has
+its own gpsd client: for a gpsd at a loopback address it reads that (`GPS: GpsdHost:`), and this
+feed's verdict on gpsd serves the start and the status.
 
 ONE INSTANCE PER CONSUMER. No shared process, no reference counting: the consumers want
 different output shapes (a PTY for meshtasticd, a UNIX socket for MeshCom's QEMU UART1, a
@@ -15,9 +16,9 @@ Two behaviours here are not optional:
 
 * **The PTY must be drained.** meshtasticd does not merely read NMEA — it PROBES the chip
   (`$PDTINFO`, `$PCAS06`, `$PAIR021`, `$PMTK605`, sweeping baud rates) and expects replies.
-  Nothing answers a passive feed, so it eventually gives up and proceeds; but its probe
-  writes land in the PTY, and with no reader that buffer fills and blocks the writer. We
-  read and discard continuously.
+  Nothing answers a passive feed, so it gives up: 2.7 then reads the stream anyway, 2.8 switches
+  its GPS off. Its probe writes land in the PTY, and with no reader that buffer fills and blocks
+  the writer. We read and discard continuously.
 * **Readiness comes from the SOURCE, not the path.** A PTY exists the instant it is
   created, long before any position flows. Readiness that trusted the path would report a
   healthy GPS for a dead gpsd.
@@ -142,7 +143,7 @@ class _Output:
 
 
 class PtyOutput(_Output):
-    """A pseudo-terminal, for meshtasticd's `GPS: SerialPath:`."""
+    """A pseudo-terminal, for meshtasticd's `GPS: SerialPath:` (2.8 leaves it unread when `GpsdHost` is set)."""
 
     def __init__(self, link: str, paths=None):
         super().__init__(link, paths)

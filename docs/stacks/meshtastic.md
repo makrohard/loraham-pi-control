@@ -121,9 +121,12 @@ offers a rebuild; the stack still starts. A binary-channel box is pointed at
 
 Position comes from the global setting ([GPS](../gps.md)); `use_gps` only opts this node in or out.
 
-- **gpsd** — the `meshtastic-gps` feed presents the stream as a serial device, because
-  meshtasticd reads only `GPS: SerialPath:`. Expect ~37 s of `No GNSS Module` warnings while it
-  probes for a chip.
+- **gpsd** at a loopback address (`auto`, `localhost`, `127.0.0.1`, `::1`): meshtasticd 2.8 connects to
+  gpsd itself (`GPS: GpsdHost:`). The `meshtastic-gps` feed checks before the start that gpsd delivers, and is
+  the serial device for the 2.7 `stable` build, which probes it for ~37 s (`No GNSS Module`). At any other
+  address, this box's LAN address included, 2.8 has no position: it does not accept the feed as a GPS. Use the
+  loopback address for a gpsd on this box, and let that gpsd read a receiver on another box
+  ([GPS](../gps.md#gpsd-is-yours)).
 - **nmea** — meshtasticd reads the receiver directly (no probe delay); gpsd must not also own it.
 - **fixed** — the node's own fixed-position support (`--setlat/--setlon/--setalt`); no feed.
 - **off** — `position.gps_mode = NOT_PRESENT` and `--remove-position`, so a stored fixed position

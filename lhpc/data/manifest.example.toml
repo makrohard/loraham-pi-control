@@ -1172,9 +1172,10 @@ main = "meshtastic"
   probes = [["build/tools/meshtasticd/meshtasticd", "--version"]]
 
   # GPS feed for meshtasticd. OPTIONAL in the manifest, but NOT an operator choice: the
-  # lifecycle admits it from the resolved GLOBAL GPS plan, because meshtasticd can only read
-  # a serial device — it speaks neither gpsd nor TCP (verified against the pinned firmware:
-  # PortduinoGlue.cpp reads only `GPS: SerialPath:`).
+  # lifecycle admits it from the resolved GLOBAL GPS plan. Firmware 2.7 reads only a serial
+  # device (`GPS: SerialPath:`), so the feed is its position source. Firmware 2.8 also has a
+  # gpsd client (`GPS: GpsdHost:`, PortduinoGlue.cpp); lhpc gives it a gpsd at a loopback
+  # address, and there the feed still checks before the start that gpsd delivers.
   #
   # Needed ONLY for `source = gpsd`. With `nmea`, meshtasticd points straight at the real
   # device and detects an actual chip instead of sweeping baud rates for ~37 s; with `fixed`
@@ -1228,7 +1229,8 @@ main = "meshtastic"
   backend_marker = { daemon = "TransparentDevice" }
   marker_path = "build/tools/meshtasticd/meshtasticd"
   marker_note = "a meshtasticd build with transparent radio (the binary, the pinned build or the dev lane); use backend spi on an SPI radio or switch Meshtastic to the binary (lhpc update meshtastic --source binary --yes)"
-  # The GPS feed must exist BEFORE meshtasticd opens it — the device is its `GPS: SerialPath:`.
+  # The GPS feed must exist BEFORE meshtasticd opens it — the device is its `GPS: SerialPath:`
+  # (firmware 2.8 opens `GPS: GpsdHost:` instead when that is set).
   # The feed is optional, so this edge is inert unless the global GPS plan admits it (see
   # `_gps_components_for`); it exists to fix the ORDER, not to force the component.
   depends_on = ["meshtastic-gps"]
@@ -1485,8 +1487,8 @@ main = "meshtastic"
       # `[gps]` plan via `{gps_device}`, never from a saved or ephemeral user value — the whole
       # point of one authoritative source is that a stack cannot choose its own.
       #
-      # `omit_if_empty` matters: the firmware enables GPS on `SerialPath != ""`, so with GPS off
-      # the key must be ABSENT, not present-and-blank.
+      # `omit_if_empty` matters: the firmware enables GPS on `SerialPath != ""` (2.8: or `GpsdHost`),
+      # so with GPS off the keys must be ABSENT, not present-and-blank.
       [[stack.component.config_file.param]]
       name = "gps_serial_path"
       key = "SerialPath"
@@ -1497,6 +1499,26 @@ main = "meshtastic"
       omit_if_empty = true
       hidden = true
       label = "GPS device (from the global position source)"
+      # gpsd for the firmware's own client (2.8; 2.7 ignores both keys), filled only for a gpsd at a
+      # loopback address. 2.8 then leaves `SerialPath` unused: it does not accept the feed as a GPS.
+      [[stack.component.config_file.param]]
+      name = "gpsd_host"
+      key = "GpsdHost"
+      section = "GPS"
+      kind = "str"
+      default = "{gpsd_host}"
+      omit_if_empty = true
+      hidden = true
+      label = "gpsd host (from the global position source)"
+      [[stack.component.config_file.param]]
+      name = "gpsd_port"
+      key = "GpsdPort"
+      section = "GPS"
+      kind = "str"
+      default = "{gpsd_port}"
+      omit_if_empty = true
+      hidden = true
+      label = "gpsd port (from the global position source)"
       # DERIVED from the band-less `rf_log` switch (see the run params): on -> the absolute
       # registry path, off -> omitted (`omit_if_empty`). Hidden and never read from a store.
       [[stack.component.config_file.param]]

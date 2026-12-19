@@ -9,7 +9,7 @@ from typing import ClassVar
 
 from . import commands, gps, instances, procident, runtime_fs
 from . import meshcore_mode as _meshcore_mode
-from .config import ConfigError
+from .config import ConfigError, _is_loopback_host
 from .gps import USE_GPS_PARAM
 from .model import UP_STATES, ComponentKind, RunState
 from .paths import PathContainmentError
@@ -28,7 +28,7 @@ class GpsOpsMixin:
         from the stack's config at all — it is substituted here.
 
         `{gps_device}` differs per consumer by design:
-          * `gpsd` -> Meshtastic gets the bridge PTY (meshtasticd cannot speak gpsd);
+          * `gpsd` -> Meshtastic gets the bridge PTY (2.7 has no gpsd client; 2.8 prefers `{gpsd_host}`);
           * `nmea` -> the REAL device, so meshtasticd detects an actual chip instead of
             sweeping baud rates for ~37 s against a stream nothing can answer;
           * `fixed`/`off` -> empty, and the param is `omit_if_empty`.
@@ -52,10 +52,14 @@ class GpsOpsMixin:
                 device = plan.device
             elif owner == CONSUMER_MESHTASTIC and plan.needs_bridge(CONSUMER_MESHTASTIC):
                 device = bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHTASTIC, commands.own_rid(inst))  # K7
+        # Loopback only: the firmware's gpsd connect blocks the node's main loop, and only there a dead gpsd refuses at once.
+        node_gpsd = plan.source == "gpsd" and _is_loopback_host(plan.host)
         return {
             "{gps_source}": plan.source,
             "{gps_host}": plan.host or "127.0.0.1",
             "{gps_port}": str(plan.port or 2947),
+            "{gpsd_host}": plan.host if node_gpsd else "",
+            "{gpsd_port}": str(plan.port or 2947) if node_gpsd else "",
             "{gps_device}": device,
             "{gps_nmea_device}": plan.device,
             "{gps_baud}": str(plan.nmea_baud or 9600),
