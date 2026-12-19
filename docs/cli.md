@@ -223,24 +223,33 @@ lhpc hardware detect r1      # OK    r1: SX127x found (version 0x12)
 - Exit status: 0 found, 1 not found or refused, 2 a usage error.
 
 #### hardware remove
-Remove one radio from the hardware list (`config/radios.toml`):
+Remove one radio from the hardware list (`config/radios.toml`) and delete everything LHPC keeps of it:
 
 ```
 lhpc hardware remove r3                              # dry run: what goes, what stays; nothing changes
-lhpc hardware remove r3 --confirm-phrase remove-r3   # remove r3
+lhpc hardware remove r3 --confirm-phrase remove-r3   # remove r3 and delete its data
 ```
+
+**A stack you add again on the stick is a new node**, and the others must forget the old one. To keep the radio
+for later, disable it instead; `lhpc backup` saves a copy first.
 
 - It is refused while the radio runs: its own daemon, or a stack on it. The refusal names each
   ("stop meshcore and stop its daemon, then remove r2"). The Hardware page greys its Remove with the same line.
-- What goes: the radio's row, its binding to the stick, and the daemon settings on that row.
+- What goes: the radio's row with its daemon settings and its binding to the stick, and what carries its id: the
+  settings, node identities and keys of its stacks, its logs, its saved web pages and firewall ticks, its launch
+  records, and the other radios' link to its Reticulum node.
 - What stays: the stick (plugged in, it shows up again as a new stick), the other radios and their
-  stacks, the instances' stack settings (`config/stacks/<stack>@<rid>.toml`), and the RF logs already written (`logs/<rid>/`).
+  stacks, and what the box has once: the Reticulum and MeshChat identity and MeshCom's password. MeshCom's
+  console log in its source folder stays until its next start writes a new one.
+- nginx keeps a web page of the radio that was on until `lhpc webserver apply`, and LHPC's firewall keeps its
+  open ports until `lhpc firewall --script` is applied; the result names both.
+- A path that cannot be deleted is named, and the command fails; the radio is out of the list by then.
 - The id stays reserved: `retired = ["r3"]` in `config/radios.toml`. No later radio gets it, so logs
   and ports stay unambiguous; a row that uses it is refused.
-- A stack that ran on the radio before the last reboot is not restored at the next boot; the boot
-  restore skips it with "radio r3 no longer exists".
+- A stack that ran on the radio before the last reboot is not restored at the next boot.
 
-Web: Hardware › the radio › Remove asks "Remove r3 (<model>)?" with Remove and Cancel.
+Web: Hardware › the radio › Remove asks "Remove r3 (<model>)?" with the warning and the list of what is deleted. A
+page opened before the hardware list changed deletes nothing.
 
 ---
 

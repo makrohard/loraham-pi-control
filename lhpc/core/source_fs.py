@@ -453,11 +453,12 @@ def _rmtree_fd(parent_fd: int, name: str, *, allow_ipc: bool = False) -> None:
     removed relative to ITS fd, then rmdir'd; a special leaf fails closed so evidence is
     retained.
 
-    `allow_ipc` additionally permits SOCKET and FIFO leaves — set ONLY for a transaction's own
-    inode-bound `.prev` quarantine. A stack that runs FROM its checkout legitimately leaves a
-    runtime socket there (meshcom's `.run/gps-uart1.sock`); refusing it would abort the archive
-    cleanup halfway, after the partial removal bumped `.prev`'s ctime, so its recorded v5 identity
-    could never be re-proven and every source operation on the box would stay blocked.
+    `allow_ipc` additionally permits SOCKET and FIFO leaves — set for a transaction's own
+    inode-bound `.prev` quarantine and for the folders of a removed radio. A stack that runs FROM
+    its checkout legitimately leaves a runtime socket in that quarantine (meshcom's
+    `.run/gps-uart1.sock`); refusing it would abort the archive cleanup halfway, after the partial
+    removal bumped `.prev`'s ctime, so its recorded v5 identity could never be re-proven and every
+    source operation on the box would stay blocked.
     Block/char DEVICE nodes still fail closed — nothing legitimate creates one."""
     try:
         st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)   # lstat, no-follow
@@ -477,7 +478,7 @@ def _rmtree_fd(parent_fd: int, name: str, *, allow_ipc: bool = False) -> None:
         os.unlink(name, dir_fd=parent_fd)          # never follows a symlink leaf
         return
     if allow_ipc and (_stat.S_ISSOCK(mode) or _stat.S_ISFIFO(mode)):
-        os.unlink(name, dir_fd=parent_fd)          # runtime IPC leaf inside our own quarantine
+        os.unlink(name, dir_fd=parent_fd)          # a runtime IPC leaf, allowed by the caller
         return
     # fifo / socket / block / char device -> fail closed, retain as evidence.
     raise PathContainmentError(
@@ -714,19 +715,20 @@ def extras_preserved(src_fd: int, dst_fd: int, rels) -> str:
     return ""
 
 
-def rmtree_at(paths: Paths, path: Path) -> None:
+def rmtree_at(paths: Paths, path: Path, *, allow_ipc: bool = False) -> None:
     """Descriptor-anchored recursive removal of a runtime-owned (managed-source) tree.
 
     Walks `path`'s parent no-follow, then removes the leaf relative to the held parent fd:
       * a MISSING leaf is a no-op;
       * a symlink or regular-file leaf is unlinked (never followed — the target is untouched);
       * a directory is recursed NO-FOLLOW and rmdir'd;
-      * a special/unknown leaf fails closed (`PathContainmentError`).
+      * a special/unknown leaf fails closed (`PathContainmentError`); `allow_ipc` lets sockets and
+        FIFOs go too (a radio's folder keeps the sockets of a GPS bridge that was killed).
     A swapped/symlinked/non-directory source PARENT raises `PathContainmentError` before any
     mutation — the recursion can never escape the held parent inode."""
     try:
         with runtime_fs._walk_parent(paths, path, create=False) as (parent_fd, name):
-            _rmtree_fd(parent_fd, name)
+            _rmtree_fd(parent_fd, name, allow_ipc=allow_ipc)
     except FileNotFoundError:
         pass
 

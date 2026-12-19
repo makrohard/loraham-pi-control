@@ -99,6 +99,16 @@ def path(paths):
     return paths.under(*FILE)
 
 
+def revision(paths) -> str:
+    """Which hardware list this is: the file's id and modification time, so the same content written again is another
+    one. "" without a file."""
+    try:
+        st = path(paths).stat()
+    except (OSError, PathContainmentError):
+        return ""
+    return f"{st.st_ino}-{st.st_mtime_ns}"
+
+
 def exists_at_all(p) -> bool:
     """Whether anything sits at `p` (a dangling symlink too), by lstat; an lstat that fails for any reason other than
     a missing entry counts as present, so a read failure behind it is never taken for absence."""

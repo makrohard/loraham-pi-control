@@ -10,7 +10,6 @@ import re
 import time
 
 from . import (
-    boot_restore,
     commands,
     daemon_control,
     daemon_params,
@@ -19,6 +18,7 @@ from . import (
     meshcore_mode,
     procident,
     radio_daemon,
+    radio_data,
     radio_models,
     radios,
     restart_required,
@@ -348,15 +348,10 @@ def _set_enabled(svc, rid: str, enabled: bool) -> tuple:
     return True, f"{rid} {word}"
 
 
-def _restore_records(svc, rid: str) -> list:
-    """The ownership records of radio `rid` the next boot's planner would read (role "" with that rid); read only."""
-    valid, _issues, _state = svc._lifecycle().owned_inventory()
-    return [r for r in valid if r.get("role", "") == "" and boot_restore.rid_of(r.get("rid")) == rid]
-
-
 def remove_plan(svc, rid: str) -> dict:
-    """DEC-W39: what `Remove rid` would do, for the confirm page and the dry run (nothing is written): the row,
-    the activity that blocks it, what goes, what stays. `row` None with `reason` when there is nothing to remove."""
+    """What `Remove rid` would do, for the confirm page and the dry run (nothing is written): the row, the
+    activity that blocks it, what goes, what stays. `row` None with `reason` when nothing can be removed."""
+    revision = radios.revision(svc._paths)        # before the list is read: a change in between makes this plan an old one
     state = radios.load(svc._paths)
     if state.kind != radios.VALID:
         why = ("there is no hardware list" if state.kind == radios.ABSENT
@@ -366,46 +361,55 @@ def remove_plan(svc, rid: str) -> dict:
     if row is None:
         return {"rid": rid, "row": None, "reason": f"{rid} is already removed (its id stays reserved)"
                 if rid in state.retired else f"there is no radio {rid}"}
-    activity = radio_activity(svc, row)
-    goes = ["its row in the hardware list (config/radios.toml) and its binding"
+    try:
+        data = radio_data.find_all(svc._paths, state.radios).get(rid, radio_data.RadioData())
+    except radio_data.READ_ERRORS as exc:
+        return {"rid": rid, "row": None, "reason": f"the data of {rid} cannot be read: {exc}"}
+    goes = ["its row in the hardware list (config/radios.toml): its daemon settings and its binding"
             + (f" to the stick {row.usb_serial or 'on port ' + row.usb_port}" if row.usb_serial or row.usb_port else ""),
-            f"its own daemon settings (the settings on {rid}'s row)"]
-    goes += [f"{r.get('stack') or '?'} will not be restored at the next boot: radio {rid} no longer exists"
-             for r in _restore_records(svc, rid)]
-    stays = [f"the id {rid} stays reserved, so logs and ports stay unambiguous",
-             *([f"kept folder {k}" + (" (its RF logs already written)" if k.endswith(f"/logs/{rid}") else "")
-                for k in _kept_folders(svc, rid)] or [f"no folder of {rid} is on disk"]),
+            *data.files]
+    if data.page_keys:
+        goes.append("the settings of its web pages (config/local.toml)")
+    goes += [f"its firewall tick {t} (config/local.toml)" for t in data.ticks]
+    goes += [f"{stack} will not be restored at the next boot"
+             for stack in sorted({r.get("stack") or r.get("component") or "?" for r in data.records})]
+    goes += [f"{other} no longer joins the Reticulum node of {rid}" for other in data.joined]
+    stays = ["the box's Reticulum and MeshChat identity and MeshCom's password (one per box)",
              "the stick itself: plugged in, it shows up again as a new stick",
-             "the other radios and their stacks; the per-band stack settings (config/stacks/)"]
-    return {"rid": rid, "row": row, "reason": "", "activity": activity, "goes": goes, "stays": stays,
-            "state": state, "facts": _remove_facts(svc, row)}
+             "the other radios and their stacks"]
+    return {"rid": rid, "row": row, "reason": "", "activity": radio_activity(svc, row), "goes": goes, "stays": stays,
+            "warning": _remove_warning(rid), "state": state, "data": data, "facts": _remove_facts(row),
+            "revision": revision}
 
 
-def _kept_folders(svc, rid: str) -> list:
-    """W253: the folders of radio `rid` a remove keeps, as they are on disk: logs/<rid> and every state/<x>/<rid>."""
-    root = svc._paths.runtime_root
-    found = [root / "logs" / rid, *sorted(p / rid for p in (root / "state").glob("*") if p.is_dir())]
-    return [str(p) for p in found if p.is_dir() and not p.is_symlink()]
+def _remove_warning(rid: str) -> tuple:
+    return (f"This deletes everything of {rid}:",
+            "the settings of its stacks, their node identities and keys, and its logs.",
+            "A stack you add again is a new node, and the others must forget the old one.",
+            f"To keep {rid} for later, disable it instead. lhpc backup saves a copy first.")
 
 
-def _remove_facts(svc, row) -> dict:
-    """W253: the confirm page's small block: the radio's state, its binding and the folders that are kept."""
+def _remove_facts(row) -> dict:
+    """The confirm page's small block: the radio's state and its binding."""
     binding = (f"serial {row.usb_serial}" if row.usb_serial else f"port {row.usb_port} (no serial)" if row.usb_port
                else "SPI (the board's lines)")
-    return {"state": "enabled" if row.enabled else "disabled", "binding": binding,
-            "kept": _kept_folders(svc, row.id)}
+    return {"state": "enabled" if row.enabled else "disabled", "binding": binding}
 
 
-def remove_radio(svc, rid: str, confirm: str):
-    """DEC-W39: `lhpc hardware remove <rid>` and the card's Remove, under the hardware list's lock (W217)."""
+def remove_radio(svc, rid: str, confirm: str, revision: str | None = None):
+    """`lhpc hardware remove <rid>` and the card's Remove, under the hardware list's lock. `revision`:
+    the hardware list the web page was made from; another one now refuses."""
     return _with_list_lock(svc._paths, lambda why: ActionResult(False, f"{rid}: {why}", data={"reason": "busy"}),
-                           _remove_radio, svc, rid, confirm)
+                           _remove_radio, svc, rid, confirm, revision)
 
 
-def _remove_radio(svc, rid: str, confirm: str):
+def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
     plan = remove_plan(svc, rid)
     if plan["row"] is None:
         return ActionResult(False, f"Not removed: {plan['reason']}", data={"reason": "no-radio"})
+    if revision is not None and revision != plan["revision"]:
+        return ActionResult(False, "The hardware list changed after this page was opened. Nothing was deleted.",
+                            data={"reason": "stale"})
     if plan["activity"]:
         return ActionResult(False, f"{rid} cannot be removed while it runs: {stop_first(rid, plan['activity'])}",
                             data={"reason": "running"})
@@ -413,13 +417,25 @@ def _remove_radio(svc, rid: str, confirm: str):
     phrase = f"remove-{rid}"
     if confirm != phrase:
         return ActionResult(False, f"Not removed (dry run): type the confirm phrase '{phrase}' to remove {rid}",
-                            details=details, next_commands=[f"lhpc hardware remove {rid} --confirm-phrase {phrase}"],
+                            details=[f"  {w}" for w in plan["warning"]] + details,
+                            next_commands=[f"lhpc hardware remove {rid} --confirm-phrase {phrase}"],
                             data={"reason": "dry-run"})
-    state = plan["state"]
+    state, data = plan["state"], plan["data"]
     reasons = radios.save(svc._paths, radios.without(state.radios, rid), retired=(*state.retired, rid))
     if reasons:
         return ActionResult(False, f"Not removed: {'; '.join(reasons)}", data={"reason": "save-refused"})
-    return ActionResult(True, f"{rid} removed; its id stays reserved", details=details)
+    failed, notes, commands_ = radio_data.delete(svc, rid, data), [], []
+    if data.pages_on:
+        notes.append(f"A web page of {rid} was on. Press Apply on the Webserver page, then nginx drops it. Until then "
+                     "a new radio may get another id.")
+        commands_.append("lhpc webserver apply")
+    if data.ticks and svc.firewall_status()["reason"] == "changes-pending":
+        notes.append(f"The firewall keeps the rules of {rid} until you apply it again: lhpc firewall --script")
+        commands_.append("lhpc firewall --script")
+    done = (f"{rid} is out of the hardware list, but not all of its data could be deleted: {'; '.join(failed)}."
+            if failed else f"{rid} and all its data removed.")
+    return ActionResult(not failed, " ".join([done, *notes]), details=details, next_commands=commands_,
+                        data={"reason": "data-left"} if failed else {})
 
 
 _RELOGIN = (" — this account's plugdev membership is granted but takes effect at its next login (log out and in, or"

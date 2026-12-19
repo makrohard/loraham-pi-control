@@ -758,6 +758,8 @@ class ParamsConfigMixin:
         def _render_stack(pth, tgt=sid, b=cfg_band, setv=stack_set, rmv=stack_remove, i=inst):
             _gps_recheck(pth)               # no-op unless this save touches the switch
             _ohs_recheck()                  # issue #5: openHop's file appeared/vanished since split_saves
+            if _why := _instances.removed_radio(self, sid, i):
+                raise ConfigError(_why)
             current = _load_runtime_toml(pth, _stack_config_path(pth, tgt, i))
             merged = config_save.overlay(current, setv, rmv)
             if sid == _meshcore_mode.STACK_ID and (_why := _meshcore_mode.save_refusal(self, merged, _ohs_pending, inst)):

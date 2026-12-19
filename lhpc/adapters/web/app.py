@@ -3188,12 +3188,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/hardware/remove")
     def hardware_remove():
-        """DEC-W39: remove one radio's row; only with its confirm phrase, else nothing changes."""
+        """Remove one radio and all its data; only with its confirm phrase, else nothing changes."""
         if not _csrf_ok():
             abort(400)
         from lhpc.core import radio_start
-        res = radio_start.remove_radio(service, request.form.get("rid", ""), request.form.get("confirm_phrase", ""))
+        rid = request.form.get("rid", "")
+        res = radio_start.remove_radio(service, rid, request.form.get("confirm_phrase", ""), request.form.get("revision", ""))
         flash(res.summary, "ok" if res.ok else "warn")
+        if res.data.get("reason") == "stale":
+            return redirect(url_for("hardware_remove_confirm", rid=rid))
         return redirect(url_for("hardware_view"))
 
     @app.post("/hardware")

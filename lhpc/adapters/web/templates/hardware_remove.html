@@ -15,13 +15,15 @@
     {% else %}
       <form method="post" action="{{ url_for('hardware_remove') }}" class="inline">
         <p>Remove {{ plan.rid }} ({{ plan.row.model }})?</p>
+        <p class="depnote depnote-bad"><strong>{{ plan.warning[0] }}</strong> {{ plan.warning[1:]|join(' ') }}</p>
         <dl class="remove-facts" id="remove-facts">
           <dt>State</dt><dd>{{ plan.facts.state }}</dd>
           <dt>Binding</dt><dd>{{ plan.facts.binding }}</dd>
-          <dt>Kept folders</dt><dd>{% for k in plan.facts.kept %}<code>{{ k }}</code>{% if not loop.last %}, {% endif %}{% else %}none on disk{% endfor %}</dd>
+          <dt>Deleted</dt><dd><ul>{% for g in plan.goes %}<li>{{ g }}</li>{% endfor %}</ul></dd>
         </dl>
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="rid" value="{{ plan.rid }}">
+        <input type="hidden" name="revision" value="{{ plan.revision }}">
         <input type="hidden" name="confirm_phrase" value="remove-{{ plan.rid }}">
         <button type="submit" class="danger">Remove</button>
       </form>

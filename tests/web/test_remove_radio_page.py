@@ -56,27 +56,50 @@ def test_the_confirm_page_is_one_question(web, tmp_path, monkeypatch, csrf):
     assert ">Cancel</a>" in page
 
 
-def test_the_confirm_page_names_state_binding_and_the_kept_folders(web, tmp_path, monkeypatch):
-    # W253: a small block: state, binding (serial or port) and the kept folders with their real paths.
+def test_the_confirm_page_warns_and_lists_what_is_deleted(web, tmp_path, monkeypatch):
     (tmp_path / "logs" / "r3").mkdir(parents=True)
     (tmp_path / "state" / "kiss" / "r3").mkdir(parents=True)
-    c = _box(web, tmp_path, monkeypatch)
+    page = _box(web, tmp_path, monkeypatch).get("/hardware/remove/r3").get_data(as_text=True)
+    warning = _text(re.search(r'<p class="depnote depnote-bad">.*?</p>', page, re.S).group(0))
+    assert "deletes everything of r3" in warning and "disable it instead" in warning and "lhpc backup" in warning
+    facts = re.search(r'<dl[^>]*id="remove-facts".*?</dl>', page, re.S).group(0)
+    items = [html.unescape(x) for x in re.findall(r"<li>(.*?)</li>", facts)]
+    assert items[0].startswith("its row in the hardware list") and items[1:] == ["logs/r3", "state/kiss/r3"]
+    assert "State disabled Binding port 1-1.9 (no serial)" in _text(re.sub(r"<[^>]+>", " ", facts))
 
-    def facts(rid):
-        m = re.search(r'<dl[^>]*id="remove-facts".*?</dl>', c.get(f"/hardware/remove/{rid}").get_data(as_text=True), re.S)
-        assert m is not None, rid
-        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.group(0))).split())
-    assert facts("r3") == (f"State disabled Binding port 1-1.9 (no serial) Kept folders {tmp_path}/logs/r3 , "
-                           f"{tmp_path}/state/kiss/r3")
-    assert facts("r2") == "State enabled Binding SPI (the board's lines) Kept folders none on disk"
+
+def test_a_page_older_than_the_hardware_list_removes_nothing(web, tmp_path, monkeypatch, csrf):
+    c = _box(web, tmp_path, monkeypatch)
+    (tmp_path / "logs" / "r3").mkdir(parents=True)
+    old = re.search(r'name="revision" value="([^"]+)"', c.get("/hardware/remove/r3").get_data(as_text=True)).group(1)
+    radios_fixture.write(tmp_path, (radios.Radio("r1", "new name", "loraham", "433"), *ROWS[1:]))
+    before = _file(tmp_path)
+    r = c.post("/hardware/remove", data={"_csrf": csrf(c), "rid": "r3", "confirm_phrase": "remove-r3", "revision": old})
+    assert r.headers["Location"].endswith("/hardware/remove/r3")
+    assert "The hardware list changed after this page was opened. Nothing was deleted." in c.get("/hardware/remove/r3").get_data(as_text=True)
+    assert _file(tmp_path) == before and (tmp_path / "logs" / "r3").is_dir()
+
+
+def test_the_web_answer_names_the_apply_of_a_page_that_was_on(web, tmp_path, monkeypatch, csrf):
+    c = _box(web, tmp_path, monkeypatch)
+    (tmp_path / "config" / "local.toml").write_text('[stackweb]\n"meshcore@r3_port" = 9000\n')
+    r = c.post("/hardware/remove", data=_form(c, csrf), follow_redirects=True)
+    assert "A web page of r3 was on. Press Apply on the Webserver page" in html.unescape(r.get_data(as_text=True))
+
+
+def _form(c, csrf, rid="r3", phrase=""):
+    """The confirm page's own form, as its button sends it."""
+    page = c.get(f"/hardware/remove/{rid}").get_data(as_text=True)
+    return {"_csrf": csrf(c), "rid": rid, "confirm_phrase": phrase or f"remove-{rid}",
+            "revision": re.search(r'name="revision" value="([^"]+)"', page).group(1)}
 
 
 def test_the_post_removes_with_the_phrase_only(web, tmp_path, monkeypatch, csrf):
     c = _box(web, tmp_path, monkeypatch)
     before = _file(tmp_path)
-    r = c.post("/hardware/remove", data={"_csrf": csrf(c), "rid": "r3", "confirm_phrase": "wrong"})
+    r = c.post("/hardware/remove", data=_form(c, csrf, phrase="wrong"))
     assert r.status_code in (302, 303) and _file(tmp_path) == before
-    r = c.post("/hardware/remove", data={"_csrf": csrf(c), "rid": "r3", "confirm_phrase": "remove-r3"})
+    r = c.post("/hardware/remove", data=_form(c, csrf))
     assert r.status_code in (302, 303)
     state = radios.load(Paths(runtime_root=tmp_path))
     assert [x.id for x in state.radios] == ["r1", "r2"] and state.retired == ("r3",)
@@ -85,7 +108,8 @@ def test_the_post_removes_with_the_phrase_only(web, tmp_path, monkeypatch, csrf)
 def test_the_post_is_refused_while_it_runs(web, tmp_path, monkeypatch, csrf):
     c = _box(web, tmp_path, monkeypatch, running={"meshcore"})
     before = _file(tmp_path)
-    r = c.post("/hardware/remove", data={"_csrf": csrf(c), "rid": "r2", "confirm_phrase": "remove-r2"})
+    r = c.post("/hardware/remove", data={"_csrf": csrf(c), "rid": "r2", "confirm_phrase": "remove-r2",
+                                        "revision": radios.revision(Paths(runtime_root=tmp_path))})
     assert r.status_code in (302, 303) and _file(tmp_path) == before
     assert "r2 cannot be removed while it runs: stop meshcore, then remove r2" in _text(
         c.get("/hardware").get_data(as_text=True))

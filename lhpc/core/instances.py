@@ -826,6 +826,22 @@ def radio_band(svc, target: str, inst, band: str = "") -> tuple:
     row = next((r for r in radios.load(svc._paths).radios if r.id == inst.rid), None)
     return (row.band, "") if row is not None else ("", f"{target}@{inst.rid}: {inst.rid} is not in the hardware list")
 
+
+def radio_changed(svc, target: str, inst, band: str) -> str:
+    """Why a start that began on `band` is refused now: its radio was removed or is on another band; "" = neither."""
+    now, why = radio_band(svc, target, inst, band)
+    return why or (f"{target}@{inst.rid}: {inst.rid} runs on {now} MHz now" if band and now != band else "")
+
+
+def removed_radio(svc, target: str, inst) -> str:
+    """Why a save for `<target>@<rid>` is refused: a valid hardware list does not name the radio (it was removed while
+    the save waited); "" = it does, or there is no valid list to ask."""
+    state = radios.load(svc._paths)
+    rid = commands.own_rid(inst)
+    return (f"{target}@{rid}: {rid} is not in the hardware list"
+            if rid and state.kind == radios.VALID and rid not in {r.id for r in state.radios} else "")
+
+
 def key(target: str, inst) -> str:
     """The one instance-key formatter: `<target>@<rid>`; `<target>` only without a radio (the manifest's template)."""
     return f"{target}@{inst.rid}" if inst is not None and inst.rid else target

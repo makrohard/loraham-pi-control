@@ -23,7 +23,7 @@ import re
 import sys
 import threading
 import tomllib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -2245,14 +2245,15 @@ def merge_stack_values(paths: Paths, stack_id: str, band: str, updates: dict,
 
 
 def update_stack_config(paths: Paths, stack_id: str, updates: dict, band: str = "",
-                        clear_empty: bool = True, inst=None) -> Path:
+                        clear_empty: bool = True, inst=None, hold_lock: bool = True) -> Path:
     """Locked read-merge-write of a stack's config under ONE lock: read the LATEST config, merge
     `updates` (see `merge_stack_values`), and atomic-write. Preserves every other key (run params,
     file values, autostart, `dp_*`, manual scalars …) and any concurrent change committed before
     the lock was taken. The render is type-aware and validates before the write, so a corrupt
-    manual entry blocks the save and leaves the file unchanged. Never nests `config_lock`."""
+    manual entry blocks the save and leaves the file unchanged. Never nests `config_lock`: a caller
+    that holds it passes `hold_lock=False`."""
     path = _stack_config_path(paths, stack_id, inst)
-    with config_lock(paths):
+    with config_lock(paths) if hold_lock else nullcontext():
         merged = merge_stack_values(paths, stack_id, band, updates, clear_empty, inst)
         _atomic_write(paths, path, _render_stack_config(stack_id, merged), mode=0o644)
     return path

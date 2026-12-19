@@ -1850,7 +1850,10 @@ class LifecycleOpsMixin:
         """`(refusal or None, position, note)`: the public start's identity and MeshCore position
         decision, taken by the plan and the apply at the same point and in the same order.
         `order` is None/empty for an unknown target or nothing to run — `_start_impl` reports
-        that properly, so no snapshot is taken then; nor for an already-healthy no-op."""
+        that properly, so no snapshot is taken then; nor for an already-healthy no-op. First the
+        instance's radio: a Remove or a band change since the start began refuses it."""
+        if why := instances.radio_changed(self, target, inst, band):
+            return ActionResult(False, f"Refusing to start: {why}"), position, note
         if order and (_r := self._identity_refusal(target, band, "start", inst)) is not None:
             return _r, position, note
         if position is None and order and not self._order_already_healthy(order, radio):
