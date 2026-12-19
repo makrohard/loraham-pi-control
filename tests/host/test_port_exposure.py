@@ -400,3 +400,16 @@ def test_an_absent_listener_does_not_make_the_dashboard_claim_exposure(tmp_path)
     assert row["live_scope"] == "absent" and row["exposure"]["level"] == "warn"
     pill = svc.security_pill(rows)
     assert pill["level"] == "ok" and "Exposure" not in pill["title"]
+
+
+@pytest.mark.parametrize("ip,fw,expect", [
+    ("127.0.0.1", None, {"level": "ok", "label": "local"}),
+    ("0.0.0.0", None, {"level": "bad", "label": "public · firewall not verified"}),
+    ("192.168.1.5", None, {"level": "bad", "label": "public · firewall not verified"}),
+    ("0.0.0.0", _fw(), {"level": "bad", "label": "public"}),
+])
+def test_reticulums_client_port_is_red_while_open_to_the_network(tmp_path, monkeypatch, ip, fw, expect):
+    svc = _kiss_svc(tmp_path, None, [{"family": "ipv4", "ip": ip, "port": 4242, "inode": 1}], fw, monkeypatch)
+    row = next(r for r in svc.dashboard_webservers()
+               if r["kind"] == "port" and r["sid"] == "reticulum" and r["port"] == "4242")
+    assert row["exposure"] == expect
