@@ -408,8 +408,8 @@ jobs:
           # The repeater the same way the node build installs it (manifest build steps): its
           # pinned dependency closure, then the pinned checkout without deps, so the guard
           # coupling tests (issue #5) bind to the upstream names the product runs.
-          retry 3 python -m pip install -q -c lhpc/data/openhop-repeater-constraints.txt cherrypy \
-            cherrypy-cors paho-mqtt psutil pyserial pyjwt ws4py pyyaml setuptools wheel setuptools_scm
+          retry 3 python -m pip install -q -c lhpc/data/openhop-repeater-constraints.txt argon2-cffi \
+            cherrypy cherrypy-cors paho-mqtt psutil pyserial pyjwt ws4py pyyaml setuptools wheel setuptools_scm
           retry 3 python -m pip install -q --no-deps --no-build-isolation /tmp/openhop-repeater
           python -c 'import repeater.main'   # fail here, never as a silent importorskip in the tests
           retry 3 python -m pip install -q --no-deps ./lhpc/data/meshcore_host

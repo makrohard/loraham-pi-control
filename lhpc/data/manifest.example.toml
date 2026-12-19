@@ -2595,9 +2595,9 @@ main = "meshcore-node"
     # openHop REPEATER (upstream openhop_repeater, pinned in `openhop-repeater-src`): its own
     # dependency closure — runtime AND build (setuptools/wheel/setuptools_scm) — is pinned by the
     # constraints file FIRST, then the checkout is installed with --no-deps (its pyproject names
-    # openhop_core==1.1.4 from PyPI, not the pinned core) and --no-build-isolation (so pip cannot fetch
+    # openhop_core's moving `dev` branch, not the pinned core) and --no-build-isolation (so pip cannot fetch
     # unconstrained build requirements into a throwaway env). One venv, one core.
-    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
+    { argv = [".venv/bin/pip", "install", "-c", "{asset}/openhop-repeater-constraints.txt", "argon2-cffi", "cherrypy", "cherrypy-cors", "paho-mqtt", "psutil", "pyserial", "pyjwt", "ws4py", "pyyaml", "setuptools", "wheel", "setuptools_scm"], announce = "[install] openHop repeater dependencies (pinned closure) into {source}/.venv" },
     { argv = [".venv/bin/pip", "install", "--no-deps", "--no-build-isolation", "{runtime}/src/openhop-repeater"], announce = "[install] openHop repeater (pinned checkout) into {source}/.venv — same pinned core as the node" },
   ]
 
@@ -3225,7 +3225,7 @@ main = "meshcore-node"
   # upstream openHop REPEATER — the program the node runs in the `chat+repeater` / `repeater`
   # modes. A LIBRARY component: a pinned build-time dependency of `meshcore-node`, installed into
   # the node's venv (see its build steps), never started on its own. Pinned on `dev` like core;
-  # `openhop_core` is NOT taken from its pyproject (openhop_core==1.1.4 from PyPI) but from the pinned core
+  # `openhop_core` is NOT taken from its pyproject (it names core's moving `dev` branch) but from the pinned core
   # checkout already in that venv.
   [[stack.component]]
   id = "openhop-repeater-src"

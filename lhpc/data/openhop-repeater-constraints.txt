@@ -1,12 +1,16 @@
 # openHop repeater dependency constraints — the RESOLVED closure of its runtime dependencies
-# (cherrypy, cherrypy-cors, paho-mqtt, psutil, pyserial, pyjwt, ws4py, pyyaml) PLUS its build
+# (argon2-cffi, cherrypy, cherrypy-cors, paho-mqtt, psutil, pyserial, pyjwt, ws4py, pyyaml) PLUS its build
 # requirements (setuptools, wheel, setuptools_scm) and all their transitives, as resolved on
-# 2026-09-04 for openhop_repeater efc5616 (Python 3.13/3.14). Pins EVERY package so the build is
+# 2026-09-04 for openhop_repeater efc5616 (Python 3.13/3.14); on 2026-12-19, for 8f99be8f, PyJWT moved and
+# argon2-cffi came in with argon2-cffi-bindings, cffi and pycparser. Pins EVERY package so the build is
 # reproducible and cannot pull an uncontrolled release, complementing the source pin_commit; the
 # checkout itself is installed with --no-deps --no-build-isolation. openhop_core is deliberately
 # ABSENT: it comes from the pinned core checkout already in the venv. Regenerate deliberately when
 # the pinned openhop_repeater SHA moves.
 annotated-doc==0.0.5
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
+cffi==2.1.1
 cheroot==11.1.2
 CherryPy==18.10.0
 cherrypy-cors==1.7.0
@@ -22,8 +26,9 @@ packaging==26.3
 paho-mqtt==2.1.0
 portend==3.2.1
 psutil==7.2.2
+pycparser==3.12
 Pygments==2.21.0
-PyJWT==2.13.0
+PyJWT==2.15.1
 pyserial==3.5
 python-dateutil==2.9.0.post0
 PyYAML==6.0.3
