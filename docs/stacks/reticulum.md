@@ -94,8 +94,8 @@ line stuck high for 1 s is a radio error.
 
 ## Position (GPS)
 
-Only Sideband reads position: its location plugin (`lhpc_location.py` from the driver, enabled
-by `enable_sideband_plugins.py` at build) reads `LHPC_LOCATION_CONF` →
+Only Sideband reads position: its location plugin (`lhpc_location.py` from the driver, enabled at
+Sideband's start, unless you set another folder or switched it off there) reads `LHPC_LOCATION_CONF` →
 `<runtime>/state/sideband/location.conf`, generated at stack start from the global plan
 (controller-owned; `max_age` 30 s is the one advanced setting), so an `lhpc gps` change applies at
 the next start. A start without Sideband brings up no feed. Model: [GPS](../gps.md).

@@ -13,13 +13,18 @@ These pin the properties an audit flagged as load-bearing:
     path, quotes what ConfigObj needs quoted, and refuses control characters.
 """
 
+import json
 import re
+import stat
+import subprocess
+import sys
 
 import pytest
 import repo_paths
 
+from lhpc.core import commands
 from lhpc.core import reticulum_interfaces as ri
-from lhpc.core.config import update_ini
+from lhpc.core.config import Config, update_ini
 from lhpc.core.manifest import ManifestError, load_manifest
 from lhpc.core.model import ResourceMode
 from lhpc.core.resources import radio_claim
@@ -904,12 +909,138 @@ def test_both_radio_bindings_are_probed_separately():
 
 
 def test_sideband_declares_the_driver_it_copies_from():
-    """The build copies lhpc_location.py out of the driver checkout and runs its
-    enable_sideband_plugins.py, so the driver is a build input. Undeclared, the receipt
-    ignored it: an updated plugin left Sideband reading 'built' with the old copy."""
+    """The build copies lhpc_location.py out of the driver checkout, so the driver is a
+    build input. Undeclared, the receipt ignored it: an updated plugin left Sideband
+    reading 'built' with the old copy."""
     sb = _comp("sideband")
     assert "rns-lora-interface" in (sb.build_requires or ())
     assert sb.build_marker, "a receipt only exists for a marker-bearing component"
+
+
+# ---- Sideband's start keeps the location plugin on ------------------------
+
+# Stand-ins that behave as measured with sbapp 2.3.2: a config found without an identity is replaced by a new
+# one, its plugin loader off. The config's msgpack is JSON here.
+SIDEBAND_CORE = '''import json, os
+class SidebandCore:
+    def __init__(self, owner, config_path=None, is_daemon=False, load_config_only=False):
+        storage = os.path.join(config_path, "app_storage")
+        os.makedirs(storage, exist_ok=True)
+        config, identity = os.path.join(storage, "sideband_config"), os.path.join(storage, "primary_identity")
+        try:
+            if not os.path.isfile(identity):
+                raise ValueError("no identity")
+            self.config = json.load(open(config))
+        except (OSError, ValueError):
+            if not os.path.isfile(identity):
+                open(identity, "w").write(os.urandom(4).hex())
+            self.config = {"service_plugins_enabled": False, "command_plugins_path": None}
+            json.dump(self.config, open(config, "w"))
+'''
+SIDEBAND_APP = '''import json, sys
+from sbapp.sideband.core import SidebandCore
+core = SidebandCore(None, config_path=sys.argv[sys.argv.index("--config") + 1])
+print("UP " + json.dumps(core.config))
+'''
+OTHER_ROOT = "/home/pi/other/state/sideband/plugins"
+
+
+def _plugins(on, folder):
+    return {"service_plugins_enabled": on, "command_plugins_path": folder}
+
+
+class _Sideband:
+    """Sideband's launch command from the manifest, run in a runtime root whose Sideband is the stand-in."""
+
+    def __init__(self, root):
+        self.src, lib, guard = root / "src/sideband", root / "lib", root / "src/reticulum/.venv/bin/loraham-rns-client"
+        self.storage, self.ours = root / "state/sideband/app_storage", str(root / "state/sideband/plugins")
+        for d in (self.src / ".venv/bin", lib / "RNS/vendor", lib / "sbapp/sideband", guard.parent, self.storage):
+            d.mkdir(parents=True)
+        (lib / "RNS/vendor/umsgpack.py").write_text(
+            "import json\npackb = lambda o: json.dumps(o).encode()\nunpackb = json.loads\n")
+        (lib / "sbapp/sideband/core.py").write_text(SIDEBAND_CORE)
+        (root / "app.py").write_text(SIDEBAND_APP)
+        python = f"#!/bin/sh\nPYTHONPATH={lib} exec {sys.executable} "
+        for path, text in ((guard, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n'),
+                           (self.src / ".venv/bin/python", python + '"$@"\n'),
+                           (self.src / ".venv/bin/sideband", python + f'{root}/app.py "$@"\n')):
+            path.write_text(text)
+            path.chmod(0o755)
+        comp = _comp("sideband")
+        self.argv = commands.expand_argv(comp.run_argv, comp, {}, Config().operator, str(root), str(self.src))
+
+    def write(self, config, mode=0o600, identity=True):
+        path = self.storage / "sideband_config"
+        path.write_text(config if isinstance(config, str) else json.dumps(config))
+        path.chmod(mode)
+        if identity:
+            (self.storage / "primary_identity").write_text("me")
+
+    def start(self, log=subprocess.PIPE, prefix=()):
+        """(plugins on, plugin folder, identity) that Sideband came up with; the log is in `self.log`."""
+        done = subprocess.run([*prefix, *self.argv], cwd=self.src, stdout=subprocess.PIPE, stderr=log, text=True,
+                              timeout=30)
+        self.log = done.stderr
+        up = [line for line in done.stdout.splitlines() if line.startswith("UP ")]
+        assert up, (done.returncode, done.stdout, done.stderr)
+        config = json.loads(up[0][3:])
+        return (config["service_plugins_enabled"], config["command_plugins_path"],
+                (self.storage / "primary_identity").read_text())
+
+    def files(self):
+        return sorted(p.name for p in self.storage.iterdir())
+
+
+@pytest.fixture
+def sideband(tmp_path):
+    return _Sideband(tmp_path)
+
+
+@pytest.mark.parametrize("old_build", [False, True], ids=["new", "two-key config of an old build, no identity"])
+def test_sidebands_first_start_enables_the_location_plugin_and_the_second_keeps_it(sideband, old_build):
+    if old_build:
+        sideband.write(_plugins(True, sideband.ours), identity=False)
+    on, folder, identity = sideband.start()
+    assert (on, folder) == (True, sideband.ours)
+    assert sideband.start() == (on, folder, identity)
+
+
+@pytest.mark.parametrize("mode, kept", [(0o644, 0o600), (0o400, 0o400)])
+def test_a_sideband_that_lost_the_plugin_gets_it_back_in_an_owner_only_config(sideband, mode, kept):
+    sideband.write(_plugins(False, None), mode=mode)
+    assert sideband.start() == (True, sideband.ours, "me")
+    assert stat.S_IMODE((sideband.storage / "sideband_config").stat().st_mode) == kept
+    assert sideband.files() == ["primary_identity", "sideband_config"]
+
+
+def test_a_failed_write_of_sidebands_config_changes_nothing_and_sideband_starts(sideband):
+    sideband.write(_plugins(True, OTHER_ROOT))
+    no_room = ("sh", "-c", 'ulimit -f 0; exec "$@"', "sh")
+    assert sideband.start(prefix=no_room) == (True, OTHER_ROOT, "me")
+    assert "location plugin" in sideband.log and "failed" in sideband.log
+    assert sideband.files() == ["primary_identity", "sideband_config"]
+
+
+def test_the_users_own_plugin_settings_in_sideband_stay(sideband):
+    sideband.write(_plugins(False, sideband.ours))
+    assert sideband.start() == (False, sideband.ours, "me")                  # switched off in Sideband
+    sideband.write(_plugins(True, "/mnt/mine"))
+    assert sideband.start() == (True, "/mnt/mine", "me")                     # the user's own folder
+
+
+def test_the_plugin_folder_of_another_runtime_root_moves_and_its_switch_stays(sideband):
+    sideband.write(_plugins(False, OTHER_ROOT))                              # as a restored backup brings it
+    assert sideband.start() == (False, sideband.ours, "me")
+
+
+def test_sideband_starts_with_an_unreadable_config_also_when_the_log_is_full(sideband):
+    sideband.write("{")
+    assert sideband.start()[2] == "me"
+    assert "location plugin" in sideband.log and "failed" in sideband.log
+    sideband.write("{")
+    with open("/dev/full", "w") as full:
+        assert sideband.start(log=full)[2] == "me"
 
 
 # ---- MeshChat, the browser client -----------------------------------------

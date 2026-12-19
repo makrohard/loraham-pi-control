@@ -4,6 +4,7 @@
 
 - Reticulum: its radio panel takes a preamble of 6–512 symbols, the range its interface accepts; Save refuses a
   larger value instead of the node failing at its start.
+- Sideband: the location plugin is on from the first start; a new install lost it until the next build.
 
 ## 0.16.13
 

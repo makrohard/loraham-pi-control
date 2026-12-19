@@ -3,6 +3,7 @@ base, dev after step D (0af1d413), token for token, with the named exceptions an
 - each `_gps-bridge` feed gains `--state <state/gps/<stack>>` (L3);
 - a daemon client carries its radio's `--data-socket` / `--conf-socket` (r1's, stage L5);
 - K4b (no slots): an instance's own paths sit under `<rid>/` on r1 too (K4B_PATHS, each base token named).
+- Sideband starts through LHPC's sideband-start.py (LAUNCHER).
 - RADIO-POWER 3b: the KISS TNC's `--config` is its instance's file (in K4B_PATHS, named).
 
 The fixture `argv_r1_0af1d413.json` was resolved at 0af1d413 with this module's `_resolve`; the
@@ -62,6 +63,12 @@ K4B_PATHS = {
     "rns": {"LoRa": "LoRa r1"},     # reti B3: the node's runner names its owner radio's interface, `LoRa <rid>`
 }
 
+# component id -> the tokens LHPC's start script puts in front of the base's command (after the client guard's `--`)
+LAUNCHER = {
+    "sideband": [".venv/bin/python", "<lhpc>/data/scripts/sideband-start.py",
+                 "/rt/state/sideband", "/rt/state/sideband/plugins"],
+}
+
 
 def _without_sockets(argv):
     out, skip = [], False
@@ -110,6 +117,10 @@ def test_r1_argv_equals_the_base_but_for_the_two_named_exceptions():
         extra = EXCEPTIONS.get(cid, [])
         assert argv[len(argv) - len(extra):] == extra, cid       # each exception is really there
         rest = argv[:len(argv) - len(extra)]
+        if cid in LAUNCHER:
+            at = rest.index("--") + 1
+            assert rest[at:at + len(LAUNCHER[cid])] == LAUNCHER[cid], cid
+            del rest[at:at + len(LAUNCHER[cid])]
         assert _pairs(rest) == SOCKETS.get(cid, []), cid             # the radio's sockets, exactly
         moved = K4B_PATHS.get(cid, {})
         assert set(moved) <= set(base[cid]), cid                      # each named path is really the base's

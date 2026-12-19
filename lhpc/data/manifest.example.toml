@@ -3976,10 +3976,9 @@ optional = true
 purpose = "Sideband LXMF client with a desktop GUI, attached to the shared instance."
 tx_capable = true
 depends_on = ["rns"]
-# The build COPIES lhpc_location.py out of the driver checkout and runs its
-# enable_sideband_plugins.py, so the driver is a real build input. Undeclared, the
-# build receipt ignored it: an updated location plugin left Sideband reading "built"
-# with the old copy still installed.
+# The build COPIES lhpc_location.py out of the driver checkout, so the driver is a real
+# build input. Undeclared, the build receipt ignored it: an updated location plugin left
+# Sideband reading "built" with the old copy still installed.
 build_requires = ["rns-lora-interface", "rns"]
 venv_packages = ["rns", "lxmf"]
 start_order = 3
@@ -3995,8 +3994,10 @@ bin = ".venv/bin/sideband"
 # be — RNS derives the shared-instance RPC key from the identity there) a client
 # started while `rns` is absent becomes the shared-instance OWNER and initialises the
 # LoRa interface itself, taking the radio. The guard proves the instance exists first.
-run = "{runtime}/src/reticulum/.venv/bin/loraham-rns-client --configdir {runtime}/state/reticulum --wait 10 -- .venv/bin/sideband --rnsconfig {runtime}/state/reticulum --config {runtime}/state/sideband"
-run_argv = ["{runtime}/src/reticulum/.venv/bin/loraham-rns-client", "--configdir", "{runtime}/state/reticulum", "--wait", "10", "--", ".venv/bin/sideband", "--rnsconfig", "{runtime}/state/reticulum", "--config", "{runtime}/state/sideband"]
+# sideband-start.py enables the location plugin, then execs Sideband: at the start, not in the build, because
+# Sideband replaces a config it finds without an identity, and an image's build must not create the identity.
+run = "{runtime}/src/reticulum/.venv/bin/loraham-rns-client --configdir {runtime}/state/reticulum --wait 10 -- .venv/bin/python {asset}/scripts/sideband-start.py {runtime}/state/sideband {runtime}/state/sideband/plugins .venv/bin/sideband --rnsconfig {runtime}/state/reticulum --config {runtime}/state/sideband"
+run_argv = ["{runtime}/src/reticulum/.venv/bin/loraham-rns-client", "--configdir", "{runtime}/state/reticulum", "--wait", "10", "--", ".venv/bin/python", "{asset}/scripts/sideband-start.py", "{runtime}/state/sideband", "{runtime}/state/sideband/plugins", ".venv/bin/sideband", "--rnsconfig", "{runtime}/state/reticulum", "--config", "{runtime}/state/sideband"]
 run_cwd = "{source}"
 note = "Desktop GUI — needs a display, and is far heavier than the node itself (~277 MB resident). On a headless or small box run Sideband on a PHONE OR LAPTOP instead, over the client-access port."
 [stack.component.run_env]
@@ -4059,9 +4060,6 @@ argv = ["install", "-d", "-m", "0700", "{runtime}/state/sideband/kivy"]
 [[stack.component.build_steps]]
 argv = ["install", "-D", "-m", "0644", "{runtime}/src/loraham-rns-interface/plugins/lhpc_location.py", "{runtime}/state/sideband/plugins/lhpc_location.py"]
 announce = "[install] the location telemetry plugin (Sideband has no GPS backend on Linux)"
-[[stack.component.build_steps]]
-argv = [".venv/bin/python", "{runtime}/src/loraham-rns-interface/scripts/enable_sideband_plugins.py", "{runtime}/state/sideband", "{runtime}/state/sideband/plugins"]
-announce = "[configure] enable Sideband's plugin loader (otherwise only reachable through its GUI settings)"
 [stack.component.config_file]
 path = "{runtime}/state/sideband/location.conf"
 fmt = "env"
