@@ -1,6 +1,5 @@
-/* LoRaHAM Pi Control — local operator console design system.
-   Served same-origin so it complies with `Content-Security-Policy: default-src 'self'`.
-   No inline styles, no JavaScript, no external/CDN assets. */
+/* LoRaHAM Pi Control: the web console's styles. The Content-Security-Policy is `default-src 'self'`: no inline
+   styles, nothing from another host. */
 
 :root {
   --bg: #f4f6f9;
@@ -10,32 +9,29 @@
   --line: #e2e8f0;
   --brand: #0b5cab;
   --brand-ink: #ffffff;
-  /* Primary-button fill — separate from --brand so links/outlines stay bright on dark while filled
-     buttons use a muted deep blue in dark mode. */
+  /* Fill of a button under the pointer; links and outlines use --brand. */
   --btn-bg: #0b5cab;  --btn-ink: #ffffff;
-  --header-ink: #ffffff;   /* nav/banner text — white in BOTH themes (banner is dark-blue in both) */
-  --ok: #12722f;   /* darker green so the shared token clears WCAG AA (>=4.5:1) as small badge/flag text
-                      on the light-green --badge-ok-bg/--flash-ok-bg; dark mode keeps its bright #3fb950 */
-  --warn: #8f5f00;   /* ≥4.5:1 on --badge-warn-bg AND white (Lighthouse a11y) */
+  --header-ink: #ffffff;   /* the header is dark in both themes */
+  --ok: #12722f;   /* at least 4.5:1 on --badge-ok-bg and --flash-ok-bg */
+  --warn: #8f5f00;   /* at least 4.5:1 on --badge-warn-bg and on white */
   --bad: #c1121f;
   --idle: #57606a;
   --shadow: 0 1px 3px rgba(16, 24, 40, .08), 0 1px 2px rgba(16, 24, 40, .06);
   --radius: 10px;
-  color-scheme: light;   /* native controls (checkboxes, radios, scrollbars, select popups) follow theme */
+  color-scheme: light;   /* native controls follow the theme */
 
-  /* Derived surface tokens (light). A single dark block (:root[data-theme="dark"], plus the no-JS
-     prefers-color-scheme fallback) re-points ALL of these — see the end of this file. */
+  /* Surface colours. The two dark blocks near the end of this file set each of them again. */
   --header-grad-a: #0b5cab;
   --header-grad-b: #0a4f93;
   --warnbox-bg: #fff8e6;  --warnbox-border: #f5d98a;  --warnbox-ink: #6b4e00;
   --badge-ok-bg: #e7f6ec;   --badge-ok-border: #b7e3c4;
-  --webpill-bg: #0969da; --webpill-ink: #ffffff; --webpill-border: #0550ae;   /* F22: the web UI link pill */
+  --webpill-bg: #0969da; --webpill-ink: #ffffff; --webpill-border: #0550ae;   /* the web UI link */
   --badge-warn-bg: #fbf1d8;  --badge-warn-border: #f0d79a;
   --badge-bad-bg: #fde7e9;   --badge-bad-border: #f3b9bf;
   --badge-idle-bg: #eef1f4;  --badge-idle-border: #dbe1e8;  --badge-idle-ink: #57606a;
   --pill-bg: #eef2f7;  --pill-ink: #334455;
   --conflict-bg: #fdf0f0;  --conflict-border: #f3b9bf;  --conflict-ink: #7a1620;
-  /* Banner tints: deliberately NOT ultra-pale (clearly colored) while each -ink keeps >=4.5:1 contrast. */
+  /* Banner colours: each -ink keeps at least 4.5:1 on its -bg. */
   --flash-ok-bg: #d6efdd;  --flash-ok-border: #a8dcb8;  --flash-ok-ink: #12722f;
   --flash-warn-bg: #fdeec2; --flash-warn-border: #f3d081; --flash-warn-ink: #7a5200;
   --flash-bad-bg: #fbdbd7;  --flash-bad-border: #eda69e;  --flash-bad-ink: #a01b10;
@@ -43,41 +39,38 @@
   --warnbtn-bg: #fff3cd;  --warnbtn-border: #e0b64f;  --warnbtn-ink: #7a5200;
   --code-bg: #0f1b2a;  --code-ink: #d7e3f2;
   --field-bad-bg: rgba(224, 82, 82, .12);
-  /* System-box GRAPH stroke hues (bars stay status-colored). Validated as a SET in row order
-     (OKLab ΔE ≥15 normal / ≥8 CVD on every adjacent pair, ≥3:1 vs surface) — change together,
-     keep all three theme blocks in sync. */
+  /* Graph lines of the System box. Neighbours must stay easy to tell apart: change them together, in all three
+     blocks. */
   --sys-cpu: #0b5cab; --sys-mem: #0b6332; --sys-swap: #0e86ad; --sys-netrx: #c11a5b;
   --sys-nettx: #6d28d9; --sys-disk: #475569; --sys-temp: #b45309;
 }
 
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }   /* wins over every display rule below (phone tables included) */
+[hidden] { display: none !important; }   /* wins over every display rule below */
 
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  overflow-x: hidden;                 /* a stray wide child can't drag the whole page sideways */
+  overflow-x: hidden;                 /* a child that is too wide must not move the whole page sideways */
 }
 
-a { color: var(--brand); text-decoration: underline; }   /* inline links must not rely on color alone */
-/* Standalone chrome links (header/nav buttons, card titles) are distinguishable by placement
-   and styling — no underline needed there. */
+a { color: var(--brand); text-decoration: underline; }   /* a link in text must not differ by colour alone */
+/* These stand apart by their place, they need no underline. */
 .site-header a, .theme-toggle { text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-/* Wide content stays reachable: pre scrolls inside its box; long unbroken commands wrap. */
+/* Wide content stays reachable: pre scrolls in its box, long commands wrap. */
 pre { max-width: 100%; overflow-x: auto; }
 code { overflow-wrap: anywhere; }
-/* Content sub-section heading fallback (many were <h4>, promoted to <h3> for sequential heading order):
-   compact, like the old <h4>. More specific rules (.card>header h3 / .panel h3 / .cfgsec h3) still win. */
+/* Small headings; .card > header, .panel and .cfgsec set their own. */
 h3 { font-size: 1rem; margin: .6rem 0 .35rem; }
-/* Screen-reader-only structural heading — present in the a11y outline, invisible on screen. */
+/* A heading for screen readers, not visible. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
                    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
-/* Header / footer ------------------------------------------------------- */
+/* Header and footer */
 .site-header {
   background: linear-gradient(180deg, var(--header-grad-a), var(--header-grad-b));
   color: var(--header-ink);
@@ -87,9 +80,8 @@ h3 { font-size: 1rem; margin: .6rem 0 .35rem; }
 .site-header a { color: var(--header-ink); }
 .site-header h1 { margin: 0; letter-spacing: .2px; }
 .site-header .sub { opacity: .85; font-size: .85rem; margin-top: .2rem; }
-/* One slim line across the full width, title flush with the page content: the title is the home link (left), then
-   the box name, "Apps" on the right. The h1 is one line high and clips, so a box name that does not fit wraps onto
-   its hidden second line instead of pushing "Apps" away. */
+/* One line: the home link and the box name on the left, "Apps" on the right. The h1 is one line high and clips, so a
+   box name that does not fit wraps out of sight instead of pushing "Apps" away. */
 .site-header .header-wrap { max-width: none; padding-left: max(1.25rem, 2vw); padding-right: max(1.25rem, 2vw); }
 .header-top { display: flex; align-items: center; justify-content: space-between;
               gap: .4rem .75rem; flex-wrap: wrap; min-height: 2.3rem; }
@@ -108,20 +100,16 @@ h3 { font-size: 1rem; margin: .6rem 0 .35rem; }
   .brand-short { display: inline; }
 }
 .wrap { max-width: 1024px; margin: 0 auto; padding: 1.25rem; }
-/* every page is wide (main uncapped, side padding max(1.25rem, 2vw)), and so is the header on every page; the named
-   narrow exceptions (the confirmation pages: body.narrow-page) keep the 1024 px main */
+/* Pages use the full width; those with body.narrow-page keep 1024 px. */
 main.wrap { max-width: none; padding-left: max(1.25rem, 2vw); padding-right: max(1.25rem, 2vw); }
 body.narrow-page main.wrap { max-width: 1024px; padding-left: 1.25rem; padding-right: 1.25rem; }
-/* Home's cards in rows (#dashcards > .dash-sec; dashdnd.js moves cards between rows). One rule for every row: it
-   wraps, left-aligned, gap 1rem. A radio card is a 484 px column (on a small screen one column shrinks to the width);
-   the Webserver card (Firewall box inside) and the System card are exactly two radio cards' width
-   (484 + 16 + 484 = 984 px), so beside them a card starts on the third radio column; full width on phones. */
+/* Home's cards in rows (dashdnd.js moves cards between rows). A radio card is 484 px wide; the Webserver and System
+   cards are as wide as two of them and the gap (484 + 16 + 484 = 984 px), so the columns line up. */
 .dash-sec { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
 .dash-sec > .card { flex: 0 0 min(484px, 100%); min-width: 0; box-sizing: border-box; }
 main.wrap .dash-sec > .card.wsbox, main.wrap .dash-sec > .card.sysbox { flex-basis: min(100%, 984px); width: min(100%, 984px); }
-/* Moving cards (dashdnd.js). The card's top summary is the handle: no grip drawn; a touch scrolls the page unless it
-   holds (touch-action stays pan-y). The Move button sits in the card's .row-actions overlay, unseen until it has the
-   keyboard focus. While a card moves: a dashed gap where it lands, thin lines between rows for a new row. */
+/* Moving cards (dashdnd.js). The card's summary is the handle; pan-y lets a swipe scroll the page. The Move button is
+   for the keyboard: hidden until it has the focus. */
 #dashcards { position: relative; }
 [data-card] { position: relative; }
 [data-card] > details > summary { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none;
@@ -148,65 +136,64 @@ main.wrap .dash-sec > .card.wsbox, main.wrap .dash-sec > .card.sysbox { flex-bas
   padding: .6rem .9rem; border-radius: var(--radius); margin: 0 0 1rem;
 }
 .site-footer { color: var(--muted); font-size: .8rem; text-align: center; padding: 1.5rem 3.2rem;
-               position: relative; }   /* relative: anchors the theme toggle to the footer's right edge */
-/* Footer version/head freshness indicator. */
+               position: relative; }   /* the theme toggle is placed relative to the footer */
+/* The version in the footer, by how fresh it is. */
 .ver { font-weight: 600; }
 .ver-green { color: var(--ok); }
 .ver-yellow { color: var(--warn); }
 .ver-red { color: var(--bad); }
 .ver-grey { color: var(--muted); }
-/* "Update" row-action: a GREEN pill with a comfortable touch target (>=24px tall/wide, per WCAG 2.5.8),
-   reusing the theme-aware green tokens. */
+/* "Update" link of a row: green, at least 24 px high (WCAG 2.5.8). */
 .update-link { font-weight: 700; display: inline-block; padding: .35rem .7rem; border-radius: 6px;
   line-height: 1.2; text-decoration: none; background: var(--flash-ok-bg);
   border: 1px solid var(--flash-ok-border); color: var(--flash-ok-ink); }
 .update-link:hover { text-decoration: none; border-color: var(--flash-ok-ink); }
 
-/* Cards ----------------------------------------------------------------- */
+/* Cards */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 1.1rem; overflow: hidden; }
 .card > header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
 .card > header h2, .card > header h3 { margin: 0; font-size: 1.05rem; }
 .card .body { padding: .8rem 1rem; }
 .summary { color: var(--muted); font-size: .9rem; margin: .2rem 1rem .8rem; }
 
-/* Tables ---------------------------------------------------------------- */
+/* Tables */
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); font-size: .92rem; vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; }
 tr:last-child td { border-bottom: none; }
 
-/* Status badges (colour + text label, never colour alone) --------------- */
+/* Status badges: colour and a text, never colour alone */
 .badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
 .badge::before { content: "● "; }
 .badge-running { background: var(--badge-ok-bg); color: var(--ok); border-color: var(--badge-ok-border); }
 .badge-degraded { background: var(--badge-warn-bg); color: var(--warn); border-color: var(--badge-warn-border); }
-.badge-booting { background: var(--badge-warn-bg); color: var(--warn); border-color: var(--badge-warn-border); }   /* transient: firmware booting / callsign applying */
-.badge-starting { background: var(--badge-warn-bg); color: var(--warn); border-color: var(--badge-warn-border); margin-left: .35rem; }   /* a detached web start/restart is running (taskbanner.js) */
+.badge-booting { background: var(--badge-warn-bg); color: var(--warn); border-color: var(--badge-warn-border); }
+.badge-starting { background: var(--badge-warn-bg); color: var(--warn); border-color: var(--badge-warn-border); margin-left: .35rem; }   /* a start or restart from the web is running (taskbanner.js) */
 .badge-failed, .badge-not-running { background: var(--badge-bad-bg); color: var(--bad); border-color: var(--badge-bad-border); }
-.badge[data-task] { margin-left: .35rem; }   /* UI-REORG s14: a job mark beside the status badge */
+.badge[data-task] { margin-left: .35rem; }   /* a job mark beside the status badge */
 .badge-stopped, .badge-not-installed, .badge-unknown { background: var(--badge-idle-bg); color: var(--badge-idle-ink); border-color: var(--badge-idle-border); }
 .badge-not-applicable { background: var(--badge-idle-bg); color: var(--badge-idle-ink); border-color: var(--badge-idle-border); }
 .badge-not-applicable::before { content: "– "; }
-.badge-kind { background: transparent; color: var(--badge-idle-ink); border-color: var(--badge-idle-border); }   /* a library / firmware row's neutral label */
+.badge-kind { background: transparent; color: var(--badge-idle-ink); border-color: var(--badge-idle-border); }   /* a library's or firmware's neutral label */
 
 .pill { display: inline-block; padding: .05rem .45rem; border-radius: 6px; background: var(--pill-bg); color: var(--pill-ink); font-size: .78rem; border: 1px solid var(--line); }
-/* The log page's source tabs are tap targets (WCAG 2.5.8): at least 24 px high. */
+/* The log page's source tabs: at least 24 px high (WCAG 2.5.8). */
 .tabs > a.pill { display: inline-flex; align-items: center; min-height: 24px; }
-/* Semantic pill colours (webserver security + running posture), theme-aware via the badge tokens. */
+/* Pills with a meaning, in the badge colours. */
 .pill-ok { background: var(--badge-ok-bg); border-color: var(--badge-ok-border); color: var(--ok); }
 .pill-bad { background: var(--badge-bad-bg); border-color: var(--badge-bad-border); color: var(--bad); }
 .pill-warn { background: var(--badge-warn-bg); border-color: var(--badge-warn-border); color: var(--warn); }
 .pill-off { background: var(--badge-idle-bg); border-color: var(--badge-idle-border); color: var(--badge-idle-ink); }
-/* Dashboard Webserver box: one flex line per entry — name + pills, logs link pushed to the right edge. */
+/* Home's Webserver box: one line per entry, the logs link at the right edge. */
 .wsline { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .wsline:last-child { border-bottom: none; }
 .wsname { font-weight: 600; min-width: 5.5rem; }
-.wsline .logslink { margin-left: auto; }   /* pin the per-service logs link flush right */
-.wsurl { text-decoration: underline; }   /* the URL pill IS the link; keep its severity colour */
+.wsline .logslink { margin-left: auto; }
+.wsurl { text-decoration: underline; }
 .tx-enabled { color: var(--bad); font-weight: 600; }
 .tx-disabled { color: var(--idle); }
 
-/* Panels inside stack detail ------------------------------------------- */
+/* Panels inside a stack */
 .panel { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; margin: .6rem 0; }
 .panel h4, .panel h3 { margin: 0 0 .35rem; font-size: .82rem; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .kv { margin: 0; }
@@ -216,20 +203,18 @@ ul.clean { margin: .2rem 0; padding-left: 1.1rem; }
 .muted { color: var(--muted); }
 details summary { cursor: pointer; color: var(--brand); font-size: .88rem; }
 details[open] summary { margin-bottom: .4rem; }
-/* The daemon monitor: a heading-style toggle, RSSI row first, then all values. */
+/* The daemon monitor: its toggle looks like a heading. */
 details.monitor > summary { font-size: 1rem; font-weight: 600; color: var(--ink);
                             margin: .6rem 0 .3rem; }
 .monrssi th { white-space: nowrap; }
-/* the RX/TX pill right in the Monitor summary; the FREQ/PWR/BW/SF line (names in the field-label look,
-   values in the value font, a name never wraps away from its value) */
+/* The RX/TX pill in the Monitor's summary; the radio values: a name never wraps away from its value. */
 details.monitor > summary .txpill { float: right; font-weight: 600; }
 .txpill.tx-on { background: var(--badge-bad-bg); color: var(--bad); border-color: var(--badge-bad-border); }
 .rparams { display: flex; flex-wrap: wrap; gap: .2rem .9rem; align-items: baseline; margin: .4rem .6rem; }
 .rparams .rp { white-space: nowrap; }
 .rparams .rpk { color: var(--muted); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .4px; margin-right: .35rem; }
 .rparams .rpv { font-size: .92rem; }
-/* each component row and the RX-TX Monitor in a light box (no separator lines between
-   rows); below the phone breakpoint the Apps-style inset tightening for .runstack, the boxes and the Monitor */
+/* Each component row and the Monitor in a light box; less padding on a phone. */
 .radio-col ul.complist { display: flex; flex-direction: column; gap: .45rem; padding: 0; }
 .radio-col ul.complist > li.crow, .radio-col details.monitor {
   border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; margin: 0;
@@ -239,16 +224,13 @@ details.monitor > summary .txpill { float: right; font-weight: 600; }
 @media (max-width: 480px) {
   .radio-col .runstack, .radio-col ul.complist > li.crow, .radio-col details.monitor { padding: .3rem .35rem; }
 }
-.monrssi td { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }   /* A32: the value and its unit never break; the meter gives way */
+.monrssi td { display: flex; align-items: center; gap: .5rem; white-space: nowrap; }   /* the value and its unit stay together, the meter gives way */
 pre.next { background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--line); padding: .6rem .8rem; border-radius: 8px; overflow-x: auto; font-size: .85rem; }
 .endpoint-ok { color: var(--ok); }
 .endpoint-bad { color: var(--idle); }
 
-/* Flash messages + daemon monitor ------------------------------------- */
+/* Banners: persistent notes and the results of actions. */
 .flash { transition: opacity .6s ease; }
-/* Persistent (GET-rendered) callout notes — same look as a flash, but a distinct channel from the
-   action-flash `.flash*` rules above (which are reserved for one-off action outcomes). Reuses the
-   same --flash-* tokens, so it stays theme-correct. Persistent notes never fade (no `-hide`). */
 .depnote { padding: .5rem .8rem; border-radius: 6px; margin: 0 0 .8rem; }
 .depnote-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .depnote-ok { background: var(--flash-ok-bg); border: 1px solid var(--flash-ok-border); color: var(--flash-ok-ink); }
@@ -257,16 +239,14 @@ pre.next { background: var(--code-bg); color: var(--code-ink); border: 1px solid
 .depnote-info { background: var(--flash-info-bg); border: 1px solid var(--flash-info-border); color: var(--flash-info-ink); }
 meter { width: 12rem; height: 1rem; vertical-align: middle; margin-right: .5rem; }
 form label { display: inline-block; margin: .2rem .8rem .2rem 0; }
-/* Text-like inputs only (NOT checkboxes/radios — those theme natively via color-scheme + accent-color). */
+/* Text-like inputs; checkboxes and radios follow the theme through color-scheme and accent-color. */
 form select, form input[type=text], form input[type=number], form input[type=password],
 form input[type=search] { font: inherit; padding: .2rem .3rem;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
-option { background: var(--surface); color: var(--ink); }   /* native dropdown list in dark mode */
+option { background: var(--surface); color: var(--ink); }   /* the native dropdown list in dark mode */
 input[type=checkbox], input[type=radio] { accent-color: var(--brand); }
-/* Base button = THE one blue-button look: border-only (outline), fills on hover. Every button (incl. bare
-   button-in-link like a dependency fix's Install button, form submits, the webserver Apply) uses this; the yellow
-   (.warnbtn / pending) and neutral utility buttons (.copybtn/.dismiss/.liveclose/.theme-toggle) set their
-   own colours and out-specify it. `--btn-*` are the hover fill. */
+/* The base button: outlined, filled on hover (--btn-*). The yellow (.warnbtn) and the neutral buttons (.copybtn,
+   .dismiss, .liveclose, .theme-toggle) set their own colours. */
 button { font: inherit; padding: .3rem .8rem; border-radius: 6px; border: 1px solid var(--brand);
          background: var(--surface); color: var(--brand); cursor: pointer; }
 button:hover { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-bg); }
@@ -280,22 +260,19 @@ button:hover { background: var(--btn-bg); color: var(--btn-ink); border-color: v
 .runstack { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin: .4rem 0; }
 .complist { list-style: none; padding-left: 0; margin: .3rem 0; }
 .complist li { margin: .15rem 0; }
-/* A rule BETWEEN the component rows of one stack — `li + li` cannot draw one above the
-   first row or below the last, and a single-component stack keeps no rule at all. */
+/* A line between the component rows of one stack, none above the first or below the last. */
 .complist li + li { border-top: 1px solid var(--line); padding-top: .3rem; margin-top: .3rem; }
-/* Enlarged, comfortably-spaced tap target for the row "logs" link (≈ WCAG 2.5.8 24×24). The padding
-   grows the link inside its own grid cell, not the row layout. */
+/* The "logs" link of a row: a tap target of about 24 x 24 px (WCAG 2.5.8). */
 .logslink { font-size: .8rem; margin-left: .3rem; display: inline-block; padding: .25rem .45rem; }
-/* A normally-spaced, blue button-style link (e.g. the HMAC pre-start "Cancel") — sits beside a real
-   button in an action row without competing with a yellow warn button. */
+/* A link that looks like a button, for a row of buttons. */
 .btnlink, a.button { display: inline-block; margin-left: .6rem; padding: .35rem .7rem; border-radius: 8px;
            border: 1px solid var(--brand); color: var(--brand); text-decoration: none; font-size: .9rem; }
 .btnlink:hover, a.button:hover { background: var(--bg); }
-a.button { margin-left: 0; }   /* A10: a page's own button link (Add Hardware, Remove) starts its line */
-/* A19: a radio's actions on one row (wraps on a phone); the row's gap spaces them */
+a.button { margin-left: 0; }   /* it starts its line */
+/* A radio's actions in one row; the gap spaces them. */
 .acts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .acts > * { margin-left: 0; }
-/* A19: a removing action in the danger colour; the hover is tinted (white on --bad fails 4.5:1 in dark mode) */
+/* An action that removes something. The hover is tinted: white on --bad is below 4.5:1 in dark mode. */
 a.button.danger, button.danger:not(:disabled) { color: var(--bad); border-color: var(--bad); }
 a.button.danger:hover, button.danger:not(:disabled):hover { background: var(--badge-bad-bg); color: var(--bad);
                                                             border-color: var(--bad); }
@@ -304,34 +281,32 @@ button.danger:disabled, button.danger:disabled:hover { opacity: .55; cursor: not
 .iface { font-size: .8rem; margin-left: .4rem; padding: .05rem .4rem; border-radius: 6px;
          background: var(--bg); border: 1px solid var(--line); }
 a.iface { text-decoration: none; color: var(--brand); }
-/* On the dashboard running list, each endpoint sits on its own indented line. */
+/* On Home each address stands on its own indented line. */
 .complist .iface { display: block; width: fit-content; margin: .15rem 0 0 1.4rem; }
-/* Web-UI links read as buttons — give them breathing room above and below. */
+/* Web UI links look like buttons: some room above and below. */
 .complist .iface-web { margin-top: .5rem; margin-bottom: .5rem; padding: .2rem .55rem; }
-/* U2 layout B (phone first): a component row is two lines. Line 1: state · name · the part's own Run/Stop on the
-   right; line 2: its note, addresses, config, logs and web UI, wrapping inside the card. */
+/* A component row has two lines: state, name and Run/Stop; then note, addresses and links. */
 .cgrid .cname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .cgrid .cact { flex: 0 0 auto; display: flex; gap: .3rem; }
 .cgrid .cact form.act { margin: 0; }
 .cgrid .csub { margin: .15rem 0 0; font-size: .9em; overflow-wrap: anywhere; }
 .cgrid .csub .iface { display: inline-block; margin: .15rem .4rem 0 0; }
 .cgrid .csub .logslink { margin-left: 0; }
-.cgrid .csub .rfline { display: inline; }   /* the daemon row's RF-log links, after config / logs */
-/* F18/F22/F25: on a radio card a stack block and each component box fold (<details>; the header is the toggle). A box
-   header: name, the web UI's link as a solid blue pill (bolder than the status pills: "click here"), the state pill
-   right-aligned (seen while closed). The row's own button is the box's last thing, left-aligned. */
+.cgrid .csub .rfline { display: inline; }   /* the daemon row's RF-log links */
+/* On a radio card a stack and each of its components fold. A component's summary shows the name, the web UI link and,
+   at the right, the state, which stays visible while it is folded. */
 .radio-col details.runstack > summary.stitle { cursor: pointer; list-style: none; margin: .1rem 0 .4rem; color: var(--ink); }
 .radio-col details.runstack > summary.stitle::-webkit-details-marker { display: none; }
 .radio-col details.runstack > summary.stitle::before { content: "▸ "; color: var(--muted); }
 .radio-col details.runstack[open] > summary.stitle::before { content: "▾ "; }
 .radio-col details.runstack:not([open]) > summary.stitle { margin-bottom: .1rem; }
-.radio-col details.runstack > summary.stitle .lic { cursor: help; }                   /* F32: the licence mark */
-.radio-col details.runon > summary.ronsum { cursor: pointer; list-style: none; }       /* Running on / Start a stack */
+.radio-col details.runstack > summary.stitle .lic { cursor: help; }                   /* the licence mark */
+.radio-col details.runon > summary.ronsum { cursor: pointer; list-style: none; }
 .radio-col details.runon > summary.ronsum::-webkit-details-marker { display: none; }
 .radio-col details.runon > summary.ronsum > h3 { display: inline; }
 .radio-col details.runon > summary.ronsum::before { content: "▸ "; color: var(--muted); }
 .radio-col details.runon[open] > summary.ronsum::before { content: "▾ "; }
-.radio-col details.runstack > p.smode { margin: 0 0 .4rem; font-size: .92em; }   /* F29: MeshCore's mode line */
+.radio-col details.runstack > p.smode { margin: 0 0 .4rem; font-size: .92em; }   /* MeshCore's mode line */
 .radio-col details.cbox > summary.shead { cursor: pointer; list-style: none; display: flex; align-items: center;
   flex-wrap: wrap; gap: .45rem; color: var(--ink); }
 .radio-col details.cbox > summary.shead::-webkit-details-marker { display: none; }
@@ -352,13 +327,11 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                    padding: .1rem .5rem; cursor: pointer;
                    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
                    border-radius: 6px; }
-.cmdbox .copybtn:hover { background: var(--line); color: var(--ink); }   /* stay neutral, not blue */
+.cmdbox .copybtn:hover { background: var(--line); color: var(--ink); }   /* neutral, not the blue of button:hover */
 .cmdbox pre { padding-right: 5rem; }
-/* Stored passwords render as discs until `Show` removes the class. Unmasked, the value is
-   ordinary selectable text. A browser without text-security support shows it as it did before. */
+/* A stored password shows as discs until `Show` removes the class. A browser without text-security shows the text. */
 .secretbox pre.masked { -webkit-text-security: disc; text-security: disc; }
-/* Both buttons ride in ONE flex row, so the gap holds when the copy button relabels itself
-   to "copied" and back. */
+/* One flex row, so the gap stays when the copy button changes its text to "copied". */
 .secretbox .secretbtns { position: absolute; top: .3rem; right: .3rem; display: flex; gap: .75rem; }
 .secretbox .copybtn, .secretbox .revealbtn { position: static; font-size: .75rem;
                         padding: .1rem .5rem; cursor: pointer;
@@ -366,8 +339,7 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
                         border-radius: 6px; }
 .secretbox .copybtn:hover, .secretbox .revealbtn:hover { background: var(--line); color: var(--ink); }
 .secretbox pre { padding-right: 12rem; }
-/* Phone: the buttons drop BELOW the value (they follow it in the DOM) instead of overlaying a
-   narrow box, and grow to a comfortable tap target. */
+/* Phone: the buttons stand below the value instead of over it, and are larger. */
 @media (max-width: 480px) {
   .secretbox .secretbtns { position: static; margin-top: .5rem; gap: 1rem; flex-wrap: wrap; }
   .secretbox pre { padding-right: .6rem; }
@@ -378,14 +350,13 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
 .dismiss button { padding: 0 .4rem; line-height: 1.2;
                   background: var(--surface); color: var(--ink); border: 1px solid var(--line);
                   border-radius: 6px; }
-.dismiss button:hover { background: var(--line); color: var(--ink); }   /* stay neutral, not blue */
-/* A16, the approved banner concept (MOCK-BANNER-v2): a banner's ✕ on the banner's own colour, no box of its own */
+.dismiss button:hover { background: var(--line); color: var(--ink); }   /* neutral, not the blue of button:hover */
+/* A banner's close button takes the banner's colour and has no box. */
 .depnote > .dismiss button { background: transparent; color: inherit; border-color: transparent; font-size: 1.1rem; }
 .depnote > .dismiss button:hover { background: transparent; color: inherit; border-color: currentColor; }
-/* F28: an action result's ✕ draws the same glyph by CSS (the button keeps its "Close" label), so a banner's text
-   stays its message */
+/* An action result's close button: CSS draws the ×, the button keeps its "Close" label. */
 .depnote > .dismiss .bnrclose::before { content: "\00d7"; }
-/* K4 banner parts: the title on its own line, a list indented, ONE bottom row for links and buttons */
+/* Parts of a banner: the title on its own line, an indented list, one bottom row for links and buttons. */
 .depnote .bnr-title { display: block; margin-bottom: .15rem; }
 .depnote ul { margin: .2rem 0 .3rem 1.1rem; padding: 0; }
 .depnote .bnr-links { margin: .3rem 0 0; display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: center; }
@@ -403,40 +374,33 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
 .stackrow[open] > summary { background: var(--bg); }
 .stackrow-body { padding: .3rem .8rem 1rem; }
 .ss-name { font-weight: 600; }
-/* The action links (logs + "Update") sit in a .row-actions OVERLAY OUTSIDE the <summary> (so no
-   interactive element is nested in the summary toggle — a11y) but are positioned over the row's right
-   edge, staying visible + clickable on the collapsed row. pointer-events:none on the container lets clicks
-   in its empty area fall through to the summary (row still toggles); the links keep pointer-events. */
+/* A row's links ("logs", "Update") lie over the right end of its <summary>, not inside it: a summary must hold no
+   other control. The container takes no clicks, so a click between the links still opens the row. */
 .stackrow-wrap { position: relative; }
 .row-actions { position: absolute; top: 0; right: .8rem; display: flex; align-items: center; gap: .8rem;
                padding: .4rem 0; pointer-events: none; }
 .row-actions > * { pointer-events: auto; }
-/* Tap targets (WCAG 2.5.8): each overlay link is at least 24 x 24 px. */
+/* Each link is at least 24 x 24 px (WCAG 2.5.8). */
 .row-actions > a { display: inline-flex; align-items: center; min-height: 24px; min-width: 24px; }
 .row-actions .update-link { font-size: .82rem; white-space: nowrap; }
 
-/* TOP-LEVEL row headers (controller + each stack) lay out as fixed columns so the SAME field lines up
-   vertically across rows: marker | name | status | version | extra. The summary reserves
-   right padding for the .row-actions overlay so the flexible `col-extra` never slides under it. */
-/* on the wide page the name column grows with the row (20 % of it, at least
-   the old 11em), the same width in every row, so the columns still line up and no name is cut off */
+/* The rows on Apps use the same columns, so their fields line up: marker, name, status, version, extra. The name
+   column grows with the page. */
 .stacklist .stackrow > summary {
   display: grid;
   grid-template-columns: 1.2em minmax(11em, 20%) 6.5em 5.5em 1fr;
   align-items: center;
   column-gap: .5rem;
   row-gap: .2rem;
-  padding-right: 11.5em;   /* room for the logs + "Update" overlay */
+  padding-right: 11.5em;   /* room for the links over the row */
 }
-/* a name too long for its column wraps (no ellipsis) at every width (861..1090 px would otherwise cut long names) */
+/* a name too long for its column wraps */
 .stacklist .stackrow > summary .col-name    { grid-column: 2; min-width: 0; white-space: normal; }
 .stacklist .stackrow > summary .col-status  { grid-column: 3; }
 .stacklist .stackrow > summary .col-version { grid-column: 4; }
 .stacklist .stackrow > summary .col-extra   { grid-column: 5; min-width: 0; display: flex;
                                                gap: .4rem; flex-wrap: wrap; align-items: center; }
-/* Small screens (phones/tablets): the fixed column grid can't shrink and would be clipped by the
-   card. Reflow the row header to a wrapping flex layout so it FITS the viewport — no horizontal
-   cut-off, no whole-page sideways scroll. Wide config tables scroll inside their own box. */
+/* Phones and tablets: the fixed columns do not fit, so the fields wrap. */
 @media (max-width: 860px) {
   .stacklist .stackrow > summary { display: flex; flex-wrap: wrap; column-gap: .5rem; row-gap: .25rem;
                                    padding-right: 10.5em; }
@@ -444,13 +408,12 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
   .stacklist .stackrow > summary .col-status,
   .stacklist .stackrow > summary .col-version,
   .stacklist .stackrow > summary .col-extra { grid-column: auto; }
-  /* Every wide block scrolls inside its own box so no section overflows the phone viewport. */
+  /* Wide tables scroll in their own box, so the page does not. */
   table { display: block; overflow-x: auto; max-width: 100%; }
   .wrap, main.wrap, body.narrow-page main.wrap { padding: .8rem; }
   .site-header .header-wrap { padding-left: .8rem; padding-right: .8rem; }
   .card .body, .card > header { padding-left: .7rem; padding-right: .7rem; }
-  /* Config/param FORM tables reflow to stacked rows (name → full-width input → help) instead of a
-     3-column grid that overran the viewport. */
+  /* Forms in a table: name, input and help stand below each other. */
   .paramgrid, .paramgrid tbody, .paramgrid tr, .paramgrid th, .paramgrid td,
   .dptab, .dptab tbody, .dptab tr, .dptab th, .dptab td { display: block; width: auto; }
   .paramgrid tr, .dptab tr { border-bottom: 1px solid var(--line); padding: .3rem 0; }
@@ -458,10 +421,9 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
   .paramgrid td, .dptab td { padding: .1rem 0; }
   .paramgrid input:not([type=checkbox]), .paramgrid select,
   .dptab input:not([type=checkbox]), .dptab select { width: 100%; max-width: 24rem; }
-  input.wide { min-width: 0; }           /* source-remote input (min-width:16rem) must shrink on phones */
-  /* Daemon monitor (dashboard): the live stats table is label/value/label/value — four columns can't fit
-     a phone, and a horizontally-scrolling table IS the overflow. Reflow each row into a 2-column grid so
-     its two pairs stack vertically; every value stays visible with no sideways scroll, and the feed wraps. */
+  input.wide { min-width: 0; }           /* its 16rem minimum is too wide for a phone */
+  /* The daemon monitor's table has two name/value pairs per row: on a phone they stand below each other, so every
+     value shows without scrolling sideways. */
   .radio-col .monitor table, .radio-col .monitor table tbody { display: block; width: 100%; }
   .radio-col .monitor table tr { display: grid; grid-template-columns: max-content 1fr;
                                  column-gap: .6rem; align-items: center; }
@@ -470,25 +432,24 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
   .radio-col .feed { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 input.wide { width: 100%; min-width: 16rem; }
-/* Segmented band chooser: clear active state (brand fill + white ink). */
+/* Band switch: the chosen band is filled. */
 .bandswitch { display: inline-flex; gap: 0; border: 1px solid var(--brand);
               border-radius: 8px; overflow: hidden; vertical-align: middle; }
 .bandswitch a { padding: .25rem .85rem; text-decoration: none; color: var(--brand);
                 background: var(--surface); font-weight: 600;
                 border-left: 1px solid var(--brand); }
-/* A band this stack can't use: greyed, non-clickable segment (same size as the links). */
+/* A band this stack cannot use. */
 .bandswitch .disabled { padding: .25rem .85rem; font-weight: 600; color: var(--muted);
                         background: var(--bg); cursor: not-allowed; border-left: 1px solid var(--brand); }
-.bandswitch > :first-child { border-left: 0; }   /* first segment (a OR disabled span) has no divider */
+.bandswitch > :first-child { border-left: 0; }   /* no divider before the first one */
 .bandswitch a:hover { background: var(--bg); }
 .bandswitch a.sel { background: var(--brand); color: var(--brand-ink); }
 .cfgsec { margin: .5rem 0 1rem; padding-top: .5rem; border-top: 1px solid var(--line); }
 .cfgsec h3 { margin: .3rem 0 .5rem; font-size: 1rem; }
 .advcfg { margin: .4rem 0; }
-/* The lazy stack-body placeholder reserves a little height, so the fetched body expanding
-   from nothing is a smaller shift (stacklazy.js pins the header across the injection). */
+/* Some height before a stack's body is loaded, so the page moves less when it arrives (stacklazy.js). */
 .lazy-body { min-height: 1.5rem; }
-/* Row-open loading indicator: shown from the moment a stack row opens until its body lands. */
+/* Shown from opening a row until its body is there. */
 .lazy-body[data-loading] .loading { display: inline-flex; align-items: center; gap: .5rem;
                                     color: var(--muted); font-size: .85rem; padding: .3rem 0; }
 .spinner { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%;
@@ -496,15 +457,12 @@ input.wide { width: 100%; min-width: 16rem; }
            animation: lhpc-spin .8s linear infinite; }
 @keyframes lhpc-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--line); } }
-/* Confirmation page: Cancel lower left, the action lower right. */
+/* Confirmation page: Cancel at the left, the action at the right. */
 .confirm-btns { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
 .confirm-btns .btnlink.cancel { margin-left: 0; }
-/* Box every sub-panel on /stacks — including nested ones — for a clear box-in-box hierarchy. Each
-   nested box is inset by its parent's padding + the .advcfg margin. */
+/* Each sub-panel has a box, so the nesting shows. */
 .stacklist .advcfg { border: 1px solid var(--line); border-radius: 8px; padding: .35rem .7rem; }
-/* Deep nesting on a narrow phone: each box adds its own padding, so by the third or fourth level
-   the content column is almost gone. Keep the boxes (they show the level — that is the point) but
-   tighten the inset. Desktop is unchanged; this only applies below the phone breakpoint. */
+/* Nested boxes on a phone: less padding each, or no room is left for the content. */
 @media (max-width: 480px) {
   .stackrow-body { padding: .25rem .35rem .6rem; }
   .stacklist .advcfg { padding: .3rem .3rem; border-radius: 6px; margin: .3rem 0; }
@@ -512,8 +470,7 @@ input.wide { width: 100%; min-width: 16rem; }
 }
 .advcfg summary { cursor: pointer; color: var(--muted); font-size: .8rem;
                   text-transform: uppercase; letter-spacing: .4px; }
-/* The Doctor result's group folds, Install › Dependencies' folds and Install Stacks' Last run fold read as headings,
-   not as the level's small caps summary. */
+/* These folds look like headings, not like the small capitals of a sub-panel. */
 .advcfg .doctor-out summary, .advcfg .dep-fold > summary,
 .advcfg #ai-run > summary { color: inherit; font-size: inherit; text-transform: none; letter-spacing: normal; }
 .doctor-out summary h3 { display: inline; font-size: 1rem; margin: 0; }
@@ -522,15 +479,15 @@ input.wide { width: 100%; min-width: 16rem; }
 .act button:hover { background: var(--btn-bg); color: var(--btn-ink); }
 .act a, a.act { text-decoration: none; }
 .settings th { width: 12rem; }
-/* Live STATUS/STATS output box with an X to close */
+/* Output box with a close button. */
 .liveout-wrap { position: relative; margin: .3rem 0 .6rem; }
 .liveout-body { margin: 0; }
-/* Fixed 22-line-tall output window: never grows as lines arrive; overflow scrolls inside. */
+/* 22 lines high: more output scrolls inside. */
 .stream22 { line-height: 1.4; height: calc(1.4em * 22); overflow-y: scroll; white-space: pre; }
 .liveclose { position: absolute; top: .3rem; right: .3rem; line-height: 1;
              padding: .1rem .4rem; cursor: pointer; border: 1px solid var(--line);
              border-radius: 6px; background: var(--surface); color: var(--muted); }
-/* Keep utility buttons neutral on hover — the broad `button:hover` blue fill must not leak in. */
+/* Neutral on hover, not the blue of button:hover. */
 .liveclose:hover,
 .theme-toggle:hover { background: var(--surface); color: var(--ink); border-color: var(--line); }
 .liveclose:hover { color: var(--ink); }
@@ -538,15 +495,12 @@ input.wide { width: 100%; min-width: 16rem; }
 .paramgrid th { width: 11rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); font-size: .92rem; }
 .paramgrid td { padding: .3rem .8rem; }
 
-.cfgreset { margin-top: 1.4rem; }                    /* space Save-config off from Reset */
+.cfgreset { margin-top: 1.4rem; }                    /* keeps Reset away from Save */
 hr.sep { border: 0; border-top: 1px solid var(--line, #333); margin: 1.4rem 0 .6rem; }
-/* Same rule, tighter: it sits INSIDE a radio card between two running STACKS, where
-   `hr.sep`'s 1.4rem lead-in would read as a gap rather than a separator. It falls in the
-   margin BETWEEN two bordered blocks, so it reads as the stronger of the card's two
-   separators; the component rows inside a block are ruled off by `.complist li + li`. */
+/* The line between two stacks on a radio card: less room than hr.sep. */
 hr.runsep { border: 0; border-top: 1px solid var(--line, #333); margin: .7rem .15rem; }
 
-/* Per-stack daemon radio parameters (config page) — one param per line */
+/* A stack's daemon radio parameters, one per line */
 .dptab { margin: .3rem 0 .6rem; }
 .dptab th { width: 6.5rem; font-family: ui-monospace, monospace; font-size: .82rem;
             text-align: left; vertical-align: middle; }
@@ -554,28 +508,27 @@ hr.runsep { border: 0; border-top: 1px solid var(--line, #333); margin: .7rem .1
 .dpin { width: 6.5rem; }
 .dphelp { font-size: .78rem; }
 .dpset button { padding: .15rem .6rem; }
-tr.greyed th, tr.greyed .dpin { color: var(--muted); }   /* visual only — still editable; no opacity: --muted alone keeps 4.5:1 */
+tr.greyed th, tr.greyed .dpin { color: var(--muted); }   /* looks only, it can still be edited; no opacity: --muted alone keeps 4.5:1 */
 span.greyed { color: var(--muted); }
 .logbox { max-height: 28rem; overflow-y: auto; background: var(--code-bg); color: var(--code-ink);
           border: 1px solid var(--line); padding: .6rem .8rem; border-radius: 8px; font-size: .82rem;
           line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
 
-/* Required-to-start marker + the Settings row a refused start points at. */
+/* A value a start needs, and the row a refused start points at. */
 .req { color: var(--bad, #e05252); font-weight: 700; white-space: nowrap; }
 tr.field-bad th, tr.field-bad td { background: var(--field-bad-bg); }
 tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252); }
 
-/* Utility classes (avoid inline styles under CSP default-src 'self') ----- */
+/* Small helpers, as the policy allows no inline styles */
 .header-wrap { padding-top: 0; padding-bottom: 0; }
 .fs-sm { font-size: .8rem; }
 .loglabel { margin: .6rem 0 .2rem; }
-/* Yellow operator-action buttons (Restart required, ...) ----- */
+/* Yellow buttons: the operator has to act (Restart required, ...) */
 .warnbtn { background: var(--warnbtn-bg); color: var(--warnbtn-ink); border: 1px solid var(--warnbtn-border); font-weight: 600; }
 .warnbtn:hover { background: var(--warn); color: #fff; }
 
-/* auto-install run view */
-/* PROXY-AFFECT-LIST: the Stacks Web Proxies' "Will affect" list, one row per proxy in as many 16rem columns as the
-   panel holds (three on a desktop page, one on a phone); an item longer than its column wraps inside it. */
+/* Auto-install, and the list of the proxies a change affects */
+/* One entry per proxy, in as many 16rem columns as fit; a long entry wraps in its column. */
 .affecthead { margin-bottom: .2rem; }
 .affectlist { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid;
               grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: .15rem 1.2rem; }
@@ -584,16 +537,16 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .logbox-half { max-height: 22rem; }
 .tasklist { width: 100%; border-collapse: collapse; margin-bottom: 0.8rem; }
 .tasklist th, .tasklist td { text-align: left; padding: 0.25rem 0.6rem 0.25rem 0; }
-/* Auto-install's two tables keep today's 950 px on big screens (.tasklist itself unchanged) */
+/* Auto-install's two tables stay at 950 px on a wide page. */
 #ai-select, #ai-tasks { width: min(100%, 59.375rem); }
 .badge-ok { background: var(--badge-ok-bg); color: var(--ok); border-color: var(--badge-ok-border); }
 .inline { display: inline; }
-/* RF log page: the band row and the stack row of pills under the header, the shown ones marked. */
+/* RF log page: a row of bands and a row of stacks, the shown ones marked. */
 .rswitch { margin: .5rem 0; }
 .card > .rswitch { margin: 0; padding: .35rem .8rem 0; }
 .rfswitch { display: flex; flex-wrap: wrap; gap: .3rem; padding: .35rem .8rem 0; }
 .rfswitch a[aria-current="page"] { background: var(--badge-ok-bg); border-color: var(--badge-ok-border); color: var(--ok); }
-.rfforms { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: center; margin-top: .6rem; }   /* one row per form group; the rows stack with their own spacing */
+.rfforms { display: flex; flex-wrap: wrap; gap: .5rem 1.2rem; align-items: center; margin-top: .6rem; }
 .rfdecrypt { padding: .35rem .8rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .rfcontrols { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; margin-bottom: .5rem; font-size: .85rem; }
 .rfcontrols #rf-cols label { margin-right: .3rem; white-space: nowrap; }
@@ -602,9 +555,8 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 #rfview th[aria-sort="ascending"] button::after { content: " \25B2"; }
 #rfview th[aria-sort="descending"] button::after { content: " \25BC"; }
 #rfview td { font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* the table takes the page's width; payload cells wrap instead of being cut at
-   18rem. The hex cell is 32 characters wide (the hex text has 2 per byte, no spaces): 16 bytes per line, a break only
-   between two bytes; the ascii / decoded cells take the rest of the row (at least 12rem) and wrap. */
+/* The table takes the page's width. The hex cell is 32 characters wide (16 bytes, no spaces), so a line breaks
+   between two bytes; the other payload cells share the rest and wrap. */
 #rfview { width: 100%; }
 #rfview td.rf-payload { font-family: ui-monospace, monospace; font-size: .8rem; white-space: pre-wrap; word-break: break-all; }
 #rfview td.rf-hex { box-sizing: content-box; width: 32ch; min-width: 32ch; max-width: 32ch; }
@@ -612,7 +564,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 #rfview tr.rf-open td.rf-payload { white-space: pre-wrap; word-break: break-all; max-width: none; overflow: visible; }
 #rfview tr.rf-no-key td, #rfview tr.rf-undecryptable td, #rfview tr.rf-malformed td { color: var(--muted); }
 
-/* ---- Webserver controller component (inline in the controller row) ---- */
+/* The web server's section on Apps */
 .ws-comp form { margin: 0.7em 0; }
 .ws-comp .cfgsec > .depnote { margin: 0.4em 0; }
 .ws-comp button { margin: 0.25em 0.5em 0.25em 0; }
@@ -622,39 +574,30 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .ws-comp .setting { margin: 0.45em 0; }
 .ws-comp .setting label { display: inline-block; min-width: 9em; font-weight: 600; }
 .ws-comp .setting .muted { margin-left: 0.5em; }
-/* a little breathing room after the System dependencies list, before "Verify now" */
 .ws-comp .sysdeps { margin-bottom: 1em; }
 
-/* ---- Running-task indicator banner (Dash + Stacks): each task is a banner of the one shape (K4) ---- */
+/* Banner of the running tasks */
 .taskbanner { display: flex; flex-direction: column; }
 .taskbanner:empty { display: none; }
 .taskitem .ti-state { font-variant: small-caps; }
 .taskitem .ti-hint  { color: var(--muted); font-size: .85em; }
-/* Hides the hint when a task has none. A CLASS, not style="display:none" — the CSP sets no
-   'unsafe-inline', so style-src-attr blocks inline style attributes. taskbanner.js toggles
-   this same class when it refreshes a row. */
+/* A class, because the Content-Security-Policy blocks inline styles; taskbanner.js sets and removes it. */
 .taskitem .ti-hint.is-empty { display: none; }
-/* Colours share the theme-aware --flash-* tokens (identical palette to .depnote), so the banner
-   matches every other status banner AND follows the in-app data-theme toggle (not just OS preference). */
+/* The banner colours, so it follows the theme. */
 .taskitem-running { background: var(--flash-warn-bg); border: 1px solid var(--flash-warn-border); color: var(--flash-warn-ink); }
 .taskitem-done    { background: var(--flash-ok-bg);   border: 1px solid var(--flash-ok-border);   color: var(--flash-ok-ink); }
 .taskitem-failed, .taskitem-unsafe { background: var(--flash-bad-bg); border: 1px solid var(--flash-bad-border); color: var(--flash-bad-ink); }
-/* Each sub-section (Settings/Monitor/Certificates) anchors a "logs" overlay on its header, laid out
-   EXACTLY like the main stack rows: the .row-actions overlay is a sibling OUTSIDE the <summary> (a11y),
-   positioned over the header's right edge and visible whether the section is open or collapsed. */
+/* A sub-section's links lie over its header, as on the rows of Apps. */
 .ws-comp .ws-sub-wrap { position: relative; }
 
-/* ============================ DARK MODE ==================================
-   The whole UI is driven by the :root custom properties above, so a dark theme is just a re-point of
-   those tokens. `data-theme` is set on <html> by theme.js BEFORE first paint (from localStorage, else
-   the OS preference) — that is authoritative. The @media block is a no-JS fallback only (it applies the
-   same palette when JS never runs and the OS asks for dark). Keep the two token lists identical. */
+/* Dark mode: other values for the colours above. theme.js sets `data-theme` on <html> before the first paint. The
+   @media block is for a browser without JavaScript. Keep the two lists identical. */
 :root[data-theme="dark"] {
   --bg: #0e1116; --surface: #171b21; --ink: #e6edf3; --muted: #9aa7b4; --line: #2a313a;
   color-scheme: dark;
   --brand: #58a6ff; --brand-ink: #0b1220;
-  --btn-bg: #1f6feb; --btn-ink: #ffffff;   /* muted deep-blue filled buttons */
-  --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;   /* idle-as-TEXT (.tx-disabled) needs ≥4.5:1 on --surface */
+  --btn-bg: #1f6feb; --btn-ink: #ffffff;
+  --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;   /* --idle is also a text colour (.tx-disabled): at least 4.5:1 on --surface */
   --shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);
   --header-grad-a: #234e7d; --header-grad-b: #1a3c61;
   --warnbox-bg: #2b2411; --warnbox-border: #4a3f1a; --warnbox-ink: #e3c766;
@@ -662,14 +605,14 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
   --webpill-bg: #1f6feb; --webpill-ink: #ffffff; --webpill-border: #388bfd;
   --badge-warn-bg: #2b2411; --badge-warn-border: #4a3f1a;
   --badge-bad-bg: #2d1618; --badge-bad-border: #5c2a2e;
-  --badge-idle-bg: #1c222b; --badge-idle-border: #333c48; --badge-idle-ink: #adb7c2;   /* ≥4.5:1 */
+  --badge-idle-bg: #1c222b; --badge-idle-border: #333c48; --badge-idle-ink: #adb7c2;   /* at least 4.5:1 */
   --pill-bg: #1c222b; --pill-ink: #c9d3de;
   --conflict-bg: #2d1618; --conflict-border: #5c2a2e; --conflict-ink: #f0b7b2;
   --flash-ok-bg: #0f2417; --flash-ok-border: #1f5133; --flash-ok-ink: #56d364;
   --flash-warn-bg: #2b2411; --flash-warn-border: #4a3f1a; --flash-warn-ink: #e3b341;
   --flash-bad-bg: #2d1618; --flash-bad-border: #5c2a2e; --flash-bad-ink: #ff7b72;
   --flash-info-bg: #161b22; --flash-info-border: #2a313a; --flash-info-ink: #c9d3de;
-  --warnbtn-bg: #c9971f; --warnbtn-border: #e3b341; --warnbtn-ink: #1a1400;   /* clearly YELLOW in dark */
+  --warnbtn-bg: #c9971f; --warnbtn-border: #e3b341; --warnbtn-ink: #1a1400;
   --code-bg: #05080d; --code-ink: #c9d3de;
   --field-bad-bg: rgba(248, 81, 73, .15);
   --sys-cpu: #58a6ff; --sys-mem: #2ea86b; --sys-swap: #3ec8dd; --sys-netrx: #f4649b;
@@ -681,7 +624,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
     color-scheme: dark;
     --brand: #58a6ff; --brand-ink: #0b1220;
     --btn-bg: #1f6feb; --btn-ink: #ffffff;
-    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;   /* idle-as-TEXT (.tx-disabled) needs ≥4.5:1 on --surface */
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --idle: #8b97a5;
     --shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);
     --header-grad-a: #234e7d; --header-grad-b: #1a3c61;
     --warnbox-bg: #2b2411; --warnbox-border: #4a3f1a; --warnbox-ink: #e3c766;
@@ -704,7 +647,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
   }
 }
 
-/* Dark scrollbars (WebKit + Firefox). Applied for the JS-set theme and the no-JS media fallback. */
+/* Dark scrollbars (WebKit and Firefox), with and without JavaScript. */
 :root[data-theme="dark"] { scrollbar-color: #4a525d var(--bg); }
 :root[data-theme="dark"] ::-webkit-scrollbar { width: 12px; height: 12px; }
 :root[data-theme="dark"] ::-webkit-scrollbar-track { background: var(--bg); }
@@ -718,8 +661,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
   :root:not([data-theme]) ::-webkit-scrollbar-thumb:hover { background: #4a525d; }
 }
 
-/* Theme toggle, pinned to the footer's right edge. Light theme shows the MOON (click → dark);
-   dark shows the SUN. */
+/* Theme button in the footer: a moon in the light theme, a sun in the dark one. */
 .theme-toggle {
   position: absolute; right: .9rem; top: 50%; transform: translateY(-50%);
   width: 2.3rem; height: 2.3rem; padding: 0; border-radius: 999px;
@@ -735,12 +677,8 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 :root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 :root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
 
-/* --- System box (dashboard): collapsed-by-default live host metrics ---------------------------
-   The bar fill width is set from JS via CSSOM (el.style.width) — a deliberate, commented
-   exception to the class-preference convention: it is CSP-legal (no style= attribute in server
-   HTML) and a 20-step class ladder would be visibly steppy. Colours are STATUS semantics only
-   (ok/warn/bad tokens — green healthy, yellow warn, red crit), toggled via explicit row
-   classes, never nth-child. */
+/* The System box. JavaScript sets the width of a bar's fill through the DOM, which the Content-Security-Policy
+   allows. */
 .sysbox > details > summary { cursor: pointer; padding: .8rem 1rem; color: var(--ink);
                               display: flex; align-items: baseline; gap: .5rem; }
 .sysbox > details > summary::-webkit-details-marker { display: none; }
@@ -748,8 +686,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .sysbox > details[open] > summary::before { content: "▾"; }
 .sysbox > details > summary h2 { margin: 0; font-size: 1.05rem; display: inline; }
 .sysbox > details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 0; }
-/* --- Webserver box: same collapsible chrome as the System box (collapsed by default). The
-   summary carries ONE consolidated security pill so posture stays visible while collapsed. --- */
+/* The Webserver box: folds like the System box. */
 .wsbox > details > summary { cursor: pointer; padding: .8rem 1rem; color: var(--ink);
                              display: flex; align-items: baseline; gap: .5rem; }
 .wsbox > details > summary::-webkit-details-marker { display: none; }
@@ -759,13 +696,10 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .wsbox > details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 0; }
 .wsbox .fwline { display: flex; align-items: baseline; gap: .5rem; }
 .wsbox .fwline .wsname { font-weight: 600; }
-/* logs link pushed to the right edge of the firewall line. The HEADER logs link is
-   no longer inside the summary (it is a .row-actions overlay — an interactive
-   element nested in a summary toggle is not reliably keyboard/AT reachable), so
-   the summary only reserves room for it. */
+/* The firewall line's logs link stands at the right edge; the summary keeps room for the links that lie over it. */
 .wsbox .fwline .hdrlogs { margin-left: auto; }
 .wsbox > details > summary { padding-right: 4rem; }
-/* a radio card collapses like Webserver / System: the title and the daemon pill in the summary row */
+/* A radio card folds the same way; the daemon pill stands at the right. */
 .radio-col > details.radiobox > summary { cursor: pointer; padding: .8rem 1rem; color: var(--ink); list-style: none;
                                           display: flex; align-items: baseline; gap: .5rem; }
 .radio-col > details.radiobox > summary::-webkit-details-marker { display: none; }
@@ -774,22 +708,20 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .radio-col > details.radiobox > summary h2 { margin: 0; font-size: 1.05rem; display: inline; }
 .radio-col > details.radiobox > summary .badge { margin-left: auto; }
 .radio-col > details.radiobox[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 0; }
-@media (max-width: 860px) { .radio-col > details.radiobox > summary { padding-left: .7rem; padding-right: .7rem; } }   /* as the card header did */
+@media (max-width: 860px) { .radio-col > details.radiobox > summary { padding-left: .7rem; padding-right: .7rem; } }
 .systab { table-layout: fixed; width: 100%; border-collapse: collapse; }
 .systab th { width: 4.6rem; text-align: left; font-weight: 600; font-size: .88rem;
              padding: .3rem .4rem .3rem 0; }
 .systab td { padding: .3rem 0; }
-/* Middle-align every cell: the gauge cell has no text baseline, so default baseline alignment
-   floated the numbers off the bar line. */
+/* Middle: a bar has no text baseline, so the numbers would not line up with it. */
 .systab th, .systab td { vertical-align: middle; border-bottom: 0; }
-/* ONE continuous separator per row: a tr border spans the full row width by construction —
-   per-cell borders rendered as broken segments and collided with the Power pill. */
+/* One line per row, across its whole width. */
 .systab tr { border-bottom: 1px solid var(--line); }
-/* Blocks below the metrics table carry the SAME separator as the table rows. */
+/* Blocks below the table have the same line. */
 .sysblock { border-bottom: 1px solid var(--line); padding: .3rem 0; margin: 0; }
 .sysblock p { margin: 0; }
 .sysblock form { margin: .25rem 0; }
-/* the System card's three boxes, the radio-card component box look; phones: the Apps inset */
+/* Boxes in the System card look like the component boxes of a radio card; less padding on a phone. */
 #sysbox .sysgroup { border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; margin: .6rem 0;
                     background: color-mix(in srgb, var(--line) 18%, transparent); }
 #sysbox .sysgroup .systab tr:last-child { border-bottom: 0; }
@@ -797,67 +729,51 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 #sysbox .sysgroup .actrow { margin: 0; }
 #sysbox .sysgroup .sysautostart form { margin-bottom: 0; }
 @media (max-width: 480px) { #sysbox .sysgroup { padding: .3rem .35rem; } }
-/* each Webserver entry its own box (the same look), boxes .45rem apart, no separator lines inside */
+/* Each entry of the Webserver card has a box too, without lines inside. */
 #wsbox > .body { display: flex; flex-direction: column; gap: .45rem; }
 #wsbox .wsgroup { border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem;
                   background: color-mix(in srgb, var(--line) 18%, transparent); }
 #wsbox .wsgroup .wsline { border-bottom: 0; padding: .15rem 0; }
 @media (max-width: 480px) { #wsbox .wsgroup { padding: .3rem .35rem; } }
-/* Net renders as a FIXED two-line value (JS joins with \n): constant row height — a one-line
-   string wrapped and unwrapped as the rate text length changed, bouncing the box height. */
-/* Net value: everything right-aligned; the rate lives in a FIXED-WIDTH block so the arrow
-   directly before it neither drifts with the digit count nor strands at the far left. */
+/* The network rates, one line for each direction (system.js). The rate has a fixed width, so the arrow before it does
+   not move with the digits. */
 .sys-netline { display: flex; justify-content: flex-end; gap: .45rem; }
 .sys-netline span:last-child { width: 5.6rem; text-align: right; }
-.sys-gauge { min-width: 0; }   /* stays a real table-cell: display:flex on the td broke the
-                                  row separator line (a flexed td no longer renders as a cell) */
+.sys-gauge { min-width: 0; }   /* no display: flex here: the cell would lose the row's line */
 .sys-gaugewrap { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .sysbar { flex: 0 1 4rem; min-width: 1.5rem; height: .65rem; background: var(--pill-bg);
           border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
-.sysbar-ghost { visibility: hidden; }   /* reserves the bar slot (Net row) so every
-                                           graph column starts at the same x */
+.sysbar-ghost { visibility: hidden; }   /* keeps the place of a bar in the Net row, so
+                                           the graphs start in one column */
 .sysbar-fill { display: block; height: 100%; width: 0; border-radius: 999px;
                transition: width .6s linear; }
 .sysspark { flex: 1 1 3rem; min-width: 0; height: 1.4rem; }
 .sysspark polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke;
                      stroke-linecap: round; stroke-linejoin: round; }
 .sysrow-net .sys-gaugewrap + .sys-gaugewrap { margin-top: .25rem; }
-/* Power row: extra clearance so the row's separator line runs BELOW the pill (full width),
-   never through it. */
-.sysrow-power th, .sysrow-power td { padding-top: .35rem; padding-bottom: .55rem; }   /* the
-                                           separator line clears the pill, never touches it */
+/* The Power row: room below the pill, so the row's line does not touch it. */
+.sysrow-power th, .sysrow-power td { padding-top: .35rem; padding-bottom: .55rem; }
 .sys-val { width: 11rem; text-align: right; font-size: .85rem;
            font-variant-numeric: tabular-nums; padding-right: 0; }
-/* BARS carry status only (green = healthy, yellow = warn, red = crit); the GRAPHS may keep
-   per-metric hues (operator call) — warn/crit still repaints them, so an unhealthy metric is
-   unmistakable. The numeric value is always present, colour is never the only signal. */
+/* A bar's colour means the state only. The graphs have a colour each and change it for warn and crit. The value stands
+   beside them as text, so colour is never the only sign. */
 .sysbar-fill { background: var(--ok); }
-/* Time spans BOTH the gauge and value columns: the pill leaves most of the gauge cell empty,
-   and the fixed 11rem value column wrapped the timestamp onto three lines. One flex line, and
-   the text never breaks mid-timestamp. */
-/* Two deliberate lines — local (with its zone) above UTC — each unbreakable, so a timestamp is
-   never split mid-value. The row spans both columns because the fixed 11rem value column wrapped
-   it onto three ragged lines while the pill left most of the gauge cell empty. */
+/* The local time above UTC; neither breaks. */
 .sysrow-time .sys-time-val { display: flex; flex-direction: column; min-width: 0; }
-/* Time, Network and GNSS share this layout: one pill width, so their texts start in one column. */
+/* Time, Network and GNSS: pills of one width, so their texts start in one column. */
 .sysrow-time .sys-gaugewrap > .pill { min-width: 4.5rem; text-align: center; }
 .sysrow-time .sys-time-line { font-size: .85rem; white-space: nowrap;
   font-variant-numeric: tabular-nums; }
 .sysrow-time .sys-time-utc { color: var(--muted); }
-/* The recovery command is REAL text in the row — selectable and copyable, and reachable on a
-   touch device, which a title tooltip is not. */
-/* Guidance is ordinary prose — NOT select-all, because a sentence is not a command. */
+/* Advice is plain text. */
 .sysrow-time .sys-time-hint { font-size: .78rem; margin-top: .15rem; color: var(--muted);
   overflow-wrap: anywhere; }
-/* ...and the command is its own element, so select-all copies EXACTLY a runnable line. LHPC
-   never executes it; the operator does, exactly like the dependency hints. */
+/* The command is an element of its own, so that select-all takes just the command. */
 .sysrow-time .sys-time-cmd { font-size: .78rem; font-family: ui-monospace, monospace;
   color: var(--muted); user-select: all; overflow-wrap: anywhere; }
 
-/* Narrow phones: the pill plus a full timestamp cannot share one line, and `.card` clips its
-   overflow — so the timestamps were cut off rather than wrapped. Let the pill sit on its own
-   line and give the timestamp block the full width; the timestamps themselves stay unbreakable
-   so a value is never split down the middle. */
+/* Phone: pill and time do not fit on one line, and .card cuts off what is too wide. So the pill stands above the
+   time. */
 @media (max-width: 480px) {
   .sysrow-time .sys-gaugewrap { flex-wrap: wrap; }
   .sysrow-time .sys-time-val { flex: 1 1 100%; }
@@ -874,16 +790,13 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .sysrow.sys-warn polyline     { stroke: var(--warn); }
 .sysrow.sys-crit .sysbar-fill { background: var(--bad); }
 .sysrow.sys-crit polyline     { stroke: var(--bad); }
-/* Per-BAR status (the per-core CPU grid colours each core on its own). */
+/* A bar with its own state: the CPU grid colours each core. */
 .sysbar.sys-warn .sysbar-fill { background: var(--warn); }
 .sysbar.sys-crit .sysbar-fill { background: var(--bad); }
 .sys-info { font-size: .85rem; margin: .5rem 0 0; }
-.sys-info span { white-space: nowrap; }   /* one flowing line that breaks ONLY between values —
-                                             each value is an unbreakable span */
+.sys-info span { white-space: nowrap; }   /* the line breaks between the values only */
 @media (max-width: 860px) {
-  /* Exempt the metrics table from the generic `table { display:block; overflow-x:auto }` phone
-     rule (cf. .radio-col .monitor table): the gauges SHRINK instead of scrolling — the page hides
-     horizontal overflow globally, so a scrolling table would clip information. */
+  /* Not the scrolling tables of the phone rule above: here the bars shrink, so no value is out of sight. */
   .systab { display: table; overflow-x: visible; }
   .systab th { width: 3.6rem; }
   .sysbar { flex-basis: 3rem; }
@@ -891,10 +804,9 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 }
 .wsopen { margin: .4rem 0 .6rem; font-size: .9rem; }
 
-
-/* W257 Hardware list: the whole row opens the radio's detail (its id link stretched over the row, no JS); the
-   row's Disable/Enable sits above that link, so a click or Enter on it never opens the detail (W258). */
-/* the hardware list keeps today's 950 px on big screens; phones unchanged */
+/* Hardware list: the radio's link covers its whole row. Disable/Enable lies above that link, so a click on it does not
+   open the radio. */
+/* 950 px on a wide page */
 #hw-list { width: min(100%, 59.375rem); }
 .hwlist td, .hwlist th { padding: .45rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .hwlist .hwrow { position: relative; }
@@ -904,12 +816,10 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .hwlist .idlink .det { font-weight: 400; font-size: .85rem; margin-left: .3rem; }
 .hwlist .act { position: relative; z-index: 1; }
 .hwlist .off { color: var(--muted); }
-/* Phones: a LIST table reflows per row (`hwlist-reflow`): one block per radio, id + name and the model across,
-   band and stick on one line, then the state, the row's Disable/Enable top right; a long serial wraps inside its
-   cell. Wide config tables keep the generic phone rule above (they scroll inside their own box). */
+/* Phones: each radio is a block: name, model, band and stick, state; the button at the top right. */
 @media (max-width: 860px) {
   table.hwlist-reflow { display: block; overflow: visible; }
-  /* the header row is hidden from the eye only: it stays in the accessibility tree (the column names of each cell) */
+  /* hidden from view only: a screen reader still reads the column names */
   .hwlist-reflow thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
                          overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hwlist-reflow tbody { display: block; }
@@ -924,15 +834,12 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .note-bad { display: block; color: var(--bad); font-size: .88rem; }
 .crumbs { font-size: .9rem; margin: 0 0 .8rem; color: var(--muted); }
 .crumbs .here { color: var(--ink); font-weight: 600; }
-/* The breadcrumb's current item is the page's heading (h2) with the crumb's look; "All menus" stands before the
-   crumbs' <nav> (a screen reader reaches it first) and on screen is the line's first entry. */
+/* The last breadcrumb is the page's heading (h2) and looks like the others. */
 .crumbs h2.here { display: inline; font-size: inherit; margin: 0; line-height: inherit; }
 .crumbline { font-size: .9rem; margin: 0 0 .8rem; color: var(--muted); }
 .crumbline > .crumbs { display: inline; margin: 0; }
 
-/* U4 (W423): "page ›" opens a Stacks level on its own page. It sits in the level's .row-actions
-   overlay (after "logs"), so every summary carrying one keeps the room free on its right. The top
-   rows keep their wider padding (.stacklist .stackrow > summary above). */
+/* "page ›" opens a level on its own page. It lies over the level's summary, which keeps room for it. */
 .stackrow-wrap > details > summary, .ws-sub-wrap > details > summary { padding-right: 7.5rem; min-height: 24px; }
 .pagelink { font-size: .82rem; white-space: nowrap; }
 .pagebar { font-size: .9rem; margin: 0 0 .8rem; }

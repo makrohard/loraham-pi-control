@@ -1,5 +1,5 @@
 {% from "_macros.html" import result_slot -%}
-{#- UI-REORG s8: its results show under its row (page_actions in _webserver.html); a result still opens it -#}
+{#- A result shows under its row and opens it. -#}
 {% set wsg_results = panel_results('ws-stackwebs') -%}
 <details class="advcfg" id="ws-stackwebs"{% if wsg_open or wsg_results %} open{% endif %}>
     <summary>Web Proxies All Stacks</summary>
@@ -8,7 +8,6 @@
         Existing ports are kept; a stack without one gets its default.
         Set exceptions in a stack's own Proxy entry.</p>
       {% if ws_stackwebs.stacks %}
-        {# PROXY-AFFECT-LIST: one row per stack proxy, in columns as wide as the panel allows (style.css .affectlist) #}
         <p class="muted affecthead">Will affect:</p>
         <ul class="affectlist muted">
           {% for r in ws_stackwebs.stacks %}<li><code>{{ r.sid }}</code> {{ r.label }}
@@ -19,10 +18,8 @@
           <table class="paramgrid dptab">
             <tr><th>Access</th>
               <td><select name="mode" aria-label="Access">
-                {# Preselect what the pages already share (the per-stack panel does the same).
-                   Where they differ there is no honest default, so the placeholder below stays
-                   selected and the save is refused until Access is chosen — this form rewrites
-                   every page at once, and `local` as a silent default un-exposes them all. #}
+                {# Shows what the proxies have in common. Where they differ, nothing is selected and the save asks for a
+                   choice: the form changes every proxy, so a silent `local` would close them all. #}
                 {% if not ws_stackwebs.current.mode %}<option value="" selected>— choose —</option>{% endif %}
                 {% for m in ws_stackwebs.modes %}
                   <option value="{{ m }}"{% if ws_stackwebs.current.mode == m %} selected{% endif %}>{% if m == 'local' %}local only (loopback)
@@ -53,7 +50,7 @@
           </table>
           <button type="submit">Apply to all stack web proxies</button>
         </form>
-        {{ result_slot('ws-stackwebs') }}{# F28: its row slot = the route's own address (@ws-stackwebs) #}
+        {{ result_slot('ws-stackwebs') }}
       {% else %}
         <p class="muted">No enabled radio in the hardware list can run a stack with a web UI.</p>
       {% endif %}

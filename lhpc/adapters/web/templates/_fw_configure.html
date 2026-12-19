@@ -31,7 +31,7 @@
                 cidr <input aria-label="AP CIDR" type="text" name="ap_cidr" value="{{ firewall_view.ap.cidr }}" placeholder="10.42.0.0/24" size="14">
               </td></tr>
             </table>
-            {# Open ports: one row per port or range the box accepts (SSH is a row); the last row adds one. #}
+            {# One row per open port or range (SSH is a row); the last row adds one. #}
             <table class="paramgrid dptab" id="fw-open-ports">
               <tr><th>Open port</th><th>Port</th><th>Protocol</th><th>From</th><th>On</th><th>Remove</th></tr>
               {% for r in firewall_view.open_ports + [{'name': '', 'port': '', 'proto': 'tcp', 'from': 'home', 'on': True}] %}

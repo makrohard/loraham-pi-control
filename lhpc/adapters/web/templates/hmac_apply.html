@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}HMAC Password — {{ action }} — LoRaHAM Pi Control{% endblock %}
 {% block content %}
-  {# `active` is passed from the view (a run genuinely in progress). It MUST come from the context, not a
-     Jinja {% set %} here: a block-local set is invisible to the sibling `scripts` block, which gates the
-     live poller. An interrupted (driver-gone) run is terminal: the pre-start card returns, the poller stays off. #}
+  {# `active` (a run in progress) must come from the view: a {% set %} in this block would not reach the `scripts` block,
+     which loads the poller. #}
 
-  {# --- Unreadable/malformed state: FAIL CLOSED. No Apply until the corrupt evidence is archived. --- #}
+  {# The state cannot be read: no Apply until it is archived. #}
   {% if st and st.unsafe %}
   <div class="card">
     <header><h2>HMAC apply state unreadable</h2></header>
@@ -21,12 +20,10 @@
   </div>
   {% endif %}
 
-  {# --- Pre-start: this page IS the warning; Apply starts the run. Suppressed while a run is live, while the
-     state is malformed (st.unsafe), AND while a persisted run is blocking-unsafe (phase=='unsafe') — the
-     recovery card handles that case; showing Apply would contradict the blocking safety state. --- #}
+  {# Before the start: the warning and Apply. Left out while a run is live, and while the state is unreadable or
+     unsafe. #}
   {% if binary_block %}
-  {# Binary channel: the published firmware has NO mesh password, so an apply is impossible.
-     The action is shown WITH ITS REASON (never silently hidden) plus the way to enable it. #}
+  {# Binary channel: the published firmware has no mesh password. Say why, and how to get one. #}
   <div class="card">
     <header><h2>HMAC Password — not available</h2></header>
     <div class="body">
@@ -63,9 +60,7 @@
   </div>
   {% endif %}
 
-  {# --- Run view: a LIVE run (running) or a BLOCKING unsafe run is an OPEN card; a finished run
-     (done/failed/interrupted) is COLLAPSED history — the page never opens onto an old task list/log
-     (mirrors auto-install). Malformed state (st.unsafe) is handled by the fail-closed card above. --- #}
+  {# A finished run (done, failed, interrupted) is folded; a live or an unsafe one is open. #}
   {% if st and not st.unsafe %}
   {% set collapsed = st.phase in ('done', 'failed', 'interrupted') %}
   {% if collapsed %}
@@ -109,7 +104,6 @@
       <pre class="logbox logbox-half" id="hmac-logbox">{{ log_seed }}</pre>
       <p class="muted loglabel">Task logs (every step end-to-end, each under its own header)</p>
       <pre class="logbox logbox-half" id="hmac-complog">{{ complog_seed }}</pre>
-      {# Abort lives at the bottom-left while a run is live (yellow warn button). #}
       {% if st.phase == 'running' %}
       <form method="post" action="{{ url_for('hmac_apply_abort_route', sid=sid, action=action) }}" class="act">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

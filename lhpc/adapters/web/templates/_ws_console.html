@@ -6,8 +6,7 @@
         <p class="depnote depnote-warn"><strong>Unencrypted listener.</strong> <code>http</code> cannot check client
           certificates — the access mode must be <code>no-auth</code>.</p>
       {% endif %}
-      {# Single "Apply": saves ALL fields then validates + reloads. remote_exposed follows `bind`
-         (0.0.0.0 → remote); a remote/public/no-auth/http config needs the typed confirmation below. #}
+      {# One Apply for all fields. `bind` decides remote_exposed; remote access needs the typed confirmation below. #}
       <form method="post" action="{{ url_for('webserver_configure') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <table class="paramgrid dptab">
@@ -52,7 +51,6 @@
         <button type="submit" name="_slot" value="slot-ws-apply">Apply</button>
       </form>
       {{ result_slot('slot-ws-apply') }}
-      {# Reset — distinct safety function (loopback defaults + disable every proxy + prove cessation). #}
       <form method="post" action="{{ url_for('webserver_reset') }}" class="cfgreset">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input aria-label="Confirm reset" name="confirm_phrase" placeholder="type 'reset'" autocomplete="off">

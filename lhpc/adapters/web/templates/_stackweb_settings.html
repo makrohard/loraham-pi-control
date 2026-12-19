@@ -1,6 +1,5 @@
 {% from "_macros.html" import result_slot -%}
 {% set sw = stack_web -%}
-{#- UI-REORG s8: its results show under its row (page_actions); no hard `open` -#}
 <details class="advcfg" id="stack-webserver-{{ sw.page_id }}--settings">
       <summary>Settings</summary>
       <div class="body">
@@ -26,8 +25,7 @@
               </tr>
               <tr>
                 <th>Port</th>
-                {# Pre-filled with the stable default (graywolf 8444, meshcom 8445, meshcore 8446, meshtastic 8447, reticulum 8448) so enabling actually
-                   writes a port — a BLANK port silently saves as 0 (not proxied). #}
+                {# The default port is filled in, so enabling the proxy saves one. #}
                 <td><input aria-label="Port" name="port" type="number" min="0" max="65535"
                      value="{{ sw.cfg.port or sw.suggested_port }}" autocomplete="off"></td>
                 <td class="dphelp muted">{% if sw.suggested_port %}default {{ sw.suggested_port }}{% else %}{{ sw.suggested_note }}{% endif %}; 0 = not proxied; ≥ 1024</td>
@@ -68,6 +66,6 @@
           </section>
           <button type="submit">Apply</button>
         </form>
-        {{ result_slot('stack-webserver-' ~ sw.page_id ~ '--settings') }}{# F28: the route's own address #}
+        {{ result_slot('stack-webserver-' ~ sw.page_id ~ '--settings') }}
       </div>
     </details>
