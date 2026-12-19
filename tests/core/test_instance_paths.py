@@ -42,7 +42,7 @@ TOKENS = ("{instance_dir}", "{instance_suffix}")
 def _bare(text: str) -> bool:
     if text.startswith("/dev/shm/"):
         return "{instance_suffix}" not in text or "{instance_dir}" in text
-    return bool(RUNTIME_BARE.search(DAEMON_SOCKET.sub("", text)))
+    return not DAEMON_SOCKET.fullmatch(text) and bool(RUNTIME_BARE.search(text))
 
 
 INSTANCES = [commands.TEMPLATE] + [commands.Instance(rid) for rid in ("r1", "r12", "r2", "r21", "r9", "r99", "r3")]
