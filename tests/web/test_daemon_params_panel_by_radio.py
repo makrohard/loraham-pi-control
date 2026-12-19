@@ -144,3 +144,15 @@ def test_apply_for_a_radio_without_a_band_uses_the_radios_band(tmp_path):
     svc.apply_daemon_params("daemon", rid="r3")
     freq = [p.partition(b"=")[2] for _path, p in fake.sent if p.partition(b"=")[0] == b"SET FREQ"]
     assert {path for path, _p in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and freq and b"433" not in freq[0]
+
+
+@pytest.mark.parametrize("stack_id", ["meshcore", "reticulum"])
+@pytest.mark.parametrize("page_radio, shown", [("r4", "r5"), ("r5", "r5"), ("r6", "r6"), ("r7", "r5")])
+def test_the_entry_shows_the_page_radio_or_the_stacks_own_when_that_one_cannot_run_it(web, tmp_path, stack_id, page_radio, shown):
+    radios_fixture.write(tmp_path, (radios.Radio("r4", "low", "uputronics", "433", ce="ce0"),
+                                    radios.Radio("r5", "high", "uputronics", "868", ce="ce1"),
+                                    radios.Radio("r6", "stick", "meshstick-1262", "868", usb_serial="MS654321"),
+                                    radios.Radio("r7", "off", "meshstick-1262", "868", usb_serial="MS654322", enabled=False)))
+    page = parse(web(system=FakeSystem().system).get(f"/stacks?dp={stack_id}&radio={page_radio}").get_data(as_text=True))
+    forms = page.find("form", action=f"/stacks/{stack_id}/daemon-params")
+    assert [page.within(f).field_default("radio") for f in forms] == [shown]

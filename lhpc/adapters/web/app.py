@@ -2314,14 +2314,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return band
 
     def _dp_rid(stack_id: str, radios: list, inst=None) -> str:
-        """W3, K8d (DEC-W384az): the radio a stack's daemon panel shows and saves: the page radio; without one, for the
-        daemon's own panel its first enabled radio of `radios` (view_radios), for a client stack's the shown instance's,
-        else its first radio able to run it; never a band's (G1-W3 N3)."""
-        if rid := _view_rid(stack_id, ""):
-            return rid
+        """The radio a stack's daemon panel shows and saves. The daemon's own: the page radio, else its first enabled
+        radio of `radios` (view_radios). A client stack's: the radio of `inst`, its instance on the page radio, when the
+        stack can run there, else its first radio able to run it. Never a band's."""
         if service._is_daemon_target(stack_id):
-            return radios[0][0] if radios else ""
-        return inst.rid if inst is not None and inst.rid else next(iter(_instances.radios_able(service, stack_id)), "")
+            return _view_rid(stack_id, "") or (radios[0][0] if radios else "")
+        able = _instances.radios_able(service, stack_id)
+        return inst.rid if inst is not None and inst.rid in able else next(iter(able), "")
 
     def _view_rid(stack_id: str, band: str) -> str:
         """The radio a stack's daemon panel shows: the page radio (W2's one selector, `?radio=rN`, every stack's panel:
