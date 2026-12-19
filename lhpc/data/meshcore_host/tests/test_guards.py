@@ -261,39 +261,67 @@ def test_a_write_touching_lhpcs_marker_block_is_an_owned_change(mode, updates):
     assert not guards.changes_owned(conf, {"mesh": {"default_region": "uk"}}, "patch", True, KEY)
 
 
-def test_every_field_the_pinned_radio_route_reads_is_classified():
-    """gate 1 5l F3: the pinned `update_radio_config` reads exactly the classified fields; a repin
-    that adds one fails here until it is classified LHPC's or the user's.
+class _Request:
+    """A request body that knows only `in`, `get` and `[]`, and records every field asked for: any
+    other way to read it (a loop, `items()`, a copy) raises instead of going unseen."""
 
-    Rule-1 exception (tests/README.md): an inventory of a pinned UPSTREAM method's reads; no driven
-    path can enumerate which request fields a method reads. It covers the direct reads (`"x" in
-    data`, `data.get("x")`, `data["x"]`); a read through a variable (a list or set of names, as the
-    route's own `radio_fields`) is caught by the source digest of the next test instead."""
+    def __init__(self, fields):
+        self._fields, self.read = fields, set()
+
+    def __contains__(self, key):
+        self.read.add(key)
+        return key in self._fields
+
+    def get(self, key, default=None):
+        self.read.add(key)
+        return self._fields.get(key, default)
+
+    def __getitem__(self, key):
+        self.read.add(key)
+        return self._fields[key]
+
+
+def test_the_radio_route_reads_only_classified_fields(monkeypatch):
+    """openHop's `update_radio_config`, called with an empty request, with every user field and with
+    every user and radio field: it reads exactly the classified fields, stores a radio field with
+    the conversion the guard compares with, and never touches a radio value the request does not
+    name. An openHop whose route reads one more field fails here until it is classified."""
     pytest.importorskip("repeater.main")
-    import inspect
-    import re
+    from types import SimpleNamespace
 
+    import cherrypy
     from repeater.web.api_endpoints import APIEndpoints
-    src = inspect.getsource(APIEndpoints.update_radio_config)  # rule-1 exception
-    read = set(re.findall(r'"(\w+)" in data', src)) | set(re.findall(r'data\.get\("(\w+)"', src)) \
-        | set(re.findall(r'data\["(\w+)"\]', src))
-    classified = set(guards.RADIO_FIELDS) | set(guards.RADIO_ROUTE_REMOVED) \
-        | set(guards.RADIO_ROUTE_USER) | {"radio_id"}
+
+    def call(fields):
+        api = object.__new__(APIEndpoints)
+        api.config = _conf()
+        api.config_manager = SimpleNamespace(
+            update_and_save=lambda **kw: {"saved": True, "live_updated": True})
+        api._set_cors_headers = lambda: None
+        body = _Request(fields)
+        monkeypatch.setattr(cherrypy, "request", SimpleNamespace(method="POST", json=body))
+        return api.update_radio_config(), body.read, api.config["radio"]
+
+    user = {"tx_delay_factor": 1, "direct_tx_delay_factor": 1, "rx_delay_base": 1, "node_name": "R",
+            "owner_info": "o", "latitude": 1, "longitude": 1, "max_flood_hops": 3,
+            "flood_advert_interval_hours": 3, "advert_interval_minutes": 1,
+            "direct_advert_interval_hours": 1, "path_hash_mode": 1, "loop_detect": "off"}
+    radio = {"frequency": "868100000.4", "tx_power": "10", "bandwidth": "125000.0",
+             "spreading_factor": "7", "coding_rate": "5", "preamble_length": "32.0"}
+    assert set(user) == set(guards.RADIO_ROUTE_USER) and set(radio) == set(guards.RADIO_FIELDS)
+    classified = {*user, *radio, *guards.RADIO_ROUTE_REMOVED, "radio_id"}
+
+    _answer, read, stored = call({})
+    assert read == classified and stored == _conf()["radio"]
+
+    answer, _read, stored = call(user)
+    assert answer["success"], answer
+    assert stored == _conf()["radio"]
+
+    answer, read, stored = call(user | radio)
+    assert answer["success"], answer
     assert read == classified
-
-
-def test_the_classified_radio_route_is_the_pinned_one():
-    """gate 1 5m F1: the classification above holds for exactly this version of the route; any
-    change at a repin (a new field read through a variable included) fails here until the route
-    is re-classified and RADIO_ROUTE_SOURCE updated. Rule-1 exception: see the test above."""
-    pytest.importorskip("repeater.main")
-    import hashlib
-    import inspect
-    import textwrap
-
-    from repeater.web.api_endpoints import APIEndpoints
-    src = textwrap.dedent(inspect.getsource(APIEndpoints.update_radio_config))  # rule-1 exception
-    assert hashlib.sha256(src.encode()).hexdigest()[:16] == guards.RADIO_ROUTE_SOURCE
+    assert stored == {key: guards.RADIO_FIELDS[key](value) for key, value in radio.items()}
 
 
 def test_a_failing_upstream_open_releases_the_slot_at_once(installed, monkeypatch):

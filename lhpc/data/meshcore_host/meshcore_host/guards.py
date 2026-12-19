@@ -40,11 +40,8 @@ CLI_REFUSED = {
 # LHPC's: the radio fields, compared after upstream's own coercion (a value that does not coerce
 # is refused), and the `kiss` fields (LHPC removes that section, so any value changes it). The
 # user's: the rest. `radio_id` is refused unless absent, None or blank (radios[] are not LHPC's
-# model). The classification holds for ONE version of the route: RADIO_ROUTE_SOURCE is the sha256
-# (first 16 hex) of its dedented source at the pin, and a host test fails on any other source, so
-# a repin that changes the route at all is re-classified (reads through variables included) before
-# the digest is updated. A second test checks the direct reads against the classification.
-RADIO_ROUTE_SOURCE = "2196790eea3fd0f3"        # openhop_repeater b544ddd5, update_radio_config
+# model). `test_the_radio_route_reads_only_classified_fields` calls the route and fails when it
+# reads another field.
 RADIO_FIELDS = {"frequency": lambda v: round(float(v)), "tx_power": int,
                 "bandwidth": lambda v: int(float(v)), "spreading_factor": int, "coding_rate": int,
                 "preamble_length": lambda v: int(float(v))}
