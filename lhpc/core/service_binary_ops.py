@@ -579,7 +579,7 @@ class BinaryOpsMixin:
                 pass                   # non-empty, shared, or already gone — leave it
 
     def _sweep_binary_staging(self) -> None:
-        """Remove staging directories a killed install left (a failed one removes its own)."""
+        """Remove stale staging directories. Only under the binary operation locks: they keep a running install out."""
         try:
             base = self._paths.under("state")
         except (PathContainmentError, ValueError):
