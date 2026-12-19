@@ -1024,7 +1024,7 @@ def test_a_sideband_that_lost_the_plugin_gets_it_back_in_an_owner_only_config(si
     assert sideband.files() == ["primary_identity", "sideband_config"]
 
 
-@pytest.mark.parametrize("mode, kept", [(0o644, 0o600), (0o400, 0o400)])
+@pytest.mark.parametrize("mode, kept", [(0o644, 0o600), (0o400, 0o400)], ids=["0644", "0400-control"])
 @pytest.mark.parametrize("folder", ["LHPC's", "/mnt/mine"])
 def test_a_sideband_config_that_needs_no_change_becomes_owner_only_and_keeps_its_contents(sideband, folder, mode, kept):
     path = sideband.storage / "sideband_config"
