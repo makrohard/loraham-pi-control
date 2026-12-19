@@ -1604,9 +1604,9 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
         except AdmissionRefused as _a:
             _adm_stack.close()
             return admission_refusal(_a)
-        except reslock.ResourceBusy:
+        except reslock.ResourceBusy as busy:
             _adm_stack.close()
-            return ActionResult(False, "A task is starting right now — retry the install.", data={"contended": True},
+            return ActionResult(False, busy.message("A task is starting right now — retry the install."), data={"contended": True},
                                 next_commands=[f"lhpc install {stack_id + ' ' if stack_id else ''}--source {source} --yes"])
         # An install re-adopts source trees, which can replace the template the MeshCore
         # identity may still live in. Copy it out before the first adoption — after every

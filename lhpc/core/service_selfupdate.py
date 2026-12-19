@@ -449,9 +449,9 @@ class SelfUpdateOpsMixin:
                     return self._self_update_locked(force, before_advance=stop_console)
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
-        except reslock.ResourceBusy:
-            return ActionResult(False, "A task is starting right now — try the "
-                                "update again shortly.", data={"contended": True},
+        except reslock.ResourceBusy as busy:
+            return ActionResult(False, busy.message("A task is starting right now — try the "
+                                "update again shortly."), data={"contended": True},
                                 next_commands=["lhpc self-update --apply"])
         except selfupdate.ControllerRuntimeBusy:
             return ActionResult(
@@ -749,9 +749,9 @@ class SelfUpdateOpsMixin:
                 return self._operator_outcome(res, restarted=True)
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
-        except reslock.ResourceBusy:
-            return ActionResult(False, "A task is starting right now — retry the "
-                                "update.", data={"contended": True},
+        except reslock.ResourceBusy as busy:
+            return ActionResult(False, busy.message("A task is starting right now — retry the "
+                                "update."), data={"contended": True},
                                 next_commands=["lhpc self-update --apply"])
 
     @staticmethod
@@ -1088,9 +1088,9 @@ class SelfUpdateOpsMixin:
         with contextlib.ExitStack() as adm:
             try:
                 self._acquire_key(adm, self.ADMISSION_KEY, "self-update-trigger", "")
-            except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now — retry "
-                                    "the update.", data={"contended": True},
+            except reslock.ResourceBusy as busy:
+                return ActionResult(False, busy.message("A task is starting right now — retry "
+                                    "the update."), data={"contended": True},
                                     next_commands=["lhpc self-update --apply"])
             except AdmissionRefused as _adm:
                 # The power-pending gate lives INSIDE _acquire_key (one choke point): a
@@ -1151,9 +1151,9 @@ class SelfUpdateOpsMixin:
         with contextlib.ExitStack() as adm:
             try:
                 self._admit_raw(adm, "self-update-helper")
-            except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now — the "
-                                    "update helper will retry on the next request.", data={"contended": True},
+            except reslock.ResourceBusy as busy:
+                return ActionResult(False, busy.message("A task is starting right now — the "
+                                    "update helper will retry on the next request."), data={"contended": True},
                                     details=["  nothing to run here — the update helper takes the "
                                              "next request; click Update again in a moment"])
             return self._self_update_run_service_locked()

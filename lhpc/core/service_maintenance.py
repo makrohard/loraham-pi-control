@@ -1914,9 +1914,9 @@ class MaintenanceOpsMixin:
         with contextlib.ExitStack() as adm:
             try:
                 self._acquire_key(adm, self.ADMISSION_KEY, "uninstall-prep", "")
-            except reslock.ResourceBusy:
-                return ActionResult(False, "A task is starting right now — "
-                                    "retry the uninstall.", data={"prep_blocked": "busy"})
+            except reslock.ResourceBusy as busy:
+                return ActionResult(False, busy.message("A task is starting right now — "
+                                    "retry the uninstall."), data={"prep_blocked": "busy"})
             except AdmissionRefused as _adm:
                 # The power-pending gate lives INSIDE _acquire_key (one choke point): a
                 # reboot/shutdown in flight must not admit an uninstall it would kill.

@@ -16,6 +16,7 @@
 - Install and self-update work on a system whose Python `packaging` is older than 24.2.
 - A start refused for a missing callsign or name links to the field to fill in.
 - Home: a newly added radio's card goes first.
+- A start, build or update blocked by a running auto-install says so and since when.
 
 ## 0.16.13
 

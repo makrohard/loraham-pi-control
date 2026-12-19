@@ -5,10 +5,12 @@ and does NOT gate stop (needed to quiesce during uninstall). A second Controller
 root contends on the same flock."""
 
 
+import contextlib
 import threading
+import time
 import pytest
 from pathlib import Path
-from lhpc.core import updater_units
+from lhpc.core import reslock, updater_units
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -221,6 +223,57 @@ def held_admission(tmp_path, monkeypatch):
     yield b
     release.set()
     t.join(5)
+
+
+@pytest.fixture
+def held_as(tmp_path, monkeypatch):
+    """`held_as(op, target)` takes the real task lock as `op` from a second service and returns
+    (the contending service, the record's start time as HH:MM)."""
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.0)
+    a, b = _svc(tmp_path), _svc(tmp_path)
+    with contextlib.ExitStack() as stack:
+        def take(op, target=""):
+            since = 1_766_100_000.0
+            stack.enter_context(reslock.operation_lock(a._paths, a.ADMISSION_KEY, op, target, stamp=since))
+            return b, time.strftime("%H:%M", time.localtime(since))
+        yield take
+
+
+# The ways to ask for a task while another one holds the task lock, and the text each answers with
+# (the console's update button: tests/install/test_selfupdate_service.py).
+BLOCKED = {
+    "web-start": lambda s: s.spawn_start_job("start", "daemon")[2],
+    "web-build": lambda s: s.spawn_web_job("build", "daemon")[2],
+    "install": lambda s: s.install("daemon", apply=True).summary,
+    "auto-install": lambda s: s.auto_install(apply=True, emit=lambda *_: None).summary,
+    "self-update": lambda s: s.self_update_apply().summary,
+    "self-update-operator": lambda s: s.self_update_apply_operator().summary,
+    "self-update-helper": lambda s: s.self_update_run_service().summary,
+    "uninstall-prep": lambda s: s.controller_uninstall_prep().summary,
+}
+
+
+@pytest.mark.parametrize("ask", BLOCKED.values(), ids=BLOCKED)
+def test_a_task_blocked_by_auto_install_names_it_and_since_when(held_as, ask):
+    svc, since = held_as("auto-install")
+    said = ask(svc)
+    assert f"auto-install running since {since}" in said and "retry" not in said, said
+
+
+@pytest.mark.parametrize("ask", BLOCKED.values(), ids=BLOCKED)
+def test_a_task_blocked_by_a_job_being_started_keeps_its_retry_text(held_as, ask):
+    svc, _since = held_as("web-job", "daemon")
+    said = ask(svc)
+    assert "task is starting right now" in said and "running since" not in said, said
+
+
+@pytest.mark.parametrize(("op", "target", "named"), [
+    ("build", "src/daemon", "build of 'src/daemon' running since"),
+    ("update", "", "update running since"),
+    ("auto-install-spawn", "", "auto-install running since")])
+def test_a_blocked_start_names_the_task_and_its_target(held_as, op, target, named):
+    svc, since = held_as(op, target)
+    assert f"{named} {since}" in BLOCKED["web-start"](svc)
 
 
 def test_install_contends_typed(held_admission):

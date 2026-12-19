@@ -44,6 +44,19 @@ class ResourceBusy(Exception):
         pid = self.holder.get("pid", "?")
         super().__init__(f"resource '{key}' is busy: {op} on '{tgt}' (pid {pid})")
 
+    def message(self, retry: str) -> str:
+        """The text of a task refused on the task lock: the running operation and since when (local
+        time), from the lock record; `retry` while a job is just being started (`web-job`) or without
+        a record."""
+        op, target, since = (self.holder.get(k) for k in ("operation", "target", "acquired"))
+        if not op or op == "web-job" or not since:
+            return retry
+        at = time.strftime("%H:%M", time.localtime(since))
+        if op in ("auto-install", "auto-install-spawn"):
+            return f"auto-install running since {at} — starts are blocked until it finishes"
+        of = f" of '{target}'" if target else ""
+        return f"{op}{of} running since {at} — wait until it finishes"
+
 
 def canonical_key(resource_key: str) -> str:
     """Normalise a resource key to one stable, filename-safe lock id (no separators,

@@ -12,6 +12,7 @@ import gitrepo
 from htmlq import parse
 from selfupdate_fakes import WEB_INACTIVE, frozen_budget
 import pytest
+from lhpc.core import reslock
 from lhpc.core import selfupdate
 from lhpc.core import updater_units
 from lhpc.core.paths import Paths
@@ -95,6 +96,18 @@ def test_trigger_refuses_foreground_process(tmp_path, monkeypatch, op_svc):
     _seed_available(tmp_path, ok=True, status="ok", reason="ok", checked_at=1)
     r = svc.self_update_trigger()
     assert not r.ok and r.data.get("not_managed")
+    assert not (tmp_path / "state" / "selfupdate.request").exists()
+
+
+@pytest.mark.parametrize(("holder", "says"), [("auto-install", "auto-install running since"),
+                                              ("web-job", "task is starting right now")])
+def test_trigger_names_the_auto_install_that_blocks_it(tmp_path, monkeypatch, op_svc, holder, says):
+    svc, _fake = op_svc(units=True, invocation=True)
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    _seed_available(tmp_path, ok=True, status="ok", reason="ok", checked_at=1)
+    with reslock.operation_lock(svc._paths, svc.ADMISSION_KEY, holder):
+        r = svc.self_update_trigger()
+    assert not r.ok and says in r.summary, r.summary
     assert not (tmp_path / "state" / "selfupdate.request").exists()
 
 

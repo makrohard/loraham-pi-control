@@ -144,9 +144,9 @@ class JobsOpsMixin:
         except AdmissionRefused as _adm:
             _adm_stack.close()
             return None, "blocked", _adm.reason
-        except reslock.ResourceBusy:
+        except reslock.ResourceBusy as busy:
             _adm_stack.close()
-            return None, "blocked", "a task is starting right now — retry"
+            return None, "blocked", busy.message("a task is starting right now — retry")
         try:
             _sid = self.stack_of(target) or target
             if op == "install":
@@ -385,9 +385,9 @@ class JobsOpsMixin:
             return None, "admission_blocked", " ".join(
                 [res.summary, *(f"Next: {c}" for c in res.next_commands),
                  *(d.strip() for d in res.details)])
-        except reslock.ResourceBusy:
+        except reslock.ResourceBusy as busy:
             _adm.close()
-            return None, "blocked", "a task is starting right now — retry"
+            return None, "blocked", busy.message("a task is starting right now — retry")
         try:
             name = f"web-{op}-{target}" + (f"-{rid}" if rid else "")
             log, aid = name + ".log", uuid.uuid4().hex

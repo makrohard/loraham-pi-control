@@ -1003,10 +1003,10 @@ class AutoInstallOpsMixin:
         except AdmissionRefused as _adm:
             _adm_stack.close()
             return admission_refusal(_adm)
-        except reslock.ResourceBusy:
+        except reslock.ResourceBusy as busy:
             _adm_stack.close()
-            return ActionResult(False, "A task is starting right now — retry the "
-                                "auto-install.", data={"contended": True})
+            return ActionResult(False, busy.message("A task is starting right now — retry the "
+                                "auto-install."), data={"contended": True})
         claim_err = self._auto_install_claim(run_id)
         if claim_err:
             _adm_stack.close()
