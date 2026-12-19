@@ -134,7 +134,7 @@ ignore = [
     # Intentional patterns / false positives for a system-orchestration tool — the reason ruff's
     # own curated default leaves these off. Each is a deliberate design choice, not a latent bug:
     "S101",   # `assert` for an internal invariant (not user-input validation)
-    "S108",   # `/tmp/loraconf…` is the daemon's FIXED CONF-socket protocol path, not a temp file
+    "S108",   # fixed paths, not temp files: the display's socket folder `/tmp/.X11-unix`, a tmpfs to refuse, test values
     "S310",   # the binary channel opens only sha256-verified HTTPS URLs (scheme is checked)
     "S404",   # subprocess IS the point of an installer/orchestrator
     "S603",   # subprocess calls are argv-list (no shell); inputs are controlled

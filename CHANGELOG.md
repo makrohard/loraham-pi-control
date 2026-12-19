@@ -13,6 +13,8 @@ How to fix
 
 - Upgrading from 0.16.14: restart each running stack on each of its radios once
   (`lhpc stack restart <stack>@<radio>`; where Graywolf runs, restart only Graywolf, not KISS), or reboot.
+- Only if you typed a `/tmp` path into a stack's daemon socket setting: first set it to the default that
+  `lhpc config <stack>@<radio>` lists. An empty field is not the default.
 
 ## 0.16.14
 

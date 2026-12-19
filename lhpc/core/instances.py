@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 
-from . import commands, known_bands, platforms, radio_models, radios, resources
+from . import commands, platforms, radio_models, radios, resources
 
 
 def stack_bands(stack) -> tuple:
@@ -1209,30 +1209,20 @@ def unclaimed(svc, comp, table=None, procs=None) -> bool:
     return bool(unclaimed_pids(svc, comp, table, procs))
 
 
-_BAND_SOCKET = re.compile(r"/tmp/lora[a-z]*([0-9]+)\.sock")    # a 0.13 per-band socket in an argv (a known band)
-
-
-def _socket_bands(argv) -> set:
-    """The bands of the 0.13 per-band sockets an argv names."""
-    return {m.group(1) for t in argv if (m := _BAND_SOCKET.search(t)) and known_bands.is_known(m.group(1))}
-
-def unclaimed_pids(svc, comp, table=None, procs=None, band: str = "") -> list:
-    """The pids of `unclaimed`: a process of the spec no instance's record or token claims (an older argv too: a
-    0.13 band socket is no instance's token). `band`: one whose argv names ANOTHER band's 0.13 socket is not counted
-    (G1-K8A 6: a stop of an instance on 433 never names a leftover of 868)."""
+def unclaimed_pids(svc, comp, table=None, procs=None) -> list:
+    """The pids of `unclaimed`: a process of the spec no instance's record or token claims, an older argv included."""
     from .probes.process import matches
     table = svc._system.procfs.cmdlines() if table is None else table
     procs = instance_processes(svc, table) if procs is None else procs
     claimed = {p for _s, _r, c, p in procs if c == comp.id}
-    return sorted(p for p, a in table.items() if p not in claimed and matches(comp.process, a, None)
-                  and not (band and _socket_bands(a) and band not in _socket_bands(a)))   # G1-K8A-RE A: another band's ONLY
+    return sorted(p for p, a in table.items() if p not in claimed and matches(comp.process, a, None))
 
 
 def orphan_note(svc, comp, inst, own_pid=None) -> str:
-    """K8 (G1-K8A 5/6, -RE 6): what a named stop of `inst` reports about unclaimed processes of `comp`'s spec on its
-    band, "" when there are none. Another radio able to run the stack on that band makes such a process's radio
-    unknown: it is named for checking, never with a kill instruction."""
-    pids = [p for p in unclaimed_pids(svc, comp, band=inst.band) if p != own_pid]
+    """K8 (G1-K8A 5/6, -RE 6): what a named stop of `inst` reports about unclaimed processes of `comp`'s spec, ""
+    when there are none. Another radio able to run the stack on `inst`'s band makes such a process's radio unknown:
+    it is named for checking, never with a kill instruction."""
+    pids = [p for p in unclaimed_pids(svc, comp) if p != own_pid]
     if not pids:
         return ""
     head, rids = "a matching process is running but no instance claims it — ", \

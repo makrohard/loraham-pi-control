@@ -4,7 +4,7 @@ import dataclasses
 
 import radios_fixture
 
-from lhpc.core import config, daemon_control, daemon_params, instances, known_bands, radio_daemon, radio_models, radios
+from lhpc.core import config, daemon_control, daemon_params, known_bands, radio_daemon, radio_models, radios
 from lhpc.core import resources
 from lhpc.core import validators
 from lhpc.core.manifest import load_manifest
@@ -72,14 +72,12 @@ def test_a_third_band_in_the_one_list_reaches_validators_claims_and_the_daemon_a
     p = radio_daemon.parse_daemon_proc(7, ["/x/loraham_daemon", "--radio", "915"])
     assert (p.kind, p.band) == ("no-id", "915")
     assert daemon_control.conf_socket(FakeSystem().system, "915").endswith("loraconf915.sock")
-    assert instances._socket_bands(["--sock", "/tmp/loraconf915.sock"]) == {"915"}     # a 0.13 per-band socket
 
 
 def test_without_the_patch_a_third_band_is_refused_everywhere():
     # the control: the same calls refuse "915" while the list holds 433 and 868 only
     assert resources.radio_band("loraham.radio.915") == ""
     assert radio_daemon.parse_daemon_proc(7, ["/x/loraham_daemon", "--radio", "915"]).kind == "unknown"
-    assert instances._socket_bands(["--sock", "/tmp/loraconf915.sock"]) == set()
     try:
         validators.band("915")
     except validators.ValidationError as e:

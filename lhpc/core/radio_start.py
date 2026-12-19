@@ -1297,14 +1297,14 @@ def daemon_key(svc, band: str) -> str:
 
 def socket_key(paths, band: str) -> str:
     """The key of a band's daemon SOCKETS (CONF and data): the rid of the band's one enabled radio when the hardware
-    list resolves the band (stage L5, `loraconf-<rid>.sock`); the band itself only when there is NO hardware list (a
-    0.13.x daemon's `loraconf<band>.sock`, the upgrade case); "" — no socket at all — when a list exists and does not
-    resolve the band to one radio (two enabled radios, none, or an invalid list: ledger L27), so no read and no SET
-    ever reaches the 0.13.x band form there. A key that is not a band passes through (a radio id)."""
+    list resolves the band (stage L5, `loraconf-<rid>.sock`); the band itself only when there is NO hardware list
+    (`loraconf<band>.sock`, which a systemd daemon started without `--id` has in /run/loraham); "" — no socket at all —
+    when a list exists and does not resolve the band to one radio (two enabled radios, none, or an invalid list: ledger
+    L27), so no read and no SET ever reaches the band form there. A key that is not a band passes through (a radio id)."""
     if not known_bands.is_known(band):
         return band
     state = radios.load(paths)
-    if state.kind == radios.ABSENT:                      # no hardware list: a 0.13.x daemon's band socket
+    if state.kind == radios.ABSENT:                      # no hardware list: the band socket
         return band
     t = radio_daemon.resolve_target(state, radio_models.load(), lambda _r, _m: True, band=band)
     return t.rid if t.outcome == "proceed" else ""
