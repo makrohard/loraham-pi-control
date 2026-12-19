@@ -7,7 +7,7 @@
 - Sideband: the location plugin is enabled from the first start.
 - MeshCom runs on Espressif QEMU esp-develop-9.2.2-20261109; its source build accepts an older system meson. Run
   `lhpc update meshcom --yes`.
-- MeshCore: the GPS file for openHop is never written through a planted link.
+- MeshCore: the GPS file for openHop is never written through a planted link. Run `lhpc build meshcore --yes`.
 - KISS: the firewall page lists KISS when its allow-list is open and "Bind host" is empty. With LHPC's firewall on,
   apply it again after the update, ticking KISS for network access; until then that KISS and its Graywolf do not start.
 - KISS: "Bind host" works now; empty (the default) follows the allow-list, as before. An address you saved there
