@@ -3343,10 +3343,9 @@ def test_an_absent_listener_never_claims_reachability(tmp_path):
     # so it must not contribute "a no-auth port is reachable" wording.
     svc = _svc(tmp_path)
     absent = {"kind": "port", "exposure": {"level": "warn", "label": "LAN"},
-              "warn_reason": "", "live_scope": "absent"}
+              "warn_reason": "", "live_scope": "absent", "in_summary": False}
     p = svc.security_pill([absent])
-    assert p["label"] != "lan-exposed", "an absent listener must not read as restricted exposure"
-    assert "restricted to allowed sources" not in p["title"]
+    assert p["level"] == "ok" and p["label"] != "lan-exposed"
 
 
 # ---- production /proc/net/tcp6 evidence reaches the coverage rule in the right shape -------
@@ -3386,7 +3385,8 @@ def test_other_ipv6_forms_stay_conservative():
 
 def _row(port, level, live_scope, warn_reason):
     return {"kind": "port", "port": port, "live_scope": live_scope,
-            "exposure": {"level": level, "label": "LAN"}, "warn_reason": warn_reason}
+            "exposure": {"level": level, "label": "LAN"}, "warn_reason": warn_reason,
+            "in_summary": live_scope != "absent"}
 
 
 def test_an_absent_raw_listener_contributes_no_exposure_at_all(tmp_path):

@@ -1095,6 +1095,8 @@ class WebserverOpsMixin:
            red. The SAVED allow-list is NOT running enforcement: the process keeps its launch-time
            policy until it restarts, so the allow-list colours only an endpoint with NO live
            listener, where it is plainly desired-config information.
+        4. WHOSE SOCKET — `listeners.port_holder`. A row on another process's socket is `foreign` and reads as
+           `listeners.held_by_other` says. `security_pill` counts only the rows with `in_summary`.
 
         `restart_required` and `logs_component` still key off the allow-list control, so the set
         of services with a log link and a restart hint is unchanged.
@@ -1108,12 +1110,22 @@ class WebserverOpsMixin:
         pids = instances.instance_pids(self, stk.id, inst, comp.id, get_argvs, comp_state.pids or ()) if live else []
         port, verified = self._endpoint_live_port(comp, ep, pids, get_argvs)
 
+        holder = own_bind = ""                       # own_bind: the stack's own bind beyond loopback, in words
+        bind_host = self._endpoint_bind_host(stk.id, comp, ep, inst)
+        if bind_host is not None and not self.scope_is_loopback({"addr": str(bind_host).strip()}):
+            # Configured non-loopback (or unparseable/`::`): never presented as local, even while it is down.
+            own_bind = "LAN" if level == "ok" else label
+
         def row(port_shown, live_scope, level, label, warn_reason):
+            in_summary = live_scope != "absent"
+            if holder == "other":
+                warn_reason, (level, label, in_summary) = "foreign", _listener_inv.held_by_other(level, own_bind)
             return {"kind": "port", **_ws.raw_link(stk, comp, inst, pages), "sid": stk.id, "port": str(port_shown),   # U3 (K2)
                     **_ws.bind_fields(self.listener_scopes(port, listeners), live_scope in ("loopback", "exposed")),
                     "scheme": ep.scheme or "tcp", "live_scope": live_scope,
                     "exposure": {"level": level, "label": label},
-                    "warn_reason": warn_reason,
+                    "warn_reason": warn_reason, "in_summary": in_summary,
+                    "foreign": holder == "other", "owner_unknown": holder == "unknown",
                     "restart_required": bool(self.restart_required(stk.id)) if has_bind else False,
                     "logs_component": comp.id if has_bind else None}
 
@@ -1126,13 +1138,10 @@ class WebserverOpsMixin:
         if not scopes:
             # Nothing is listening on it. The allow-list is all there is to show, and an absent
             # listener contributes no reachability at all to the summary.
-            bind_host = self._endpoint_bind_host(stk.id, comp, ep, inst)
-            if (level == "ok" and bind_host is not None
-                    and not self.scope_is_loopback({"addr": str(bind_host).strip()})):
-                # The configured bind host is non-loopback (or unparseable/`::`) — do not
-                # present it as local even while it is down.
-                level, label = "warn", "LAN"
+            if level == "ok" and own_bind:
+                level, label = "warn", own_bind
             return row(port or static, "absent", level, label, "")
+        holder = _listener_inv.port_holder(self, port, listeners, get_argvs)
         if all(self.scope_is_loopback(s) for s in scopes):
             return row(port, "loopback", "ok", "local", "")
         # Live and reachable off-box, with no authentication in front of it.

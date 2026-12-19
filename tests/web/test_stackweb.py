@@ -2450,6 +2450,12 @@ def _mc_listener(ip, inode=1):
     return {"family": "ipv4", "ip": ip, "port": 18083, "inode": inode}
 
 
+def _held_by_another_program(monkeypatch, *inodes):
+    """The sockets `inodes` belong to a process that matches no LHPC component."""
+    monkeypatch.setattr(FakeSystem, "socket_owners", lambda self, budget_s: {i: {777} for i in inodes})
+    monkeypatch.setattr(FakeSystem, "cmdlines", lambda self: {777: ["/usr/bin/other-service"]})
+
+
 def _box_lines(c):
     """(name, its href, the line's element) of every Home Webserver box line but the console's."""
     r = c.get("/")
@@ -2642,6 +2648,44 @@ def test_a_stopped_instance_whose_direct_web_ui_still_listens_keeps_its_line_mar
     r2 = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
     assert [box.within(line).find("span", **{"data-state": "instance-stopped"}) != [] for line in r2] == [True]
     assert "MeshCom (QEMU) @r1" in [n for n, _h, _l in lines]
+
+
+@pytest.mark.parametrize("ips", [("0.0.0.0",), ("127.0.0.1", "192.168.1.5")], ids=["one-line", "two-lines"])
+def test_another_programs_listener_on_a_pages_port_gets_no_link(tmp_path, monkeypatch, web, ips):
+    svc = _meshcom_box(tmp_path, monkeypatch, [_mc_listener(ip, n) for n, ip in enumerate(ips, 1)])
+    _doc, box, _lines = _box_lines(web(service_factory=lambda: svc))
+    assert box.find("a", class_="iface-web")                           # LHPC's own, or not known: the page's address
+    svc = _meshcom_box(tmp_path, monkeypatch, [_mc_listener(ip, n) for n, ip in enumerate(ips, 1)])
+    _held_by_another_program(monkeypatch, 1, 2)
+    _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
+    assert box.find("a", class_="iface-web") == []
+    page = box.within(lines[0][2])
+    assert [(a.text.strip(), a["href"]) for a in page.find("a", class_="wsurl")] == [("not proxied", lines[0][1])]
+    assert ["held by another process" in a.text for a in box.find("span", class_="wsaddr")] == [True]
+
+
+def test_a_stopped_instances_page_does_not_listen_when_another_program_has_its_port(tmp_path, monkeypatch, web):
+    svc = _meshcom_box(tmp_path, monkeypatch, [_mc_listener("127.0.0.1"), _mc_listener("127.0.0.1", 4) | {"port": 18216}])
+    _held_by_another_program(monkeypatch, 4)
+    _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
+    [r2] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
+    [pill] = box.within(r2).find("span", **{"data-state": "instance-stopped"})
+    assert "listens" not in pill["title"]
+    assert box.within(r2).find("a", class_="iface-web") == []
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["own-or-not-known", "another-program"])
+def test_the_page_of_a_disabled_radio_is_served_only_while_its_port_is_not_another_programs(tmp_path, monkeypatch, web, held):
+    import dataclasses
+    svc = _meshcom_box(tmp_path, monkeypatch, [_mc_listener("127.0.0.1"), _mc_listener("127.0.0.1", 4) | {"port": 18216}])
+    radios_fixture.write(tmp_path, (radios_fixture.R1, dataclasses.replace(radios_fixture.R2, enabled=False)))
+    if held:
+        _held_by_another_program(monkeypatch, 4)
+    _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
+    [r2] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
+    [pill] = box.within(r2).find("span", **{"data-state": "radio-off"})
+    assert "disabled" in pill.text
+    assert ("still served" in pill.text, "still listens" in pill["title"]) == (not held, not held)
 
 
 def test_a_stopped_instance_with_nothing_listening_stays_off_home(tmp_path, monkeypatch, web):

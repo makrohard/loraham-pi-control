@@ -56,7 +56,7 @@ def parse_endpoint(address: str) -> tuple[str, int, str | None]:
 
 # Owner-PID resolution budget: matching a listener is cheap, but resolving its owning
 # PID scans /proc/*/fd, so it is time-bounded.
-_OWNER_BUDGET_S = 0.25
+OWNER_BUDGET_S = 0.25
 
 
 def _matched_listeners(listeners, port: int, family: str | None) -> list:
@@ -91,7 +91,7 @@ def tcp_endpoint_match(system: System, address: str,
         return False, f"{address}: absent (family={fam})"
     owner_pid = None
     if resolve_owner:
-        owner_pid, _incomplete = system.procfs.owner_pid(matched[0].inode, _OWNER_BUDGET_S)
+        owner_pid, _incomplete = system.procfs.owner_pid(matched[0].inode, OWNER_BUDGET_S)
     ev = f"{address}: present (family={fam}"
     ev += f", owner_pid={owner_pid})" if owner_pid is not None else ")"
     return True, ev

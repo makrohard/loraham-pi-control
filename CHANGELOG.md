@@ -22,6 +22,8 @@ Main features
   the network. The port has no login: limit it with your firewall. The config LHPC writes keeps it on this box.
 - Meshtastic 2.8 keeps GPS on with gpsd at a loopback address (`auto`, `localhost`; not this box's LAN address): the
   node reads gpsd directly, not the LHPC feed it did not accept. Restart a running Meshtastic once after the update.
+- An open port held by another program is named as that on Home, in yellow; red stays for LHPC's own open port and for
+  one whose program LHPC cannot tell.
 
 ## 0.16.14
 

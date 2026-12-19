@@ -270,6 +270,9 @@ def home_rows(rows: list, insts, started: bool = True) -> list:
             pages.append(r)
         elif r["live"] or r["direct_scope"] not in ("absent", None, ""):
             pages.append({**r, "stopped": True})
+    others = {(r["component"], r["port"], r["rid"]) for r in rows if r["kind"] == "port" and r.get("foreign")}
+    for p in pages:                                    # another program listens where a not-proxied page would
+        p["foreign"] = not p["posture"] and (p["component"], p["direct_port"], p["rid"]) in others
     kept = {""} if running is None else running        # raw rows kept whatever their listener
     ports = [r if r["rid"] in kept or running is None else {**r, "stopped": True}
              for r in rows if r["kind"] == "port" and (r["rid"] in kept or r["live_scope"] != "absent")]

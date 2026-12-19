@@ -572,7 +572,7 @@ def launched_insts(svc, sid: str) -> list:
     (written before it) or with a bad one adds none; {} is a launch at the defaults. verify_owned runs only for such
     a record of `sid`."""
     life, out = svc._lifecycle(), {}
-    recs = svc._request_memo(("owned-inventory",), lambda: life.owned_inventory()[0])
+    recs = svc._request_memo(("owned-inventory",), life.owned_inventory)[0]
     for rec in recs:
         if rec.get("role") or not commands.is_rid(rec.get("rid")) or "bases" not in rec \
                 or (rec.get("stack") or svc.stack_of(rec.get("component", ""))) != sid:

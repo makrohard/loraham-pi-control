@@ -67,6 +67,7 @@ class Listener:
     ip: str
     port: int
     inode: int
+    uid: int | None = None      # the user the socket belongs to; None: not read
 
 
 # --- backend protocols ----------------------------------------------------
@@ -81,6 +82,7 @@ class ProcFs(Protocol):
     def cmdlines(self) -> dict[int, list[str]]: ...
     def tcp_listeners(self) -> list[Listener]: ...
     def owner_pid(self, inode: int, budget_s: float) -> tuple[int | None, bool]: ...
+    def socket_owners(self, budget_s: float) -> dict[int, set[int]]: ...
 
 
 class FileSystem(Protocol):
@@ -117,17 +119,17 @@ def parse_proc_net_tcp(text: str, family: str) -> list[Listener]:
         parts = line.split()
         if len(parts) < 10:
             continue
-        local, st, inode = parts[1], parts[3], parts[9]
+        local, st, uid, inode = parts[1], parts[3], parts[7], parts[9]
         if st != _TCP_LISTEN:
             continue
         ip_hex, _, port_hex = local.partition(":")
         try:
             port = int(port_hex, 16)
-            inode_i = int(inode)
+            inode_i, uid_i = int(inode), int(uid)
         except ValueError:
             continue
         listeners.append(
-            Listener(family=family, ip=_decode_hex_ip(ip_hex), port=port, inode=inode_i)
+            Listener(family=family, ip=_decode_hex_ip(ip_hex), port=port, inode=inode_i, uid=uid_i)
         )
     return listeners
 
@@ -582,27 +584,47 @@ class RealProcFs:
         exhausted before a definitive answer — callers must not treat that as
         "no owner".
         """
-        target = f"socket:[{inode}]"
-        deadline = time.monotonic() + budget_s
         try:
-            pids = [e for e in os.listdir("/proc") if e.isdigit()]
+            return next((pid for ino, pid in _open_sockets(budget_s) if ino == inode), None), False
         except OSError:
             return None, True
-        for entry in pids:
-            if time.monotonic() > deadline:
-                return None, True
-            fd_dir = f"/proc/{entry}/fd"
+
+    def socket_owners(self, budget_s: float) -> dict[int, set[int]]:
+        """{socket inode: the PIDs that have it open}, from one walk; a process of another user is not in it. Empty
+        when the walk did not end within the budget: part of an answer could miss a socket's second process."""
+        owners: dict[int, set[int]] = {}
+        try:
+            for inode, pid in _open_sockets(budget_s):
+                owners.setdefault(inode, set()).add(pid)
+        except OSError:
+            return {}
+        return owners
+
+
+def _open_sockets(budget_s: float):
+    """(inode, pid) of each socket a readable process has open. TimeoutError (an OSError) past the budget."""
+    deadline = time.monotonic() + budget_s
+
+    def check_time():
+        if time.monotonic() > deadline:
+            raise TimeoutError("the walk of /proc took too long")
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        check_time()
+        fd_dir = f"/proc/{entry}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            check_time()
             try:
-                fds = os.listdir(fd_dir)
+                target = os.readlink(f"{fd_dir}/{fd}")
             except OSError:
                 continue
-            for fd in fds:
-                try:
-                    if os.readlink(f"{fd_dir}/{fd}") == target:
-                        return int(entry), False
-                except OSError:
-                    continue
-        return None, False
+            if target.startswith("socket:["):
+                yield int(target[8:-1]), int(entry)
 
 
 def _read_text_or_empty(path: str) -> str:
@@ -974,6 +996,9 @@ class FakeSystem:
     def _socket(path: str) -> str:
         _root, sep, name = path.rpartition("/state/loraham/")
         return f"{FAKE_DAEMON_DIR}/{name}" if sep else path
+
+    def socket_owners(self, budget_s: float) -> dict[int, set[int]]:
+        return {} if self.owner_incomplete else {inode: {pid} for inode, pid in self.owners.items()}
 
     # FileSystem
     def exists(self, path: str) -> bool:

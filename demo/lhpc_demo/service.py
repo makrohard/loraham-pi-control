@@ -76,6 +76,9 @@ class _DemoProcfs:
         return next(((pid, False) for li, pid in self._owned().items() if li.inode == inode), None) \
             or self._inner.owner_pid(inode, budget_s)
 
+    def socket_owners(self, budget_s):
+        return {**self._inner.socket_owners(budget_s), **{li.inode: {pid} for li, pid in self._owned().items()}}
+
     def __getattr__(self, name):
         return getattr(self._inner, name)
 

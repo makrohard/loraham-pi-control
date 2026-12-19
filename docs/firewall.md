@@ -176,8 +176,11 @@ authentication reads *local* (loopback only), *LAN* (warn: the firewall limits i
 networks), *blocked by firewall* (ok: the firewall drops it) or *public* (red: reachable). While the
 firewall is absent, not verified or has changes not yet applied, a reachable port reads
 *public · firewall not verified*. A port with no listener reads *listener absent*, one whose live
-port cannot be read *port unverified*. While a transition cleanup is pending, a dropped port still
-reads *blocked by firewall*; a LAN limit is not proven until the cleanup ends.
+port cannot be read *port unverified*. A port that another program holds reads *held by another
+process*: yellow when it can be reached from outside this box or when the stack's own bind is wider than
+loopback, else green. That program may keep the stack from starting. While a transition cleanup is
+pending, a dropped port still reads *blocked by firewall*; a LAN limit is not proven until the cleanup
+ends.
 
 ## Scenarios
 

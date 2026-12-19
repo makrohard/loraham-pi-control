@@ -15,6 +15,7 @@ import os
 import stat
 
 from . import firewall as _fw
+from . import listeners as _listener_inv
 from . import open_ports as _op
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -567,8 +568,8 @@ class FirewallOpsMixin:
         compatibility-mode semantics, and give the dashboard two sources of security truth.
 
         GREEN: nothing unauthenticated is reachable beyond what the verified firewall provably
-        contains. YELLOW: something no-auth is reachable but restricted. RED: unauthenticated
-        exposure whose containment is absent or unproven."""
+        contains. YELLOW: something no-auth is reachable but restricted, or another program's
+        port is reachable. RED: unauthenticated exposure whose containment is absent or unproven."""
         rows = webservers if webservers is not None else self.dashboard_webservers()
         worst = "ok"
 
@@ -581,9 +582,9 @@ class FirewallOpsMixin:
         reasons: set = set()
         for w in rows:
             if w.get("kind") == "port":
-                if w.get("live_scope") == "absent":
-                    # NOTHING is listening on it. Its colour is desired-config information for the
-                    # row, not reachability, so it must not bump the box: a stopped helper with a
+                if not w.get("in_summary", True):
+                    # Its colour is desired-config information for the row, not reachability (nothing listens, or
+                    # another process does, on loopback or denied), so it must not bump the box: a stopped helper with a
                     # LAN-shaped saved allow-list does not make the dashboard claim "Exposure present".
                     # UNVERIFIED is deliberately NOT absent: there a listener does exist and its
                     # identity is what is in doubt.
@@ -606,23 +607,7 @@ class FirewallOpsMixin:
                     bump(sec)
                 if sec == "warn":
                     reasons.add(w["posture"].get("warn_reason") or "review")
-        if worst == "ok":
-            # NOT "nothing is reachable": a port the verified firewall provably denies also reads
-            # green, and it is still bound. The claim is about unauthenticated REACHABILITY.
-            label, title = "secure", "No unauthenticated port is reachable from outside this box."
-        elif worst == "warn":
-            # Only claim restricted-source reachability when EVERY yellow says so; a mixed set
-            # (or any other cause) is a generic review.
-            if reasons == {"restricted_noauth"}:
-                label = "lan-exposed"
-                title = "A no-auth port is reachable, but restricted to allowed sources."
-            else:
-                label = "review"
-                title = "Exposure present — verify the firewall / access mode."
-        else:
-            label = "exposed"
-            title = ("An unauthenticated port is reachable beyond your LAN, or its only "
-                     "containment (the managed firewall) is not verified this boot.")
+        label, title = _listener_inv.summary_words(worst, reasons)
         return {"level": worst, "label": label, "title": title}
 
     # ---- exposure gating -------------------------------------------------------------------

@@ -597,13 +597,14 @@ def _no_host_processes(monkeypatch):
     `ControllerService()`, an explicit `RealSystem()`) reads the HOST's process and socket tables
     through `RealProcFs`. What the developer's machine happens to run then decides the test:
     with the MeshCom emulator running, `lhpc gps --source fixed` was refused "in use by:
-    meshcom-qemu" (R12). Pin those three reads to a box where nothing runs — the empty
+    meshcom-qemu" (R12). Pin those reads to a box where nothing runs — the empty
     `FakeSystem`'s answers. A test that needs a process or listener injects its own System.
     Proven by `tests/repo/test_suite_hygiene.py::test_a_process_running_on_the_host_is_invisible_to_the_suite`."""
     from lhpc.core.probes import backends
     monkeypatch.setattr(backends.RealProcFs, "cmdlines", lambda self: {})
     monkeypatch.setattr(backends.RealProcFs, "tcp_listeners", lambda self: [])
     monkeypatch.setattr(backends.RealProcFs, "owner_pid", lambda self, inode, budget_s: (None, False))
+    monkeypatch.setattr(backends.RealProcFs, "socket_owners", lambda self, budget_s: {})
 
 
 def _ppid(pid):

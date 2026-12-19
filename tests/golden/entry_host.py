@@ -155,6 +155,7 @@ def _install(d):
     backends.RealProcFs.cmdlines = lambda self: {}
     backends.RealProcFs.tcp_listeners = lambda self: []
     backends.RealProcFs.owner_pid = lambda self, inode, budget_s: (None, False)
+    backends.RealProcFs.socket_owners = lambda self, budget_s: {}
     gps.local_gpsd_listening = lambda: False
     service_system.read_kernel_time_state = lambda: {"synced": True, "maxerror_us": 1000}
 

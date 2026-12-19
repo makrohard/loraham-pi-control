@@ -4,13 +4,19 @@ the confirm:start panel) and the dashboard 'a line per open port' with its expos
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+
 import pytest
 
 from lhpc.core import commands
 from lhpc.core.config import Config
+from lhpc.core import procident
 from lhpc.core.model import emit_param
 from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.probes.backends import FakeSystem, RealProcFs
 from lhpc.core.services import ControllerService
 from lhpc.core.webserver import port_exposure
 
@@ -413,3 +419,203 @@ def test_reticulums_client_port_is_red_while_open_to_the_network(tmp_path, monke
     row = next(r for r in svc.dashboard_webservers()
                if r["kind"] == "port" and r["sid"] == "reticulum" and r["port"] == "4242")
     assert row["exposure"] == expect
+
+
+# --- whose socket it is: another program on a stack's port is never LHPC's own exposure ------------
+
+_REAL_SOCKET_OWNERS, _REAL_OWNER_PID = RealProcFs.socket_owners, RealProcFs.owner_pid     # at import: the suite stubs both
+_OTHER = ["/usr/bin/other-service", "--port", "8792"]        # matches no LHPC component
+_MESHTASTICD = ["/usr/sbin/meshtasticd", "-c", "r4.yaml"]
+
+
+def _held(tmp_path, *listeners, cmdlines=None, owners=None, **fake):
+    """A service on a box where `listeners` ((port, ip, pid or None[, uid])) listen; a pid is that socket's owner."""
+    (tmp_path / "config").mkdir(parents=True, exist_ok=True)
+    socks, held = [], {}
+    for inode, (port, ip, pid, *uid) in enumerate(listeners, 1):
+        socks.append(Listener("ipv4", ip, port, inode, *(uid or [os.getuid()])))
+        held.update({inode: pid} if pid else {})
+    return ControllerService(system=FakeSystem(listeners=socks, owners=held, cmdlines_data=cmdlines or {}, **fake).system,
+                             paths=Paths(runtime_root=tmp_path))
+
+
+def _seen(svc, sid="meshtastic"):
+    """{(radio, port): (level, label)} of `sid`'s raw rows that something listens on, and the box summary."""
+    rows = svc.dashboard_webservers()
+    return ({(r["rid"], r["port"]): (r["exposure"]["level"], r["exposure"]["label"]) for r in rows
+             if r["kind"] == "port" and r["sid"] == sid and r["live_scope"] != "absent"}, svc.security_pill(rows))
+
+
+def _whose(svc) -> str:
+    """Whose socket the row of port 8792 says it is."""
+    [row] = [r for r in svc.dashboard_webservers() if r["kind"] == "port" and r["port"] == "8792"]
+    return "other" if row["foreign"] else "unknown" if row["owner_unknown"] else "ours"
+
+
+def test_another_programs_open_port_is_yellow_and_does_not_turn_the_box_red(tmp_path):
+    # 8792 is the port Meshtastic would use on a 34th radio; the box has no such radio
+    rows, pill = _seen(_held(tmp_path, (8792, "0.0.0.0", 777), cmdlines={777: _OTHER}))
+    assert rows == {("r34", "8792"): ("warn", "held by another process, bound publicly")}
+    assert pill["level"] == "warn" and "another process" in pill["title"]
+
+
+def test_another_users_service_on_the_port_is_another_process(tmp_path):
+    # its process cannot be looked up from here; the socket's user tells
+    rows, pill = _seen(_held(tmp_path, (8792, "0.0.0.0", None, os.getuid() + 1)))
+    assert rows == {("r34", "8792"): ("warn", "held by another process, bound publicly")} and pill["level"] == "warn"
+
+
+@pytest.mark.parametrize("name,listener,cmdlines,fake", [
+    ("another LHPC component", (8792, "0.0.0.0", 777), {777: ["./loraham-kiss-tnc", "--kiss-port", "8792"]}, {}),
+    ("the owner is not found", (8792, "0.0.0.0", None), {}, {}),
+    ("the lookup did not end", (8792, "0.0.0.0", 777), {777: _OTHER}, {"owner_incomplete": {99}}),
+    ("its command line cannot be read", (8792, "0.0.0.0", 777), {}, {}),
+])
+def test_an_open_port_stays_red_unless_it_is_shown_to_be_another_programs(tmp_path, name, listener, cmdlines, fake):
+    svc = _held(tmp_path, listener, cmdlines=cmdlines, **fake)
+    rows, pill = _seen(svc)
+    assert rows == {("r34", "8792"): ("bad", "public · firewall not verified")} and pill["level"] == "bad", name
+    row = next(r for r in svc.dashboard_webservers() if r["kind"] == "port" and r["port"] == "8792")
+    assert row["owner_unknown"] is (name != "another LHPC component")
+
+
+@pytest.mark.parametrize("broken", ["state/owned/x.json", "state/owned"], ids=["a-record", "their-folder"])
+def test_launch_records_that_cannot_be_read_leave_the_owner_unknown(tmp_path, broken):
+    svc = _held(tmp_path, (8792, "0.0.0.0", 777), cmdlines={777: _OTHER})
+    (tmp_path / broken).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / broken).write_text("{")
+    assert _seen(svc)[1]["level"] == "bad" and _whose(svc) == "unknown"
+
+
+def test_a_process_lhpc_launched_is_its_own_whatever_its_command_line(tmp_path, monkeypatch):
+    with subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True) as p:
+        try:
+            def box(pid=p.pid):                              # a fresh service: the records are read once per request
+                return _held(tmp_path, (8792, "0.0.0.0", pid), cmdlines={p.pid: _OTHER, 777: _OTHER})
+            svc = box()
+            stack = svc.stack("meshtastic")
+            assert _whose(svc) == "other"
+            assert svc._lifecycle().record_launch(stack, stack.component(stack.main), p.pid, band="433", extra={"rid": "r4"})
+            assert _whose(box()) == "ours" and _seen(box())[1]["level"] == "bad"
+            assert _whose(box(777)) == "other"               # the launch runs, the port is another process's
+
+            real = procident.proc_identity
+            with monkeypatch.context() as m:                 # a process that is not identified may be the launch's child
+                m.setattr(procident, "proc_identity", lambda pid: None if pid == 777 else real(pid))
+                assert _whose(box(777)) == "unknown"
+            later = box()                                    # the launch verifies, then its identity cannot be read again
+            later._request_memo(("launched-sids",), lambda: {p.pid})
+            monkeypatch.setattr(procident, "proc_identity", lambda pid: None)
+            assert _whose(later) == "ours"
+        finally:
+            p.kill()
+
+
+def test_a_launch_that_ended_holds_no_port(tmp_path):
+    """Its pid is another process's now: the recorded start time is not that process's."""
+    svc = _held(tmp_path, (8792, "0.0.0.0", 777), cmdlines={777: _OTHER})
+    with subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True) as p:
+        try:
+            stack = svc.stack("meshtastic")
+            assert svc._lifecycle().record_launch(stack, stack.component(stack.main), p.pid, band="433", extra={"rid": "r4"})
+            [record] = (tmp_path / "state" / "owned").glob("*.json")
+            old = json.loads(record.read_text())
+            record.write_text(json.dumps({**old, "starttime": old["starttime"] - 1}))
+            assert _whose(svc) == "other"
+            assert _whose(_held(tmp_path, (8792, "0.0.0.0", p.pid), cmdlines={p.pid: _OTHER})) == "other"
+        finally:
+            p.kill()
+
+
+def test_one_socket_of_lhpcs_own_keeps_the_port_red(tmp_path):
+    svc = _held(tmp_path, (8792, "127.0.0.1", 777), (8792, "0.0.0.0", 42), cmdlines={777: _OTHER, 42: _MESHTASTICD})
+    assert _seen(svc)[0] == {("r34", "8792"): ("bad", "public · firewall not verified")}
+
+
+def test_the_running_stacks_own_open_port_stays_red_beside_another_programs(tmp_path):
+    import radios_fixture
+    from lhpc.core import radios
+    radios_fixture.write(tmp_path, (radios.Radio("r4", "a", "uputronics", "433", ce="ce1"),))
+    rows, pill = _seen(_held(tmp_path, (4802, "0.0.0.0", 42), (8792, "0.0.0.0", 777),
+                             cmdlines={42: _MESHTASTICD, 777: _OTHER}))
+    assert rows[("r4", "4802")] == ("bad", "public · firewall not verified")
+    assert rows[("r34", "8792")] == ("warn", "held by another process, bound publicly") and pill["level"] == "bad"
+
+
+def test_another_programs_loopback_port_names_the_stacks_own_wider_bind(tmp_path):
+    svc = _held(tmp_path, (8001, "127.0.0.1", 777), cmdlines={777: _OTHER})
+    rows, without = _seen(svc, "kiss")
+    assert list(rows.values()) == [("ok", "held by another process")] and without["level"] == "ok"
+    assert svc.save_stack_config("kiss", {"kiss_host": "0.0.0.0"}).ok
+    rows, pill = _seen(_held(tmp_path, (8001, "127.0.0.1", 777), cmdlines={777: _OTHER}), "kiss")
+    assert list(rows.values()) == [("warn", "held by another process; its own bind is LAN")]
+    assert pill == without                                   # nothing more is reachable than before
+
+
+@pytest.mark.parametrize("fw,expect,level", [
+    (_fw(eps=[_ep(8792, selected=False, deny_default=True, allow_cidrs=[])]), ("ok", "held by another process"), "ok"),
+    (_fw(eps=[_ep(8792, selected=True, allow_cidrs=["10.42.0.0/24"])]), ("warn", "held by another process"), "warn"),
+])
+def test_a_verified_firewall_colours_another_programs_port_as_before(tmp_path, monkeypatch, fw, expect, level):
+    svc = _held(tmp_path, (8792, "0.0.0.0", 777), cmdlines={777: _OTHER})
+    monkeypatch.setattr(type(svc), "firewall_status", lambda self: fw)
+    rows, pill = _seen(svc)
+    assert rows == {("r34", "8792"): expect} and pill["level"] == level
+    assert "no-auth" not in pill["title"]                     # nothing is known of the other program's own login
+
+
+def test_home_says_whose_port_it_is(web, tmp_path):
+    svc = _held(tmp_path, (8792, "0.0.0.0", 777), cmdlines={777: _OTHER})
+    body = web(service_factory=lambda: svc).get("/").get_data(as_text=True)
+    pill = _port_pill(body)
+    assert "still listens" not in body                        # the stack's page does not: another program does
+    assert pill.classes == {"pill", "pill-warn", "wsaddr"} and "held by another process, bound publicly" in pill.text
+    assert "Meshtastic" in pill.attrs["title"] and "r34" in pill.attrs["title"]
+    svc = _held(tmp_path, (8792, "0.0.0.0", None))
+    pill = _port_pill(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+    assert "pill-bad" in pill.classes and "LHPC cannot tell which program holds this port." in pill.attrs["title"]
+
+
+def test_home_looks_up_the_sockets_owners_once_for_all_ports(web, tmp_path, monkeypatch):
+    from htmlq import parse
+    walks, real = [], FakeSystem.socket_owners
+    monkeypatch.setattr(FakeSystem, "socket_owners", lambda self, budget_s: walks.append(1) or real(self, budget_s))
+    svc = _held(tmp_path, (8792, "0.0.0.0", 777), (8001, "0.0.0.0", 777), cmdlines={777: _OTHER})
+    ports = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True)).find("span", class_="wsaddr")
+    shown = [p.text.strip().split(" · ") for p in ports]
+    assert sorted(s[0] for s in shown) == [":8001", ":8792"]              # no address of a service a client could use
+    assert all("another process" in s[1] for s in shown) and len(walks) == 1
+
+
+def test_the_socket_table_names_each_sockets_user_and_one_walk_its_processes(monkeypatch):
+    import socket
+    from lhpc.core.probes import backends
+    from lhpc.core.probes.backends import parse_proc_net_tcp
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        with open("/proc/net/tcp") as fh:
+            mine = [x for x in parse_proc_net_tcp(fh.read(), "ipv4") if x.port == s.getsockname()[1]]
+        assert [x.uid for x in mine] == [os.getuid()]
+        assert os.getpid() in _REAL_SOCKET_OWNERS(None, 30)[mine[0].inode]
+        assert _REAL_OWNER_PID(None, mine[0].inode, 30) == (os.getpid(), False)
+    assert _REAL_SOCKET_OWNERS(None, -1) == {} and _REAL_OWNER_PID(None, 1, -1) == (None, True)
+
+    def clock(*times):
+        it = iter(times)
+        monkeypatch.setattr(backends.time, "monotonic", lambda: next(it, times[-1]))
+
+    monkeypatch.setattr(os, "listdir", lambda path: ["777"] if path == "/proc" else ["3", "4"])
+    links = {"3": "socket:[1]", "4": "socket:[2]"}
+    monkeypatch.setattr(os, "readlink", lambda path: links[path.rsplit("/", 1)[1]])
+    clock(0)
+    assert _REAL_SOCKET_OWNERS(None, 1) == {1: {777}, 2: {777}}
+    for late in range(1, 4):                                 # out of time before the process, at a descriptor
+        clock(*[0] * late, 2)
+        assert _REAL_SOCKET_OWNERS(None, 1) == {}, late
+
+    def cut(budget_s):
+        yield 1, 777
+        raise TimeoutError
+    monkeypatch.setattr(backends, "_open_sockets", cut)      # a walk that ran out of time gives no part of the answer
+    assert _REAL_SOCKET_OWNERS(None, 1) == {}

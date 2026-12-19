@@ -803,8 +803,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # A running-but-not-proxied web UI: set direct_addr ONLY where the direct listener
                     # is up for THIS viewer — exposed → reached host; loopback → 127.0.0.1 for a LOCAL
                     # viewer. loopback-remote or ABSENT → no direct_addr (the template links internally,
-                    # and never turns a down/absent listener into a clickable dead URL).
-                    if w.get("direct_port"):
+                    # and never turns a down/absent listener into a clickable dead URL). Another program's
+                    # listener gets none either.
+                    if w.get("direct_port") and not w.get("foreign"):
                         ds = w.get("direct_scope")
                         if ds == "exposed":
                             w_entry = {**w, "direct_addr": f"{_url_host(request.host or '')}:{w['direct_port']}"}

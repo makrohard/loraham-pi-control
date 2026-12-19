@@ -483,14 +483,17 @@
             {# A no-auth TCP address: COPYABLE text, never an inert tcp:// anchor. The stack name links
                to Settings; here we show the address that works for this viewer. ABSENT is its own
                state — the listener is DOWN, so it is neither a working address nor 'local only'. #}
+            {% set unknown = ' LHPC cannot tell which program holds this port.' if w.owner_unknown else '' %}
             {% if w.live_scope == 'absent' %}
               <span class="pill pill-warn wsaddr" title="No process is listening on this port — the service is down; check its logs or restart it.">:{{ w.port }} · listener absent</span>
             {% elif w.live_scope == 'unverified' %}
               <span class="pill pill-warn wsaddr" title="The service runs, but its live port could not be read — this is the configured port. Restart the service, or check its logs.">:{{ w.port }} · port unverified</span>
+            {% elif w.foreign %}
+              <span class="pill pill-{{ w.exposure.level }} wsaddr" title="This is {{ w.name.split(' @')[0] }}'s port{{ ' on ' ~ w.rid if w.rid }}. Another process listens on this port and may prevent the stack from starting.">:{{ w.port }} · {{ w.exposure.label }}</span>
             {% elif w.live_scope == 'exposed' or peer_loopback %}
-              <span class="pill pill-{{ w.exposure.level }} wsaddr" title="No authentication — the colour shows who may connect. Copy this address into the client app.">{{ w.addr }} · {{ w.exposure.label }}</span>
+              <span class="pill pill-{{ w.exposure.level }} wsaddr" title="No authentication — the colour shows who may connect. Copy this address into the client app.{{ unknown }}">{{ w.addr }} · {{ w.exposure.label }}</span>
             {% else %}
-              <span class="pill pill-{{ w.exposure.level }} wsaddr" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it in this stack's Settings">{{ w.addr }} · {{ w.exposure.label }} · local only</span>
+              <span class="pill pill-{{ w.exposure.level }} wsaddr" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it in this stack's Settings{{ unknown }}">{{ w.addr }} · {{ w.exposure.label }} · local only</span>
             {% endif %}
             {% if w.binds %}<span class="muted wsbinds" title="This port listens on each of these addresses; the colour is the widest of them.">on {{ w.binds|join(', ') }}</span>{% endif %}
             {% if w.restart_required %}<span class="pill pill-warn" title="The saved allow-list is not applied yet — the running service keeps its launch-time value until restarted">restart pending</span>{% endif %}
@@ -527,12 +530,15 @@
               <a class="pill pill-warn wsurl" href="{{ wl }}" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</a> <span class="pill">not proxied</span>
             {% elif w.direct_scope == 'absent' %}
               <a class="pill pill-warn wsurl" href="{{ wl }}" title="The web-UI listener is not running — check its logs or restart it.">listener absent</a> <span class="pill">not proxied</span>
+            {% elif w.foreign %}
+              {# Another program listens there: the raw row says so; no address of it, the Settings link stays. #}
+              <a class="pill wsurl" href="{{ wl }}">not proxied</a>
             {% else %}
               <a class="pill wsurl" href="{{ wl }}" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it">{{ w.direct_scheme }} · local only · not proxied</a>
             {% endif %}
           {% else %}<a class="pill wsurl" href="{{ wl }}">not proxied</a>{% endif %}
-          {% if w.stopped %}<span class="pill pill-warn" title="This radio's instance is stopped, but its page still listens — start the instance, or disable its proxy and Apply." data-state="instance-stopped">instance stopped</span>{% endif %}
-          {% if w.radio_off %}<span class="pill pill-warn" title="This radio is {{ w.radio_off }} in the hardware list, but its page still listens until Apply." data-state="radio-off">radio {{ w.radio_off }} — page still served until Apply</span>{% endif %}
+          {% if w.stopped %}<span class="pill pill-warn" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
+          {% if w.radio_off %}<span class="pill pill-warn" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}{{ '' if w.foreign else ' — page still served until Apply' }}</span>{% endif %}
           {% if w.raw %}{{ raw_pills(w.raw) }}{% endif %}
         </div>
         </div>

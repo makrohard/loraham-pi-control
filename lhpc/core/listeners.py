@@ -9,14 +9,18 @@ Three kinds of owner:
 A save that would put two owners on one port, or a port outside 1024..65535, is refused at save and
 names both owners: a stack port param (`param_conflicts`) and a stack web page (`webserver.plan_stack_exposure`
 with `stack_listeners`). The exclusive `tcp.port` claims stay the runtime backstop. Every instance listens on its
-radio's ports (base + 133 x (n - 1), DEC-W348)."""
+radio's ports (base + 133 x (n - 1)).
+
+`port_holder` tells whose process listens on a port now, for Home's port rows."""
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 
-from . import commands, instances
-from .probes.endpoints import parse_endpoint
+from . import commands, instances, procident
+from .probes.endpoints import OWNER_BUDGET_S, parse_endpoint
+from .probes.process import matches
 
 PORT_MIN, PORT_MAX = 1024, 65535
 
@@ -150,3 +154,73 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
             if others:
                 problems.append(f"{owner}: port {port} is already {', '.join(others)}'s listener")
     return problems
+
+
+def port_holder(svc, port, listeners, get_argvs=None) -> str:
+    """Who listens on `port`: "ours" (one process of a verified launch, or one any LHPC component matches), "other"
+    (every socket is another user's, or of processes that are neither), else "unknown": a process, its identity or its
+    command line was not read, or a launch record was not."""
+    socks = [s for s in listeners or [] if s.port == port]
+    mine = [s for s in socks if s.uid in (None, os.getuid())]
+    if not mine:
+        return "other" if socks else "unknown"
+    owners = svc._request_memo(("socket-owners",), lambda: svc._system.procfs.socket_owners(OWNER_BUDGET_S))
+    life = svc._lifecycle()
+    recs, issues, state = svc._request_memo(("owned-inventory",), life.owned_inventory)
+    sids = svc._request_memo(("launched-sids",), lambda: {r["pid"] for r in recs if life.verify_owned(r)[0]})
+    argvs = get_argvs() if callable(get_argvs) else (get_argvs or {})
+    specs = [c.process for stk in svc.stacks() for c in stk.components if c.process is not None]
+    known = not issues and state != "unsafe"
+
+    def lhpcs(pid) -> bool | None:                  # None: its command line or its identity was not read
+        argv = argvs.get(pid)
+        if pid in sids or (argv and any(matches(spec, argv) for spec in specs)):
+            return True
+        ident = procident.proc_identity(pid) if sids else {"sid": 0}
+        if ident and ident["sid"] in sids:
+            return True
+        return False if argv and ident else None
+
+    for s in mine:
+        found = [lhpcs(pid) for pid in owners.get(s.inode, ())]
+        if True in found:
+            return "ours"
+        known = known and bool(found) and None not in found
+    return "other" if known else "unknown"
+
+
+def held_by_other(level: str, own_bind: str) -> tuple[str, str, bool]:
+    """(level, label, in_summary) of a port row whose socket is another process's: yellow where LHPC's own
+    would be red, else the colour it has. `own_bind`, the stack's own bind beyond loopback, makes it at least yellow;
+    that is desired config, so it does not add the row to the box summary."""
+    label, in_summary = "held by another process", level != "ok"
+    if level == "bad":
+        level, label = "warn", f"{label}, bound publicly"
+    if own_bind:
+        level, label = "warn", f"{label}; its own bind is {own_bind}"
+    return level, label, in_summary
+
+
+def summary_words(worst: str, reasons: set) -> tuple[str, str]:
+    """(label, title) of the box summary at level `worst`; `reasons` are the warn reasons of its yellow rows."""
+    if worst == "ok":
+        # NOT "nothing is reachable": a port the verified firewall provably denies also reads
+        # green, and it is still bound. The claim is about unauthenticated REACHABILITY.
+        label, title = "secure", "No unauthenticated port is reachable from outside this box."
+    elif worst == "warn":
+        # Only claim restricted-source reachability when EVERY yellow says so; a mixed set
+        # (or any other cause) is a generic review.
+        if reasons == {"restricted_noauth"}:
+            label = "lan-exposed"
+            title = "A no-auth port is reachable, but restricted to allowed sources."
+        elif reasons == {"foreign"}:
+            label = "review"
+            title = "A stack's port is held by another process and is reachable from outside this box."
+        else:
+            label = "review"
+            title = "Exposure present — verify the firewall / access mode."
+    else:
+        label = "exposed"
+        title = ("An unauthenticated port is reachable beyond your LAN, or its only "
+                 "containment (the managed firewall) is not verified this boot.")
+    return label, title
