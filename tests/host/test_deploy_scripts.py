@@ -704,11 +704,10 @@ def test_uninstall_default_keeps_every_stacks_data_dir(tmp_path):
 
 
 def test_every_manifest_data_dir_is_in_app_data():
-    """APP_DATA (install.sh = uninstall.sh) names every manifest `state_root`, so no stack's data is removed by a default
-    uninstall or refused as a reinstall remainder."""
+    """APP_DATA (install.sh = uninstall.sh) names exactly the manifest's `state_root`s: no stack's data is removed by a
+    default uninstall or refused as a reinstall remainder, and nothing uninstall keeps is missing from `lhpc backup`."""
     line = next(ln for ln in (REPO / "uninstall.sh").read_text().splitlines() if ln.startswith("APP_DATA="))
-    missing = sorted(set(_state_roots()) - set(line.split('"')[1].split()))
-    assert missing == []
+    assert sorted(line.split('"')[1].split()) == _state_roots()
 
 
 @pytest.mark.parametrize("then", ["install", "purge"])
