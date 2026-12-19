@@ -469,6 +469,9 @@ def test_release_reticulum(env, svc):
     # where auth lives — so a 401/403 here would mean something other than MeshChat replied.
     assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=180,
                   page=MESHCHAT_TITLE, api=("/api/v1/app/info", meshchat_attached))
+    # The settings are an error when MeshChat's LXMF does not fit it, while the two answers above are right.
+    assert_web_ui(env, "reticulum", "meshchat", f"http://127.0.0.1:{MESHCHAT_UI}/", timeout=30,
+                  api=("/api/v1/config", lambda doc: "lxmf_address_hash" in doc["config"]))
     assert alive(env, "meshchat"), readiness_failed(
         env, "reticulum", "meshchat", "LHPC does not report meshchat running")
     # Sideband is a release deliverable of this stack, and the lane runs against a real X

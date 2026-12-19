@@ -1141,14 +1141,14 @@ def test_meshchat_state_survives_a_reinstall():
     assert "{runtime}/state/meshchat" in _run_line(m)
 
 
-def test_meshchat_lxmf_constraint_is_the_lxmf_pin():
-    """MeshChat takes LXMF from PyPI through its constraints file while lxmd builds the pinned
-    checkout; a family update that moves the pin must move MeshChat's line too, or the two clients
-    of one node run different LXMF releases."""
+def test_meshchat_gets_an_lxmf_that_its_settings_work_with():
+    """MeshChat 2.4.0 reads the address of its own propagation node for its settings, also while that
+    node is off (the default). From 1.3.0 on LXMF has none then, and MeshChat answers its settings
+    with an error. The lxmd pin is free to move on."""
     from lhpc.core.assets import asset_path
     lines = asset_path("meshchat-constraints.txt").read_text().splitlines()
-    pinned = [ln.split("==", 1)[1].strip() for ln in lines if ln.lower().startswith("lxmf==")]
-    assert pinned == [_comp("lxmd").source.pin_tag]
+    [lxmf] = [ln.split("==", 1)[1] for ln in lines if ln.startswith("lxmf==")]
+    assert tuple(int(n) for n in lxmf.split(".")) < (1, 3), lxmf
 
 
 # ---- the Internet interface and transport ---------------------------------

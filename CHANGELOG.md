@@ -20,6 +20,8 @@
 - New console tab icon.
 - MeshCore is ready for the newest openHop: its new library is installed, and a password hashed in openHop's
   dashboard no longer stops the stack from starting.
+- MeshChat's settings load again: they failed since 0.15.2 unless its own propagation node was on
+  (`lhpc build reticulum --yes`).
 
 ## 0.16.13
 

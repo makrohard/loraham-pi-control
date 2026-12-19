@@ -1,31 +1,35 @@
-# MeshChat's Python dependencies — EVERY transitive package but rns (see below), frozen from the
-# exact venv proven in the LHPC integration run (aarch64, Python 3.13.5). Pinning only the five direct requirements
-# left 13 packages — cryptography, pyserial, multidict, yarl, cffi and the rest — free to move,
-# so a rebuild six months from now would not reproduce what was measured. `cx_freeze` is
-# deliberately absent: upstream needs it only to build desktop binaries.
+# MeshChat's Python dependencies — EVERY transitive package but rns (see below), the newest its own
+# requirements allow, frozen from a clean venv of MeshChat 45f89a8 (v2.4.0) on 2026-12-19 (Python 3.11
+# and 3.13, aarch64 and x86_64; typing_extensions is the 3.11-only extra). One stays back: lxmf below
+# 1.3.0. From there on LXMF has no propagation address while the own propagation node is off (the
+# default); MeshChat reads it for its settings and then answers with an error instead. Pinning only the
+# five direct requirements left 13 packages — cryptography, pyserial, multidict, yarl, cffi and the
+# rest — free to move, so a rebuild six months from now would not reproduce what was measured.
+# `cx_freeze` is deliberately absent: upstream needs it only to build desktop binaries.
 #
-# HOW TO REGENERATE at a version bump: build the venv on the target, prove it, then freeze it
-# (`pip list --format=freeze`, minus pip/setuptools/wheel) — never hand-pick. And resolve from
-# upstream's own REQUIREMENT STRINGS, not bare package names: `peewee` bare resolves to 4.x while
-# MeshChat declares `peewee>=3.18.1,<4.0.0`.
+# HOW TO REGENERATE at a version bump: build the venv on the target, prove it, then freeze it (`pip
+# list --format=freeze`, minus pip/setuptools/wheel) — never hand-pick. And resolve from upstream's own
+# REQUIREMENT STRINGS, not bare package names: `peewee` bare resolves to 4.x while MeshChat declares
+# `peewee>=3.18.1,<4.0.0`.
 #
 # rns is not listed: the `rns` component OWNS the shared instance this client attaches to, and the
-# build installs the node's own wheel first and holds pip to it (.venv/lhpc-rns-constraint.txt,
-# written by rns-wheel.sh from the rns pin), so rns never comes from an index. A version line here
-# could only go stale when that pin moves.
+# build installs the node's own wheel first and holds pip to it (.venv/lhpc-rns-constraint.txt, written
+# by rns-wheel.sh from the rns pin), so rns never comes from an index. A version line here could only
+# go stale when that pin moves.
 aiohappyeyeballs==2.7.1
-aiohttp==3.14.3
+aiohttp==3.14.5
 aiosignal==1.4.0
 attrs==26.1.0
 cffi==2.1.1
-cryptography==50.0.1
+cryptography==51.0.1
 frozenlist==1.8.0
-idna==3.19
-lxmf==1.3.2
-multidict==6.8.0
+idna==3.22
+lxmf==1.2.1
+multidict==7.3.0
 peewee==3.19.0
-propcache==0.5.2
-pycparser==3.0
+propcache==0.5.4
+pycparser==3.12
 pyserial==3.5
-websockets==17.1
-yarl==1.24.5
+typing_extensions==4.16.0
+websockets==17.4
+yarl==1.25.1

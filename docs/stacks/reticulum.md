@@ -156,7 +156,8 @@ Reading works: the Interfaces page lists what lhpc configured.
 The frontend is **shipped prebuilt** as package data (no npm on the box); the backend is installed
 from `meshchat-constraints.txt`, an exact closure re-checked at each bump. Its `rns` is the node's
 wheel (below); its `lxmf` is MeshChat's own pin in its own venv, re-checked against the node's shared
-instance at each bump.
+instance at each bump. It stays below 1.3.0: with a newer one MeshChat 2.4.0 cannot load its settings
+while its own propagation node is off.
 
 **Versions.** lxmd, nomadnet, Sideband and MeshChat install RNS from the `src/reticulum` checkout, so they run
 the node's Reticulum; a moved pin marks them for a rebuild. They install the wheel the node
@@ -165,7 +166,8 @@ file (a pip configuration may still move where pip installs; the build then fail
 its final pip install, which checks that the venv runs that wheel from the venv): nomadnet and Sideband take
 the LXMF version pip resolves under the node's RNS constraint, and lxmd runs the `src/lxmf` checkout.
 MeshChat installs its own pinned LXMF from `meshchat-constraints.txt`.
-`lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs.
+`lhpc status --versions` shows each client's `rns`/`lxmf` and names a package that differs, as
+MeshChat's `lxmf` does.
 
 MeshChat's own **propagation-node** switch (off by default) lives in its SQLite settings and is
 reachable over its WebSocket, so no proxy rule covers it. On while `lxmd` runs, the node has two
