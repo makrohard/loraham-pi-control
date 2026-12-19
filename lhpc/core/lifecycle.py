@@ -142,10 +142,8 @@ def current_boot_id() -> str:
     THE shared definition of "this boot" — ownership records stamp it, cessation/verification
     compare against it, and the boot-restore driver gates on it. An empty value must always be
     treated as "cannot prove" (conservative), never as a wildcard match."""
-    # Advanced override for sandboxes/simulators: $LHPC_BOOT_ID_FILE names a file whose
-    # contents stand in for the kernel boot id (so a simulated reboot can advance "this
-    # boot"). Unset (production, always) -> the raw read below,
-    # byte-identical; a set-but-missing file also falls back (a provable boot id).
+    # Override for sandboxes/simulators: $LHPC_BOOT_ID_FILE names a file whose contents stand in for the kernel
+    # boot id (a simulated reboot). Unset, or the file unreadable -> the kernel's id below.
     boot_file = os.environ.get("LHPC_BOOT_ID_FILE")
     if boot_file:
         try:
@@ -160,8 +158,7 @@ def current_boot_id() -> str:
         return ""
 
 
-# The Debian multiarch triple, architecture-constant — computed once (a require path
-# with {multiarch} resolves to the aarch64 literal on the Pi, truthfully elsewhere).
+# The Debian multiarch triple for a require path's {multiarch}; a machine not listed here gets the aarch64 one.
 _MULTIARCH = {"aarch64": "aarch64-linux-gnu", "arm64": "aarch64-linux-gnu",
               "x86_64": "x86_64-linux-gnu"}.get(platform.machine().lower(),
                                                 "aarch64-linux-gnu")
@@ -183,9 +180,8 @@ class Lifecycle:
         self.stacks = stacks
         self.config = config
         self.system = system
-        # Default spawn opens the start log through the anchored runtime-FS API; tests
-        # inject their own `spawn` (the seam is preserved). A provider's `wrap_spawn` wraps
-        # that default; production passes none.
+        # The default spawn opens the start log through the anchored runtime-FS API; `spawn` replaces it,
+        # `wrap_spawn` wraps it.
         self._spawn = spawn if spawn is not None else (
             wrap_spawn(self._real_spawn) if wrap_spawn is not None else self._real_spawn)
         # Which of a component's DECLARED endpoints exist for the launch being stopped — the
@@ -238,8 +234,7 @@ class Lifecycle:
     def _resolve_req_path(self, path: str) -> str:
         """Resolve a requirement's file path: substitute `{runtime}` (the runtime root) so a require can
         verify a MANAGED in-root artifact (`{runtime}/build/tool-cache/...`, `{runtime}/build/tools/...`)
-        and `{multiarch}` (the Debian multiarch triple, so a shared-library require is truthful on any
-        architecture), then expanduser for a per-user tool path (`~/.espressif`)."""
+        and `{multiarch}` (`_MULTIARCH`), then expanduser for a per-user tool path (`~/.espressif`)."""
         return os.path.expanduser(path.replace("{runtime}", str(self.paths.runtime_root))
                                   .replace("{multiarch}", _MULTIARCH))
 
@@ -586,9 +581,8 @@ class Lifecycle:
 
     def _terminate_unobserved(self, pid: int, launch_ident: dict | None = None,
                               kill_after: float = 0.0, sleep=time.sleep) -> bool:
-        """SIGTERM a session LHPC spawned (a just-spawned, unobserved start, or an in-flight start the operator kills)
-        while the pid is still the launched process (start time,
-        pgid and sid, `_same_session`); without a complete captured launch identity nothing is signalled.
+        """SIGTERM a session LHPC spawned while the pid is still the launched process (start time, pgid and sid,
+        `_same_session`); without a complete captured launch identity nothing is signalled.
         True when cessation is verified. `kill_after` > 0 (the operator's kill) waits that grace for the
         group, reads the identity again and SIGKILLs the group, or its members one by one once the leader
         is gone; a pid another process now holds is not signalled. `sleep` is the injected clock."""
@@ -950,9 +944,7 @@ class Lifecycle:
     @staticmethod
     def required_result_leaf(binding: dict) -> str:
         """The sidecar leaf for a SYNCHRONOUS (required) post-start run, derived from the main
-        launch it belongs to. Unique per launch: a new launch writes a NEW leaf and never looks up a
-        previous launch's file.
-        Hashed so an arbitrary launch id can never shape a filename."""
+        launch id, so a new launch writes a new leaf. Hashed: the id itself is not part of the file name."""
         import hashlib
         lid = str((binding or {}).get("main_launch_id", ""))
         return f"required-{hashlib.sha256(lid.encode()).hexdigest()[:16]}.result.json"
@@ -1448,7 +1440,7 @@ class Lifecycle:
         if members and not recs:
             return result(Outcome.MANUAL_REQUIRED, f"{comp.id} on {members[0].get('rid', '?')} is a member of the node on "
                           f"{members[0][MEMBER_OF]}: never signalled — its stop disconnects it from the node")
-        # One instance's stop verifies ITS endpoints (127.0.0.1:8011), never another instance's that still serve.
+        # `endpoints`: those of the instance being stopped, which replace the component's declared ones.
         ep_comp = comp if endpoints is None else dataclasses.replace(comp, endpoints=tuple(endpoints))
         if not recs:
             # No ownership record. A matching foreign process is MANUAL_REQUIRED; a
@@ -1678,9 +1670,7 @@ class Lifecycle:
             p = Path(path)
             if p.exists():
                 return str(p), tail_log(p, lines)
-        # A radio's caller (the log page's ?radio=) wants that instance's start log; a radio-less
-        # `lhpc logs <comp>` wants the NEWEST job log across start/build/test — so it resolves to the
-        # very file a just-finished build wrote, matching the [log] line the job announced.
+        # A listed radio's `rid` (the log page's ?radio=): that instance's start log; else the component's newest job log.
         from . import radios
         band = next((r.band for r in radios.load(self.paths).radios if r.id == rid), "") if rid else ""
         job_log = self.start_log(comp, band, rid) if band else self._newest_job_log(comp.id)

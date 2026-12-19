@@ -1,5 +1,5 @@
 """Stack instances: a stack has one instance `<stack>@<rid>` on each radio radios_of gives, each with its radio's
-paths and ports; a fixed-ports-only stack shares one set of ports and lists at most one instance (commands.stack_instances)."""
+paths and ports; a fixed-ports-only stack shares one set of ports."""
 from __future__ import annotations
 
 import contextlib
