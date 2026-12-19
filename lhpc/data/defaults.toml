@@ -21,8 +21,8 @@ adopt_search_root = ""
 bind = "127.0.0.1"          # for remote access "0.0.0.0", together with remote_exposed = true
 port = 8443                 # above 1023: needs no root
 # Who needs a client certificate:
-#   local-open-remote-auth  remote clients, not the box itself
-#   auth-everywhere         every client, the box itself too
+#   local-open-remote-auth  every client except over loopback
+#   auth-everywhere         every client, over loopback too
 #   no-auth                 nobody (dangerous when exposed)
 access_mode = "local-open-remote-auth"
 remote_exposed = false      # false: the console listens on loopback, whatever `bind` says

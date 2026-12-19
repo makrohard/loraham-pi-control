@@ -60,7 +60,8 @@
   </div>
   {% endif %}
 
-  {# A finished run (done, failed, interrupted) is folded; a live or an unsafe one is open. #}
+  {# A finished run (done, failed, interrupted) is folded; one that is live or in phase `unsafe` is open. `st.unsafe` is
+     something else: the state cannot be read, the card at the top shows it. #}
   {% if st and not st.unsafe %}
   {% set collapsed = st.phase in ('done', 'failed', 'interrupted') %}
   {% if collapsed %}

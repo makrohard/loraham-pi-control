@@ -153,10 +153,12 @@ def remove_record(paths: Paths, source_rel: str) -> bool:
 def verify_identity(paths: Paths, system, config, comp, dest: Path,
                     components: tuple = (), handle=None, accept_head: str = "") -> tuple:
     """Prove that the source at `dest` is the one its record describes: `(record, "verified")` or `(None, reason)`.
-    The caller must leave the source alone on None.
+    The caller must leave the source alone on None. The check an update or a delete relies on runs under the source
+    lock, held until the change is done.
 
-    A valid record is not enough: `dest` must be a directory (not a symlink), and its origin and HEAD must match. With
-    neither a remote nor a commit to compare, nothing is proven.
+    A valid record is not enough: `dest` must be a directory (not a symlink), its origin must match the recorded remote
+    and its HEAD the recorded commit, each where the record has it. With neither a remote nor a commit to compare,
+    nothing is proven.
 
     `accept_head`: the HEAD the user confirmed for this update.
     `handle` (a `source_fs.SourceLeafHandle`): check the captured directory, by its pinned path, so a directory swapped
