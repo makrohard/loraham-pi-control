@@ -2426,13 +2426,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                         + "#stack-install-" + stack_id + "--actions")
 
     def _settings_back(target: str, refusal, rid: str = ""):
-        """A start/restart refused over the SAVED identity: flash the refusal and send the operator
-        to the stack's Settings with the offending row(s) marked (`?cfg=` force-opens the section,
-        `?bad=` names the `c_`/`f_` fields `_stack_settings.html` highlights). Nothing is persisted
-        about the refusal — an ordinary refusal is an ordinary flash (settled decision)."""
+        """A start/restart refused over the SAVED identity: flash the refusal, with a link to the first refused
+        field, and send the operator to the stack's Settings with the offending row(s) marked (`?cfg=`
+        force-opens the section, `?bad=` names the `c_`/`f_` fields `_stack_settings.html` highlights).
+        Nothing is persisted about the refusal — an ordinary refusal is an ordinary flash (settled decision)."""
         sid = service.stack_of(target) or target
-        flash(refusal.summary, "warn")
-        bad = ",".join(str(f) for f in (refusal.data.get("enforce_fields") or ()))
+        fields = [str(f) for f in (refusal.data.get("enforce_fields") or ())]
+        link = Markup(' <a href="#bad-%s">Go to the field</a>') % fields[0] if fields else ""
+        flash(Markup("%s%s") % (refusal.summary, link), "warn")
+        bad = ",".join(fields)
         # W2: the refused instance's own settings (`radio=`), where the saved value the refusal judged lives
         return redirect(url_for("stacks_overview", cfg=sid, bad=bad or None, radio=rid or None)
                         + "#stack-settings-" + sid)

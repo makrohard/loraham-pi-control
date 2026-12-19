@@ -720,6 +720,26 @@ def test_an_identity_refusal_lands_on_visibly_marked_name_rows(page):
     assert page.locator("tr.field-bad").count() == 0, "a reload of the refusal's URL marks nothing"
 
 
+def test_the_link_of_an_identity_refusal_scrolls_to_the_field(flask_page, monkeypatch):
+    """A start refused for a missing callsign: the message's link brings the marked row into view, its section still
+    open (red-before: the page scrolled to the top of the Settings section, the field below the window)."""
+    from lhpc.core.services import ControllerService
+    monkeypatch.setattr(ControllerService, "unbuilt_components", lambda self, t: [])
+    monkeypatch.setattr(ControllerService, "start_readiness", lambda self, t, inst=None: ([], []))   # built
+    page, _posts = flask_page(path="/stacks?open=graywolf&inst=graywolf", installed=("graywolf",), run_posts=True,
+                              context_options={"viewport": {"width": 1280, "height": 200}})
+    page.locator("#stack-install-graywolf--actions").get_by_role("button", name="Run", exact=True).click()
+    page.wait_for_selector("#stack-settings-graywolf[open] tr.field-bad")
+    # the page scrolls in the frame after the hashchange: measure once that frame is over
+    page.evaluate("() => { window.__scrolled = new Promise(r => addEventListener('hashchange', () =>"
+                  " requestAnimationFrame(() => requestAnimationFrame(r)), {once: true})); }")
+    page.get_by_role("link", name="Go to the field").click()
+    page.evaluate("() => window.__scrolled")
+    row = page.evaluate("() => { const r = document.querySelector('#stack-settings-graywolf[open] tr.field-bad')"
+                        ".getBoundingClientRect(); return {top: r.top, bottom: r.bottom, window: innerHeight}; }")
+    assert row["top"] > -1 and row["bottom"] <= row["window"], row      # a scroll lands on whole pixels
+
+
 def test_the_install_confirm_offers_no_pin_override(page):
     """The normal install confirmation of a stack carries no `accept_pin_mismatch` control (the
     override is removed; a page an older console served must not bring it back)."""

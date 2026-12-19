@@ -67,14 +67,17 @@
     return !!(el && el.parentElement && el.parentElement.closest("details"));
   }
 
+  // The element named by location.hash, or null.
+  function elementForHash() {
+    if (location.hash.length <= 1) { return null; }
+    try { return document.getElementById(decodeURIComponent(location.hash.slice(1))); }
+    catch (e) { return document.getElementById(location.hash.slice(1)); }
+  }
+
   // The <details> named by location.hash (the element itself, or its nearest <details>), or null.
   function detailsForHash() {
-    if (location.hash.length <= 1) { return null; }
-    var el = null;
-    try { el = document.getElementById(decodeURIComponent(location.hash.slice(1))); }
-    catch (e) { el = document.getElementById(location.hash.slice(1)); }
-    if (!el) { return null; }
-    return (el.tagName === "DETAILS") ? el : el.closest("details");
+    var el = elementForHash();
+    return el && el.closest("details");
   }
 
   // Keep `el`'s summary at the same viewport Y across `mutate()`. The single-open model
@@ -265,13 +268,13 @@
 
   // --- same-page hash navigation (e.g. the global footer "Update →" clicked while on /stacks) ------
   // The load logic runs once; a pure #-only link changes the hash WITHOUT a reload, so re-apply the
-  // one-section model here: close everything, open only the target + ancestors, then scroll after the
-  // relayout (rAF), exactly like the load path.
+  // one-section model here: close everything, open only the target + ancestors, then scroll to the named element
+  // after the relayout (rAF): a settings row deep in its section, not the section's top.
   window.addEventListener("hashchange", function () {
-    var d = detailsForHash();
+    var el = elementForHash(), d = detailsForHash();
     if (!d) { return; }
     document.querySelectorAll("details").forEach(function (x) { x.open = false; });
     openWithAncestors(d);     // no click: the accordion leaves these opens be
-    requestAnimationFrame(function () { d.scrollIntoView(); });
+    requestAnimationFrame(function () { el.scrollIntoView(); });
   });
 })();

@@ -1313,6 +1313,24 @@ def test_web_refusal_names_every_missing_field_on_the_settings_row(tmp_path, mon
     assert page.count("field-bad") == 2                          # both name rows marked
 
 
+@pytest.mark.parametrize("target", ["chat@r1", "voice@r1", "graywolf@r1", "meshtastic@r1", "meshcom@r1", "meshcore@r2"])
+def test_web_refusal_links_to_the_first_missing_field(tmp_path, monkeypatch, target):
+    """The refusal's message links to the first refused field, whose row is on the page it lands on, marked
+    (red-before: a message without a link)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    import htmlq
+    client, tok = _web(_svc(tmp_path), monkeypatch)
+    loc = client.post("/action", data={"_csrf": tok, "op": "start", "target": target}).location
+    refused = parse_qs(urlsplit(loc).query)["bad"][0].split(",")
+    doc = htmlq.parse(client.get(loc.split("#")[0]).get_data(as_text=True))
+    links = [a["href"] for a in doc.find("a") if (a["href"] or "").startswith("#bad-")]
+    assert links == [f"#bad-{refused[0]}"]
+    row = doc.by_id(links[0][1:])
+    assert row.has_class("field-bad")
+    assert [el["name"] for tag in ("input", "select") for el in doc.within(row).find(tag)] == [refused[0]]
+
+
 def test_settings_rows_show_an_inherited_identity_as_inherited_not_saved(tmp_path):
     svc = _svc(tmp_path)
     assert svc.set_operator_identity(callsign="XX0XXA").ok

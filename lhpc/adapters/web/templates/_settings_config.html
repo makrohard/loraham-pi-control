@@ -13,7 +13,7 @@
         <section class="cfgsec cfgmode">
           <table class="paramgrid dptab">
             <tr class="spgroup"><th colspan="3">Mode</th></tr>
-            <tr class="{% if r.field in _bad %}field-bad{% endif %}">
+            <tr{% if r.field in _bad %} id="bad-{{ r.field }}"{% endif %} class="{% if r.field in _bad %}field-bad{% endif %}">
               <th>{{ r.name }}</th>
               <td><select name="{{ r.field }}" aria-label="{{ r.name }}">
                 {% for ch in r.choices %}<option value="{{ ch }}"{% if r.value == ch %} selected{% endif %}>{{ ch }}</option>{% endfor %}
@@ -33,7 +33,7 @@
               {% if g.rule_before or not loop.first %}<tr class="cfgrule"><td colspan="3"><hr></td></tr>{% endif %}
               <tr class="spgroup"><th colspan="3">{{ g.name }}</th></tr>
               {% for r in g.rows if not (_mf and r.field == _mf) %}{# F31: the Mode row stands first, above #}
-                <tr class="{% if r.advanced %}advrow{% endif %}{% if r.field in _bad %} field-bad{% endif %}" data-adv="{{ 'y' if r.advanced else 'n' }}">
+                <tr{% if r.field in _bad %} id="bad-{{ r.field }}"{% endif %} class="{% if r.advanced %}advrow{% endif %}{% if r.field in _bad %} field-bad{% endif %}" data-adv="{{ 'y' if r.advanced else 'n' }}">
                   <th>{{ r.name }}{% if r.is_identity %} <span class="req" title="required to start">*</span>{% endif %}</th>
                   <td>
                     {% if r.kind == 'flag' %}
