@@ -25,16 +25,16 @@ _BAND = ("rf-daemon-433.log", "rf-daemon-433.log.1", "rf-daemon-868.log")
 def _client(web, tmp_path, radios=True, installed=()):
     """A box with the 0.13.x band files in logs/ (and, with `radios`, a two-radio list with live daemons)."""
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "logs" / "r1").mkdir(parents=True, exist_ok=True)
-    for name in _BAND:
-        (tmp_path / "logs" / name).write_text("2026-01-01T00:00:00Z RX rssi=-90 snr=5 len=3 hex=414243\n")
-    (tmp_path / "logs" / "r1" / "rf-daemon.log").write_text("")
     p = Paths(runtime_root=tmp_path)
     fs = FakeSystem(paths=seed_installed(tmp_path, *installed))
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
         fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in ("r1", "r2")})
+    (tmp_path / "logs" / "r1").mkdir(parents=True, exist_ok=True)
+    for name in _BAND:
+        (tmp_path / "logs" / name).write_text("2026-01-01T00:00:00Z RX rssi=-90 snr=5 len=3 hex=414243\n")
+    (tmp_path / "logs" / "r1" / "rf-daemon.log").write_text("")
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc
 

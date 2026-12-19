@@ -21,7 +21,8 @@ import sys
 import pytest
 
 from selfupdate_fakes import WEB_INACTIVE
-from lhpc.core import proxy_rerender, runtime_fs, selfupdate, webserver
+import radios_fixture
+from lhpc.core import proxy_rerender, radio_start, radios, runtime_fs, selfupdate, webserver
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult as CR
 from lhpc.core.probes.backends import FakeSystem, Listener
@@ -483,3 +484,70 @@ def test_every_evidence_field_is_read_by_its_exact_type(tmp_path, capsys, field,
     assert proxy_rerender.mark(paths) == ""
     assert main(["_webserver-rerender", "--root", str(tmp_path)]) == (0 if clears else 1)
     assert proxy_rerender.pending(paths) == (None if clears else MISSING)
+
+
+# ---- an id whose web page nginx may still have is not given to a new radio ------------------------------------------
+
+THREE = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"),
+         radios.Radio("r3", "spare", "meshstick-1262", "868", usb_port="1-1.9"))
+
+
+def _next(paths):
+    return radios.next_id(radios.load(paths).radios, paths)
+
+
+def _page_of_r3(svc, **kw):
+    res = svc().stack_web_configure("meshcore@r3", confirm=True, **kw)
+    assert res.ok, res.summary
+
+
+@pytest.mark.parametrize("then", ["nothing", "an older local.toml restored", "a self-update"])
+def test_the_id_of_a_page_nginx_may_still_serve_is_skipped_until_an_apply_works(tmp_path, monkeypatch, then):
+    # r3's page was in a config that was never confirmed and is replaced already: only the note names it
+    svc, paths, _previous, fake = _box(tmp_path, monkeypatch, nginx_t=CR(0, "", "ok"))
+    radios_fixture.write(tmp_path, THREE)
+    local = tmp_path / "config" / "local.toml"
+    older = local.read_bytes()
+    reload = ("nginx", "-s", "reload", "-c", str(paths.under(*webserver.NGINX_CONF)))
+    _page_of_r3(svc, mode="lan", port=8447, cidrs=["192.168.1.0/24"])
+    assert not svc().webserver_apply().ok                       # reloaded, but no listener on 8447 yet
+    assert "@r3" in _deployed(paths)
+    _page_of_r3(svc, port=0)
+    fake.commands[reload] = CR(1, "", "reload failed")
+    assert not svc().webserver_apply().ok
+    assert "@r3" not in _deployed(paths)
+    if then == "an older local.toml restored":
+        local.write_bytes(older)
+    elif then == "a self-update":
+        svc().self_update_apply_operator()
+    assert radio_start.remove_radio(svc(), "r3", "remove-r3").ok
+    assert _next(paths) == "r4"
+    assert radios.next_id(THREE[1:2], paths) == "r1"            # r1 never had a page
+    fake.commands[reload] = CR(0, "", "")
+    assert svc().webserver_apply().ok
+    assert _next(paths) == "r3"
+
+
+def test_the_note_that_cannot_be_written_stops_the_apply_before_the_config_is_replaced(tmp_path, monkeypatch):
+    svc, paths, previous, _fake = _box(tmp_path, monkeypatch, nginx_t=CR(0, "", "ok"))
+    real = runtime_fs.atomic_write
+
+    def disk_full(paths_, path, *a, **k):
+        if path.name == proxy_rerender.REPLACED[-1]:
+            raise OSError("no space left")
+        return real(paths_, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "atomic_write", disk_full)
+    with pytest.raises(OSError, match="no space left"):
+        svc().webserver_apply()
+    assert _deployed(paths) == previous
+
+
+def test_the_page_of_an_applied_config_holds_its_id_while_nginx_has_it(tmp_path, monkeypatch):
+    svc, paths, _previous, fake = _box(tmp_path, monkeypatch, nginx_t=CR(0, "", "ok"))
+    radios_fixture.write(tmp_path, THREE[:1])                   # a restored list without r2, a local.toml without its page
+    (tmp_path / "config" / "local.toml").write_text("")
+    assert _next(paths) == "r3"
+    paths.under(*webserver.NGINX_CONF).write_text("")           # an Apply that failed before this release: no note
+    assert _next(paths) == "r3"
+    paths.under(*webserver.NGINX_PID).unlink()                  # nginx stopped: it starts from this config
+    assert _next(paths) == "r2"

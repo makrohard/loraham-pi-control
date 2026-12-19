@@ -466,8 +466,9 @@ def record_applied(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> dict:
     """Advance `applied_snapshot` in the evidence file. ONLY the Apply/start path calls this, and
     only once activation is proven. A failed validate/reload/restart, and every standalone
     `verify`, leave the previous snapshot byte-for-byte alone."""
-    from . import proxy_rerender
+    from . import proxy_rerender, runtime_fs
     proxy_rerender.clear(paths)                # CO-14: this release's render is what nginx loaded
+    runtime_fs.unlink(paths, paths.under(*proxy_rerender.REPLACED))
     ev = read_evidence(paths)
     if not ev:
         return {}                              # no evidence to amend; nothing was proven either
@@ -1046,7 +1047,8 @@ _UPDATING_PAGE_HTML = """<!doctype html>
 def promote_config(paths: Paths) -> Path:
     """Atomically promote the validated staged config to the live path (same-dir rename over
     the previous file). Only ever called AFTER a successful `nginx -t` on the staged file."""
-    from . import runtime_fs
+    from . import proxy_rerender, runtime_fs
+    proxy_rerender.note_replaced(paths)
     runtime_fs.rename_leaf(paths, paths.under(*NGINX_CONF_STAGED), paths.under(*NGINX_CONF),
                            replace=True)
     return paths.under(*NGINX_CONF)

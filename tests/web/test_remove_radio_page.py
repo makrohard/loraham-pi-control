@@ -94,6 +94,26 @@ def _form(c, csrf, rid="r3", phrase=""):
             "revision": re.search(r'name="revision" value="([^"]+)"', page).group(1)}
 
 
+def test_the_hardware_page_lists_old_data_only_when_there_is_some(web, tmp_path, monkeypatch, csrf):
+    c = _box(web, tmp_path, monkeypatch)
+
+    def line():
+        m = re.search(r'<p[^>]*id="hardware-old-data".*?</p>', c.get("/hardware").get_data(as_text=True), re.S)
+        return _text(re.sub(r"<[^>]+>", " ", html.unescape(m.group(0)))) if m else ""
+    assert line() == ""
+    for rid in ("r3", "r4", "r10"):                                    # r3 is in the list
+        (tmp_path / "logs" / rid).mkdir(parents=True)
+    assert line() == "Old data of removed radios: r4 Remove , r10 Remove"
+    page = _text(c.get("/hardware/remove/r4").get_data(as_text=True))
+    assert "Remove the old data of r4?" in page and "r4 is no longer in the hardware list" in page
+    assert "<li>logs/r4</li>" in page and "disable it" not in page
+    r = c.post("/hardware/remove", data=_form(c, csrf, "r4"), follow_redirects=True)
+    assert "All old data of r4 removed." in r.get_data(as_text=True)
+    assert line() == "Old data of removed radios: r10 Remove"
+    (tmp_path / "config" / "local.toml").write_text("[stackweb\n")
+    assert "cannot be read" in line() and "local.toml" in line()
+
+
 def test_the_post_removes_with_the_phrase_only(web, tmp_path, monkeypatch, csrf):
     c = _box(web, tmp_path, monkeypatch)
     before = _file(tmp_path)
@@ -102,7 +122,7 @@ def test_the_post_removes_with_the_phrase_only(web, tmp_path, monkeypatch, csrf)
     r = c.post("/hardware/remove", data=_form(c, csrf))
     assert r.status_code in (302, 303)
     state = radios.load(Paths(runtime_root=tmp_path))
-    assert [x.id for x in state.radios] == ["r1", "r2"] and state.retired == ("r3",)
+    assert [x.id for x in state.radios] == ["r1", "r2"]
 
 
 def test_the_post_is_refused_while_it_runs(web, tmp_path, monkeypatch, csrf):

@@ -144,8 +144,9 @@ def test_an_added_sticks_card_is_the_first_on_home(web, tmp_path, monkeypatch, c
 
 def test_b9_no_free_id(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
-    monkeypatch.setattr(radios, "next_id", lambda rows, retired=(): (_ for _ in ()).throw(ValueError("all 99 radio ids are taken")))
-    assert radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3") == (False, "all 99 radio ids are taken", False)
+    monkeypatch.setattr(radios, "next_id", lambda rows, paths: (_ for _ in ()).throw(ValueError("all 99 radio ids are taken")))
+    assert radio_start.add_usb(_svc(tmp_path), "meshstick-1262", "1-1.3") == (
+        False, "Not added: all 99 radio ids are taken", False)
 
 
 def test_b13_a_running_radio_does_not_block_an_add(tmp_path, monkeypatch):

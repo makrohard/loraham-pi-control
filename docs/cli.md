@@ -244,8 +244,9 @@ for later, disable it instead; `lhpc backup` saves a copy first.
 - nginx keeps a web page of the radio that was on until `lhpc webserver apply`, and LHPC's firewall keeps its
   open ports until `lhpc firewall --script` is applied; the result names both.
 - A path that cannot be deleted is named, and the command fails; the radio is out of the list by then.
-- The id stays reserved: `retired = ["r3"]` in `config/radios.toml`. No later radio gets it, so logs
-  and ports stay unambiguous; a row that uses it is refused.
+- The id is free again: a new radio gets the lowest id that is not in the list and has no old data. An id whose web
+  page nginx may still have is skipped until `lhpc webserver apply`. `retired` in an older list is ignored.
+- The same command deletes the old data of a radio that is not in the list any more; the Hardware page lists such ids.
 - A stack that ran on the radio before the last reboot is not restored at the next boot.
 
 Web: Hardware › the radio › Remove asks "Remove r3 (<model>)?" with the warning and the list of what is deleted. A

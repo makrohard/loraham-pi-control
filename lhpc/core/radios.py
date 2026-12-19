@@ -1,6 +1,6 @@
 """The hardware list: `config/radios.toml`, one `[[radio]]` row per radio.
 
-A row names a hidden id (`r1` … `r99`, the lowest free number at creation, never renamed), a name, a model of the
+A row names a hidden id (`r1` … `r99`, given at creation by `next_id`, never renamed), a name, a model of the
 model table (`lhpc/core/radio_models.py`), a band, `enabled`, the model's settings (`ce`, the variant of a model with
 more than one; `usb_serial` and `usb_port`, USB sticks) and the per-radio daemon settings as fields of the row:
 `high_power` (with `high_power_band`, the band it was given on), `txmode`, `cadmon`, `cadrssi`, `ocp_ma` and
@@ -74,7 +74,6 @@ class State:
     kind: str
     radios: tuple = ()
     reasons: tuple = field(default=())
-    retired: tuple = ()        # the ids of removed radios, never given again
 
     @property
     def startable(self) -> bool:
@@ -141,57 +140,27 @@ def load_text(text: str, models: dict | None = None) -> State:
     rows = _rows(text)
     if isinstance(rows, State):
         return rows
-    radios, retired = rows
-    reasons = check(list(radios), models, retired)
-    return (State(INVALID, reasons=tuple(reasons)) if reasons
-            else State(VALID, radios=radios, retired=retired))
+    reasons = check(list(rows), models)
+    return State(INVALID, reasons=tuple(reasons)) if reasons else State(VALID, radios=rows)
 
 
 @functools.lru_cache(maxsize=4)
 def _rows(text: str):
     """`load_text`'s parse, structure and row checks, once per text: one dashboard render reads the list hundreds of
-    times. (radios, retired) as tuples of frozen values, or the INVALID State. A changed file is a different text, so
+    times. The radios as a tuple of frozen values, or the INVALID State. A changed file is a different text, so
     nothing is ever stale. The save checks (`check`) are never cached: they take the caller's models."""
     try:
         data = tomllib.loads(text)
     except (tomllib.TOMLDecodeError, RecursionError, ValueError) as exc:      # never BaseException
         return State(INVALID, reasons=(f"{FILE[-1]} is not valid TOML ({type(exc).__name__}: {exc})",))
     rows = data.get("radio", [])
-    if set(data) - {"radio", "retired"} or not isinstance(rows, list):
+    if set(data) - {"radio", "retired"} or not isinstance(rows, list):      # `retired`: written up to 0.16.14, ignored
         return State(INVALID, reasons=(f"{FILE[-1]} holds only [[radio]] rows",))
-    retired = data.get("retired", [])
-    if why := _retired_error(retired):
-        return State(INVALID, reasons=(why,))
     radios, reasons = [], []
     for i, row in enumerate(rows, 1):
         r, why = _row(row, i)
         (reasons.append(why) if why else radios.append(r))
-    return State(INVALID, reasons=tuple(reasons)) if reasons else (tuple(radios), tuple(retired))
-
-
-def _retired_error(retired) -> str:
-    """`retired` is a list of distinct radio ids; the reason it is not, or ""."""
-    if not isinstance(retired, list) or not all(isinstance(x, str) and _ID.fullmatch(x) for x in retired):
-        return f"{FILE[-1]}: retired must be a list of radio ids r1 … r99"
-    if len(set(retired)) != len(retired):
-        return f"{FILE[-1]}: retired names an id twice"
-    return ""
-
-
-def stored_retired(paths) -> tuple | None:
-    """The reserved ids the file holds now, read on their own so a save that is not given them keeps them:
-    () when there is no file; None when the file is there but cannot be read, is no TOML, or its `retired` is not a
-    valid list (a save must not write over ids it could not read)."""
-    p = None
-    try:
-        p = path(paths)
-        data = tomllib.loads(p.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None if p is None or exists_at_all(p) else ()
-    except (OSError, UnicodeDecodeError, PathContainmentError, tomllib.TOMLDecodeError, RecursionError, ValueError):
-        return None
-    retired = data.get("retired", [])
-    return None if _retired_error(retired) else tuple(retired)
+    return State(INVALID, reasons=tuple(reasons)) if reasons else tuple(radios)
 
 
 def _row(row, i):
@@ -212,7 +181,7 @@ def _row(row, i):
     return Radio(**base, dp=dp), ""
 
 
-def check(radios, models: dict | None = None, retired: tuple = ()) -> list:
+def check(radios, models: dict | None = None) -> list:
     """The save checks over the whole list; [] when the list holds. Each reason names its row."""
     models = radio_models.load() if models is None else models
     out = []
@@ -224,8 +193,6 @@ def check(radios, models: dict | None = None, retired: tuple = ()) -> list:
             out.append(f"{r.id!r}: an id is r1 … r99")
         elif r.id in ids:
             out.append(f"{r.id}: the id is used twice")
-        elif r.id in retired:
-            out.append(f"{r.id}: the id is reserved: a removed radio's id is never given again")
         ids.setdefault(r.id, r)
         if not (isinstance(r.name, str) and _NAME.fullmatch(r.name)):
             out.append(f"{r.id}: the name {r.name!r} must be 1-12 characters of letters, digits, space . _ -")
@@ -348,9 +315,14 @@ def _claims(radios, models):
     return out
 
 
-def next_id(radios, retired: tuple = ()) -> str:
-    """The lowest free id, never a reserved one; ValueError when r1 … r99 are all taken."""
-    used = {r.id for r in radios} | set(retired)
+def next_id(radios, paths) -> str:
+    """The lowest id that is not in the list, has no old data and no web page in nginx; ValueError when r1 … r99 are all
+    taken, or when a place that tells cannot be read (it is named)."""
+    from . import proxy_rerender, radio_data
+    try:
+        used = {r.id for r in radios} | set(radio_data.find_all(paths, radios)) | proxy_rerender.radios_in_nginx(paths)
+    except radio_data.READ_ERRORS as exc:
+        raise ValueError(f"old data of removed radios cannot be read: {exc}") from exc
     for n in range(1, MAX_RADIOS + 1):
         if f"r{n}" not in used:
             return f"r{n}"
@@ -372,12 +344,10 @@ def default_name(radios, model) -> str:
     return name
 
 
-def render(radios, retired: tuple = ()) -> str:
+def render(radios) -> str:
     """The file text for `radios`, one [[radio]] table each, fields in a fixed order. Empty strings of the model
-    settings and None settings are omitted; a set false is written. The reserved ids lead."""
+    settings and None settings are omitted; a set false is written."""
     out = ["# The hardware list (LHPC): one [[radio]] per radio. Edited by the Hardware section and `lhpc hardware`.", ""]
-    if retired:
-        out += ["retired = [" + ", ".join(_toml(x) for x in retired) + "]   # removed radios: never given again", ""]
     for r in radios:
         out.append("[[radio]]")
         for k in (*_BASE_KEYS, *_SETTING_KEYS):
@@ -398,17 +368,13 @@ def _toml(v):
     return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def save(paths, radios, models: dict | None = None, retired: tuple | None = None) -> list:
+def save(paths, radios, models: dict | None = None) -> list:
     """Check the whole list, then write it whole. Returns [] on success, else the reasons. Before the rename the old
-    file stays byte-unchanged; a failure after it is reported as written, not durable. `retired` None keeps the
-    reserved ids the file holds, so no writer that is not about them can drop them."""
-    retired = stored_retired(paths) if retired is None else tuple(retired)
-    if retired is None:
-        return [f"{FILE[-1]} cannot be read, so its reserved ids (retired) are unknown; nothing written"]
-    reasons = check(radios, models, retired)
+    file stays byte-unchanged; a failure after it is reported as written, not durable."""
+    reasons = check(radios, models)
     if reasons:
         return reasons
-    text = render(radios, retired)
+    text = render(radios)
     if load_text(text, models).kind != VALID:            # the rendered file must read back as this list
         return ["the rendered hardware list does not read back (a bug; nothing written)"]
     try:

@@ -1,9 +1,9 @@
 """DEC-W39 (the decision on W247, "a function to delete a hardware row"): `lhpc hardware remove
 <rid>` removes one radio's row under the hardware list's lock (W217). Without the confirm phrase `remove-<rid>` it is
 a dry run that changes nothing. It is refused while the radio's daemon or a stack on it runs, naming them, from ONE
-answer (radio_start.radio_activity). All the radio's data goes with the row. The id stays reserved (`retired` in
-config/radios.toml): no later add takes it, no row may use it, and every later save keeps it. The boot planner still
-refuses an item of a removed radio ("radio rN no longer exists") with its evidence named."""
+answer (radio_start.radio_activity). All the radio's data goes with the row, and a later add may take the id again; an
+id with old data is skipped until the same remove deletes the data. The boot planner still refuses an item of a removed
+radio ("radio rN no longer exists") with its evidence named."""
 from __future__ import annotations
 
 import dataclasses
@@ -14,16 +14,20 @@ import tomllib
 
 import pytest
 import radios_fixture
+import repo_paths
 
-from lhpc.core import boot_restore, commands, instances, radio_daemon, radio_start, radios, source_fs
+from lhpc.core import boot_restore, commands, instances, radio_daemon, radio_start, radios, source_fs, usb_access
 from lhpc.core.config import update_stack_config
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.radio_detect import run
 from lhpc.core.services import ControllerService
 
 ROWS = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"),
         radios.Radio("r3", "spare", "meshstick-1262", "868", enabled=False, usb_port="1-1.9"))
+
+SETUP = "loraham"
 
 
 def _svc(tmp_path, monkeypatch, procs=(), running=()):
@@ -55,42 +59,14 @@ def test_without_the_phrase_it_is_a_dry_run_that_changes_nothing(tmp_path, monke
         assert _file(tmp_path) == before
 
 
-def test_the_phrase_removes_the_row_and_reserves_the_id(tmp_path, monkeypatch):
+def test_the_phrase_removes_the_row_and_frees_the_id(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
+    _fill(tmp_path, "r3")
     res = radio_start.remove_radio(svc, "r3", "remove-r3")
     assert res.ok, res.summary
     state = radios.load(svc._paths)
-    assert [r.id for r in state.radios] == ["r1", "r2"] and state.retired == ("r3",)
-    assert radios.next_id(state.radios, state.retired) == "r4"
-
-
-def test_a_save_after_a_remove_keeps_the_reserved_id(tmp_path, monkeypatch):
-    svc = _svc(tmp_path, monkeypatch)
-    assert radio_start.remove_radio(svc, "r3", "remove-r3").ok
-    state = radios.load(svc._paths)
-    assert radios.save(svc._paths, (*state.radios, radios.Radio("r4", "more", "meshstick-1262", "868", enabled=False,
-                                                                      usb_port="1-1.5"))) == []
-    assert radios.load(svc._paths).retired == ("r3",)
-
-
-def test_a_row_with_a_reserved_id_is_refused(tmp_path, monkeypatch):
-    svc = _svc(tmp_path, monkeypatch)
-    assert radio_start.remove_radio(svc, "r3", "remove-r3").ok
-    state = radios.load(svc._paths)
-    before = _file(tmp_path)
-    reasons = radios.save(svc._paths, (*state.radios, radios.Radio("r3", "again", "meshstick-1262", "868", enabled=False,
-                                                                       usb_port="1-1.5")))
-    assert any("r3" in r and "reserved" in r for r in reasons), reasons
-    assert _file(tmp_path) == before
-    text = (before.decode() + '\n[[radio]]\nid = "r3"\nname = "again"\nmodel = "meshstick-1262"\nband = "868"\n'
-            'enabled = false\nusb_port = "1-1.5"\n')
-    assert radios.load_text(text).kind == radios.INVALID
-
-
-def test_a_bad_retired_value_makes_the_list_invalid():
-    for bad in ('retired = "r3"', 'retired = ["r0"]', 'retired = ["r3", "r3"]', "retired = [3]"):
-        assert radios.load_text(bad + "\n").kind == radios.INVALID, bad
-    assert radios.load_text('retired = ["r3"]\n').retired == ("r3",)
+    assert [r.id for r in state.radios] == ["r1", "r2"]
+    assert radios.next_id(state.radios, svc._paths) == "r3"
 
 
 def test_it_is_refused_while_the_radios_daemon_runs(tmp_path, monkeypatch):
@@ -127,7 +103,7 @@ def test_no_such_radio_and_a_removed_one_are_refused(tmp_path, monkeypatch):
     assert not radio_start.remove_radio(svc, "r9", "remove-r9").ok
     assert radio_start.remove_radio(svc, "r3", "remove-r3").ok
     res = radio_start.remove_radio(svc, "r3", "remove-r3")
-    assert not res.ok and "already removed" in res.summary
+    assert not res.ok and "there is no radio r3" in res.summary
 
 
 # Every kind of file and folder a radio has; {r} is its id. A name that only starts or ends like it is another radio's.
@@ -361,23 +337,119 @@ def test_the_cli_dry_run_and_the_remove(tmp_path, monkeypatch, capsys):
     assert main(["hardware", "remove", "r3"]) != 0
     assert _file(tmp_path) == before and "remove-r3" in capsys.readouterr().out
     assert main(["hardware", "remove", "r3", "--confirm-phrase", "remove-r3"]) == 0, capsys.readouterr().out
-    assert radios.load(Paths(runtime_root=tmp_path)).retired == ("r3",)
+    assert [r.id for r in radios.load(Paths(runtime_root=tmp_path)).radios] == ["r1", "r2"]
 
 
-# ---- G1-C4: a save never writes over reserved ids it could not read -------------------------------------------------
+# ---- an id is free when nothing is left of it; the old data of a removed radio --------------------------------------
 
-@pytest.mark.parametrize("text", ['retired = "r3"\n', "[[radio\n", 'retired = ["r3", "r3"]\n'],
-                         ids=["bad-retired", "not-toml", "twice"])
-def test_a_save_over_a_file_whose_reserved_ids_cannot_be_read_writes_nothing(tmp_path, monkeypatch, text):
+def _file_of_r3(svc, root):
+    (root / "config" / "files" / "r3").mkdir(parents=True)
+
+
+def _page_of_r3(svc, root):
+    (root / "config" / "local.toml").write_text('[stackweb]\n"meshcore@r3_port" = 9000\n')
+
+
+def _tick_of_r3(svc, root):
+    (root / "config" / "local.toml").write_text('[firewall]\nallow_endpoints = "kiss-r3.tcp-8001"\n')
+
+
+def _record_of_r3(svc, root):
+    _launched(svc, "r3")
+
+
+def _member_of_r3(svc, root):
+    update_stack_config(svc._paths, "reticulum", {instances.MEMBER_OF: "r3"}, inst=commands.Instance("r1"))
+
+
+@pytest.mark.parametrize("leave", [_file_of_r3, _page_of_r3, _tick_of_r3, _record_of_r3, _member_of_r3])
+def test_an_id_with_old_data_is_skipped_until_the_data_is_removed(tmp_path, monkeypatch, leave):
     svc = _svc(tmp_path, monkeypatch)
-    p = tmp_path / "config" / "radios.toml"
-    p.write_text(text)
-    reasons = radios.save(svc._paths, ROWS)
-    assert reasons == ["radios.toml cannot be read, so its reserved ids (retired) are unknown; nothing written"]
-    assert p.read_text() == text
+    radios_fixture.write(tmp_path, ROWS[:2])
+    assert radios.next_id(ROWS[:2], svc._paths) == "r3" and radio_start.old_data(svc) == ((), "")
+    leave(svc, tmp_path)
+    assert radios.next_id(ROWS[:2], svc._paths) == "r4" and radio_start.old_data(svc) == (("r3",), "")
+    before = radios.revision(svc._paths)
+    dry = radio_start.remove_radio(svc, "r3", "")
+    assert "r3 is no longer in the hardware list" in _all(dry) and "disable" not in _all(dry)
+    res = radio_start.remove_radio(svc, "r3", "remove-r3")
+    assert res.ok and "All old data of r3 removed." in res.summary, res.summary
+    assert radios.next_id(ROWS[:2], svc._paths) == "r3" and radios.revision(svc._paths) == before
+    assert radio_start.remove_radio(svc, "r3", "remove-r3").summary == "Not removed: there is no radio r3"
 
 
-def test_a_save_with_no_file_has_no_reserved_ids(tmp_path, monkeypatch):
+def test_the_reserved_ids_of_an_older_list_are_ignored_and_go_with_the_next_save(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, monkeypatch)
+    radios_fixture.write(tmp_path, (dataclasses.replace(ROWS[0], id="r4"),))
+    text = _file(tmp_path).decode()
+    (tmp_path / "config" / "radios.toml").write_text('retired = ["r1", "r2", "r3"]\n' + text)
+    (tmp_path / "logs" / "r1").mkdir(parents=True)
+    state = radios.load(svc._paths)
+    assert state.kind == radios.VALID and radios.next_id(state.radios, svc._paths) == "r2"
+    assert radio_start.old_data(svc) == (("r1",), "")
+    assert radio_start.set_enabled(svc, "r4", False)[0] and "retired" not in _file(tmp_path).decode()
+
+
+@pytest.mark.parametrize("rel,spoil", [*UNREADABLE, ("config/nginx/lhpc.conf", _link)],
+                         ids=[*(rel for rel, _ in UNREADABLE), "config/nginx/lhpc.conf"])
+def test_no_radio_is_added_while_a_place_of_old_data_cannot_be_read(tmp_path, monkeypatch, rel, spoil):
+    svc = _svc(tmp_path, monkeypatch)
+    radios_fixture.write(tmp_path, ROWS[:1])
+    spoil(tmp_path / rel)
+    before = _file(tmp_path)
+    ok, msg = radio_start.add_hat(svc, "waveshare-sx1262", "868")
+    assert not ok and msg.startswith("Not added: ") and rel in msg and _file(tmp_path) == before
+    sticks = usb_access.scan(repo_paths.REPO / "tests" / "data" / "usb_sysfs" / "meshstick")          # one, on 1-1.3
+    monkeypatch.setattr(usb_access, "scan", lambda sys_root: sticks)
+    monkeypatch.setattr(run, "detect_stick", lambda svc, model, port: run.Detected("found", "found", "", ""))
+    ok, msg, _box = radio_start.add_usb(svc, "meshstick-1262", "1-1.3")
+    assert not ok and msg.startswith("Not added: ") and rel in msg and _file(tmp_path) == before
+    if "@r1" not in rel:                                       # without a list no radio's settings are read
+        (tmp_path / "config" / "radios.toml").unlink()
+        ok, msg = radio_start.setup_radios(svc._paths, SETUP)
+        assert not ok and msg.startswith("hardware list: not written: ") and rel in msg
+        assert not (tmp_path / "config" / "radios.toml").exists()
+
+
+def test_the_first_list_of_a_box_skips_an_id_with_old_data(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch)
     (tmp_path / "config" / "radios.toml").unlink()
-    assert radios.save(svc._paths, ROWS) == [] and radios.load(svc._paths).retired == ()
+    (tmp_path / "logs" / "r1").mkdir(parents=True)
+    assert radio_start.setup_radios(svc._paths, SETUP)[0]
+    assert [r.id for r in radios.load(svc._paths).radios] == ["r2", "r3"]
+
+
+@pytest.mark.parametrize("procs,why", [
+    ([radio_daemon.DaemonProc(4242, "id", rid="r1", band="868")], "its daemon"),
+    ([radio_daemon.DaemonProc(4242, "no-id", band="433")], "its daemon"),
+    ([radio_daemon.DaemonProc(4242, "unknown", reason="cannot tell")], "its daemon"),
+    ([radio_daemon.DaemonProc(4242, "id", rid="r4", band="868")], ""),            # a radio of the list
+], ids=["its-id", "no-id", "not-read", "r4"])
+def test_old_data_stays_while_a_daemon_may_run_on_the_id(tmp_path, monkeypatch, procs, why):
+    svc = _svc(tmp_path, monkeypatch, procs=procs)
+    radios_fixture.write(tmp_path, (dataclasses.replace(ROWS[1], id="r4"),))
+    files = _fill(tmp_path, "r1")["r1"]
+    res = radio_start.remove_radio(svc, "r1", "remove-r1")
+    assert res.ok is not bool(why) and why in res.summary
+    assert _left(tmp_path, files) == (files if why else {})
+
+
+@pytest.mark.parametrize("rid,refused", [("", True), ("r1", True), ("r4", False)], ids=["no-radio", "r1", "r4"])
+def test_old_data_stays_while_a_stack_may_run_on_the_id(tmp_path, monkeypatch, rid, refused):
+    _svc(tmp_path, monkeypatch)
+    argv = radios_fixture.kiss_on(rid, tmp_path) if rid else ["/x/loraham-kiss-tnc"]
+    svc = ControllerService(system=FakeSystem(cmdlines_data={4242: argv}).system, paths=Paths(runtime_root=tmp_path))
+    radios_fixture.write(tmp_path, (dataclasses.replace(ROWS[1], id="r4"),))
+    files = _fill(tmp_path, "r1")["r1"]
+    res = radio_start.remove_radio(svc, "r1", "remove-r1")
+    assert res.ok is not refused and ("stop kiss" in res.summary) is refused, res.summary
+    assert _left(tmp_path, files) == (files if refused else {})
+
+
+def test_an_old_ids_firewall_tick_asks_for_no_script(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, monkeypatch)
+    radios_fixture.write(tmp_path, ROWS[:2])
+    _tick_of_r3(svc, tmp_path)
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"reason": "changes-pending"})
+    res = radio_start.remove_radio(svc, "r3", "remove-r3")
+    assert res.ok and res.summary == "All old data of r3 removed." and not res.next_commands

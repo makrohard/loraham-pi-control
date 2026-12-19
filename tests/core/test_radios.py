@@ -15,7 +15,7 @@ import tomllib
 import pytest
 
 from lhpc.core import radio_models
-from lhpc.core.paths import resolve_paths
+from lhpc.core.paths import Paths, resolve_paths
 
 MODELS = radio_models.load()
 
@@ -223,17 +223,17 @@ def test_more_than_99_radios_are_refused():
 
 # ---- next_id, default_name, with_row, without -----------------------------------------------------
 
-def test_next_id_is_the_lowest_free_number():
-    rad = _radios()
-    assert rad.next_id([]) == "r1"
-    assert rad.next_id([_r("r1"), _r("r3")]) == "r2"
-    assert rad.next_id([_r(f"r{n}") for n in range(1, 10)]) == "r10"
+def test_next_id_is_the_lowest_free_number(tmp_path):
+    rad, paths = _radios(), Paths(runtime_root=tmp_path)
+    assert rad.next_id([], paths) == "r1"
+    assert rad.next_id([_r("r1"), _r("r3")], paths) == "r2"
+    assert rad.next_id([_r(f"r{n}") for n in range(1, 10)], paths) == "r10"
 
 
-def test_next_id_refuses_when_all_99_are_taken():
+def test_next_id_refuses_when_all_99_are_taken(tmp_path):
     rad = _radios()
-    with pytest.raises(ValueError):
-        rad.next_id([_r(f"r{n}") for n in range(1, 100)])
+    with pytest.raises(ValueError, match="all 99 radio ids are taken"):
+        rad.next_id([_r(f"r{n}") for n in range(1, 100)], Paths(runtime_root=tmp_path))
 
 
 def test_default_name_is_short_and_band_then_numbered():

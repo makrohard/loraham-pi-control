@@ -285,7 +285,7 @@ def _radio_users(svc, radio) -> list:
     instance with a process on it (`<sid>@<rid>`, instances.instance_processes); an instance whose radio left the
     hardware list holds every radio (its band is not known any more); and, fail-safe, a stack with a process no
     instance claims (instances.unclaimed: no token, no record) holds every radio of its bands by its bare id (a
-    removal guard stays conservative)."""
+    removal guard stays conservative). A radio without a band, one that left the list, has every band."""
     table = svc._system.procfs.cmdlines()
     procs = instances.instance_processes(svc, table)
     out, bands = set(), {r.id: r.band for r in radios.load(svc._paths).radios}
@@ -294,7 +294,7 @@ def _radio_users(svc, radio) -> list:
             continue
         rids = {rid for sid, rid, _c, _p in procs if sid == s.id}
         out.update(f"{s.id}@{rid}" for rid in rids if rid == radio.id or rid not in bands)
-        if radio.band in (instances.stack_bands(s) or (radio.band,)) and (
+        if (not radio.band or radio.band in (instances.stack_bands(s) or (radio.band,))) and (
                 any(instances.unclaimed(svc, c, table, procs) for c in s.components if c.process is not None)
                 or (not rids and svc.stack_running(s.id))):
             out.add(s.id)                                # a process no instance claims, or none seen: hold the band
@@ -311,10 +311,11 @@ def radio_activity(svc, radio, procs=None) -> list:
 
 def daemon_running(svc, radio, procs=None) -> bool:
     """Whether `radio`'s daemon runs, the one answer Remove and Detect use (DEC-W39, DEC-W43): its CONF socket
-    answers, or a process is its daemon (`--id <rid>`, a no-id daemon on its band) or cannot be told from one."""
+    answers, or a process is its daemon (`--id <rid>`, a no-id daemon on its band; on any, when
+    the radio left the list and its band is not known) or cannot be told from one."""
     procs = _daemon_procs(svc) if procs is None else procs
-    if any(p.kind == "unknown" or (p.kind == "id" and p.rid == radio.id) or (p.kind == "no-id" and p.band == radio.band)
-           for p in procs):
+    if any(p.kind == "unknown" or (p.kind == "id" and p.rid == radio.id) or (
+            p.kind == "no-id" and radio.band in ("", p.band)) for p in procs):
         return True
     return daemon_control.read_view(svc._system, radio.id).reachable
 
@@ -332,7 +333,7 @@ def set_enabled(svc, rid: str, enabled: bool) -> tuple:
 
 def _set_enabled(svc, rid: str, enabled: bool) -> tuple:
     """A disable is refused while the radio runs (radio_activity, the answer Remove uses); an enable is the list's
-    own save checks' to refuse. Only the row's `enabled` changes; save() keeps the reserved ids."""
+    own save checks' to refuse. Only the row's `enabled` changes."""
     word = "enabled" if enabled else "disabled"
     state = radios.load(svc._paths)
     if state.kind != radios.VALID:
@@ -350,7 +351,8 @@ def _set_enabled(svc, rid: str, enabled: bool) -> tuple:
 
 def remove_plan(svc, rid: str) -> dict:
     """What `Remove rid` would do, for the confirm page and the dry run (nothing is written): the row, the
-    activity that blocks it, what goes, what stays. `row` None with `reason` when nothing can be removed."""
+    activity that blocks it, what goes, what stays. `row` None with `reason` when nothing can be removed. A radio that
+    left the list (`listed` False) and has old data is removed the same way."""
     revision = radios.revision(svc._paths)        # before the list is read: a change in between makes this plan an old one
     state = radios.load(svc._paths)
     if state.kind != radios.VALID:
@@ -358,16 +360,18 @@ def remove_plan(svc, rid: str) -> dict:
                else "the hardware list is not valid: " + "; ".join(state.reasons))
         return {"rid": rid, "row": None, "reason": why}
     row = next((r for r in state.radios if r.id == rid), None)
-    if row is None:
-        return {"rid": rid, "row": None, "reason": f"{rid} is already removed (its id stays reserved)"
-                if rid in state.retired else f"there is no radio {rid}"}
     try:
         data = radio_data.find_all(svc._paths, state.radios).get(rid, radio_data.RadioData())
     except radio_data.READ_ERRORS as exc:
         return {"rid": rid, "row": None, "reason": f"the data of {rid} cannot be read: {exc}"}
+    listed = row is not None
+    if not listed and data == radio_data.RadioData():
+        return {"rid": rid, "row": None, "reason": f"there is no radio {rid}"}
+    row = row or radios.Radio(rid, "", "", "")               # its id is all that is known: no band counts as every band
     goes = ["its row in the hardware list (config/radios.toml): its daemon settings and its binding"
-            + (f" to the stick {row.usb_serial or 'on port ' + row.usb_port}" if row.usb_serial or row.usb_port else ""),
-            *data.files]
+            + (f" to the stick {row.usb_serial or 'on port ' + row.usb_port}" if row.usb_serial or row.usb_port else "")
+            ] if listed else []
+    goes += data.files
     if data.page_keys:
         goes.append("the settings of its web pages (config/local.toml)")
     goes += [f"its firewall tick {t} (config/local.toml)" for t in data.ticks]
@@ -377,16 +381,30 @@ def remove_plan(svc, rid: str) -> dict:
     stays = ["the box's Reticulum and MeshChat identity and MeshCom's password (one per box)",
              "the stick itself: plugged in, it shows up again as a new stick",
              "the other radios and their stacks"]
-    return {"rid": rid, "row": row, "reason": "", "activity": radio_activity(svc, row), "goes": goes, "stays": stays,
-            "warning": _remove_warning(rid), "state": state, "data": data, "facts": _remove_facts(row),
+    return {"rid": rid, "row": row, "listed": listed, "reason": "", "activity": radio_activity(svc, row), "goes": goes,
+            "stays": stays, "warning": _remove_warning(rid, listed), "state": state, "data": data,
+            "facts": _remove_facts(row) if listed else {"state": "no longer in the hardware list"},
             "revision": revision}
 
 
-def _remove_warning(rid: str) -> tuple:
-    return (f"This deletes everything of {rid}:",
+def _remove_warning(rid: str, listed: bool) -> tuple:
+    return (f"This deletes everything of {rid}:" if listed else
+            f"{rid} is no longer in the hardware list. This deletes everything left of it:",
             "the settings of its stacks, their node identities and keys, and its logs.",
             "A stack you add again is a new node, and the others must forget the old one.",
-            f"To keep {rid} for later, disable it instead. lhpc backup saves a copy first.")
+            (f"To keep {rid} for later, disable it instead. " if listed else "") + "lhpc backup saves a copy first.")
+
+
+def old_data(svc) -> tuple:
+    """(the radio ids that are not in the hardware list and have old data, why that cannot be read or "")."""
+    state = radios.load(svc._paths)
+    if state.kind != radios.VALID:                         # nothing is removed without a valid list
+        return (), ""
+    try:
+        ids = set(radio_data.find_all(svc._paths, state.radios)) - {r.id for r in state.radios}
+    except radio_data.READ_ERRORS as exc:
+        return (), str(exc)
+    return tuple(sorted(ids, key=lambda rid: int(rid[1:]))), ""
 
 
 def _remove_facts(row) -> dict:
@@ -420,20 +438,19 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
                             details=[f"  {w}" for w in plan["warning"]] + details,
                             next_commands=[f"lhpc hardware remove {rid} --confirm-phrase {phrase}"],
                             data={"reason": "dry-run"})
-    state, data = plan["state"], plan["data"]
-    reasons = radios.save(svc._paths, radios.without(state.radios, rid), retired=(*state.retired, rid))
-    if reasons:
+    listed, data = plan["listed"], plan["data"]
+    if listed and (reasons := radios.save(svc._paths, radios.without(plan["state"].radios, rid))):
         return ActionResult(False, f"Not removed: {'; '.join(reasons)}", data={"reason": "save-refused"})
     failed, notes, commands_ = radio_data.delete(svc, rid, data), [], []
     if data.pages_on:
         notes.append(f"A web page of {rid} was on. Press Apply on the Webserver page, then nginx drops it. Until then "
                      "a new radio may get another id.")
         commands_.append("lhpc webserver apply")
-    if data.ticks and svc.firewall_status()["reason"] == "changes-pending":
+    if listed and data.ticks and svc.firewall_status()["reason"] == "changes-pending":
         notes.append(f"The firewall keeps the rules of {rid} until you apply it again: lhpc firewall --script")
         commands_.append("lhpc firewall --script")
     done = (f"{rid} is out of the hardware list, but not all of its data could be deleted: {'; '.join(failed)}."
-            if failed else f"{rid} and all its data removed.")
+            if failed else f"{rid} and all its data removed." if listed else f"All old data of {rid} removed.")
     return ActionResult(not failed, " ".join([done, *notes]), details=details, next_commands=commands_,
                         data={"reason": "data-left"} if failed else {})
 
@@ -578,8 +595,9 @@ def add_hat(svc, model_id: str, band: str, variant: str = "") -> tuple:
 
 def _add_hat(svc, model_id: str, band: str, variant: str) -> tuple:
     """(ok, message). The model must be a board (SPI) model with a variant for `band`; `variant` names it when the
-    model has more than one (Uputronics ce0 / ce1), stored as the row's `ce`. The new row takes the next free
-    non-reserved id (DEC-W39) and `<short> <band>`; the list's own checks decide the rest (a claimed pin refuses)."""
+    model has more than one (Uputronics ce0 / ce1), stored as the row's `ce`. The new row takes the
+    next free id (radios.next_id) and `<short> <band>`; the list's own checks decide the rest (a claimed pin
+    refuses)."""
     state = radios.load(svc._paths)
     if state.kind == radios.ABSENT:
         return False, "Not added: there is no hardware list: set it up first (lhpc hardware <setup>)"
@@ -601,7 +619,7 @@ def _add_hat(svc, model_id: str, band: str, variant: str) -> tuple:
         return False, f"Not added: {m.id} has no variant {variant!r} for {band} MHz"
     several = bool(variant)                           # G1-C19: an explicit variant is always kept as `ce`
     try:
-        rid = radios.next_id(state.radios, state.retired)
+        rid = radios.next_id(state.radios, svc._paths)
     except ValueError as exc:
         return False, f"Not added: {exc}"
     name = f"{m.short} {band}"
@@ -609,7 +627,7 @@ def _add_hat(svc, model_id: str, band: str, variant: str) -> tuple:
         name = radios.default_name(state.radios, m)
     row = radios.Radio(rid, name, m.id, band, ce=v.key if several else "")
     # A new radio goes first in the list (its card on Home); the check has it last, as it blames the later row of two.
-    reasons = (radios.check((*state.radios, row), models, state.retired)
+    reasons = (radios.check((*state.radios, row), models)
                or radios.save(svc._paths, (row, *state.radios), models))
     if reasons:
         return False, "Not added: " + "; ".join(reasons)
@@ -675,15 +693,15 @@ def _add_usb(svc, model_id: str, port: str) -> tuple:
         return False, "Not added: " + d.line + ("" if d.outcome == "refused" else
                                                 " — check the model; nothing was written"), False
     try:
-        rid = radios.next_id(state.radios, state.retired)
+        rid = radios.next_id(state.radios, svc._paths)
     except ValueError as exc:
-        return False, str(exc), False
+        return False, f"Not added: {exc}", False
     band = m.bands[0]
     name = f"{m.short} {band}"
     if any(r.name.casefold() == name.casefold() for r in state.radios):
         name = radios.default_name(state.radios, m)
     row = radios.Radio(rid, name, m.id, band, usb_serial=choice.serial, usb_port="" if choice.serial else port)
-    reasons = (radios.check((*state.radios, row), models, state.retired)
+    reasons = (radios.check((*state.radios, row), models)
                or radios.save(svc._paths, (row, *state.radios), models))
     if reasons:
         return False, "; ".join(reasons), False
@@ -757,7 +775,11 @@ def _setup_radios(paths, setup_id: str) -> tuple:
         m, v = hit[0]
         several = len([x for x in m.variants if x.band in ("", band)]) > 1
         name = f"{m.short} {band}"                   # the band's own name (default_name follows the model's bands)
-        rows.append(radios.Radio(radios.next_id(rows), name, m.id, band, ce=v.key if several else ""))
+        try:
+            rid = radios.next_id(rows, paths)
+        except ValueError as exc:
+            return False, f"hardware list: not written: {exc}"
+        rows.append(radios.Radio(rid, name, m.id, band, ce=v.key if several else ""))
     reasons = radios.save(paths, rows, models)
     if reasons:
         return False, "hardware list: not written: " + "; ".join(reasons)
@@ -1045,7 +1067,7 @@ def set_row_fields(svc, rid: str, fields, done: str, restart=()):
 
 def set_row_dp(svc, rid: str, updates, save=None):
     """Write `updates` ({PARAM: value, "" clears}) into the dp_* fields of radio `rid`'s row and nothing else, under
-    the hardware list's lock (W217); radios.save checks the whole list, keeps its reserved ids and writes it whole.
+    the hardware list's lock; radios.save checks the whole list and writes it whole.
     `save` = (target, values): the updates of a settings save, validated under that lock (_radio_updates)."""
     return _with_list_lock(svc._paths, lambda why: ActionResult(False, why), _set_row_dp, svc, rid, updates, save)
 

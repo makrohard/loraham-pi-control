@@ -24,6 +24,7 @@ Main features
   node reads gpsd directly, not the LHPC feed it did not accept. Restart a running Meshtastic once after the update.
 - An open port held by another program is named as that on Home, in yellow; red stays for LHPC's own open port and for
   one whose program LHPC cannot tell.
+- Remove radio deletes all its data (settings, identities, logs) after a warning; its id is free again.
 
 ## 0.16.14
 

@@ -10,6 +10,12 @@
     <p class="muted" id="hardware-list-notice">The hardware list (config/radios.toml) has one row per radio; each enabled
       radio runs its own daemon on its own sockets.</p>
     {% include "_hw_list.html" %}
+    {% if old_ids %}
+      <p class="muted" id="hardware-old-data">Old data of removed radios:
+        {% for rid in old_ids %}{{ rid }} <a class="button" href="{{ url_for('hardware_remove_confirm', rid=rid) }}">Remove</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% elif old_why %}
+      <p class="depnote depnote-warn" id="hardware-old-data">Old data of removed radios cannot be read: {{ old_why }}</p>
+    {% endif %}
     <p class="muted" id="hardware-shared-band">Two radios on one band each run their own daemon: address one by its radio id
       (<code>lhpc stack stop daemon@rN</code>).</p>
     {% if view.copybox %}

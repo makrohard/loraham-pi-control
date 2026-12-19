@@ -126,10 +126,9 @@ def test_a_band_the_model_does_not_run_and_a_usb_model_are_refused(tmp_path, mon
     assert radio_start.add_hat(svc, "nope", "868") == (False, "Not added: there is no model 'nope'")
 
 
-def test_a_hat_never_takes_a_reserved_id(tmp_path, monkeypatch):
+def test_a_hat_skips_an_id_with_old_data(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, (radios.Radio("r1", "low", "loraham", "433"),))
-    state = radios.load(svc._paths)
-    assert radios.save(svc._paths, state.radios, retired=("r2",)) == []
+    (tmp_path / "logs" / "r2").mkdir(parents=True)
     ok, msg = radio_start.add_hat(svc, "waveshare-sx1262", "868")
     assert (ok, msg) == (True, "r3 added: waveshare-sx1262 on 868 MHz")
 
@@ -169,11 +168,9 @@ def test_an_enable_the_list_refuses_writes_nothing_and_names_why(tmp_path, monke
     assert radio_start.set_enabled(svc, "r1", True) == (False, "Not enabled: r1: a reason of the list")
 
 
-def test_an_unknown_radio_is_refused_and_the_reserved_ids_stay(tmp_path, monkeypatch):
+def test_an_unknown_radio_is_refused(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, (radios.Radio("r1", "low", "loraham", "433"),))
-    assert radios.save(svc._paths, radios.load(svc._paths).radios, retired=("r2",)) == []
     assert radio_start.set_enabled(svc, "r9", False) == (False, "Not disabled: there is no radio r9")
-    assert radio_start.set_enabled(svc, "r1", False)[0] and radios.load(svc._paths).retired == ("r2",)
 
 
 # ---- (5) attention: what the dashboard's "Needs attention" banner shows (W273), from `problems` -------------------

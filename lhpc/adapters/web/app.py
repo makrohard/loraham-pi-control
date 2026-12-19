@@ -3053,7 +3053,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         it writes the setup file the copybox line checks (state/usb-setup/usb-setup.sh, atomic) only when it is
         missing or differs (B6-D)."""
         from lhpc.core import radio_start
+        old_ids, old_why = radio_start.old_data(service)
         return render_template("hardware.html", **_hw_list_ctx(radio_start.hardware_view(service)),
+                               old_ids=old_ids, old_why=old_why,
                                show_url=_stacks_place("daemon", "stack-hardware-daemon"))   # always a level
 
     @app.get("/hardware/radio/<rid>")

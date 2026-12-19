@@ -45,14 +45,13 @@ setup does not serve is not started.
 
 ### The list file
 
-`config/radios.toml` holds the `[[radio]]` rows and `retired`, the ids of removed radios, which are never given
-again. The console and `lhpc hardware` write it; a hand edit is
+`config/radios.toml` holds the `[[radio]]` rows. The console and `lhpc hardware` write it; a hand edit is
 checked whole at every read. A list that cannot be read, is not valid TOML, or breaks any rule below is
 *invalid*, and no daemon starts until it is fixed (the reasons name their row).
 
 | field | required | value |
 |---|---|---|
-| `id` | yes | `r1` … `r99`; given once, the lowest free number, never renamed |
+| `id` | yes | `r1` … `r99`; the lowest number without old data ([hardware remove](../cli.md#hardware-remove)), never renamed |
 | `name` | yes | 1–12 letters, digits, space `.` `_` `-`; unique, case ignored |
 | `model` | yes | a model of the model table (`lhpc/data/radio_models.toml`), e.g. `loraham`, `meshstick-1262` |
 | `band` | yes | `433` or `868`, one the model has |

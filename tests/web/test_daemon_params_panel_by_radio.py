@@ -1,7 +1,7 @@
 """Item 16 batch 2 (DEC-W53): the daemon's settings panel per radio. `rid` on the panel and on its Save, Apply and
-Reset (the panel posts every param as dp_<PARAM>): the values are that radio's own, its row's dp_<PARAM> fields in config/radios.toml, written under the
-hardware list's lock (W217) through radios.save, which keeps the list's reserved ids; Apply sets that radio's daemon
-only. Driven through the console's routes; the saved file is read back."""
+Reset (the panel posts every param as dp_<PARAM>): the values are that radio's own, its row's dp_<PARAM> fields in
+config/radios.toml, written under the hardware list's lock through radios.save; Apply sets that radio's daemon only.
+Driven through the console's routes; the saved file is read back."""
 import contextlib
 import re
 
@@ -21,9 +21,6 @@ STATUS = "STATUS ID={} BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADR
 @pytest.fixture
 def box(web, tmp_path, csrf):
     radios_fixture.write(tmp_path, ROWS)
-    text = (tmp_path / "config" / "radios.toml").read_text()
-    (tmp_path / "config" / "radios.toml").write_text('retired = ["r9"]\n' + text)      # a reserved id (DEC-W39)
-    assert radios.load(Paths(runtime_root=tmp_path)).retired == ("r9",)
     fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
     c = web(system=fake.system)
     token = csrf(c, "/stacks?dp=daemon")
@@ -37,12 +34,11 @@ def _row(tmp_path, rid):
     return next(r for r in radios.load(Paths(runtime_root=tmp_path)).radios if r.id == rid)
 
 
-def test_a_save_for_one_radio_writes_its_row_alone_and_keeps_the_reserved_ids(box):
+def test_a_save_for_one_radio_writes_its_row_alone(box):
     c, post, _fake, tmp_path = box
     r = post("/stacks/daemon/daemon-params", radio="r2", dp_FREQ="433.600")
     assert r.status_code == 302
     assert dict(_row(tmp_path, "r2").dp) == {"FREQ": "433.600"} and _row(tmp_path, "r1").dp == ()
-    assert radios.load(Paths(runtime_root=tmp_path)).retired == ("r9",)
     assert "radio=r2" in r.headers["Location"]                                # back to that radio's panel (W2)
 
 

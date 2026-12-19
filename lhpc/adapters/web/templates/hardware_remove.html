@@ -14,11 +14,11 @@
       <p class="depnote depnote-warn">{{ plan.rid }} runs: {{ stop_first(plan.rid, plan.activity) }}.</p>
     {% else %}
       <form method="post" action="{{ url_for('hardware_remove') }}" class="inline">
-        <p>Remove {{ plan.rid }} ({{ plan.row.model }})?</p>
+        <p>{% if plan.listed %}Remove {{ plan.rid }} ({{ plan.row.model }})?{% else %}Remove the old data of {{ plan.rid }}?{% endif %}</p>
         <p class="depnote depnote-bad"><strong>{{ plan.warning[0] }}</strong> {{ plan.warning[1:]|join(' ') }}</p>
         <dl class="remove-facts" id="remove-facts">
           <dt>State</dt><dd>{{ plan.facts.state }}</dd>
-          <dt>Binding</dt><dd>{{ plan.facts.binding }}</dd>
+          {% if plan.facts.binding %}<dt>Binding</dt><dd>{{ plan.facts.binding }}</dd>{% endif %}
           <dt>Deleted</dt><dd><ul>{% for g in plan.goes %}<li>{{ g }}</li>{% endfor %}</ul></dd>
         </dl>
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

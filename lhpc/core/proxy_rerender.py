@@ -20,6 +20,7 @@ for someone to press Apply.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from os.path import exists, join
@@ -28,6 +29,7 @@ from . import runtime_fs
 from .paths import PathContainmentError, Paths
 
 MARKER = ("state", "webserver-render.pending")
+REPLACED = ("state", "webserver-replaced-pages")       # radio ids, see `radios_in_nginx`
 _TIMEOUT_S = 120.0
 _NOT_APPLIED = ("the saved webserver settings are not applied yet — Apply them, and this "
                 "release's proxy configuration loads with them")
@@ -124,6 +126,38 @@ def _nginx_may_run(paths: Paths) -> bool:
     proven absent can nothing serve one (a box that never set up nginx); PRESENT or UNKNOWN keeps the Apply owed.
     An installed nginx unit file is no sign: every update writes the whole managed unit set."""
     return not (_pid_state(paths) == "absent" and _evidence_state(paths) == "absent")
+
+
+def radios_in_nginx(paths: Paths) -> set:
+    """The radio ids whose web page nginx may have: those in the config it starts from and, while it runs, those of the
+    configs replaced since the last confirmed Apply (`note_replaced`) and of the last applied record (an Apply that failed
+    before this release left no note). ValueError, naming the file, when the config or the note cannot be read."""
+    from .webserver import NGINX_CONF, nginx_master_active, read_applied
+
+    def read(rel) -> str:
+        try:
+            return runtime_fs.read_text_regular(paths, paths.under(*rel))
+        except FileNotFoundError:
+            return ""
+        except (OSError, PathContainmentError) as exc:
+            raise ValueError(f"{'/'.join(rel)} cannot be read ({exc})") from exc
+
+    ids = set(re.findall(r"^ *# \S+@(r\d+) web UI ->", read(NGINX_CONF), re.MULTILINE))        # webserver._stack_blocks' line
+    if nginx_master_active(paths):
+        ids |= set(read(REPLACED).split())
+        pages = [str(p.get("stack_id")) for p in read_applied(paths).get("proxies", []) if isinstance(p, dict)]
+        ids |= {page.partition("@")[2] for page in pages if "@" in page}
+    return ids
+
+
+def note_replaced(paths: Paths) -> None:
+    """Before an Apply replaces the config: keep its radio ids until nginx confirmed the new one (`record_applied`
+    deletes them). A note that cannot be written raises, and nothing is replaced."""
+    try:
+        ids = radios_in_nginx(paths)
+    except ValueError:                                  # this Apply is what repairs an unreadable config
+        return
+    runtime_fs.atomic_write(paths, paths.under(*REPLACED), " ".join(sorted(ids)), mode=0o600)
 
 
 def _missing(paths: Paths) -> tuple[bool, str]:

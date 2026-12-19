@@ -3175,7 +3175,7 @@ def test_a_port_on_two_addresses_is_one_line_naming_both(tmp_path, monkeypatch, 
 
 @pytest.mark.parametrize("listed,port,rid,state,run", [
     ("R1", 8134, "r2", "STOPPED", []),                                # r2 removed while kiss was stopped
-    ("R1 R3", 8134, "r2", "STOPPED", []),                             # ... and its id retired: the new r3 is 868
+    ("R1 R3", 8134, "r2", "STOPPED", []),                             # ... while r3, on 868, is listed
     ("R1 R2", 8267, "r3", "STOPPED", []),                             # r3 removed, r1 + r2 still listed
     ("R1 R2", 8267, "r3", "RUNNING", []),                             # started, nothing running
     ("R1 R2", 8267, "r3", "RUNNING", None),                           # started, the running set unknown
