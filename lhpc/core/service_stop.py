@@ -73,9 +73,9 @@ class StopOpsMixin:
     def _daemon_bands_to_release(self, stk, sid, active_bands, inst=None, exclude=()) -> tuple[str, list]:
         """(daemon_stack_id, bands) a stopping CLIENT stack no longer needs — the band(s) it was
         ACTUALLY running on (`active_bands`, resolved from its running marker BEFORE deletion) that
-        NO other running daemon-dependent stack still uses and where the daemon is still up. Empty
-        for the daemon stack itself or a non-daemon-dependent stack. A band-switchable client (KISS/
-        Voice) thus releases only the band it ran on, never both."""
+        NO other running daemon-dependent stack still uses and where the daemon is still up (its CONF socket
+        answers, or its process carries the radio's own `--id`). Empty for the daemon stack itself or a non-daemon-dependent
+        stack. A band-switchable client (KISS/Voice) thus releases only the band it ran on, never both."""
         daemon_sid = next((s.id for s in self.stacks() if s.main == self.DAEMON_ID), None)
         rid = commands.own_rid(inst)      # K8f D3 B5: an instance's client releases its radio's daemon, by ITS backend
         stk = instances.stack_as(self, stk, (lambda s, st, c: {instances.backend_of(s, st.id, c, rid)}) if rid
@@ -88,7 +88,7 @@ class StopOpsMixin:
         for b in sorted(bb for bb in active_bands if bb in known_bands.ALL):
             others = [d for d in self.stop_dependents(daemon_sid, bands={b}) if d not in exclude and ((d != sid and not rid) or (rid and (
                 (ri := instances.running_insts(self, d)) is None or any(commands.own_rid(i) == rid for i in ri if d != sid))))]
-            if not others and self.daemon_view(b, rid).reachable:
+            if not others and (self.daemon_view(b, rid).reachable or radio_start.own_daemon_runs(self, rid or b)):
                 release.append(b)
         return daemon_sid, release
 

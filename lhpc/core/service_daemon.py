@@ -181,8 +181,8 @@ class DaemonOpsMixin:
             lines.append(f"    | {self._radio_not_ready_hint(u[0])}")
         for u in claimed_down:
             ok_all, b = False, lab[u]
-            lines.append(f"  [fail] daemon on {b}: CONF socket unreachable but a daemon process "
-                         f"still holds the radio — not relaunched (resolve the stuck instance first)")
+            lines.append(f"  [fail] daemon on {b}: CONF socket unreachable but a daemon process still holds the radio — not "
+                         f"relaunched (run 'lhpc stack restart daemon{'@' + u[1] if u[1] else ''}', then start the stack again)")
         failed: set = set()
         if absent:
             # The daemon takes this separate path: the same start readiness as the generic start,

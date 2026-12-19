@@ -16,7 +16,7 @@ import radios_fixture
 from seams import seed_framing_driver
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import instances, kill, radios
+from lhpc.core import daemon_control, instances, kill, radios
 from lhpc.core import reticulum_members as _rm
 from lhpc.core.assets import asset_path
 from lhpc.core.lifecycle import Lifecycle
@@ -143,6 +143,7 @@ def box(tmp_path, monkeypatch):
         open(str(log), "a").close()
         spawned.append(subprocess.Popen(["sleep", "120"], start_new_session=True,   # wallclock: a live launch, ended after the test; never paces
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        spawned[-1].argv = list(argv)
         return spawned[-1].pid
     radios_fixture.write(tmp_path, (*SPI868, PINE))
     radios_fixture.reticulum_backend(tmp_path, ["r1", "r2"])
@@ -161,7 +162,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "_lifecycle",
                         lambda self: Lifecycle(self._paths, self.stacks(), self.config(), self._system, spawn=spawn))
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
-    box = type("Box", (), {"svc": svc, "node": node, "spawned": spawned, "root": tmp_path})
+    box = type("Box", (), {"svc": svc, "node": node, "spawned": spawned, "root": tmp_path, "fake": fake})
     yield box
     for p in spawned:
         p.terminate()
@@ -614,6 +615,47 @@ def test_a_member_restart_rejoins_the_node(box):
     # red-before (bbaf96b6): its stop cleared the intent, so its start was the Connect offer (refused)
     assert res.ok, res.summary + "\n".join(res.details)
     assert owner.poll() is None and _member(box, "r1") and _intent(box, "r1") == "r2"
+
+
+class _Daemons(dict):
+    """The CONF sockets of the live daemons the box launched, but not of those in `lost`: path -> READY."""
+
+    def __init__(self, box):
+        super().__init__()
+        self.box, self.lost = box, set()
+
+    def live(self, rid):
+        return {p.pid for p in self.box.spawned if p.poll() is None and "--id" in p.argv
+                and p.argv[p.argv.index("--id") + 1] == rid}
+
+    def get(self, path, default=None):
+        for rid in ("r1", "r2"):
+            if path == daemon_control.conf_socket(rid) and self.live(rid) - self.lost:
+                return f"STATUS ID={rid} BOUND=- RADIO=READY TXMODE=MANAGED\n".encode()
+        return default
+
+
+def test_a_restart_of_each_radio_renews_the_node_whose_daemons_lost_their_sockets(box, monkeypatch):
+    # an update moved the sockets under a node on r1 with r2 as its member: each radio's restart renews its own daemon.
+    # red before: the first restart's start refused ("still holds the radio")
+    radios_fixture.reticulum_backend(box.root, ["r1", "r2"], value="daemon")
+    with (box.root / "config" / "stacks" / "reticulum@r1.toml").open("a") as f:
+        f.write('autostart_meshchat = "off"\n')
+    monkeypatch.setattr(Lifecycle, "OBSERVE_TIMEOUT_S", 0.0)
+    daemons = box.fake.unix_replies = _Daemons(box)
+    monkeypatch.setattr(box.fake, "cmdlines", lambda: {p.pid: p.argv for p in box.spawned if p.poll() is None})
+    box.node.attached = {"LoRa r1"}
+    res = _start(box, "r1")
+    assert res.ok, res.summary + "\n".join(res.details)
+    assert cli.main(["stack", "start", "reticulum@r2", "--join", "--yes"]) == 0
+    old = daemons.live("r1") | daemons.live("r2")
+    assert len(old) == 2
+    daemons.lost = set(old)
+    for rid in ("r1", "r2"):
+        assert cli.main(["stack", "restart", f"reticulum@{rid}", "--yes"]) == 0
+    new = daemons.live("r1") | daemons.live("r2")
+    assert len(new) == 2 and not new & old
+    assert _member(box, "r2") and _intent(box, "r2") == "r1"
 
 
 def test_a_member_restart_starts_no_meshchat_by_default_either(box):

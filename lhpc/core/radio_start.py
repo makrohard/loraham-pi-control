@@ -1275,6 +1275,13 @@ def daemon_claimed(svc, band: str, rid: str) -> bool:
     return False
 
 
+def own_daemon_runs(svc, band: str) -> bool:
+    """Whether a daemon process with the `--id` of `band`'s radio (or of the radio id given) runs, its socket answering or
+    not. Stricter than daemon_claimed: a process without `--id`, or one that cannot be told, is no radio's own daemon."""
+    rid = daemon_key(svc, band)
+    return any(p.kind == "id" and p.rid == rid for p in _daemon_procs(svc))
+
+
 def read_daemon_radio(svc, band: str, rid: str, view) -> dict[str, str]:
     """The radio params in effect (`GET RADIO`, daemon 1.5.0) for a band `view` read by `svc.daemon_view`: {} when
     the daemon is unreachable, older (no `RADIOERR=` in its STATUS: never asked) or gave no complete reply."""

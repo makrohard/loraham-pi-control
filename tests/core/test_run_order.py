@@ -986,6 +986,7 @@ def test_dead_conf_433_process_blocks_replacement_daemon(tmp_path):
         paths=Paths(runtime_root=tmp_path))
     res = svc.run_action("start", "daemon", apply=True)
     assert any("still holds the radio" in d and "433" in d for d in res.details)
+    assert any("lhpc stack restart daemon@r1" in d for d in res.details), res.details      # the way out it names
     assert not any("start daemon" in d and "--radio 433" in d for d in res.details)
 
 
