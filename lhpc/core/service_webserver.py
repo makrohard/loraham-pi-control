@@ -40,15 +40,14 @@ from .snapshot_memo import invalidates_snapshot
 from .validators import ValidationError
 from .webserver import port_exposure
 
-# nginx-restart escape-hatch wait bounds (module-level so tests can shrink them): how long the web
-# branch of `webserver apply` waits for the path-unit watcher to claim the request and for a fresh
-# verify to prove the rebound listeners.
+# How long an Apply from the console waits for the restart watcher to claim the request and for the listeners to match,
+# and how often it looks. Module-level so that tests can shrink them.
 _RESTART_WATCH_WAIT_S = 15.0
 _RESTART_WATCH_POLL_S = 0.5
 
 
-# B1b: a web page's default proxy port is PAGE_PORT_BASE + k + 133 x (n - 1) on radio rN (commands.rid_port), k = its
-# kind's index here. A new kind is APPENDED, never inserted, so no index moves (tests/repo pins every manifest kind).
+# An unsaved web page's default proxy port is PAGE_PORT_BASE + k + 133 x (n - 1) on radio rN (commands.rid_port), where
+# k is its kind's index here. Append a new kind, never insert one: an index that moves changes default ports.
 PAGE_PORT_BASE = 8444
 PAGE_KINDS = ("graywolf", "meshcom", "meshcore", "meshtastic", "reticulum", "meshcore-meshcore-node")
 
@@ -63,9 +62,9 @@ def _san_names(dns, ips) -> tuple:
 
 @_dc.dataclass(frozen=True)
 class Replacement:
-    """ONE replacement of the INSTALLED server certificate (C04): the old certificate's fingerprint
-    and names, and the names the new one will carry. `digest` binds an operator's consent to exactly
-    this: another old certificate, another target, or another LAN address gives another digest."""
+    """One replacement of the installed server certificate: the old one's fingerprint and names, and the names the new
+    one will carry. `digest` binds the operator's consent to it: another old certificate or other names give another
+    digest."""
     old_fp: str
     old_names: tuple
     new_names: tuple
@@ -86,29 +85,20 @@ class Replacement:
 
 class WebserverOpsMixin:
 
-    # ---- webserver (controller-owned component; NOT a managed stack) ----------
-    #
-    # Thin delegation to pki/webserver/config. Every mutation validates before writing and
-    # fails closed; status reads cached evidence only. These are controller-owned and are
-    # NEVER routed through the generic stack/component verbs (install/build/test/...): the
-    # Webserver "component" is presentation only, so controller isolation is unaffected.
+    # ---- webserver: part of the controller, not a managed stack ----------
 
     def webserver_monitor(self, served_via_nginx: bool | None = None,
                           listeners=None, fw_status=None) -> ActionResult:
-        """READ-ONLY status (Monitor/GET): desired config + effective evidence + PKI state + warnings.
-        No network/subprocess probe, no mutation — but the console listener SCOPE is read live from
-        /proc (as the stack-proxy bypass warnings below already are), so the panel is accurate on load
-        without a re-verify. `served_via_nginx` (request-scoped: is THIS session proxied through nginx?)
-        drives the console running pill — the adapter supplies it from the nginx-set X-LHPC-Peer header.
-        `listeners`/`fw_status` let a whole dashboard render share ONE /proc read and ONE firewall
-        read (see `dashboard_webservers`)."""
+        """The Monitor view, read-only: the saved settings, the stored evidence, the PKI state, the proxies and the
+        warnings. The listeners are read from /proc now, so the panel does not wait for a new verify.
+        `served_via_nginx`: did this request come through nginx (the adapter looks for the X-LHPC-Peer header)?
+        `listeners`, `fw_status`: the shared reads of a dashboard render."""
         cfg = self.config().webserver
         listeners = self._listeners(listeners)
         applied = _ws.read_applied(self._paths)
         ac = applied.get("console") or {}
-        # WHICH PORT is the console actually on? After a saved port move the running nginx still
-        # holds the port it was APPLIED with, so probing only the desired port would report
-        # "absent" and lose a live, still-exposed old listener entirely.
+        # After a saved port move the running nginx still holds the port it was applied with: probing only the saved
+        # port would miss that listener.
         ports = [int(cfg.port)]
         try:
             old = int(ac.get("port") or 0)
@@ -120,10 +110,8 @@ class WebserverOpsMixin:
         live_port = next((p for p in ports if scopes[p] == "exposed"),
                          next((p for p in ports if scopes[p] == "loopback"), int(cfg.port)))
         live_scope = scopes[live_port]
-        # Does the VERIFIED firewall provably restrict the console's live listener? Only that may
-        # soften an unauthenticated remote console from red to yellow — it is reachable, but only
-        # from the allowed sources. `pending` (live listener disagreeing with desired intent) is
-        # handled inside monitor_view; an unproven/stale/transitional firewall yields None.
+        # Does the verified firewall restrict the console's live listener to allowed sources? Then an unauthenticated
+        # remote console is yellow and not red; None (not proven) leaves it red.
         contained = (self._listener_restricted(live_port, listeners, fw_status)
                      if live_scope == "exposed" else None)
         view = _ws.monitor_view(self._paths, cfg, live_listener_scope=live_scope,
@@ -154,8 +142,7 @@ class WebserverOpsMixin:
         return ActionResult(True, "webserver monitor", data=view)
 
     def _listeners(self, listeners=None):
-        """One `tcp_listeners()` snapshot, or the caller's shared one. Fail-soft: [] reads as
-        'nothing is listening', which is the conservative answer everywhere it is used."""
+        """The caller's shared `tcp_listeners()` snapshot, else one read now; [] when /proc cannot be read."""
         if listeners is not None:
             return listeners
         try:
@@ -164,10 +151,8 @@ class WebserverOpsMixin:
             return []
 
     def _listener_restricted(self, port, listeners=None, fw_status=None):
-        """True when the VERIFIED firewall provably restricts the LIVE listener on `port` to
-        allowed sources; None when nothing is proven, so the caller keeps its conservative colour.
-        Deliberately tri-state-collapsed to True/None: only a proven restriction may soften a
-        pill, and `denied`/`open`/`unknown` must each leave it alone here."""
+        """True when the verified firewall restricts the live listener on `port` to allowed sources, else None: a proven
+        restriction may soften a pill, `denied`, `open` and `unknown` leave it alone here."""
         try:
             scopes = self.listener_scopes(int(port), self._listeners(listeners))
             return True if self.firewall_containment(scopes, fw_status) == "restricted" else None
@@ -175,16 +160,11 @@ class WebserverOpsMixin:
             return None
 
     def _upstream_bypassable(self, port, listeners=None, fw_status=None) -> bool:
-        """Is a stack's OWN (unproxied) upstream port genuinely reachable AROUND this proxy?
+        """Can a stack's own upstream port be reached around its proxy?
 
-        "Bound off-loopback" alone over-warned: Meshtastic's 4403/9443 are deny-default endpoints
-        that the managed firewall drops by default, so they are bound wide and still unreachable —
-        they bypass nothing. Containment decides:
-          * `denied`  — not bypassable;
-          * `restricted` — bypassable, for the allowed sources;
-          * `open` / `unknown` / unverified / transitional (not dropped) — bypassable, nothing proven;
-          * loopback or absent — nothing to bypass.
-        """
+        Bound beyond loopback is not enough: an endpoint that the verified firewall drops is bound wide and still not
+        reachable. So only `denied` says no. `restricted` says yes, for the allowed sources; `open` and `unknown` prove
+        nothing and say yes. On loopback or without a listener there is nothing to bypass."""
         try:
             if not port:
                 return False
@@ -196,45 +176,37 @@ class WebserverOpsMixin:
             return True                     # cannot prove containment -> keep the warning
 
     def _ws_verify(self, cfg, proxies, *, probe_console: bool = False, console_serving: bool = False) -> dict:
-        """THE single seam through which this mixin calls `webserver.verify()`: it supplies the
-        containment-aware bypass test, and (by NOT passing an applied snapshot) guarantees that
-        verifying never advances one. Activation is recorded separately, by `_record_applied`."""
+        """This mixin's one call of `webserver.verify()`: it passes the firewall-aware bypass test. A verify does not
+        advance the recorded applied policy; `_record_applied` does that."""
         return _ws.verify(self._system, self._paths, cfg, proxies, probe_console=probe_console,
                           bypassable=self._upstream_bypassable, console_serving=console_serving)
 
     def _record_applied(self, cfg, proxies) -> None:
-        """Advance the applied-policy snapshot. Called ONLY where activation is proven: the config
-        was promoted, the reload/restart succeeded, and the listener-match gate passed. Fail-soft —
-        a policy record that cannot be written must not turn a successful apply into a failure
-        (the stale snapshot then keeps the posture conservative, which is the safe direction)."""
+        """Store the policy as the one nginx runs. Call it only once the config is promoted, nginx reloaded or
+        (re)started, and the listeners match. A record that cannot be written does not fail the apply."""
         try:
             _ws.record_applied(self._paths, cfg, proxies)
         except Exception:
             pass
 
     # ---- Apply deferred by the firewall gate ---------------------------------------------------
-    # The gate only DEFERS an activation the operator already confirmed. Without a record of that,
-    # the refusal was a one-off flash: after the firewall step nothing completed the apply and
-    # nothing at the firewall panel said it was still owed. Same contract
-    # as the network join's console apply: a marker, completed by the watchdog once verified.
-    # The marker records the DEFERRAL only: it is cleared as soon as the gate lets an apply run
-    # (whatever that apply's outcome — a later failure is shown in the Webserver panel, and must
-    # not be retried unasked in the background). It names the POLICY whose Apply was deferred:
-    # a save-only edit made meanwhile (e.g. `webserver configure --access-mode no-auth`, which the
-    # firewall intent does not see) must not ride along — it needs its own Apply (audit P1).
+    # The gate defers an Apply that the operator already confirmed. The marker records it, so that the watchdog can run
+    # it once the firewall covers what nginx binds. It goes as soon as the gate lets an apply run, whatever comes of
+    # it: a failed one is not retried in the background. It names the policy whose Apply was deferred: a save made
+    # meanwhile needs its own Apply.
 
     def _ws_apply_pending_path(self):
         return self._paths.under("state", "webserver-apply-pending.json")
 
     def webserver_apply_pending(self) -> bool:
-        """True while an Apply refused by the firewall gate has not completed since."""
+        """Is an Apply that the firewall gate deferred still waiting?"""
         try:
             return self._ws_apply_pending_path().is_file()
         except (OSError, PathContainmentError):
             return False
 
     def _ws_policy_now(self) -> dict:
-        """The desired console + proxy policy, non-secret, in the applied-snapshot vocabulary."""
+        """The saved console and proxy policy, in the form of the applied snapshot."""
         snap = _ws.applied_snapshot_of(self.config().webserver, self._stack_web_proxies())
         snap.pop("at", None)
         return snap
@@ -264,12 +236,9 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_apply_complete_pending(self):
-        """Watchdog completion of a gate-deferred Apply: once the firewall covers what nginx binds
-        (`_fw_nginx_decision`), run the apply the operator already confirmed. Returns that ActionResult,
-        or None when nothing is pending or the firewall is not ready yet. Completes ONLY the
-        policy that was deferred: if the desired config changed since, the marker is discharged
-        and that config waits for its own Apply. The apply itself clears the marker once the
-        gate lets it run."""
+        """The watchdog's completion of a deferred Apply: once the firewall gate allows it (`_fw_nginx_decision`), run
+        the apply the operator confirmed and return its result. None: nothing waits, the firewall is not ready, or the
+        saved policy changed since; then the marker goes and that policy waits for its own Apply."""
         if not self.webserver_apply_pending():
             return None
         if self._ws_apply_pending_policy() != self._ws_policy_now():
@@ -281,19 +250,15 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_verify(self, *, console_serving: bool = False) -> ActionResult:
-        """Explicit verification: assemble + persist the effective-evidence checklist.
-
-        Validates the SAME config `apply` would promote — stack web-UI proxies included. Verifying a
-        console-only config and reporting "verified" would be a claim about a config nginx never loads.
-        It does NOT advance the applied-policy snapshot: proving the desired config is valid says
-        nothing about whether nginx ever loaded it."""
+        """Verify on request and store the evidence (`webserver.verify`). It checks the config an Apply would promote,
+        so the stack proxies are included."""
         ev = self._ws_verify(self.config().webserver, self._stack_web_proxies(),
                              probe_console=True, console_serving=console_serving)
         failed = [k for k, v in ev["checks"].items() if v == "failed"]
         ok = not failed
         summary = "webserver verified" if ok else f"verification found issues: {', '.join(failed)}"
         if "server_chain" in failed:
-            # The ACTUAL reason; a way out only where one exists (tls-renew writes, only apply serves).
+            # The actual reason, and a way out only where one exists (tls-renew writes, apply serves).
             why = ev["checks"].get("server_chain_reason", "")
             summary += f" — server certificate chain: {why}"
             if why == _pki.CHAIN_NOT_ISSUED:
@@ -309,19 +274,14 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_init(self, *, dns_sans=None, ip_sans=None, confirm=False) -> ActionResult:
-        """First-time bootstrap (correction #2): create BOTH CAs, the server leaf, and an
-        initial (empty) CRL. Remote exposure stays disabled until explicitly enabled + proven.
-        RE-initializing when a CA already exists is DESTRUCTIVE (invalidates every issued
-        certificate) and requires explicit `confirm`.
+        """First setup: both CAs, the server certificate and an empty CRL. With a CA already there it needs `confirm`:
+        new CAs make every issued certificate invalid.
 
-        NOT clock-gated. Commissioning may not depend on a clock: a Lite box has no RTC, in AP
-        mode it has no NTP, and it may or may not have a GPS fix -- and firstboot runs this before
-        the console exists, so a refusal here leaves nobody able to fix the clock. When the clock is
-        unverified the material gets the FIXED provisional window (pki.PROVISIONAL_VALIDITY) rather
-        than dates from a clock we have just declared untrustworthy, a marker records that fact
-        BEFORE the first PKI write, and the watchdog normalises the leaf and CRL once time arrives.
-        The verdict is taken ONCE and frozen for the whole creation, so a clock that synchronises
-        halfway through cannot produce a half-provisional PKI."""
+        Not clock-gated: firstboot runs it before the console exists, on a box that may have no RTC, NTP or GPS fix, so
+        a refusal would leave it without a console. Under an unverified clock the material gets the fixed window
+        (pki.PROVISIONAL_VALIDITY), and a marker is written before the first PKI file; the watchdog re-dates the server
+        certificate and the CRL once the clock is verified. The clock is judged once: one that gets verified halfway
+        must not leave a half-provisional PKI."""
         st = _pki.pki_status(self._paths)
         if (st["server_ca"].get("present") or st["client_ca"].get("present")) and not confirm:
             return ActionResult(False, "PKI already exists — recreating the CAs is DESTRUCTIVE "
@@ -344,13 +304,9 @@ class WebserverOpsMixin:
                     return ActionResult(False, "PKI already exists (created concurrently) — "
                                         "recreating the CAs is DESTRUCTIVE. Confirm to proceed.",
                                         next_commands=["lhpc webserver init --confirm-recreate"])
-                # Persist the SANs into DESIRED config (correction 3) so productive trusted-host
-                # enforcement AND `tls-renew` use them. Under the lock and AFTER the re-check: a
-                # refused init must leave config exactly as it found it, and the certificate
-                # minted here must match the SANs persisted here, not a peer's. FAIL CLOSED
-                # (correction A): if persistence fails for ANY reason (validation, ConfigError/
-                # lock, unsafe path, malformed local.toml, I/O) we abort BEFORE touching any PKI
-                # material — no CA/cert/CRL/inventory is created or replaced.
+                # Save the names first: the trusted-host check and `tls-renew` use the saved ones. Under the lock and
+                # after the re-check, as a refused init must leave the config as it was. If the save fails for any
+                # reason, stop here: no PKI file is touched yet.
                 try:
                     _config.save_webserver_config(self._paths, dns_sans=dns, ip_sans=ips)
                 except Exception as exc:
@@ -360,8 +316,7 @@ class WebserverOpsMixin:
                 clock_ok, _why = clock_verified()
                 validity = None if clock_ok else _pki.PROVISIONAL_VALIDITY
                 if not clock_ok:
-                    # Fail closed on the record, not on the box: material we cannot record as
-                    # provisional is material we can never normalise.
+                    # No record, no material: what is not marked provisional would not be re-dated.
                     try:
                         _pki.mark_provisional(self._paths)
                     except Exception as exc:
@@ -387,14 +342,10 @@ class WebserverOpsMixin:
         return ActionResult(True, "webserver PKI initialized (two CAs + server cert + CRL)",
                             next_commands=["lhpc webserver verify"])
 
-    # ---- one lock for every PKI writer -------------------------------------------------------
-    # There was none: tls-renew, issue, reissue, revoke and discard-export called pki.py straight
-    # after the clock check, while the watchdog rebuilds the CRL from a background thread on every
-    # box -- so a CRL refresh could load the index, an operator revoke could commit a revocation,
-    # and the refresh then overwrite it with the CRL and index it had loaded earlier. One
-    # runtime-owned flock (reslock) around the OUTER service transaction; the inner pki.py
-    # functions stay lock-free so `reissue` (= revoke + issue) cannot contend with itself.
-    # Contention policy: an operator gets a typed "busy"; the watchdog skips the pass.
+    # ---- one lock for the PKI writers --------------------------------------------------------
+    # The watchdog rebuilds the CRL from a background thread: without a lock it could overwrite a revocation committed
+    # meanwhile with the index and CRL it had loaded before. The lock goes around the whole service call; pki.py takes
+    # none, so `reissue` (revoke + issue) cannot block itself. Busy: an operator is told, the watchdog skips the pass.
     def _pki_lock(self, operation: str, target: str = ""):
         return reslock.operation_lock(self._paths, "pki", operation, target)
 
@@ -404,15 +355,14 @@ class WebserverOpsMixin:
         what = holder.get("operation") or "another PKI operation"
         return ActionResult(False, f"PKI operation busy — {what} is in progress; retry shortly")
 
-    # ---- the installed certificate's replacement (C04): one state function, one write path ------
+    # ---- replacing the installed certificate ---------------------------------------------------
     def _replacement_for(self, ip: str, target_dns, target_ips, *, any_name: bool = False):
-        """(state, Replacement | None, reason) for the INSTALLED `server.crt`:
-            "absent"     no certificate yet: an ordinary first issuance, nothing replaced;
-            "unreadable" `_read_cert` raised: REFUSE, nothing is written;
-            "covered"    no replacement is due (the Replacement still carries the installed names);
-            "due"        a replacement is due; the Replacement names old and new.
-        Due = the installed certificate lacks the LAN address (expose, Settings Apply), or, with
-        `any_name` (the WLAN-join helper), lacks ANY of the target's names."""
+        """(state, Replacement or None, reason) for the installed `server.crt`:
+            "absent"     no certificate yet: a first issuance replaces nothing;
+            "unreadable" it does not read: the caller refuses;
+            "covered"    no replacement is due (the Replacement still has the installed names);
+            "due"        a replacement is due.
+        Due = it lacks the LAN address `ip`, or, with `any_name` (the WLAN join), any of the target's names."""
         state, val = _pki.server_cert_names(self._paths)
         if state == "absent":
             return "absent", None, ""
@@ -429,9 +379,9 @@ class WebserverOpsMixin:
         return (tuple(val[0]), tuple(val[1])) if state == "names" else ((), ())
 
     def _exposure_target(self, cfg, ip: str, submitted=None) -> tuple:
-        """(dns, ips) the certificate must carry. The Settings Apply passes the SUBMITTED lists: the
-        operator's intent, removals kept. CLI expose and the WLAN join carry no name intent, so no name
-        is dropped: config ∪ installed. The LAN address is added either way."""
+        """(dns, ips) the certificate must carry. The Settings Apply passes the submitted lists: a name removed there
+        stays removed. CLI expose and the WLAN join submit none, so no name is dropped: the saved ones plus the
+        installed ones. The LAN address is added either way."""
         if submitted is not None:
             dns, ips = submitted
         else:
@@ -441,8 +391,8 @@ class WebserverOpsMixin:
                 tuple(dict.fromkeys(i for i in (*ips, ip) if i)))
 
     def _reissue_trigger_ips(self, config_ips) -> tuple:
-        """The IP names the exposure's reissue is decided against: the INSTALLED certificate's when it
-        is readable, else (no certificate yet) the configured list, as before."""
+        """The IP names that decide whether an exposure reissues: the installed certificate's when it reads, else
+        `config_ips`."""
         state, val = _pki.server_cert_names(self._paths)
         return tuple(val[1]) if state == "names" else tuple(config_ips or ())
 
@@ -461,16 +411,15 @@ class WebserverOpsMixin:
 
     # ---- exposure: gate the certificate, not the exposure ------------------------------------
     def _exposure_reissue_decision(self, target_ip_sans, accept_unverified: bool):
-        """Resolve this host's LAN address ONCE and decide, before any config write, whether
-        exposing will actually reissue the server certificate. Returns (ip, refusal-or-None).
+        """(ip, refusal or None), before any config write: this host's LAN address, and whether the clock refuses the
+        reissue that exposing needs.
 
-            SAN already present            -> no certificate dates change -> no gate
-            SAN missing + provisional PKI  -> no gate; the reissue takes the provisional window
-                                              while the clock is unverified, else it is clock-dated
-            SAN missing, commissioned PKI  -> ordinary operation -> clock gate as before
+            the address is in `target_ip_sans`, or none was found -> no gate
+            it is missing, the PKI is provisional -> no gate here: `_expose_add_san_and_reissue` picks the dates
+            it is missing otherwise               -> the clock gate
 
-        The same resolved `ip` MUST be handed to `_expose_add_san_and_reissue`, or the check is a
-        TOCTOU hole against a multihomed box whose default route changes between the two."""
+        Hand this same `ip` to `_expose_add_san_and_reissue`: on a box with several addresses a second look could find
+        another one than the gate judged."""
         ip = _ws.local_ip()
         if not ip or ip in set(target_ip_sans or ()):
             return ip, None
@@ -495,13 +444,11 @@ class WebserverOpsMixin:
                                   confirm=False, confirm_public=False,
                                   accept_unverified: bool = False,
                                   replace_digest: str | None = None) -> ActionResult:
-        """Unified controller Settings action (the single 'Apply' button): derive `remote_exposed` from
-        `bind`, gate remote exposure with `plan_exposure` (elevated confirm for public/no-auth/http), then
-        — only on accept — save ALL fields in ONE write (incl. `remote_exposed` + `allowed_cidrs`), add the
-        host IP SAN + reissue the server cert on exposure, and apply (staged validate + reload). On refusal
-        it saves nothing and applies nothing. A remote Apply that would REPLACE the installed server
-        certificate saves nothing either until it is sent again with that replacement's
-        `replace_digest` (C04). """
+        """The console's Settings "Apply": save the fields and activate them. `remote_exposed` follows `bind`. A remote
+        bind needs `confirm`, and `confirm_public` too for a public range, no client authentication or http; replacing
+        the installed certificate needs that replacement's `replace_digest`. Without them nothing is saved. Else the
+        fields are saved, with the LAN address and the server certificate (`_expose_add_san_and_reissue`), and
+        `webserver_apply` runs."""
         cur = self.config().webserver
         e_bind = cur.bind if bind is None else bind
         try:
@@ -530,9 +477,8 @@ class WebserverOpsMixin:
             if not confirm:
                 return ActionResult(False, "remote exposure needs explicit confirmation",
                                     details=["re-run with confirmation to proceed"])
-        # Remote exposure adds the host IP SAN and REISSUES the server certificate, so it dates
-        # PKI material. The gate has to run before the config write, not before the reissue: a
-        # saved exposure whose certificate was refused is a half-applied change.
+        # A remote Apply may reissue the server certificate, which dates PKI material. The gate runs before the config
+        # write: a saved exposure whose certificate was refused is a half-applied change.
         lan_ip, state, rep = "", "absent", None
         if remote:
             lan_ip, refused = self._exposure_reissue_decision(self._reissue_trigger_ips(e_ip),
@@ -570,21 +516,16 @@ class WebserverOpsMixin:
     # ---- per-stack web-UI reverse proxies -------------------------------------------------
 
     def stack_web_pages(self, stack_id: str) -> tuple:
-        """The stack's proxied web PAGES (`model.web_pages`): one per component that declares
-        a client http/https endpoint, in manifest order (main last). The first keeps the stack
-        id as its page id; any further one is `<stack_id>-<component_id>`. Empty for a stack
-        without a web UI.
+        """The stack's proxied web pages (`model.web_pages`); empty without a web UI.
 
-        A page exists in EVERY mode, like every stack's page exists while the stack is stopped:
-        the operator configures the MeshCore repeater dashboard's proxy before switching the
-        mode, and in `chat` nginx answers 502 for it exactly as for any stopped upstream. The
-        panel says when the upstream is served (`page_mode_note`)."""
+        A page exists while the stack is stopped and in every MeshCore mode, so its proxy can be configured before the
+        mode is switched; until the upstream runs nginx answers 502. `page_mode_note` says when the mode does not serve
+        it."""
         s = self.stack(stack_id)
-        return tuple(web_pages(s, paths=self._paths)) if s is not None else ()     # item 7: every instance
+        return tuple(web_pages(s, paths=self._paths)) if s is not None else ()
 
     def page_mode_note(self, page) -> str:
-        """One sentence when the page's upstream is NOT served in the saved MeshCore mode (the
-        repeater dashboard in `chat`, the Web UI in `repeater`); "" for every other page."""
+        """One sentence when the page's upstream does not run in the saved MeshCore mode, else ""."""
         if page.stack_id != _mm.STACK_ID:
             return ""
         comp = self.stack(page.stack_id).component(page.component_id)
@@ -594,9 +535,9 @@ class WebserverOpsMixin:
                 return _mm.clients_available(mode)              # the Web UI needs the Companion
             return any(e.address == page.address for e in instances.endpoints_for(_mm.expected_endpoints(comp, mode), inst))
 
-        rid = page.page_id.partition("@")[2]                     # K4b: the page's instance's own addresses
+        rid = page.page_id.partition("@")[2]                     # the page's radio: its own addresses and mode
         inst = (instances.copy_of(self, _mm.STACK_ID, rid)[0] or commands.Instance(rid)) if rid else None
-        mode = self.meshcore_mode_display(inst)                  # K8f S4-5: the page's instance's own mode
+        mode = self.meshcore_mode_display(inst)
         if not mode or served(mode):
             return ""
         modes = " and ".join(m for m in _mm.MODES if served(m))
@@ -604,24 +545,21 @@ class WebserverOpsMixin:
                 f"modes — change it in the stack's Settings (Mode), then restart the stack.")
 
     def web_pages(self) -> list:
-        """Every proxied page on the box, in MANIFEST order (stacks, then each stack's pages) —
-        the order every rendered/persisted list keeps (nginx blocks, the applied snapshot the
-        pending-apply marker is compared against). Port POSITIONS are a separate rule:
-        `_page_positions`."""
+        """Every proxied page on the box in manifest order, which the nginx blocks and the applied snapshot keep.
+        Default ports go by another order, `_page_positions`."""
         return [p for s in self.stacks() for p in self.stack_web_pages(s.id)]
 
     def _page_positions(self) -> list:
-        """Page ids in port-suggestion order, radio by radio (K4b: every page is `<page>@<rid>`): r1's pages first,
-        each radio's the stacks' first pages sorted by id THEN any further pages sorted by id — so a radio added to
-        the list, or a second page in one stack, never shifts an earlier page's suggested port (the default list's r1:
-        graywolf 8444, meshcom 8445, meshtastic 8446, reticulum 8447; then r2's from 8448)."""
-        def at(p):                               # (radio number, further page, id); the template's pages first
+        """Page ids in the order in which `_stack_webs_candidates` gives out default ports: radio by radio, in each the
+        stacks' first pages before any further ones, then by id. A port given to an earlier page is taken for the later
+        ones."""
+        def at(p):                               # (radio number, further page, id); no radio = 0
             rid = p.page_id.partition("@")[2]
             return commands.rid_number(rid) if rid else 0, not p.primary, p.page_id
         return [p.page_id for p in sorted(self.web_pages(), key=at)]
 
     def web_page(self, page_id: str):
-        """The `WebPage` a page id names (`<page>@<rid>`, K4b), or None."""
+        """The page that the id names (`<page>@<rid>`), or None."""
         return next((p for p in self.web_pages() if p.page_id == page_id), None)
 
     def stack_web_eligible(self) -> list:
@@ -641,30 +579,26 @@ class WebserverOpsMixin:
         return out
 
     def _stack_listen_scope(self, swc, listeners=None) -> str:
-        """Effective network scope of a stackweb proxy's OWN nginx listen port, read live from
-        /proc/net/tcp: "exposed" (answers off-loopback — reachable on the LAN), "loopback" (127.0.0.1
-        only), or "absent" (nothing listening — proxy disabled, not applied, or nginx down).
+        """Where a proxy's own nginx port listens now, from /proc: "exposed" (beyond loopback), "loopback", or "absent"
+        (not proxied, not applied, or nginx down).
 
-        This is the GROUND TRUTH for what a browser can actually reach, independent of the DESIRED
-        `mode`: a stale 0.0.0.0 listener left after a `local`-mode save without Apply reads "exposed",
-        and a `public` mode not yet applied reads "loopback". Used so the dashboard link and the stack's
-        Webserver header never lie about reachability."""
+        It can differ from the saved `mode`: after a save without Apply the old listener is still there, and the pages
+        must show what a browser can reach."""
         if swc is None or not getattr(swc, "enabled", False) or not getattr(swc, "port", 0):
             return "absent"
         return _ws.listener_scope(self._system, swc.port, listeners)
 
     def ui_credentials_list(self, stack_id: str, inst=None) -> list:
-        """`ui_credentials` for EVERY component of the stack that declares a password file, each
-        naming its component — the stack's Password sub-sections. Independent of web pages: a
-        backend that mints the login for a sibling's UI still gets its section. The MeshCom
-        stack gets ONE synthetic row for its HMAC password (`config/secrets/xr_pw`): not a
-        `ui_password_file` — it is changed through the HMAC actions, never by editing the file,
-        because the firmware bakes it at build."""
+        """`ui_credentials` of every component of the stack with a password file, each with the component's name: the
+        stack's Password sections. They do not depend on web pages: a backend that holds the login of another
+        component's UI has its section too. The MeshCom stack gets a row for its HMAC password
+        (`config/secrets/xr_pw`), which is changed through the HMAC actions and not by editing the file: the firmware
+        takes it in at build."""
         st = self.stack(stack_id)
         out = []
         for c in (st.components if st else ()):
             creds = self.ui_credentials(stack_id, c.id, inst) if c.ui_password_file else {}
-            if creds:                                   # {} = no login in the current mode; 7f: an instance's own
+            if creds:                                   # {} = no login in the current mode
                 out.append({"component_id": c.id, "name": c.name, "instance": f"{stack_id}@{inst.rid}" if inst and inst.rid else "", **creds})
         hmac_on = self.hmac_status(stack_id)
         if hmac_on is not None:
@@ -684,18 +618,16 @@ class WebserverOpsMixin:
             out.append(row)
         return out
 
-    # The one exception set the marker readers use too: nothing else may escape, and no
-    # exception TEXT is ever rendered (it could carry a path or a value).
+    # What reading a stored password can raise. The exception's text is not shown: it could hold a path or a value.
     _PW_READ_ERRORS = (OSError, PathContainmentError, ValueError, UnicodeError)
 
     def _read_stored_password(self, parts, normalize=None):
-        """The SAFE reader for a stored password file → (path, exists, value, reason).
-        Containment through `Paths.under` (a manifest `ui_password_file` is unvalidated at load,
-        so this is the gate — an escape reads as unreadable, never as a path); a NO-FOLLOW leaf
-        stat; the 0600 posture (a leaf readable by group/other is refused, like every secret
-        this controller reads); a bounded regular-file read; the FIRST line, stripped, run through
-        `normalize` (the openHop rule for the repeater password) — empty/non-regular/oversize/
-        undecodable/malformed → `value=None` with a reason, never an empty displayed value."""
+        """Read a stored password file -> (path, exists, value, reason).
+
+        `Paths.under` keeps the path inside the runtime root. The file must be a regular one, not a link, without rights
+        for group or others, at most 4 KiB and UTF-8. The value is its first line, stripped and run through `normalize`
+        (the openHop rule for the repeater password). Anything else gives the value None and a reason; a missing file
+        has none."""
 
         try:
             path = self._paths.under(*parts)
@@ -723,27 +655,23 @@ class WebserverOpsMixin:
         return path, True, first, ""
 
     def ui_credentials(self, stack_id: str, component_id: str = "", inst=None) -> dict:
-        """A stack's SELF-GENERATED web-UI login, ready to render on the stack page (
-        the Password section SHOWS the stored password — the page is authenticated, and the
-        value never enters a marker, a log, a flash, an ActionResult or a JSON API).
+        """A stack's web-UI login for its page. The page shows the stored password; the value must not go into a marker,
+        a log, a flash, an ActionResult or a JSON API.
 
-        Returns `user`, `path` (display), `exists`, `value` (the first line of the stored file,
-        or None), `reason` (why there is no value: not created yet / lax mode / malformed /
-        unreadable), `edit_command` (`nano <quoted path>` — display-only quoting, the operator
-        runs it on the box) and the component's `note`. `{}` when no component declares one.
-        With `component_id`, ONLY that component's file counts — a proxied page must show the
-        login of the component behind it, never a sibling's.
-        """
+        `user`, `path`, `exists`, `value` (None when there is none to show), `reason` (why; "" while the file is
+        missing), `edit_command` (for the operator to run on the box) and the component's `note`; {} when no component
+        declares a login. With `component_id` that component's file alone counts: a proxied page must show the login of
+        the component behind it, not a sibling's."""
 
         st = self.stack(stack_id)
-        inst = instances.store_inst(self, stack_id, "", inst) if st else inst      # K6: a band caller's instance's
+        inst = instances.store_inst(self, stack_id, "", inst) if st else inst      # the instance whose settings count
         for c in (st.components if st else ()):
             if component_id and c.id != component_id:
                 continue
             if not c.ui_password_file:
                 continue
             if (_oh := _openhop_store.password_view(self, c, inst)) is not None:
-                return _oh                                  # issue #5: openHop's own file
+                return _oh                                  # openHop's own file
             normalize = _mci.password_normalizer(c.ui_password_file)
             path, exists, value, reason = self._read_stored_password(
                 tuple(p for p in (inst.subst(c.ui_password_file_template) if inst and inst.rid and c.ui_password_file_template
@@ -758,10 +686,9 @@ class WebserverOpsMixin:
         return {}
 
     def _page_live_proxy(self, page_id: str, swc, listeners=None, applied=None) -> dict:
-        """The LIVE proxy of one page, the one rule for its Webserver panel, the Home box and the card's web link
-        (E3-2). Its port: the desired one only becomes real at Apply; until then nginx holds the applied one, so both
-        are probed. It is REPORTED while a listener exists for it: a saved Disable takes effect at Apply, so `eff` is
-        the policy actually served (the saved one while enabled, else the applied record). `pending`: a saved mode,
+        """The live proxy of one page, one rule for its Webserver panel, the Home box and the card's web link. A saved
+        port becomes real at Apply, so the applied one is probed too. The proxy is reported while it has a listener:
+        `eff` is the saved policy, or the applied record while a disabled proxy still listens. `pending`: a saved mode,
         port or Disable that the live listener does not match yet."""
         listeners = self._listeners(listeners)
         ap = _ws.applied_proxy(_ws.read_applied(self._paths) if applied is None else applied, page_id)
@@ -786,9 +713,8 @@ class WebserverOpsMixin:
 
     def stack_web_views(self, stack_id: str, listeners=None, fw_status=None,
                         applied=None) -> list:
-        """One `stack_web_view` per proxied page of the stack, in manifest order — the stack's
-        Webserver sub-panels. `[]` for a stack without a web UI. The shared reads (/proc
-        listeners, the applied snapshot) happen ONCE for all pages."""
+        """One `stack_web_view` per proxied page of the stack, in manifest order; [] without a web UI. The listeners and
+        the applied snapshot are read once for all pages."""
         pages = self.stack_web_pages(stack_id)
         if not pages:
             return []
@@ -800,16 +726,12 @@ class WebserverOpsMixin:
 
     def stack_web_view(self, page_id: str, listeners=None, fw_status=None,
                        applied=None, page=None) -> dict:
-        """READ-ONLY view for ONE proxied page's Webserver panel (a stack id names the stack's
-        first page). Includes the raw-port warning, which is evidence from THIS host
-        (/proc/net/tcp), not a hardcoded per-stack fact.
+        """The Webserver panel of one proxied page, read-only.
 
-        The security pill follows the SAME desired-vs-applied rule as the console (`posture_for`):
-        a saved mode/scheme/auth/CIDR change does not reach nginx until Apply, so a LIVE proxy
-        listener is coloured by the policy last activated — and after a saved PORT move the old
-        listener is looked for on the applied port, not lost. `listeners`/`fw_status`/`applied`
-        are the render-wide shared reads."""
-        page = page or self.web_page(page_id)       # G2-UIU3-R3 H5: the caller's page of a radio no longer listed
+        As on the console (`posture_for`), a live listener is coloured by the policy last applied, not by the saved one,
+        and after a saved port move the old listener is looked for on the applied port. `listeners`, `fw_status`,
+        `applied`: the shared reads of a render. `page`: the caller's, when its radio may no longer be listed."""
+        page = page or self.web_page(page_id)
         if page is None:
             return {}
         address, upstream_scheme = page.address, page.scheme
@@ -817,9 +739,9 @@ class WebserverOpsMixin:
         ws = self.config().webserver
         used = {c.port for sid, c in self.config().stackweb.items()
                 if sid != page_id and c.enabled}
-        suggested, suggested_note = (swc.port, "") if swc.port else next(     # an unsaved page: its row of the ONE walk
+        suggested, suggested_note = (swc.port, "") if swc.port else next(     # no saved port: the page's row of the
             ((p, w) for sid, p, _k, w in self._stack_webs_candidates() if sid == page_id), None) or \
-            self._default_stack_web_port(page_id)                               # bulk, Apply and `_page_ports` use
+            self._default_stack_web_port(page_id)                             # walk the bulk form and Apply use
         try:
             upstream_port = int(str(address).rsplit(":", 1)[1])
         except (IndexError, ValueError):
@@ -836,7 +758,7 @@ class WebserverOpsMixin:
         return {
             # The page and the component behind it (`page_id` is the key of every saved policy).
             "page_id": page_id, "stack": page.stack_id, "component_id": page.component_id,
-            "name": page.name, "label": page.label, "primary": page.primary, "rid": page_id.partition("@")[2], "heading": page.heading,   # U3: its radio
+            "name": page.name, "label": page.label, "primary": page.primary, "rid": page_id.partition("@")[2], "heading": page.heading,
             "mode_note": self.page_mode_note(page),
             "cfg": swc, "upstream_address": address,
             "upstream_scheme": upstream_scheme, "upstream_port": upstream_port,
@@ -855,10 +777,9 @@ class WebserverOpsMixin:
             "pending": lp["pending"],
             # Saved Disable, listener still up: the truthful state until Apply removes it.
             "pending_disable": lp["pending_disable"],
-            # Security + running posture for the two summary pills. Security via posture_for() — the
-            # LIVE listener's applied policy, never a saved-but-unapplied one; the RUNNING pill for a
-            # PROXY is: grey "offline" (stack not started — its web-UI upstream is down), yellow
-            # "local-only" (started but nginx is not proxying it), green "proxied" (started + nginx).
+            # The two summary pills. Security (`posture_for`): the live listener's applied policy, not a saved one.
+            # Running: "offline" (the upstream does not listen), "local-only" (it does, nginx does not proxy it) or
+            # "proxied".
             "posture": {
                 **_ws.posture_for({"local": swc.mode == "local", "public": swc.mode == "public",
                                    "access_mode": swc.access_mode,
@@ -869,9 +790,8 @@ class WebserverOpsMixin:
                 "run_level": "off" if scope == "absent" else (
                     "warn" if listen_scope == "absent" else "ok"),
             },
-            # Same remote-exposure/auth/listener warnings the console shows (identical wording+values),
-            # for an ENABLED proxy. A proxy binds 0.0.0.0 when remote, 127.0.0.1 when local.
-            # Name the socket that EXISTS: with a live listener, its bind/port are the APPLIED ones.
+            # The console's warnings, for this proxy. With a live listener `bind` is the applied one: name the socket
+            # that exists.
             "warnings": _ws.exposure_warnings(
                 remote=eff.remote, access_mode=eff.access_mode, allowed_cidrs=eff.allowed_cidrs,
                 bind=(ap.get("bind") if (ap and listen_scope in ("exposed", "loopback"))
@@ -881,12 +801,10 @@ class WebserverOpsMixin:
 
     def dashboard_webservers(self, served_via_nginx: bool | None = None,
                              fw_status=None) -> list[dict]:
-        """Rows for the dashboard Webserver box: the console (LHPC) ALWAYS, then — for each stack whose
-        MAIN component is running/degraded — its web-UI row (http/https) followed by a row per OTHER
-        open TCP port (kiss/meshcore/meshtastic; no auth). Structural evidence only — the adapter adds
-        the request-scoped reached address. A running-but-not-proxied web UI carries `direct_port`/
-        `direct_scheme`; a `kind="port"` row carries `exposure` (level+label from its bind allow-list)
-        and `logs_component` for a per-service log link."""
+        """Rows of the home page's webserver box: the console, then each stack's web pages and raw TCP ports. Of a stack
+        that is not started only what still listens has a row (`home_rows`). The adapter adds the address the request
+        came in on. A page without a proxy has `direct_port` and `direct_scheme`; a `kind="port"` row has `exposure`
+        (level and label) and `logs_component` for its log link."""
         try:
             # ONE /proc/net/tcp read for the whole REQUEST (shared with the component pins)
             snap = self._request_memo(("tcp-listeners",), self._system.procfs.tcp_listeners)
@@ -894,9 +812,8 @@ class WebserverOpsMixin:
             snap = []
         if fw_status is None:
             try:
-                # ONE firewall read for the whole render, like `snap` above: firewall_status()
-                # re-reads the receipt and re-hashes the intent, which is measurable per row on a
-                # Zero 2W. The dashboard route hands in the read it already made for its own box.
+                # One firewall read for all rows: firewall_status() re-reads the receipt and re-hashes the intent, which
+                # costs on a Zero 2W. The dashboard route hands in its own read.
                 fw_status = self.firewall_status()
             except Exception:
                 fw_status = None                            # -> containment "unknown", conservative
@@ -915,40 +832,33 @@ class WebserverOpsMixin:
         mon = self.webserver_monitor(served_via_nginx=served_via_nginx,
                                      listeners=snap, fw_status=fw_status).data or {}
         rows: list[dict] = [{"kind": "console", "name": "LHPC", "posture": mon.get("posture"),
-                             # The port a listener was actually FOUND on (after a saved port move the old one, what a browser reaches)
+                             # After a saved port move the old port, where the listener still is.
                              "port": mon.get("live_port") or mon.get("desired", {}).get("port"),
                              "logs_component": None}]
         by_id = {ss.stack.id: ss for ss in self.build_snapshot().stacks}
         for stk in self.stacks():
             ss = by_id.get(stk.id)
-            # G2-UIU3-R3 H6: a stack with no snapshot entry or no main component reads as not started
+            # A stack with no snapshot entry or no main component reads as not started.
             comps = ss.components if ss is not None else {}
             mst = comps.get(stk.main_component.id) if stk.main_component is not None else None
             started = mst is not None and mst.run_state in UP_STATES   # not started: only what still listens (home_rows)
-            insts = instances.running_insts(self, stk.id) if started else None   # K8f S4-4b1 (D3 B3): per running instance
+            insts = instances.running_insts(self, stk.id) if started else None
             configured, evidence = instances.listener_insts(self, stk, insts, started, {lis.port for lis in snap})
-            pages = self.stack_web_pages(stk.id)               # one row per proxied page; F3b: its component's state
+            pages = self.stack_web_pages(stk.id)               # one row per proxied page, with its component's state
             stack_rows = [{**self._dashboard_web_row(stk, page, snap, fw_status), "comp_state": cs.run_state.value if cs else ""}
                           for page in pages for cs in [comps.get(page.component_id)]]
             stack_rows += instances.off_list_page_rows(self, stk, configured, stack_rows, snap, fw_status)
             stack_rows += instances.listener_rows(self, stk, comps, snap, fw_status, _argvs, pages, configured, evidence, stack_rows)
-            rows.extend(_ws.home_rows(stack_rows, insts, started=started))   # U3 (K2)
+            rows.extend(_ws.home_rows(stack_rows, insts, started=started))
         return rows
 
     @staticmethod
     def _is_raw_endpoint(ep) -> bool:
-        """Does this endpoint deserve its own RAW direct-listener security row?
+        """Does this endpoint get its own row for the direct listener?
 
-        Network ports only (host:port). Non-network client endpoints — the KISS socat PTY
-        (scheme="serial", a local device path like "state/loraham_kiss") — are filesystem devices,
-        not interfaces to advertise in a network-exposure box.
-
-        A web SCHEME is not a reason to skip the raw verdict. Meshtastic's :9443 is `https` and has
-        no authentication and no bind knob, so it is exactly as directly reachable as its :4403
-        API; excluding it by scheme left the box asserting containment it had never checked. The
-        rule is METADATA, not a stack name: any no-auth endpoint carrying managed-firewall
-        semantics gets a raw row, whatever its scheme. The friendly web-UI/proxy row is unaffected
-        and still rendered separately — one is the front door, this is the listener itself."""
+        Client endpoints with a network address do; the KISS PTY is a device path, not an interface. An http or https
+        one does when it declares no authentication to the managed firewall: Meshtastic's :9443 is as directly reachable
+        as its :4403 API. Its page row is about the proxy, this row is about the listener itself."""
         if not getattr(ep, "client", False) or ":" not in ep.address:
             return False
         if ep.scheme not in ("http", "https"):
@@ -957,32 +867,26 @@ class WebserverOpsMixin:
         return meta is not None and getattr(meta, "auth", "") == "none"
 
     def _dashboard_web_row(self, stk, page, listeners=None, fw_status=None) -> dict:
-        """The web-UI (http/https) box row for ONE proxied page: proxied port + posture, or the
-        DIRECT listen address when the reverse proxy is not enabled (the adapter reattaches the
-        reached host, like the console). A stack's further pages carry the component's name."""
+        """The box row of one proxied page: the proxy's port and posture, or without a proxy the direct listen address
+        (the adapter adds the host)."""
         v = self.stack_web_view(page.page_id, listeners=listeners, fw_status=fw_status, page=page) or {}
         swc = v.get("cfg")
         enabled = bool(swc and swc.enabled)
         # A listener that still exists after a saved Disable is reported until Apply removes it.
         live = v.get("listen_scope") not in (None, "absent")
         shown = enabled or live
-        # The DIRECT (un-proxied) web port and its live bind scope — the view already derived both
-        # from the same address and listener snapshot (`upstream_port`/`upstream_scope`). The adapter
-        # links to the request host only when it is genuinely exposed, else 127.0.0.1 (a loopback-only
-        # web UI must not be a dead remote link); the proxied path keys off posture instead.
+        # The web UI's own port and where it listens. The adapter links to the request host only when it is exposed,
+        # else to 127.0.0.1: a loopback-only web UI must not be a dead remote link.
         direct_port = str(v.get("upstream_port") or "")
         direct_scope = v.get("upstream_scope", "absent")
-        # The port a browser can actually REACH. After a saved-but-unapplied port move the running
-        # nginx still holds the old one, so `live_port` is what the address must name — advertising
-        # the desired port would hand out a socket nobody listens on. Desired config is untouched
-        # and still reaches Settings through `cfg`; with no live listener there is nothing to
-        # correct, so the desired port stands.
+        # The port a browser can reach: after a saved port move without Apply nginx still holds the old one. Without a
+        # live listener there is nothing to correct, so the saved port stands.
         listen_scope = v.get("listen_scope") if shown else None
         port = None
         if shown:
             port = (v.get("live_port") or swc.port) if listen_scope != "absent" else swc.port
         return {"kind": "stack", "name": page.label, "sid": stk.id, "pid": page.page_id,
-                "anchor": page.anchor, "enabled": enabled, "live": live,   # U3 (K2): its radio, for the link and the merge
+                "anchor": page.anchor, "enabled": enabled, "live": live,
                 "rid": page.page_id.partition("@")[2], "cfg": "", "component": page.component_id,
                 "pending_disable": bool(live and not enabled),
                 "mode_note": v.get("mode_note", ""),      # "" unless the mode hides the upstream
@@ -996,11 +900,9 @@ class WebserverOpsMixin:
                 "direct_scope": direct_scope}
 
     def _endpoint_bind_host(self, stk_id: str, comp, ep, inst=None) -> str | None:
-        """The component's configured BIND HOST, from the endpoint's declared firewall metadata
-        (`bind_param`) — not from scanning for a `validator="bind"` param, which finds the
-        ALLOW-LIST instead. KISS declares both: `kiss_host` is the listen address, `kiss_bind` the
-        accepted-source filter. None when the endpoint declares no bind_param (MeshCore declares
-        only allow_param) or its value is empty: the allow-list decides the address."""
+        """The component's configured bind host, from the endpoint's `bind_param`. Do not look for a `validator="bind"`
+        parameter instead: that is the allow-list. KISS has both, `kiss_host` (where it listens) and `kiss_bind` (who
+        may connect). None when the endpoint declares no `bind_param` or its value is empty."""
         meta = getattr(ep, "firewall", None)
         name = getattr(meta, "bind_param", "") if meta is not None else ""
         if not name:
@@ -1013,13 +915,11 @@ class WebserverOpsMixin:
         return None
 
     def _bind_exposure(self, stk_id: str, comp, inst=None) -> tuple[str, str, bool]:
-        """Exposure (level, label, has_bind_control) from the component's bind ALLOW-LIST param
-        (`validator="bind"`). Only one caller (`_dashboard_port_row`); the third element says the
-        service has an allow-list control at all, which drives its log link and restart marker.
+        """(level, label, has an allow-list) from the component's allow-list parameter (`validator="bind"`); the third
+        drives the row's log link and restart marker.
 
-        This answers "who is permitted to connect", NOT "where is the socket". A loopback socket is
-        unreachable off-box however broad the allow-list is, and a wildcard socket is reachable
-        however narrow it is — so the caller must combine this with live listener evidence."""
+        It says who may connect, not where the socket is: a loopback socket is unreachable off-box however broad the
+        list is. So the caller combines it with the live listener."""
         for kind, params in (("run", comp.run_params),
                              ("file", comp.config_file.params if comp.config_file else ())):
             for p in params:
@@ -1030,24 +930,18 @@ class WebserverOpsMixin:
         return "bad", "public", False
 
     def _endpoint_live_port(self, comp, ep, pids, get_argvs) -> tuple:
-        """`(port, verified)` — the port this endpoint's component is ACTUALLY listening on.
+        """(port, verified): the port this endpoint's component listens on.
 
-        A `port_param` endpoint MOVES. `kiss_port` is a start-time parameter and Start-without-
-        saving is supported, so the manifest address and the saved parameter are both DESIRED
-        values: the running process keeps whatever it was launched with. Read the port from that
-        component's own live argv instead, structurally — the RunParam's exact `arg` token, in
-        either `--arg value` or `--arg=value` form. Never search a joined command line: a path,
-        another flag's value, or a neighbouring process would match by accident.
+        With a `port_param` the manifest's port and the saved one are only wanted values: the running process keeps the
+        one it was started with. So it is read from the component's live argv, by the RunParam's exact `arg` token
+        (`--arg value` or `--arg=value`). Do not search a joined command line: a path or another flag's value would
+        match by accident.
 
-        UNVERIFIED (`verified=False`) whenever the answer is not unambiguous: any live PID with
-        unreadable argv, no live PID carrying the flag at all, a non-numeric value, or several
-        live PIDs naming different ports. (One PID carrying it is enough — a sibling that does
-        not, such as a helper sharing the component, does not make the answer ambiguous.)
-        Guessing the saved port instead would attach a firewall verdict to a socket that may not
-        exist, which is precisely the false-safe this replaces.
+        Not verified: the parameter has no `arg`, a live PID's argv does not read, no live PID carries the flag, its
+        value is not a number, or live PIDs name different ports. One PID with the flag is enough, a helper beside it
+        may lack it. Guessing the saved port would put a firewall verdict on a socket that may not exist.
 
-        A fixed-port endpoint (no `port_param`) keeps its manifest port, and so does a component
-        with no live PIDs — there is no running listener to misrepresent."""
+        Without a `port_param` or a live PID the manifest's port stands."""
         static = ep.address.rsplit(":", 1)[-1] if ":" in ep.address else ep.address
         static_port = int(static) if str(static).isdigit() else None
         meta = getattr(ep, "firewall", None)
@@ -1074,35 +968,19 @@ class WebserverOpsMixin:
         return (int(val), True) if val.isdigit() else (static_port, False)
 
     def _dashboard_port_row(self, stk, comp, ep, listeners=None, fw_status=None, comp_state=None, get_argvs=None, inst=None, pages=()) -> dict:
-        """A `kind="port"` box row for a no-authentication TCP service (any scheme — an https
-        listener with no auth and no bind knob is exactly as directly reachable as a tcp one).
+        """The `kind="port"` box row of one TCP endpoint, whatever its scheme. Its colour is decided here;
+        `security_pill` only aggregates the rows.
 
-        The exposure verdict is decided HERE, once, and `security_pill()` only aggregates it.
-        Order of truth:
-
-        1. WHICH PORT — `_endpoint_live_port`. The static manifest address is desired config, not
-           evidence, for any endpoint whose port is a start-time parameter. Ambiguity yields
-           `live_scope="unverified"`: a conservative review that never reads green or local.
-        2. WHICH SCOPE — the LIVE socket (/proc) on that port. Saved config can disagree (a
-           Start-without-saving, an out-of-band edit, plain drift), so a live non-loopback
-           listener is never labelled `local`, and a live loopback socket IS local however broad
-           the allow-list is. A bind host that cannot be parsed (or `::`, which also accepts
-           IPv4) counts as NON-loopback: never claim safety that has not been shown.
-        3. WHICH COLOUR — a LIVE non-loopback no-auth listener is red `public` by default. Only
-           the VERIFIED firewall may improve that: fully covering and denying the live scope
-           reads green `blocked by firewall`; covering and restricting it reads yellow `LAN`. All else —
-           open, unknown, unverified, a transitional restriction, an overlapping `extra_allow` — stays
-           red. The SAVED allow-list is NOT running enforcement: the process keeps its launch-time
-           policy until it restarts, so the allow-list colours only an endpoint with NO live
-           listener, where it is plainly desired-config information.
-        4. WHOSE SOCKET — `listeners.port_holder`. A row on another process's socket is `foreign` and reads as
-           `listeners.held_by_other` says. `security_pill` counts only the rows with `in_summary`.
-
-        `restart_required` and `logs_component` still key off the allow-list control, so the set
-        of services with a log link and a restart hint is unchanged.
-        These ports have no auth, so the colour is the whole warning."""
-        # K8f S4-4b1 (D3 B3): instance `inst` (None: an unknown running set) at its own ports, bind host and processes;
-        # its bases are the caller's (G2-UIU3-R3: saved for a configured instance, the seen ones for evidence)
+        1. Which port: `_endpoint_live_port`. An ambiguous one gives `live_scope="unverified"`, not green and not local.
+        2. Which scope: the live socket on that port, as the saved config can disagree (Start without saving, an edit by
+           hand). A live loopback socket is local however broad the allow-list is.
+        3. Which colour: a live listener beyond loopback is red. The verified firewall improves that: `denied` is green
+           `blocked by firewall`, `restricted` yellow `LAN`. The saved allow-list does not, as the process keeps its
+           start-time one until it restarts; it colours an endpoint without a live listener.
+        4. Whose socket: `listeners.port_holder`. A row on another process's socket is `foreign` and reads as
+           `listeners.held_by_other` says. `security_pill` skips a port row without `in_summary`."""
+        # `inst` (None = the running set is not known) at its own ports, bind host and processes; its base ports are the
+        # caller's: the saved ones, or the ones a listener was seen on.
         ep = instances.endpoints_for([ep], inst)[0] if inst is not None else ep
         level, label, has_bind = self._bind_exposure(stk.id, comp, inst)
         static = ep.address.rsplit(":", 1)[-1] if ":" in ep.address else ep.address
@@ -1120,7 +998,7 @@ class WebserverOpsMixin:
             in_summary = live_scope != "absent"
             if holder == "other":
                 warn_reason, (level, label, in_summary) = "foreign", _listener_inv.held_by_other(level, own_bind)
-            return {"kind": "port", **_ws.raw_link(stk, comp, inst, pages), "sid": stk.id, "port": str(port_shown),   # U3 (K2)
+            return {"kind": "port", **_ws.raw_link(stk, comp, inst, pages), "sid": stk.id, "port": str(port_shown),
                     **_ws.bind_fields(self.listener_scopes(port, listeners), live_scope in ("loopback", "exposed")),
                     "scheme": ep.scheme or "tcp", "live_scope": live_scope,
                     "exposure": {"level": level, "label": label},
@@ -1136,15 +1014,14 @@ class WebserverOpsMixin:
 
         scopes = self.listener_scopes(port, listeners) if port else []
         if not scopes:
-            # Nothing is listening on it. The allow-list is all there is to show, and an absent
-            # listener contributes no reachability at all to the summary.
+            # Nothing listens on it: the row shows the saved settings.
             if level == "ok" and own_bind:
                 level, label = "warn", own_bind
             return row(port or static, "absent", level, label, "")
         holder = _listener_inv.port_holder(self, port, listeners, get_argvs)
         if all(self.scope_is_loopback(s) for s in scopes):
             return row(port, "loopback", "ok", "local", "")
-        # Live and reachable off-box, with no authentication in front of it.
+        # Live beyond loopback: the firewall decides the colour.
         verdict = self.firewall_containment(scopes, fw_status)
         if verdict == "denied":
             return row(port, "exposed", "ok", "blocked by firewall", "")
@@ -1165,11 +1042,10 @@ class WebserverOpsMixin:
         return ""
 
     def _default_stack_web_port(self, page_id: str, extra_taken=()) -> tuple:
-        """(port, why): an UNSAVED page's default proxy port (B1b): PAGE_PORT_BASE + k + 133 x (n - 1), k = its kind's
-        PAGE_KINDS index, n = its radio's number (no radio: 1), by `commands.rid_port` (a radio above r64 is refused by
-        name); taken (a listener, the console, a saved page: `_owner_map`; or a port this walk assigned, `extra_taken`)
-        -> the next free port upward. (None, why) for a kind without an index, a radio above r64 or no free port up to
-        65535, never a fallback number. Only WRITTEN when the operator saves; a saved port is never moved."""
+        """(port, why): an unsaved page's default proxy port (PAGE_PORT_BASE above; no radio counts as r1), or the next
+        free port above it when it is taken: by a listener, the console or a saved page (`_owner_map`), or by a port
+        already given out (`extra_taken`). (None, why) for a kind without an index, a radio above r64 or no free port.
+        Nothing is written here."""
         kind, _, rid = page_id.partition("@")
         if kind not in PAGE_KINDS:
             return None, f"{page_id}: page kind {kind!r} has no default port"
@@ -1183,19 +1059,15 @@ class WebserverOpsMixin:
         return (port, "") if port else (None, f"{page_id}: no free port at or above {derived}")
 
     def _page_ports(self) -> dict:
-        """{page_id: port}: THE page-port allocation the firewall pre-opens (`_fw_proxy_ingress`): the bulk walk's ports
-        (`_stack_webs_candidates`: a saved port kept, else the page's default, never one taken or given to an earlier
-        page), so exposing a page at its suggested port is one click after its radio's apply. A page without a default
-        has no entry."""
+        """{page_id: port} of the walk (`_stack_webs_candidates`), for the page ports the firewall opens ahead
+        (`_fw_proxy_ingress`). A page without a port has no entry."""
         return {sid: port for sid, port, _keeps, _why in self._stack_webs_candidates() if port}
 
     @staticmethod
     def _exposure_missing(plan, *, confirm, confirm_public, cidr_flag) -> list:
-        """Aggregate EVERY unmet exposure requirement into ONE list (a single refusal names them
-        all — the old serial errors cost the operator repeated round-trips): the plan's problems
-        (with the exact flag hint for the CIDR case) plus the confirmation the requested policy
-        needs. The strong `enable-remote-danger` phrase covers public CIDRs (0.0.0.0/0), no-auth,
-        AND remote plain HTTP; plain lan exposure takes `enable-remote`."""
+        """Every unmet requirement of an exposure in one list, so that one refusal names them all: the plan's problems
+        (with the flag for a missing CIDR) and the confirmation it needs. `enable-remote-danger` is for a public range,
+        no client authentication or remote http, `enable-remote` for the rest."""
         missing = []
         for p in plan["problems"]:
             missing.append(f"{p}: {cidr_flag}" if "source CIDR" in p else p)
@@ -1208,11 +1080,8 @@ class WebserverOpsMixin:
                     missing.append(f"elevated confirmation required ({what}): "
                                    "--confirm-phrase enable-remote-danger")
                     if plan["no_auth"]:
-                        # The danger phrase is the wrong first answer here: the operator usually
-                        # wants the listener AUTHENTICATED, not the warning waived. Name that way
-                        # out too — where the documented proxy recipe hit this refusal
-                        # and reaching for the danger phrase would have exposed an unauthenticated
-                        # meshtasticd UI to the LAN.
+                        # Name the safer way too: the operator usually wants the listener authenticated, not the warning
+                        # waived.
                         missing.append("or keep the client-certificate requirement instead: "
                                        "--auth local-open-remote-auth")
             elif not confirm:
@@ -1220,9 +1089,8 @@ class WebserverOpsMixin:
         return missing
 
     def _stack_web_saved_details(self, page_id: str, saved) -> list:
-        """THE post-save presentation for one stack's web-UI proxy — the standing bypass
-        disclosure (warning + firewall remedy) and the proxy URLs. Single-stack and bulk
-        saves both render through here, so the two can never diverge in what they name."""
+        """The lines shown after a page's proxy was saved: the warning when its upstream is reachable around the proxy,
+        and the proxy's URLs. The single and the bulk save share them."""
         details: list = []
         view = self.stack_web_view(page_id)
         if view.get("bypassable"):
@@ -1239,9 +1107,8 @@ class WebserverOpsMixin:
     def stack_web_configure(self, page_id: str, *, mode=None, port=None, scheme=None,
                             access_mode=None, cidrs=None, confirm=False,
                             confirm_public=False) -> ActionResult:
-        """Persist ONE proxied page's web-UI proxy policy (a stack id names the stack's first
-        page). Mirrors `webserver_expose`'s two-level confirmation. Writes INTENT only —
-        activation is `lhpc webserver apply`."""
+        """Save one page's proxy policy, with the two confirmations of `webserver_expose`. It is not active until
+        `webserver_apply`."""
         if self.web_page(page_id) is None:
             return ActionResult(False, f"'{page_id}' names no web UI to proxy",
                                 details=["proxied pages: " + (", ".join(self.stack_web_eligible())
@@ -1282,9 +1149,8 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def stack_web_configure_apply(self, page_id: str, **kwargs) -> ActionResult:
-        """Unified per-page Settings action (the single 'Apply' button): save this proxy's policy (with
-        its two-level typed confirmation) then apply (staged validate + reload). Save-only failures (incl.
-        a needed confirmation) short-circuit — nothing is applied."""
+        """The page panel's "Apply": save this proxy's policy, then run `webserver_apply`. A refused save (e.g. a
+        missing confirmation) applies nothing."""
         r = self.stack_web_configure(page_id, **kwargs)
         if not r.ok:
             return r
@@ -1293,12 +1159,10 @@ class WebserverOpsMixin:
                             next_commands=ar.next_commands, data=ar.data)
 
     def _stack_webs_candidates(self) -> list:
-        """THE candidate port walk for the 'Stacks Web Proxies' bulk policy — the ONE place that
-        decides, per eligible stack, which port a bulk Apply uses: the saved nonzero port (kept), else the panel's
-        suggested default, candidate-aware (unique). The form's overview, the bulk Apply and `_page_ports` all consume
-        this, so the listed suggestions are STRUCTURALLY the exact ports an Apply assigns.
-        Returns [(page_id, port, keeps, why)] in `_page_positions()` order (stacks' first pages
-        first); port None with `why` when a page gets no default (`_default_stack_web_port`)."""
+        """Which port a bulk Apply uses for each page: the saved one (kept), else its default
+        (`_default_stack_web_port`), not one given to an earlier page. The bulk form, its Apply and `_page_ports` share
+        this, so the form shows the ports that an Apply assigns.
+        [(page_id, port, keeps, why)] in `_page_positions()` order; port None with `why` when a page gets no default."""
         cfgs = self.config().stackweb
         out, assigned = [], []
         for sid in self._page_positions():
@@ -1312,11 +1176,9 @@ class WebserverOpsMixin:
         return out
 
     def _stack_webs_common(self) -> dict:
-        """The policy the eligible pages ALREADY share, field by field — "" where they disagree
-        or nothing is saved yet. The bulk form preselects this, the way the per-stack panel and
-        the console's own form preselect theirs. Without it the form opens on the FIRST option of
-        every select, which is `local`: an operator who fills in CIDRs and the confirm phrase but
-        does not touch Access silently takes every exposed page back to loopback."""
+        """The policy the saved pages share, field by field; "" where they differ or nothing is saved. The bulk form
+        preselects it. Without it the mode select would open on its first option, `local`, and an operator who only
+        fills in CIDRs and the confirmation would take every exposed page back to loopback."""
         cfgs = self.config().stackweb
         saved = [cfgs[sid] for sid in self.stack_web_eligible() if sid in cfgs]
         if not saved:
@@ -1339,20 +1201,14 @@ class WebserverOpsMixin:
     @invalidates_snapshot
     def stack_webs_configure_apply(self, *, mode, scheme, access_mode, cidrs,
                                    confirm=False, confirm_public=False) -> ActionResult:
-        """Apply ONE common web-UI proxy policy to EVERY eligible stack — the 'Stacks Web Proxies'
-        bulk form. Ports stay per-stack: an existing nonzero port is NEVER changed; a missing one
-        gets the same suggested default its own panel offers (candidate-aware, so the assigned
-        set stays unique). The COMPLETE candidate set is validated through the same rules as a
-        single-stack save (`plan_stack_exposure` + `_exposure_missing`, every problem collected,
-        sid-prefixed); any problem refuses the whole set and saves NOTHING. On accept the
-        per-stack patches are persisted in ONE locked atomic write (`save_stackweb_configs`),
-        the config cache is invalidated once, and `webserver_apply()` runs exactly once."""
+        """The bulk form's Apply: one proxy policy for every eligible page. Ports stay per page: a saved one is kept, a
+        missing one gets its default (`_stack_webs_candidates`). The set is checked by the rules of a single save, and
+        any problem refuses it all. Else it is saved in one locked write, and `webserver_apply` runs once."""
         eligible = self.stack_web_eligible()
         if not eligible:
             return ActionResult(False, "no stacks with a web UI to configure")
-        # An UNSET field is a refusal, never a default. This action rewrites the policy of every
-        # page at once, so defaulting a missing `mode` to the first one (`local`) would take
-        # exposed pages back to loopback because the operator did not touch a select.
+        # An unset field is refused, not defaulted: this rewrites every page at once, and the first mode (`local`) would
+        # take exposed pages back to loopback because the operator did not touch a select.
         for field, value, allowed in (("mode", mode, STACKWEB_MODES),
                                       ("scheme", scheme, WEBSERVER_SCHEMES),
                                       ("access mode", access_mode, WEBSERVER_ACCESS_MODES)):
@@ -1363,11 +1219,8 @@ class WebserverOpsMixin:
                                     details=[f"  - {field}: {value!r} is not one of "
                                              f"{', '.join(allowed)}"])
         cidrs = list(cidrs or [])
-        # ONE config_lock spans candidate calculation, conflict validation AND the write, on a
-        # FRESHLY-loaded snapshot (TOCTOU: candidates computed from the memoized
-        # config could stamp a concurrently-edited port back to its stale value — "existing
-        # nonzero ports are never changed" must hold against the configuration AT WRITE TIME).
-        # webserver_apply stays outside the lock: it re-reads desired config itself.
+        # One config_lock spans the port walk, the checks and the write, on a freshly loaded config: otherwise a port
+        # saved meanwhile would be set back to its old value. `webserver_apply` reads the config itself, after the lock.
         try:
             with _config.config_lock(self._paths):
                 self._invalidate_config()          # every read below: fresh + lock-consistent
@@ -1375,7 +1228,7 @@ class WebserverOpsMixin:
                 cfgs = self.config().stackweb
                 keeps_port = {}
                 candidates: dict = {}
-                walk = self._stack_webs_candidates()       # B1b: a page without a port refuses BEFORE the set
+                walk = self._stack_webs_candidates()       # a page without a port refuses the whole set
                 if unported := [why for _sid, port, _keeps, why in walk if not port]:
                     return ActionResult(False, "cannot configure the stack web UIs — unmet requirement(s):",
                                         details=[f"  - {why}" for why in unported])
@@ -1384,10 +1237,8 @@ class WebserverOpsMixin:
                     candidates[sid] = StackWebConfig(stack_id=sid, mode=mode, port=port,
                                                      scheme=scheme, access_mode=access_mode,
                                                      allowed_cidrs=tuple(cidrs))
-                # Saved enabled entries of stacks OUTSIDE the candidate set still hold their
-                # ports — the single-stack path counts every saved enabled entry, so the bulk
-                # path must too (a lingering entry for a currently-ineligible stack would
-                # otherwise collide later).
+                # Saved pages outside this set (their stack is not eligible now) still hold their ports, as in a single
+                # save.
                 saved_other = {c.port for o, c in cfgs.items()
                                if o not in candidates and c.enabled}
                 if why := self._owners_unknown():
@@ -1436,18 +1287,14 @@ class WebserverOpsMixin:
                          confirm_public=False, accept_unverified: bool = False,
                          replace_certificate: bool = False,
                          replace_digest: str | None = None) -> ActionResult:
-        """Enable remote exposure. Requires >=1 CIDR; a public default route (0.0.0.0/0) or
-        a no-auth remote mode needs elevated confirmation. Writes desired config only — the
-        listener is not proven active until verify/apply. When exposing would REPLACE the installed
-        server certificate, nothing is written without consent: `replace_digest` (the shown
-        replacement) or `replace_certificate` (the replacement due at this call's own read; a change
-        before the PKI lock is refused, not re-consented) (C04)."""
+        """Save remote exposure; the listener moves at `webserver_apply`. It needs at least one CIDR, and the strong
+        confirmation for a public range, no client authentication or http. When it would replace the installed server
+        certificate, nothing is written without consent: `replace_digest` (the replacement that was shown) or
+        `replace_certificate` (the one due when this call reads it; a change before the PKI lock refuses it)."""
         cidrs = list(cidrs or [])
         ws_now = self.config().webserver
         mode = access_mode or ws_now.access_mode
-        # The probe MUST carry the CURRENT CONFIGURED scheme — the dataclass default is https,
-        # so an http deployment's exposure would otherwise be assessed as encrypted and the
-        # cleartext elevation would never fire.
+        # The scheme is the saved one: with the dataclass default, https, an http console would be judged as encrypted.
         probe = WebserverConfig(bind="0.0.0.0", port=ws_now.port, scheme=ws_now.scheme,
                                 access_mode=mode, remote_exposed=True,
                                 allowed_cidrs=tuple(cidrs))
@@ -1483,13 +1330,9 @@ class WebserverOpsMixin:
             except (ValidationError, _config.ConfigError) as exc:
                 return ActionResult(False, f"invalid exposure config: {exc}")
             self._invalidate_config()
-            # The LAN address must reach BOTH the trusted-host allowlist and the server cert's SANs, or a
-            # remote browser gets a 400 (unknown Host) and a certificate name mismatch. Nothing else adds
-            # it — `local_ip()` was known and displayed, but never persisted.
-            #
-            # ORDERING: every step reads FRESHLY-loaded config. `self.config()` is memoized, so a `cfg`
-            # captured before the write above would silently drop any ip_sans another writer persisted in
-            # between, and would reissue the cert from pre-exposure state.
+            # The LAN address must be in the trusted hosts and in the certificate, or a remote browser gets a 400 and a
+            # certificate name mismatch. The call below reads the config afresh: a `cfg` from before the save could drop
+            # an address that another writer saved in between.
             san_notes = self._expose_add_san_and_reissue(lan_ip, accept_unverified)[1]
         return ActionResult(
             True, "remote exposure enabled (saved) — run apply to move the listener to "
@@ -1503,22 +1346,17 @@ class WebserverOpsMixin:
     def _expose_add_san_and_reissue(self, ip: str, accept_unverified: bool = False, *,
                                     submitted=None, expected_digest: str | None = None,
                                     save: dict | None = None) -> tuple:
-        """The ONE write path for the exposure's certificate step. Returns (saved, detail lines):
-        `saved` says whether `save` (the exposure's own fields) was written; without `save` the caller
-        wrote them already and only the lines matter.
+        """The certificate step of an exposure. Returns (saved, detail lines): `saved` says whether `save` (the
+        exposure's own fields) was written; without `save` the caller wrote them already and only the lines matter.
 
-        `ip` is the address `_exposure_reissue_decision` resolved and gated on -- it is not
-        re-resolved here, so the gate and the reissue cannot disagree about which address.
+        `ip` is the address `_exposure_reissue_decision` judged; it is not looked up again.
 
-        Under the PKI lock and BEFORE any write, the Replacement is rebuilt from the current state
-        (`_replacement_for`): an unreadable installed certificate is never replaced; a DUE replacement
-        proceeds only when its digest equals `expected_digest` (the operator's consent to exactly that
-        old -> new). The clock gate is re-run here for every issuance, and the server key is read ONCE
-        before the config save: absent -> a fresh key, present -> kept, unreadable -> refused. A due replacement carries `save`, so a refusal leaves the
-        exposure unsaved; covered and absent keep the old order (the caller saved first).
+        Under the PKI lock and before any write the replacement is worked out again (`_replacement_for`): an unreadable
+        certificate is refused, a due replacement needs the digest the operator consented to. An issuance asks the clock
+        gate again, unless it gets the fixed window. The server key decides too: absent makes a new one, present is
+        kept, unreadable refuses.
 
-        FAIL-SOFT after consent: `issue_server_cert` raises when the server CA is not initialized —
-        the exposure stays saved and the lines disclose it."""
+        An issuance that fails after the save (e.g. no server CA) leaves the exposure saved and says so in the lines."""
         if not ip:
             return False, ["  SAN: this host's LAN address could not be determined — no SAN added; add "
                            "it by hand to [webserver] ip_sans, then: lhpc webserver tls-renew"]
@@ -1531,8 +1369,8 @@ class WebserverOpsMixin:
                 if state == "unreadable":
                     return False, [f"  certificate: {CERT_UNREADABLE} ({why})",
                                    "  the way out: lhpc webserver tls-renew"]
-                # A consent binds exactly ONE due replacement: with a digest, anything but that same due
-                # replacement (covered, absent, another due) refuses; a due one without a digest refuses.
+                # A consent is for one due replacement: with a digest anything else refuses (covered, absent, another
+                # one due), and a due one without a digest refuses too.
                 if (expected_digest is not None
                         and (state != "due" or rep.digest != expected_digest)) or (
                         state == "due" and expected_digest is None):
@@ -1602,24 +1440,17 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_reset_defaults(self) -> ActionResult:
-        """Reset to safe defaults AND prove remote exposure has ceased. Writes DESIRED defaults
-        (loopback:8443, local unauthenticated, remote off, CIDRs cleared), stages + VALIDATES a
-        loopback-only nginx config, and — if a proven LHPC-owned nginx master exists — reloads
-        it (a successful reload of the loopback-only config is the cessation proof: the new
-        config has no remote listener). Reports success ONLY when cessation is proven; otherwise
-        stays truthful ('reset requested; remote cessation unproven'). NEVER deletes CA keys,
-        certificates, CRL, revocation history, `.p12` exports, or the session secret."""
-        # scheme MUST be reset alongside access_mode, in the same save. `save_webserver_config`
-        # resolves the patch over the STORED config, so resetting to a cert-based access mode while
-        # leaving a stored scheme=http would raise ConfigError (http can't do client-cert auth) —
-        # a valid http console could then not reset at all.
+        """Reset to the safe defaults (127.0.0.1:8443, https, remote off, no CIDRs, every stack proxy disabled) and
+        prove that nothing is exposed any more. The loopback-only config is validated and promoted, and a running nginx
+        reloads it. It succeeds only when the live listeners then show no remote one; else it says that this is not
+        proven. It deletes no key, certificate, CRL or export."""
+        # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
+        # console on http could not be reset.
         _config.save_webserver_config(self._paths, bind="127.0.0.1", port=8443, scheme="https",
                                       access_mode="local-open-remote-auth",
                                       remote_exposed=False, allowed_cidrs=[])
-        # ALSO disable every per-stack web-UI proxy. A `lan`/`public` stack proxy renders its own
-        # `listen 0.0.0.0:<port>` block, so resetting only the console would leave remote listeners
-        # active while this method proves "remote exposure ceased" — a false claim. port=0 removes
-        # the block entirely; the operator's mode/CIDR choices are kept for an easy re-enable.
+        # A remote stack proxy has its own `listen 0.0.0.0:<port>` block, so the proxies go too. port=0 removes the
+        # block; mode and CIDRs stay for a later enable.
         disabled = []
         old_ports = {}                           # sid -> the port its proxy listened on
         for sid, swc in self.config().stackweb.items():
@@ -1637,9 +1468,7 @@ class WebserverOpsMixin:
         if not ok:
             return ActionResult(False, "reset requested; loopback config invalid — remote "
                                 f"access not proven off ({msg})", data=ev)
-        # Defense in depth: NEVER claim full cessation while any enabled proxy would still bind
-        # off-loopback. After the disable loop this must be empty; if a write silently failed, stay
-        # honest rather than assert a listener is gone when it is not.
+        # Claim nothing while a saved proxy is still remote.
         remaining = [sid for sid, c in self.config().stackweb.items() if c.enabled and c.remote]
         detail = ([f"  disabled stack web-UI proxy: {sid}" for sid in disabled]
                   + [f"  STILL REMOTE (reset failed): {sid}" for sid in remaining])
@@ -1647,10 +1476,8 @@ class WebserverOpsMixin:
         if _ws.nginx_master_active(self._paths):
             state, rmsg = _ws.reload(self._system, self._paths)
             if state == "reloaded":
-                # RE-READ the console listener scope AFTER the reload — `ev` came from a verify() run
-                # BEFORE promote+reload, so its `listener_scope` reflects the pre-reset (still
-                # exposed) nginx. Write a CONSISTENT effective block, and only claim cessation when
-                # BOTH no stack proxy remains remote AND the console is no longer bound off-loopback.
+                # Read the console's listener again: `ev` is from before the reload. The end of remote access is claimed
+                # only when neither a stack proxy nor the console still listens beyond loopback.
                 def live_proxies():
                     # A disabled proxy whose old port is still bound off-loopback (nginx kept its
                     # old config) is a remote listener, whatever the config now says.
@@ -1683,9 +1510,7 @@ class WebserverOpsMixin:
                 if console_exposed:
                     detail.append(f"  console listener still exposed on port {cfg.port}")
                 if proven:
-                    # Reset is an ACTIVATION: the loopback-only config was promoted, reloaded and
-                    # proven, so it becomes the applied policy. (After write_evidence above, which
-                    # would otherwise overwrite it.)
+                    # An activation like an apply: record the policy, after write_evidence, which would overwrite it.
                     self._record_applied(cfg, proxies)
                     return ActionResult(True, "webserver reset to defaults — remote exposure ceased "
                                         "(loopback-only config reloaded and proven)",
@@ -1708,24 +1533,18 @@ class WebserverOpsMixin:
                             details=detail, next_commands=["lhpc webserver verify"], data=ev)
 
     # --- the clock gate ---------------------------------------------------------------------
-    # A certificate outlives the boot that made it. A box with no RTC that comes up in 1970, or
-    # one whose GPS handed it a rolled-back date, will mint material that is "not yet valid" for
-    # years and lock the operator out of the console it was meant to protect. So every PKI
-    # mutation asks the clock first.
+    # A certificate outlives the boot that made it: one made under a wrong clock can be "not yet valid" for years and
+    # lock the operator out of the console.
     #
-    # Placement is the whole point: BEFORE any write, not inside the signing routine. A refusal
-    # at signing time would fire after `reissue_client_cert` has already revoked the old
-    # certificate, leaving the operator with neither.
+    # Ask before any write, not when signing: `reissue_client_cert` revokes the old certificate first, so a refusal that
+    # late would leave the operator with neither.
     #
-    # What this does NOT do: prove the clock is right. It enforces "unverified or unsynchronised
-    # time may not mutate the PKI", which is a weaker and honest claim -- a synchronised but
-    # wrong source passes.
+    # It does not prove that the clock is right: a synchronised but wrong source passes.
     def _clock_gate(self, what: str, accept_unverified: bool = False) -> ActionResult | None:
-        """None when the operation may proceed; a refusal ActionResult when it may not.
+        """None when the operation may go on, else the refusal.
 
-        `accept_unverified` is ONE-SHOT: a parameter on this call, never a stored setting, and
-        deliberately distinct from any destructive confirmation the caller may also require.
-        """
+        `accept_unverified` holds for this one call: it is not a stored setting, and not the confirmation that a
+        destructive step needs."""
         if accept_unverified:
             return None
         ok, reason = clock_verified()
@@ -1771,8 +1590,8 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_cert_reissue(self, label, passphrase, accept_unverified: bool = False) -> ActionResult:
-        # THE case the placement exists for: reissue REVOKES the old certificate before issuing
-        # its replacement, so a refusal any later leaves the operator with neither.
+        # Before the reissue, which revokes the old certificate first: a later refusal would leave the operator with
+        # neither.
         refused = self._clock_gate(f"reissue the certificate for '{label}'", accept_unverified)
         if refused is not None:
             return refused
@@ -1819,15 +1638,13 @@ class WebserverOpsMixin:
                             data={"revocation_recorded": True, "reload_ok": False})
 
     def _reload_after_revoke(self) -> tuple[bool, str]:
-        """A revocation is enforced only once nginx re-reads the CRL, so reload the running proxy
-        now. Returns (enforced-or-no-proxy, what happened). A failed reload leaves the reload-pending
-        marker the CRL heal already retries on every watchdog pass (crl_refresh_if_expired); if even
-        that marker cannot be written, it says so, and never raises: the revocation has already
-        committed, and re-running revoke would only answer "no active certificate".
+        """Reload the running proxy: nginx enforces a revocation once it reads the new CRL. Returns (enforced or no
+        proxy, what happened). A failed reload leaves the marker that `crl_refresh_if_expired` retries; a marker that
+        cannot be written is said in the text, as the revocation is recorded and a second revoke would find no active
+        certificate.
 
-        The wording claims what the call knows: `nginx -s reload` returning 0 means the master
-        accepted the signal; nginx reloads gracefully, so NEW connections with the old certificate
-        are refused, while one already established may finish (LHPC does not probe either)."""
+        `nginx -s reload` returning 0 means that the master took the signal: a connection already open with the old
+        certificate may finish."""
         status, _msg = _ws.reload(self._system, self._paths)
         if status == "reloaded":
             return True, "the proxy was told to reload the new CRL (nginx -s reload succeeded)"
@@ -1854,8 +1671,8 @@ class WebserverOpsMixin:
         return ActionResult(True, f"export {'discarded' if removed else 'already absent'} for '{label}'")
 
     def webserver_server_ca_bytes(self) -> bytes | None:
-        """The server TLS CA certificate, or None. PUBLIC material (no key) — the browser
-        download that phones can actually use; the scp copybox stays for PCs."""
+        """The server CA certificate (no key, so public) for the browser download, which phones can use; None when it
+        does not read."""
         try:
             return runtime_fs.read_bytes(
                 self._paths, self._paths.under("config", "tls", "server-ca", "ca.crt"))
@@ -1863,16 +1680,14 @@ class WebserverOpsMixin:
             return None
 
     def webserver_cert_export_bytes(self, label) -> bytes | None:
-        """Raw `.p12` bytes for an ACTIVE label (or None). The WEB route must gate this on a
-        loopback peer; `lhpc webserver cert export` writes the same bytes to a file."""
+        """The `.p12` bytes of an active label, or None. A web route must allow only a loopback peer."""
         return _pki.read_export(self._paths, label)
 
     @staticmethod
     def _with_gate_note(res, gate_msg: str, gate_cmds) -> ActionResult:
-        """Carry an ALLOWED gate's warning (and its remedy) onto whatever result the operation
-        produced. The gate can permit an exposure REDUCTION while reporting that the firewall
-        scripts could not be regenerated; without this the operator sees the applied change and
-        never learns the apply script is stale. No-op when the gate said nothing."""
+        """Add an allowed gate's warning and its commands to the result. The gate can allow a smaller exposure and still
+        report that the firewall scripts could not be regenerated; the operator must learn that the apply script is
+        stale."""
         if not gate_msg:
             return res
         return _dc.replace(res, details=[gate_msg, *res.details],
@@ -1880,24 +1695,19 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def crl_refresh_if_expired(self) -> bool:
-        """Rebuild the client-CA CRL when it is stale — nextUpdate near or past, OR lastUpdate in
-        the FUTURE (minted while the clock was wrong; nginx rejects it the moment the clock is
-        corrected, and it would never expire on its own) — then reload nginx
-        via the normal apply. An AP-isolated box gets NTP the
-        moment it joins a WLAN, the clock jumps months forward past the CRL's nextUpdate,
-        and nginx then rejects EVERY client cert ("The SSL certificate error") — a total
-        console lockout with nothing actually revoked. lhpc owns the CRL file, so the heal
-        is unprivileged. Fail-soft, returns True when it acted (rebuild or retry). AUDIT:
-        a rebuild makes the FILE fresh even when the nginx reload fails — a reload-pending
-        marker survives until an apply actually SUCCEEDS, so the heal is retried instead
-        of silently skipped forever."""
+        """Rebuild the client CA's CRL when it is stale, then reload nginx. True when it acted (a rebuild, or a retried
+        reload); an error gives False.
+
+        Stale: nextUpdate is near or past, or lastUpdate is in the future (made under a wrong clock). nginx then refuses
+        every client certificate though nothing is revoked, e.g. when a box without NTP joins a WLAN and its clock jumps
+        months ahead.
+
+        A failed reload leaves a marker for the next pass: the rebuilt file is fresh, so its dates would not ask for
+        another reload."""
         try:
-            # A normal rebuild DATES the new CRL from this clock, so under an unverified clock the
-            # rebuild uses the FIXED provisional window instead (the rule PKI issuance already
-            # follows): it cannot be wrong in either direction, it keeps every revocation, and the
-            # watchdog normalises it once the clock is verified. Waiting instead locked out a box
-            # that runs past the CRL's nextUpdate without NTP or GPS -- every client certificate
-            # refused, nothing revoked. Retrying a PENDING RELOAD writes no dates.
+            # Under an unverified clock the rebuild takes the fixed window, as PKI issuance does, and the watchdog
+            # re-dates it once the clock is verified. Waiting for the clock would lock out a box that passes nextUpdate
+            # without NTP or GPS.
             clock_ok, _why = clock_verified()
 
             pending = self._paths.under("state", "crl-reload-pending")
@@ -1915,15 +1725,11 @@ class WebserverOpsMixin:
             if lu.tzinfo is None:
                 lu = lu.replace(tzinfo=datetime.UTC)
             now = datetime.datetime.now(datetime.UTC)
-            # lastUpdate in the FUTURE is the case a pure nextUpdate check cannot see: a CRL
-            # minted while the clock was wrong is rejected by nginx from the moment the clock is
-            # corrected, and its nextUpdate is even further out -- so it would never expire and
-            # never be rebuilt. A verified clock renews a week ahead: nginx never meets an expired CRL.
+            # A CRL from the future has a nextUpdate even further out, so that check alone would keep it. With a
+            # verified clock the CRL is renewed a week ahead.
             stale = nu - datetime.timedelta(days=7 if clock_ok else 0) <= now or lu > now
 
-            # Ordering fix: the pending-reload early return used to run BEFORE the CRL was ever
-            # loaded, so a marker left by a failed reload retried forever against a file that was
-            # itself invalid and could never become valid by reloading it.
+            # Retry only the reload while the file is good: reloading a stale CRL does not help.
             if pending.exists() and not stale:
                 if self._nginx_reload_if_active():
                     self._safe_unlink(pending)
@@ -1950,12 +1756,9 @@ class WebserverOpsMixin:
             return False
 
     def _nginx_reload_if_active(self) -> bool:
-        """Reload the ALREADY-ACTIVE nginx so it re-reads certificate/CRL files. This is the
-        low-level `webserver.reload()`, never `webserver_apply()`: apply evaluates the firewall
-        gate, stages and promotes the DESIRED policy and restarts the unit -- run from a background
-        worker it would push an operator's saved-but-deliberately-unapplied policy live, breaking
-        Save != Apply. Returns True when nginx reloaded OR is not active (the files are on disk and
-        the next start loads them); False only when an active nginx refused the reload."""
+        """Reload a running nginx so that it reads the certificate and CRL files again. Not `webserver_apply`: from a
+        background worker that would push a saved policy live which the operator has not applied. True when nginx
+        reloaded or is not running (the next start loads the files), False when the reload failed."""
         status, _msg = _ws.reload(self._system, self._paths)
         return status in ("reloaded", "repair_required")
 
@@ -1969,18 +1772,12 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def pki_clock_normalise(self) -> str:
-        """Watchdog: once the clock is verified, replace the provisional server leaf and CRL with
-        normally-dated ones. Returns 'noop' (nothing pending), 'waiting' (clock still unverified),
-        'busy' (an operator holds the PKI), 'reload-pending' (files normalised, nginx did not
-        reload) or 'normalised'.
+        """The watchdog's step: once the clock is verified, re-date a provisional server certificate and CRL. Returns
+        "noop" (nothing to do), "waiting" (the clock is not verified, or the step failed), "busy" (the PKI lock is
+        held), "reload-pending" (re-dated, but nginx did not reload) or "normalised".
 
-        Restartable, not atomic: each file replacement is atomic, the marker is cleared LAST, and a
-        crash between the two replacements leaves a valid mixed-generation PKI (keys and CAs are
-        untouched, so old-leaf-with-new-CRL and the reverse both verify) that the next pass
-        converges. It never mints twice: the provisional window is a fixed value, so a pass that
-        finds the leaf and CRL already normal retries only the nginx reload. The CAs are NEVER
-        touched -- their provisional window is clock-independent by construction, and rotating the
-        client CA would invalidate every client certificate already in a browser."""
+        The marker goes last, so the next pass finishes one that was cut short; a file that is re-dated already is not
+        made again. The CAs stay: a new client CA would invalidate every client certificate in a browser."""
         if not self.pki_normalise_pending():
             return "noop"
         clock_ok, _why = clock_verified()
@@ -2009,24 +1806,19 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_apply(self) -> ActionResult:
-        """Activate the DESIRED config: render + validate the nginx config FIRST (never
-        activate an invalid one), then reload an already-running LHPC-owned nginx master, then
-        verify + persist evidence. A missing/inactive master returns a typed 'service not active /
-        repair required' result — the web process performs no start and no package install. A
-        reload cannot rebind a held listen socket, so on a BIND change (loopback <-> 0.0.0.0) —
-        the CONSOLE's or any STACK-PROXY listener's (`webserver proxy <stack> --mode ...`) — whose
-        effective scope does not match the desired exposure this RESTARTS the unit automatically
-        (`systemctl --user restart lhpc-nginx.service`, no operator action) and re-verifies; it
-        never reports a bind change that did not take effect (F3)."""
+        """Activate the saved config: render and validate it, promote it, reload the running nginx, verify. An invalid
+        config is not promoted. Without a running nginx it starts none and says that the service needs a repair.
+
+        A reload cannot move a listener that nginx holds between loopback and 0.0.0.0, the console's or a stack proxy's.
+        When a listener does not match the saved exposure, nginx is restarted and checked again; a move that did not
+        happen is reported as a failure."""
         if not _ws.nginx_installed(self._system):
             return ActionResult(False, "nginx is not installed — required system dependency for "
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
         cfg = self.config().webserver
-        # FW-6 exposure gate: never activate a NEW/WIDENED non-loopback listener before the
-        # managed firewall verifiably protects it. No-op when firewall integration is absent
-        # (behavior preserved) or when nothing new is exposed (exposure-reducing applies still
-        # proceed). The config was already saved by the caller; only ACTIVATION is gated.
+        # A new or wider listener beyond loopback waits until the firewall protects it. The config is saved already:
+        # only the activation is gated.
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
             self._prospective_nginx_ports())
         if not allowed:
@@ -2034,14 +1826,11 @@ class WebserverOpsMixin:
             return ActionResult(False, gate_msg, next_commands=gate_cmds,
                                 data={"firewall_gate": "pending"})
         self._ws_apply_pending_clear()                # gate passed: the deferral is discharged
-        # An ALLOWED gate can still carry a warning (exposure reduced, but the firewall scripts
-        # could not be regenerated). Attaching it HERE — once, around the whole operation — is what
-        # keeps it on every later outcome without touching a dozen return statements.
+        # An allowed gate can still carry a warning: added here once, it is on every outcome.
         return self._with_gate_note(self._webserver_apply_after_gate(cfg), gate_msg, gate_cmds)
 
     def _webserver_apply_after_gate(self, cfg) -> ActionResult:
-        """Everything `webserver_apply()` does once the firewall gate has allowed activation.
-        Split out so an allowed gate's warning attaches to EVERY outcome in one place."""
+        """What `webserver_apply` does once the firewall gate allowed it."""
         # Stage + validate BEFORE touching the live config; promote atomically only on success
         # (a failed nginx -t leaves the previous proven live config byte-for-byte intact).
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg,
@@ -2050,13 +1839,9 @@ class WebserverOpsMixin:
             return ActionResult(False, "nginx config validation failed; previous proven "
                                 f"configuration remains active ({msg})")
         _ws.promote_config(self._paths)
-        # A reload cannot move a listener nginx HOLDS between loopback and 0.0.0.0: the old master
-        # fails to bind the new address (six false error lines in its log: five `bind() failed`,
-        # one `still could not bind()`) and keeps the old one. When verify shows such a listener,
-        # AND the last applied snapshot proves it is OUR listener (the console, or the same stack's
-        # proxy, on the same port on the other side), skip the reload: the restart below moves it,
-        # and reports every real bind failure. Any doubt (no master, no listener yet, no snapshot,
-        # another port) reloads as before.
+        # When nginx holds a listener on the other side (loopback or 0.0.0.0), a reload cannot bind the new address: it
+        # keeps the old one and logs false errors. So when the last applied snapshot shows that the listener is ours
+        # (the same port on the other side), skip the reload: the restart below moves it. In any doubt, reload.
         applied = _ws.read_applied(self._paths)
 
         def _flipped(prev: dict, port, remote: bool) -> bool:
@@ -2084,36 +1869,25 @@ class WebserverOpsMixin:
                                     details=[rmsg], data=ev)
             if state == "failed":
                 return ActionResult(False, f"nginx reload failed: {rmsg}", data=ev)
-        # F3: a reload cannot rebind a held listen socket, so a bind change (loopback <-> 0.0.0.0)
-        # can leave the OLD listener in place while reload reports success — for the CONSOLE and
-        # equally for every STACK-PROXY listener (`webserver proxy <stack> --mode public` flips the
-        # rendered listen 127.0.0.1 <-> 0.0.0.0 the same way). When ANY effective scope does not
-        # match its desired exposure, RESTART the unit automatically (ExecStop releases the sockets,
-        # ExecStart rebinds; no operator action) and re-verify — never report a bind change that did
-        # not take effect.
+        # A reload that reports success can leave the old listener in place, the console's or a stack proxy's. When one
+        # does not match, restart (which frees the sockets) and verify again.
         def _listeners_ok(evd) -> bool:
             c = evd["checks"]
             return (c.get("remote_listener_matches") == "ok"
                     and c.get("stack_listener_matches", "ok") == "ok")
 
         if _listeners_ok(ev):
-            # ACTIVATION PROVEN: promoted + reloaded + listeners match. Only here does the applied
-            # policy advance — a failed validate/reload/restart keeps the previous one, so the
-            # console and every proxy keep being rendered against what nginx is really serving.
+            # Promoted, reloaded and the listeners match: record the policy. After a failure the old record stays.
             self._record_applied(cfg, self._stack_web_proxies())
             return ActionResult(True, "webserver configuration applied and nginx reloaded", data=ev)
-        # PRIVILEGE BOUNDARY: inside the managed web unit the user bus is DELIBERATELY
-        # inaccessible (`InaccessiblePaths=%t/bus %t/systemd/private` — the escape-proof updater
-        # design: a compromised console must never command systemd). A direct restart from here can
-        # only fail with a bus EPERM — so the web branch completes the bind change through the
-        # nginx-restart ESCAPE HATCH instead (request marker -> lhpc-nginx-restart.path -> a
-        # declarative Conflicts=/OnSuccess= stop/start; no bus anywhere).
+        # The console's unit cannot reach the user bus (`InaccessiblePaths`): a compromised console must not command
+        # systemd. So it asks the restart watcher: a request file, the path unit lhpc-nginx-restart.path, and a unit
+        # whose Conflicts= and OnSuccess= stop and start nginx.
         if os.environ.get("INVOCATION_ID"):
             return self._apply_via_restart_watcher(cfg, _listeners_ok)
         rstate, rmsg2 = _ws.restart(self._system, self._paths)
         if rstate != "restarted":
-            # The restart itself FAILED — never proceed to a verification that could mask it (a dead
-            # nginx yields "absent" listeners, which must not read as any kind of success).
+            # Do not go on to a check that could hide the failed restart: a dead nginx has "absent" listeners.
             ev = self._ws_verify(cfg, self._stack_web_proxies())
             return ActionResult(False, f"nginx restart failed: {rmsg2}",
                                 next_commands=["systemctl --user restart lhpc-nginx.service",
@@ -2135,13 +1909,10 @@ class WebserverOpsMixin:
                            "lhpc webserver logs"], data=ev)
 
     def _apply_via_restart_watcher(self, cfg, listeners_ok) -> ActionResult:
-        """WEB-context completion of a listener BIND change via the nginx-restart escape hatch:
-        exclusively create the request marker, then wait (bounded) for the static path unit to claim
-        it and for a fresh verify to prove the listeners match. Falls back to the honest typed
-        refusal when the hatch units are not the canonical set (old deployment / tampered), and on
-        timeout SPLITS the failure by whether the request survived — an unclaimed request means the
-        WATCHER is dead (integration remedy); a claimed one means the restart RAN but nginx never
-        came good (nginx-side remedy). Never reports an unverified bind change."""
+        """The console's way to move a listener: leave the restart request, then wait (bounded) until the path unit
+        claimed it and a verify shows that the listeners match. It refuses when the restart units are not the expected
+        ones. A timeout with the request still there means that the watcher does not run; with the request claimed, the
+        problem is in nginx."""
 
         root = str(self._paths.runtime_root)
         _, checkout, venv = updater_units.deployment_paths(root)
@@ -2199,13 +1970,10 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_run_restart_service(self) -> ActionResult:
-        """`lhpc-nginx-restart.service` ExecStart body: CLAIM the restart request (atomic
-        no-overwrite rename request -> inflight; absent request = stray start -> typed no-op) and
-        consume it. NO nginx interaction in-process — systemd's declarative unit relationships
-        (Conflicts= stopped lhpc-nginx before this ran; OnSuccess= starts a fresh one after exit 0)
-        perform the restart. Unlike the self-update helper there is no multi-step transaction to
-        protect: a restart is idempotent, so a stale in-flight breadcrumb from a crashed prior run
-        is removed and the claim retried rather than demanding recovery."""
+        """ExecStart of `lhpc-nginx-restart.service`: claim the restart request (a rename that overwrites nothing) and
+        remove it; without a request it does nothing. It does not touch nginx: the unit's Conflicts= stopped it, its
+        OnSuccess= starts it. A restart can be repeated without harm, so a claim that a crashed run left is removed and
+        the claim tried again."""
         req = self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL)
         inflight = self._paths.under(*updater_units.NGINX_RESTART_INFLIGHT_REL)
         for attempt in (1, 2):
@@ -2236,12 +2004,8 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_start_service(self) -> ActionResult:
-        """OPERATOR-CONTEXT bootstrap (correction 1): generate + validate + promote the nginx
-        config, then ENABLE + START the rootless nginx user unit via `systemctl --user`. This is
-        the only path that STARTS nginx — it REFUSES to run from a managed unit (the web process
-        never starts a listener), so after `init` the operator runs this once to bring the HTTPS
-        console up. Prerequisites (nginx installed, server cert present, config valid) are
-        checked and reported truthfully."""
+        """The operator's start: validate and promote the nginx config, then enable and start the rootless nginx user
+        unit. It refuses in a managed unit: the console starts no listener. The operator runs it once after `init`."""
 
         if os.environ.get("INVOCATION_ID"):
             return ActionResult(False, "refusing to start nginx from a managed unit — run "
@@ -2251,9 +2015,7 @@ class WebserverOpsMixin:
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
         cfg = self.config().webserver
         proxies = self._stack_web_proxies()
-        # A server certificate is a prerequisite only for a config that actually terminates TLS.
-        # An all-http desired config (console AND every enabled proxy on `scheme=http`) needs no PKI;
-        # demanding it unconditionally is why `scheme=http` was only half-functional.
+        # Only a config with TLS needs a server certificate: with http on the console and every proxy none is needed.
         if _ws.tls_required(cfg, proxies) and not _pki.pki_status(
                 self._paths)["server_cert"].get("present"):
             return ActionResult(False, "no HTTPS server certificate — run `lhpc webserver init` "
@@ -2267,8 +2029,7 @@ class WebserverOpsMixin:
                                     gate_msg, gate_cmds)
 
     def _start_service_after_gate(self, cfg, proxies) -> ActionResult:
-        """Everything `webserver_start_service()` does once the gate has allowed activation —
-        same split as `_webserver_apply_after_gate`, for the same reason."""
+        """What `webserver_start_service` does once the firewall gate allowed it."""
         ok, msg, _staged = _ws.stage_and_validate(self._system, self._paths, cfg, proxies)
         if not ok:
             return ActionResult(False, f"nginx config invalid — not starting ({msg})")
@@ -2290,8 +2051,7 @@ class WebserverOpsMixin:
                                     next_commands=["systemctl --user restart lhpc-nginx.service",
                                                    "lhpc webserver logs"])
         ev = self._ws_verify(cfg, proxies)
-        # Same gate as apply: only a listener-verified start records the applied policy AND
-        # reports success. A start whose listeners do not match leaves the previous snapshot.
+        # As in apply: only a start whose listeners match is a success and records the policy.
         if not (ev["checks"].get("remote_listener_matches") == "ok"
                 and ev["checks"].get("stack_listener_matches", "ok") == "ok"):
             scope = ev.get("effective", {}).get("listener_scope", "unknown")
@@ -2299,17 +2059,14 @@ class WebserverOpsMixin:
                                 f"configuration (console listener '{scope}')",
                                 next_commands=["lhpc webserver logs"], data=ev)
         self._record_applied(cfg, proxies)
-        # The console's real URL, from its own scheme/exposure — never a hardcoded https, and never
-        # `https://0.0.0.0:8443/`, which is a bind wildcard and not an address anyone can visit.
+        # From the console's own scheme and exposure: no fixed https, and not the bind address 0.0.0.0.
         urls = _ws.console_urls(cfg)
         return ActionResult(True, f"nginx enabled + started — console at {urls[0]}",
                             details=[f"  {u}" for u in urls[1:]], data=ev)
 
     def webserver_log_tail(self, source: str = "error", lines: int = 300):
-        """Raw (path, lines) for the LHPC-managed nginx front-end's on-disk logs. `source`
-        selects the access or (default) error log — an unknown selector degrades to the error
-        log so it can never name an arbitrary path. Read-only: a bounded, O_NOFOLLOW disk tail
-        (same guard as `log_tail`), no systemctl/network probe."""
+        """(path, last lines) of nginx's error log, or with `source="access"` of its access log. Any other `source`
+        gives the error log, so it cannot name another file. A link gives no lines."""
         const = _ws._ACC_LOG if source == "access" else _ws._ERR_LOG
         try:
             n = max(1, min(int(lines), 5000))             # clamp to a sane bounded range

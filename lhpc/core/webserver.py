@@ -1256,7 +1256,7 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         else:
             checks["console_running"] = "ok" if act.returncode == 0 else "failed"
 
-    # Each stack proxy, with the address its upstream really listens on. Off loopback the upstream may be reached around
+    # Each stack proxy, with the scope its upstream really listens on. Off loopback the upstream may be reached around
     # the proxy, whose access mode then protects nothing: a warning, not a failure of this config.
     proxies: list = []
     for p in stack_webs:
