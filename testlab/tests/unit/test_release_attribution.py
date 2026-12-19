@@ -1717,11 +1717,12 @@ _MC_GOOD = {"/": (200, {}, _mc_page(_MC_INFO)),
 @pytest.fixture
 def meshcom_node(tmp_path, monkeypatch):
     """A local server answering like the MeshCom firmware from `routes[path] = (status, headers, body)`
-    (404 for anything else), and a lab whose `lhpc status` reports meshcom-qemu running."""
+    (404 for anything else), and a lab whose `lhpc status` reports meshcom-qemu running. `cut[path]`
+    holds the request numbers (from 1) of `path` that get half of the promised body."""
     servers = []
 
-    def serve(**changes):
-        routes = {**_MC_GOOD, **changes}
+    def serve(cut=None, **changes):
+        routes, asked = {**_MC_GOOD, **changes}, []
 
         class H(_http.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -1731,7 +1732,9 @@ def meshcom_node(tmp_path, monkeypatch):
                     self.send_header(k, v)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                asked.append(self.path)
+                half = asked.count(self.path) in (cut or {}).get(self.path, ())
+                self.wfile.write(body[:len(body) // 2] if half else body)
 
             def log_message(self, *a):
                 pass
@@ -1749,6 +1752,15 @@ def meshcom_node(tmp_path, monkeypatch):
         srv.server_close()
 
 
+@pytest.fixture
+def lab_seconds(monkeypatch):
+    """The release helpers' clock: a sleep moves it and returns at once. `[seconds slept]`."""
+    now = [0.0]
+    monkeypatch.setattr(rel, "time", types.SimpleNamespace(
+        monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    return now
+
+
 def _run_meshcom_case(port: int, env: dict, lane: Path = _RV):
     """The lane's test_release_meshcom itself, compiled from its source: install, start and stop are
     stubbed, its web checks are the real ones against the node on `port`."""
@@ -1759,7 +1771,7 @@ def _run_meshcom_case(port: int, env: dict, lane: Path = _RV):
                         instances=types.SimpleNamespace(resolve=lambda svc, t: (None, "r1")),
                         port_of=lambda env, s, p: port, MESHCOM_UI=rel.MESHCOM_UI,
                         assert_web_ui=rel.assert_web_ui,
-                        assert_meshcom_web_ui=getattr(rel, "assert_meshcom_web_ui", None))
+                        assert_meshcom_web_ui=rel.assert_meshcom_web_ui)
     case(env, svc)
 
 
@@ -1776,7 +1788,7 @@ def test_the_meshcom_case_passes_on_the_firmwares_default_web_ui(meshcom_node):
     ({"/mc.css?v=1a2b": (200, _GZ, _gzip.compress(b" \n"))}, "stylesheet http://127.0.0.1:{port}/mc.css?v=1a2b is empty"),
     ({"/": (200, {}, _mc_page(_MC_INFO).replace(b'<script src="/mc.js?v=3c4d"', b"<script"))}, "references no script"),
 ], ids=["password-set", "css-not-gzip", "js-404", "js-corrupt", "css-empty", "no-script"])
-def test_the_meshcom_case_refuses_a_login_or_a_broken_asset(meshcom_node, change, why):
+def test_the_meshcom_case_refuses_a_login_or_a_broken_asset(meshcom_node, lab_seconds, change, why):
     serve, env = meshcom_node
     port = serve(**change)
     with pytest.raises(AssertionError) as exc:
@@ -1784,6 +1796,27 @@ def test_the_meshcom_case_refuses_a_login_or_a_broken_asset(meshcom_node, change
     text = str(exc.value)
     assert why.format(port=port) in text
     assert "STACK-REGRESSION" not in text                       # the component still runs: no stack blamed
+    assert lab_seconds[0] == 120
+
+
+@pytest.mark.parametrize("cut", [{"/": (2, 3)}, {"/mc.css?v=1a2b": (1, 2)}, {"/mc.js?v=3c4d": (1, 2)}],
+                         ids=["page", "stylesheet", "script"])
+def test_the_meshcom_case_asks_again_after_an_answer_cut_off_in_the_middle(meshcom_node, lab_seconds, cut):
+    """The "/" of request 1 is the one `assert_web_ui` waits for; it is whole here."""
+    serve, env = meshcom_node
+    _run_meshcom_case(serve(cut=cut), env)
+    assert lab_seconds[0] > 0
+
+
+def test_the_meshcom_case_fails_on_an_asset_that_stays_cut_off(meshcom_node, lab_seconds):
+    serve, env = meshcom_node
+    port = serve(cut={"/mc.js?v=3c4d": range(1, 10_000)})
+    with pytest.raises(AssertionError) as exc:
+        _run_meshcom_case(port, env)
+    text = str(exc.value)
+    assert f"script http://127.0.0.1:{port}/mc.js?v=3c4d answered" in text
+    assert "STACK-REGRESSION" not in text
+    assert lab_seconds[0] == 120
 
 
 # --- the daemon leg: nothing it runs is marked ------------------------------------------------------------------

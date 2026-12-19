@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import gzip
+import http.client
 import json
 import os
 import pathlib
@@ -1106,13 +1107,14 @@ def readiness_failed(env: dict, stack: str, component: str, what: str) -> str:
 
 
 def _http_get(url: str, ctx) -> tuple:
-    """`(status, body)` of one bounded GET; `(0, b"")` when nothing answered."""
+    """`(status, body)` of one bounded GET; `(0, b"")` when nothing answered or the
+    answer was cut off."""
     try:
         with urllib.request.urlopen(url, timeout=5, context=ctx) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as exc:
         return exc.code, b""
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return 0, b""
 
 
@@ -1189,13 +1191,14 @@ _SCRIPT = re.compile(r'<script src="(/[^"]+)"')
 
 
 def _http_get_encoded(url: str) -> tuple:
-    """`(status, Content-Encoding, raw body)` of one bounded GET; `(0, "", b"")` when nothing answered."""
+    """`(status, Content-Encoding, raw body)` of one bounded GET; `(0, "", b"")` when nothing
+    answered or the answer was cut off."""
     try:
         with urllib.request.urlopen(url, timeout=5) as r:
             return r.status, r.headers.get("Content-Encoding", ""), r.read()
     except urllib.error.HTTPError as exc:
         return exc.code, "", b""
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return 0, "", b""
 
 
@@ -1228,10 +1231,13 @@ def meshcom_web_ui_wrong(url: str) -> str:
     return ""
 
 
-def assert_meshcom_web_ui(env: dict, url: str) -> None:
-    """MeshCom's web UI is the one an operator gets: no login by default, and its gzip assets load. Run once
-    after `assert_web_ui` proved "/" is up; reported through `readiness_failed` like it."""
-    wrong = meshcom_web_ui_wrong(url)
+def assert_meshcom_web_ui(env: dict, url: str, *, timeout: float = 120) -> None:
+    """MeshCom's web UI is the one an operator gets: no login by default, and its gzip assets load. Run
+    after `assert_web_ui` proved "/" is up; polled and reported like it (the emulated node can
+    close a connection in the middle of an answer)."""
+    deadline = time.monotonic() + timeout
+    while (wrong := meshcom_web_ui_wrong(url)) and time.monotonic() < deadline:
+        time.sleep(2.0)
     assert not wrong, readiness_failed(env, "meshcom", "meshcom-qemu", f"meshcom-qemu's web UI {url} {wrong}")
 
 

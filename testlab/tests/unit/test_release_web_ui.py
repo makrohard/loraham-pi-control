@@ -45,16 +45,19 @@ def lab(monkeypatch, tmp_path):
 
 
 def _serve(routes, tls_dir=None):
-    """A server answering each path from `routes[path]`: a list of `(status, body)` answers,
-    one per request, the last one repeated. Returns `(base url, request log, server)`."""
+    """A server answering each path from `routes[path]`: a list of `(status, body)` or
+    `(status, body, promised length)` answers, one per request, the last one repeated.
+    Returns `(base url, request log, server)`."""
     log = []
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             log.append(self.path)
             answers = routes.get(self.path, [(404, b"")])
-            status, body = answers[min(log.count(self.path), len(answers)) - 1]
+            status, body, *length = answers[min(log.count(self.path), len(answers)) - 1]
             self.send_response(status)
+            if length:
+                self.send_header("Content-Length", str(length[0]))
             self.end_headers()
             self.wfile.write(body)
 
@@ -154,6 +157,13 @@ def test_it_polls_until_the_ui_is_ready(lab, served):
     url, log = served({"/": [(503, b""), (503, b""), (200, PAGE)]})
     _check(lab, url, page=PAGE, timeout=60, every=0.01)
     assert log == ["/", "/", "/"]
+
+
+def test_a_page_cut_off_in_the_middle_is_polled_past(lab, served):
+    """The server promises the whole page and closes the connection after half of it."""
+    url, log = served({"/": [(200, PAGE[:len(PAGE) // 2], len(PAGE)), (200, PAGE)]})
+    _check(lab, url, page=PAGE, timeout=60, every=0.01)
+    assert log == ["/", "/"]
 
 
 def _closed_port() -> int:
