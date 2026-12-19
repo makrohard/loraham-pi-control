@@ -15,6 +15,7 @@ These pin the properties an audit flagged as load-bearing:
 
 import json
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -917,6 +918,11 @@ def test_sideband_declares_the_driver_it_copies_from():
     assert sb.build_marker, "a receipt only exists for a marker-bearing component"
 
 
+def test_no_build_step_of_sideband_gets_its_config_folder():
+    """A build step that writes the config overwrites the user's own plugin folder and switch."""
+    assert [s for s in _comp("sideband").build_steps if "{runtime}/state/sideband" in s["argv"]] == []
+
+
 # ---- Sideband's start keeps the location plugin on ------------------------
 
 # Stand-ins that behave as measured with sbapp 2.3.2: a config found without an identity is replaced by a new
@@ -957,14 +963,16 @@ class _Sideband:
         self.storage, self.ours = root / "state/sideband/app_storage", str(root / "state/sideband/plugins")
         for d in (self.src / ".venv/bin", lib / "RNS/vendor", lib / "sbapp/sideband", guard.parent, self.storage):
             d.mkdir(parents=True)
+        for package in ("RNS", "RNS/vendor", "sbapp", "sbapp/sideband"):
+            (lib / package / "__init__.py").touch()         # regular packages: an installed one does not win over them
         (lib / "RNS/vendor/umsgpack.py").write_text(
             "import json\npackb = lambda o: json.dumps(o).encode()\nunpackb = json.loads\n")
         (lib / "sbapp/sideband/core.py").write_text(SIDEBAND_CORE)
         (root / "app.py").write_text(SIDEBAND_APP)
-        python = f"#!/bin/sh\nPYTHONPATH={lib} exec {sys.executable} "
+        python = f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(lib))} exec {shlex.quote(sys.executable)} "
         for path, text in ((guard, '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n'),
                            (self.src / ".venv/bin/python", python + '"$@"\n'),
-                           (self.src / ".venv/bin/sideband", python + f'{root}/app.py "$@"\n')):
+                           (self.src / ".venv/bin/sideband", python + f'{shlex.quote(str(root / "app.py"))} "$@"\n')):
             path.write_text(text)
             path.chmod(0o755)
         comp = _comp("sideband")
@@ -994,15 +1002,17 @@ class _Sideband:
 
 @pytest.fixture
 def sideband(tmp_path):
-    return _Sideband(tmp_path)
+    return _Sideband(tmp_path / "a root")
 
 
-@pytest.mark.parametrize("old_build", [False, True], ids=["new", "two-key config of an old build, no identity"])
-def test_sidebands_first_start_enables_the_location_plugin_and_the_second_keeps_it(sideband, old_build):
-    if old_build:
+@pytest.mark.parametrize("found", ["nothing", "two-key config of an old build, no identity", "an identity, no config"])
+def test_sidebands_first_start_enables_the_location_plugin_and_the_second_keeps_it(sideband, found):
+    if found.startswith("two-key"):
         sideband.write(_plugins(True, sideband.ours), identity=False)
+    elif found.startswith("an identity"):
+        (sideband.storage / "primary_identity").write_text("me")
     on, folder, identity = sideband.start()
-    assert (on, folder) == (True, sideband.ours)
+    assert (on, folder) == (True, sideband.ours) and (identity == "me") == found.startswith("an identity")
     assert sideband.start() == (on, folder, identity)
 
 
@@ -1023,6 +1033,7 @@ def test_a_failed_write_of_sidebands_config_changes_nothing_and_sideband_starts(
 
 
 def test_the_users_own_plugin_settings_in_sideband_stay(sideband):
+    """Control: these hold with and without LHPC's start script."""
     sideband.write(_plugins(False, sideband.ours))
     assert sideband.start() == (False, sideband.ours, "me")                  # switched off in Sideband
     sideband.write(_plugins(True, "/mnt/mine"))
