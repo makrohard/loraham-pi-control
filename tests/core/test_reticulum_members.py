@@ -662,6 +662,7 @@ def test_a_restart_of_each_radio_renews_the_node_whose_daemons_lost_their_socket
         (block,) = re.findall(rf"^ *\[\[LoRa {rid}\]\]\n(.*?)(?=^ *\[|\Z)", node, re.M | re.S)
         assert re.findall(r"^ *(conf|data)_socket = (.+)$", block, re.M) == [
             ("conf", f"{box.root}/state/loraham/loraconf-{rid}.sock"), ("data", f"{box.root}/state/loraham/loraf-{rid}.sock")]
+    assert len(re.findall(r"^\s*\w*_socket\s*=", node, re.M)) == 4       # no socket row outside the two sections
 
 
 def test_a_member_restart_starts_no_meshchat_by_default_either(box):

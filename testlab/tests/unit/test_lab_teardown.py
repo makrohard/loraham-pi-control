@@ -4,6 +4,7 @@ running (~24 MB each, about three per test run). Told by the root: a fake carrie
 from __future__ import annotations
 
 import os
+import re
 import signal
 from pathlib import Path
 
@@ -172,7 +173,7 @@ def test_a_lab_reset_clears_nothing_while_a_daemon_it_did_not_start_runs(tmp_pat
         kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_text("x")
         r = ops.reset(svc)
-        assert not r.ok and "could not stop: daemon" in r.summary and str(pid) in r.summary, r.summary
+        assert not r.ok and "could not stop: daemon" in r.summary and re.search(rf"\b{pid}\b", r.summary), r.summary
         assert kept.read_text() == "x"
     finally:
         stop_lab_fakes(tmp_path)

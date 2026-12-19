@@ -62,16 +62,19 @@ def test_k8_an_own_stop_beside_an_unclaimed_old_argv_is_manual_required(tmp_path
 R1_OFF = dataclasses.replace(radios_fixture.R1, enabled=False)          # a stop still reaches its instance
 
 
-@pytest.mark.parametrize("radios, band", [
-    ((radios_fixture.R1, radios_fixture.R2), "433"),
-    (radios_fixture.RADIOS, "868"),
-    ((R1_OFF, radios_fixture.RADIOS[1]), "868"),
-    ((R1_OFF,), "433"),
+@pytest.mark.parametrize("radios, band, able", [
+    ((radios_fixture.R1, radios_fixture.R2), "433", ["r1", "r2"]),
+    (radios_fixture.RADIOS, "868", ["r1", "r2"]),
+    ((R1_OFF, radios_fixture.RADIOS[1]), "868", ["r2"]),
+    ((R1_OFF,), "433", []),
 ], ids=["r2_on_the_same_band", "r2_on_the_other_band", "r1_disabled_r2_able", "no_radio_able"])
-def test_an_unclaimed_process_of_an_unknown_radio_is_named_for_checking_never_killed(tmp_path, radios, band):
+def test_an_unclaimed_process_of_an_unknown_radio_is_named_for_checking_never_killed(tmp_path, radios, band, able):
     # an old kiss may be any radio's: kiss@r1's stop names it to check unless r1 is the one radio able to run kiss
     plain = _svc(tmp_path, {}, radios)
     svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", f"/tmp/loradata{band}.sock"])}, radios)
     cr = _stop_outcome(svc)
     assert cr.outcome is Outcome.MANUAL_REQUIRED and "kill" not in cr.summary, cr.summary
     assert re.search(r"\bcheck pid 300\b", cr.summary) and "if it is r1's" in cr.summary, cr.summary
+    # the radios able to run it are named before the pid
+    assert re.findall(r"\br\d+\b", cr.summary.partition("check pid")[0]) == able, cr.summary
+    assert ("no enabled radio" in cr.summary) == (not able), cr.summary
