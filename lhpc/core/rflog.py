@@ -1,20 +1,9 @@
-"""RF logs — ONE registry behind the log page, its switches and Clear, and `lhpc rflog`.
+"""RF logs: the registry behind the log page, its switches and Clear, and `lhpc rflog`.
 
-Per stack, a persistent line-per-frame log of what the radio heard and sent, written at the
-radio boundary by the stack's own process (the daemon, the KISS TNC, the MeshCom bridge, the
-Reticulum LoRa driver, the MeshCore host) — meshtasticd writes its native per-packet JSON
-trace instead. LHPC owns the switch, the file name and the viewer; it decodes nothing.
-
-The table below is the ONLY authorization source: a `logs/<job>` is an RF log exactly when it
-is listed here — never by prefix, so `rf-made-up.log` is neither viewable as one nor clearable.
-Each entry names the SURFACE (the stack the log page and the CLI call it), the config OWNER
-(the stack whose store holds the `rf_log` switch, in its Settings), the WRITER (the component
-whose run state is the page's badge and whose `logs_view` target the links use) and the job
-file(s). Graywolf is the one proxy: its log page shows and saves the kiss-owned switch, because
-the TNC is where graywolf's frames cross the radio boundary.
-
-`rf_log` is each instance's own setting (K6, DEC-W384k: in its `<sid>@<rid>.toml`); the stack-wide switch
-entries (`lhpc rflog`, the log page) set every instance.
+A stack's own process writes one line per frame the radio heard or sent; meshtasticd writes its native per-packet JSON
+trace instead. `logs/<job>` is an RF log when `by_job` finds it: a REGISTRY job or a radio's own `<rid>/<file>`.
+Graywolf is a proxy: its entry holds the kiss-owned switch and file, because the TNC is where its frames cross the
+radio boundary. `rf_log` is each instance's own setting (in its `<sid>@<rid>.toml`).
 """
 
 from __future__ import annotations
@@ -29,9 +18,8 @@ from . import commands, utcstamp
 
 RF_LOG_PARAM = "rf_log"
 RADIO_FILE = "rf-daemon.log"
-# a radio's own RF log one level under logs/: the daemon's per radio, and a listed instance's of a stack that may run
-# instances (7f: kiss and meshcore write logs/{instance_dir}rf-<x>.log; chat writes none)
-RADIO_JOB = re.compile(rf"({commands.RID_PATTERN})/(rf-daemon|rf-kiss|rf-meshcore|rf-meshcom|rf-meshtastic|rf-reticulum)\.log")   # K7: every instance
+# a radio's own RF log one level under logs/: the daemon's, or a listed instance's
+RADIO_JOB = re.compile(rf"({commands.RID_PATTERN})/(rf-daemon|rf-kiss|rf-meshcore|rf-meshcom|rf-meshtastic|rf-reticulum)\.log")
 GROUP = "RF-Logs"
 ON, OFF = "on", "off"
 MAX_BYTES = 5 * 1024 * 1024         # the writers' cap; LHPC applies it to meshtastic itself
@@ -49,7 +37,7 @@ class Entry:
     key: str              # the switch's bundle key on the owner: run `rf_log` / file `file_rf_log`
     jobs: tuple           # ((band, job), …) — band "" for a single file
     native: bool = False  # the process's own trace (meshtasticd): LHPC rolls it opportunistically
-    per_radio: bool = False  # stage L5: the file is the radio's, `<rid>/rf-daemon.log` (W7-8a); no `jobs` of its own
+    per_radio: bool = False  # the file is the radio's, `<rid>/rf-daemon.log`; no `jobs` of its own
     decoder: str = ""     # the offline decoder that can open this log's encrypted payloads ("" = plaintext)
 
     @property
@@ -65,20 +53,18 @@ class Entry:
 
     @property
     def instanced(self) -> bool:
-        """#75: a stack's file every listed instance writes as its own `<rid>/<file>` (its writer's {instance_dir});
-        RADIO_JOB names it (Reticulum: each interface of the node its own radio's). Not the daemon's (per_radio)."""
+        """Whether a listed instance's file is its own `<rid>/<file>` (RADIO_JOB names it). Not the daemon's (per_radio)."""
         return not self.per_radio and bool(self.jobs) and RADIO_JOB.fullmatch(f"r1/{self.job()}") is not None
 
     def radio_job(self, rid) -> str | None:
-        """The radio's own job `<rid>/rf-daemon.log` (W7-8a, B4-D23), only for r1..r99 and a per-radio entry."""
+        """The radio's own job `<rid>/rf-daemon.log`; None when `rid` is no r1..r99 or the entry is not per radio."""
         if self.per_radio and commands.is_rid(rid):
             return f"{rid}/{RADIO_FILE}"
         return None
 
 
 REGISTRY: tuple[Entry, ...] = (
-    # the daemon's files are per radio only: the 0.13.x band files (rf-daemon-<band>.log) are not compatible and no
-    # registered RF log (LEGACY-RFLOG: not listed; a typed URL shows one as any job log)
+    # the daemon's files are per radio: a band file (rf-daemon-<band>.log) is no registered RF log
     Entry("daemon", "daemon", "loraham-daemon", "rf_log", (), per_radio=True),
     Entry("graywolf", "kiss", "loraham-kiss-tnc", "rf_log", (("", "rf-kiss.log"),)),
     Entry("meshcom", "meshcom", "meshcom-bridge", "rf_log", (("", "rf-meshcom.log"),)),
@@ -96,8 +82,8 @@ def entry(surface: str) -> Entry | None:
 
 
 def by_job(job: str) -> tuple[Entry, str] | None:
-    """(entry, band) for a registered job, (entry, rid) for a radio's own `<rid>/rf-daemon.log` (a fullmatch, one
-    level under logs/, W7-8a), else None — the viewer/Clear authorization."""
+    """(entry, band) for a registered job, (entry, rid) for a radio's own `<rid>/<file>` (a fullmatch of
+    RADIO_JOB), else None — the viewer/Clear authorization."""
     for e in REGISTRY:
         for band, j in e.jobs:
             if j == job:
@@ -115,10 +101,9 @@ PRESENT, ABSENT, UNKNOWN = "present", "absent", "unknown"
 
 
 def radio_dir_state(paths, job: str) -> str:
-    """B4-D34 n9: a radio job's directory `logs/<rid>` is PRESENT (a real directory, never a symlink: the
-    viewer's leaf read is O_NOFOLLOW, this covers the level above it), ABSENT (nothing there), or UNKNOWN (a
-    symlink, a file, a containment refusal or any other error — never read as absent). PRESENT for every other
-    job, which has no such level."""
+    """A radio job's directory `logs/<rid>` is PRESENT (a real directory inside the runtime root), ABSENT (nothing
+    there) or UNKNOWN (a symlink, a file, a containment refusal or another error). PRESENT for a job without that
+    level."""
     import os
     import stat
     m = RADIO_JOB.fullmatch(job) if isinstance(job, str) else None
@@ -131,7 +116,7 @@ def radio_dir_state(paths, job: str) -> str:
         return ABSENT
     except Exception:
         return UNKNOWN
-    if not stat.S_ISDIR(top.st_mode):                    # a link (or a file): judged by where it leads (B5-D21)
+    if not stat.S_ISDIR(top.st_mode):                    # a link (or a file): judged by where it leads
         try:
             target = paths.under("logs")
         except Exception:                                # it escapes the runtime root
@@ -159,10 +144,8 @@ def radio_dir_ok(paths, job: str) -> bool:
 
 
 def resolve_job(surface: str, rid: str = "") -> tuple[Entry, str]:
-    """(entry, job) for a CLI surface and radio (K8, W308/W310: `<stack>@<rid>`, never a band): the daemon's file and an
-    instance's are the radio's `<rid>/<file>` (Reticulum's per interface of its one node). Raises ValueError with the
-    message the CLI prints; used by `rflog_tail` and by `lhpc rflog --clear`, which must never read (and so never roll)
-    before clearing."""
+    """(entry, job) for a CLI surface and radio (`<stack>@<rid>`): the daemon's file and an instance's are the radio's
+    `<rid>/<file>`. Raises ValueError with the reason when there is none. Reads no file."""
     e = entry(surface)
     if e is None:
         raise ValueError(f"'{surface}' has no RF log")
@@ -215,9 +198,8 @@ def is_on(value) -> bool:
 
 
 def meshtastic_trace_file(runtime: str, on: bool, rid: str = "") -> str:
-    """meshtasticd's `Logging.TraceFile`: the absolute registry path when the switch is on (meshtastic@rN's own,
-    logs/<rid>/rf-meshtastic.log, K7: two instances never share a trace), empty (the key is omitted) when off. One
-    stack-specific rule, applied where the config is generated — not a generic transform framework."""
+    """meshtasticd's `Logging.TraceFile`: the absolute path of the registry job when the switch is on (with `rid` that
+    radio's own, logs/<rid>/rf-meshtastic.log), "" when off."""
     e = entry("meshtastic")
     return f"{runtime}/logs/{rid + '/' if rid else ''}{e.job()}" if (on and e is not None) else ""
 
@@ -307,7 +289,7 @@ class Job:
 
 
 def list_jobs(radios) -> tuple:
-    """The daemon's RF-log jobs to list (W7-8a, B4-D23/D24): one per enabled radio, in numeric id order
+    """The daemon's RF-log jobs to list: one per enabled radio, in numeric id order
     ("daemon r1 (433)"). Pure: the caller reads the hardware list."""
     e = next(x for x in REGISTRY if x.per_radio)
     return tuple(Job(r.id, e.radio_job(r.id), f"{e.surface} {r.id} ({r.band})")
@@ -315,17 +297,15 @@ def list_jobs(radios) -> tuple:
 
 
 def prune_targets(entries, keep_rule) -> list:
-    """The names among `entries` a job-log prune may delete: never a registered RF log in either form (a stack's
-    file or a radio's `<rid>/rf-daemon.log`, which is persistent by contract), and never what `keep_rule(name)`
-    keeps (a 0.13.x `rf-daemon-<band>.log` is no registered RF log: an old job log to the prune). Pure; the caller
-    deletes."""
+    """The names among `entries` a job-log prune may delete: neither a registered RF log (`by_job`) nor one that
+    `keep_rule(name)` keeps. The caller deletes."""
     return [n for n in entries if by_job(n) is None and not keep_rule(n)]
 
 
-# --- a listed copy's own RF log (moved from instances.py, G1-C27 #7: RF-log presentation, not instance identity) ---
+# --- a listed instance's own RF log ---------------------------------------------------------
 
 def log_runs(svc, e, rid: str) -> bool:
-    """7f: the RF log badge of a listed instance's own log `<rid>/rf-<x>.log`: that instance's run state."""
+    """The RF log badge of a listed instance's own log `<rid>/rf-<x>.log`: whether its writer runs as that instance."""
     from . import instances
     inst, why = instances.copy_of(svc, e.owner, rid)
     comp = svc.stack(e.owner).component(e.writer) if svc.stack(e.owner) else None
@@ -340,21 +320,20 @@ def meshtastic_decode_args(svc, rid: str = "") -> list:
 
 
 def meshcore_decode_args(svc, sid: str, rid: str = "") -> list:
-    """The MeshCore RF decoder's mode, secrets and stores: the instance's own (7f: its mode, config/secrets/<rid>,
-    state/<rid>/…); without a radio, the stack's (a log from the slot builds)."""
+    """The MeshCore RF decoder's mode, secrets and stores: the instance's own (its mode, config/secrets/<rid>,
+    state/<rid>/…); without a radio, the stack's."""
     from . import instances
     own = (rid,) if rid else ()
-    mode = svc._rflog_meshcore_mode(instances.copy_of(svc, sid, rid)[0] if rid else None)   # K8f: the job's node
+    mode = svc._rflog_meshcore_mode(instances.copy_of(svc, sid, rid)[0] if rid else None)   # the job's instance
     return ["--mode", mode, "--secrets", str(svc._paths.under("config", "secrets", *own)),
             "--store", str(svc._paths.under("state", *own, "meshcore", "companion.db")),
             "--repeater-store", str(svc._paths.under("state", *own, "openhop"))]
 
 
 def radio_jobs(paths) -> tuple:
-    """(jobs, unreadable): the per-radio RF logs on disk, `<rid>/<file>` (RADIO_JOB, W7-8a, K7: every instance), in name
-    order, a lone previous segment `<file>.1` naming its job too (G1-W5-RE N3): what Clear all empties besides the
-    registered band-less jobs (DEC-W384bo). A radio directory that vanishes meanwhile is skipped; an unreadable one is
-    named, `rN (reason)` (N4, DEC-W384bs), never a silent success. An absent logs/ has none."""
+    """(jobs, unreadable): the per-radio RF logs on disk, `<rid>/<file>` (RADIO_JOB); a previous segment
+    `<file>.1` names its job too. A radio directory that vanishes meanwhile is skipped, an unreadable one is named,
+    `rN (reason)`. Without logs/ both are empty."""
     try:
         dirs = sorted(d for d in paths.under("logs").iterdir() if commands.is_rid(d.name) and d.is_dir() and not d.is_symlink())
     except FileNotFoundError:
@@ -373,17 +352,16 @@ def radio_jobs(paths) -> tuple:
 
 
 def all_jobs(entries, paths) -> tuple:
-    """(jobs, unreadable): the registered jobs of `entries` (the ones the manifest installs) and every radio's own
-    `<rid>/<file>` on disk (`radio_jobs`): what Clear all empties and the backup carries (DEC-W384bo)."""
+    """(jobs, unreadable): the registered jobs of `entries` and the radios' own on disk (`radio_jobs`)."""
     radio, unreadable = radio_jobs(paths)
     return [job for e in entries for _band, job in e.jobs] + radio, unreadable
 
 
 def switcher(svc, job: str, rid: str = "") -> dict:
-    """W4 (DEC-W384bh): the RF log page's two rows for registered `job`: every enabled radio, and the RF logs of the
-    shown radio, its daemon's `<rid>/rf-daemon.log` and every registered stack's `<rid>/<file>` (a stack whose declared
-    bands hold the radio's band; its 0.13.x band-less file too). The shown radio: `rid` when it is an enabled radio,
-    else the job's own radio, else one the shown stack runs on, else the first on its bands, else the first one."""
+    """The RF log page's two rows for registered `job`: the radios (`radio_start.view_radios`), and the RF logs of the
+    shown radio: the daemon's, and of a stack whose declared bands hold the radio's band its own `<rid>/<file>` and the
+    band-less file. The shown radio: `rid` when it is one of the radios, else the job's own radio, else one the shown
+    stack runs on, else the first on its bands, else the first one."""
     from . import instances, radio_start
     e, key = by_job(job)
     rows, own = radio_start.view_radios(svc._paths), svc._declared_bands(svc.stack(e.surface))
@@ -401,19 +379,19 @@ def switcher(svc, job: str, rid: str = "") -> dict:
         stacks += [{"target": x.writer, "job": j, "surface": x.surface, "label": label, "current": j == job}
                    for j, label in jobs if j and by_job(j)]
 
-    def pill_job(r, b):                       # G1-W5 B1: a radio's pill opens that radio's own file, never the shown one's
+    def pill_job(r, b):                       # a radio's pill opens that radio's own file
         if e.per_radio:
             return e.radio_job(r)
-        own = f"{r}/{e.job()}"         # #75: that radio's own file, also from the band-less (0.13.x) file's page
+        own = f"{r}/{e.job()}"
         return own if by_job(own) else e.job()                               # a stack of one file: that file
     radios = [{"rid": r, "band": b, "current": r == shown, "target": e.writer, "job": pill_job(r, b)} for r, _n, b in rows]
     return {"radio": shown, "radios": radios, "stacks": stacks}
 
 
 def no_switch(target: str, stack) -> str:
-    """Why `target` has no RF log switch of its own (DEC-W384ci): a `<stack>@<rid>` of a stack with one is that stack's
-    one switch for all its radios, while `stack` (the service's lookup) knows its owner; anything else has no RF log."""
+    """Why `target` has no RF log switch of its own: a `<stack>@<rid>` of a stack with an RF log has that stack's
+    one switch, when `stack` (the service's lookup) knows its owner; anything else has no RF log."""
     sid = target.partition("@")[0]
-    if sid != target and (e := entry(sid)) is not None and stack(e.owner) is not None:     # G1-K8F-S1 N1
+    if sid != target and (e := entry(sid)) is not None and stack(e.owner) is not None:
         return f"Cannot switch the RF log of {target}: the switch is {sid}'s, one for all its radios (switch '{sid}')."
     return f"'{target}' has no RF log."

@@ -1,14 +1,11 @@
-"""Binary channel operations — install, retire (switch back), and update dispatch (B7/B8).
+"""Binary channel operations: install, retire (switch back to source), recovery and freshness.
 
-The install transaction lives in `binary_install.py` (pure, testable); this mixin is the
-service-side driver: locks, gates, manifest facts, receipt bookkeeping and typed results.
+The install's file work lives in `binary_install.py`; this mixin drives it: locks, gates, manifest facts, receipt
+bookkeeping and typed results.
 
-Switching back to a source channel SETS THE ARTIFACT ASIDE first — exactly the receipt's files
-and owned directories are moved into the switch transaction, then the receipt — so the ordinary
-clone path runs against a clean destination. No special ownership case is taught to
-`adopt_source`/`verify_identity`, which is what keeps the source path byte-identical to today.
-The retirement is committed only once the whole switch has succeeded; until then `binary_recover`
-can put the previous install back from local disk alone.
+Switching back to a source channel sets the artifact aside first (`binary_retire` with `txn`): the receipt's files and
+owned directories move into the switch transaction, so the clone path runs against a clean destination and
+`binary_recover` can put the install back from local disk while the transaction is open.
 """
 
 from __future__ import annotations
@@ -38,8 +35,8 @@ from .service_base import (
 )
 from .snapshot_memo import invalidates_snapshot
 
-# Each step of the managed meshtastic CLI venv on a binary install (L5 of the slow-target
-# budget, tests/install/test_slow_target_budget.py): a pip install on the Zero's default channel.
+# Time limit of each step of the managed meshtastic CLI venv on a binary install (the slow-target budget's
+# "cli-venv", tests/install/test_slow_target_budget.py).
 CLI_VENV_TIMEOUT_S = 900.0
 
 
@@ -98,12 +95,10 @@ class BinaryOpsMixin:
     @invalidates_snapshot
     def _binary_install(self, stack_id: str, apply: bool = False, *,
                         locked: bool = False, recovered: list | None = None) -> ActionResult:
-        """Install `stack_id` from the newest published artifact for this box (`bi.newest_entry`, plan R2), when
-        it is newer than the installed one; none that covers this lhpc is ONE typed refusal (`none_compatible`). Every
-        refusal offers the source channel explicitly. The APPLY path holds a source install's
-        boundary (task admission + the covered source paths), so a concurrent install/update/
-        uninstall of the stack cannot interleave with the publish; `locked=True` means an OUTER
-        boundary (the auto-install run) holds them."""
+        """Install `stack_id` from the newest published artifact for this box (`bi.newest_entry`) when
+        `_binary_current` says so; without `apply` only the plan. No artifact that covers this lhpc is one typed refusal
+        (`none_compatible`). The apply holds the task admission, the config lock and the covered source paths;
+        `locked=True` means an outer run (the auto-install) holds them."""
         spec = self.binary_spec(stack_id)
         ok, why = self.binary_available(stack_id)
         if not ok:
@@ -125,11 +120,10 @@ class BinaryOpsMixin:
                                 data={"binary_failed": True, "offer_source": True})
         size_mb = entry.size / (1024 * 1024)
         if not apply:
-            # PLAN text only, in the apply's order (D10: an installed binary the entry would not replace stays, then
-            # the packages, then the same artifact). The apply decides nothing and moves nothing before its locks:
-            # it takes them, recovers, then decides (below). What the apply refuses before any decision (an unreadable
-            # or earlier version's journal, a checkout it cannot move back, an unreadable receipt) the plan refuses
-            # alike. An open journal: what the recovery restores decides the rest, so the plan says only that.
+            # The plan's text, in the apply's order: an installed binary the entry would not replace stays, then the
+            # packages, then the same artifact. The apply decides again under its locks. An unreadable journal, a
+            # checkout the recovery cannot move back and an unreadable receipt are refused here too. With an open
+            # journal the plan names only the recovery: what it restores decides the rest.
             _j, _jstate = bi.read_journal(self._paths)
             if _jstate != "absent" and self._journal_prev_auth(_j) is None:
                 return self._binary_blocked(stack_id, _UNREADABLE_JOURNAL)
@@ -175,8 +169,8 @@ class BinaryOpsMixin:
         try:
             if not locked:
                 self._admit(_stack, "install", stack_id)
-                # DEC-W409u: config held for the whole run (the lock order of record, as an auto-install): no save
-                # lands between the password snapshot, its clear, the commit and a rollback
+                # config held for the whole run: no save lands between the password snapshot, its clear, the commit
+                # and a rollback
                 _stack.enter_context(self._config_stable(exclusive=True))
                 _srcs = self._binary_source_paths(stack_id)
                 if _srcs:
@@ -196,10 +190,8 @@ class BinaryOpsMixin:
                                 details=[TXN_BLOCKED_REMEDY],
                                 next_commands=[f"lhpc install {stack_id} --source binary --yes"])
         with _stack:
-            # ---- ONE lock-held boundary. Everything that reads or changes state lives
-            # here, in this order: recover an interrupted transaction, read the current
-            # receipt + registry baseline, verify/adopt the required clone, prove the stack is
-            # stopped, THEN open the journal and mutate.
+            # One lock-held boundary: an interrupted transaction is recovered before the receipt is read, and the
+            # stack is proven stopped before its files change.
             _rec_ok, _rec_why = self.binary_recover(sources_locked=True)
             if not _rec_ok:
                 return self._binary_blocked(stack_id, _rec_why)
@@ -207,10 +199,8 @@ class BinaryOpsMixin:
                 recovered.append(_rec_why)
             _pstate, _prec, _pwhy = self.binary_receipt_state(stack_id)
             if _pstate == "unsafe" and _prec is None:
-                # UNREADABLE ownership evidence: we cannot know which files the previous
-                # install owns, so we must not displace or overwrite anything. (A receipt that
-                # merely DRIFTED — a file gone or changed — is readable, and re-installing is
-                # exactly the documented repair, so it flows on below.)
+                # Unreadable ownership evidence: which files the previous install owns is unknown, so nothing is
+                # displaced or overwritten. (A readable receipt whose files are gone or changed flows on below.)
                 return self._binary_unreadable_receipt(stack_id, _pwhy)
             # A SUPERSEDED receipt still names files this box owns — they are displaced into
             # the transaction below, never left behind unowned.
@@ -218,8 +208,8 @@ class BinaryOpsMixin:
             prev_receipt_raw, _bwhy = self._receipt_backup(stack_id)
             if _bwhy:
                 return self._binary_blocked(stack_id, _bwhy)
-            # THE decision, under the locks after recovery and before any clone is touched (D10): another
-            # installed binary `entry` is not newer than stays, clones and files untouched; then the packages.
+            # The decision, after the recovery and before a clone is touched: an installed binary `entry` is not
+            # newer than stays, clones and files untouched; then the packages.
             _how, _rec, _stuck = self._binary_current(stack_id, entry, entries)
             if _stuck:
                 return self._binary_changed(stack_id, _stuck, src_cmd)
@@ -258,19 +248,16 @@ class BinaryOpsMixin:
                                     details=["  nothing to run here — the error above kept lhpc from creating a "
                                              "staging directory under state/; the box's operator "
                                              "fixes what it names, then retries"])
-            # AUTHORITATIVE running recheck under the held locks (the source-update pattern):
-            # a start that slipped in before the locks must refuse with ZERO mutation — a
-            # binary update replaces the executable/firmware the stack is running from.
+            # Running check again, under the held locks: the binary update replaces the files the stack runs from.
             if (_run := self._binary_running_refusal(stack_id)) is not None:
-                shutil.rmtree(tmpdir, ignore_errors=True)   # nothing was opened yet; leave nothing
+                shutil.rmtree(tmpdir, ignore_errors=True)   # no transaction is open yet
                 return _run
 
-            # OPEN THE TRANSACTION FIRST — before the auth change and before any file moves.
-            # The journal carries the previous receipt and the previous mesh-password value, so
-            # even a hard crash during download/extract is recoverable.
+            # Open the transaction before the auth change and before a file moves. The journal carries the previous
+            # receipt and the previous mesh-password value, so an interrupted run can be recovered.
             _auth_restore = None
             _hc = self._hmac_component(stack_id) if getattr(self, "hmac_applies", None) and self.hmac_applies(stack_id) else None
-            _pw = self._mesh_passwords(stack_id, _hc.id) if _hc is not None else {}   # K8f S4-4c: per saved instance
+            _pw = self._mesh_passwords(stack_id, _hc.id) if _hc is not None else {}   # per saved instance
             auth_journal = {"param": "password_file", "previous": {k: v for k, (_i, v) in _pw.items()}} if _pw else {}
             try:
                 bi.open_txn(self._paths, stack_id, txn,
@@ -304,10 +291,8 @@ class BinaryOpsMixin:
                 baseline, _berr = bi.registry_baseline(self._paths, self._binary_source_paths(stack_id))
                 if _berr:
                     raise bi.BinaryInstallError(_berr)
-                # The transaction stays OPEN across promotion, probes and the receipt write:
-                # the journal carries the displaced files, the newly created ones, the PREVIOUS
-                # receipt and the previous auth value, so any failure below restores the old
-                # working install instead of destroying it.
+                # The transaction stays open across promotion, probes and the receipt write, so a failure below
+                # restores the previous install.
                 bi.publish(self._paths, stack_id, stage, files, txn)
                 # PROOF and PROBE paths must be supplied by THIS artifact — a stale file left
                 # by the previous install must never satisfy them.
@@ -328,30 +313,22 @@ class BinaryOpsMixin:
                     raise bi.BinaryInstallError("could not write the binary receipt")
                 if brx.receipt_state(self._paths, stack_id)[0] != "valid":
                     raise bi.BinaryInstallError("the written receipt does not read back valid")
-                # Files the PREVIOUS artifact owned that this one no longer ships are DISPLACED
-                # into the transaction (journaled + backed up), never unlinked: a later rollback
-                # must be able to put the old install back completely.
+                # Files the previous artifact owned that this one does not ship are displaced into the transaction
+                # (journaled, backed up), not unlinked: a rollback puts them back.
                 bi.displace(self._paths, txn,
                             self._stale_paths(prev_files, files, owned_dirs))
-                # G1-K8F-S4-4C B2: a mesh password set meanwhile by hand (the store read is keyed by its stat)
+                # a mesh password set meanwhile by hand (the store read is keyed by its stat)
                 if _hc is not None and (_set := list(self._mesh_passwords(stack_id, _hc.id))):
                     raise bi.BinaryInstallError(f"the mesh password of {', '.join(_set)} was set during the install: install again")
                 if not bi.commit(self._paths):        # THE commit point
                     raise bi.BinaryInstallError("could not finish the binary install — check state/binary/install.journal.json")
             except Exception as exc:
-                # A failure AFTER publish (probe, missing proof path, unwritable receipt) must not
-                # leave published files behind: with no receipt nothing would ever remove them, and
-                # a later `--source pinned` install would see a "healthy" directory and skip the
-                # clone. Remove exactly what we put there.
-                # An OSError here (disk full, permissions) is a failed install like any other:
-                # unwind and offer the source channel — never a raw traceback. So is a corrupt
-                # stream after the sha check (TarError) or an escaping path (containment).
-                # Anything else is a programming error: unwind like any other failure, then keep
-                # its traceback on stderr (the CLI terminal or the web unit's journal).
-                # UNWIND the open transaction FIRST: displaced files return, files this run
-                # created are removed, the previous receipt and auth are restored. A failed update
-                # never costs the operator their working install — not even when the diagnostic
-                # below fails (closed stderr, a raising __repr__/__str__).
+                # A failure after publish (probe, missing proof path, unwritable receipt) would leave published files
+                # without a receipt, so the open transaction is unwound first, before the diagnostic below: displaced files return,
+                # files this run created go, the previous receipt and auth are restored.
+                # An OSError (disk full, permissions), a TarError (a corrupt stream) and an escaping path are failed
+                # installs: the source channel is offered. Another exception is a programming error: its traceback
+                # goes to stderr (the CLI terminal or the web unit's journal).
                 _rb_ok, _rb_why = self.binary_recover(sources_locked=True)
                 _unexpected = {}
                 if not isinstance(exc, (bi.BinaryInstallError, OSError, tarfile.TarError,
@@ -377,9 +354,8 @@ class BinaryOpsMixin:
                                     data={"binary_failed": True, "offer_source": True,
                                           "rolled_back": _rb_ok, **_unexpected})
             except BaseException:
-                # Ctrl-C / SystemExit inside the transaction: unwind NOW (a half-switched install
-                # must not wait for the next command), then let the original propagate unchanged.
-                # A failing unwind leaves the journal open for that next command to recover.
+                # Ctrl-C / SystemExit inside the transaction: unwind now, then let the original propagate.
+                # A failing unwind leaves the journal open for the next recovery.
                 best_effort(lambda: self.binary_recover(sources_locked=True),
                             what=f"binary install of '{stack_id}': the unwind after the interrupt "
                                  "failed — the next command recovers it")
@@ -405,14 +381,12 @@ class BinaryOpsMixin:
                             data={"changes": 1 if notes else 0, "channel": "binary"})
 
     def _binary_current(self, stack_id: str, entry, entries) -> tuple[str, object, str]:
-        """(how, the installed receipt, refusal): the one "nothing to install" decision, by the artifact's sha256,
-        never its file name. "same": `entry` IS the installed artifact; "kept": another one `entry` is not newer
-        than (D10, also when its own entry was withdrawn); "unordered": another one whose order against `entry`
-        cannot be checked (`bi.is_newer` None: never replaced by what may be older); all only while the files hash as
-        installed, verified whatever the entry's age. ("", None, "") installs `entry`: changed files of the same
-        artifact (the reinstall is the repair) or a newer entry. Changed files and nothing newer: the refusal, never
-        an older replacement. Plan and apply branch on `how`: a kept or unordered artifact returns before any
-        checkout is inspected; a same one's checkouts are checked against ITS receipt's commits, never the entry's."""
+        """(how, the installed receipt, refusal): whether `entry` is to be installed, by the artifact's sha256. "same":
+        `entry` is the installed artifact; "kept": `entry` is not newer than the installed one; "unordered": which is
+        newer cannot be checked (`bi.is_newer` None). These three hold only while the files hash as installed.
+        ("", None, "") installs `entry`: no valid receipt, a component the start needs is missing, a newer entry, or
+        changed files of the same artifact (the reinstall is the repair). Changed files of another artifact that
+        `entry` is not known to be newer than: the refusal."""
         state, rec, _why = self.binary_receipt_state(stack_id)
         if state == "valid" and self._binary_missing(stack_id, rec):
             return "", None, ""                  # the start refuses it (one readiness rule): never kept, the entry covers it
@@ -451,8 +425,8 @@ class BinaryOpsMixin:
 
     @staticmethod
     def _journal_prev_auth(j) -> dict | None:
-        """The journal's saved mesh-password settings, or None for an unreadable journal or an earlier version's
-        (G1-K8F-S4-4C B1, W269): refused by the recovery and the plan alike, never recovered."""
+        """The journal's saved mesh-password settings ({} when it saved none), or None for an unreadable journal or
+        settings that are no mapping (an older version's): the recovery and the plan refuse it."""
         p = (a.get("previous") or {}) if j is not None and isinstance(a := j.get("auth") or {}, dict) else None
         return p if isinstance(p, dict) else None
 
@@ -498,24 +472,20 @@ class BinaryOpsMixin:
 
     @invalidates_snapshot
     def binary_recover(self, *, sources_locked: bool = False) -> tuple[bool, str]:
-        """THE authoritative recovery for an open/interrupted binary transaction — files,
-        receipt, auth AND the supporting checkouts it moved, in one operation. Called under the locks before any
-        new binary work and by the in-process failure path, so a crash and an exception recover identically.
-        A moved checkout goes back only in a binary install (`sources_locked`), under that checkout's own source
-        locks (`restore_clones`); any other caller leaves the journal for the next binary install, which recovers it."""
-        # A KILLED run (OOM, power cut) cannot run its own cleanup, and each staging directory
-        # holds a whole artifact — tens of megabytes on an SD card. Every binary operation is
-        # serialized under the same locks, so anything left here is stale by definition
-        # (one orphan from an earlier crashed run).
+        """The recovery of an open or interrupted binary transaction: checkouts it moved, files, receipt and auth, in
+        one operation; the failure path of a running install uses it too. (False, why) keeps the journal. A moved
+        checkout goes back only with `sources_locked` (a binary install), under that checkout's own source locks
+        (`restore_clones`); without it the journal waits for the next binary install."""
+        # A killed run (OOM, power cut) cannot clean up its staging directory, which holds a whole artifact.
         self._sweep_binary_staging()
         j, jstate = bi.read_journal(self._paths)
         if jstate == "absent":
             return True, ""
-        if (prev_auth := self._journal_prev_auth(j)) is None:   # unreadable, or an earlier version's (refused)
+        if (prev_auth := self._journal_prev_auth(j)) is None:   # unreadable, or an older version's (refused)
             return False, _UNREADABLE_JOURNAL
         stack_id = j.get("stack", "")
         if j.get("state") == "committed":
-            # The commit is durable: the NEW install is the truth. Only bookkeeping remains.
+            # The commit is durable: the new install stays, only bookkeeping remains.
             return bi.drop_txn(self._paths, j), ""
         if (clones := j.get("clones") or {}) and not sources_locked:
             return False, (f"a binary install of '{stack_id}' was interrupted after moving its supporting checkout: "
@@ -533,17 +503,16 @@ class BinaryOpsMixin:
             if clones and (_why := bi.rebase_receipt(self, stack_id, [c["path"] for c in clones.values()], _now)):
                 return False, _why               # journal RETAINED: read after the checkouts moved back
         elif not brx.remove_receipt(self._paths, stack_id):
-            # There was no receipt before this run, so the failed install's one must go. If it
-            # cannot, the journal and backups MUST stay: dropping them would discard the only
-            # evidence a later attempt could converge from.
+            # There was no receipt before this run, so the failed install's one must go. If it cannot, the journal
+            # and the backups stay as the evidence a later attempt needs.
             return False, "the failed install's binary receipt could not be removed"
-        bad, kept = [], []                       # G1-K8F-S4-4C B2/B3: every key tried, a radio gone refused by name
+        bad, kept = [], []                       # every key is tried, a radio gone is refused by name
         _hc = self._hmac_component(stack_id) if prev_auth else None
         for k, v in prev_auth.items():
             if (i := instances.resolve(self, k)[1]) is None and "@" in k:
                 bad.append(f"{k} names no radio now")
             elif _hc is not None and self._resolved_param_value(stack_id, "run", _hc.id, "password_file", "", i):
-                kept.append(k)                   # G1-K8F-S4-4C-RE B2: saved during the install, never overwritten
+                kept.append(k)                   # saved during the install, not overwritten
             elif not (r := self.save_config_bundle(stack_id, values={"password_file": v}, inst=i,
                                                    _allow_managed_params=frozenset({"password_file"}))).ok:
                 bad.append(f"{k}: {r.summary}")
@@ -559,29 +528,22 @@ class BinaryOpsMixin:
         return True, "; ".join(notes)
 
     def _mesh_passwords(self, stack_id: str, comp_id: str) -> dict:
-        """{instance key: (its instance, its saved password_file)} of every saved instance with one (K8f S4-4c)."""
+        """{instance key: (its instance, its saved password_file)} of the saved instances that have one."""
         return {instances.key(stack_id, i): (i, v) for i in instances.saved_insts(self, stack_id)
                 if (v := self._resolved_param_value(stack_id, "run", comp_id, "password_file", "", i))}
 
     @staticmethod
     def _stale_paths(prev_files, new_files, owned_dirs) -> list:
-        """Paths the PREVIOUS receipt owned that the NEW install does not — by file OR through
-        an owned directory.
-
-        The directory clause matters: an older receipt listed the provisioned venv file by file
-        while the new one owns it as a directory, and treating those entries as stale deleted
-        the CLI the very same run had just provisioned."""
+        """Paths the previous receipt owned that the new install does not, as a file or through an owned directory (an
+        older receipt can list file by file what the new one owns as a directory)."""
         owned = tuple(owned_dirs or ())
         return sorted(rel for rel in set(prev_files) - set(new_files)
                       if not any(rel == d or rel.startswith(d + "/") for d in owned))
 
     def _rel_files_under(self, rel_dir: str) -> list:
-        """Every non-directory leaf under a runtime-root-relative directory, as relative paths.
-
-        Symlinks COUNT: a virtualenv is half symlinks (`bin/python3`), and owning only the
-        regular files left them behind on removal — enough for `python3 -m venv` to treat the
-        environment as existing, skip ensurepip, and fail the next step. Raises `OSError` when
-        the tree cannot be fully listed: an unread directory is not an empty one."""
+        """Every non-directory leaf under a runtime-root-relative directory, as relative paths, symlinks included: a
+        venv whose links are left behind counts as existing for `python3 -m venv`, which then skips ensurepip. Raises
+        `OSError` when the tree cannot be fully listed: an unread directory is not an empty one."""
         base = self._paths.under(*rel_dir.split("/"))
         state, why, st = runtime_fs.probe_stat(base, follow=True)   # what os.walk(base) lists
         if state == "unknown":
@@ -600,16 +562,10 @@ class BinaryOpsMixin:
         return sorted(out)
 
     def _prune_empty_dirs(self, rels) -> None:
-        """Remove directories that the artifact's own files left EMPTY, DEEPEST FIRST.
-
-        `rmdir` refuses a non-empty directory, so a shared one (the daemon binary sits inside a
-        git checkout) is never touched — and we only consider ancestors of the receipt's own file
-        paths, never whole publish roots. DEPTH ORDER is the contract: a parent must be tried only
-        after every child, or an emptied tree keeps its upper levels (four empty
-        directories survived a meshtastic retire because a first, failed attempt on a
-        not-yet-empty parent was never retried). Leaving an emptied publish directory behind
-        would read as "destination already exists" to a following source adoption. The runtime
-        root's own top-level skeleton (build/, src/, …) is never a candidate."""
+        """Remove the directories the artifact's own files left empty, deepest first, so a parent is tried after its
+        children. Candidates are the ancestors of `rels` below the runtime root's top level; `rmdir` refuses a
+        non-empty one. An emptied publish directory left behind would read as "destination already exists" to a
+        following source adoption."""
         dirs = set()
         for rel in rels:
             parts = rel.split("/")[:-1]
@@ -623,8 +579,7 @@ class BinaryOpsMixin:
                 pass                   # non-empty, shared, or already gone — leave it
 
     def _sweep_binary_staging(self) -> None:
-        """Remove staging directories left by a KILLED install (never by a normal failure — that
-        path removes its own). Called under the operation locks only."""
+        """Remove staging directories a killed install left (a failed one removes its own)."""
         try:
             base = self._paths.under("state")
         except (PathContainmentError, ValueError):
@@ -639,19 +594,14 @@ class BinaryOpsMixin:
                 shutil.rmtree(d, ignore_errors=True)
 
     def _binary_provision(self, stack_id: str, spec, files, txn: str) -> list:
-        """Per-stack post-extract provisioning that CANNOT ship in a tarball. Returns the
-        runtime-relative DIRECTORIES it owns (they join the receipt, which is what retirement
-        removes). Deliberately ONE explicit branch, not a generalized post-install language.
-
-        Runs INSIDE the open transaction: the previous venv is moved aside (journaled) before
-        the new one is built, so a failure below restores the operator's WORKING venv instead
-        of leaving a half-built one."""
+        """Build what a tarball cannot carry: meshtastic's managed CLI venv. Returns the runtime-relative directories it
+        owns (they join the receipt, which is what retirement removes). Runs inside the open transaction: the previous
+        venv is moved aside (journaled) first, so a failure restores it."""
         if stack_id != "meshtastic":
             return []
-        # The managed meshtastic CLI venv embeds ABSOLUTE shebang paths, so it can never be
-        # packaged — yet `missing_requirements` blocks START without it (the mandatory
-        # post-start region call runs it). Provision it at the FINAL path, from the SAME
-        # manifest-pinned steps the source build uses.
+        # The venv embeds absolute shebang paths, so it cannot be packaged, and `missing_requirements` blocks the
+        # start without it (the post-start region call runs it). Built at its final path by the manifest-pinned
+        # steps of the source build.
         from . import commands as _cmds
         st = self.stack(stack_id)
         comp = next((c for c in (st.components if st else ()) if c.id == stack_id), None)
@@ -661,19 +611,13 @@ class BinaryOpsMixin:
             return []
         venv_rel = "build/tools/meshtastic-cli"
         cli = venv_rel + "/.venv/bin/meshtastic"
-        # A LEFTOVER venv (from a source build or an older artifact) must not be reused or
-        # half-overwritten: move the WHOLE directory into the transaction with one rename.
-        # Emptying it leaf-by-leaf is not an option — half a venv is symlinks pointing outside
-        # the runtime root — and leaving those behind made `python3 -m venv` skip ensurepip, so
-        # the next step failed with "pip install failed".
-        # When there was NO previous venv, journal the directory we are about to create instead:
-        # a hard crash mid-provisioning would otherwise leave a half-built one that no journal,
-        # receipt or recovery knows about. The `except` below covers the
-        # in-process failure; this covers the power cut.
+        # A leftover venv is not reused or half-overwritten: the whole directory moves into the transaction with one
+        # rename (a venv's symlinks point outside the runtime root, and links left behind make `python3 -m venv`
+        # skip ensurepip). Without one, the directory about to be created is journaled: the recovery after a crash
+        # removes it; the `except` below covers a failure in this process.
         if not bi.displace_dir(self._paths, txn, venv_rel):
             bi.note_created_dir(self._paths, venv_rel)
-        # The binary channel has NO source checkout for this component — the build steps must
-        # run from the runtime root, not from a directory that does not exist.
+        # Without a source checkout of this component the build steps run from the runtime root.
         life = self._lifecycle()
         src = str(self._paths.runtime_root)
         if comp.source is not None:
@@ -686,7 +630,7 @@ class BinaryOpsMixin:
                                              str(self._paths.runtime_root), src)
                 t0 = time.monotonic()
                 res = self._system.runner.run(argv, timeout=CLI_VENV_TIMEOUT_S, cwd=src)
-                # The slow-target budget's L5 quantity (docs/test-matrix.md#slow-target-baseline).
+                # The slow-target budget's venv quantity (docs/test-matrix.md#slow-target-baseline).
                 print(f"[venv] {time.monotonic() - t0:.1f} s", file=sys.stderr, flush=True)
                 if getattr(res, "returncode", 1) != 0:
                     raise bi.BinaryInstallError(
@@ -695,12 +639,10 @@ class BinaryOpsMixin:
             if not os.path.exists(self._paths.under(*cli.split("/"))):
                 raise bi.BinaryInstallError(
                     "the managed meshtastic CLI is missing after provisioning")
-            # Prove it RUNS from its final path (a venv whose interpreter path is wrong
-            # imports nothing) — the same standard the artifact's binaries are held to.
+            # Prove it runs from its final path (a venv with a wrong interpreter path does not).
             bi.run_probe(self._paths, [cli, "--version"])
         except BaseException:
-            # A partially built venv is OURS and unfinished — drop it so the unwind's directory
-            # restore puts the operator's working one back on a clean slot.
+            # A partly built venv goes, so the unwind can put the previous one back.
             shutil.rmtree(self._paths.under(*venv_rel.split("/")), ignore_errors=True)
             raise
         return [venv_rel]
@@ -711,32 +653,21 @@ class BinaryOpsMixin:
         return source_registry.head(self._system.runner, dest)
 
     def _artifact_only_dir(self, rel_dir: str, owned: set) -> bool:
-        """True when every file under a source path belongs to the BINARY RECEIPT.
-
-        On a box that only ever ran the binary channel, `src/<stack>/` exists because the
-        artifact published into it — it is not a checkout and not a foreign tree. Setting the
-        artifact aside empties it (the retirement prunes it), so the ordinary adoption path
-        clones there. Judging it as an unprovable checkout would refuse every first switch."""
+        """True when every file under a source path belongs to the binary receipt: the directory is there because the
+        artifact published into it, so it is no checkout to judge; the retirement empties it and the ordinary
+        adoption clones there."""
         try:
             return all(rel in owned for rel in self._rel_files_under(rel_dir))
         except OSError:
             return False                   # not fully listable: not proven the artifact's own
 
     def switch_source_plan(self, groups, owned_files=()) -> tuple:
-        """PRE-FLIGHT for a binary -> source switch: `(paths_to_replace, refusals)`.
+        """Pre-flight of a binary -> source switch: `(paths_to_replace, refusals)`.
 
-        The ordinary install treats an existing managed directory as "already installed". On a
-        CHANNEL SWITCH that is not enough: the operator asked for a specific selector, and a
-        checkout left over from the binary install (meshcom keeps its pinned clone) can sit at a
-        completely different commit. Reporting a switch to `dev` while the tree stays pinned is
-        a lie about provenance.
-
-        Every judgement here reuses the existing mechanisms — `verify_identity` for ownership
-        and the canonical remote, `dirty_report` for cleanliness, `_frozen_ref` for the
-        selector's commit. Nothing binary-specific is invented, and the authoritative checks
-        still run inside adoption; this runs BEFORE the artifact is set aside so an unprovable
-        checkout refuses with the binary untouched.
-        """
+        The ordinary install takes an existing managed directory as already installed, but a checkout the binary
+        install kept can sit at another commit than the one the selector names: it is to be replaced. Ownership and
+        remote come from `verify_identity`, cleanliness from `dirty_report`, the commit from the plan, the pin or
+        `_frozen_ref`. It runs before the artifact is set aside, so a refusal leaves the binary untouched."""
         from . import source_fs, source_registry
         inst = self._installer()
         owned = set(owned_files)
@@ -760,9 +691,8 @@ class BinaryOpsMixin:
                 refusals.append(f"{path}: upstream source modified locally — "
                                 + ", ".join(dirty.tracked[:3]))
                 continue
-            # The selector's commit, resolved by the EXISTING mechanisms: the plan's frozen
-            # commit, else the manifest pin for `pinned`, else `_frozen_ref`
-            # (bounded ls-remote) for dev/stable/artifact.
+            # The selector's commit: the plan's frozen commit, else the manifest pin for `pinned`, else
+            # `_frozen_ref` (a bounded ls-remote).
             want = resolved[0] if resolved and resolved[0] else ""
             if not want and sel == "pinned" and comp.source is not None \
                     and not comp.source.artifact:
@@ -770,8 +700,7 @@ class BinaryOpsMixin:
             if not want:
                 (want, _label), _why = self._frozen_ref(comp, sel)
             if not want:
-                # The selector could not be resolved (offline / no remote): hand the group to
-                # adoption, which owns the documented fallback policy for exactly this case.
+                # The selector could not be resolved (offline, no remote): adoption decides.
                 replace.add(path)
                 continue
             if self._switch_head(dest) != want:
@@ -783,17 +712,13 @@ class BinaryOpsMixin:
     @invalidates_snapshot
     def binary_retire(self, stack_id: str, *, force: bool = False,
                       locked: bool = False, txn: str = "") -> ActionResult:
-        """Remove a binary install's files + receipt so a source install can proceed on a
-        clean destination. STRICT: every recorded file must still hash as recorded (unless
-        `force`), so we never delete something the operator replaced by hand.
+        """Remove a binary install's files and receipt so a source install finds a clean destination. Every recorded file
+        that is still there must hash as recorded (unless `force`): a file the operator replaced is not deleted.
 
-        `txn` names an OPEN transaction whose journal already carries the previous receipt (the
-        channel switch). The artifact is then MOVED ASIDE into that transaction rather than
-        deleted, so a failed source adoption can restore it from disk — with no network, no
-        release lookup and no pin re-check."""
+        `txn` names an open transaction whose journal carries the previous receipt (the channel switch): the artifact
+        then moves into it instead of being deleted, so a failed source adoption can restore it from disk."""
         if txn:
-            # The CALLER owns the open transaction (the channel switch): its journal already
-            # carries the receipt, so the openness is ours and the raw receipt is the truth.
+            # The caller owns the open transaction (the channel switch): its journal carries the receipt.
             _j, _js = bi.read_journal(self._paths)
             if _js != "valid" or _j is None:          # the box's state, not a caller defect
                 return ActionResult(False, f"Cannot retire the binary install of '{stack_id}': "
@@ -810,8 +735,7 @@ class BinaryOpsMixin:
             state, rec, why = brx.receipt_state(self._paths, stack_id)
             return self._retire_body(stack_id, state, rec, why, force=force, locked=locked,
                                      txn=txn)
-        # An OPEN transaction makes every receipt non-authoritative: recover FIRST, so what we
-        # retire is the settled install and not a half-published one.
+        # An open transaction makes the receipt unsettled: recover first.
         if bi.read_journal(self._paths)[1] != "absent":
             _rok, _rwhy = self.binary_recover()
             if not _rok:
@@ -819,8 +743,7 @@ class BinaryOpsMixin:
                     return ActionResult(
                         False, f"Cannot retire the binary install of '{stack_id}': {_rwhy}",
                         next_commands=[f"lhpc clean {stack_id} --purge --yes"])
-                # `force` is the explicit escape hatch (clean/uninstall): drop the unusable
-                # journal and remove whatever the receipt still claims.
+                # `force` (clean/uninstall): drop the unusable journal and remove what the receipt still claims.
                 bi.clear_journal(self._paths)
         state, rec, why = self.binary_receipt_state(stack_id)
         return self._retire_body(stack_id, state, rec, why, force=force, locked=locked, txn="")
@@ -842,8 +765,7 @@ class BinaryOpsMixin:
             return ActionResult(False, f"Cannot retire the binary install of '{stack_id}': {why}",
                                 next_commands=[f"lhpc clean {stack_id} --purge --yes"])
         if rec is None:
-            # "Ownership unknown" is never a successful cleanup: the receipt is KEPT as the only
-            # remaining evidence, and the caller reports INCOMPLETE.
+            # Unknown ownership is no successful cleanup: the receipt is kept as the remaining evidence.
             return ActionResult(
                 False, f"Retirement of '{stack_id}' is INCOMPLETE — its binary receipt cannot "
                        "be read, so the installed files cannot be identified.",
@@ -851,16 +773,13 @@ class BinaryOpsMixin:
                          "  the receipt is kept as evidence — inspect state/binary and this "
                          "stack's publish roots, then remove them by hand"],
                 next_commands=["lhpc doctor"])
-        # A SUPERSEDED receipt is a normal retire target: the source channel took over the
-        # checkout, but the artifact's files and the receipt are still ours to remove. The
-        # hash check below is what protects them — a file the source install replaced reports
-        # as changed and stops the retirement, which is the correct outcome.
+        # A superseded receipt is retired like a valid one: the source channel took over the checkout, the
+        # artifact's files and the receipt are still to be removed. A file the source install replaced hashes
+        # differently and, without `force`, stops the retirement below.
         if not force:
             _ok, bad = brx.verify_files(self._paths, rec)
-            # A file that is simply GONE is nothing to protect — removing the rest and the
-            # receipt is the honest outcome. Only a MODIFIED file stops us: that is operator
-            # content we must not delete. "Gone" means absent: an unhashable leaf (unreadable,
-            # over the hash bound, a symlink) also has no hash, and it is still there.
+            # A file that is gone is nothing to protect; a modified one is operator content and stops us. An
+            # unhashable leaf (unreadable, over the hash bound, a symlink) has no hash either, but is still there.
             bad = [b for b in bad if self._receipt_leaf_present(b["path"])]
             if bad:
                 changed = ", ".join(b["path"] for b in bad[:3])
@@ -876,9 +795,8 @@ class BinaryOpsMixin:
                 details=[f"  running: {', '.join(_running)} — stop them first"],
                 next_commands=[f"lhpc stack stop {k} --yes" for k in instances.stop_keys(self, stack_id)])
         if txn:
-            # SWITCH path: move the artifact into the caller's open transaction instead of
-            # deleting it. The journal already carries the receipt, so `binary_recover()` can
-            # put the whole install back byte-for-byte if the source adoption fails.
+            # The switch: the artifact moves into the caller's open transaction, so `binary_recover` can put it
+            # back when the source adoption fails.
             try:
                 bi.displace(self._paths, txn, sorted(rec.files))
                 for rel_dir in rec.owned_dirs:
@@ -899,8 +817,8 @@ class BinaryOpsMixin:
                                              "  if it is a path lhpc rejects as invalid: nothing "
                                              "to run here — the receipt path is invalid: "
                                              f"state/binary/{stack_id}.json; report it"])
-            # Prune here too: an emptied publish directory left behind reads as "destination
-            # already exists" and the source adoption would SKIP it — a silent no-op install.
+            # Prune here too: an emptied publish directory left behind reads as "destination already exists" and
+            # the source adoption would skip it.
             self._prune_empty_dirs(rec.files)
             self.invalidate_snapshot()
             return ActionResult(True, f"Retired the binary install of '{stack_id}' "
@@ -914,8 +832,7 @@ class BinaryOpsMixin:
                     removed += 1
             except OSError as exc:
                 failed.append(f"{rel} ({exc})")
-        # PROVE removal before dropping the receipt: a swallowed unlink failure would leave
-        # binary files behind with no ownership record at all.
+        # Prove the removal before dropping the receipt: a file left behind would have no ownership record.
         still_there = [rel for rel in rec.files if self._receipt_leaf_present(rel)]
         if still_there or failed:
             return ActionResult(
@@ -925,14 +842,12 @@ class BinaryOpsMixin:
                         + [f"  failed: {f}" for f in failed[:5]],
                 next_commands=[f"lhpc clean {stack_id} --purge --yes"])
         self._prune_empty_dirs(rec.files)
-        # Directories this install OWNS (a provisioned venv) go whole — they were created by
-        # lhpc, contain symlinks the per-file path guard cannot touch, and would otherwise be
-        # left behind as a broken environment.
+        # Directories this install owns (a provisioned venv) go whole: their symlinks point outside the runtime
+        # root, which the per-file path guard refuses.
         for rel_dir in getattr(rec, "owned_dirs", ()):
             try:
                 d = self._paths.under(*rel_dir.split("/"))
-                # The kind comes from the probes' own stat results: an error is never "not a
-                # dir" (skip, receipt dropped) — not proven gone, the receipt keeps owning it.
+                # An unreadable kind is not "not a dir": not proven gone, so the receipt keeps owning it.
                 state, why, lst = runtime_fs.probe_stat(d)
                 if state == "present" and not stat.S_ISLNK(lst.st_mode):
                     state, why, st = runtime_fs.probe_stat(d, follow=True)
@@ -964,13 +879,11 @@ class BinaryOpsMixin:
     # ---- freshness -------------------------------------------------------------------------
 
     def binary_freshness(self, stack_id: str) -> dict:
-        """NETWORK (the index read the install makes): the binary lane's verdict from the SAME target the install
-        takes (`bi.newest_entry`, plan R2). {state: current|behind|error|n/a, offer: file name[, why]}: `behind` = a
-        newer entry is published; `error` = the index could not be read, or (with `why`) the newest entry cannot be
-        ordered against the installed one (`bi.is_newer` None) (could not check). No entry for this box, or a
-        newest one that does not cover this lhpc, offers nothing: the installed binary stays current (D10), unless
-        it lacks a covered component the start then refuses (`_binary_missing`): a covering entry is offered, else
-        could not check with the start's reason."""
+        """NETWORK (reads the index): the binary lane's verdict from the target an install takes (`bi.newest_entry`).
+        {state: current|behind|error|n/a, offer: file name[, why]}: `behind` = a newer entry is published, or one that
+        covers a component the installed binary lacks and the start needs (`_binary_missing`); `error` = the index could
+        not be read, or (with `why`) the order against the installed one cannot be checked or no published binary
+        covers the lacking component; otherwise the installed binary stays current."""
         state, rec, _why = self.binary_receipt_state(stack_id)
         spec = self.binary_spec(stack_id)
         if state != "valid" or rec is None or spec is None:
