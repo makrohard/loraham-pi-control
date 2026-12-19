@@ -1,15 +1,11 @@
-"""T-L5 / T-V2 at the L5 boundary (PROOF T-L5; plan A §2.3 process match rule and the L5 stage row; B4-TABLES-v2 row S3).
-
-Every daemon client starts against the `--id` daemon of its radio with its socket arguments: the client's
+"""Every daemon client starts against the `--id` daemon of its radio with its socket arguments: the client's
 resolved argv carries its instance's socket paths, each under its own option, as two whole adjacent tokens.
 
-Measured at the release before L5 (INTERFACE-B4-v8 §4): chat's `--data-socket` is the daemon's raw socket and
-the KISS TNC's is the framed one; both carry `--conf-socket`. The expected paths are literal strings
-(socket directory `/tmp`, manifest LORAHAM_SOCKET_DIR); this file imports no radios module, so on the release
-before L5 the assertions fail by behaviour (the band paths `/fake/state/loraham/lora433.sock` …).
+chat's `--data-socket` is the daemon's raw socket and the KISS TNC's is the framed one; both carry `--conf-socket`.
+The expected paths are literal: `{runtime}/state/loraham/lora[f|conf]-<rid>.sock`.
 
-Not here: graywolf is not a daemon client (it speaks KISS over TCP to the TNC; B4-D4). voice, voice-cli,
-kiss-serial, the MeshCom bridge and the MeshCore node get their pairs when their pins land (INTERFACE §4).
+Not here: the voice programs and the MeshCom and Meshtastic bridges (tests/golden/test_golden_argv_r1.py); graywolf
+is not a daemon client (it speaks KISS over TCP to the TNC).
 """
 from __future__ import annotations
 
