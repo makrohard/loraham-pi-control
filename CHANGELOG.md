@@ -13,6 +13,7 @@
   apply it again after the update, ticking KISS for network access; until then that KISS and its Graywolf do not start.
 - KISS: "Bind host" works now; empty (the default) follows the allow-list, as before. An address you saved there
   counts from now on: this box must have it, and Graywolf and the serial link need 127.0.0.1 or 0.0.0.0.
+- Install and self-update work on a system whose Python `packaging` is older than 24.2.
 
 ## 0.16.13
 

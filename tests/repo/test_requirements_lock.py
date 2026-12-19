@@ -27,7 +27,7 @@ def _lock() -> dict:
 
 
 def test_every_declared_dependency_is_locked_at_an_admitted_version_with_a_hash():
-    # The runtime dependencies and the build backend: LHPC installs with --no-build-isolation.
+    # The runtime dependencies and the build requirements: LHPC installs with --no-build-isolation.
     pyproject = tomllib.loads((repo_paths.REPO / "pyproject.toml").read_text())
     declared = pyproject["project"]["dependencies"] + pyproject["build-system"]["requires"]
     pins = _lock()
@@ -37,6 +37,16 @@ def test_every_declared_dependency_is_locked_at_an_admitted_version_with_a_hash(
         assert version is not None, f"{spec.name} is not in requirements.txt"
         assert spec.specifier.contains(version, prereleases=True), f"{spec.name}=={version} vs {spec.specifier}"
         assert hashes, f"{spec.name} has no hash"
+
+
+def test_the_build_requires_a_packaging_that_setuptools_can_read_the_licence_with():
+    """LHPC builds without isolation where the system's packages are visible: setuptools reads the SPDX `license`
+    through `packaging.licenses`, new in packaging 24.2 (red-before: packaging was not declared, and a system
+    packaging 24.0 failed the build)."""
+    requires = tomllib.loads((repo_paths.REPO / "pyproject.toml").read_text())["build-system"]["requires"]
+    specs = [r.specifier for r in map(Requirement, requires) if canonicalize_name(r.name) == "packaging"]
+    assert len(specs) == 1, requires
+    assert not specs[0].contains("24.1") and specs[0].contains("24.2")
 
 
 def test_every_lock_entry_carries_a_hash():
