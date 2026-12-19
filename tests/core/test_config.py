@@ -259,7 +259,8 @@ def test_meshcore_file_config_exposed(tmp_path):
     from lhpc.core.services import ControllerService
     svc = ControllerService(system=FakeSystem().system, paths=_paths(tmp_path))
     names = {p.name for p in svc.config_view("meshcore")["file_params"]}
-    assert {"preset", "enable_tx", "node_name", "txpower"} <= names
+    assert {"preset", "enable_tx", "node_name"} <= names
+    assert not {"txpower", "frequency"} & names                # the radio values are on the daemon panel
 
 
 def test_secrets_loaded_separately(tmp_path):

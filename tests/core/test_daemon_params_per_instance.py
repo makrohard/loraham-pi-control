@@ -49,9 +49,9 @@ def _sets(fake, name):
 def test_cli_an_app_instances_daemon_param_is_its_own_set_never_its_radios_row(box, tmp_path):
     # red on c08157ed: "saved the daemon settings of r3 (via chat@r3)" and r3's row {"SF": "9"}
     _svc, _fake, run = box
-    rc, out = run("chat@r3", "--daemon-param", "SF=9")
+    rc, out = run("chat@r3", "--daemon-param", "CADWAIT=900")
     assert (rc, out.splitlines()[0]) == (0, "OK    saved the daemon settings of chat@r3"), out
-    assert _stored(tmp_path, "chat@r3.toml").get("dp_SF") == "9"
+    assert _stored(tmp_path, "chat@r3.toml").get("dp_CADWAIT") == "900"
     assert _row_dp(tmp_path) == {"r1": {}, "r3": {}}
 
 

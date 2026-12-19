@@ -114,9 +114,9 @@ radio params. `lhpc daemon <rid> --feed` shows recent RX/TX activity.
 ## Radio parameters
 
 Each daemon client (chat, kiss, voice, meshcom, meshcore, meshtastic, reticulum) and the daemon carry a default
-profile per band (`lhpc/core/daemon_params.py`). An instance starts from the profile of its radio's band; the radio
-row's `dp_` values go over it, then the instance's own set (below), so two radios on one band, or two instances,
-can differ. The result is applied **once** after the daemon reports READY and before the stack's components start.
+profile per band (`lhpc/core/daemon_params.py`). An instance starts from the profile of its radio's band; the
+listen-before-talk values and the `POWER` saved for the radio go over it (MeshCore and Voice keep their own `POWER`), then
+the instance's own set (below), so two radios on one band, or two instances, can differ. The result is applied **once** after the daemon reports READY and before the stack's components start.
 Meshtastic and reticulum differ: see below.
 
 | group | params | ranges |
@@ -134,10 +134,13 @@ switch on but the running daemon lacking the permission, the stack start is refu
 The start reads `POWER` back: its line says `confirmed by the daemon`, or `sent` when the daemon accepted the SET but its
 read-back could not confirm it (an older daemon, no complete read-back, or the radio not READY).
 
-A client app re-`SET`s its own radio params and `TXMODE` on connect, so those rows are
-**app-owned** (applied, then overwritten; greyed in the panel); the LBT timing params (`CADWAIT`,
-`CADIDLE`, `TXQUEUE`, `CADMONITOR`, `CADRSSI`, `CADTXAFTERTIMEOUT`) are operator-owned and stick, and so is
-`POWER` for chat, kiss and meshtastic (kiss's from its next start: its TNC sends the start-time value in every SET).
+What a stack's own program or node sets is greyed in the panel and never saved: MeshCom's and Meshtastic's radio rows but
+`POWER`, MeshCom's `TXMODE` and `TXQUEUE`, MeshCore's `MODE` and `TXMODE`, KISS's `MODE`, and Chat's `SF`, `BW`, `CR`,
+`CRC`, `LDRO`, `PREAMBLE` and `SYNC`. Every other row is the operator's and counts from the stack's start: LHPC sends it
+to the daemon, and writes the radio values the stack takes into its config file or start command. KISS sends its radio rows again at every reconnect and frequency switch,
+Chat its `FREQ` at every message, so on their own panel these take effect at the next start.
+`FREQ` of KISS and Chat is both directions; a different TX frequency is set on the Config page. MeshCore's preset, also
+there, gives the panel's starting values; a value saved on the panel wins over it.
 Reticulum's rows are all operator-owned and Save-only: its interface sends the values it started with at every
 (re)connect (no LHPC `SET`, no *Apply*); its panel inherits the radio row's `POWER` alone, at most the band
 value (14 dBm on 868), and none of the row's other values. While the node runs, *Save*
@@ -152,10 +155,10 @@ limits in [reticulum](reticulum.md#band-limits). Defaults:
 | stack | 433 | 868 | both bands |
 |---|---|---|---|
 | daemon (base) | 433.175 MHz | 869.525 MHz | MANAGED, SF12, BW125, CR5, CRC on, preamble 8, sync 0x12, 17 dBm |
-| chat, kiss | — | — | the LoRaHAM amateur profile: MANAGED, SF12, BW125, CR5, CRC on, preamble 8, sync 0x12, 17 dBm |
-| voice | DIRECT, 434.700, SF7, BW125, CR5, CRC on, preamble 8, sync 0x12, 17 dBm | — | — |
-| meshcom | 433.175, SF10, BW125, CR6, 17 dBm | — | MANAGED, CRC on, preamble 8, sync 0x2B, CADIDLE 28 ms |
-| meshcore | — | MANAGED, 869.618, SF8, BW62.5, CR8, CRC on, preamble 16, sync 0x12, 14 dBm | — |
+| chat, kiss | 433.775 MHz | 869.525 MHz (kiss) | the LoRaHAM amateur profile: MANAGED, SF12, BW125, CR5, CRC on, preamble 8, sync 0x12, 17 dBm |
+| voice | DIRECT, 434.700, SF7, BW125, CR5, CRC on, LDRO AUTO, preamble 8, sync 0x12, 17 dBm | — | — |
+| meshcom | 433.175, SF11, BW250, CR6, 17 dBm | — | MANAGED, CRC on, LDRO off, preamble 8, sync 0x2B, CADIDLE 28 ms |
+| meshcore (preset `eu_uk_narrow`) | — | MANAGED, 869.618, SF8, BW62.5, CR8, CRC on, LDRO off, preamble 16, sync 0x12, 14 dBm | — |
 | meshtastic (`backend = daemon`) | 433.875 MHz | 869.525 MHz | Meshtastic LongFast: LORA, MANAGED, SF11, BW250, CR5, CRC on, LDRO AUTO, preamble 16, sync 0x2B, 17 dBm; CADWAIT 1000 ms, CADTXAFTERTIMEOUT 1 (meshtasticd does not resend a frame the daemon refused) |
 | reticulum (`backend = daemon`, 868 only) | — | 868.500, 14 dBm | LORA only, MANAGED, SF8, BW125, CR5, CRC on, LDRO AUTO, preamble from the interface (RNode framing), sync 0x12, TXQUEUE 1, CADIDLE 50 ms, CADTXAFTERTIMEOUT 0 |
 | base LBT (every stack) | | | CADWAIT 1500 ms, CADIDLE 250 ms, TXQUEUE 1, CADMONITOR 0, CADRSSI −90, CADTXAFTERTIMEOUT 0 |
@@ -167,9 +170,9 @@ saves nothing. Without them (no daemon, one before 1.5.0, a radio that is not re
 *Apply live* is grey; *Save* too while a stack runs there. *Save* stores what you changed as that radio's
 `dp_<PARAM>` in its row of `config/radios.toml` ([the list file](#the-list-file)), as
 `lhpc config daemon@r3 --daemon-param …` does for r3. A client stack's panel
-and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`dp_<PARAM>` in `config/stacks/chat@r3.toml`);
-chat@r3's start applies it over r3's row, over the stack's defaults above. A value equal to what it would get
-anyway clears. The CLI:
+and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes
+only what differs from what the panel shows; a changed value equal to what the stack would get anyway clears. *Reset* gives
+the stack's defaults back, with the `POWER` saved for the radio (MeshCore and Voice: their own default). The CLI:
 
 ```
 lhpc config <stack>@<rid> --daemon-param KEY=VALUE [--daemon-param ...]   # persist

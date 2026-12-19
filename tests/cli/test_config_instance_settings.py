@@ -82,22 +82,22 @@ def test_k8e_daemon_at_rid_writes_its_radios_own_row(run, tmp_path):
 def test_w384az_an_app_instances_daemon_params_are_its_own_set(run, tmp_path):
     # DEC-W384az (supersedes DEC-W384ak (a)): chat@r3 writes its own set in chat@r3.toml, never r3's row (red on
     # 8690b049: "saved the daemon settings of r3 (via chat@r3)" into the row); chat@r1 and the rows keep theirs
-    rc, out = run("chat@r3", "--daemon-param", "SF=9")
+    rc, out = run("chat@r3", "--daemon-param", "CADWAIT=900")
     assert (rc, out.splitlines()[0]) == (0, "OK    saved the daemon settings of chat@r3"), out
-    assert _stored(tmp_path, "chat@r3.toml").get("dp_SF") == "9" and "dp_SF" not in _stored(tmp_path, "chat@r1.toml")
+    assert _stored(tmp_path, "chat@r3.toml").get("dp_CADWAIT") == "900" and "dp_CADWAIT" not in _stored(tmp_path, "chat@r1.toml")
     assert _row_dp(tmp_path) == {"r1": {}, "r3": {}}
     rc, out = run("chat@r3", "--reset-daemon")
     assert (rc, out.splitlines()[0]) == (0, "OK    saved the daemon settings of chat@r3"), out
-    assert "dp_SF" not in _stored(tmp_path, "chat@r3.toml")
+    assert "dp_CADWAIT" not in _stored(tmp_path, "chat@r3.toml")
 
 
 @pytest.mark.parametrize("target", ["chat", "chat@r1"])
 def test_g1_k8a_2_with_one_radio_able_to_run_it_the_daemon_params_save_as_before(run, tmp_path, target):
     # W290 (handler): one radio of chat's band, the bare form addresses it, as before K8; so does its instance
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"), radios_fixture.R3))
-    rc, out = run(target, "--daemon-param", "SF=9")
+    rc, out = run(target, "--daemon-param", "CADWAIT=900")
     assert rc == 0 and out.splitlines()[0] == "OK    saved the daemon settings of chat@r1", out
-    assert _stored(tmp_path, "chat@r1.toml").get("dp_SF") == "9" and _row_dp(tmp_path)["r1"] == {}
+    assert _stored(tmp_path, "chat@r1.toml").get("dp_CADWAIT") == "900" and _row_dp(tmp_path)["r1"] == {}
 
 
 def test_g1_k8a_re_b_a_disabled_radios_instance_never_reaches_the_daemon_params(run, tmp_path):
@@ -159,15 +159,15 @@ def test_g1_k8e_a_stack_without_daemon_parameters_is_refused(run, tmp_path, targ
 
 
 def test_w384az_an_old_band_value_is_read_nowhere_and_a_reset_returns_to_the_default(run, tmp_path):
-    # DEC-W384az, W269 (CHANGELOG: move it by hand): a 0.13 per-band value (chat's dp_433_SF) is no store any more:
+    # CHANGELOG: move it by hand. A 0.13 per-band value (chat's dp_433_CADWAIT) is no store any more:
     # not r3's row, not chat@r3's; a reset of chat@r3's set returns to the default (was: to the old band value)
     from lhpc.core import daemon_params, radio_start
-    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "chat", {"dp_433_SF": "7"})
+    cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "chat", {"dp_433_CADWAIT": "700"})
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    default = daemon_params.default_value("chat", "433", "SF")
-    assert default != "7" and radio_start.row_dp(svc, "r3") == {} and svc._daemon_param_applies("chat", "r3")["SF"] == default
-    assert run("chat@r3", "--daemon-param", "SF=9")[0] == 0 and svc._daemon_param_applies("chat", "r3")["SF"] == "9"
-    assert run("chat@r3", "--reset-daemon")[0] == 0 and svc._daemon_param_applies("chat", "r3")["SF"] == default
+    default = daemon_params.default_value("chat", "433", "CADWAIT")
+    assert default != "700" and radio_start.row_dp(svc, "r3") == {} and svc._daemon_param_applies("chat", "r3")["CADWAIT"] == default
+    assert run("chat@r3", "--daemon-param", "CADWAIT=900")[0] == 0 and svc._daemon_param_applies("chat", "r3")["CADWAIT"] == "900"
+    assert run("chat@r3", "--reset-daemon")[0] == 0 and svc._daemon_param_applies("chat", "r3")["CADWAIT"] == default
 
 
 def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch, capsys):

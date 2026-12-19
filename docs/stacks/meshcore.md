@@ -37,8 +37,7 @@ persistence, readiness and lifecycle. The node never drives SPI or GPIO itself.
 | `enable_tx` | on | off = RX only |
 | `node_name` | *(empty)* | max 31 bytes; the node's own name, never the operator callsign; the start is refused until set ([architecture](../architecture.md#identity-and-callsigns)) |
 | `meshcore_allow` | `127.0.0.1` | who may connect to TCP 5000 (no auth); drives the managed firewall; only the managed firewall in secure-default enforces it: without it, or in compatibility mode with direct access ticked, a non-loopback value opens the port to every network the box reaches |
-| `txpower` | 14 dBm | advanced (0–20) |
-| `frequency` | blank = the preset's | Hz; an explicit value overrides the preset frequency |
+| `txpower`, `frequency` and the other radio values | the preset's, 14 dBm | set on the stack's **Daemon radio parameters** panel ([daemon](daemon.md#radio-parameters)), at most 20 dBm; a value saved there wins over the preset |
 | `airtime` | 10 % | duty-cycle limit of the repeater modes, enforced by openHop over a 60 s window. Kept in openHop's file (below) |
 | `use_gps` | on | use the global position source |
 | `rf_log` | on | `logs/<rid>/rf-meshcore.log`, written by the host's radio adapter in every mode: frames received (RSSI/SNR) or sent (`ok` after `TX_RESULT_STATUS_OK`; `unconfirmed` when the result was never learned; a refused send writes nothing). Read at the next start; Decrypt: [logs](../logs.md#decrypt) |

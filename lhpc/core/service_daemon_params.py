@@ -303,8 +303,8 @@ class DaemonParamsMixin:
     def _daemon_param_applies(self, stack_id: str, rid: str) -> dict:
         """The daemon params lhpc APPLIES for this stack on radio `rid` — the effective value (the instance's own set
         `<sid>@<rid>` over what it inherits, radio_start.panel_dp, over the source default) of EVERY param that has one.
-        Applied ONCE after the daemon is up and before the stack's own components start; the app then overwrites the
-        radio params it owns. Ordered radio-first. Empty for non-daemon stacks, SAVE_ONLY stacks and a rid that is no
+        Applied ONCE after the daemon is up and before the stack's own components start; the app then sets its
+        own radio params. Ordered radio-first. Empty for non-daemon stacks, SAVE_ONLY stacks and a rid that is no
         enabled radio."""
         from . import daemon_params
         _inst, band, why = radio_start.daemon_radio(self, rid)
@@ -364,7 +364,7 @@ class DaemonParamsMixin:
         return daemon_page.add_live(self, rid, page) if page.get("is_daemon") else page
 
     @invalidates_snapshot
-    def save_daemon_params(self, target: str, values: dict, *, rid: str) -> ActionResult:
+    def save_daemon_params(self, target: str, values: dict, *, rid: str, shown: dict | None = None) -> ActionResult:
         """Persist `target`'s daemon params on radio `rid` (radio_start.save_params): the daemon's own into
         rid's row, a client stack's into its instance set `<sid>@<rid>`. A param NOT in `values` is left unchanged; a
         BLANK clears it; a value is validated for rid's chip and grant, then canonicalised (`fsk` -> `FSK`). Never
@@ -373,7 +373,7 @@ class DaemonParamsMixin:
         from . import commands, reticulum_members
         if not self._has_daemon_params(target):
             return ActionResult(False, f"{target} has no configurable daemon parameters")
-        res = radio_start.save_params(self, target, rid, values)
+        res = radio_start.save_params(self, target, rid, values, shown)
         lines = reticulum_members.after_save(self, target, commands.Instance(rid)) if res.data.get("changed") else []
         return ActionResult(res.ok, "; ".join([res.summary, *(ln.strip() for ln in lines)]), details=lines,
                             data=res.data) if lines else res
@@ -425,16 +425,17 @@ class DaemonParamsMixin:
                 if not daemon_control.read_view(self._system, radio_start.daemon_key(self, rid)).reachable:
                     return ActionResult(False, radio_start.socket_refusal(self._paths, b, rid) or f"{rid}'s daemon is not running — start it first",
                                         data={"band": b, "rid": rid, "persisted": persisted})
-                applies, why = ((self._daemon_param_applies(sid, rid), "") if persisted      # the app puts an at-start POWER back
+                applies, why = ((self._daemon_param_applies(sid, rid), "") if persisted      # the app puts an at-start value back
                                 else daemon_page.to_apply(self, target, rid, values, shown))
                 if why:
                     return ActionResult(False, why, data={"band": b, "rid": rid, "persisted": persisted})
-                holder = next((o for o in ([f"{sid}@{rid}"] if not is_daemon else others)    # the daemon's: a running one
-                               if o.partition("@")[0] in daemon_params.POWER_AT_START), "")
-                at_start = ["POWER"] if holder and applies.pop("POWER", None) else []
-                applied, failed, confirmed, unconfirmed, details = [], [], [], [], []
-                if at_start:
-                    details.append(f"POWER: takes effect at the next start of {holder}" if persisted else daemon_page.power_line(holder))
+                held = {o: [n for n in daemon_params.AT_START.get(o.partition("@")[0], ()) if not is_daemon or n == "POWER"]
+                        for o in (others if is_daemon else [f"{sid}@{rid}"])}
+                holder = next((o for o, names in held.items() if names), "")
+                at_start = [n for n in held.get(holder, ()) if applies.pop(n, None)]
+                applied, failed, confirmed, unconfirmed = [], [], [], []
+                details = [f"{n}: takes effect at the next start of {holder}" if persisted else daemon_page.power_line(holder)
+                           for n in at_start]
                 for key, val in applies.items():
                     ok, conf, detail = self._apply_daemon_param(b, key, val, rid)
                     if ok:
@@ -454,5 +455,4 @@ class DaemonParamsMixin:
     def reset_daemon_params(self, target: str, *, rid: str) -> ActionResult:
         """Clear `target`'s daemon params on radio `rid`: the daemon's own row dp_*, or a client instance's set (it then
         inherits the row and the source defaults)."""
-        from . import daemon_params
-        return self.save_daemon_params(target, dict.fromkeys(daemon_params.ALL_PARAMS, ""), rid=rid)
+        return self.save_daemon_params(target, radio_start.reset_values(self, target, rid), rid=rid)

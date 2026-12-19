@@ -354,8 +354,8 @@ class _FormScan(HTMLParser):
 
 def _renders_form(html: str, path: str, args, form) -> bool:
     """U4 (E3-1): whether `html` renders the form this POST came from: one posting to `path` (with
-    the POST's own query) whose every hidden field, but the CSRF token and `return`, has the posted
-    values. The fields a person fills in and the values the page showed (`shown_`) are not compared. F28: a POST naming its row (`_slot`) came from the
+    the POST's own query) whose every hidden field, but the CSRF token, `return` and what the page showed (`shown_*`), has
+    the posted values. The fields a person fills in are not compared. F28: a POST naming its row (`_slot`) came from the
     form whose submitter carries that row. Read on the page as it was before the action (`_menu_block_before`)."""
     scan = _FormScan()
     scan.feed(html)
@@ -2943,12 +2943,16 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         _api_radio(rid)                                  # a rid that is no enabled radio: a 404 by name
         return rid, {name: request.form.get("dp_" + name, "") for name in _dp.ALL_PARAMS}
 
+    def _shown_params() -> dict:
+        """{PARAM: value} the panel showed when its form was made (its hidden `shown_<PARAM>` fields)."""
+        from lhpc.core import daemon_params as _dp
+        return {n: v for n in _dp.ALL_PARAMS if (v := request.form.get("shown_" + n)) is not None}
+
     def _daemon_page_form(stack_id: str) -> dict | None:
         """What the daemon's page showed when its form was made (core/daemon_page.py); None for a client stack's card."""
-        from lhpc.core import daemon_params as _dp
         if not service._is_daemon_target(stack_id):
             return None
-        return {"stack": request.form.get("shown_stack"), "values": {n: request.form.get("shown_" + n) for n in _dp.ALL_PARAMS}}
+        return {"stack": request.form.get("shown_stack"), "values": _shown_params()}
 
     def _dp_back(stack_id: str, rid: str):
         # TARGET-SPECIFIC: reopen ONLY this stack's row + its daemon-params panel (never every
@@ -3252,7 +3256,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         rid, values = _daemon_param_form(stack_id)
         shown = _daemon_page_form(stack_id)
         result = (_daemon_page.save(service, stack_id, rid, values, shown) if shown
-                  else service.save_daemon_params(stack_id, values, rid=rid))
+                  else service.save_daemon_params(stack_id, values, rid=rid, shown=_shown_params()))
         flash(result.summary, "ok" if result.ok else "warn")
         return _dp_back(stack_id, rid)
 
@@ -3268,7 +3272,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash("; ".join(["Apply live: " + result.summary, *(d for d in result.details if d != result.summary)]),
                   "ok" if result.ok and not result.data.get("at_start") else "warn")
             return _dp_back(stack_id, rid)
-        save = service.save_daemon_params(stack_id, values, rid=rid)   # persist first
+        save = service.save_daemon_params(stack_id, values, rid=rid, shown=_shown_params())   # persist first
         if not save.ok:
             flash(save.summary, "warn")
             return _dp_back(stack_id, rid)

@@ -91,8 +91,8 @@ def test_the_panel_shows_each_radios_own_values_and_every_radio_to_choose(box):
     freq = lambda v: next(row["value"] for row in v["rows"] if row["name"] == "FREQ")  # noqa: E731
     assert (v2["rid"], freq(v2)) == ("r2", "433.600") and freq(v1) != "433.600"
     assert v1["radios"] == [("r1", "a", "433"), ("r2", "b", "433")]
-    k2 = svc.daemon_params_view("kiss", rid="r2")                             # DEC-W384az: kiss@r2's own set over r2's row
-    assert (k2["rid"], k2["is_daemon"], freq(k2)) == ("r2", False, "433.600")
+    k2 = svc.daemon_params_view("kiss", rid="r2")  # kiss@r2's own set over its defaults: the row's FREQ is not KISS's
+    assert (k2["rid"], k2["is_daemon"], freq(k2)) == ("r2", False, "433.775")
 
 
 def test_apply_for_one_radio_sets_that_radios_daemon_only(box):

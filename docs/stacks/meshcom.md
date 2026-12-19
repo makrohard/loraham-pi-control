@@ -41,8 +41,8 @@ Unmodified MeshCom firmware running headless under QEMU, bridged to the LoRaHAM 
 | `rf_log` | bridge | on | RF log `logs/<rid>/rf-meshcom.log`: raw MeshCom frames received (RSSI/SNR) or sent — TX on the daemon's `TX_RESULT` (`ok`; `unconfirmed` when the bridge faulted with the frame already handed over), never on submit; no decoding. Switch semantics: [logs](../logs.md#rf-logs) |
 | `rate` / `loop` | gps-relay | 5 / on | fixture replay only |
 
-RF parameters come from the firmware over the XR protocol; the daemon-side profile is in
-[daemon](daemon.md#radio-parameters).
+RF parameters but the power come from the firmware over the XR protocol, so the daemon panel shows them greyed; its profile is
+in [daemon](daemon.md#radio-parameters).
 
 **HMAC password** — `lhpc hmac status|enable|disable|renew` ([cli](../cli.md#hmac)). The firmware
 has `XR_HOST=10.0.2.100` (forwarded per connection to its instance's bridge by `--xr-redirect`), `XR_PORT=7000` and `XR_PASSWORD` (first line of

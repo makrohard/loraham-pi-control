@@ -70,8 +70,8 @@ def test_t8_a_stack_has_band_defaults_only_for_the_bands_it_runs_on():
 
 
 def test_meshcom_433_and_meshcore_868_defaults():
-    assert dp.default_value("meshcom", "433", "SF") == "10"        # DACH 433
-    assert dp.default_value("meshcom", "433", "BW") == "125.0"
+    assert dp.default_value("meshcom", "433", "SF") == "11"        # the firmware's default country (EU8)
+    assert dp.default_value("meshcom", "433", "BW") == "250.0"
     assert dp.default_value("meshcom", "433", "CADIDLE") == "28"   # shared, the CADIDLE=28 fix
     assert dp.default_value("meshcore", "868", "SF") == "8"
     assert dp.default_value("meshcore", "868", "BW") == "62.5"
@@ -89,11 +89,10 @@ def test_all_default_values_are_daemon_valid():
 
 
 def test_radio_params_greyed_lbt_not():
-    # All params are editable now; app_owned is only the greyed (will-be-overwritten) hint.
     rows = {r["name"]: r for r in dp.stack_view("meshcom", "433")}
-    assert rows["SF"]["app_owned"]                       # greyed: app overwrites it
+    assert rows["SF"]["app_owned"]                       # greyed: the node sets it
     assert rows["TXMODE"]["app_owned"]                   # app sets the mode
-    assert not rows["CADIDLE"]["app_owned"]              # operator LBT, not overwritten
+    assert not rows["CADIDLE"]["app_owned"]              # the operator's
     assert not rows["CADWAIT"]["app_owned"]
 
 
@@ -106,11 +105,11 @@ def test_daemon_stack_has_no_greyed_rows_and_shows_base_freq():
 
 
 def test_overrides_show_on_all_params():
-    # Every param is editable and persists; app_owned only greys it visually.
+    # The rows show what they are given; which stored values count is radio_start.instance_dp's.
     ov = {"CADIDLE": "40", "SF": "9"}
     view = {r["name"]: r for r in dp.stack_view("meshcom", "433", ov)}
     assert view["CADIDLE"]["value"] == "40"          # LBT override shows
-    assert view["SF"]["value"] == "9"                # radio override also shows (still greyed)
+    assert view["SF"]["value"] == "9"                # so does a greyed row's
     assert view["SF"]["app_owned"]
 
 

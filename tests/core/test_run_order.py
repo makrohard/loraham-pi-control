@@ -9,7 +9,8 @@ import launch_band_fixture
 import radios_fixture
 
 from lhpc.core.paths import Paths
-from lhpc.core import instances
+from lhpc.core import commands, instances
+from lhpc.core import config as cfgmod
 from lhpc.core import jobs as jobs_mod
 from lhpc.core.probes.backends import FakeSystem, Listener
 from lhpc.core.services import ActionResult, ControllerService
@@ -287,7 +288,7 @@ def test_start_log_omits_unconfirmed_boilerplate(short_tmp_path, set_call):
     set_call(svc)
     text = "\n".join(svc.start("meshcom", apply=True).details)
     assert "UNCONFIRMED" not in text and "does not report it back" not in text
-    assert "SF=10 sent" in text                          # concise radio-param line instead
+    assert "SF=11 sent" in text                          # concise radio-param line instead
 
 
 def test_cli_start_same_sequence_as_web(short_tmp_path, set_call):
@@ -301,7 +302,7 @@ def test_cli_start_same_sequence_as_web(short_tmp_path, set_call):
     set_call(svc)
     text = "\n".join(svc.run_action("start", "meshcom", apply=True).details)   # CLI entry point
     i_daemon = text.index("daemon already serving 433")     # 1) daemon ensured READY
-    i_params = text.index("SF=10")                          # 2) radio params applied (before app)
+    i_params = text.index("SF=11")                          # 2) radio params applied (before app)
     i_stack = text.index("meshcom-bridge")                 # 3) then the stack's own component
     assert i_daemon < i_params < i_stack                    # exact ordering
     assert "CADIDLE=28" in text                             # meshcom's configured timing applied
@@ -845,7 +846,8 @@ def test_healthy_client_start_sends_no_daemon_set(tmp_path, set_call):
 def test_healthy_start_with_saved_fsk_sends_no_set(tmp_path, set_call):
     svc = _healthy_kiss(tmp_path)
     set_call(svc)
-    assert svc.save_daemon_params("kiss", {"MODE": "FSK"}, rid="r1").ok
+    cfgmod.save_stack_config(svc._paths, "kiss", {"dp_MODE": "FSK"}, inst=commands.Instance("r1"))     # saved by an older LHPC
+    svc._invalidate_config()
     res = svc.start("kiss", apply=True)
     assert res.ok and all(r.outcome.value == "already_healthy" for r in res.results)
     assert not any("MODE" in d or "sent" in d.lower() for d in res.details)       # FSK not applied

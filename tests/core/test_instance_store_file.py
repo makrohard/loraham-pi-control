@@ -84,7 +84,11 @@ def test_w384q_the_derived_rows_are_exactly_the_hidden_ones_computed_from_the_in
     svc = _svc(tmp_path, radios_fixture.RADIOS)
     got = {p.name for s in svc.stacks() for c in s.components
            for p in (*c.run_params, *(c.config_file.params if c.config_file else ())) if _derived(p)}
-    assert got == set(DERIVED) | {"web_port", "api_port", "power", "mac_address"}  # + meshtastic's ports (DEC-W384cs) + kiss's panel power (RADIO-POWER 3c) + meshtastic's MAC (MT M2d): own tests
+    own = {"web_port", "api_port", "mac_address"}             # meshtastic's ports and MAC: own tests
+    # the hidden rows that hold a daemon panel's value: KISS's, MeshCore's and Reticulum's
+    panel = {p.name for s in svc.stacks() for c in s.components if c.config_file for p in c.config_file.params if p.hidden and p.from_panel}
+    assert {"power", "sf", "bw", "spreading_factor", "bandwidth"} <= panel
+    assert got == set(DERIVED) | own | panel
     assert not got & {n for _s, n in SECRET}
 
 

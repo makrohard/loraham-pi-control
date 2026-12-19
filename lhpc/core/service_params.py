@@ -67,7 +67,7 @@ def _derived(p) -> bool:
     """DEC-W384q: a hidden row computed from the instance (its sockets, ports, paths): LHPC sets it; a save refuses it
     and a stored value is never read. Secret hidden rows (keys, passwords) are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
-                and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "panel_power", False)))
+                and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "from_panel", "")))
 
 # MeshCore's position is controller-owned: a LIVE source feeds it through the meshcore-gps
 # bridge, and `fixed` writes static coordinates. Either way the values come from the one
@@ -184,11 +184,11 @@ class ParamsConfigMixin:
         return f"{prefix}{comp_id}__{name}" if name in dup else f"{prefix}{name}"
 
     def _panel_owned(self, target: str, inst) -> bool:
-        """reti B2: instance `inst` of `target` takes its `from_panel` params from its daemon panel (a SAVE_ONLY stack on
+        """reti B2: instance `inst` of `target` takes its `from_panel` params from its daemon panel (a client stack on
         the daemon backend), so the Config page leaves them out."""
         from . import daemon_params
         s = self.stack(self._owner_stack_id(target))
-        return (s is not None and s.id in daemon_params.SAVE_ONLY
+        return (s is not None and daemon_params.is_client(s.id)
                 and _instances.access(self, s, commands.own_rid(inst)) == "daemon")
 
     def _shown_file_params(self, target: str, comp, inst) -> list:

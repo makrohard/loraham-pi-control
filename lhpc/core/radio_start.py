@@ -26,6 +26,7 @@ from . import (
     reticulum_members,
     rflog,
     runtime_fs,
+    validators,
     web_client,
 )
 from . import config as cfgmod
@@ -848,19 +849,15 @@ def post_power(svc, stack_id: str, rid: str) -> str:
     return svc._daemon_param_applies(stack_id, rid).get("POWER", "")
 
 
-def panel_power(svc, stack_id: str, rid: str) -> tuple:
-    """(value, "") of a config file's `panel_power` row: the instance's POWER (`post_power`), or ("", why) when it has
-    none (no enabled radio): the file is refused, never written with a bare `power=` (the KISS TNC exits on one)."""
-    value = post_power(svc, stack_id, rid)
-    return value, "" if value else f"{stack_id}@{rid}: no POWER for its radio"
-
-
-def power_window(svc, rid: str) -> tuple:
+def power_window(svc, rid: str, sid: str = "") -> tuple:
     """Radio `rid`'s model (power_default_dbm, power_max_dbm): the POWER every stack starts at, at most (USB 14, SPI
-    17), and the raised top (the Meshstick's 22, else None = the chip range); (None, None) without its row or model."""
+    17), and the raised top (the Meshstick's 22, else None = the chip range; None too for a stack `sid` whose own
+    config takes at most 20); (None, None) without its row or model."""
     row = next((r for r in radios.load(svc._paths).radios if r.id == rid), None) if rid else None
     model = radio_models.load().get(row.model) if row else None
-    return (model.power_default_dbm, model.power_max_dbm) if model else (None, None)
+    if not model:
+        return None, None
+    return model.power_default_dbm, None if "POWER" in daemon_params.OWN_KEYS.get(sid, {}) else model.power_max_dbm
 
 
 def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=None, inherited=None, pwin=(None, None)) -> tuple:
@@ -883,15 +880,30 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, shown=N
     return out, ""
 
 
+def _own_row(svc, sid: str, key: str) -> tuple:
+    """(the Config row of an OWN_KEYS `key`, the second key a save of its component alone stores it under; that one wins)."""
+    kind, name = ("file" if key.startswith("file_") else "run"), key.removeprefix("file_")
+    comp, param, _err = svc._param_ref(sid, kind, name)
+    return param, svc._scoped_key(kind[0], comp.id, name)
+
+
 def instance_dp(svc, sid: str, rid: str) -> dict:
     """DEC-W384az: the daemon params instance `<sid>@<rid>`'s own set holds (`dp_<PARAM>` in its settings), the ones
     valid for rid's chip and grant; {} for the daemon (its radio's row is its store)."""
     if svc._is_daemon_target(sid):
         return {}
     stored = cfgmod.load_stack_config(svc._paths, svc._owner_stack_id(sid), inst=commands.Instance(rid))
-    chip, grant, top = chip_family(svc, rid) or "", effective_high_power(svc, rid), power_window(svc, rid)[1]
-    return {name: str(v) for name in daemon_params.ALL_PARAMS if (v := stored.get(f"dp_{name}")) not in (None, "")
-            and daemon_control.validate_set(name, str(v), chip, grant, top) is None}
+    chip, grant, top = chip_family(svc, rid) or "", effective_high_power(svc, rid), power_window(svc, rid, sid)[1]
+    own = {}                # the stack's own keys: what their Config row accepts is never replaced, the daemon refuses it by name
+    for name, key in daemon_params.OWN_KEYS.get(sid, {}).items():
+        param, scoped = _own_row(svc, sid, key)
+        try:
+            own[name] = daemon_params.own_value(sid, name, validators.validate_param(param, stored.get(scoped, stored.get(key, ""))))
+        except validators.ValidationError:
+            own[name] = ""                                                   # not a value of that row: its default, as before
+    return {name: str(v) for name in daemon_params.ALL_PARAMS if (v := own.get(name, stored.get(f"dp_{name}"))) not in (None, "")
+            and name not in daemon_params.APP_SETS.get(sid, ())
+            and (name in own or daemon_control.validate_set(name, str(v), chip, grant, top) is None)}
 
 
 def inherited_dp(svc, sid: str, rid: str) -> dict:
@@ -899,8 +911,12 @@ def inherited_dp(svc, sid: str, rid: str) -> dict:
     inherits the row's POWER alone, at most its profile's band value (the interface's cap), so it never sends above
     the radio's POWER; every other row stays its profile's (CADIDLE etc., plan reti v21 §1d G1 row 180 B1)."""
     row = row_dp(svc, rid)
-    if sid not in daemon_params.SAVE_ONLY:
+    if svc._is_daemon_target(sid):
         return row
+    if sid not in daemon_params.SAVE_ONLY:      # a stack's radio values are its own; the radio's row gives LBT and POWER
+        own = {*daemon_params.RADIO_PARAMS[:-1], *daemon_params.OWN_KEYS.get(sid, {}), *daemon_params.APP_SETS.get(sid, ())}
+        preset = svc._resolved_param_value(sid, "file", "meshcore-node", "preset", inst=commands.Instance(rid)) if sid == "meshcore" else ""
+        return {**{n: v for n, v in row.items() if n not in own}, **daemon_params.MESHCORE_PRESETS.get(preset, {})}
     cap = daemon_params.default_value(sid, daemon_radio(svc, rid)[1], "POWER")
     return {"POWER": str(min(int(row["POWER"]), int(cap)))} if row.get("POWER") and cap else {}
 
@@ -929,20 +945,21 @@ def _panel_rows(svc, sid: str, rid: str, band: str, dp=None) -> list:
     """The panel rows of `<sid>@<rid>`: `dp` (a set not saved yet) or its own set, over what it inherits."""
     own = instance_dp(svc, sid, rid) if dp is None else dp
     return daemon_params.stack_view(sid, band, {**inherited_dp(svc, sid, rid), **own}, chip_family(svc, rid) or "",
-                                    effective_high_power(svc, rid), *power_window(svc, rid))
+                                    effective_high_power(svc, rid), *power_window(svc, rid, sid))
 
 
-def panel_section(svc, sid: str, rid: str, dp=None) -> tuple:
-    """({section key: value}, "") of SAVE_ONLY instance `<sid>@<rid>` — its panel's rows (the same function the panel
-    shows; `dp`: a set not saved yet instead of its own) in the interface's spelling — or ({}, why) when it has no panel
-    there, its POWER is below the interface's floor (refused, never raised: that would send above the radio's POWER)
+def panel_section(svc, sid: str, rid: str, dp=None, raw: bool = False) -> tuple:
+    """({section key: value}, "") of instance `<sid>@<rid>` for its config file — its panel's rows (the same function the
+    panel shows; `dp`: a set not saved yet instead of its own; `raw`: FREQ and BW as shown) — or ({}, why) when it has no
+    panel there or, for Reticulum, its POWER is below the interface's floor (refused, never raised: that would send above
+    the radio's POWER)
     or its PREAMBLE is outside the interface's range (an owner's refusal fails the node's render, a member's leaves
     that member out)."""
     _sid, _is_daemon, band, why = dp_target(svc, sid, rid)
     if why:
         return {}, why
-    section, floor = daemon_params.section_values(_panel_rows(svc, sid, rid, band, dp)), daemon_params.RETICULUM_MIN_POWER
-    if section.get("txpower") and int(section["txpower"]) < floor:
+    section, floor = daemon_params.section_values(_panel_rows(svc, sid, rid, band, dp), raw), daemon_params.RETICULUM_MIN_POWER
+    if sid in daemon_params.SAVE_ONLY and section.get("txpower") and int(section["txpower"]) < floor:
         return {}, (f"{rid}'s POWER {section['txpower']} dBm is below Reticulum's minimum {floor} dBm — set POWER "
                     f"{floor} or more on the radio or on Reticulum's panel")
     lo, hi = daemon_params.RETICULUM_PREAMBLE
@@ -987,7 +1004,8 @@ def params_view(svc, target: str, rid: str) -> dict:
             "app_applied": app_applied, "can_apply": not (save_only or app_applied)
             and (is_daemon or _apply_open(radio_clients(svc, rid, sid))), "radios": choose,
             "high_power": svc.high_power_state(band, daemon_control.read_view(svc._system, rid), rid),
-            "rows": _panel_rows(svc, sid, rid, band)}
+            "rows": _panel_rows(svc, sid, rid, band),
+            "setter": daemon_params.setter(sid) if sid in daemon_params.APP_SETS else ""}
 
 
 def _apply_open(clients) -> bool:
@@ -1015,22 +1033,46 @@ def apply_result(rid: str, data: dict, details: list):
                         "(saved profile unchanged)", details=details, data=data)
 
 
-def save_params(svc, target: str, rid: str, values: dict):
+def reset_values(svc, target: str, rid: str) -> dict:
+    """What "Reset to defaults" saves: nothing of its own ("" clears); a client stack's LBT rows: the stack's defaults,
+    so a value saved for the whole radio does not come back. Its POWER falls back to the one saved for the radio
+    (an OWN_KEYS one: to the stack's default)."""
+    sid, is_daemon, band, why = dp_target(svc, target, rid)
+    lbt = () if why or is_daemon else daemon_params.LBT_PARAMS
+    return {n: daemon_params.default_value(sid, band, n) if n in lbt else "" for n in daemon_params.ALL_PARAMS}
+
+
+def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = None):
     """DEC-W384az: save `target`'s daemon settings on radio `rid`, never applied live. The daemon's own: rid's row (its
     dp_* fields only, under the list's lock, W217). A client stack's: its instance set `dp_<PARAM>` in
-    `<sid>@<rid>.toml` (locked merge; other keys survive); a value equal to what it inherits (the row, else the
-    default) clears, so the set holds only what differs."""
+    `<sid>@<rid>.toml` (locked merge; other keys survive): only what differs from what the card shows; a changed
+    value equal to what it inherits (the row, else the default) clears."""
     sid, is_daemon, band, why = dp_target(svc, target, rid)
     if why:
         return ActionResult(False, f"Cannot save the daemon settings of {target} on {rid}: {why}")
     if is_daemon:
         return set_row_dp(svc, rid, None, (target, values))
+    left = [n for n in values if n in daemon_params.APP_SETS.get(sid, ())]
+    note = "; ".join(f"{n}: not saved, {daemon_params.setter(sid)} sets it" for n in left if str(values[n]).strip())
+    values = {n: v for n, v in values.items() if n not in left}
+    if note and not values:
+        return ActionResult(False, note)
     if sid in daemon_params.SAVE_ONLY and str(values.get("MODE", "")).strip().upper() not in ("", "LORA"):
         return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: MODE stays LORA for {sid}")
     edits, err = dp_updates(svc, sid, band, values, chip_family(svc, rid) or "", effective_high_power(svc, rid),
-                            inherited=inherited_dp(svc, sid, rid), pwin=power_window(svc, rid))
+                            inherited=inherited_dp(svc, sid, rid), pwin=power_window(svc, rid, sid))
     if err:
         return ActionResult(False, err)
+    own, tx = daemon_params.OWN_KEYS.get(sid, {}), daemon_params.TX_KEY.get(sid)
+    for n in (n for n, v in edits.items() if v and n in own):       # the Config row's own limits, as on the Config page
+        try:
+            validators.validate_param(_own_row(svc, sid, own[n])[0], daemon_params.own_value(sid, n, edits[n], store=True))
+        except validators.ValidationError as exc:
+            return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {n}: {exc}")
+    # A value as the card shows it is no change: what is stored stays.
+    now, dflt = shown or panel_dp(svc, sid, rid), power_window(svc, rid, sid)[0]
+    edits = {n: v for n, v in edits.items() if not str(values[n]).strip() or daemon_control.comparable(str(values[n]))
+             != daemon_control.comparable(now.get(n, daemon_params.default_value(sid, band, n, dflt)))}
     gate = _save_only_gate(svc, sid, rid, edits) if sid in daemon_params.SAVE_ONLY else ("", [], False)
     if gate[0]:
         return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {gate[0]}")
@@ -1039,13 +1081,17 @@ def save_params(svc, target: str, rid: str, values: dict):
                              cfgmod.apply_config_transaction)
         if why:
             return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {why}")
+    new = {own.get(n, f"dp_{n}"): daemon_params.own_value(sid, n, v, store=True) for n, v in edits.items()}
     try:
-        cfgmod.update_stack_config(svc._paths, sid, {f"dp_{n}": v for n, v in edits.items()}, inst=commands.Instance(rid))
+        if tx and "FREQ" in edits:
+            new[tx] = edits["FREQ"]
+        new |= {_own_row(svc, sid, k)[1]: "" for k in list(new) if k in own.values() or k == tx}
+        cfgmod.update_stack_config(svc._paths, sid, new, inst=commands.Instance(rid))
     except (OSError, cfgmod.ConfigError, PathContainmentError) as exc:
         return ActionResult(False, f"could not save the daemon settings of {sid}@{rid}: {exc}")
     svc._invalidate_config()
     return ActionResult(True, f"saved the daemon settings of {sid}@{rid}" + (
-        " — the Reticulum node runs on it: they take effect at its restart" if gate[2] else ""),
+        " — the Reticulum node runs on it: they take effect at its restart" if gate[2] else "") + (note and f"; {note}"),
         data={"changed": gate[1]})
 
 

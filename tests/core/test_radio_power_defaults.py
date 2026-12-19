@@ -198,8 +198,8 @@ def test_the_meshstick_takes_22_only_with_its_high_power_switch(tmp_path):
     assert svc.high_power_state("868", rid="r4")["switch"] is False
     svc, _fake = _svc(tmp_path / "instance", (*ROWS[:4], dataclasses.replace(STICK, high_power=True,
                                                                               high_power_band="868")))
-    cfgmod.save_stack_config(svc._paths, "meshcore", {"dp_POWER": "22"}, inst=commands.Instance("r5"))
-    assert _power_row(svc, "meshcore", "r5")["value"] == "22"                        # an instance's own 22 is read
+    cfgmod.save_stack_config(svc._paths, "kiss", {"dp_POWER": "22"}, inst=commands.Instance("r5"))
+    assert _power_row(svc, "kiss", "r5")["value"] == "22"                        # an instance's own 22 is read
 
 
 def _argv(svc, rid):

@@ -18,6 +18,7 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 R1_433 = Instance("r1", band="433")
+REST = "sf=12\nbw=125.0\ncr=5\ncrc=1\npreamble=8\nsyncword=0x12\nldro=AUTO\n"         # the card's other radio rows, at their defaults
 
 
 def _conf(tmp_path, rid="r1"):
@@ -35,7 +36,7 @@ def test_a_kiss_start_writes_its_own_file_with_the_panels_power_and_the_tnc_read
     # red-before: no file is written and the TNC's argv names its checkout's loraham_kiss_tnc.conf.example
     rc, out, launches = box((R1,), ports=(8001,))("start", "kiss@r1")
     assert rc == 0 and ("loraham-kiss-tnc", "433", "r1") in launches, out
-    assert _conf(tmp_path) == "power=17\n"                                   # loraham (SPI): min(17, 17)
+    assert _conf(tmp_path) == "power=17\n" + REST                                   # loraham (SPI): min(17, 17)
     comp = next(c for s in load_manifest() if s.id == "kiss" for c in s.components if c.id == "loraham-kiss-tnc")
     tok = comp.run_argv[comp.run_argv.index("--config") + 1]
     (path,) = commands.expand_argv([tok], comp, {}, None, str(tmp_path), "/src", "433", inst=R1_433)
@@ -52,7 +53,7 @@ def test_the_files_power_is_the_instances_over_the_rows_over_the_default(tmp_pat
         cfgmod.save_stack_config(svc._paths, "kiss", {"dp_POWER": inst_dp}, inst=Instance("r1"))
     (cw,) = svc.write_config_files("kiss", "433", inst=R1_433)
     assert cw.status == "written", cw
-    assert _conf(tmp_path) == f"power={want}\n"
+    assert _conf(tmp_path) == f"power={want}\n" + REST
 
 
 def test_graywolf_reaches_the_tnc_through_the_same_file(box, tmp_path, monkeypatch):
@@ -66,16 +67,16 @@ def test_graywolf_reaches_the_tnc_through_the_same_file(box, tmp_path, monkeypat
                         lambda self, *a, **k: JobResult(name="post", state=JobState.SUCCEEDED, returncode=0, log_path=""))
     rc, out, launches = run("start", "graywolf@r1")
     assert ("loraham-kiss-tnc", "433", "r1") in launches, (rc, out, launches)
-    assert _conf(tmp_path) == "power=17\n"
+    assert _conf(tmp_path) == "power=17\n" + REST
 
 
 @pytest.mark.parametrize("stack", ["chat", "kiss"])
 def test_chats_and_kisss_power_is_the_operators(tmp_path, stack):
-    # red-before: POWER greyed (app-owned) on both; the other radio params the app sets stay greyed
+    # red-before: POWER greyed (app-owned) on both; KISS's other radio values are the operator's too, Chat sets its own
     svc, _fake = _svc(tmp_path)
     rows = {r["name"]: r for r in svc.daemon_params_view(stack, rid="r1")["rows"]}
     assert rows["POWER"]["app_owned"] is False
-    assert rows["SF"]["app_owned"] is True and rows["BW"]["app_owned"] is True
+    assert rows["SF"]["app_owned"] is (stack == "chat") and rows["BW"]["app_owned"] is (stack == "chat")
     assert rows["POWER"]["at_start"] is (stack == "kiss")                    # kiss: at the next start (B1)
 
 
@@ -87,7 +88,7 @@ def test_the_hidden_power_row_is_never_saved_or_read(tmp_path):
     cfgmod.save_stack_config(svc._paths, "kiss", {"file_power": "5"}, inst=Instance("r1"))
     svc._invalidate_config()
     svc.write_config_files("kiss", "433", inst=R1_433)
-    assert _conf(tmp_path) == "power=17\n"
+    assert _conf(tmp_path) == "power=17\n" + REST
 
 
 @pytest.mark.parametrize("stack, sent", [("kiss", False), ("chat", True)])
@@ -102,7 +103,7 @@ def test_apply_live_leaves_kisss_power_to_its_next_start(tmp_path, monkeypatch, 
     assert power_sets == ([b"SET POWER=11\n"] if sent else []), (power_sets, res.summary)    # G2: exactly one, or none
     assert ("POWER" in res.data["applied"]) is sent
     if not sent:
-        assert res.data["at_start"] == ["POWER"]
+        assert "POWER" in res.data["at_start"]
         assert "POWER: takes effect at the next start of kiss@r1" in res.details, res.details
 
 
@@ -111,27 +112,19 @@ def test_a_kiss_render_with_no_power_refuses_by_name(tmp_path):
     # would exit "Config load failed"), so the start is blocked
     svc, _fake = _svc(tmp_path, (R1, radios.Radio("r3", "off", "loraham", "868", enabled=False)))
     (cw,) = svc.write_config_files("kiss", "868", inst=Instance("r3", band="868"))
-    assert cw.status == "failed" and "kiss@r3: no POWER for its radio" in cw.detail, cw
+    assert cw.status == "failed" and "r3 is disabled" in cw.detail, cw
     assert _conf(tmp_path, "r3") is None
 
 
 @pytest.mark.parametrize("stack, hint", [("kiss", True), ("chat", False)])
 def test_the_panel_shows_power_editable_and_kiss_at_the_next_start(web, stack, hint):
-    # 3d/3f on the page: POWER's row is not greyed (SF's still is) and only kiss's says "at the next start"
+    # 3d/3f on the page: POWER's row is not greyed (Chat's SF is) and only kiss's says "at the next start"
     from htmlq import parse
     doc = parse(web().get(f"/stacks?open={stack}&dp={stack}").get_data(as_text=True))
     panel = doc.within(doc.by_id(f"stack-daemon-params-{stack}"))
     rows = {doc.within(tr).find("th")[0].text: tr for tr in panel.find("tr")}
-    assert not rows["POWER"].has_class("greyed") and rows["SF"].has_class("greyed")
+    assert not rows["POWER"].has_class("greyed") and rows["SF"].has_class("greyed") is (stack == "chat")
     assert ("Takes effect at the next start." in doc.within(rows["POWER"]).text) is hint
-
-
-@pytest.mark.parametrize("extra", [{}, {"hidden": True, "kind": "str"}])
-def test_the_loader_admits_panel_power_only_on_a_hidden_int(extra):
-    from lhpc.core.manifest import ManifestError, _parse_file_config
-    param = {"name": "power", "key": "power", "kind": "int", "panel_power": True, **extra}
-    with pytest.raises(ManifestError, match="'power' has panel_power and must be a hidden int"):
-        _parse_file_config({"path": "{runtime}/x.conf", "fmt": "env", "param": [param]})
 
 
 @pytest.mark.parametrize("power", ["21", "22"])
@@ -148,7 +141,7 @@ def test_kiss_on_the_meshstick_takes_21_and_22_into_its_file(box, tmp_path, monk
     assert cli.ControllerService().save_daemon_params("kiss", {"POWER": power}, rid="r3").ok
     rc, out, launches = run("start", "kiss@r3")
     assert rc == 0 and ("loraham-kiss-tnc", "868", "r3") in launches, out
-    assert _conf(tmp_path, "r3") == f"power={power}\n"
+    assert _conf(tmp_path, "r3") == f"power={power}\n" + REST
 
 
 @pytest.mark.parametrize("client, sent", [("kiss@r1", False), ("chat@r1", True)])

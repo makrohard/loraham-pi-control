@@ -198,6 +198,15 @@ def load_config(path: str | Path) -> HostConfig:
             raise ConfigError(f"[radio] {key} is required (directly or via preset)")
         return default
 
+    def radio_switch(key, default, names):
+        """A bool, or LHPC's spelling of it: one of `names` (LDRO "AUTO" = None, the radio's own rule)."""
+        value = radio_value(key, default, (bool, str))
+        if isinstance(value, bool):
+            return value
+        if value not in names:
+            raise ConfigError(f"[radio] {key} must be one of: " + ", ".join(names))
+        return names[value]
+
     cfg.data_socket = _opt(radio, "data_socket", cfg.data_socket, str, "radio")
     cfg.config_socket = _opt(radio, "config_socket", cfg.config_socket, str, "radio")
     cfg.frequency = radio_value("frequency", None, int)
@@ -216,8 +225,8 @@ def load_config(path: str | Path) -> HostConfig:
     if isinstance(sync, bool) or not isinstance(sync, int):
         raise ConfigError("[radio] syncword must be an integer")
     cfg.syncword = sync
-    cfg.ldro = radio_value("ldro", False, bool)
-    cfg.crc = _opt(radio, "crc", True, bool, "radio")
+    cfg.ldro = radio_switch("ldro", False, {"0": False, "1": True, "AUTO": None})
+    cfg.crc = radio_switch("crc", True, {"0": False, "1": True})
     cfg.enable_tx = _opt(radio, "enable_tx", True, bool, "radio")
     # The RF log switch is LHPC's enum (`"on"`/`"off"`), a hand-written bool is
     # accepted too; `on` without an absolute path is a config error, never a

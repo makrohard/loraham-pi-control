@@ -1,0 +1,328 @@
+"""A stack starts with its card's radio values: what is saved on the daemon panel of KISS, Chat, Voice, MeshCore or MeshCom
+is what its config file holds at the start, a value LHPC finds stored is never replaced or rounded, and a Save changes only
+what differs from what the card shows. Through the public save, view, reset and write calls and the files on disk."""
+import sys
+import tomllib
+
+import pytest
+import radios_fixture
+import repo_paths
+
+from lhpc.core import commands, daemon_params, radio_start, radios
+from lhpc.core import config as cfgmod
+from lhpc.core.manifest import load_manifest
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.services import ControllerService
+
+sys.path.insert(0, str(repo_paths.REPO / "lhpc" / "data" / "meshcore_host"))
+from meshcore_host.config import RF_PRESETS
+
+R1 = commands.Instance("r1")
+BAND = {"meshcore": "868"}
+SPLIT = [("kiss", "rx_freq", "tx_freq"), ("chat", "file_rx_freq", "file_tx_freq")]
+
+
+class Box:
+    """A runtime with the radio r1 on the band of stack `sid`, and the stack's stored settings, card and config file."""
+
+    def __init__(self, tmp_path, sid, model="loraham", **fake):
+        band = BAND.get(sid, "433")
+        radios_fixture.write(tmp_path, (radios.Radio("r1", "low", model, band),))
+        self.tmp, self.sid, self.fake = tmp_path, sid, FakeSystem(**fake)
+        self.svc = ControllerService(system=self.fake.system, paths=Paths(runtime_root=tmp_path))
+
+    def put(self, **stored):
+        cfgmod.update_stack_config(self.svc._paths, self.sid, stored, inst=R1)
+        self.svc._invalidate_config()
+
+    def stored(self):
+        return {k: str(v) for k, v in cfgmod.load_stack_config(self.svc._paths, self.sid, inst=R1).items() if str(v)}
+
+    def rows(self):
+        return {r["name"]: r for r in self.svc.daemon_params_view(self.sid, rid="r1")["rows"]}
+
+    def card(self):
+        return {n: r["value"] for n, r in self.rows().items()}
+
+    def save(self, **changed):
+        return self.svc.save_daemon_params(self.sid, changed, rid="r1")
+
+    def save_card(self, **changed):
+        """Save of the whole card as it shows now, with `changed` typed over it."""
+        return self.save(**{**self.card(), **changed})
+
+    def radio(self, **values):
+        assert self.svc.save_daemon_params("daemon", values, rid="r1").ok
+
+    def file(self, target=""):
+        """{key: value} of the config file LHPC writes for a start of the stack, or of its component `target`."""
+        written = self.svc.write_config_files(target or self.sid, inst=R1)
+        assert [w.status for w in written] == ["written"], written
+        text = next(p for p in (self.tmp / "config/files").rglob("*") if p.is_file()).read_text()
+        if self.sid == "meshcore":
+            return {k: str(v) for k, v in tomllib.loads(text)["radio"].items()}
+        return dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
+
+
+@pytest.fixture
+def box(tmp_path):
+    return lambda sid, **kw: Box(tmp_path, sid, **kw)
+
+
+# ---- what the card says reaches the stack's file ----
+
+@pytest.mark.parametrize("sid, want", [
+    ("kiss", {"sf": "9", "bw": "250.0", "ldro": "AUTO", "rx_freq": "433.900", "tx_freq": "433.900", "power": "11"}),
+    ("voice", {"433_sf": "9", "433_bw": "250.0", "433_ldro": "2", "433_freq": "433.900", "433_power": "11"}),
+    ("meshcore", {"spreading_factor": "9", "bandwidth": "250000", "ldro": "AUTO", "frequency": "869525000", "txpower": "11"})])
+def test_the_file_holds_what_was_saved_on_the_card(box, sid, want):
+    b = box(sid)
+    freq = "869.525" if sid == "meshcore" else "433.900"
+    b.put(**({"file_ldro": "0"} if sid == "voice" else {"dp_LDRO": "1"}))
+    assert b.save(SF="9", BW="250.0", LDRO="AUTO", FREQ=freq, POWER="11").ok
+    got = b.file()
+    if sid == "kiss":                              # its two frequencies are start options
+        got |= {k: b.stored()[k] for k in ("rx_freq", "tx_freq")}
+    assert {k: got.get(k) for k in want} == want
+
+
+def test_a_start_of_the_component_alone_writes_the_same_file(box):
+    b = box("meshcore")
+    assert b.save(SF="9", FREQ="869.525").ok
+    assert b.file("meshcore-node") == b.file() and b.file()["spreading_factor"] == "9"
+
+
+def test_chats_frequency_is_the_one_of_its_config_file(box):
+    b = box("chat")
+    assert b.save(FREQ="433.900").ok
+    assert {k: b.stored()[k] for k in ("file_rx_freq", "file_tx_freq")} == {"file_rx_freq": "433.900", "file_tx_freq": "433.900"}
+    assert "433.900" in b.file().values()
+
+
+@pytest.mark.parametrize("sid, band, keys", [("voice", "433", {"FREQ": "433_freq", "SF": "433_sf", "POWER": "433_power"}),
+                                             ("meshcore", "868", {"FREQ": "frequency", "SF": "spreading_factor", "POWER": "txpower"})])
+def test_the_radios_own_saved_values_stay_out_of_the_file(box, sid, band, keys):
+    b = box(sid)
+    before = b.file()
+    b.radio(FREQ="434.100" if band == "433" else "869.100", SF="12", POWER="5")
+    after = b.file()
+    assert {k: after.get(k) for k in keys.values()} == {k: before.get(k) for k in keys.values()}
+
+
+def test_a_meshcore_preset_gives_the_cards_starting_values_and_a_saved_value_wins(box):
+    b = box("meshcore")
+    b.put(file_preset="eu_uk_long")
+    assert (b.card()["SF"], b.card()["FREQ"]) == ("11", "869.525")
+    assert not {"spreading_factor", "bandwidth", "frequency"} & set(b.file())        # the host takes them from the preset
+    assert b.save_card(SF="8").ok
+    b.put(file_preset="eu_uk_narrow")
+    assert b.save_card(CADWAIT="900").ok
+    b.put(file_preset="eu_uk_long")
+    assert b.card()["SF"] == "8" and b.file()["spreading_factor"] == "8"
+
+
+def test_the_presets_of_the_card_are_the_hosts():
+    units = {"FREQ": ("frequency", 1_000_000), "BW": ("bandwidth", 1000), "SF": ("spreading_factor", 1), "CR": ("coding_rate", 1),
+             "PREAMBLE": ("preamble", 1), "POWER": ("txpower", 1), "LDRO": ("ldro", 1)}
+    ours = {preset: {key: round(float({**daemon_params.STACK_DEFAULTS["meshcore"]["868"], **changed}[name]) * scale)
+                     for name, (key, scale) in units.items()} for preset, changed in daemon_params.MESHCORE_PRESETS.items()}
+    assert ours == {preset: {key: int(values[key]) for key, _scale in units.values()} for preset, values in RF_PRESETS.items()}
+
+
+@pytest.mark.parametrize("sid, names", [("chat", {"rx_freq": "FREQ"}), ("kiss", {"rx_freq": "FREQ"})])
+def test_the_card_starts_from_the_stacks_own_default(sid, names):
+    stack = next(s for s in load_manifest() if s.id == sid)
+    params = [p for c in stack.components for p in (*c.run_params, *(c.config_file.params if c.config_file else ()))]
+    own = {p.name: p.default for p in params if p.name in names}
+    assert own == {name: daemon_params.default_value(sid, "433", row) for name, row in names.items()}
+
+
+def test_a_blank_voice_sync_word_is_the_default(box):
+    b = box("voice")
+    cfgmod.save_stack_config(b.svc._paths, "voice", {"file_sync": ""}, inst=R1)
+    b.svc._invalidate_config()
+    assert b.file()["433_sync"] == "0x12"                                            # a blank `433_sync=` is read as 0
+
+
+def test_voices_ldro_2_is_auto_on_the_card(box):
+    b = box("voice")
+    b.put(file_ldro="2")
+    assert b.card()["LDRO"] == "AUTO" and b.file()["433_ldro"] == "2"
+
+
+# ---- a stored value is never replaced or rounded ----
+
+@pytest.mark.parametrize("sid, key", [("meshcore", "txpower"), ("voice", "433_power")])
+@pytest.mark.parametrize("power", ["0", "1", "18", "20"])
+def test_a_saved_power_the_radio_refuses_is_never_replaced(box, sid, key, power):
+    b = box(sid)
+    b.put(**{"file_" + key.removeprefix("433_"): power})
+    before = b.stored()
+    assert (b.file()[key], b.card()["POWER"]) == (power, power)
+    res = b.save_card(CADWAIT="900")
+    assert not res.ok and "POWER" in res.summary
+    assert b.stored() == before
+
+
+def test_a_saved_frequency_keeps_every_hz(box):
+    b = box("meshcore")
+    b.put(file_frequency="869462500")
+    assert (b.file()["frequency"], b.card()["FREQ"]) == ("869462500", "869.4625")
+    assert b.save_card(CADWAIT="900").ok
+    assert b.stored() == {"file_frequency": "869462500", "dp_CADWAIT": "900"}
+
+
+@pytest.mark.parametrize("sid, key, name, old, new", [
+    ("meshcore", "__f__meshcore-node__txpower", "POWER", "7", "9"), ("voice", "__f__loraham-voice__power", "POWER", "7", "9"),
+    ("kiss", "__r__loraham-kiss-tnc__rx_freq", "FREQ", "433.9", "433.8")])
+def test_a_value_saved_for_the_component_alone_counts_on_the_card(box, sid, key, name, old, new):
+    b = box(sid)
+    b.put(**{key: old})
+    assert b.card()[name] == old
+    assert b.save(CADWAIT="900").ok and b.stored()[key] == old
+    assert b.save(**{name: new}).ok
+    assert b.card()[name] == new and key not in b.stored()
+
+
+def test_a_stored_value_its_config_row_refuses_gives_the_default(box):
+    b = box("voice")
+    b.put(file_power="22", file_freq="abc", file_sf="6")
+    got = b.file()
+    assert (got["433_power"], got["433_freq"], got["433_sf"]) == ("17", "434.700", "7")
+
+
+@pytest.mark.parametrize("sid, name, value", [("meshcore", "FREQ", "433.775"), ("kiss", "FREQ", "433.1234567"),
+                                              ("kiss", "FREQ", "433.7750000"), ("voice", "SYNC", "18")])
+def test_the_card_refuses_what_the_config_row_refuses(box, sid, name, value):
+    b = box(sid)
+    res = b.save(**{name: value, "CADWAIT": "900"})
+    assert not res.ok and name in res.summary
+    assert b.stored() == {}
+
+
+def test_meshcore_takes_no_21_dbm_on_a_meshstick(tmp_path):
+    radios_fixture.write(tmp_path, (radios.Radio("r3", "stick", "meshstick-1262", "868", usb_serial="MSTICK01", high_power=True,
+                                                 high_power_band="868"),))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    top = {sid: next(r["num"]["max"] for r in svc.daemon_params_view(sid, rid="r3")["rows"] if r["name"] == "POWER")
+           for sid in ("meshcore", "kiss")}
+    assert {sid: str(v) for sid, v in top.items()} == {"meshcore": "20", "kiss": "22"}
+    assert not svc.save_daemon_params("meshcore", {"POWER": "21"}, rid="r3").ok
+    assert svc.save_daemon_params("kiss", {"POWER": "21"}, rid="r3").ok
+
+
+# ---- a Save changes only what differs from what the card shows ----
+
+def test_an_unrelated_save_keeps_a_frequency_equal_to_the_presets(box):
+    b = box("meshcore")
+    b.put(file_frequency="869618000")
+    assert b.save_card(CADWAIT="900").ok
+    b.put(file_preset="eu_uk_long")
+    assert b.stored()["file_frequency"] == "869618000" and b.file()["frequency"] == "869618000"
+
+
+@pytest.mark.parametrize("sid, rx, tx", SPLIT)
+@pytest.mark.parametrize("stored_rx, freq", [(None, None), ("433.775", None), ("433.800", "433.8")],
+                         ids=["rx-unset", "rx-at-the-default", "another-spelling"])
+def test_an_unchanged_frequency_keeps_the_split(box, sid, rx, tx, stored_rx, freq):
+    b = box(sid)
+    b.put(**({rx: stored_rx} if stored_rx else {}), **{tx: "433.900"})
+    before = b.stored()
+    assert b.save_card(CADWAIT="900", **({"FREQ": freq} if freq else {})).ok
+    assert b.stored() == {**before, "dp_CADWAIT": "900"}
+
+
+def test_an_unchanged_frequency_keeps_the_split_of_the_component_alone(box):
+    b = box("kiss")
+    split = {"__r__loraham-kiss-tnc__rx_freq": "433.775", "__r__loraham-kiss-tnc__tx_freq": "433.900"}
+    b.put(**split)
+    assert b.save_card(CADWAIT="900").ok
+    assert b.stored() == {**split, "dp_CADWAIT": "900"}
+
+
+@pytest.mark.parametrize("sid, rx, tx", SPLIT)
+def test_a_changed_frequency_is_both_directions(box, sid, rx, tx):
+    b = box(sid)
+    b.put(**{rx: "433.775", tx: "433.900"})
+    assert b.save_card(FREQ="433.800").ok
+    assert b.stored() == {rx: "433.800", tx: "433.800"}
+
+
+def test_a_changed_value_equal_to_the_default_clears(box):
+    b = box("kiss")
+    b.put(dp_CADWAIT="900")
+    assert b.save_card(CADWAIT=b.rows()["CADWAIT"]["default"]).ok
+    assert b.stored() == {}
+
+
+def test_a_value_changed_elsewhere_is_no_change_of_an_open_card(box, monkeypatch):
+    b = box("meshcom")
+    assert b.save(POWER="10").ok
+    shown = b.card()
+    assert b.save(POWER="14").ok
+    monkeypatch.setattr(radio_start, "radio_dependents", lambda svc, band, inst=None: ["meshcom@r1"])       # it runs
+    res = b.svc.save_daemon_params("meshcom", {**shown, "CADWAIT": "900"}, rid="r1", shown=shown)
+    assert res.ok, res.summary                        # a lower POWER would be refused while the node runs
+    assert b.stored() == {"dp_POWER": "14", "dp_CADWAIT": "900"}
+
+
+# ---- Reset ----
+
+@pytest.mark.parametrize("sid, key, saved, want", [("meshcore", "txpower", {"file_txpower": "7"}, "14"),
+                                                   ("kiss", "power", {"dp_POWER": "7"}, "5")])
+def test_reset_gives_meshcore_its_own_power_and_kiss_the_radios(box, sid, key, saved, want):
+    b = box(sid)
+    b.radio(POWER="5")
+    b.put(**saved)
+    assert b.file()[key] == "7"
+    assert b.svc.reset_daemon_params(sid, rid="r1").ok
+    assert b.file()[key] == want
+
+
+def test_reset_clears_the_split_and_gives_the_stacks_channel_wait(box):
+    b = box("kiss")
+    b.radio(CADWAIT="900")
+    b.put(rx_freq="433.775", tx_freq="433.900", dp_SF="9")
+    assert b.card()["CADWAIT"] == "900"
+    assert b.svc.reset_daemon_params("kiss", rid="r1").ok
+    default = b.rows()["CADWAIT"]["default"]
+    assert b.stored() == {"dp_CADWAIT": default} and b.card()["CADWAIT"] == default
+
+
+# ---- what a stack's own program or node sets ----
+
+def test_meshcoms_node_values_are_neither_taken_from_old_settings_nor_from_the_radio(box):
+    b = box("meshcom")
+    b.put(dp_SF="9")
+    b.radio(TXQUEUE="0", SF="12", CADWAIT="900")
+    card, sent = b.card(), b.svc._daemon_param_applies("meshcom", "r1")
+    assert (card["SF"], card["TXQUEUE"], card["CADWAIT"]) == ("11", "1", "900")
+    assert (sent["SF"], sent["TXQUEUE"], sent["CADWAIT"]) == ("11", "1", "900")
+
+
+@pytest.mark.parametrize("sid, name, value, who", [("meshcom", "SF", "9", "MeshCom's node"), ("kiss", "MODE", "FSK", "KISS"),
+                                                   ("meshtastic", "BW", "62.5", "Meshtastic's node")])
+def test_a_save_names_the_value_it_leaves_to_the_stack(box, sid, name, value, who):
+    b = box(sid)
+    if sid == "meshtastic":
+        radios_fixture.reticulum_backend(b.tmp, ["r1"], "daemon", sid=sid)
+    alone = b.save(**{name: value})
+    assert not alone.ok and f"{name}: not saved, {who} sets it" in alone.summary
+    with_another = b.save(**{name: value, "CADWAIT": "900"})
+    assert with_another.ok and f"{name}: not saved, {who} sets it" in with_another.summary
+    assert {k: v for k, v in b.stored().items() if k.startswith("dp_")} == {"dp_CADWAIT": "900"}
+
+
+# ---- Apply live ----
+
+@pytest.mark.parametrize("sid, held", [("kiss", set(daemon_params.RADIO_PARAMS)), ("chat", {"FREQ"})])
+def test_apply_live_leaves_the_rows_a_stack_puts_back_to_its_next_start(box, monkeypatch, sid, held):
+    b = box(sid, unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n"})
+    monkeypatch.setattr(radio_start, "radio_clients", lambda svc, rid, stack: ([], True))                  # it runs
+    assert b.save(FREQ="433.900", CADWAIT="900").ok
+    res = b.svc.apply_daemon_params(sid, rid="r1")
+    sent = {line.split()[1].split(b"=")[0].decode() for _path, line in b.fake.sent if line.startswith(b"SET ")}
+    assert "CADWAIT" in sent and not sent & held
+    assert set(res.data["at_start"]) == held and f"FREQ: takes effect at the next start of {sid}@r1" in res.details
+    assert {n for n, r in b.rows().items() if r["at_start"]} == held

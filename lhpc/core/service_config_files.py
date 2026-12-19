@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import commands, runtime_fs, spi_mode, validators
+from . import daemon_params as _dp
 from . import instances as _instances
 from . import meshcore_mode as _meshcore_mode
 from . import openhop_store as _openhop_store
@@ -178,22 +179,21 @@ class ConfigFilesMixin:
                 if getattr(p, "from_panel", "") and self._panel_owned(target, inst):
                     # reti B2: a daemon radio's value is its panel's (one source, plan §1b R7); on spi the ordinary
                     # value (a hidden one's is blank: left out)
+                    owner = self._owner_stack_id(target)
                     if panel is None and (commands.own_rid(inst)) in (_panel or {}):
                         panel = _panel[inst.rid]        # B2b: a panel Save's would-be section (render only, its check)
                     if panel is None:
-                        panel, secret_error = _radio_start.panel_section(self, self._owner_stack_id(target),
-                                                                         commands.own_rid(inst))
+                        panel, secret_error = _radio_start.panel_section(self, owner, commands.own_rid(inst), raw=fc.fmt == "env")
                         if secret_error:
                             break
-                    values[p.name] = panel.get(p.key, "")
+                    values[p.name] = panel.get(_dp.SECTION_KEYS[p.from_panel], "")
+                    if fc.fmt == "env":
+                        values[p.name] = _dp.own_value(owner, p.from_panel, values[p.name], store=True)
+                    elif c.id == "meshcore-node" and p.from_panel not in ("POWER", *_radio_start.instance_dp(self, owner, commands.own_rid(inst))):
+                        values[p.name] = ""             # not saved on the card: the preset decides, also one picked for this start
                     continue
                 if (bv := _instances.backend_value(self, self._owner_stack_id(target), c, p, inst)) is not None:
                     values[p.name] = bv                 # B1 from_backend / only_backend: the instance's backend decides
-                    continue
-                if getattr(p, "panel_power", False):    # RADIO-POWER 3c: the panel's POWER; none refuses (never `power=`)
-                    values[p.name], secret_error = _radio_start.panel_power(self, self._owner_stack_id(target), commands.own_rid(inst))
-                    if secret_error:
-                        break
                     continue
                 if p.name == _rflog.MESHTASTIC_TRACE_PARAM and c.id == _rflog.entry("meshtastic").writer:
                     # DERIVED, controller-owned: the public band-less `rf_log` switch decides

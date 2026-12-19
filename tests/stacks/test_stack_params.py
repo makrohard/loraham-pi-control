@@ -349,17 +349,16 @@ def test_restart_impl_validates_before_its_stop(tmp_path, monkeypatch):
 # --- Area 2: direct component targets use the OWNER stack for persistence --------------------
 
 def test_direct_component_daemon_params_use_owner_stack(tmp_path):
-    from lhpc.core import config as cfgmod, daemon_params as dp
+    from lhpc.core import config as cfgmod
     svc = _svc(tmp_path)
     assert svc._has_daemon_params("meshcom-qemu") and svc._has_daemon_params("meshcore-node")
-    nd = "9" if dp.default_value("meshcom", "433", "SF") != "9" else "8"
     from lhpc.core import commands, radio_start
-    assert svc.save_daemon_params("meshcom-qemu", {"SF": nd}, rid="r1").ok
-    assert cfgmod.load_stack_config(svc._paths, "meshcom", inst=commands.Instance("r1")).get("dp_SF") == nd   # OWNER's
+    assert svc.save_daemon_params("meshcom-qemu", {"CADWAIT": "900"}, rid="r1").ok
+    assert cfgmod.load_stack_config(svc._paths, "meshcom", inst=commands.Instance("r1")).get("dp_CADWAIT") == "900"   # OWNER's
     assert _none_stored(svc, "meshcom-qemu")               # NOT the component
-    assert radio_start.instance_dp(svc, "meshcom-qemu", "r1") == {"SF": nd}         # read back via comp
-    sf = next(r for r in svc.daemon_params_view("meshcom-qemu", rid="r1")["rows"] if r["name"] == "SF")
-    assert sf["value"] == nd                                                        # panel shows owner value
+    assert radio_start.instance_dp(svc, "meshcom-qemu", "r1") == {"CADWAIT": "900"}         # read back via comp
+    wait = next(r for r in svc.daemon_params_view("meshcom-qemu", rid="r1")["rows"] if r["name"] == "CADWAIT")
+    assert wait["value"] == "900"                                                        # panel shows owner value
     assert svc.save_daemon_params("meshcore-node", {"CADWAIT": "1234"}, rid="r2").ok
     assert cfgmod.load_stack_config(svc._paths, "meshcore", inst=commands.Instance("r2")).get("dp_CADWAIT") == "1234"
 

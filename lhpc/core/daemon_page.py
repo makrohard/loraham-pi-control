@@ -83,7 +83,7 @@ def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
 
 
 def power_line(holder: str) -> str:
-    """Why the page's Apply left POWER out while instance `holder` (`<sid>@<rid>`) runs (daemon_params.POWER_AT_START)."""
+    """Why the page's Apply left POWER out while instance `holder` (`<sid>@<rid>`) runs (daemon_params.AT_START)."""
     label = daemon_params.LABELS[holder.partition("@")[0]]
     return (f"POWER: not sent or saved. {label} sets its own POWER at startup. Re-enter the desired value and press "
             f"Save {label} for the next start.")

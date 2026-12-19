@@ -44,7 +44,7 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 
 | setting | owner | change it in |
 |---|---|---|
-| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore) |
+| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel |
 | HTTP bind (`127.0.0.1:8000`, reached through LHPC's proxy), storage paths | LHPC | — |
 | GPS while `use_gps` is on; time sync (always off) | LHPC | LHPC GPS / Settings |
 | LHPC's chat node (`chat+repeater`): its companion entry, name, advert name and location | LHPC | LHPC Settings (MeshCore) |

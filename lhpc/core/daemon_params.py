@@ -1,16 +1,17 @@
 """Per-stack daemon radio-parameter catalogue and view logic (pure, no I/O).
 
 LHPC applies a stack's radio parameters (MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC, POWER, TXMODE) after
-the daemon is up and before the stack's own components start. Those a client app sets again on connect are
-**app-owned**: LHPC still applies them, the app overwrites them (the panel greys them only as a hint). The LBT/CAD
-tuning (OPERATOR_PARAMS) is operator-owned: the app does not touch it, so it sticks.
+the daemon is up and before the stack's own components start. What a stack's own program or node sets itself
+(`APP_SETS`) is greyed in its panel and never saved; every other row is the operator's and reaches the stack at its
+start.
 
-Every value is editable and persists per stack+band; the app-owned defaults follow each app's own source, so LHPC's
-values match what the app sets. Ownership, apply time and defaults: `docs/stacks/daemon.md`. Values are validated by
-`daemon_control` before any apply.
+The defaults follow each app's own source. Ownership, apply time and defaults: `docs/stacks/daemon.md`. Values are
+validated by `daemon_control` before any apply.
 """
 
 from __future__ import annotations
+
+import re
 
 # Display groups (ordered, coherent: modulation → channel → framing → power; then TX → CAD).
 # Every name is a valid daemon CONF key (see daemon_control).
@@ -19,20 +20,26 @@ LBT_PARAMS = ("TXMODE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADWAIT", "CADIDLE"
               "CADTXAFTERTIMEOUT")
 ALL_PARAMS = RADIO_PARAMS + LBT_PARAMS
 
-# Operator-owned params: the client app never SETs these, so they are never greyed/overwritten.
-OPERATOR_PARAMS = ("CADWAIT", "CADIDLE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADTXAFTERTIMEOUT")
-
-# The stacks whose POWER the operator owns (the app takes LHPC's: never greyed),
-# and of those the ones whose app puts its start-time POWER back on every frequency switch or reconnect, so a POWER
-# change takes effect at their next start (Apply live leaves it out).
-POWER_OWNED = frozenset({"chat", "kiss", "meshtastic"})
-POWER_AT_START = frozenset({"kiss"})
+# What a stack's own program or node sets itself (MeshCom: its firmware and bridge; Meshtastic: its node's preset; Chat:
+# the values fixed in its source). Such a row is shown, greyed and read-only; a save leaves it out.
+_NODE = RADIO_PARAMS[:-1]
+APP_SETS = {"meshcom": (*_NODE, "TXMODE", "TXQUEUE"), "meshtastic": _NODE, "meshcore": ("MODE", "TXMODE"), "kiss": ("MODE",),
+            "chat": _NODE[2:]}
+# Where a stack's own config already holds such a row: that key is its one store, the panel shows and saves it.
+OWN_KEYS = {"kiss": {"FREQ": "rx_freq"}, "chat": {"FREQ": "file_rx_freq"},
+            "meshcore": {"FREQ": "file_frequency", "POWER": "file_txpower"},
+            "voice": {n: f"file_{n.lower()}" for n in RADIO_PARAMS[1:]}}
+# The panel's one FREQ is both directions; a split stays on the Config page.
+TX_KEY = {"kiss": "tx_freq", "chat": "file_tx_freq"}
+# The rows an app puts back to its start values (KISS: every frequency switch or reconnect; Chat: every message): on the
+# app's own page they take effect at its next start (Apply live leaves them out), on the daemon's page POWER alone.
+AT_START = {"kiss": RADIO_PARAMS, "chat": ("FREQ",)}
 # Reticulum on the daemon: its interface is the one runtime applier — it sends the
 # panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
 # operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
 SAVE_ONLY = frozenset({"reticulum"})
 # Meshtastic on the daemon: its bridge is the one runtime applier of the radio rows (SET + read-back, from meshtasticd's
-# preset), so LHPC applies only TXMODE and the OPERATOR_PARAMS at start, never the radio rows, and there is no Apply
+# preset), so LHPC applies only TXMODE and the LBT rows at start, never the radio rows, and there is no Apply
 # live. Its POWER is the bridge's TX ceiling (`{daemon:power}`, --max-power), read at the bridge's start, never SET.
 APP_APPLIED = frozenset({"meshtastic"})
 
@@ -142,24 +149,24 @@ _LORAHAM = {"TXMODE": "MANAGED", "SF": "12", "BW": "125.0", "CR": "5",
 
 # Per-stack, per-band values the app SETs (from each app's source). "*" = any band.
 STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
-    "chat":  {"*": dict(_LORAHAM)},
-    "kiss":  {"*": dict(_LORAHAM)},
+    "chat":  {"*": dict(_LORAHAM), "433": {"FREQ": "433.775"}},
+    "kiss":  {"*": dict(_LORAHAM), "433": {"FREQ": "433.775"}},
     "voice": {
         "433": {"TXMODE": "DIRECT", "FREQ": "434.700", "SF": "7", "BW": "125.0", "CR": "5",
                 "CRC": "1", "LDRO": "AUTO", "PREAMBLE": "8", "SYNC": "0x12", "POWER": "17"},
     },
     "meshcom": {
         # Shared across bands (MeshCom firmware: LoRa, MANAGED, CRC on, ~28 ms single-CAD).
-        "*": {"MODE": "LORA", "TXMODE": "MANAGED", "CRC": "1", "LDRO": "AUTO",
+        "*": {"MODE": "LORA", "TXMODE": "MANAGED", "TXQUEUE": "1", "CRC": "1", "LDRO": "0",
               "SYNC": "0x2B", "PREAMBLE": "8", "CADIDLE": "28"},
-        # DACH MeshCom 433 (firmware region OE/UK): SF10 / BW125 / CR4:6.
-        "433": {"FREQ": "433.175", "SF": "10", "BW": "125.0", "CR": "6", "POWER": "17"},
+        # The firmware's default country (EU8): SF11 / BW250 / CR4:6.
+        "433": {"FREQ": "433.175", "SF": "11", "BW": "250.0", "CR": "6", "POWER": "17"},
     },
     "meshcore": {
         # PREAMBLE 16 / POWER 14: what every preset in the MeshCore host applies on connect
         # (eu_uk_long/medium/narrow), so the daemon starts on the values the app then sets.
         "868": {"TXMODE": "MANAGED", "FREQ": "869.618", "SF": "8", "BW": "62.5", "CR": "8",
-                "CRC": "1", "LDRO": "AUTO", "PREAMBLE": "16", "SYNC": "0x12", "POWER": "14"},
+                "CRC": "1", "LDRO": "0", "PREAMBLE": "16", "SYNC": "0x12", "POWER": "14"},
     },
     # The daemon has no app overwriting it; its base config = the LoRaHAM amateur baseline
     # (the daemon boots with only FREQ set, so these give it a sane, editable starting radio
@@ -184,6 +191,11 @@ STACK_DEFAULTS: dict[str, dict[str, dict[str, str]]] = {
     },
 }
 
+# What each MeshCore RF preset changes against the defaults above (the host's RF_PRESETS; a test keeps them equal).
+MESHCORE_PRESETS = {"eu_uk_narrow": {},
+                    "eu_uk_medium": {"FREQ": "869.525", "SF": "10", "BW": "250.0", "CR": "5"},
+                    "eu_uk_long": {"FREQ": "869.525", "SF": "11", "BW": "250.0", "CR": "5"}}
+
 # The lowest txpower Reticulum's interface accepts (loraham-rns-interface section.py MIN_TXPOWER): a rendered POWER
 # below it is refused, never raised.
 RETICULUM_MIN_POWER = 2
@@ -194,7 +206,7 @@ RETICULUM_PREAMBLE = ("6", "512")
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
 # (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
 CLIENT_STACKS = ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum", "meshtastic")
-# Their short names on the daemon's page.
+# Their short names on the pages.
 LABELS = {"chat": "Chat", "kiss": "KISS", "voice": "Voice", "meshcom": "MeshCom", "meshcore": "MeshCore",
           "reticulum": "Reticulum", "meshtastic": "Meshtastic"}
 
@@ -204,6 +216,20 @@ SECTION_KEYS = {"FREQ": "frequency", "BW": "bandwidth", "SF": "spreadingfactor",
                 "POWER": "txpower", "PREAMBLE": "preamble", "SYNC": "syncword", "CRC": "crc", "LDRO": "ldro",
                 "TXMODE": "txmode", "TXQUEUE": "txqueue", "CADIDLE": "cadidle", "CADWAIT": "cadwait",
                 "CADRSSI": "cadrssi", "CADMONITOR": "cadmonitor", "CADTXAFTERTIMEOUT": "cadtxaftertimeout"}
+
+
+def own_value(stack_id: str, name: str, value: str, store: bool = False) -> str:
+    """Panel value <-> the stack's own spelling: MeshCore keeps FREQ in Hz, Voice writes LDRO AUTO as 2."""
+    if stack_id == "meshcore" and name == "FREQ" and value:
+        return str(round(float(value) * 1_000_000)) if store else re.sub(r"(\.\d{3}\d*?)0+$", r"\1", f"{int(value) / 1_000_000:.6f}")
+    if stack_id == "voice" and name == "LDRO":
+        return {"AUTO": "2"}.get(value, value) if store else {"2": "AUTO"}.get(value, value)
+    return value
+
+
+def setter(stack_id: str) -> str:
+    """Who sets `stack_id`'s greyed rows (APP_SETS), as its panel and a refused save name it."""
+    return LABELS[stack_id] + ("'s node" if stack_id in ("meshcom", "meshtastic") else "")
 
 
 def is_client(stack_id: str) -> bool:
@@ -224,25 +250,12 @@ def default_value(stack_id: str, band: str, name: str, power_default: int | None
     return _BASE["_"].get(name, "")
 
 
-def _app_owned(stack_id: str, band: str, name: str) -> bool:
-    """True when the client app SETs this param after start (so the panel greys it, and it is
-    overwritten). The daemon has no app (never greyed); LBT timing is never app-owned; an APP_APPLIED app owns its
-    radio rows only (LHPC applies its TXMODE)."""
-    if (not is_client(stack_id) or stack_id in SAVE_ONLY or name in OPERATOR_PARAMS
-            or (name == "POWER" and stack_id in POWER_OWNED)
-            or (stack_id in APP_APPLIED and name not in RADIO_PARAMS)):
-        return False
-    per = STACK_DEFAULTS.get(stack_id, {})
-    return any(name in per.get(key, {}) for key in (band, "*"))
-
-
 def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None,
                family: str = "", high_power: bool = False, power_default: int | None = None,
                power_top: int | None = None) -> list[dict]:
-    """Grouped, ordered parameter rows for one stack+band. Every param is editable; `overrides`
-    are persisted operator values. Each row: name, group, value (override or default), default,
-    app_owned (greyed hint — still applied, but the app overwrites it), at_start (a POWER that takes effect at the
-    stack's next start), desc.
+    """Grouped, ordered parameter rows for one stack+band; `overrides` are persisted operator values. Each row: name,
+    group, value (override or default), default, app_owned (APP_SETS: greyed, read-only), at_start (a value that takes
+    effect at the stack's next start), desc.
 
     `family` ("sx127x" / "sx1262") narrows the POWER input to what the fitted chip accepts; ""
     shows the union of both."""
@@ -256,8 +269,8 @@ def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None
                 num = RETICULUM_PREAMBLE
             rows.append({"name": name, "group": group,
                          "value": overrides.get(name) or dv, "default": dv,
-                         "app_owned": _app_owned(stack_id, band, name),
-                         "at_start": (name == "POWER" and stack_id in POWER_AT_START) or stack_id in SAVE_ONLY,
+                         "app_owned": name in APP_SETS.get(stack_id, ()),
+                         "at_start": name in AT_START.get(stack_id, ()) or stack_id in SAVE_ONLY,
                          "desc": PARAM_DESC.get(name, ""),
                          "choices": ["LORA"] if name == "MODE" and stack_id in SAVE_ONLY
                          else list(DROPDOWN_CHOICES.get(name, ())),
@@ -265,15 +278,15 @@ def stack_view(stack_id: str, band: str, overrides: dict[str, str] | None = None
     return rows
 
 
-def section_values(rows) -> dict[str, str]:
-    """{section key: value} of a SAVE_ONLY panel's `rows` (stack_view), in the interface's units: FREQ MHz -> Hz,
-    BW kHz -> Hz, the rest as shown. A row without a value is left out (the interface's default)."""
+def section_values(rows, raw: bool = False) -> dict[str, str]:
+    """{section key: value} of a panel's `rows` (stack_view): FREQ MHz -> Hz and BW kHz -> Hz (`raw`: as shown), the
+    rest as shown. A row without a value is left out (the interface's default)."""
     from decimal import Decimal
     out = {}
     for r in rows:
         key, value = SECTION_KEYS.get(r["name"]), str(r["value"]).strip()
         if key and value:
-            scale = {"FREQ": 1_000_000, "BW": 1000}.get(r["name"])
+            scale = None if raw else {"FREQ": 1_000_000, "BW": 1000}.get(r["name"])
             out[key] = str(int(Decimal(value) * scale)) if scale else value
     return out
 

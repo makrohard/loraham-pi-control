@@ -286,8 +286,8 @@ class LoRaHAMRadio(_LoRaRadioBase):
         if not 1 <= self.max_packet_size <= 255:
             raise ValueError("max_packet_size must be between 1 and 255")
         for name in ("crc", "ldro", "enable_tx", "apply_config"):
-            if not isinstance(getattr(self, name), bool):
-                raise ValueError(f"{name} must be boolean")  # noqa: TRY004 - config.py and the host tests catch ValueError for a bad setting
+            if not isinstance(getattr(self, name), bool) and not (name == "ldro" and self.ldro is None):    # AUTO
+                raise ValueError(f"{name} must be boolean")
         for name in ("connect_timeout", "reconnect_delay"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
@@ -639,7 +639,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
             f"CRC={1 if self.crc else 0} "
             f"PREAMBLE={self.preamble_length} "
             f"SYNC=0x{self.syncword:02X} "
-            f"LDRO={1 if self.ldro else 0} "
+            f"LDRO={'AUTO' if self.ldro is None else int(self.ldro)} "
             f"POWER={self.txpower}\n"
         )
 

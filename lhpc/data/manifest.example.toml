@@ -539,12 +539,14 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "freq"
       key = "433_freq"
+      from_panel = "FREQ"
       validator = "freq"
       default = "434.700"
       label = "Frequency MHz"
       [[stack.component.config_file.param]]
       name = "sf"
       key = "433_sf"
+      from_panel = "SF"
       kind = "int"
       default = "7"
       min = 7
@@ -553,6 +555,7 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "bw"
       key = "433_bw"
+      from_panel = "BW"
       kind = "enum"
       choices = ["7.8", "10.4", "15.6", "20.8", "31.25", "41.7", "62.5", "125.0", "250.0", "500.0"]
       default = "125.0"
@@ -560,6 +563,7 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "cr"
       key = "433_cr"
+      from_panel = "CR"
       kind = "int"
       default = "5"
       min = 5
@@ -568,6 +572,7 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "crc"
       key = "433_crc"
+      from_panel = "CRC"
       kind = "enum"
       choices = ["0", "1"]
       default = "1"
@@ -575,6 +580,7 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "preamble"
       key = "433_preamble"
+      from_panel = "PREAMBLE"
       kind = "int"
       default = "8"
       min = 6
@@ -583,12 +589,14 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "sync"
       key = "433_sync"
+      from_panel = "SYNC"
       validator = "sync"
       default = "0x12"
       label = "Sync word (hex)"
       [[stack.component.config_file.param]]
       name = "power"
       key = "433_power"
+      from_panel = "POWER"
       radio_power = true
       kind = "int"
       default = "17"
@@ -598,6 +606,7 @@ main = "loraham-voice"
       [[stack.component.config_file.param]]
       name = "ldro"
       key = "433_ldro"
+      from_panel = "LDRO"
       kind = "enum"
       choices = ["0", "1", "2"]
       default = "2"
@@ -841,10 +850,51 @@ main = "loraham-kiss-tnc"
       [[stack.component.config_file.param]]
       name = "power"
       key = "power"
-      kind = "int"
       hidden = true
-      panel_power = true
-      label = "TX power dBm (kiss's daemon-panel POWER)"
+      omit_if_empty = true
+      from_panel = "POWER"
+      [[stack.component.config_file.param]]
+      name = "sf"
+      key = "sf"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "SF"
+      [[stack.component.config_file.param]]
+      name = "bw"
+      key = "bw"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "BW"
+      [[stack.component.config_file.param]]
+      name = "cr"
+      key = "cr"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "CR"
+      [[stack.component.config_file.param]]
+      name = "crc"
+      key = "crc"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "CRC"
+      [[stack.component.config_file.param]]
+      name = "preamble"
+      key = "preamble"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "PREAMBLE"
+      [[stack.component.config_file.param]]
+      name = "syncword"
+      key = "syncword"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "SYNC"
+      [[stack.component.config_file.param]]
+      name = "ldro"
+      key = "ldro"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "LDRO"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
@@ -2743,6 +2793,7 @@ main = "meshcore-node"
       [[stack.component.config_file.param]]
       name = "txpower"
       key = "txpower"
+      from_panel = "POWER"
       radio_power = true
       section = "radio"
       kind = "int"
@@ -2754,6 +2805,7 @@ main = "meshcore-node"
       [[stack.component.config_file.param]]
       name = "frequency"
       key = "frequency"
+      from_panel = "FREQ"
       section = "radio"
       kind = "int"
       # Blank = let the selected RF preset own the frequency (eu_uk_narrow -> 869.618 MHz,
@@ -2764,6 +2816,62 @@ main = "meshcore-node"
       max = 950000000
       label = "Frequency Hz"
       advanced = true
+      [[stack.component.config_file.param]]
+      name = "bandwidth"
+      key = "bandwidth"
+      section = "radio"
+      kind = "int"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "BW"
+      [[stack.component.config_file.param]]
+      name = "spreading_factor"
+      key = "spreading_factor"
+      section = "radio"
+      kind = "int"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "SF"
+      [[stack.component.config_file.param]]
+      name = "coding_rate"
+      key = "coding_rate"
+      section = "radio"
+      kind = "int"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "CR"
+      [[stack.component.config_file.param]]
+      name = "preamble"
+      key = "preamble"
+      section = "radio"
+      kind = "int"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "PREAMBLE"
+      [[stack.component.config_file.param]]
+      name = "syncword"
+      key = "syncword"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "SYNC"
+      [[stack.component.config_file.param]]
+      name = "crc"
+      key = "crc"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "CRC"
+      [[stack.component.config_file.param]]
+      name = "ldro"
+      key = "ldro"
+      section = "radio"
+      kind = "str"
+      hidden = true
+      omit_if_empty = true
+      from_panel = "LDRO"
       [[stack.component.config_file.param]]
       name = "airtime"
       key = "airtime"

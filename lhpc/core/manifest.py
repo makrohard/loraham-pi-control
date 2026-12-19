@@ -80,7 +80,6 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
             secret_ref=str(p.get("secret_ref", "")),
             secret_file=str(p.get("secret_file", "")),
             radio_power=p.get("radio_power", False) is True,
-            panel_power=p.get("panel_power", False) is True,
             card_ident=_card_ident(p, "config_file"),
             from_backend=tuple((str(k), str(v)) for k, v in (p.get("from_backend", {}) or {}).items()),
             from_panel=str(p.get("from_panel", "")),
@@ -126,8 +125,6 @@ def _parse_file_config(raw: dict | None) -> FileConfig | None:
     for prm in params:
         if prm.radio_power and prm.kind != "int":
             raise ManifestError(f"param {prm.name!r} has radio_power and must be kind int")
-        if prm.panel_power and not (prm.hidden and prm.kind == "int"):
-            raise ManifestError(f"param {prm.name!r} has panel_power and must be a hidden int")
         if prm.from_backend and not (prm.hidden and prm.kind == "str"):
             raise ManifestError(f"param {prm.name!r} has from_backend and must be a hidden str")
         if prm.only_backend and prm.from_backend:
