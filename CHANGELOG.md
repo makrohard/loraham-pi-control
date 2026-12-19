@@ -22,6 +22,7 @@
   dashboard no longer stops the stack from starting.
 - MeshChat's settings load again: they failed since 0.15.2 unless its own propagation node was on
   (`lhpc build reticulum --yes`).
+- Newer Python libraries for MeshCore, MeshChat and meshcore-cli.
 
 ## 0.16.13
 

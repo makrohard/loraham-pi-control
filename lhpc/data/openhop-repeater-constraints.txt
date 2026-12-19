@@ -1,15 +1,17 @@
 # openHop repeater dependency constraints — the RESOLVED closure of its runtime dependencies
-# (argon2-cffi, cherrypy, cherrypy-cors, paho-mqtt, psutil, pyserial, pyjwt, ws4py, pyyaml) PLUS its build
-# requirements (setuptools, wheel, setuptools_scm) and all their transitives, as resolved on
-# 2026-09-04 for openhop_repeater efc5616 (Python 3.13/3.14); on 2026-12-19, for 8f99be8f, PyJWT moved and
-# argon2-cffi came in with argon2-cffi-bindings, cffi and pycparser. Pins EVERY package so the build is
-# reproducible and cannot pull an uncontrolled release, complementing the source pin_commit; the
-# checkout itself is installed with --no-deps --no-build-isolation. openhop_core is deliberately
-# ABSENT: it comes from the pinned core checkout already in the venv. Regenerate deliberately when
-# the pinned openhop_repeater SHA moves.
-annotated-doc==0.0.5
+# (argon2-cffi, cherrypy, cherrypy-cors, paho-mqtt, psutil, pyserial, pyjwt, ws4py, pyyaml) PLUS its
+# build requirements (setuptools, wheel, setuptools_scm) and all their transitives, as resolved on
+# 2026-12-19 for openhop_repeater 12e3569b (Python 3.11 and 3.13, aarch64 and x86_64; backports.tarfile
+# is the 3.11-only extra) and proven with 8f99be8f too, which needs argon2-cffi. Pins EVERY package so
+# the build is reproducible and cannot pull an uncontrolled release, complementing the source
+# pin_commit; the checkout itself is installed with --no-deps --no-build-isolation. openhop_core is
+# deliberately ABSENT: it comes from the pinned core checkout already in the venv. Regenerate
+# deliberately when the pinned openhop_repeater SHA moves.
+annotated-doc==0.0.7
+annotated-types==0.8.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
+backports.tarfile==1.2.0
 cffi==2.1.1
 cheroot==11.1.2
 CherryPy==18.10.0
@@ -19,29 +21,32 @@ jaraco.collections==5.2.1
 jaraco.context==6.1.2
 jaraco.functools==4.6.0
 jaraco.text==4.3.0
-markdown-it-py==4.2.0
+markdown-it-py==4.4.0
 mdurl==0.1.2
-more-itertools==11.1.0
-packaging==26.3
-paho-mqtt==2.1.0
+more-itertools==11.2.1
+packaging==26.4
+paho-mqtt==2.2.0
 portend==3.2.1
 psutil==7.2.2
 pycparser==3.12
+pydantic==2.14.4
+pydantic_core==2.50.5
 Pygments==2.21.0
 PyJWT==2.15.1
 pyserial==3.5
-python-dateutil==2.9.0.post0
-PyYAML==6.0.3
+python-dateutil==4.0.0
+PyYAML==6.0.5
 rich==15.0.0
-setuptools==84.0.0
-setuptools-scm==10.2.3
+setuptools==84.2.1
+setuptools-scm==10.3.4
 shellingham==1.5.4
-six==1.17.0
-tempora==5.12.0
-typer==0.27.2
+tempora==5.13.0
+typer==0.29.5
 typer-slim==0.24.0
 typing_extensions==4.16.0
-vcs-versioning==2.3.4
+typing-inspection==0.4.5
+tzdata==2026.6
+vcs-versioning==2.6.0
 wheel==0.48.0
 ws4py==0.6.0
-zc.lockfile==4.0
+zc.lockfile==4.1
