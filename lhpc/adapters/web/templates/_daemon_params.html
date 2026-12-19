@@ -17,7 +17,8 @@
       daemon <strong>once</strong>, right after it starts; <code>POWER</code> is the bridge's TX power ceiling. Both take
       effect at the stack's next start. <em>Save</em> stores; <em>Reset</em> restores defaults.</p>
     {% elif daemon_params.is_daemon %}
-    <p class="muted">{% if daemon_params.live %}The values this radio uses now.{% else %}The saved values; the radio does not
+    <p class="muted">{% if daemon_params.reset %}The daemon's defaults; nothing was sent to the
+      radio.{% elif daemon_params.live %}The values this radio uses now.{% else %}The saved values; the radio does not
       report its own.{% endif %} <em>Apply live</em> (all changes) changes the radio at once and saves nothing; the stack's next
       start overwrites that; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next message. <em>Save (global)</em>
       stores what you changed or applied on this page for this radio; its stacks take <code>TXMODE</code>, the

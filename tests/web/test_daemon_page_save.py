@@ -59,11 +59,12 @@ def test_the_second_save_button_is_the_running_stacks(box, stack, rid, label):
 
 
 def test_under_graywolf_the_button_is_kiss(web, tmp_path, csrf, monkeypatch):
-    # the real lookup of what uses the daemon, not the fixture's
+    # the real lookup of what uses the daemon, with the launch records of both programs (not the fixture's `runs`)
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"),))
     daemon = LiveDaemon(radios={"r1": dict(LIVE_433)})
-    monkeypatch.setattr(ControllerService, "running_keys", lambda self: {"graywolf@r1", "kiss@r1"}, raising=False)
-    monkeypatch.setattr(ControllerService, "lora_clients_on", lambda self, rid: ["graywolf", "kiss"])
+    radios_fixture.launch_record(tmp_path, "graywolf", "graywolf", "r1", "433", 4242)
+    radios_fixture.launch_record(tmp_path, "kiss", "loraham-kiss-tnc", "r1", "433", 4243)
+    radios_fixture.live_records(monkeypatch, [4242, 4243])
     names = [b.text for b in page(web(system=daemon.system), "r1").find("button")]
     assert "Save KISS" in names
 
@@ -367,8 +368,9 @@ def test_reset_fills_in_the_defaults_and_save_kiss_takes_them(box):
     b = box("kiss", "r1", row=(("SF", "9"), ("POWER", "10")), FREQ="433.500", SF="10", POWER="17")
     b.put("kiss", dp_POWER="5", dp_SF="7")
     before = b.stored("kiss")
-    b.post("/reset", b.form())
+    text, _classes = b.post("/reset", b.form())
     assert b.row == {} and b.stored("kiss") == before and b.daemon.sets == []
+    assert text == "Cleared the values saved for r1. The fields show the daemon's defaults; nothing was sent to the radio."
     fields = b.again()
     assert (fields["dp_SF"], fields["shown_SF"]) == ("12", "10") and fields["dp_POWER"] == fields["shown_POWER"] == "17"
     text = b.save_stack("kiss", fields)
@@ -388,6 +390,29 @@ def test_reset_then_apply_live_sends_the_defaults(box):
     b.post("/reset", b.form())
     b.post("/apply", b.again())
     assert ("r5", "CADWAIT=1500") in b.daemon.sets and ("r5", "SF=12") in b.daemon.sets
+
+
+def test_after_a_reset_the_page_does_not_call_the_defaults_the_values_in_use(box):
+    b = box("meshcore")
+    live, defaults = "The values this radio uses now.", "The daemon's defaults; nothing was sent to the radio."
+
+    def said(url="/stacks?dp=daemon&radio=r5"):
+        return " ".join(b.c.get(url).get_data(as_text=True).replace("&#39;", "'").split())
+
+    assert live in said() and defaults not in said()
+    b.post("/reset", b.form())
+    assert defaults in said(b.url) and live not in said(b.url)
+    b.post("/apply", b.again())
+    assert live in said(b.url) and defaults not in said(b.url)              # sent: what the radio uses
+
+
+def test_a_refused_reset_keeps_the_live_values_in_the_fields(box):
+    b = box("meshcore", row=(("SF", "9"),))
+    fields = b.form()
+    b.on["r5"] = "kiss"
+    text, _classes = b.post("/reset", fields)
+    assert "changed after this page was opened" in text and b.row == {"SF": "9"}
+    assert b.again()["dp_SF"] == b.again()["shown_SF"] == "8"
 
 
 def test_reset_forgets_what_was_applied(box):

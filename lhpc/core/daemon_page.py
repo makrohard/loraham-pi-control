@@ -60,18 +60,19 @@ def returned(page: dict, args) -> dict:
     """`page` as an action of its own form returns to it (the query `args`). After a Reset the fields hold the defaults. A
     value applied on it is marked while it is still shown, for the same stack on the same radio."""
     if page.get("is_daemon"):
+        page["reset"] = bool(args.get("reset"))
         where, *pairs = args.get("applied", "").split(",")
         applied = dict(p.split(":", 1) for p in pairs if ":" in p) if where == f"{page['running']}@{page['rid']}" else {}
         for row in page["rows"]:
             row["applied"] = row["name"] in applied and comparable(applied[row["name"]]) == comparable(row["shown"])
-            if args.get("reset"):
+            if page["reset"]:
                 row["value"] = row["default"]
     return page
 
 
 def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) -> tuple:
     """(page, picked, None) of the page's form for `action` (apply, save, reset), or (page, {}, the refusal). `picked`: {PARAM:
-    posted value} changed on the page and, for a Save, applied on it and still shown. `shown`: the form's {"stack": ...,
+    posted value} changed on the page and, for a Save, marked on it as applied. `shown`: the form's {"stack": ...,
     "values": {PARAM: ...}, "applied": {PARAM: ...}}, None for a field it does not carry. `target`: the daemon, or the
     running stack of Save <stack>. The caller holds the radio's claim."""
     page, seen, applied = svc.daemon_params_view(svc.DAEMON_STACK_ID, rid=rid), shown["values"], shown["applied"]
@@ -85,7 +86,7 @@ def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) 
     if why := page[f"{action}_why"]:
         return page, {}, ActionResult(False, why)
     picked = {n: v for n, v in values.items() if comparable(v) != comparable(seen[n])
-              or (action == "save" and n in applied and comparable(applied[n]) == comparable(seen[n]))}
+              or (action == "save" and n in applied)}
     return page, picked, None if picked or own else ActionResult(False, NOTHING[action])
 
 
@@ -136,7 +137,11 @@ def save(svc, target: str, rid: str, values: dict, shown: dict) -> ActionResult:
 
 def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
     """Reset on the page: clears the radio's saved values."""
-    return _claimed(svc, target, rid, {}, shown, "reset")[2] or svc.reset_daemon_params(target, rid=rid)
+    if refused := _claimed(svc, target, rid, {}, shown, "reset")[2]:
+        return refused
+    res = svc.reset_daemon_params(target, rid=rid)
+    return ActionResult(True, f"Cleared the values saved for {rid}. The fields show the daemon's defaults; nothing was sent to "
+                        "the radio.", data=res.data) if res.ok else res
 
 
 def power_line(holder: str) -> str:
