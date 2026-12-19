@@ -73,8 +73,8 @@ _PORT_OF_RE = re.compile(r"\{port_of:([a-z][a-z0-9_-]*):(\d{1,5})\}")
 class Instance:
     """One stack instance, `<stack>@<rid>`: its radio id and its radio's band. `port(base)` is rN's port (base +
     133 x (n - 1), r1 the base; for `{port:BASE}` and `{port_of:STACK:BASE}`), from the saved base in `bases`
-    ({manifest base: saved base}) when there is one; its paths sit under `<rid>/`. `Instance()` without a radio
-    (TEMPLATE) gives the manifest's template values: the bases, no `<rid>/`."""
+    ({manifest base: saved base}) when there is one. `Instance()` without a radio (TEMPLATE) gives the manifest's
+    template values: the bases, no `<rid>/`."""
 
     __slots__ = ("band", "bases", "rid")
 
@@ -134,8 +134,7 @@ def _controller_python() -> str:
     """Path of the interpreter running this controller (sys.executable, else a bare `python3`): controller-derived
     like `{runtime}` and `{source}`, never a user value.
 
-    Prefers the sibling `python3` when it exists, so the path's basename does not depend on whether
-    `sys.executable` is `.../bin/python` or `.../bin/python3`."""
+    Prefer a sibling `python3` for a stable process-identity basename."""
     import os
     import sys
     exe = sys.executable or "python3"

@@ -699,9 +699,8 @@ def _save_one(svc, sid: str, inst, values, kw):
 
 
 def launch_bands(svc, sid: str) -> set:
-    """The bands `sid`'s running instances were launched on (their verified records' bands, not the hardware rows).
-    Empty when none runs or one running instance's band is not told by its record (a token-only process, or a record
-    that gives no band)."""
+    """The launch bands of the running keys, from recorded_bands. Empty when there are no keys or any band is unknown:
+    never a partial set."""
     told = recorded_bands(svc, sid)
     keys = {k.partition("@")[2] for k in running_keys(svc, sid)}
     return set() if not keys or any(not told.get(r) for r in keys) else {told[r] for r in keys}
@@ -784,7 +783,7 @@ def parse_instance(svc, stack, name: str, at: str, rid: str, verb: str):
         return sid, None, "", (f"{name} can run on {' or '.join(can)}: use " + " or ".join(f"{name}@{r}" for r in can))
     if not rid:                                  # `kiss@`: no radio named, refused
         return sid, None, "", f"{name}@: name a radio ({name}@<rid>)"
-    run = recorded(svc, sid)                     # one verified snapshot for the parse and its instance
+    run = recorded(svc, sid)
     inst, why = copy_of(svc, sid, rid, run=run)
     if inst is None and why.endswith("is not in the hardware list"):
         state = radios.load(svc._paths)
@@ -863,7 +862,7 @@ def instance_processes(svc, table: dict) -> list:
 
 def copy_of(svc, sid: str, rid: str = "", band: str = "", run=None):
     """The stack instance -> (Instance, why); (None, why) when there is none.
-    `<sid>@<rid>`: its band is its radio row's, and an explicit band that contradicts it is refused. A disabled radio's
+    `<sid>@<rid>`: an explicit band that contradicts its radio row is refused. A disabled radio's
     instance comes back with its why. Without `rid`: the operation band (svc.operation_band, else a fixed-band stack's
     one band) and, on it, the radio the stack runs on by its launch record, else the band's first enabled one
     (band_radio). `run` is the caller's recorded() snapshot when it has one."""
@@ -1306,7 +1305,7 @@ def _based(svc, sid, inst):
 def settings_choice(svc, sid: str, band: str, inst=None) -> dict:
     """The Settings page's radio chooser of stack `sid`: one entry ("rN · band") per enabled radio of its bands, the
     shown instance's selected (store_inst: a band caller's page shows its band's instance); no chooser with fewer than
-    two entries. `radio` is the shown instance's own rid."""
+    two entries."""
     stack = svc.stack(sid)
     rids = radios_of(stack, svc._paths) if not svc._is_daemon_target(sid) else ()     # the daemon: no chooser
     rows = [r for rid in rids for r in radios.load(svc._paths).radios if r.id == rid]

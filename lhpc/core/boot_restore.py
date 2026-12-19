@@ -33,8 +33,8 @@ RUN_STATES = ("running", "done", "failed", "disabled", "no-plan", "unsafe")
 
 
 def daemon_served(procs, rid: str, recorded) -> tuple[set, str]:
-    """Return matching recorded bands and a reason if a matching process lacks a band,
-    none of its bands match, or an unidentified daemon may be the missing instance."""
+    """Return matching recorded bands and an empty reason, or an empty set and a reason for a missing band, wholly
+    mismatched bands or an ambiguous daemon."""
     mine = [p for p in procs if p.kind == "id" and p.rid == rid]
     if any(not p.band for p in mine):                    # an untold band is refused, never ""
         return set(), f"daemon@{rid} runs, but its command line names no band (no single --radio {'|'.join(known_bands.ALL)})"

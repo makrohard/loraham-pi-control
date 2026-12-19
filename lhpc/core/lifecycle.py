@@ -57,8 +57,8 @@ GUI_MISSING_HINT = ("GUI dependencies not installed — headless-safe default; o
 
 
 def module_present(name: str) -> bool:
-    """Is the python module importable? `find_spec` locates it without importing it; an ImportError,
-    ValueError or AttributeError reads as absent, an empty name as present."""
+    """Does the top-level module have a spec? Dotted names can import their parent. An empty name counts as present;
+    ImportError, ValueError and AttributeError as absent."""
     import importlib.util
     if not name:
         return True
@@ -122,6 +122,7 @@ class TxTestPlan:
 
 
 # The default outer bound of a synchronous required post-start run (run_required_post_start).
+# The outer timeout accommodates MeshCom's firmware boot and successive callsign and TX-power retry windows.
 REQUIRED_POST_TIMEOUT_S = 3600.0
 # The longest timeout one log_wait step may declare (commands checks it); kept apart from the outer bound above.
 LOG_WAIT_MAX_S = 2400.0
@@ -381,8 +382,8 @@ class Lifecycle:
                 runtime_fs.atomic_write(self.paths, marker,
                                         BUILD_MARKER_TEXT + marker_extra, 0o644)
             except (OSError, PathContainmentError) as exc:
-                # No log_path: every step succeeded and a write of the marker, its inputs file or its revision
-                # file failed, so the failure names no build step.
+                # Leave log_path empty so release attribution cannot mistake a local marker or sidecar
+                # write failure for a failed build step.
                 return JobResult(name=base, state=JobState.FAILED, returncode=1,
                                  log_path="",
                                  tail=(list(last.tail) if last.tail else [])

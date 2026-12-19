@@ -100,7 +100,7 @@ def evaluate(runner, dest: str, spec, source: str,
     frozen_note = ""
     if expected_commit and (getattr(spec, "artifact", False) or source in ("dev",
                                                                            "stable")):
-        # A planned commit for an artifact, 'dev' or 'stable' source: HEAD must equal it; no Git HEAD is refused.
+        # A planned commit for an artifact, 'dev' or 'stable' source: HEAD must equal it.
         head = source_registry.head(runner, dest)
         if not head:
             return ProvenanceResult(UNVERIFIED_BLOCKED, False, True,

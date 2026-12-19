@@ -246,9 +246,8 @@ def for_start(svc, target: str, inst) -> bool:
 
 
 def start_ensure(svc, target: str, inst, nested: bool = False) -> None:
-    """The start's step: `ensure` with the stack-config values read under its lock; a failure refuses the start as a
-    OneStoreError. `nested` (the start runs under a held config guard) is refused: `ensure` needs the exclusive
-    lock, so a restart runs `restart_ensure` before its guard."""
+    """For a repeater start, run `ensure` under its exclusive config lock. Refuse a nested repeater start because a
+    restart must run `restart_ensure` before its guard."""
     if not for_start(svc, target, inst):
         return
     if nested:

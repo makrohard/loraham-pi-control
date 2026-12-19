@@ -414,8 +414,8 @@ def bridge_state_dir(runtime_root, consumer: str, rid: str = "") -> str:
 
 
 def feed_state_dirs(paths, consumer: str) -> list:
-    """Every feed state dir of `consumer` that exists: the bare one, then each listed radio's
-    state/<rid>/gps/<consumer> in rid order. From the hardware list, never a listing of state/."""
+    """Existing feed directories for the bare consumer and listed radios, in radio order. Use the hardware list because
+    snapshot inputs must not enumerate neutral writers' directories."""
     from pathlib import Path
 
     from . import radios

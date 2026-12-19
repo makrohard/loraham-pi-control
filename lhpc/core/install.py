@@ -1673,8 +1673,8 @@ class Installer:
         """Final scan of the archived prior, bound to its leaf: capture the `.prev` leaf
         no-follow, check its dev+ino against `prev_ident` when one is given, and scan through the
         captured fd-pinned path. Returns True (retain `.prev`: it holds a tracked modification, or
-        a local addition `source_fs.extras_preserved` does not find in the active source), False
-        (nothing to keep) or None (unprovable: the caller retains everything)."""
+        a local addition not proven preserved in the active source), False (nothing to keep)
+        or None (unprovable: the caller retains everything)."""
         try:
             if txn.leaf_kind(prev.name) != "dir":
                 return False                       # symlink/absent prior: nothing scannable

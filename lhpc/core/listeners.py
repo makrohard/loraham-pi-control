@@ -31,6 +31,7 @@ def _owners(svc, st):
     saved = instances.saved_insts(svc, st.id)
     own = [(st.id, None, True)] if saved == [None] else [(f"{st.id}@{i.rid}", i, True) for i in saved]
     taken = {"r1"} if saved == [None] else {i.rid for i in saved}
+    # Reserve default ports for radios added later.
     return own + [(f"{st.id}@r{n} (template)", commands.Instance(f"r{n}"), False)
                   for n in range(1, commands.PORT_RADIOS + 1) if f"r{n}" not in taken]
 
