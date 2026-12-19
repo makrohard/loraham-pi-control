@@ -7,6 +7,7 @@
 - Sideband: the location plugin is enabled from the first start.
 - MeshCom runs on Espressif QEMU esp-develop-9.2.2-20261109; its source build accepts an older system meson. Run
   `lhpc update meshcom --yes`.
+- MeshCore: the GPS file for openHop is never written through a planted link.
 
 ## 0.16.13
 

@@ -65,7 +65,10 @@ class NmeaFile:
         tmp = self.path.with_name(f".{self.path.name}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(text, encoding="ascii")
+            # O_NOFOLLOW: in the shared /dev/shm another account could plant a link at the tmp name
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as fh:
+                fh.write(text)
             os.replace(tmp, self.path)
         except OSError as exc:
             logger.warning("GPS file not written (%s)", exc)

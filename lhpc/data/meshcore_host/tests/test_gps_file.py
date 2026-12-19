@@ -93,6 +93,16 @@ def test_stop_ends_the_loop_and_empties_the_file(tmp_path):
     asyncio.run(run())
 
 
+def test_a_link_planted_at_the_tmp_name_is_not_written_through(tmp_path):
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    (tmp_path / ".gps.nmea.tmp").symlink_to(victim)
+    f = NmeaFile(str(tmp_path / "gps.nmea"))
+    f.set_position(50.5, 8.0)
+    assert f.write() is False
+    assert victim.read_text() == "keep" and not (tmp_path / "gps.nmea").exists()
+
+
 @pytest.mark.parametrize("case", ["foreign owner", "directory at the path", "directory at the tmp name",
                                   "our old file, directory at the tmp name"])
 def test_a_gps_file_another_account_owns_refuses_the_start(tmp_path, monkeypatch, case):
