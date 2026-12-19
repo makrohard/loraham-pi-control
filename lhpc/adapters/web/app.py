@@ -1447,7 +1447,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # UI-REORG s1/s3: in the daemon's Settings the panel follows the Settings switch: ITS radio
                     "daemon_params": service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
-                        else _dp_rid(stack.id, _live_radios, _inst))),
+                        else _dp_rid(stack.id, _live_radios, _view_inst))),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
                     # K5: any instance's marker, with that instance's own button; not twice beside its settings view
@@ -2315,7 +2315,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     def _dp_rid(stack_id: str, radios: list, inst=None) -> str:
         """The radio a stack's daemon panel shows and saves. The daemon's own: the page radio, else its first enabled
-        radio of `radios` (view_radios). A client stack's: the radio of `inst`, its instance on the page radio, when the
+        radio of `radios` (view_radios). A client stack's: the radio of `inst`, the instance its Settings show, when the
         stack can run there, else its first radio able to run it. Never a band's."""
         if service._is_daemon_target(stack_id):
             return _view_rid(stack_id, "") or (radios[0][0] if radios else "")

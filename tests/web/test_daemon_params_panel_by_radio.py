@@ -156,3 +156,26 @@ def test_the_entry_shows_the_page_radio_or_the_stacks_own_when_that_one_cannot_r
     page = parse(web(system=FakeSystem().system).get(f"/stacks?dp={stack_id}&radio={page_radio}").get_data(as_text=True))
     forms = page.find("form", action=f"/stacks/{stack_id}/daemon-params")
     assert [page.within(f).field_default("radio") for f in forms] == [shown]
+
+
+@pytest.mark.parametrize("query, shown", [("", "r6"), ("&radio=r4", "r6"), ("&radio=r5", "r5")])
+def test_the_entry_shows_the_radio_the_stack_runs_on_when_the_page_names_none_it_can_run_on(web, tmp_path, query, shown):
+    # the same radio as the stack's Settings beside it
+    import subprocess
+    import sys
+
+    from lhpc.core.services import ControllerService
+    radios_fixture.write(tmp_path, (radios.Radio("r4", "low", "uputronics", "433", ce="ce0"),
+                                    radios.Radio("r5", "high", "uputronics", "868", ce="ce1"),
+                                    radios.Radio("r6", "stick", "meshstick-1262", "868", usb_serial="MS654321")))
+    svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
+    stack = svc.stack("meshcore")
+    proc = subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True)
+    try:
+        assert svc._lifecycle().record_launch(stack, stack.main_component, proc.pid, band="868", extra={"rid": "r6"})
+        page = parse(web(system=FakeSystem().system).get(f"/stacks?dp=meshcore{query}").get_data(as_text=True))
+    finally:
+        proc.kill()
+        proc.wait(timeout=5)
+    (form,) = page.find("form", action="/stacks/meshcore/daemon-params")
+    assert page.within(form).field_default("radio") == shown
