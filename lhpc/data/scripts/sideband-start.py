@@ -14,6 +14,9 @@ def enable(config_dir, plugins_dir):
     if not (os.path.isfile(os.path.join(config_dir, "app_storage", "primary_identity")) and os.path.isfile(path)):
         from sbapp.sideband.core import SidebandCore
         SidebandCore(None, config_path=config_dir, is_daemon=True, load_config_only=True)
+    # It can hold passphrases: owner-only, also when nothing below changes it; a stricter mode stays.
+    mode = (os.stat(path).st_mode & 0o600) or 0o600
+    os.chmod(path, mode)
     with open(path, "rb") as fh:
         config = msgpack.unpackb(fh.read())
     folder = config.get("command_plugins_path")
@@ -22,8 +25,7 @@ def enable(config_dir, plugins_dir):
     elif folder == plugins_dir or not folder.endswith("/state/sideband/plugins"):
         return                                   # set already, or the user's own folder
     config["command_plugins_path"] = plugins_dir  # also replaces the path a backup of another runtime root brought
-    # It can hold passphrases: owner-only (a stricter mode stays), replaced whole or not at all, no copy left behind.
-    mode = (os.stat(path).st_mode & 0o600) or 0o600
+    # Replaced whole or not at all, no copy left behind.
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="sideband_config.")
     try:
         with open(fd, "wb") as fh:
