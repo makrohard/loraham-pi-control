@@ -135,7 +135,8 @@ def test_every_daemon_consumer_names_the_same_pin():
 
 def test_platformio_version_agrees_across_the_manifest_and_the_stack_pages_repeat_none():
     # PlatformIO is a pip pin (no source pin_commit), written into each managed-tool install step and its
-    # announce line: a version move must move every one of them. A number on a stack page would stay behind.
+    # announce line: a version move must move every one of them. A number on a stack page, of
+    # PlatformIO, pycryptodomex or the Meshtastic CLI, would stay behind.
     steps = [step for st in _manifest()["stack"] for comp in st.get("component", [])
              for step in comp.get("build_steps", [])
              if any(str(a).startswith("platformio==") for a in step.get("argv", []))]
@@ -148,7 +149,8 @@ def test_platformio_version_agrees_across_the_manifest_and_the_stack_pages_repea
         found |= named
     for page in ("docs/stacks/meshcom.md", "docs/stacks/meshtastic.md"):
         text = (_REPO / page).read_text()
-        assert "PlatformIO" in text and not re.search(r"PlatformIO\W+\d", text), f"{page} repeats a PlatformIO version"
+        repeated = re.search(r"(?i)(platformio\W+|(pycryptodomex|meshtastic)==)\d", text)
+        assert "PlatformIO" in text and not repeated, f"{page} repeats a version the manifest pins: {repeated}"
     assert len(found) == 1, f"split PlatformIO version across the manifest: {sorted(found)}"
 
 
