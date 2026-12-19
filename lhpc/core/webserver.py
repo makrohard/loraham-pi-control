@@ -1,19 +1,8 @@
-"""Production webserver orchestration: Nginx (TLS + mTLS + CIDR, the only TCP listener)
-in front of Waitress over a protected Unix socket.
+"""The production webserver: nginx (TLS, client certificates, source addresses) in front of Waitress on a Unix socket.
 
-This module owns:
-  * nginx config GENERATION from FIXED templates + already-validated typed data only
-    (injection-resistant: every dynamic value is a `WebserverConfig` field that passed
-    `validators`, or a fixed LHPC-owned runtime path);
-  * the access-mode / allowed-CIDR POLICY (three modes; real $remote_addr; strip untrusted
-    forwarded headers; loopback vs remote);
-  * `nginx -t` VALIDATION before any activation (through the injected System.runner);
-  * the exposure-policy gate (remote needs >=1 CIDR; 0.0.0.0/0 needs elevated confirmation).
-
-It does NOT enable or install systemd units (that is `service_webserver.py`'s `systemctl --user enable --now`); its only systemctl use is `restart()` (`systemctl --user restart lhpc-nginx.service`, operator context only) plus `is-active` queries and it does NOT decide, from
-desired config, that anything is active — effective/exposed truth lives in state/webserver.json
-(the verification evidence, written by `verify()` / `record_applied()` below). Nginx reload/activation proof also lives
-in the service layer.
+Here: the exposure policy, the nginx config (a fixed template, filled with validated settings and fixed LHPC paths), its
+`nginx -t` check, reload and restart, and the evidence file state/webserver.json. The saved settings do not prove that
+something is active: that comes from the evidence file and from /proc. `service_webserver.py` enables the systemd unit.
 """
 
 from __future__ import annotations
@@ -36,12 +25,10 @@ NGINX_PID = ("state", "run", "nginx.pid")
 NGINX_TEMP = ("state", "run", "nginx")
 _ERR_LOG = ("logs", "nginx-error.log")
 _ACC_LOG = ("logs", "nginx-access.log")
-# Static "not responding" page nginx serves on a 502/503/504 — for the console (e.g. during a
-# self-update when
-# the Waitress upstream is briefly gone) — no JS, no upstream, so it always renders.
+# The static page nginx serves on a 502/503/504, e.g. while a self-update restarts the console. It comes from disk, so
+# it renders without the upstream.
 _UPDATING_PAGE = ("config", "nginx", "_lhpc_updating.html")
-# The console's proxy body after `proxy_pass`, shared by `location /` and the ungated ca.crt block so
-# both send the same Host and evidence headers.
+# What follows `proxy_pass` in the console's location blocks: each sends the same Host and evidence headers.
 _PROXY_TO_APP = """            proxy_http_version 1.1;
             proxy_set_header Host $host;
 
@@ -62,8 +49,7 @@ _NGINX_VALIDATE_TIMEOUT_S = 15.0
 # limit against a frozen start, not a speed check; every start and restart of the unit uses it.
 NGINX_START_TIMEOUT_S = 120.0
 
-# Declared SYSTEM (apt) dependencies of the production webserver. LHPC never installs system
-# packages itself — each is surfaced with the exact operator command (matching deps.py's model).
+# System (apt) packages the production webserver needs: LHPC shows the command, the operator runs it.
 NGINX_INSTALL_CMD = "sudo apt install -y nginx"
 SYSTEM_DEPS = (
     {"name": "nginx", "install": NGINX_INSTALL_CMD,
@@ -87,9 +73,8 @@ def _is_loopback_bind(bind: str) -> bool:
 
 
 def plan_exposure(cfg: WebserverConfig) -> dict:
-    """Pure policy evaluation of a DESIRED config (no side effects). Returns a dict describing
-    whether remote exposure is permitted and what confirmation strength it needs. The caller
-    (CLI/GUI) enforces the confirmation; this never mutates or activates anything."""
+    """Judge a wanted console config, without side effects: `problems` refuse it, `danger` ("none", "normal",
+    "elevated") is the confirmation it needs. The caller asks for that confirmation."""
     problems: list = []
     bind_is_remote = not _is_loopback_bind(cfg.bind)
 
@@ -111,8 +96,7 @@ def plan_exposure(cfg: WebserverConfig) -> dict:
     public = cidr_set_is_public(cfg.allowed_cidrs)
     no_auth = cfg.access_mode == "no-auth"
     cleartext = cfg.scheme == "http"
-    # Remote + (public | no client auth | unencrypted http) each demand the strong phrase — mirror
-    # plan_stack_exposure so the console and a per-stack proxy elevate on the same conditions.
+    # Each of them needs the strong phrase, as in plan_stack_exposure.
     danger = "elevated" if (public or no_auth or cleartext) else "normal"
     return {"remote": True, "problems": problems, "danger": danger,
             "public": public, "cidrs": list(cfg.allowed_cidrs),
@@ -120,10 +104,9 @@ def plan_exposure(cfg: WebserverConfig) -> dict:
 
 
 def plan_stack_exposure(swc, console_port: int, other_ports=(), owners=None) -> dict:
-    """Policy evaluation of ONE stack's desired web-UI proxy. Mirrors `plan_exposure`:
-    `problems` refuse the save outright; `danger` selects the confirmation strength. Pure: with
-    `owners` (listeners.owner_map, built once by the caller) every stack listener on the port is an
-    owner too, named in the refusal with the lowest free port at or above it (B1b C)."""
+    """Judge one stack page's wanted proxy, as `plan_exposure` does for the console. With `owners`
+    (`listeners.owner_map`) a stack listener on the port is a problem too, named with the lowest free port at or above
+    it."""
     from .config import STACKWEB_MIN_PORT
     problems: list = []
     if not swc.enabled:                          # port 0 = not proxied; nothing to police
@@ -165,16 +148,10 @@ def plan_stack_exposure(swc, console_port: int, other_ports=(), owners=None) -> 
 
 
 def cidr_set_is_public(cidrs) -> bool:
-    """Does the SET of allowed CIDRs cover an entire address family?
+    """Do the allowed CIDRs together cover a whole address family?
 
-    Per-entry `/0` checking is not enough: `0.0.0.0/1` + `128.0.0.0/1` is the whole IPv4
-    internet, yet neither entry is a default route, so an allow-list of the two read as a
-    restricted LAN. `collapse_addresses` merges adjacent ranges, so the union is judged rather
-    than the individual entries. Each family is judged on its own — an allow-list that opens all
-    of IPv6 is public even if its IPv4 half is narrow.
-
-    Unparseable entries are skipped: CIDRs are validated where they are saved, and treating a
-    typo as "the whole internet" here would flag a config that never reaches nginx."""
+    `0.0.0.0/1` + `128.0.0.0/1` is the whole IPv4 internet, though neither is a /0: the merged set is judged, each
+    family on its own. An entry that does not parse is skipped: CIDRs are validated where they are saved."""
     fams: dict[int, list] = {4: [], 6: []}
     for c in cidrs or ():
         try:
@@ -213,23 +190,22 @@ def port_exposure(bind_value: str) -> tuple[str, str]:
 
 
 def single_bind(scopes) -> str:
-    """The ONE bind address of a port's live listener scopes ("*" = a wildcard), "" for none or several (U3, K2)."""
+    """The one bind address of a port's live listener scopes ("*" = a wildcard), "" for none or several."""
     addrs = {s["addr"] for s in scopes}
     return addrs.pop() if len(addrs) == 1 else ""
 
 
 def bind_fields(scopes, live: bool) -> dict:
-    """A raw row's `bind` (single_bind, of a live listener only) and `binds`: every address of a port that listens on
-    several ("0.0.0.0, 127.0.0.1", "*" named as its wildcard), so the one row with the worst verdict of them names each
-    (G2-UIU3-R3); [] for one address or none."""
+    """A raw row's `bind` (`single_bind`, "" without a live listener) and `binds`: every address when the port listens
+    on several ("*" as the wildcard it stands for), else []."""
     wild = "0.0.0.0" if any(s["addr"] == "*" and s.get("family") != "ipv6" for s in scopes) else "::"
     addrs = sorted({wild if s["addr"] == "*" else s["addr"] for s in scopes}) if live else []
     return {"bind": single_bind(scopes) if live else "", "binds": addrs if len({s["addr"] for s in scopes}) > 1 else []}
 
 
 def raw_link(stack, comp, inst, pages) -> dict:
-    """A raw-port row's label and link (U3, K2): "<stack> @rN", linked to the page of the same component on that radio,
-    else to that radio's Settings; a row with no attributed instance gets no radio (none is invented, G2-B3)."""
+    """A raw-port row's label "<stack> @rN" and its link: the page of the same component on that radio, else the stack's
+    Settings. Without a radio the label is the stack's name."""
     rid = commands.own_rid(inst)
     page = next((p for p in pages if rid and p.component_id == comp.id and p.page_id.partition("@")[2] == rid), None)
     return {"name": f"{stack.name} @{rid}" if rid else stack.name, "rid": rid, "component": comp.id,
@@ -237,32 +213,21 @@ def raw_link(stack, comp, inst, pages) -> dict:
 
 
 def home_rows(rows: list, insts, started: bool = True) -> list:
-    """One stack's Home Webserver box rows (U3, PLAN-UI-v5 K2): its page rows (`kind="stack"`), then its
-    raw-port rows (`kind="port"`).
+    """One stack's rows of the home page's webserver box: its pages (`kind="stack"`), then its raw ports
+    (`kind="port"`).
 
-    - A page row stays while its instance runs (`insts`: the running instances, None = unknown). An unknown
-      running set, and a page without a radio, keep the rule from before (every page of a started stack).
-    - A page row of an instance that does not run stays while its own listener is up (G2-PRELAND7B10 §UI-U3): its
-      proxy listens (`live`, also a disable-pending one) or its direct upstream is not absent. It is marked
-      `stopped`. Only a not-running instance's row with nothing listening goes.
-    - A stack that is not `started` runs no instance: only its page rows with a listener up (marked `stopped`) and
-      its raw rows whose listener is not absent stay, so a live socket still counts in the security pill
-      (SECOND-READ-CODE-UI-U3-DELTA-v1 N1).
-    - `rows` holds a raw row for EVERY instance, running or not (G2-PRELAND7B10-R2 §UI-U3); the running state only
-      labels them. A running instance's raw row (and a started stack's radio-less one) stays; any other stays while
-      its listener is not absent, marked `stopped` where the running set is known. Rows go only as EQUAL verified
-      listeners (G2-UIU3-R3): same component, bind address, port, scope and verdict; the one kept is a running
-      instance's, else a stopped one's, else the radio-less fallback's. A fallback row only adds: an unverified one,
-      or one with another verdict, never stands for a verified row.
-    - A not-proxied page row and a raw row that are the SAME effective listener — component + radio + the live
-      socket's bind address + port (G2-N2; the Zero's meshcom@r1 :18083 was listed twice) — show as one line.
-      Only a live, verified, single-address listener merges: a raw row's `bind` is "" otherwise (absent,
-      unverified, or two bind addresses on the port). Both rows read the same port from the same listener
-      snapshot, so the raw row's bind address is the page's too.
-    - Every raw row stays in the list, so the security pill still counts it: a merged one is marked `merged`, its
-      page row names it by `raw_key`, and the adapter attaches it. Only a not-running instance's raw row with its
-      listener confirmed absent goes (an absent listener counts for nothing in the pill, security_pill), and the
-      EQUAL duplicate of a kept verified row (the same verdict, counted once)."""
+    - `insts` are the running instances, None = unknown; a stack that is not `started` runs none. A row without a radio
+      counts as running while the stack is started.
+    - A page stays while its instance runs or that is unknown. Else it stays, marked `stopped`, while its proxy is
+      `live` or its direct upstream is not absent.
+    - A raw port stays while its instance runs. Else it stays while its listener is not absent, marked `stopped` unless
+      the running set is unknown: an open socket must still count in the security pill.
+    - Raw ports of equal listeners (component, bind address, port, scope, verdict) are one row: one that is not
+      `stopped` first, then one with a radio. Another verdict keeps its own row.
+    - A page without a proxy and the raw port of the same listener (component, port, radio) show as one line: the raw
+      row is marked `merged`, the page names it in `raw_key`. The raw row stays in the list, so the security pill counts
+      it.
+    - Only a raw row with a `bind` is folded or merged: "" is absent, unverified or on several addresses."""
     running = set() if not started else None if insts is None else {i.rid for i in insts} | {""}
     pages = []
     for r in (r for r in rows if r["kind"] == "stack"):
@@ -276,7 +241,7 @@ def home_rows(rows: list, insts, started: bool = True) -> list:
     kept = {""} if running is None else running        # raw rows kept whatever their listener
     ports = [r if r["rid"] in kept or running is None else {**r, "stopped": True}
              for r in rows if r["kind"] == "port" and (r["rid"] in kept or r["live_scope"] != "absent")]
-    # EQUAL verified listeners are one row: a running instance's, else a stopped one's, else the radio-less fallback's
+    # Equal listeners are one row: one that is not stopped first, then one with a radio.
     keyed = [((r["component"], r["bind"], r["port"], r["live_scope"], r["exposure"]["level"], r["exposure"]["label"]), r)
              for r in ports]
     best: dict = {}
@@ -299,24 +264,14 @@ _AUTH_LABEL = {"no-auth": "no-auth", "local-open-remote-auth": "remote-auth",
 
 def posture(*, local: bool, public: bool, access_mode: str, has_cidrs: bool = True,
             scheme: str = "https", firewall_contained: bool | None = None) -> dict:
-    """SECURITY posture for the FIRST webserver/proxy summary pill — the same meaning for the controller
-    console and every per-stack proxy. The RUNNING (second) pill is context-specific and computed by the
-    caller (see monitor_view / stack_web_view).
+    """The security state of one listener, the console's or a stack proxy's, as pill levels ("ok", "warn", "bad").
 
-    `public` means "all source addresses allowed" (0.0.0.0/0), NOT merely a non-loopback bind (that is
-    `exposed`). `has_cidrs` is whether ANY allowed source CIDR is set. Tri-state `sec_level` →
-    pill-bad / pill-warn / pill-ok:
-      - "bad"  (red)    — reachable off loopback with NO auth (unauthenticated remote access);
-      - "warn" (yellow) — authenticated but bound to ALL source addresses (public 0.0.0.0/0), OR
-                          off loopback with NO allowed CIDRs at all (an unappliable desired state);
-      - "ok"   (green)  — loopback (any auth), or LAN-restricted with auth.
-
-    `iface` labels the exposure: Local (loopback), LAN (off-loopback, restricted CIDRs), All interfaces
-    (off-loopback, public 0.0.0.0/0), or unset (off-loopback with no CIDRs — not appliable)."""
+    `public`: all source addresses are allowed, not merely a non-loopback bind. `has_cidrs`: an allowed range is set.
+    `iface` is Local (loopback), LAN, All interfaces (`public`) or unset (off loopback without a range). Each item has
+    its own level, so a good one does not hide a bad one; `sec_level` is the worst of them."""
     auth = _AUTH_LABEL.get(access_mode, access_mode)
     exposed = not local
-    # FAIL CLOSED on an unrecognized access mode: only the two explicit auth modes count as authenticated,
-    # so a typo / future / hand-edited value never renders a green "authenticated" pill.
+    # An unknown access mode (a typo, a hand edit) counts as not authenticated.
     authed = access_mode in ("local-open-remote-auth", "auth-everywhere")
     if local:
         iface = "Local"
@@ -325,39 +280,25 @@ def posture(*, local: bool, public: bool, access_mode: str, has_cidrs: bool = Tr
     elif has_cidrs:
         iface = "LAN"
     else:
-        iface = "unset"           # off loopback, no CIDRs — plan_exposure refuses it; never reaches nginx
-    # A VERIFIED firewall that provably restricts this listener softens the unauthenticated case
-    # from red to yellow — reachable, but only from the allowed sources. It softens ONLY this
-    # dimension: `scheme_level` below still reds remote cleartext http, and `max()` keeps it.
+        iface = "unset"           # off loopback, no CIDRs: plan_exposure refuses it
+    # A verified firewall that limits the listener makes "no authentication" yellow instead of red: reachable, but only
+    # from the allowed sources. Remote cleartext http stays red (`scheme_level`).
     contained = firewall_contained is True and exposed and not authed and not public and has_cidrs
     if exposed and not authed:
         sec_level = "warn" if contained else "bad"
     elif exposed and authed and (public or not has_cidrs):
-        # public 0.0.0.0/0, or a remote intent with no CIDRs at all — the pill must AGREE with the
-        # "no allowed source CIDR" warning shown right below it, not read green.
+        # Every address is allowed, or no range is set (`exposure_warnings` warns about that one).
         sec_level = "warn"
     else:
         sec_level = "ok"
-    # The summary is rendered as ONE PILL PER ITEM (auth · iface · URL · running), each coloured on its
-    # OWN dimension so a green item never masks a red neighbour:
-    #   auth_level   — authenticated -> green; unauthenticated & reachable off loopback -> red
-    #                  (unauth remote); unauthenticated but loopback-only -> green (safe, local).
-    #   iface_level  — Local/LAN (loopback or restricted CIDRs) -> green; All interfaces (0.0.0.0/0)
-    #                  or unset (off loopback, no CIDRs — not appliable) -> yellow.
-    #   scheme_level — https -> green; http on loopback -> yellow; http off loopback (remote
-    #                  cleartext) -> red.
-    # The no-auth verdict lives in TWO places — here and `sec_level` above — and `max()` below
-    # takes the worst, so softening only one of them would be silently undone.
+    # `sec_level` above holds the verdict on missing authentication too, and the worst wins: soften both or neither.
     auth_level = "ok" if (authed or local) else ("warn" if contained else "bad")
     iface_level = "warn" if iface in ("All interfaces", "unset") else "ok"
     scheme_level = "ok" if scheme == "https" else ("warn" if local else "bad")
-    # `sec_level` stays the WORST across the dimensions (kept for non-pill consumers/back-compat).
     _rank = {"ok": 0, "warn": 1, "bad": 2}
     sec_level = max(sec_level, auth_level, iface_level, scheme_level, key=_rank.__getitem__)
-    # WHY this row is yellow, resolved HERE and carried — so the summary can aggregate without
-    # re-reading firewall state. Only "unauthenticated but verified source-restricted" earns the
-    # `lan-exposed` wording; every other yellow (local cleartext http, authenticated-but-public,
-    # an unappliable no-CIDR intent) is a different fact and must read as a generic review.
+    # Why it is yellow: `restricted_noauth` is only a listener without authentication that a verified firewall limits,
+    # any other yellow is a `review`.
     warn_reason = "restricted_noauth" if (contained and sec_level == "warn") else (
         "review" if sec_level == "warn" else "")
     return {"iface": iface, "auth": auth, "sec_level": sec_level, "scheme": scheme,
@@ -367,27 +308,18 @@ def posture(*, local: bool, public: bool, access_mode: str, has_cidrs: bool = Tr
 
 def posture_for(desired: dict, applied: dict | None, live_scope: str,
                 firewall_contained: bool | None = None) -> dict:
-    """`posture()` for a listener, resolved against what is ACTUALLY live.
+    """`posture()` of a listener from what is live, not from what is saved.
 
-    SAVING IS NOT APPLYING. Every field the summary pill colours — bind, scheme, access mode,
-    allowed CIDRs — is written by a Save and only takes effect at Apply, while the old nginx keeps
-    serving the OLD policy on the OLD socket. Colouring a live listener with the saved policy
-    therefore turns "I intend to lock this down" into "it is locked down": narrowing the bind,
-    adding client auth, switching to https or tightening the CIDR list each read safer immediately,
-    before a single byte reached nginx. So:
+    A saved change takes effect at Apply. Until then nginx serves the old policy, so colours from the saved one could
+    show a listener as safe that is not.
 
-      * nothing live (`absent`) — the pill describes DESIRED config. There is no listener to
-        misrepresent, and intent is all there is to show;
-      * live LOOPBACK — local, whatever any policy says: the socket cannot be reached off-box.
-        Auth/scheme still come from the applied policy, which describes that same live listener;
-      * live EXPOSED — the APPLIED policy, never the saved one;
-      * live EXPOSED with NO recorded applied policy (never applied, or the record is old or
-        malformed) — nothing is known about what protects it, so fail closed: unauthenticated,
-        no source restriction, never green. One Apply records it and the pill recovers.
+      * `exposed`: the applied policy. Without one nothing is known: no authentication, no ranges, so red. An
+        Apply records one.
+      * `loopback`: local, whatever a policy says; access mode and scheme are the applied ones, else the saved ones.
+      * else (`absent`, unknown): the saved settings, there is no listener to misjudge.
 
-    `desired`/`applied` are the plain field dicts described in `applied_snapshot_of`. An
-    independently live-verified firewall containment may still soften the applied verdict — that
-    is evidence about the running socket, not about saved intent."""
+    `applied`: one listener's fields from `applied_snapshot_of`. A verified firewall may soften the applied verdict: it
+    is evidence about the running socket."""
     if live_scope == "loopback":
         pol = applied or {}
         return posture(local=True, public=False,
@@ -399,12 +331,8 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
                        access_mode=desired["access_mode"], has_cidrs=desired["has_cidrs"],
                        scheme=desired["scheme"], firewall_contained=firewall_contained)
     if not applied:
-        # `access_mode="unknown"` is not one of the two authenticated modes, and `has_cidrs=False`
-        # renders the iface as "unset" — the honest "we cannot say" state, which is red.
-        # `firewall_contained` is withheld here ON PURPOSE, not by oversight: containment softens
-        # "unauthenticated but source-restricted", and with no applied policy we do not know
-        # whether this listener is authenticated at all. (posture() would drop it anyway on
-        # has_cidrs=False — do not rely on that coincidence.)
+        # Nothing is known about this listener: "unknown" is not authenticated, no CIDRs reads "unset". The firewall is
+        # left out on purpose: it softens "no authentication", and whether there is any is not known here.
         return posture(local=False, public=False, access_mode="unknown", has_cidrs=False,
                        scheme=desired["scheme"])
     return posture(local=False, public=bool(applied.get("public")),
@@ -415,21 +343,14 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
 
 
 def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
-    """The policy that was just ACTIVATED in nginx — the console's and every enabled proxy's.
-
-    Recorded ONLY by the Apply path, and only after the config was promoted, the reload/restart
-    succeeded AND the listener-match gate passed. `verify()` never writes it: validating the
-    desired config proves it COULD be loaded, not that it IS. The saved config and this record
-    differ exactly in the saved-but-not-applied window that `posture_for` exists to render
-    honestly."""
+    """The policy of the console and of each enabled proxy, in the form `record_applied` stores."""
     return {
         "console": {"bind": cfg.bind, "port": int(cfg.port), "scheme": cfg.scheme,
                     "access_mode": cfg.access_mode,
                     "allowed_cidrs": list(cfg.allowed_cidrs),
                     "public": cidr_set_is_public(cfg.allowed_cidrs)},
         "proxies": [{"stack_id": p.swc.stack_id, "mode": p.swc.mode,
-                     # Bind semantics, as the renderer emits them: a proxy listens 0.0.0.0 when
-                     # remote and 127.0.0.1 when local (see `_stack_blocks`).
+                     # the address `_stack_blocks` makes the proxy listen on
                      "bind": "0.0.0.0" if p.swc.remote else "127.0.0.1",
                      "remote": bool(p.swc.remote), "port": int(p.swc.port),
                      "scheme": p.swc.scheme, "access_mode": p.swc.access_mode,
@@ -441,11 +362,8 @@ def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
 
 
 def read_applied(paths: Paths) -> dict:
-    """The last ACTIVATED policy from the existing evidence file, or `{}`.
-
-    `{}` means UNKNOWN — missing, written by an older version, or structurally wrong — and an
-    unknown policy behind a live exposed listener must never read green (`posture_for`). No new
-    state file: this rides in the evidence `verify()` already writes."""
+    """The policy nginx was last proven to run, or {}: no record, or one that is not well-formed. {} means unknown, and
+    `posture_for` shows an exposed listener with an unknown policy red."""
     snap = read_evidence(paths).get("applied_snapshot")
     if not isinstance(snap, dict):
         return {}
@@ -463,15 +381,14 @@ def applied_proxy(applied: dict, stack_id: str) -> dict:
 
 
 def record_applied(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> dict:
-    """Advance `applied_snapshot` in the evidence file. ONLY the Apply/start path calls this, and
-    only once activation is proven. A failed validate/reload/restart, and every standalone
-    `verify`, leave the previous snapshot byte-for-byte alone."""
+    """Store the policy as the one nginx runs. Call it only once the activation is proven: a config that is merely saved
+    or verified must not be recorded."""
     from . import proxy_rerender, runtime_fs
-    proxy_rerender.clear(paths)                # CO-14: this release's render is what nginx loaded
+    proxy_rerender.clear(paths)                # nginx loaded this release's config: no re-render is owed
     runtime_fs.unlink(paths, paths.under(*proxy_rerender.REPLACED))
     ev = read_evidence(paths)
     if not ev:
-        return {}                              # no evidence to amend; nothing was proven either
+        return {}                              # no evidence to add it to
     snap = applied_snapshot_of(cfg, stack_webs)
     write_evidence(paths, {**{k: v for k, v in ev.items() if k != "schema"},
                            "applied_snapshot": snap})
@@ -480,11 +397,8 @@ def record_applied(paths: Paths, cfg: WebserverConfig, stack_webs=()) -> dict:
 
 def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: str, port: int,
                       live_scope) -> list:
-    """Standing remote-exposure / auth / live-listener warnings for a webserver listener — the SAME set
-    (wording and values) for the controller console AND every per-stack proxy, so all three Monitor
-    panels read identically. `remote` = DESIRED remote exposure; `live_scope` = the /proc-observed
-    listener scope ("exposed" | "loopback" | "absent" | None). Callers may append their own extra lines
-    (e.g. the console's nginx system-dependency line, a proxy's upstream-bypass line)."""
+    """The remote-access warnings of one listener, worded the same for the console and a stack proxy. `remote`: what is
+    wanted. `live_scope`: what listens ("exposed", "loopback", "absent", None = not known). A caller may add its own."""
     w = []
     if remote and access_mode == "no-auth":
         w.append({"level": "danger", "text": "Remote access is enabled without client authentication."})
@@ -496,12 +410,11 @@ def exposure_warnings(*, remote: bool, access_mode: str, allowed_cidrs, bind: st
         elif live_scope == "loopback":
             w.append({"level": "warn", "text": "Remote exposure is enabled but the listener is still "
                                                "loopback-only — run Apply to rebind nginx to 0.0.0.0."})
-        else:            # "absent" — and `live_scope is None` (nothing proven) honestly lands here too
+        else:            # "absent", or None: nothing is proven
             w.append({"level": "warn", "text": "Remote exposure is enabled but no listener is confirmed — run "
                                                "`lhpc webserver start-service`, or apply/repair the webserver."})
     elif live_scope == "exposed":
-        # Desired disabled, but the LIVE listener is still off-loopback — the common saved-but-not-applied
-        # state. Reporting "disabled — loopback only" here would lie about what is actually reachable.
+        # Saved but not applied: the listener is still open to others, so "loopback only" would be wrong.
         w.append({"level": "warn", "text": f"Remote exposure is disabled, but the listener on port {port} "
                                            "is still exposed — run Apply to close it."})
     else:
@@ -711,15 +624,12 @@ def _stack_allow_deny(swc) -> str:
 
 
 def deny_location_regex(path: str) -> str:
-    """The nginx location regex that refuses `path` however a backend might spell it.
+    """The nginx location regex that refuses `path` however a backend may spell it.
 
-    An exact `location = P` was bypassable in two ways (reproduced against the
-    pinned openHop dashboard): CherryPy folds every punctuation character of a path segment to
-    `_` before the attribute lookup (`/api/set-mode` reaches `set_mode`), and it binds extra
-    path segments to positional handler arguments (`/api/config_export/true` exports secrets).
-    So each non-alphanumeric character of the declared path matches ANY punctuation, and an
-    optional sub-path (or trailing slash) is refused with it. A regex location beats the plain
-    `location /` prefix, so nothing else is affected."""
+    CherryPy (openHop) folds punctuation in a path segment to `_` (`/api/set-mode` reaches `set_mode`) and takes further
+    segments as arguments (`/api/config_export/true`): an exact `location = P` lets both through. So each character
+    that is not a letter or digit matches any punctuation, and a sub-path is refused too. A regex location wins over the
+    `location /` prefix."""
     base = path.rstrip("/") or "/"
     pat = "".join(ch if (ch.isalnum() and ch.isascii()) or ch == "/" else "[^A-Za-z0-9/]"
                   for ch in base)
@@ -743,12 +653,9 @@ def _stack_deny_locations(s) -> str:
         if base in seen:
             continue
         seen.add(base)
-        # Never 403: single-page dashboards (openHop's) treat a 403 on ANY call as a lost
-        # login and log the operator out the moment they touch a denied feature (on a box: the
-        # first call after login was a denied /api/update/check). Default 404: the route is
-        # simply absent and the app reports one failed feature. `deny_notice` pages answer 200
-        # with the backend's own error shape, so the dashboard keeps the login; how a page shows
-        # the error is the page's own (openHop's settings pages show a generic message).
+        # Not a 403: openHop's dashboard takes one for a lost login and logs the operator out. With the 404 one feature
+        # fails. `deny_notice` answers 200 with openHop's own error shape, so the dashboard keeps the login; how a page
+        # shows the error is the page's own.
         answer = (f"default_type application/json; return 200 '{DENY_NOTICE_BODY}';"
                   if getattr(s, "deny_notice", False) else "return 404;")
         out.append(f"        location ~ {deny_location_regex(base)} {{ {answer} }}")
@@ -985,17 +892,11 @@ def validate_config(system, conf_path: str) -> tuple:
 
 
 def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()) -> tuple:
-    """Render the nginx config to a STAGED path and `nginx -t` it. NEVER touches the live
-    config. Returns (ok, message, staged_path). On success the caller may `promote_config()`;
-    on failure the previous live config is left byte-for-byte intact.
-
-    `stack_webs` defaults to empty so every existing caller keeps rendering the console-only config."""
+    """Render the config to the staged path and check it with `nginx -t`: (ok, message, staged path). The live config is
+    not touched: the caller puts the staged one in its place with `promote_config`."""
     from . import runtime_fs
-    # Rootless nginx creates each `*_temp_path` with a SINGLE-level mkdir and writes its pid/logs
-    # under the runtime root — so their parents must already exist or `nginx -t` dies with
-    # `[emerg] mkdir() ".../state/run/nginx/body" failed`. Nothing else creates state/run/nginx, so
-    # ensure it (and the pid/log parents) here, before every validation. Persistent on disk → the
-    # systemd unit needs no runtime-dir setup of its own.
+    # nginx makes each `*_temp_path` with a single-level mkdir and writes its pid and logs under the runtime root.
+    # Without the parents `nginx -t` fails: `[emerg] mkdir() ".../state/run/nginx/body" failed`.
     runtime_fs.mkdir(paths, "state", "run", "nginx")
     runtime_fs.mkdir(paths, "logs")
     # The branded 502/503/504 fallback page nginx serves from disk (no upstream, no JS).
@@ -1006,8 +907,8 @@ def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()
     return ok, msg, staged
 
 
-# Standalone (no Jinja, no script) page nginx returns when the console upstream is briefly gone —
-# e.g. while a self-update stops+restarts lhpc-web. The user clicks the link when it is back.
+# No template, script or style sheet: what serves those may be the upstream that is down. It does not refresh on its
+# own.
 _UPDATING_PAGE_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1054,7 +955,7 @@ def promote_config(paths: Paths) -> Path:
     return paths.under(*NGINX_CONF)
 
 
-# --------------------------------------------------------------------------- reload (correction #1)
+# --------------------------------------------------------------------------- reload
 
 def _read_pid(paths: Paths):
     from . import runtime_fs
@@ -1066,9 +967,7 @@ def _read_pid(paths: Paths):
 
 
 def nginx_master_active(paths: Paths) -> bool:
-    """True iff an LHPC-owned nginx master appears to be running (pidfile present + a live
-    process for that PID). NOTE: this is a pragmatic pidfile+liveness check; a full PID-reuse
-    identity check (procident) is a hardening follow-up."""
+    """Whether the process named in nginx's pid file is alive. A pid that another process has taken over counts too."""
     pid = _read_pid(paths)
     if pid is None or pid <= 1:
         return False
@@ -1108,9 +1007,8 @@ def restart(system, paths: Paths) -> tuple:
         return "restarted", "nginx restarted"
     msg = ((r.stderr or r.stdout or "").strip().splitlines() or [""])[-1]
     if not msg:
-        # systemctl CAN fail without a word (notably when our own budget expires). Say which of
-        # the two it was and what the unit ended up as — a bare "restart failed" sent the operator
-        # to the nginx log for a problem that was never nginx's.
+        # systemctl can fail without a message, e.g. when our own time limit ends it. Say which it was and what state
+        # the unit is in: the bare "restart failed" points at nginx.
         why = (f"our restart budget of {NGINX_START_TIMEOUT_S:.0f}s expired"
                if getattr(r, "timed_out", False)
                else f"systemctl exited {r.returncode} without a message")
@@ -1119,16 +1017,15 @@ def restart(system, paths: Paths) -> tuple:
         msg = (f"{why} — the unit is now {state}"
                + ("; re-run `lhpc webserver apply` to prove the new listener"
                   if state == "active" else ""))
-    # This bus EPERM means the CALLER cannot reach the operator's
-    # user manager — either it runs as root/sudo, or inside the managed web unit (whose sandbox
-    # deliberately blocks %t/bus). The generic advice pointed at the nginx log; name the remedy.
+    # These mean that the caller cannot reach the operator's user manager: it runs as root (sudo) or inside the
+    # console's unit, whose sandbox blocks %t/bus. Name the remedy.
     if "user scope bus" in msg or "Operation not permitted" in msg:
         msg += (" — `systemctl --user` needs the operator's own session: re-run `lhpc webserver "
                 "apply` from an operator shell (not sudo/root, not the web console)")
     return "failed", msg
 
 
-# --------------------------------------------------------------------------- effective evidence (M9)
+# --------------------------------------------------------------------------- effective evidence
 
 EVIDENCE = ("state", "webserver.json")
 EVIDENCE_SCHEMA = 1
@@ -1139,9 +1036,8 @@ def _now_iso() -> str:
 
 
 def read_evidence(paths: Paths) -> dict:
-    """Fail-safe read of the last-proven EFFECTIVE evidence — the ONLY source Monitor/GET
-    renders. Absent/unsafe/malformed/wrong-schema -> {} (shown as 'unknown / not proven').
-    Never raises, never probes."""
+    """The stored evidence, or {} when it is absent, unreadable, malformed or of another schema (shown as unknown).
+    It probes nothing."""
     from . import runtime_fs
     try:
         raw = runtime_fs.read_text_regular(paths, paths.under(*EVIDENCE))
@@ -1200,15 +1096,11 @@ def console_urls(cfg: WebserverConfig) -> list[str]:
 
 
 def stack_ui_urls(swc, port: int | None = None) -> list:
-    """URLs a stack's proxied web UI ANSWERS on, most useful first — DISPLAY only.
+    """The URLs a stack's proxied web page answers on, most useful first, for display only. A `local` proxy gets no LAN
+    URL: it would not answer there.
 
-    A `local` proxy really is loopback-only, so we never hand a remote browser a LAN URL it cannot
-    reach, nor a loopback URL pretending to be reachable. `local_ip()` fail-softs to ''.
-
-    `port` overrides the desired one with the port a listener was actually found on: after a saved
-    but unapplied port move the running nginx still holds the OLD socket, and offering the new
-    number here would hand out URLs that connect to nothing. Defaults to the desired port, which
-    is the honest answer when nothing is live."""
+    `port`: the port a listener was found on. After a saved port move nginx holds the old one until Apply, and the new
+    number would connect to nothing. Without it the saved port is named."""
     if not swc.enabled:
         return []
     p = port or swc.port
@@ -1223,19 +1115,13 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
                  served_via_nginx: bool | None = None,
                  firewall_contained: bool | None = None,
                  applied_console: dict | None = None, live_port: int | None = None) -> dict:
-    """READ-ONLY status for Monitor/GET. Merges DESIRED config (intent) with EFFECTIVE evidence +
-    read-only PKI state. It never infers active/exposed from desired config, and makes NO
-    network/subprocess probe — but the console's listener SCOPE is local /proc evidence, allowed here.
+    """What the Monitor shows: the saved settings, the stored evidence and the PKI state. It makes no network or
+    subprocess probe, and the saved settings never count as proof that something is active.
 
-    `live_listener_scope` ("exposed" | "loopback" | "absent") is the freshly-read console-port scope;
-    when the caller supplies it (the GUI path does) it is authoritative, so the panel is correct
-    without a re-verify. When None, fall back to the scope persisted by the last `verify()`. It is a
-    SCOPE STRING, not a bool, on purpose: a bool collapses `loopback` and `absent`, which would make
-    "listener is still loopback-only" a lie when nginx is not running at all.
-
-    `applied_console` is the console half of the last ACTIVATED policy (see `applied_snapshot_of`)
-    and `live_port` the port the caller actually found a listener on — after a saved port move
-    that is the OLD port, and the still-live old listener is what has to be represented."""
+    `live_listener_scope`: what the caller read from /proc just now ("exposed", "loopback", "absent"); None takes the
+    scope of the last `verify()`. A string and not a bool: "absent" is not "still loopback-only".
+    `applied_console`: the console's entry of `applied_snapshot_of`. `live_port`: the port a listener was found on,
+    after a saved port move the old one."""
     ev = read_evidence(paths)
     effective = ev.get("effective", {}) if isinstance(ev.get("effective"), dict) else {}
     scope = live_listener_scope if live_listener_scope is not None else effective.get("listener_scope")
@@ -1244,20 +1130,14 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
         effective = {**effective, "remote_listener": proven, "listener_scope": scope}
     applied_console = applied_console or {}
     port = int(live_port) if live_port else int(cfg.port)
-    # Name the socket that EXISTS. With a live listener behind an applied policy, its bind/port are
-    # the applied ones — after a saved port or bind change the desired pair describes a listener
-    # nobody can reach yet, and reporting it as "remote listener active" would be a lie.
+    # With a live listener the applied bind is named: after a saved change the new one is not open yet.
     bind = cfg.bind
     if scope in ("exposed", "loopback") and applied_console.get("bind"):
         bind = applied_console["bind"]
-    # Shared remote-exposure/auth/listener warnings (identical wording+values on the console AND every
-    # per-stack proxy — see exposure_warnings). The console appends its own extra lines below.
     warnings = exposure_warnings(remote=cfg.remote_exposed, access_mode=cfg.access_mode,
                                  allowed_cidrs=cfg.allowed_cidrs, bind=bind, port=port,
                                  live_scope=scope)
-    # Declared system (apt) dependencies with their LAST-PROVEN present/absent status (from cached
-    # verify evidence — nginx presence is not re-checked here; only the listener scope, if the caller
-    # passed one, is live /proc evidence).
+    # nginx present or absent as the last verify found it, not checked here.
     checks = ev.get("checks", {})
     _st = {"ok": "present", "failed": "absent"}
     system_deps = [
@@ -1268,11 +1148,9 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
     if any(d["status"] == "absent" for d in system_deps):
         warnings.append({"level": "warn",
                          "text": f"nginx (system dependency) is not installed — {NGINX_INSTALL_CMD}"})
-    # Controller running pill: is THIS console session served THROUGH nginx (proxied), or directly by
-    # lhpc-web? It is request-scoped (nginx sets X-LHPC-Peer; the bare :8770 dev server does not), so the
-    # GUI caller supplies it. `nginx_master_active` (global) is the WRONG signal — nginx can be up on :8443
-    # while you view the raw dev server. When unsupplied (non-request callers), fall back to the console
-    # port being live (nginx owns it; lhpc-web has no TCP console listener).
+    # Does this request come through nginx, or straight from lhpc-web? Only the caller can tell (nginx sets
+    # X-LHPC-Peer): `nginx_master_active` is no answer, nginx may run while the page is opened on the dev server.
+    # Without the caller's word it is nginx when the console's port has a listener.
     via_nginx = served_via_nginx if served_via_nginx is not None else scope not in (None, "absent")
     return {
         "local_ip": local_ip(),
@@ -1283,13 +1161,10 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
             "scheme": cfg.scheme,
         },
         "effective": effective,                 # last proven; empty => unknown
-        # Live console-port scope for the compact summary pill (exposed/loopback/absent/None), and a
-        # derived drift flag (live listener disagrees with desired remote intent).
+        # of the console's port: "exposed", "loopback", "absent" or None
         "live_scope": scope,
-        # Security + running posture for the two summary pills. Security via posture(); the RUNNING pill
-        # for the CONTROLLER is: green "nginx" when this session is proxied through nginx, yellow
-        # "lhpc-web" when served directly (the raw dev server / no proxy). No grey — lhpc-web is always up
-        # while this page renders.
+        # The two summary pills: the security (`posture_for`) and what serves this request (nginx green, lhpc-web
+        # yellow).
         "posture": {
             **posture_for({"local": _is_loopback_bind(cfg.bind),
                            "public": cidr_set_is_public(cfg.allowed_cidrs),
@@ -1299,8 +1174,7 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
             "run": "nginx" if via_nginx else "lhpc-web",
             "run_level": "ok" if via_nginx else "warn",
         },
-        # The port a listener was actually found on — the OLD one while a saved port move is
-        # unapplied. `desired.port` stays untouched for the settings form.
+        # After a saved port move this is the old port until Apply; the settings form takes `desired.port`.
         "live_port": port,
         "pending": bool(scope is not None
                         and (scope == "absent" or cfg.remote_exposed != (scope == "exposed"))),
@@ -1314,24 +1188,15 @@ def monitor_view(paths: Paths, cfg: WebserverConfig, live_listener_scope: str | 
 
 def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
            probe_console: bool = False, bypassable=None, console_serving: bool = False) -> dict:
-    """Assemble the effective-state proof checklist and PERSIST it as evidence. Static + config
-    checks are proven here (deps present, CA/cert present, nginx -t valid). The console's LISTENER
-    SCOPE is proven from /proc/net/tcp (local evidence, not a network/subprocess probe); the
-    HTTPS-cert / mTLS-behaviour / revocation-enforcement checks still need a real client handshake and
-    stay 'unproven' unless run under opt-in integration. This never reports remote exposure as active
-    unless the listener is actually bound off-loopback.
+    """Check the saved config and store the result as the evidence: the settings, nginx and the key material present,
+    `nginx -t`, and the listeners from /proc. What a client sees (the certificate, client login, a revocation) needs a
+    real handshake and is not checked.
 
-    `stack_webs` MUST be the same proxy set `apply` would promote. Validating a console-only config
-    and then reporting "verified" would be a lie about a config that is never loaded.
-
-    `applied_snapshot` is CARRIED FORWARD verbatim, never recomputed here: verifying proves the
-    desired config is valid and says nothing about whether it was activated. Only the Apply path
-    advances it (`record_applied`), so a Save + Verify cycle can never make the still-running old
-    policy look like the new one.
-
-    `bypassable` (optional) decides whether a stack's off-loopback upstream really is reachable
-    around the proxy; without it any off-loopback upstream counts, which over-warns for an
-    endpoint the verified firewall provably drops."""
+    `stack_webs`: the proxies an Apply would render; with fewer, the result is about a config that is never loaded.
+    `bypassable(port)`: can the stack's upstream be reached around its proxy? Without it every off-loopback upstream
+    counts, also one that the firewall closes.
+    `probe_console`, `console_serving`: see the console check below.
+    The recorded applied policy is kept as it is: a verify proves that the config is valid, not that nginx loaded it."""
     checks: dict = {}
     prior = read_evidence(paths)
     plan = plan_exposure(cfg)
@@ -1375,17 +1240,12 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
     checks["nginx_config_valid"] = "ok" if ok else "failed"
     checks["nginx_config_message"] = msg
 
-    # Is the console actually SERVING? Everything above validates configuration and
-    # material; none of it notices that the thing nginx proxies to is dead. `verify`
-    # reported "webserver verified" with the console unit failed and every page
-    # answering 502 — a live-probing command must not give a green for that.
-    # `probe_console` only on the EXPLICIT verify: `apply` shares this function to
-    # validate the config it is about to promote, and must not gain a subprocess call
-    # (its tests pin that a reload-only apply touches systemctl not at all).
-    # `console_serving`: the caller IS the console, answering this request. That proves the console
-    # process answers, not that lhpc-web.service is active (a hand-run `lhpc web` reads green too).
-    # Inside the unit `systemctl --user` cannot answer at all: its sandbox denies the user bus
-    # (InaccessiblePaths=%t/bus %t/systemd/private), so probing there always read "failed".
+    # Does the console itself answer? nginx and its config can be fine while every page is a 502.
+    # `probe_console` asks systemctl, for an explicit verify only: an apply runs this function too, and a reload-only
+    # apply makes no systemctl call.
+    # `console_serving`: the caller is the console, answering this request. Inside its unit systemctl would read
+    # "failed", as the sandbox denies the user bus. It proves that the process answers, not that lhpc-web.service is
+    # active (a hand-run `lhpc web` reads green too).
     if console_serving:
         checks["console_running"] = "ok"
     elif probe_console:
@@ -1396,9 +1256,8 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         else:
             checks["console_running"] = "ok" if act.returncode == 0 else "failed"
 
-    # Per-stack proxy evidence, including the upstream's REAL bind scope. An upstream listening off
-    # loopback is reachable around this proxy, so its access mode protects nothing — a standing
-    # warning, never a config "failure" (nothing here can fix it).
+    # Each stack proxy, with the address its upstream really listens on. Off loopback the upstream may be reached around
+    # the proxy, whose access mode then protects nothing: a warning, not a failure of this config.
     proxies: list = []
     for p in stack_webs:
         if not p.swc.enabled:
@@ -1408,11 +1267,8 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         except (IndexError, ValueError):
             up_port = 0
         scope = listener_scope(system, up_port) if up_port else "absent"
-        # The proxy's OWN listener, same F3 rule as the console below: a bind change (local <->
-        # lan/public flips the rendered listen between 127.0.0.1 and 0.0.0.0) applied via
-        # `nginx -s reload` cannot rebind the held socket, so the old listener can survive a
-        # successful-looking reload. Desired exposure is exactly `swc.remote` (what the render
-        # binds); absent counts as not-exposed, mirroring the console check.
+        # The proxy's own listener, checked as the console's below: a reload cannot move a held socket between 127.0.0.1
+        # and 0.0.0.0, so the old listener can outlive a reload that reports success.
         own_scope = listener_scope(system, p.swc.port)
         proxies.append({
             "stack_id": p.swc.stack_id, "port": p.swc.port, "mode": p.swc.mode,
@@ -1423,8 +1279,7 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
             "bypassable": (bool(bypassable(up_port)) if bypassable is not None
                            else scope == "exposed"),
             "listener_scope": own_scope,
-            # EXACT scope required: local ⇒ "loopback", lan/public ⇒ "exposed". ABSENT always FAILS —
-            # an enabled proxy with no listener is a dead front-end, not a successful local bind
+            # Exactly the wanted scope. "absent" fails too: an enabled proxy without a listener serves nobody.
             "listener_matches": ("ok" if own_scope == ("exposed" if p.swc.remote else "loopback")
                                  else "failed"),
         })
@@ -1439,18 +1294,10 @@ def verify(system, paths: Paths, cfg: WebserverConfig, stack_webs=(),
         checks["upstream_bypass"] = "warn"        # not "failed": the managed firewall can close it
         checks["upstream_bypass_stacks"] = bypassed
 
-    # The console's listener scope IS provable here — from /proc/net/tcp (local evidence, NOT a
-    # network/subprocess probe), the same source already used for the stack-proxy upstreams above.
-    # HTTPS-cert presentation / mTLS behaviour / revocation enforcement still need a real client
-    # handshake, so they are not recorded (the note says so).
+    # The console's own listener, from /proc like the upstreams above.
     console_scope = listener_scope(system, cfg.port)         # "exposed" | "loopback" | "absent"
-    # F3: the DESIRED remote-exposure MUST match the EFFECTIVE listener EXACTLY. A bind change
-    # applied via `nginx -s reload` cannot rebind a socket the old worker still holds, so the master
-    # can keep the old (loopback) listener while reload returns success — this makes that never
-    # verify as OK. ALL THREE mismatches fail: exposed-desired but not exposed (silent exposure
-    # failure, the F3 incident), loopback-desired but exposed (residual exposure), and ABSENT in
-    # either direction — no listener at all is a dead front-end (a failed restart), never a
-    # "successful local bind".
+    # It must be exactly the wanted one. A reload cannot move a held socket between loopback and 0.0.0.0, yet it can
+    # report success. So each mismatch fails: wanted but not exposed, exposed but not wanted, and no listener at all.
     checks["remote_listener_matches"] = (
         "ok" if console_scope == ("exposed" if cfg.remote_exposed else "loopback") else "failed")
     effective = {
