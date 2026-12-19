@@ -464,7 +464,9 @@ def test_status_versions_names_a_package_in_more_than_one_version(tmp_path):
     dist("src/nomadnet", "lxmf", "1.1.1")
     dist("src/meshchat", "lxmf", "1.1.1")
     svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-    details = svc.status_versions().details
+    res = svc.status_versions()
+    assert res.ok, res
+    details = res.details
     line = next(d for d in details if d.strip().startswith("nomadnet "))
     assert line.endswith(" rns=1.5.4 lxmf=1.1.1"), line
     assert next(d for d in details if d.strip().startswith("sideband ")).endswith(    # rule-10: selects a component's line; its versions are compared below
