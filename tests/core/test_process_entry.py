@@ -94,7 +94,7 @@ def test_a_process_that_is_not_the_component_is_not_matched(tmp_path, cid, comp,
 def test_control_the_components_own_argv_still_matches(tmp_path, cid, comp, stack, other, real):
     # control (passes before and after the fix): the real argv, unrecorded, is still the component
     cr, state, named = _seen(_svc(tmp_path, _own(tmp_path, comp, real)), stack, comp)
-    assert cr.outcome is Outcome.MANUAL_REQUIRED and cr.summary.endswith(f"kill {NO_PID}"), cr.summary
+    assert cr.outcome is Outcome.MANUAL_REQUIRED and f" {NO_PID}" in cr.summary, cr.summary
     assert state in (RunState.RUNNING, RunState.DEGRADED)
     assert named
 

@@ -1220,15 +1220,15 @@ def unclaimed_pids(svc, comp, table=None, procs=None) -> list:
 
 def orphan_note(svc, comp, inst, own_pid=None) -> str:
     """K8 (G1-K8A 5/6, -RE 6): what a named stop of `inst` reports about unclaimed processes of `comp`'s spec, ""
-    when there are none. Another radio able to run the stack on `inst`'s band makes such a process's radio unknown:
-    it is named for checking, never with a kill instruction."""
+    when there are none. Another radio able to run the stack, on any band, makes such a process's radio unknown: it is
+    named for checking, never with a kill instruction."""
     pids = [p for p in unclaimed_pids(svc, comp) if p != own_pid]
     if not pids:
         return ""
     head, rids = "a matching process is running but no instance claims it — ", \
-        radios_able(svc, svc.stack_of(comp.id) or comp.id, inst.band)
+        radios_able(svc, svc.stack_of(comp.id) or comp.id)
     if len(rids) > 1:
-        return head + (f"its radio is unknown ({inst.band} MHz has {', '.join(rids)}): check pid "
+        return head + (f"its radio is unknown ({', '.join(rids)} can run it): check pid "
                        f"{' '.join(map(str, pids))} and stop it yourself if it is {inst.rid}'s")
     return head + f"stop it yourself: kill {' '.join(map(str, pids))}"
 

@@ -1,6 +1,7 @@
 """K8 (found by the web lane on 6f005b4a): a named instance stop never reports success over a process of the spec that
 no instance claims. A kiss started by an older LHPC (its 0.13 band socket in the argv, no record) is no instance's;
 `stop kiss@r1` matched nothing and said stopped, while the bare form refused MANUAL_REQUIRED and offered a kill."""
+import pytest
 import radios_fixture
 
 from lhpc.core import instances
@@ -11,8 +12,8 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 
-def _svc(tmp_path, table):
-    radios_fixture.write(tmp_path, radios_fixture.RADIOS)
+def _svc(tmp_path, table, radios=radios_fixture.RADIOS):
+    radios_fixture.write(tmp_path, radios)
     return ControllerService(system=FakeSystem(cmdlines_data=table).system, paths=Paths(runtime_root=tmp_path))
 
 
@@ -28,7 +29,7 @@ def _stop_outcome(svc):
 
 def test_k8_a_named_stop_over_an_unclaimed_old_argv_is_manual_required(tmp_path):
     plain = _svc(tmp_path, {})
-    svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", "/tmp/loradata433.sock"])})
+    svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", "/tmp/loradata433.sock"])}, [radios_fixture.R1])
     cr = _stop_outcome(svc)
     assert cr.outcome is Outcome.MANUAL_REQUIRED and cr.summary.endswith("stop it yourself: kill 300"), cr.summary
 
@@ -47,7 +48,7 @@ def test_k8_an_own_stop_beside_an_unclaimed_old_argv_is_manual_required(tmp_path
     from lhpc.core.lifecycle import Lifecycle
     from lhpc.core.outcomes import CompResult
     plain = _svc(tmp_path, {})
-    svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", "/tmp/loradata433.sock"])})
+    svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", "/tmp/loradata433.sock"])}, [radios_fixture.R1])
     monkeypatch.setattr(Lifecycle, "stop", lambda self, comp, **kw: CompResult(
         component=comp.id, action="stop", outcome=Outcome.STOPPED, summary="stopped", pid=200))
     cr = _stop_outcome(svc)
@@ -55,13 +56,13 @@ def test_k8_an_own_stop_beside_an_unclaimed_old_argv_is_manual_required(tmp_path
     assert "stopped;" in cr.summary and "no instance claims it" in cr.summary and "kill 300" in cr.summary, cr.summary
 
 
-def test_g1_k8a_re_an_orphan_of_a_shared_band_is_named_for_checking_never_killed(tmp_path):
-    # r1 and r2 both on 433: a 0.13 kiss on 433's socket may be either radio's; kiss@r1's stop names it to check
-    plain = _svc(tmp_path, {})
-    radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))
-    svc = ControllerService(system=FakeSystem(cmdlines_data={300: _tnc_argv(plain, ["--data-socket", "/tmp/loradata433.sock"])}).system,
-                            paths=Paths(runtime_root=tmp_path))
+@pytest.mark.parametrize("radios, band", [((radios_fixture.R1, radios_fixture.R2), "433"), (radios_fixture.RADIOS, "868")],
+                         ids=["r2_on_the_same_band", "r2_on_the_other_band"])
+def test_an_unclaimed_process_another_radio_may_run_is_named_for_checking_never_killed(tmp_path, radios, band):
+    # an old kiss may be r1's or r2's, whatever band r2 is on: kiss@r1's stop names it to check
+    plain = _svc(tmp_path, {}, radios)
+    svc = _svc(tmp_path, {300: _tnc_argv(plain, ["--data-socket", f"/tmp/loradata{band}.sock"])}, radios)
     cr = _stop_outcome(svc)
     assert cr.outcome is Outcome.MANUAL_REQUIRED and "kill" not in cr.summary, cr.summary
-    assert cr.summary.endswith("its radio is unknown (433 MHz has r1, r2): check pid 300 and stop it yourself if it is "
+    assert cr.summary.endswith("its radio is unknown (r1, r2 can run it): check pid 300 and stop it yourself if it is "
                                "r1's"), cr.summary
