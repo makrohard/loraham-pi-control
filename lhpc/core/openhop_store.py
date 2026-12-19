@@ -381,11 +381,13 @@ def password_view(svc, comp, inst) -> dict | None:
     try:
         value = read(svc, ["repeater.security.admin_password"], inst).get(
             "repeater.security.admin_password") or None
-        reason = "" if value else "not set in openHop's config file"
+        exists, reason = value is not None, "" if value else "not set in openHop's config file"
+        if isinstance(value, dict):
+            value, reason = None, "stored hashed by openHop; set a new one in its dashboard"
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        value, reason = None, f"openHop's config file is unreadable ({exc})"
+        exists, value, reason = False, None, f"openHop's config file is unreadable ({exc})"
     return {"user": comp.ui_user or "admin", "path": str(file_path(svc._paths, _inst(svc, inst))),
-            "exists": value is not None, "value": value, "reason": reason, "edit_command": "",
+            "exists": exists, "value": value, "reason": reason, "edit_command": "",
             "note": comp.ui_password_note}
 
 
@@ -406,7 +408,7 @@ def start_warnings(svc, target: str, inst) -> list:
         out.append("Repeater name equals the operator callsign (set in openHop): give the repeater "
                    "its own name")
     password = got.get("repeater.security.admin_password")
-    if password and not _mci._normalize_password(password):
+    if password and not isinstance(password, dict) and not _mci._normalize_password(password):   # a dict: its hash
         out.append("Dashboard password (set in openHop) is outside LHPC's rule: 15-128 printable "
-                   "ASCII characters, no spaces")
+                   "ASCII characters, no spaces; 15 characters also fit openHop's own rule")
     return out

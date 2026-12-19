@@ -178,7 +178,7 @@ def updated(path: Path, values: dict, use_gps: bool = True) -> str:
 # cannot miss a listed one.
 REFUSALS = (("repeater.node_name", "an empty name"),
             ("repeater.mode", "an unknown behaviour"),
-            ("repeater.security.admin_password", "a password that is empty or not text"),
+            ("repeater.security.admin_password", "a password that is empty, or neither text nor openHop's hash"),
             ("duty_cycle", "a duty cycle per minute openHop's own airtime code cannot compute with"),
             ("repeater.identity_key", "an identity that is not a key"),
             ("loader", "a file openHop's own loader cannot read"))
@@ -199,8 +199,8 @@ def unusable(conf: dict):
     a config upstream's loader produced (`load_checked`). It fails closed on every one-store value whose
     shape upstream does not check before using it: the dashboard password must be non-empty text (its
     login takes `len()` of it, any length is allowed, only its /auth/change_password route asks for 8
-    characters), and the duty cycle must be one the pinned airtime code computes with (`_duty_runs`, by
-    running it: 0, false, non-numbers and integers too large for a float fail; negatives, NaN, +inf and
+    characters) or a hash openHop stored (`_password_runs`), and the duty cycle must be one the pinned
+    airtime code computes with (`_duty_runs`, by running it: 0, false, non-numbers and integers too large for a float fail; negatives, NaN, +inf and
     YAML true run; `enforcement_enabled` is read as a truth value, any value runs). Every refusal
     goes through `_refused`, which takes only a key of REFUSALS. LHPC's stricter rules are start
     warnings, not refusals."""
@@ -211,15 +211,26 @@ def unusable(conf: dict):
     key = get(conf, "repeater.identity_key")
     if not isinstance(key, bytes) or len(key) not in (32, 64):
         return _refused("repeater.identity_key", "is not valid key material; fix it while the repeater is stopped")
-    password = get(conf, "repeater.security.admin_password")
-    if not isinstance(password, str) or not password:
-        return _refused("repeater.security.admin_password", "is empty or not text")   # login takes len() of it
+    if not _password_runs(get(conf, "repeater.security.admin_password")):
+        return _refused("repeater.security.admin_password", "is empty, or neither text nor openHop's hash")
     if not _duty_runs(conf):
         return _refused("duty_cycle", "has a max_airtime_per_minute openHop's airtime code cannot compute with "
                                       "(0, not a number, or too large)")
     if get(conf, "repeater.mode") not in BEHAVIOURS:
         return _refused("repeater.mode", "must be one of: " + ", ".join(BEHAVIOURS))
     return None
+
+
+def _password_runs(password) -> bool:
+    """Non-empty text, or a mapping that openHop's own check takes for its password hash. An openHop without
+    that check cannot log in with a mapping."""
+    if not isinstance(password, dict):
+        return isinstance(password, str) and bool(password)
+    try:
+        from repeater.passwords import is_password_hash
+    except ImportError:
+        return False
+    return is_password_hash(password)
 
 
 def _duty_runs(conf: dict) -> bool:

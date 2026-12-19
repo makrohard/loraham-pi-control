@@ -18,6 +18,8 @@
 - Home puts a newly added radio's card first in the default layout.
 - A start, build or update blocked by a running auto-install says so and since when.
 - New console tab icon.
+- MeshCore is ready for the newest openHop: its new library is installed, and a password hashed in openHop's
+  dashboard no longer stops the stack from starting.
 
 ## 0.16.13
 

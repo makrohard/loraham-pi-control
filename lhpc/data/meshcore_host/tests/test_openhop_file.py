@@ -198,6 +198,29 @@ def test_unusable_names_only_keys_of_the_refusal_table():
         assert refused and refused[0] in keys, (section, field, refused)
 
 
+HASH = {"version": 1, "argon2id": "$argon2id$..."}
+
+
+@pytest.mark.parametrize("password, check, refused", [
+    (HASH, lambda value: value == HASH, False),
+    (HASH, lambda value: False, True),
+    (HASH, None, True),                       # an openHop without the check cannot log in with a mapping
+    (5, lambda value: True, True),            # only a mapping is ever asked about
+], ids=["its-hash", "another-mapping", "no-check", "number"])
+def test_a_password_openhop_hashed_is_usable(monkeypatch, password, check, refused):
+    """openHop stores a hashed dashboard password as a mapping; its own check says whether it is one.
+    A stand-in for that check, so the rule is the same at an openHop with and without it."""
+    pytest.importorskip("repeater.config")
+    import sys
+    from types import SimpleNamespace
+    monkeypatch.setitem(sys.modules, "repeater.passwords",
+                        SimpleNamespace(is_password_hash=check) if check else None)
+    conf = {"repeater": {"node_name": "R", "mode": "forward", "identity_key": b"\xab" * 32,
+                         "security": {"admin_password": password}}, "duty_cycle": {"max_airtime_per_minute": 6000}}
+    got = ofile.unusable(conf)
+    assert (got[0] if got else None) == ("repeater.security.admin_password" if refused else None)
+
+
 def test_a_refusal_outside_the_table_cannot_be_returned():
     """5p N1: `_refused` takes only a key of REFUSALS, so a new refusal fails at once until it is documented."""
     with pytest.raises(KeyError):

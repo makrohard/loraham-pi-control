@@ -269,6 +269,16 @@ def test_the_password_section_reads_openhops_file_once_it_exists(env):
     assert creds["value"] is None and "unreadable" in creds["reason"]
 
 
+def test_a_password_openhop_hashed_is_named_and_not_warned_about(env):
+    svc, _helper = env
+    _set_mode_repeater(svc, "Relay")
+    ops.ensure(svc, None, "10", inst=None)
+    ops._set(svc, {"repeater.security.admin_password": {"version": 1, "argon2id": "$argon2id$..."}}, inst=None)
+    creds = svc.ui_credentials(mm.STACK_ID, mm.NODE_ID)
+    assert creds["exists"] and creds["value"] is None and "hashed by openHop" in creds["reason"]
+    assert ops.start_warnings(svc, mm.STACK_ID, inst=None) == []
+
+
 def test_settings_saves_go_to_openhops_file_once_it_exists(env, monkeypatch):
     svc, helper = env
     r = svc.save_config(mm.STACK_ID, {"file_repeater_name": "Before"})    # no file: legacy store
