@@ -61,7 +61,7 @@ def test_the_confirm_page_warns_and_lists_what_is_deleted(web, tmp_path, monkeyp
     (tmp_path / "state" / "r3").mkdir(parents=True)
     page = _box(web, tmp_path, monkeypatch).get("/hardware/remove/r3").get_data(as_text=True)
     warning = _text(re.search(r'<p class="depnote depnote-bad">.*?</p>', page, re.S).group(0))
-    assert "deletes everything of r3" in warning and "disable it instead" in warning and "lhpc backup" in warning
+    assert "deletes everything of r3" in warning and "disable it instead" in warning and "lhpc backup before" in warning
     facts = re.search(r'<dl[^>]*id="remove-facts".*?</dl>', page, re.S).group(0)
     items = [html.unescape(x) for x in re.findall(r"<li>(.*?)</li>", facts)]
     assert items[0].startswith("its row in the hardware list") and items[1:] == ["logs/r3", "state/r3"]

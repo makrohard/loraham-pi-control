@@ -137,24 +137,27 @@ def test_every_file_of_the_radio_goes_and_the_others_stay(tmp_path, monkeypatch,
         s.bind("gps.sock")
     copies = [tmp_path / rel for rel in (                     # the operator's own, one per place LHPC looks in
         f"config/files/{gone}.bak/x", f"config/stacks/kiss@{gone}.toml.bak", f"state/restart-required/kiss@{gone}.json.old",
-        f"state/stop-intent/kiss@{gone}.json.old", f"state/interactive/chat@{gone}.show.bak", f"state/old/{gone}/x")]
+        f"state/stop-intent/kiss@{gone}.json.old", f"state/interactive/chat@{gone}.show.bak", f"state/old/{gone}/x",
+        f"config/stacks/Copy of kiss@{gone}.toml", f"logs/start-kiss old-{gone}.log", f"state/interactive/kiss@{gone}.show/x")]
     for copy in copies:
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text("mine")
+    link = tmp_path / "state" / "stop-intent" / f"chat@{gone}.json"          # goes as itself, the folder it names stays
+    link.symlink_to(tmp_path / "state" / "old")
     (tmp_path / "state" / "locks").mkdir()
     (tmp_path / "state" / "locks" / f"daemon-{gone}.lock").write_text("")
     dry = radio_start.remove_radio(svc, gone, "")
     assert _left(tmp_path, files[gone]) == files[gone]        # the dry run deletes nothing
     res = radio_start.remove_radio(svc, gone, f"remove-{gone}")
     assert res.ok, res.summary
-    assert _left(tmp_path, files[gone]) == {} and not (tmp_path / "state" / gone).exists()
+    assert _left(tmp_path, files[gone]) == {} and not (tmp_path / "state" / gone).exists() and not link.is_symlink()
     for r in stay:
         assert _left(tmp_path, files[r]) == files[r], r
     assert (tmp_path / "state" / "locks" / f"daemon-{gone}.lock").exists() and all(c.read_text() == "mine" for c in copies)
     named = {d.removeprefix("  [goes] ") for d in dry.details if d.startswith("  [goes] ")}
     tops = {"/".join(rel.split("/")[:rel.split("/").index(gone) + 1]) if gone in rel.split("/") else rel
             for rel in files[gone]}
-    assert {n for n in named if "/" in n and " " not in n} == tops
+    assert {n for n in named if "/" in n and " " not in n} == tops | {str(link.relative_to(tmp_path))}
 
 
 def _launched(svc, rid: str) -> None:
@@ -191,7 +194,7 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
 
 
 @pytest.mark.parametrize("local,reason", [
-    ('[stackweb]\n"meshcore@r3_port" = 0\n', "changes-pending"),                # the page was off, no tick
+    ('[stackweb]\n"meshcore@r3_port" = 9001\n', "changes-pending"),             # nginx has no page of it, no tick
     ('[firewall]\nallow_endpoints = "kiss-r3.tcp-8001"\n', "not-installed"),     # no firewall of LHPC's to apply
 ])
 def test_the_result_asks_for_an_apply_only_when_there_is_something_to_apply(tmp_path, monkeypatch, local, reason):

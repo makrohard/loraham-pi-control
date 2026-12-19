@@ -25,6 +25,7 @@ _FOLDERS = (("config", "files"), ("config", "secrets"), ("logs",), ("state",))  
 _PER_INSTANCE = {("config", "stacks"): "toml", ("state", "restart-required"): "json", ("state", "stop-intent"): "json",
                  ("state", "interactive"): "show"}                                      # files <stack>@<rid>.<this>
 _RID = f"({commands.RID_PATTERN})"
+_NAME = "[a-z0-9_-]+"                                                             # LHPC's own ids and job names
 
 
 @dataclass(frozen=True)
@@ -38,19 +39,21 @@ class RadioData:
 
 def on_disk(paths) -> list:
     """(radio id, path) of every radio's files and folders, the path relative to the runtime directory; a link counts
-    as itself and is never followed. A folder that cannot be read raises."""
+    as itself and is never followed. Only _FOLDERS may hold a folder; elsewhere one of that name is not LHPC's. A
+    folder that cannot be read raises."""
     def names(*parts):
         return runtime_fs.scandir_nofollow(paths, paths.under(*parts))
 
-    def matching(parts, pattern):
-        return [(m[1], "/".join([*parts, n])) for n, _link in names(*parts) if (m := re.fullmatch(pattern, n))]
+    def matching(parts, pattern, folders=False):
+        return [(m[1], "/".join([*parts, n])) for n, link in names(*parts) if (m := re.fullmatch(pattern, n))
+                and (folders or link or not paths.under(*parts, n).is_dir())]
 
-    found = [hit for parts in _FOLDERS for hit in matching(parts, _RID)]
+    found = [hit for parts in _FOLDERS for hit in matching(parts, _RID, folders=True)]
     for parts, ext in _PER_INSTANCE.items():
-        found += matching(parts, rf"[^@]+@{_RID}\.{ext}")
-    found += matching(("logs",), rf"(?:start|web)-.+-{_RID}(?:\.prev)?\.log")
-    found += matching(("state", "jobresults"), rf"web-.+-{_RID}\.log\.json")
-    found += matching(("state",), rf"daemon-feed-floor-.+-{_RID}")
+        found += matching(parts, rf"{_NAME}@{_RID}\.{ext}")
+    found += matching(("logs",), rf"(?:start|web)-{_NAME}-{_RID}(?:\.prev)?\.log")
+    found += matching(("state", "jobresults"), rf"web-{_NAME}-{_RID}\.log\.json")
+    found += matching(("state",), rf"daemon-feed-floor-{_NAME}-{_RID}")
     return sorted(found)
 
 

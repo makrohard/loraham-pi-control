@@ -490,8 +490,10 @@ def test_launch_records_that_cannot_be_read_leave_the_owner_unknown(tmp_path, br
 def test_a_process_lhpc_launched_is_its_own_whatever_its_command_line(tmp_path, monkeypatch):
     with subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True) as p:
         try:
+            foreign = p.pid + 1
+
             def box(pid=p.pid):                              # a fresh service: the records are read once per request
-                return _held(tmp_path, (8792, "0.0.0.0", pid), cmdlines={p.pid: _OTHER, 777: _OTHER})
+                return _held(tmp_path, (8792, "0.0.0.0", pid), cmdlines={p.pid: _OTHER, foreign: _OTHER})
             svc = box()
             stack = svc.stack("meshtastic")
             assert _whose(svc) == "other"
@@ -499,12 +501,12 @@ def test_a_process_lhpc_launched_is_its_own_whatever_its_command_line(tmp_path, 
             assert _whose(box()) == "ours" and _seen(box())[1]["level"] == "bad"
 
             real = procident.proc_identity
-            for seen, whose in (({"sid": 777}, "other"),     # the launch runs, the port is another process's
+            for seen, whose in (({"sid": foreign}, "other"),  # the launch runs, the port is another process's
                                 ({"sid": p.pid}, "ours"),    # a child of the launch
                                 (None, "unknown")):          # not identified: it may be the launch's child
                 with monkeypatch.context() as m:
-                    m.setattr(procident, "proc_identity", lambda pid, seen=seen: seen if pid == 777 else real(pid))
-                    assert _whose(box(777)) == whose
+                    m.setattr(procident, "proc_identity", lambda pid, seen=seen: seen if pid == foreign else real(pid))
+                    assert _whose(box(foreign)) == whose
             later = box()                                    # the launch verifies, then its identity cannot be read again
             later._request_memo(("launched-sids",), lambda: {p.pid})
             monkeypatch.setattr(procident, "proc_identity", lambda pid: None)
