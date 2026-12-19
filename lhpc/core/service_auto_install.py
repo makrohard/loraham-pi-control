@@ -1,6 +1,4 @@
-"""auto-install driver: gates, claim, log streaming, markers, reconciliation.
-
-Mixin of ControllerService (state/constants on the facade). Adapters import lhpc.core.services only."""
+"""Auto-install: start gate, claim, log streams, run driver and source reconciliation (a ControllerService mixin)."""
 from __future__ import annotations
 
 import contextlib
@@ -25,23 +23,17 @@ from .service_base import (
 )
 from .snapshot_memo import invalidates_snapshot
 
-# ---- cooperative Abort (shared AbortFlag): the detached driver installs SIGTERM/SIGINT handlers
-# that ONLY set a flag via `_auto_install_abort.request` (signal-safe, no I/O); the driver polls it
-# between stacks and threads it into each build/test as `should_cancel`. The web Abort route SIGTERMs
-# the driver pid only. A distinct instance from HMAC's ⇒ the two features abort independently. ----
+# Operator abort: the driver's SIGTERM and SIGINT handlers set this flag (adapters/cli/main.py); the driver polls it and
+# hands it to its builds and tests as `should_cancel`.
 _auto_install_abort = AbortFlag()
 
-# The ONE recovery verb, named in every acknowledgement-required refusal so a headless operator is
-# never left to reverse-engineer which of the three leftover state files (reservation / lease /
-# marker) to delete. `lhpc auto-install --recover` clears them all in one acknowledged action;
-# `--confirm-orphan` is the explicit confirmation for an unproven-child (ORPHAN RISK) run.
+# Named in the refusals that ask for an acknowledgement.
 _RECOVER_CMD = "lhpc auto-install --recover"
 
 
 def _recover_cmd_hint(reason: str) -> str:
-    """Append the exact recovery command to a refusal that requires acknowledgement (the only ones
-    that contain 'acknowledge'); leave 'in progress'/'already reserved' live-run reasons and "" as
-    they are. ORPHAN-RISK refusals additionally name --confirm-orphan."""
+    """Append the recovery command to a refusal that asks for an acknowledgement ("acknowledge" in its text), with
+    `--confirm-orphan` for an ORPHAN RISK one; another reason is returned as it is."""
     if not reason or "acknowledge" not in reason:
         return reason
     flag = " --confirm-orphan" if "ORPHAN RISK" in reason else ""
@@ -50,26 +42,18 @@ def _recover_cmd_hint(reason: str) -> str:
 
 @dataclass(frozen=True)
 class StackWork:
-    """The DISJOINT work lists for one auto-install row.
-
-    Carrying a single mixed component list and re-filtering it at each use is how a source-less
-    component reached source-only machinery (grouping, path resolution, adoption,
-    update, transactions) and blew up on `c.source.path`. The partition is explicit instead:
-    ONLY `source` may enter that machinery, `build` drives the build phase, `test` the host-test
-    phase. A stack may legitimately have all three empty (a purely package-managed stack), which
-    is a valid row — never a reason to drop it from the run."""
+    """The components of one auto-install row by kind of work. One component can be in several lists; a package-managed
+    stack can have none in `source`."""
 
     source: tuple = ()      # components with a managed source (adopt / update / transaction)
     build: tuple = ()       # components with build steps (managed artifacts)
     test: tuple = ()        # components with host tests
 
-    skipped: tuple = ()     # components excluded up-front (unavailable GUI deps) — NOT installed
+    skipped: tuple = ()     # ids of the components left out of the three lists
 
     @classmethod
     def of(cls, stack, skip=()) -> StackWork:
-        """`skip` names components excluded from ALL THREE lists. It is applied HERE, in the
-        immutable planning partition, so the exclusion happens before source paths are collected,
-        before any lock is taken and before any mutation — never by letting a build fail later."""
+        """`skip`: ids of components to leave out of the three lists; they are named in `skipped`."""
         skip = frozenset(skip or ())
         comps = tuple(c for c in stack.components if c.id not in skip)
         return cls(source=tuple(c for c in comps if c.source),
@@ -82,15 +66,13 @@ class AutoInstallOpsMixin:
 
     AUTO_INSTALL_OP = "auto-install"
 
-    # Keep in sync with COMPLOG_MAX in static/auto_install.js (the live window's scrollback cap, 1.5 MB):
-    # a historical seed must not be larger than what the live view would keep.
+    # Same value as COMPLOG_MAX in static/auto_install.js, the live window's scrollback cap.
     _COMPLOG_SEED_MAX_BYTES = 1_500_000
-    _COMPLOG_SEED_MAX_READS = 512            # hard iteration bound (normal runs drain in <10 reads)
+    _COMPLOG_SEED_MAX_READS = 512            # bound on the read loop
 
     def auto_install_status(self) -> dict | None:
-        """Tri-state run state for GETs (file + /proc only, never mutates): None (absent),
-        {"unsafe": True, reason}, or the marker dict — with a preparing/running marker
-        whose identity-tracked job is provably GONE presented as `interrupted`."""
+        """Run state, read-only: None (absent), {"unsafe": True, reason}, or the marker; a preparing or running marker
+        whose job is not running reads `interrupted`."""
         from . import auto_install as ai_mod
         state, d = ai_mod.read_marker(self._paths)
         if state == "absent":
@@ -117,15 +99,13 @@ class AutoInstallOpsMixin:
         )
 
     def _auto_install_gate(self) -> str:
-        """Typed reason a NEW auto-install run must not start; "" when clear — with the exact
-        recovery COMMAND appended to any acknowledgement-required refusal: `lhpc auto-install
-        --recover` clears every leftover state file in one acknowledged action, and naming it HERE
-        means every consumer (start refusal, doctor, dashboard, status) tells the operator how."""
+        """Why a new auto-install run must not start, "" when clear. A reason that asks for an acknowledgement carries
+        the recovery command."""
         return _recover_cmd_hint(self._auto_install_gate_raw())
 
     def _auto_install_gate_raw(self) -> str:
-        """The typed reason itself. A DEAD lease, a dead/foreign auto-install-start reservation, and
-        an interrupted/unsafe marker are all MUTATION-BLOCKING until explicitly acknowledged."""
+        """The reason itself. A dead lease or reservation, an unreadable record and an interrupted or unsafe marker
+        block until they are acknowledged."""
         from . import auto_install as ai_mod
         from . import procident
         rstate, res = ai_mod.read_reservation(self._paths)
@@ -134,8 +114,6 @@ class AutoInstallOpsMixin:
                     "(recover) it before starting a new run")
         if rstate == "valid":
             if res.get("phase") == "spawning":
-                # `spawning` is an IN-LOCK transition only: a persisted record is always
-                # recovery evidence, never a live web-server-owned run.
                 if res.get("child") == "none":
                     return ("a previous auto-install start did not complete (no child process "
                             "remains) — acknowledge (recover) it before starting a "
@@ -180,9 +158,8 @@ class AutoInstallOpsMixin:
         return ""
 
     def _auto_install_claim(self, run_id: str) -> str:
-        """Claim (or, for a manual CLI run, create) the auto-install-start reservation for this
-        driver process under the dedicated auto-install-start lock. Returns "" when the slot is
-        bound to us, else a typed refusal. Handles every reservation state fail-closed."""
+        """Claim the start reservation for this process, or write one when there is none, under the auto-install-start
+        lock. "" once it is ours, else the refusal."""
         from . import auto_install as ai_mod
         from . import procident, reslock
         ident = procident.proc_identity(os.getpid()) or {}
@@ -203,9 +180,7 @@ class AutoInstallOpsMixin:
                         return _recover_cmd_hint(
                             "a previous auto-install start died holding its reservation — "
                             "acknowledge (recover) it before starting a new run")
-                    # OUR run_id: the slot must be in phase `spawned` and bound to
-                    # EXACTLY THIS process — a foreign or stale reservation is never
-                    # overwritten by a claim.
+                    # Our run_id: claimed from phase `spawned` and when bound to this very process (pid + identity).
                     if res.get("phase") != "spawned":
                         return ("the auto-install-start reservation is not in the spawned phase "
                                 "— refusing to claim (stale or foreign slot)")
@@ -219,7 +194,7 @@ class AutoInstallOpsMixin:
                         return ("the auto-install-start reservation could not be claimed — "
                                 "refusing to run unbound")
                     return ""
-                # absent -> manual CLI start: gate, then create our own reservation
+                # No reservation: the gate decides, then our own is written.
                 gate = self._auto_install_gate()
                 if gate:
                     return f"Refusing to start the auto-install run: {gate}"
@@ -231,26 +206,16 @@ class AutoInstallOpsMixin:
             return "an auto-install start is already in progress"
 
     def auto_install_recovery_reason(self) -> str:
-        """SAFE-SIDE recovery signal for GET rendering: the typed reason acknowledgement
-        is required — derived from DEAD/UNSAFE reservation or lease evidence and from
-        unsafe/interrupted run markers, EVEN when the run marker is absent or terminal.
-        "" when nothing blocks. File + /proc reads only; never mutates."""
+        """The gate's reason when it asks for an acknowledgement, else "". Read-only."""
         gate = self._auto_install_gate()
         if gate and "acknowledge" in gate:
             return gate
         return ""
 
     def auto_install_log_chunk(self, run_id: str, offset: int) -> dict:
-        """Byte-capped, cursor-based read of the primary run log for the run view. The
-        filename is derived EXCLUSIVELY from the validated run_id (marker log fields are
-        never opened); offsets are bounded non-negative ints. File-only, no-follow.
-
-        FULLY FAIL-CLOSED (never raises through a GET route): path CONSTRUCTION (`under`
-        can raise PathContainmentError when `logs/` is an escaping symlink), the no-follow
-        parent walk, the O_NOFOLLOW open, and fstat/lseek/read are ALL guarded, and the
-        whole body is wrapped as a backstop. An escaping/symlinked/non-regular/unreadable
-        log yields bounded safe `error` data — the external target is never followed or
-        read. Both /auto-install and /api/auto-install stay GET-safe (HTTP 200)."""
+        """One capped read of the run's main log at byte `offset`, for the run view. The file name comes from the
+        validated run_id; the file is opened no-follow and must be a regular one. Nothing is raised: an unreadable log
+        is an `error` in the returned data."""
         import stat as stat_mod
 
         from . import auto_install as ai_mod
@@ -263,8 +228,7 @@ class AutoInstallOpsMixin:
                 return {"error": "invalid offset", "offset": 0, "data": ""}
             fd = -1
             try:
-                # Path CONSTRUCTION is inside the guard: `under` raises
-                # PathContainmentError for an escaping/symlinked `logs/` parent.
+                # inside the guard: `under` raises PathContainmentError for an escaping path
                 path = self._paths.under("logs", name)
                 with runtime_fs._walk_parent(self._paths, path, create=False) as (pfd, leaf):
                     fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=pfd)
@@ -279,7 +243,7 @@ class AutoInstallOpsMixin:
                             "offset": 0, "data": ""}
                 size = stt.st_size
                 if offset > size:
-                    offset = 0                   # truncated/new run: client restarts
+                    offset = 0                   # shorter than the cursor: read from the start
                 os.lseek(fd, offset, os.SEEK_SET)
                 data = os.read(fd, 64 * 1024)    # byte cap per poll
                 return {"offset": offset + len(data),
@@ -296,14 +260,8 @@ class AutoInstallOpsMixin:
             return {"error": "run log temporarily unavailable", "offset": 0, "data": ""}
 
     def _auto_install_component_log_list(self, st) -> list:
-        """The run's ordered (title, filename) component build/test logs read DIRECTLY
-        from the marker's DURABLE, run-owned `component_logs` — recorded in exact creation
-        order as each log was about to be written under a RUN-SPECIFIC name. Membership and
-        order come ONLY from this list; there is NO mtime/timestamp/glob/manifest inference,
-        so a prior run's generic log can never appear, the list is append-only (a new log
-        only ever extends the end), and identical timestamps are irrelevant. Fail-closed:
-        `auto-install.component_logs` validates each entry's run-id-bound filename and SKIPS (never
-        raises on) any malformed/foreign one — the browser never influences this list."""
+        """The run's (title, file name) build/test logs in the order the marker lists them; an entry
+        `auto_install.component_logs` does not accept is left out."""
         from . import auto_install as ai_mod
         return ai_mod.component_logs(st)
 
@@ -318,29 +276,21 @@ class AutoInstallOpsMixin:
         return f"\n{bar}\n{row(title)}\n{row(path)}\n{bar}\n"
 
     def _read_named_log_chunk(self, fname: str, offset: int, cap: int) -> tuple:
-        """Descriptor-safe, O_NOFOLLOW, byte-capped read of logs/<fname> from offset:
-        returns (raw_byte_count, text, size); (-1, "", 0) when unreadable. FAIL-CLOSED:
-        path CONSTRUCTION (`under` can raise PathContainmentError), the no-follow parent
-        walk, and open/stat/read are ALL inside the guard; `fname` must additionally be a
-        single safe leaf. A symlinked/escaping/malformed logs parent or leaf yields the
-        unreadable sentinel — it is never followed and never raised to the caller."""
+        """One no-follow read of at most `cap` bytes of logs/<fname> from `offset`: (byte count, text, size); (-2, "",
+        0) when the file is absent, (-1, "", 0) when it is unsafe or unreadable."""
         import stat as stat_mod
         fd = -1
         try:
-            # Defense-in-depth: even though marker entries are already run-id-validated,
-            # never build a path from a name with separators/`..`/NULs.
+            # a name with a separator, `..` or a NUL never becomes a path
             validators.path_component(fname, field="component log")
             path = self._paths.under("logs", fname)
             with runtime_fs._walk_parent(self._paths, path, create=False) as (pfd, leaf):
                 fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=pfd)
         except FileNotFoundError:
-            # ABSENT: the log leaf does not exist YET. An auto-install component's step logs are
-            # registered in the marker before they are created (created one at a time as
-            # the build runs), so an absent leaf is a FUTURE log — distinct from an unsafe
-            # one, and the stream must WAIT at it, never frame or advance past it.
+            # Not created yet: a build or test log is registered in the marker before its file exists.
             return (-2, "", 0)
         except (OSError, PathContainmentError, ValueError, validators.ValidationError):
-            return (-1, "", 0)                    # UNSAFE: present but symlink/non-regular/escaping
+            return (-1, "", 0)                    # unsafe or unreadable
         try:
             stt = os.fstat(fd)
             if not stat_mod.S_ISREG(stt.st_mode):
@@ -361,16 +311,10 @@ class AutoInstallOpsMixin:
                     pass
 
     def auto_install_component_log_chunk(self, run_id: str, index: int, offset: int) -> dict:
-        """LIVE sequential stream over the run's DURABLE, run-owned component build/test
-        logs (from the marker, run-id-bound): cursor = (index, byte offset) into that
-        ordered list; each log begins with its ASCII-framed title, and a DRAINED log
-        advances to the next. Stateless, GET-safe, byte-capped, NO mutation, NO network.
-
-        FAIL-CLOSED (never raises through a GET route): the whole body is wrapped; an
-        UNREADABLE log leaf (symlinked/malformed/escaping) is framed once with a bounded
-        '[log unavailable — unsafe or unreadable]' notice and skipped if a successor
-        exists, else surfaced as an explicit safe `error` — the browser is never given a
-        500 and no unsafe evidence is followed or trusted."""
+        """The run's build/test logs as one stream: `index` is the place in the marker's list, `offset` the byte in that
+        log. A log's frame goes before its first bytes; a log read to its end gives way to the next once that file
+        exists. An unsafe or unreadable log is passed over; as the last one it is returned as `error`. Nothing is
+        raised."""
         try:
             st = self.auto_install_status()
             if (not st or st.get("unsafe") or st.get("run_id") != run_id
@@ -387,15 +331,11 @@ class AutoInstallOpsMixin:
                 title, fname = logs[index]
                 nbytes, text, size = self._read_named_log_chunk(fname, offset, budget)
                 if nbytes == -2:
-                    # ABSENT: this log's step has not run yet — the live frontier. WAIT
-                    # here (no frame, no advance); it is framed with its first bytes once
-                    # created. This is what stops (a) re-framing the last registered step
-                    # every poll and (b) skipping earlier steps before their content exists.
+                    # Not created yet: wait here, without a frame.
                     break
                 if nbytes == -1:
-                    # UNSAFE leaf (present but symlink/non-regular/escaping): frame a
-                    # bounded notice ONCE, then advance past it if a successor exists
-                    # (never stall, never follow it); no successor -> explicit safe error.
+                    # Unsafe or unreadable: a notice in place of its content, then the next log; without a next one, the
+                    # error.
                     if offset == 0:
                         parts.append(self._auto_install_log_frame(
                             title, f"logs/{fname} — [log unavailable — unsafe or "
@@ -407,25 +347,20 @@ class AutoInstallOpsMixin:
                     error = "a component log is unavailable (unsafe or unreadable)"
                     break
                 if nbytes:
-                    # The frame is emitted EXACTLY ONCE per file — with its first bytes
-                    # (never for a still-empty live tail, which would re-frame each poll).
+                    # The frame goes with the first bytes: at an empty live tail it would repeat on each poll.
                     if offset == 0:
                         parts.append(self._auto_install_log_frame(title, f"logs/{fname}"))
                     parts.append(text)
                     offset += nbytes
                     budget -= nbytes
                     continue                     # maybe more of THIS file next loop
-                # DRAINED (nbytes == 0, at EOF). Advance to the next log ONLY once the
-                # successor actually EXISTS — because logs are created sequentially, a
-                # created successor proves THIS step finished. If the successor is still
-                # absent, THIS file is the live frontier: wait for more of it rather than
-                # advancing past a step that may still be producing output.
+                # Read to its end: on to the next log once that file exists; until then more may come here.
                 if offset >= size and index < len(logs) - 1:
                     succ_present = self._read_named_log_chunk(
                         logs[index + 1][1], 0, 1)[0] != -2
                     if succ_present:
                         if offset == 0:
-                            # A COMPLETE empty file: frame it once while passing over it.
+                            # an empty log gets its frame in passing
                             parts.append(self._auto_install_log_frame(title, f"logs/{fname}"))
                         index += 1               # drained and a successor exists
                         offset = 0
@@ -440,14 +375,9 @@ class AutoInstallOpsMixin:
                     "error": "component-log stream temporarily unavailable"}
 
     def auto_install_component_log_seed(self, run_id: str) -> str:
-        """SERVER-SIDE seed of the historical component-log window (the '#ai-complog' second
-        window): a bounded DRAIN of the live `auto_install_component_log_chunk` cursor API for a FINISHED
-        run, so it inherits that method's run-id validation, safe no-follow reads, ASCII framing and
-        unsafe-leaf handling (it never opens component logs / paths itself). Terminates when the
-        cursor stops advancing (the chunk API exposes no explicit done flag — for a terminal run this
-        coincides with empty data) or on a returned `error`. Hard-bounded by BOTH a byte cap and a
-        read-count cap; front-trims with a visible notice on overflow. Fail-closed: returns "" (or the
-        framed diagnostic the chunk API already produced) — never raises through a GET."""
+        """The stream of `auto_install_component_log_chunk` read into one string, for the page of a finished run. Stops
+        when the cursor stands still, on an `error`, or at the byte or read cap; too long a text is cut at the front,
+        with a notice. Nothing is raised."""
         parts: list[str] = []
         total = 0
         index, offset = 0, 0
@@ -483,13 +413,9 @@ class AutoInstallOpsMixin:
 
     @invalidates_snapshot
     def auto_install_ack(self, confirm_orphan: bool = False) -> ActionResult:
-        """EXPLICIT recovery/acknowledgement of dead/unsafe auto-install state, SERIALIZED with
-        launches: the dedicated auto-install-start lock is held from the liveness re-validation
-        of reservation/lease/marker/job through the archival of every auto-install runtime leaf
-        (LOCK ORDER: auto-install-start -> source-txn index; no code path acquires them in the
-        reverse order). A start racing this either completed first — then the LIVE
-        reservation/lease makes this refuse — or waits on the lock and starts fresh
-        afterwards. A live run's evidence is NEVER archived."""
+        """Acknowledge a dead or unsafe run: archive its marker, lease and reservation and drop its plan, under the
+        auto-install-start lock (then the source-txn index lock). A live run is refused. `confirm_orphan`: the operator
+        has inspected a process whose end was not proven."""
         from . import auto_install as ai_mod
         from . import procident, reslock
         inst = self._installer()
@@ -523,10 +449,8 @@ class AutoInstallOpsMixin:
                                                                    "running"):
                     return ActionResult(False, "Cannot acknowledge: the auto-install run is in "
                                         "progress.")
-                # A VALID marker in `unsafe` state (process cessation UNPROVEN) is NEVER blindly
-                # archived (mirror service_hmac.hmac_apply_recover): `session-unverified` clears only
-                # once the session is PROVEN ceased; escaped-or-output / unknown-scope / an
-                # unreconstructable identity need the explicit post-inspection confirmation.
+                # A marker in state `unsafe`: `session-unverified` clears once its session is proven ended; another
+                # scope, or an identity that cannot be rebuilt, needs the confirmation.
                 if st and not st.get("unsafe") and st.get("state") == "unsafe":
                     from . import proctree
                     token = proctree.reconstruct_token(st.get("session_ident"))
@@ -565,9 +489,8 @@ class AutoInstallOpsMixin:
 
     @invalidates_snapshot
     def auto_install_abort(self, run_id: str) -> ActionResult:
-        """REQUEST-ONLY abort (mirrors hmac_apply_abort): validate the EXACT live run + the driver's
-        reservation identity, then SIGTERM the driver pid ONLY (never killpg). Writes no marker — the
-        driver's cooperative handler stops the run and records the truthful terminal state."""
+        """SIGTERM the driver of the live run `run_id`, once its recorded identity matches. The driver ends the run and
+        writes its state."""
         import signal
 
         from . import auto_install as ai_mod
@@ -593,15 +516,14 @@ class AutoInstallOpsMixin:
 
     @invalidates_snapshot
     def spawn_auto_install_job(self, selection: dict) -> tuple:
-        """Spawn the detached auto-install driver (`python -u -m lhpc auto-install --yes --run-id …`) with
-        an identity-tracked job marker; the per-stack `selection` is carried via the plan file, not
-        argv. Returns (log_name, error)."""
+        """Spawn the detached auto-install driver with a job marker; `selection` goes into the plan file, not into argv.
+        Returns (log name, error)."""
         from . import auto_install as ai_mod
         if not self._paths.runtime_root_exists:
             return None, ("Runtime root is not bootstrapped yet. "
                           "Run 'lhpc bootstrap' first.")
         scope = self._auto_install_scope()
-        # Normalize the submitted selection to EXACTLY the current scope, then validate authoritatively.
+        # The submitted selection, for the stacks of the current scope.
         norm = {st.id: {"install": bool((selection or {}).get(st.id, {}).get("install", False)),
                         "version": (selection or {}).get(st.id, {}).get(
                             "version", self.default_channel(st.id)),
@@ -618,12 +540,9 @@ class AutoInstallOpsMixin:
             return None, ("TX requested but no operator callsign is configured — set it "
                           "in Settings before a transmitting run")
         from . import procident, reslock
-        # ONE cross-process auto-install-start critical section: gate -> plan -> reservation
-        # (no-clobber, run_id-bound) -> spawn -> job claim, all under the dedicated
-        # auto-install-start lock. A second concurrent POST/CLI start is refused typed BEFORE spawn.
+        # Gate, plan, reservation, spawn and job marker under one hold of the auto-install-start lock.
         try:
-            # LOCK ORDER #1: task admission BEFORE the auto-install-start gate, plan/reservation and
-            # spawn — a self-update/uninstall in progress refuses the spawn with ZERO reservation.
+            # Lock order: task admission, then the start lock.
             with self._admission_guard("auto-install-spawn"), \
                  reslock.operation_lock(self._paths, "auto-install-start", "auto-install", ""):
                 gate = self._auto_install_gate()
@@ -633,8 +552,7 @@ class AutoInstallOpsMixin:
                 ident = procident.proc_identity(os.getpid()) or {}
                 if not procident.identity_complete(ident):
                     return None, "auto-install refused: incomplete process identity"
-                # Plan written UNDER the held lock, immediately BEFORE the reservation, so two
-                # concurrent starts can never overwrite the single fixed plan file.
+                # Under the held lock: there is one plan file for all runs.
                 if not ai_mod.write_plan(self._paths, run_id, norm):
                     return None, "auto-install start refused: plan could not be persisted"
                 ok, why = ai_mod.write_reservation(self._paths, run_id,
@@ -645,15 +563,10 @@ class AutoInstallOpsMixin:
                     return None, f"auto-install start refused: {why}"
                 argv = [sys.executable, "-u", "-m", "lhpc", "auto-install", "--yes",
                         "--run-id", run_id]
-                # EXCEPTION-SAFE SETTLEMENT: from here, EVERY outcome — including
-                # ordinary exceptions from spawn, identity capture, rebinding, tracking,
-                # orphan-risk persistence, or clearing — settles the slot into exactly
-                # one durable state before the lock releases: bound to the child,
-                # safely removed, or a recovery-required record. A residual `spawning`
-                # record is NEVER a live web-server-owned run.
+                # From here a failed start settles the slot (settle_gone or settle_unproven), on an exception too.
 
                 def settle_gone(msg: str) -> str:
-                    """No child was created, or its cessation is identity-PROVEN."""
+                    """No child, or its end is proven: drop the plan and the reservation."""
                     ai_mod.clear_plan(self._paths, run_id)   # no live child will consume the plan
                     if ai_mod.clear_reservation(self._paths):
                         return msg
@@ -665,10 +578,8 @@ class AutoInstallOpsMixin:
                             "acknowledge (recover) with the confirmation")
 
                 def settle_unproven(pid0, cident, msg: str) -> str:
-                    """A child may exist and cessation is UNPROVEN: durable orphan-risk
-                    evidence (child identity where available); if even that cannot be
-                    persisted, the residual `spawning`+uncertain record itself is the
-                    mutation-blocking evidence."""
+                    """A child may still run: record the orphan risk. If that cannot be written, the reservation already
+                    there keeps blocking new runs."""
                     if not ai_mod.write_orphan_risk(
                             self._paths, run_id, pid0 or 0,
                             msg, cident):
@@ -710,9 +621,7 @@ class AutoInstallOpsMixin:
                                 pid, child_ident,
                                 "job tracking failed and the run may still be running")
                         return None, settle_gone(err)
-                    # identity capture or bind failed: SIGTERM-ONLY containment via the
-                    # identity-verified primitive (never a signal to an unproven pid,
-                    # never SIGKILL); cessation is either PROVEN or truthfully not.
+                    # No identity or no binding: `_terminate_unobserved` says whether the child's end is proven.
                     if life._terminate_unobserved(pid, child_ident):
                         return None, settle_gone(
                             "the started auto-install run could not be tracked — it was stopped")
@@ -743,14 +652,9 @@ class AutoInstallOpsMixin:
             return None, "an auto-install start is already in progress"
 
     def auto_install_dep_preflight(self, source: str = "") -> dict:
-        """Per-stack install-time dependency gate across the auto-install scope, for the /auto-install page.
-        Returns {"block": [{stack, name, deps}], "warn": [{stack, name, deps}]} — `block` = stacks
-        that WILL BE SKIPPED (a mandatory dep of a non-optional component is missing), `warn` =
-        stacks with only optional deps missing. GET-safe (install_dep_gate runs no subprocess).
-
-        These are BUILD dependencies, so a row that installs from a binary artifact is not gated by
-        them — the page must not announce a skip the run will never make. `source` is the run-wide
-        channel when one is chosen; otherwise each row's own preselected default decides."""
+        """Missing install-time dependencies per stack, for the /auto-install page: {"block": [...], "warn": [...]},
+        each {stack, name, deps}; `block` = mandatory ones, the run blocks that row; `warn` = optional ones. A binary
+        row is left out: these are build dependencies. `source` is the run-wide channel, "" = each stack's default."""
         block, warn = [], []
         for st, _comps in self._auto_install_scope():
             if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
@@ -763,44 +667,28 @@ class AutoInstallOpsMixin:
         return {"block": block, "warn": warn}
 
     def _auto_install_tx_capable(self, stack_id: str) -> bool:
-        """The daemon is the only TX-capable auto-install stack (one bounded frame per band)."""
+        """The TX test exists for the daemon stack only."""
         return stack_id == "daemon"
 
     def _auto_install_stack_installed(self, st) -> bool:
-        """Is this stack's managed material actually present?
-
-        Every SOURCED component must be on disk AND every managed BUILD ARTIFACT must exist. The
-        artifact half matters because `all(...)` over an empty generator is True: without it a
-        source-less stack answers "installed" unconditionally, and a package-managed stack whose
-        managed CLI was never provisioned reports itself complete. Mandatory RUNTIME prerequisites
-        (packaged binary, device groups, SPI, no conflicting service) are checked separately by
-        `_auto_install_runtime_blockers` — they are a start gate, not an install fact."""
+        """Whether the stack's checkouts and build artifacts are there; components an installed binary covers are not
+        asked. What a start needs besides is `_auto_install_runtime_blockers`."""
         from . import source_fs
         work = StackWork.of(st)
-        # Binary-covered components have no clone (the artifact IS the build output); their
-        # readiness is decided by the physical artifact check in `is_built` alone.
         if not all(source_fs.source_present(self._paths, self._paths.resolve_source(c.source.path))
                    for c in work.source if not self.binary_covers(c.id)):
             return False
         return all(self.is_built(c) for c in work.build if not self.binary_covers(c.id))
 
     def _auto_install_runtime_blockers(self, st) -> list[str]:
-        """Mandatory start prerequisites that are STILL unmet after provisioning — the reason a
-        row must not report success merely because a venv built. Reuses the single requirement
-        checker (`missing_requirements`), which already covers the packaged binary, effective
-        device groups, the SPI device, the must-not-run packaged service and the managed CLI.
-        A configured-but-not-yet-effective group grant is reported as needs-restart, never as
-        success."""
+        """The unmet start requirements of the stack's non-optional components, each as its remedy."""
         life = self._lifecycle()
         out: list[str] = []
-        for c in instances.stack_as(self, st, instances.in_use).components:     # B1 note M7
+        for c in instances.stack_as(self, st, instances.in_use).components:
             if getattr(c, "optional", False):
                 continue
             reqs = self.start_blocking_requirements(c)
-            # A gui_optional component whose GUI toolkit is absent is DROPPED by build and
-            # start (headless-safe default) — the same predicate must hold here, or a Lite
-            # box's auto-install reads voice as BLOCKED over the GTK headers it deliberately
-            # does not install . Non-GUI requirements of such a component still block normally.
+            # A gui_optional component whose GUI toolkit is absent blocks nothing: the build leaves it out too.
             if getattr(c, "gui_optional", False) and any(getattr(r, "gui", False)
                                                          for r in reqs):
                 continue
@@ -813,7 +701,7 @@ class AutoInstallOpsMixin:
         """A dependency stack is MANDATORY when a NON-optional component of `st` requires it
         (depends_on / build_requires); optional-only requirers make it a recommendation."""
         by_comp = {c.id: s.id for s in self.stacks() for c in s.components}
-        for c in instances.stack_as(self, st, instances.in_use).components:     # B1 note M7
+        for c in instances.stack_as(self, st, instances.in_use).components:
             if getattr(c, "optional", False):
                 continue
             for d in tuple(c.depends_on or ()) + tuple(c.build_requires or ()):
@@ -822,10 +710,8 @@ class AutoInstallOpsMixin:
         return False
 
     def auto_install_rows(self) -> list:
-        """Per-stack rows for the auto-install selection table: id, name, installed (EVERY sourced
-        component present), testable (has a host test that does NOT require a running stack),
-        tx_capable, and the dependency descriptors {stack, mandatory, ready} for the client-side
-        assistance. Read-only, GET-safe."""
+        """The rows of the auto-install table, one per stack: installed, testable (a host test that needs no running
+        stack), TX-capable, channels, and dependencies as {stack, mandatory, ready}. Read-only."""
         scope = self._auto_install_scope()
         _ids, edges = self._auto_install_scope_edges()
         by_id = {st.id: st for st, _ in scope}
@@ -855,9 +741,9 @@ class AutoInstallOpsMixin:
         return rows
 
     def _auto_install_selection_errors(self, scope, selection) -> list:
-        """AUTHORITATIVE per-stack selection validation (driver-side, not only the web POST). Returns
-        typed refusal reasons ([] = ok): known ids + valid version; TX only on a TX-capable stack with
-        install+tests; shared-checkout select-together coherence; skipped-dependency readiness."""
+        """Why the selection is refused ([] = ok): an unknown stack, a channel it does not offer, tests or a channel
+        switch a binary row cannot do, TX without install and tests, a shared checkout selected in part, a dependency
+        neither selected nor ready."""
         errs: list = []
         ids = {st.id for st, _ in scope}
         for sid, sel in selection.items():
@@ -872,8 +758,6 @@ class AutoInstallOpsMixin:
                             "(a binary install has no test tree)")
             if (sel.get("install") and sel.get("version") != self.BINARY_CHANNEL
                     and self.on_binary_channel(sid)):
-                # A binary install has no source tree to reconcile; the channel switch is an
-                # install (it retires the artifact transactionally), not an auto-install row.
                 errs.append(f"{sid}: installed from a binary — switching to the "
                             f"{sel.get('version')} source channel is an install, not an "
                             f"auto-install run (lhpc install {sid} --source "
@@ -907,14 +791,12 @@ class AutoInstallOpsMixin:
         return errs
 
     def auto_install_check_selection(self, selection) -> list:
-        """Public early-validation for the web POST (surfaces the same authoritative refusals the
-        driver enforces): [] = ok, else a list of typed reasons."""
+        """The web form's check of a selection: `_auto_install_selection_errors` for the current scope."""
         return self._auto_install_selection_errors(self._auto_install_scope(), selection)
 
     def _auto_install_load_plan(self, run_id, scope) -> tuple:
-        """Load+validate the per-stack plan for `run_id` on the CLAIMED path. Returns (selection, why)
-        — why == "" on success. Refuses on absent/malformed/mismatched run_id, or a stack-key set that
-        does not exactly match the current scope."""
+        """The plan of `run_id` as (selection, ""), or (None, why): absent, malformed, another run's, or its stacks are
+        not those of the current scope."""
         from . import auto_install as ai_mod
         state, d = ai_mod.read_plan(self._paths)
         if state == "absent":
@@ -934,15 +816,11 @@ class AutoInstallOpsMixin:
     def auto_install(self, source: str = "pinned", tests: bool = True, tx: bool = False,
                     run_id: str = "", apply: bool = False, emit=print,
                     selection=None, load_plan: bool = False) -> ActionResult:
-        """THE auto-install driver ("Install and Build Stacks"): one outer auto-install boundary
-        (config-stable + all source locks + durable lease), one immutable global plan,
-        per-source-group reconciliation, dependency-aware continuation, durable run
-        marker at every transition (a write failure STOPS the run), disclosed TX phase.
-        stdout (`emit`) is the narrative log."""
+        """The driver of "Install and Build Stacks": without `apply` the plan, with it the run. `emit` gets the
+        narrative log."""
         from . import auto_install as ai_mod
         if source and source not in self.CHANNEL_CHOICES:
-            # The per-stack selection validates against each stack's OWN allowed channels;
-            # this is only the run-wide default.
+            # The run-wide default; each stack's own channels are checked with the selection.
             return ActionResult(False, f"Unknown source choice {source!r}.")
         if tx and not tests:
             return ActionResult(False, "Refusing: the TX test requires host tests to be "
@@ -956,14 +834,11 @@ class AutoInstallOpsMixin:
             details = [f"  [{self.auto_install_mode()}] {st.id}: "
                        f"{', '.join(c.id for c in (w.source or w.build or st.components))}"
                        for st, w in scope]
-            # No run-wide `--source` means every row uses its OWN default (binary where published,
-            # else pinned) — say so instead of printing an empty value.
+            # No run-wide `--source`: each row takes its own default.
             details.append(f"  host tests: {'on' if tests else 'off'}; "
                            f"TX test: {'ON (real RF!)' if tx else 'off'}; "
                            f"source: {source or 'per stack (binary where published, else pinned)'}")
-            # PRE-FLIGHT dep gate: mandatory-missing stacks will be SKIPPED at run time; optional
-            # missing deps only warn. Surfaced here so the operator can abort (answer N) and install
-            # the copyable commands first, or continue to skip the blocked stacks.
+            # The run's dependency gate, shown here so the operator can install what is missing first.
             blocked_any = False
             for st, _comps in scope:
                 if (source or self.default_channel(st.id)) == self.BINARY_CHANNEL:
@@ -991,11 +866,10 @@ class AutoInstallOpsMixin:
                                 details=details, data={"changes": len(scope)},
                                 next_commands=["lhpc auto-install --yes"])
         if not self._paths.runtime_root_exists:
-            # BEFORE any reservation/lease/marker/source/log/job mutation.
+            # before a reservation, marker or log is written
             return self._auto_install_bootstrap_refusal()
         run_id = run_id or uuid.uuid4().hex
-        # Lock order #1: hold task admission across the claim AND the applied driver run (released in
-        # the finally below), so a self-update/uninstall cannot begin between the claim and the run.
+        # Task admission first, held until the run has ended (the finally below).
         from . import reslock
         _adm_stack = contextlib.ExitStack()
         try:
@@ -1015,9 +889,8 @@ class AutoInstallOpsMixin:
         self._lock_state.auto_install_cleanup_failed = ""
         res = None
         try:
-            # Resolve the per-stack selection AFTER claiming (a bad plan then settles the reservation
-            # through the finally, never orphaning it). `--run-id`/web → load+validate the plan file;
-            # else use the passed selection, else build a uniform one from the global flags.
+            # After the claim, so a bad plan settles the reservation in the finally. `load_plan`: the plan file; else
+            # the passed selection, else one built from the global flags.
             sel = selection
             if load_plan:
                 sel, why = self._auto_install_load_plan(run_id, scope)
@@ -1025,9 +898,7 @@ class AutoInstallOpsMixin:
                     res = ActionResult(False, f"Refusing the auto-install run: {why}")
             if res is None:
                 if sel is None:
-                    # An UNSET selector means "each stack's own default" (binary where
-                    # published, else pinned) — a uniform global "dev" would compile the three
-                    # heavy stacks from source on a fresh box.
+                    # No `source`: each stack's own default channel.
                     sel = {st.id: {"install": True,
                                    "version": source or self.default_channel(st.id),
                                    "tests": tests and (source or self.default_channel(st.id))
@@ -1044,19 +915,16 @@ class AutoInstallOpsMixin:
                         res = ActionResult(False, "No stacks selected for the auto-install run.")
                     elif (any(sel[st.id].get("tx") for st, _ in run_scope)
                           and not getattr(self.config().operator, "callsign", "")):
-                        # EARLY, NON-MUTATING: no boundary/running marker/source action yet.
+                        # early: no marker and no source work yet
                         res = ActionResult(False, "Refusing the TX-enabled auto-install run: no "
                                            "operator callsign is configured — set it in Settings first.")
                     else:
                         res = self._auto_install_claimed(run_scope, sel, run_id, emit)
         finally:
             _adm_stack.close()          # release task admission (held across claim + driver)
-            # Clear OUR plan (run_id-matched) BEFORE releasing the reservation, so a stale driver can
-            # never delete a subsequent run's plan.
+            # our run's plan: `clear_plan` leaves another run's alone
             ai_mod.clear_plan(self._paths, run_id)
-            # ONE converging cleanup path for EVERY claimed exit — pre-boundary refusals,
-            # plan conflicts, post-lock refusals, marker-write aborts, lock contention,
-            # and exceptions alike. A failed reservation/lease clear is never silent.
+            # A reservation that cannot be cleared is reported below.
             failed = getattr(self._lock_state, "auto_install_cleanup_failed", "")
             if not failed and not ai_mod.clear_reservation(self._paths):
                 failed = "auto-install-start reservation"
@@ -1065,8 +933,7 @@ class AutoInstallOpsMixin:
         if failed:
             detail = (f"auto-install cleanup INCOMPLETE ({failed} could not be cleared) — "
                       "the next run is blocked until you acknowledge (recover)")
-            # best-effort SAFE-SIDE marker downgrade; status stays safe-side via the
-            # lease/reservation evidence even if this final rewrite also fails.
+            # Best effort: the marker must not read `completed`; what was left behind blocks the next run anyway.
             mstate, m = ai_mod.read_marker(self._paths)
             if mstate == "valid" and m.get("state") in ("completed",
                                                         "completed-with-failures"):
@@ -1082,36 +949,29 @@ class AutoInstallOpsMixin:
     def _auto_install_claimed(self, scope, selection, run_id, emit) -> ActionResult:
         from . import auto_install as ai_mod
         from . import reslock
-        # PER-STACK selection {sid: {install, version, tests, tx}} drives this run: version is
-        # resolved per stack (source_of), host tests are per stack, TX is the tx-capable stack's
-        # choice. Summary fields go into the marker for display.
+        # `selection` = {stack id: {install, version, tests, tx}}; src_summary and tests_summary are for the marker.
         source_of = lambda sid: selection[sid]["version"]          # noqa: E731
         tx = any(selection[st.id].get("tx") for st, _ in scope)
-        # Only a SOURCED stack has a meaningful version. A source-less row still carries an inert
-        # valid value (the plan reader, the selection validator and the web form all require the
-        # field), but counting it here would report a false "mixed" the moment its untouched
-        # default differed from what the operator chose for the real sources.
+        # A stack without sources has no real version: counted, its default could turn the summary into a false "mixed".
         _versions = {selection[st.id]["version"] for st, w in scope if w.source}
         src_summary = (next(iter(_versions)) if len(_versions) == 1
                        else ("mixed" if _versions else "system"))
         tests_summary = any(selection[st.id]["tests"] for st, _ in scope)
-        # cheap pre-lock preflight (typed early refusal; authoritative recheck post-lock)
+        # early refusal; checked again under the locks
         pre_running = self._auto_install_running_components(scope)
         if pre_running:
             return self._auto_install_running_refusal(pre_running)
         stacks_ids = [st.id for st, _ in scope]
-        # Lock ONLY real source paths — a source-less row contributes none.
         all_paths = sorted({c.source.path for _, w in scope for c in w.source})
 
         class _Abort(Exception):
             pass
 
         class _Cancelled(Exception):
-            """Cooperative operator Abort (SIGTERM) — distinct from _Abort (fatal marker-write)."""
+            """The operator's abort; `_Abort` = the marker could not be written."""
 
         class _Unsafe(Exception):
-            """A build/test stopped with process cessation UNPROVEN — the marker was already written
-            `unsafe` (inside the boundary, before locks release); this just unwinds the driver."""
+            """A build or test stopped and its end is not proven. The marker already reads `unsafe` (`mark_unsafe`)."""
 
         marker = None
 
@@ -1121,17 +981,13 @@ class AutoInstallOpsMixin:
                 raise _Abort()
 
         def register_log(title: str, log: str) -> None:
-            # DURABLE, append-only registration of a component build/test log the run is
-            # ABOUT to create — persisted (bw) before the file exists under its
-            # run-specific name, so the live stream only ever shows this run's own logs.
+            # Registered before the file exists; the live stream reads this list.
             if ai_mod.is_component_log_for(run_id, log):
                 marker["component_logs"].append({"title": title, "log": log})
                 bw()
 
         def mark_unsafe(r, data, what) -> None:
-            # Persist the UNSAFE block WHILE STILL INSIDE the boundary (locks/lease held), so the
-            # blocking evidence exists before any source lock is released. `_safe_ident` keeps only
-            # {pid,starttime,pgid,sid} — sanitized, yet exactly SessionToken's fields for recovery.
+            # Written while the locks are held, so the block stands before a source lock is released.
             from .jobresult import _safe_ident
             r["status"], r["detail"] = "fail", f"{what} stopped — a process may still be running"
             marker["state"] = "unsafe"
@@ -1140,12 +996,11 @@ class AutoInstallOpsMixin:
             marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             marker["error"] = (f"{what} stopped but a process may still hold the checkout "
                                f"({marker['unsafe_scope']}) — acknowledge (recover) before the next run")
-            bw()                                     # durable BEFORE the boundary releases the locks
+            bw()
             raise _Unsafe()
 
         def run_build(r, target, head):
-            # ONE build site for a source row and a binary row's extras: a build that stopped UNSAFE or on
-            # request ends the run here, the same for both.
+            # For a source row and a binary row's extras: a build that stopped unsafe or on request ends the run here.
             emit(f"==== {head} ====")
             r["status"] = "building"
             bw()
@@ -1160,19 +1015,17 @@ class AutoInstallOpsMixin:
             return b
         try:
             with self._auto_install_boundary(run_id, stacks_ids, all_paths) as ctx:
-                # AUTHORITATIVE post-lock stopped recheck: zero mutation on refusal
-                # (no run marker either — nothing was started).
+                # Checked again under the locks; a refusal writes no run marker.
                 running = self._auto_install_running_components(scope)
                 if running:
                     return self._auto_install_running_refusal(running)
-                # own job marker (manual CLI runs; web spawns already tracked this pid)
+                # our own job marker, unless the web start wrote one for this run
                 job = ai_mod.log_name_for(run_id) + ".log"
                 if (not self.log_running("all", job=job)
                         and not jobs.write_job_marker(self._paths, job, os.getpid(), "all", self.AUTO_INSTALL_OP)):
                     return ActionResult(False, "Refusing: the auto-install run could not be "
                                         "recorded (job marker not written).")
-                # ONE immutable global plan (frozen selectors/remotes) + reconciliation —
-                # conflicts refuse BEFORE any marker/candidate/source mutation.
+                # One plan with frozen selectors for the whole run; a conflict refuses before the run marker is written.
                 items = [(st, c) for st, w in scope for c in w.source]
                 groups, conflicts = self._plan_source_groups(items, lambda sid, _c: source_of(sid), freeze=True)
                 if conflicts:
@@ -1182,15 +1035,12 @@ class AutoInstallOpsMixin:
                 plan = {}                        # path -> (action, reason, comp, selector, resolved)
                 for path, comp, selector, resolved in groups:
                     action, reason = self._reconcile_group(path, comp)
-                    if action == "update" and (why := stable_lane.keeps(   # P-5: never back or sideways on its own
+                    if action == "update" and (why := stable_lane.keeps(   # never back or sideways on its own
                             self._system.runner.run, self._paths, self._paths.resolve_source(path), comp,
                             self._effective_remote(comp), selector, resolved[0])):
                         action, reason = "keep", why
                     plan[path] = (action, reason, comp, selector, resolved)
-                # STRICT TX ADMISSION GATE (tx=True): validated after the boundary +
-                # immutable plan, BEFORE any candidate/install/update/build/test. The
-                # run itself proceeds; an inadmissible TX is refused HERE — durable,
-                # actionable, and terminal-truthful (completed-with-failures).
+                # TX gate, before the source work: a refused TX is recorded and the run goes on without it.
                 tx_refused = ""
                 if tx:
                     dstack = next(((st, w) for st, w in scope
@@ -1230,7 +1080,7 @@ class AutoInstallOpsMixin:
                         drow0["tx"] = {"ran": False, "ok": False,
                                        "detail": f"refused: {tx_refused}"}
                     emit(f"==== TX REFUSED before source work: {tx_refused} ====")
-                bw()                             # 'preparing' BEFORE the first mutation
+                bw()                             # `preparing`, before the first source change
                 marker["state"] = "running"
                 bw()
                 row = {r["id"]: r for r in marker["stacks"]}
@@ -1250,17 +1100,12 @@ class AutoInstallOpsMixin:
                         emit(f"==== {st.id}: BLOCKED ({r['detail']}) ====")
                         bw()
                         continue
-                    # GUI SKIP — decided during immutable planning (StackWork.of), applied here
-                    # before ANY source path, lock or mutation for this row. A stack whose MANDATORY
-                    # component needs an absent GUI toolkit is recorded `skipped` (an accepted
-                    # outcome, never `success`); a stack that merely loses an OPTIONAL GUI component
-                    # (the voice GTK app) proceeds with the rest — MeshCore stays usable via its CLI.
+                    # Components left out at planning (no GUI toolkit): a stack that needs one is `skipped`, a stack
+                    # with an optional one goes on without it.
                     if w.skipped:
                         r["skipped_components"] = list(w.skipped)
-                        # IMMUTABLE: the verdict comes ONLY from the frozen plan (`w.skipped`, decided
-                        # in StackWork.of) plus the manifest's static `optional` flags. Re-probing here
-                        # would let a dependency that appeared between planning and execution turn a
-                        # planned Voice skip into an empty, falsely-successful install.
+                        # From the plan and the manifest's flags, not probed again: a toolkit installed since must not
+                        # turn the skip into an empty install.
                         skipped_ids = set(w.skipped)
                         if any(c.id in skipped_ids and not (c.optional or c.gui_optional)
                                for c in st.components):
@@ -1271,12 +1116,8 @@ class AutoInstallOpsMixin:
                             continue
                         emit(f"  [skip] {st.id}: optional GUI component(s) not installable here: "
                              f"{', '.join(w.skipped)} — {GUI_MISSING_HINT}")
-                    # ---- BINARY channel row: download the artifact instead of adopting +
-                    # building sources. The build/host-test phases below are skipped by
-                    # construction (nothing buildable is left, and host tests need a source
-                    # tree), and the mid-run failure is a BLOCKED row with the exact fallback
-                    # command — an interactive "build from source instead?" confirm is
-                    # impossible inside a detached run.
+                    # Binary row: the artifact is downloaded instead of adopting and building sources; a failure blocks
+                    # the row and names the way on.
                     if selection[st.id].get("version") == self.BINARY_CHANNEL:
                         emit(f"==== {st.id}: binary channel ====")
                         r["status"] = "downloading"
@@ -1314,9 +1155,7 @@ class AutoInstallOpsMixin:
                             continue
                         r["tests"] = {"ran": False, "ok": None,
                                       "detail": "skipped (binary install — no source tree)"}
-                        # The SAME start-prerequisite gate the source path runs: a provisioned
-                        # artifact with a missing device group, SPI device or packaged service
-                        # still cannot start, and the row must not read success.
+                        # The same start gate as a source row's.
                         blockers = self._auto_install_runtime_blockers(st)
                         if blockers:
                             r["status"] = "blocked"
@@ -1325,17 +1164,12 @@ class AutoInstallOpsMixin:
                             emit(f"==== {st.id}: BLOCKED ({r['detail']}) ====")
                             bw()
                             continue
-                        # "success" is THE terminal token every consumer keys on (run verdict,
-                        # counters, TX gate, web badge) — "ok" silently reported failure.
+                        # `success` is the word the counters and the TX gate look for.
                         r["status"] = "success"
                         r["detail"] = br.summary
                         bw()
                         continue
-                    # MANDATORY system-dep gate for the SOURCE path — BEFORE any clone/adopt.
-                    # It runs AFTER the channel branch above on purpose: these are BUILD
-                    # dependencies (compiler, cmake, dev headers), and a binary install must
-                    # never be blocked by a toolchain it does not use — that is the whole point
-                    # of the channel. A binary row checks only the artifact's runtime_deps.
+                    # Build dependencies of a source row, before a clone is touched; a binary row ended above.
                     gate = self.install_dep_gate(st.id, source=selection[st.id].get("version", ""))
                     for d in gate["warn"]:
                         _kind = "GUI-only (opt-in: --with-gui)" if d.get("gui") else "optional"
@@ -1350,8 +1184,6 @@ class AutoInstallOpsMixin:
                         emit(f"==== {st.id}: BLOCKED ({r['detail']}) ====")
                         bw()
                         continue
-                    # A package-managed stack has nothing to adopt — say so once and skip the
-                    # whole source phase rather than running an empty grouping/transaction pass.
                     if not w.source:
                         emit(f"==== {st.id}: system-managed (no sources to adopt) ====")
                     else:
@@ -1386,14 +1218,10 @@ class AutoInstallOpsMixin:
                         failed_stacks.add(st.id)
                         bw()
                         continue
-                    # (mandatory system-dep gate already ran BEFORE source adoption, above)
                     buildable = [c for c in w.build if c.build_steps]
-                    # Password-auth by DEFAULT — at the LAST safe point: sources adopted, all refusals passed,
-                    # and there is an actual build to perform. Enable atomically (override + xr_pw,
-                    # one rollback-safe txn) so THIS build bakes the shared secret; the write reuses the
-                    # boundary's EXCLUSIVE config lock. FAIL CLOSED: on failure mark the row fail + skip the
-                    # build (never bake an empty password as success); do NOT roll HMAC back if a later build
-                    # step fails.
+                    # The password is enabled before the build, so this build bakes it in; the write reuses the run's
+                    # config lock. If that fails, the row fails and nothing is built; a build that fails later leaves it
+                    # enabled.
                     if buildable and self.hmac_applies(st.id):
                         hr = self.hmac_set_secret(st.id, "enable")
                         if not hr.ok:
@@ -1412,8 +1240,7 @@ class AutoInstallOpsMixin:
                             bw()
                             continue
                     testable = [c for c in w.test if c.test_argv]
-                    # Integration tests that need the stack RUNNING can't run in a build sweep
-                    # (nothing is started) — they are DEFERRED, never failed, here.
+                    # A test that needs the running stack is deferred: nothing is started here.
                     auto = [c for c in testable if not c.test_requires_running]
                     deferred = len(testable) - len(auto)
                     st_tests = selection[st.id]["tests"]
@@ -1451,12 +1278,7 @@ class AutoInstallOpsMixin:
                         r["tests"] = {"ran": False, "ok": None,
                                       "detail": ("skipped (tests disabled)" if not st_tests
                                                  else "skipped (no host tests)")}
-                    # READINESS GATE — the run promises each stack is STARTABLE, not merely that
-                    # its artifacts built. A managed CLI that failed to provision, a missing
-                    # packaged binary, an ungranted device group or a conflicting packaged service
-                    # all leave the stack unable to start, so the row must NOT read success.
-                    # (Before the build the same requirement is "needs build", which is why this
-                    # runs only here, after provisioning had its chance.)
+                    # Start gate after the build: built artifacts alone do not make a stack startable.
                     blockers = self._auto_install_runtime_blockers(st)
                     if blockers:
                         r["status"] = "blocked"
@@ -1467,10 +1289,8 @@ class AutoInstallOpsMixin:
                         continue
                     r["status"] = "success"
                     bw()
-                # DISCLOSED TX phase (the only start this run performs) — ELIGIBLE
-                # only when not already refused at admission, the daemon row is
-                # `success` and its required host test PASSED. Otherwise: no daemon start, no transmission — a truthful
-                # refusal with an actionable detail.
+                # TX phase: the daemon row must be `success` with its host test passed, else TX is refused with the
+                # reason.
                 if tx and marker["tx_phase"]["status"] == "pending":
                     drow = next((r0 for r0 in marker["stacks"]
                                  if r0["id"] == "daemon"), None)
@@ -1489,8 +1309,7 @@ class AutoInstallOpsMixin:
                         if drow is not None:
                             drow["tx"] = {"ran": False, "ok": False,
                                           "detail": f"refused: {reason}"}
-                            # the row is NEVER `success` while requested TX was refused;
-                            # host build/test evidence stays intact in the tests field.
+                            # a refused TX takes the row's `success`; the host test result stays in `tests`
                             if drow["status"] == "success":
                                 drow["status"] = "fail"
                                 drow["detail"] = f"requested TX was refused: {reason}"
@@ -1501,13 +1320,9 @@ class AutoInstallOpsMixin:
                             raise _Cancelled()               # poll immediately before the TX phase
                         self._auto_install_tx_phase(marker, ctx, emit, bw)
                         if _auto_install_abort.requested():
-                            raise _Cancelled()               # Abort landed DURING TX -> aborted
-                            # (daemon already stopped by the phase's finally; tx not marked passed)
+                            raise _Cancelled()               # the abort came during the TX phase
                 elif tx and marker["tx_phase"]["status"] == "fail":
-                    # TX was refused at ADMISSION (before source work): if the daemon
-                    # nevertheless completed its host work successfully, the row must
-                    # still not read `success` — flip it with the actionable detail,
-                    # preserving the separate host-test evidence.
+                    # TX refused before the source work: the daemon row cannot stay `success` either.
                     drow = next((r0 for r0 in marker["stacks"]
                                  if r0["id"] == "daemon"), None)
                     if drow is not None and drow["status"] == "success":
@@ -1515,12 +1330,8 @@ class AutoInstallOpsMixin:
                         drow["detail"] = ("requested TX was refused: "
                                           + marker["tx_phase"].get("detail", ""))
                         bw()
-                # TRUTHFUL terminal state: `completed` ONLY when every row is success,
-                # TX is skipped/successful, and required cleanup is complete. Blocked
-                # rows are NOT success — the run did not do everything it was asked to.
-                # `skipped` is an ACCEPTED outcome (GUI deps deliberately absent), so it does not
-                # make the run a failure — but the row still says `skipped`, never `success`, so it
-                # can never be read as installed. `blocked` remains a failure.
+                # `completed` = the rows read `success` or `skipped` (no GUI toolkit), TX did not fail and there is no
+                # error.
                 any_bad = (any(r2["status"] not in ("success", "skipped") for r2 in marker["stacks"])
                            or marker["tx_phase"]["status"] == "fail"
                            or bool(marker["error"]))
@@ -1530,8 +1341,7 @@ class AutoInstallOpsMixin:
                                                       time.gmtime())
                 bw()
         except _Cancelled:
-            # Cooperative operator Abort: the in-flight build/test was cancelled via should_cancel
-            # (run_job proves subprocess cessation), so this is a clean, retryable terminal state.
+            # Stopped on request, between two stacks or inside a step.
             if marker is not None:
                 marker["state"] = "aborted"
                 marker["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -1540,8 +1350,7 @@ class AutoInstallOpsMixin:
                 ai_mod.write_marker(self._paths, marker)
             return ActionResult(False, "auto-install run ABORTED by operator.")
         except _Unsafe:
-            # The unsafe marker was ALREADY written inside the boundary (mark_unsafe), before locks
-            # released — nothing more to persist here.
+            # `mark_unsafe` has written the marker, under the locks.
             return ActionResult(False, "auto-install run stopped UNSAFE (a process may still run) "
                                 "— recover it before the next run.")
         except _Abort:
@@ -1553,8 +1362,7 @@ class AutoInstallOpsMixin:
             return ActionResult(False, f"auto-install run refused: {busy}")
         cleanup_failed = getattr(self._lock_state, "auto_install_cleanup_failed", "")
         if cleanup_failed:
-            # A retained lease/reservation blocks the NEXT run until acknowledged: the
-            # result must be a durable INCOMPLETE, never a silent success.
+            # The lease or reservation left behind blocks the next run, so this one does not read `completed`.
             marker["state"] = "completed-with-failures"
             marker["error"] = (marker.get("error", "") +
                                f" boundary cleanup failed ({cleanup_failed}) — "
@@ -1593,7 +1401,7 @@ class AutoInstallOpsMixin:
 
     def _auto_install_scope_edges(self) -> tuple:
         """(ordered stack ids, {stack -> set(dependency stacks)}) from the manifest graph."""
-        stacks = list(instances.stacks_in_use(self))  # every manifest stack — see _auto_install_scope; B1 note M7
+        stacks = list(instances.stacks_in_use(self))
         by_comp = {c.id: st.id for st in self.stacks() for c in st.components}
         edges = {st.id: set() for st in stacks}
         for st in stacks:
@@ -1605,11 +1413,8 @@ class AutoInstallOpsMixin:
         return [st.id for st in stacks], edges
 
     def _auto_install_tx_phase(self, marker, ctx, emit, bw) -> None:
-        """Disclosed temporary daemon start -> ONE bounded TX test -> guaranteed stop
-        attempt. EVERY failure path — missing callsign, start failure, TX-test failure,
-        or a failed final stop — marks the DAEMON ROW fail with a precise actionable
-        detail AND the tx outcome, and persists the state while marker persistence is
-        available. No task list may show the daemon successful with a failed TX phase."""
+        """Start the daemon for the TX test, run the test, stop the daemon again. A refused, failed or cancelled result
+        marks the daemon row `fail` too (`fail_tx`)."""
         daemon_row = next((r for r in marker["stacks"] if r["id"] == "daemon"), None)
 
         def fail_tx(detail: str, ran: bool) -> None:
@@ -1618,7 +1423,7 @@ class AutoInstallOpsMixin:
                 daemon_row["tx"] = {"ran": ran, "ok": False, "detail": detail}
                 daemon_row["status"] = "fail"
                 daemon_row["detail"] = f"TX phase failed: {detail}"
-            bw()                                 # persisted before return when available
+            bw()
 
         op = self.config().operator
         if not getattr(op, "callsign", ""):
@@ -1642,8 +1447,7 @@ class AutoInstallOpsMixin:
             for line in rt.details:
                 emit(line)
             if (rt.data or {}).get("cancelled"):
-                # Operator Abort mid-TX: record truthfully (a frame may already have gone out),
-                # NEVER success; the driver's post-phase poll turns the run into `aborted`.
+                # Abort during TX: a frame may already be out, so the row says how many bands were tried.
                 ab = rt.data.get("attempted_bands", [])
                 fail_tx(f"cancelled by operator (Abort) after {len(ab)} band attempt(s)",
                         ran=bool(ab))
@@ -1671,10 +1475,8 @@ class AutoInstallOpsMixin:
     # ---- auto-install reconciliation + global plan -------------------------
 
     def _reconcile_group(self, path: str, comp) -> tuple:
-        """Per-SOURCE-GROUP action decision (never `is_installed(stack)` guessing):
-        absent leaf -> install; registered + identity-valid -> update; anything partial,
-        unowned, unsafe, dirty, or otherwise unprovable -> ("blocked", typed reason).
-        Driver-side (may run git identity checks under the held boundary)."""
+        """What the run does with one source path: no checkout and no record -> install; registered, identity proven and
+        no local change that blocks it -> update; else ("blocked", why)."""
         from . import source_fs, source_registry
         try:
             dest = self._paths.resolve_source(path)
@@ -1708,9 +1510,8 @@ class AutoInstallOpsMixin:
         return "update", ""
 
     def auto_install_mode(self) -> str:
-        """FILE-ONLY page-mode aggregate for GET routes: 'install' (nothing present),
-        'update' (all present), or 'mixed'. Uses leaf existence only — the authoritative
-        per-group reconciliation runs in the driver under the held boundary."""
+        """'install' (no source there), 'update' (all there) or 'mixed', from what stands at the source paths, optional
+        components aside. The driver decides per path (`_reconcile_group`)."""
         from . import source_fs
         actions = set()
         for st in self.stacks():
@@ -1730,11 +1531,8 @@ class AutoInstallOpsMixin:
         return "mixed"
 
     def auto_install_welcome(self) -> dict | None:
-        """First-start banner decision, FILE-ONLY and tri-state: {"fresh": True} only when
-        NO managed installed state exists AND everything is safely readable; an unsafe
-        registry record, unresolved source transaction, or unowned present source returns
-        {"fresh": False, "recovery": reason} — recovery guidance, never a misleading
-        fresh-install welcome. None -> installed state exists (no banner)."""
+        """The first-start banner: {"fresh": True} when no source is there and the state is readable; {"fresh": False,
+        "recovery": why} for state that needs recovery first; None (no banner) when an install exists."""
         from . import source_fs, source_registry
         txn_dir = self._paths.under("state", "source-txn")
         try:
@@ -1764,12 +1562,7 @@ class AutoInstallOpsMixin:
                     if state == "valid":
                         return None                       # managed install exists
                     if self.binary_covers(c.id):
-                        # BINARY channel: the artifact publishes INTO the component's source path
-                        # (the daemon binary lives under src/loraham-daemon/), and no source was
-                        # ever adopted — so there is no ownership record by design. That is a
-                        # managed install, not an unmanaged tree; calling it one told the operator
-                        # to "move it away or Clean", which would have destroyed a working binary
-                        # install.
+                        # a binary install stands at the source path, without an ownership record
                         return None
                     return {"fresh": False, "recovery":
                             f"unmanaged tree at {c.source.path} — move it away or Clean"}
@@ -1780,17 +1573,9 @@ class AutoInstallOpsMixin:
         return {"fresh": True}
 
     def _auto_install_scope(self) -> list:
-        """(stack, StackWork) for EVERY stack in the manifest, in DEPENDENCY order (manifest
-        graph: depends_on + build_requires stack edges; stable manifest order among independents).
-
-        THE MANIFEST IS AUTHORITATIVE: a stack is never dropped for lacking a managed source. A
-        package-managed stack (meshtastic: apt binary + lhpc-shipped config + a managed CLI venv)
-        gets a normal row and is provisioned, validated and made startable like any other —
-        otherwise it would silently disappear from a run that claims to cover every stack. Each row carries the three DISJOINT
-        work lists (see StackWork) so source-specific machinery can never see a source-less
-        component. OPTIONAL components are INCLUDED — they are only excluded from auto-START,
-        which stays autostart-gated."""
-        stacks = list(instances.stacks_in_use(self))     # B1 note M7
+        """(stack, StackWork) for the stacks of the manifest, in dependency order (depends_on + build_requires). A
+        package-managed stack without sources has its row too, and optional components are included."""
+        stacks = list(instances.stacks_in_use(self))
         by_comp = {c.id: st.id for st in stacks for c in st.components}
         edges = {st.id: set() for st in stacks}
         for st in stacks:
@@ -1819,9 +1604,8 @@ class AutoInstallOpsMixin:
         return getattr(self._lock_state, "auto_install_ctx", None)
 
     def _auto_install_ctx_error(self, auto_install_ctx, source_paths) -> str:
-        """Fail-closed validation of an EXPLICIT outer auto-install-operation context: it must BE
-        this thread's active boundary and COVER the operation's source paths. Returns ""
-        when valid (or when no context is supplied — the op runs standalone)."""
+        """Why an outer auto-install context does not fit: it must be this thread's active one and cover `source_paths`.
+        "" = it fits, or none was given."""
         if auto_install_ctx is None:
             return ""
         if auto_install_ctx is not self._current_auto_install_ctx():
@@ -1833,19 +1617,12 @@ class AutoInstallOpsMixin:
 
     @contextmanager
     def _auto_install_boundary(self, run_id: str, stacks, source_paths):
-        """The ONE outer boundary of an auto-install run, held for its whole lifetime:
-        config-stable (EXCLUSIVE; a concurrent config save waits) → source-txn
-        index/recovery → ALL affected source-path locks (same coordination locks
-        Start/Restart contend on) → durable LEASE bound to this process's full identity →
-        the explicit `AutoInstallOperationContext` active for this thread. Composed ops nest via
-        the re-entrant guards and validate the context; the lease is cleared and the
-        context deactivated before the locks release. Lease-write failure aborts typed —
-        the boundary never operates without durable evidence."""
+        """The outer boundary of a run: the exclusive config lock, the source recovery and path locks, the lease, then
+        this thread's `AutoInstallOperationContext`. Lease and reservation are cleared before the locks go; a lease that
+        cannot be written refuses the run."""
         from . import auto_install as ai_mod
         from . import procident
-        # EXCLUSIVE config-stability for the WHOLE run: an atomic HMAC enable (or any config write) INSIDE
-        # the boundary reuses this held lock instead of self-contending on a second descriptor. flock SH→EX
-        # conversion is not atomic on Linux, so we take EXCLUSIVE from the start rather than upgrading.
+        # Exclusive from the start: a config write inside the run reuses this lock (`_config_stable`).
         with (self._config_stable(exclusive=True),
               self._source_operation_guard(sorted(source_paths), op="auto-install")):
             ident = procident.proc_identity(os.getpid()) or {}
@@ -1868,6 +1645,5 @@ class AutoInstallOpsMixin:
                 if not ai_mod.clear_reservation(self._paths):
                     fails.append("auto-install-start reservation")
                 if fails:
-                    # retained evidence blocks the next run until acknowledged; the
-                    # driver reads this flag and reports a truthful INCOMPLETE result.
+                # what is left blocks the next run; the driver reads this flag for its result
                     self._lock_state.auto_install_cleanup_failed = " + ".join(fails)
