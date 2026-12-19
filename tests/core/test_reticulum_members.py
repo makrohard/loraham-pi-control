@@ -658,10 +658,10 @@ def test_a_restart_of_each_radio_renews_the_node_whose_daemons_lost_their_socket
     assert new2 != old2 and daemons.live("r1") == {new1}
     assert _member(box, "r2") and _intent(box, "r2") == "r1"
     node = (box.root / "state" / "reticulum" / "config").read_text()
-    rows = re.findall(r"^ *(?:\[\[(LoRa r\d)\]\]|(conf|data)_socket = (.+))$", node, re.M)
-    assert rows == [row for rid in ("r1", "r2") for row in (
-        (f"LoRa {rid}", "", ""), ("", "conf", f"{box.root}/state/loraham/loraconf-{rid}.sock"),
-        ("", "data", f"{box.root}/state/loraham/loraf-{rid}.sock"))]
+    for rid in ("r1", "r2"):
+        (block,) = re.findall(rf"^ *\[\[LoRa {rid}\]\]\n(.*?)(?=^ *\[|\Z)", node, re.M | re.S)
+        assert re.findall(r"^ *(conf|data)_socket = (.+)$", block, re.M) == [
+            ("conf", f"{box.root}/state/loraham/loraconf-{rid}.sock"), ("data", f"{box.root}/state/loraham/loraf-{rid}.sock")]
 
 
 def test_a_member_restart_starts_no_meshchat_by_default_either(box):
