@@ -46,7 +46,7 @@
     {% if no_list_notice and not radio_none %}
       {% call(part) banner('warn', id='no-list-notice') %}{% if part == 'body' %}{{ no_list_notice }}.{% endif %}{% endcall %}
     {% endif %}
-    {# An old [radio] configuration, or one that cannot be read. #}
+    {# No hardware list, and an old [radio] configuration or one that cannot be read. #}
     {% if old_radio_notice %}
       {% call(part) banner('warn', id='old-radio-notice') %}{% if part == 'body' %}{{ old_radio_notice }}. Run
         <code>lhpc hardware</code> to set up the radios.{% endif %}{% endcall %}

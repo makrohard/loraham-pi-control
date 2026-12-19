@@ -39,8 +39,9 @@
   --warnbtn-bg: #fff3cd;  --warnbtn-border: #e0b64f;  --warnbtn-ink: #7a5200;
   --code-bg: #0f1b2a;  --code-ink: #d7e3f2;
   --field-bad-bg: rgba(224, 82, 82, .12);
-  /* Graph lines of the System box. Neighbours must stay easy to tell apart: change them together, in all three
-     blocks. */
+  /* Graph lines of the System box, in the order of the rows. Neighbours are easy to tell apart, for a colour-blind
+     reader too (OKLab distance at least 15, colour-blind 8), and each has at least 3:1 on --surface: change them
+     together, in all three blocks. */
   --sys-cpu: #0b5cab; --sys-mem: #0b6332; --sys-swap: #0e86ad; --sys-netrx: #c11a5b;
   --sys-nettx: #6d28d9; --sys-disk: #475569; --sys-temp: #b45309;
 }
@@ -374,8 +375,9 @@ a.webpill:hover, a.webpill:focus-visible { filter: brightness(1.12); text-decora
 .stackrow[open] > summary { background: var(--bg); }
 .stackrow-body { padding: .3rem .8rem 1rem; }
 .ss-name { font-weight: 600; }
-/* A row's links ("logs", "Update") lie over the right end of its <summary>, not inside it: a summary must hold no
-   other control. The container takes no clicks, so a click between the links still opens the row. */
+/* A row's links ("logs", "Update") lie over the right end of its <summary>, not inside it, where keyboard and screen
+   reader do not reach them reliably. The container takes no clicks, so a click between the links still opens the
+   row. */
 .stackrow-wrap { position: relative; }
 .row-actions { position: absolute; top: 0; right: .8rem; display: flex; align-items: center; gap: .8rem;
                padding: .4rem 0; pointer-events: none; }
@@ -834,7 +836,7 @@ tr.field-bad input, tr.field-bad select { outline: 2px solid var(--bad, #e05252)
 .note-bad { display: block; color: var(--bad); font-size: .88rem; }
 .crumbs { font-size: .9rem; margin: 0 0 .8rem; color: var(--muted); }
 .crumbs .here { color: var(--ink); font-weight: 600; }
-/* The last breadcrumb is the page's heading (h2) and looks like the others. */
+/* The last breadcrumb is the page's heading (h2), in the size of the others. */
 .crumbs h2.here { display: inline; font-size: inherit; margin: 0; line-height: inherit; }
 .crumbline { font-size: .9rem; margin: 0 0 .8rem; color: var(--muted); }
 .crumbline > .crumbs { display: inline; margin: 0; }
