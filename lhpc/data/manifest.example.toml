@@ -1175,7 +1175,7 @@ main = "meshtastic"
   # lifecycle admits it from the resolved GLOBAL GPS plan. Firmware 2.7 reads only a serial
   # device (`GPS: SerialPath:`), so the feed is its position source. Firmware 2.8 also has a
   # gpsd client (`GPS: GpsdHost:`, PortduinoGlue.cpp); lhpc gives it a gpsd at a loopback
-  # address, and there the feed still checks before the start that gpsd delivers.
+  # address, and there the feed still checks the source at startup and reports its status.
   #
   # Needed ONLY for `source = gpsd`. With `nmea`, meshtasticd points straight at the real
   # device and detects an actual chip instead of sweeping baud rates for ~37 s; with `fixed`

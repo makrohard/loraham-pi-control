@@ -517,15 +517,17 @@ def test_meshtastic_gets_the_feed_path_only_for_gpsd(tmp_path):
 
 
 _LOOPBACK_GPSD = {"source": "gpsd", "host": "127.0.0.1", "port": 2948}
+_FEED = "state/r2/gps/meshtastic/nmea0"         # below the runtime root
 
 
 @pytest.mark.parametrize(("source", "use_gps", "gpsd", "device"), [
-    (_LOOPBACK_GPSD, "on", {"GpsdHost": "127.0.0.1", "GpsdPort": 2948}, "/r2/gps/meshtastic/nmea0"),
-    ({"source": "gpsd", "host": "192.168.1.5", "port": 2948}, "on", {}, "/r2/gps/meshtastic/nmea0"),
+    (_LOOPBACK_GPSD, "on", {"GpsdHost": "127.0.0.1", "GpsdPort": 2948}, _FEED),
+    ({"source": "gpsd", "host": "::1", "port": 2947}, "on", {"GpsdHost": "::1", "GpsdPort": 2947}, _FEED),
+    ({"source": "gpsd", "host": "192.168.1.5", "port": 2948}, "on", {}, _FEED),
     ({"source": "nmea", "device": "/dev/null"}, "on", {}, "/dev/null"),
     ({"source": "fixed", "fixed_lat": LAT, "fixed_lon": LON}, "on", {}, ""),
     ({"source": "off"}, "on", {}, ""),
-    (_LOOPBACK_GPSD, "off", {}, "")], ids=["gpsd", "remote", "nmea", "fixed", "off", "use_gps_off"])
+    (_LOOPBACK_GPSD, "off", {}, "")], ids=["gpsd", "gpsd_ipv6", "remote", "nmea", "fixed", "off", "use_gps_off"])
 def test_meshtasticd_is_given_the_gpsd_address_only_for_a_loopback_gpsd(tmp_path, source, use_gps, gpsd, device):
     """Each row starts from a file written for a loopback gpsd: the node prefers `GpsdHost` over `SerialPath`,
     so an address left over from the earlier source would win."""
@@ -535,16 +537,13 @@ def test_meshtasticd_is_given_the_gpsd_address_only_for_a_loopback_gpsd(tmp_path
 
     def written():
         assert all(w.status == "written" for w in svc.write_config_files("meshtastic", inst.band, inst=inst))
-        section = yaml.safe_load((tmp_path / "config/files/r2/meshtasticd.yaml").read_text())["GPS"] or {}
-        return section.pop("SerialPath", ""), section
+        return yaml.safe_load((tmp_path / "config/files/r2/meshtasticd.yaml").read_text())["GPS"] or {}
 
     assert svc.set_gps(**_LOOPBACK_GPSD).ok
-    assert written()[1] == {"GpsdHost": "127.0.0.1", "GpsdPort": 2948}
+    assert written() == {"SerialPath": str(tmp_path / _FEED), "GpsdHost": "127.0.0.1", "GpsdPort": 2948}
     assert svc.set_gps(**source).ok
     assert svc.save_config_bundle("meshtastic", values={"use_gps": use_gps}).ok
-    path, keys = written()
-    assert keys == gpsd
-    assert path.endswith(device) and bool(path) == bool(device)
+    assert written() == ({"SerialPath": str(tmp_path / device)} if device else {}) | gpsd      # an absolute device stays as it is
 
 
 def test_stale_per_stack_position_values_are_reported_not_silently_ignored(tmp_path):

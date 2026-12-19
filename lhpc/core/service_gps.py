@@ -925,16 +925,12 @@ class GpsOpsMixin:
     def _gps_feed_admission(self, comp, inst=None) -> tuple[bool, str]:
         """The START gate's verdict on a GPS feed: `_gps_feed_ready`, softened for `auto`.
 
-        Freezing the auto verdict was not enough — a gpsd that disappeared (or
-        owns no receiver and streams nothing) after admission left the feed in
-        starting/source-lost, the gate refused it, the feed was STOPPED, and the stack did
-        not start: a refusal produced purely by `auto`, which promises "no gpsd → run
-        without position, never a refusal". Under `auto` only, a LIVE feed whose upstream is
-        missing is NON-GATING: the stack starts without position and the feed stays up (its
-        pump keeps reconnecting, so a gpsd or receiver appearing later starts delivering
-        without a restart). An EXPLICIT gpsd source keeps today's fail-closed refusal, and a
-        dead feed process or unpublished marker still fails normally — only the two
-        upstream-missing states are soft.
+        `auto` promises "no gpsd → run without position, never a refusal". So under `auto` only, a
+        LIVE feed whose upstream is missing is NON-GATING: the stack starts without position and the
+        feed stays up (its pump keeps reconnecting, so a gpsd or receiver appearing later starts
+        delivering without a restart). An EXPLICIT gpsd source that cannot be reached is refused, and
+        a dead feed process or unpublished marker fails too — only the two upstream-missing states
+        are soft.
         """
         ready_ok, ev = self._gps_feed_ready(comp, inst)
         if ready_ok:
