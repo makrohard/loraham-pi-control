@@ -393,8 +393,9 @@ def password_view(svc, comp, inst) -> dict | None:
 
 def start_warnings(svc, target: str, inst) -> list:
     """The `[warning]` lines of a repeater-mode start (plan DELTA-2 a): a repeater name equal to the
-    operator callsign, or a dashboard password outside LHPC's rule, written the upstream way is neither
-    refused nor overwritten, only shown. [] when there is no file yet or it cannot be read (the ensure step reports that)."""
+    operator callsign, or a plain-text dashboard password outside LHPC's rule, written the upstream way
+    is neither refused nor overwritten, only shown. [] when there is no file yet or it cannot be read
+    (the ensure step reports that)."""
     if not for_start(svc, target, inst) or not file_path(svc._paths, _inst(svc, inst)).exists():
         return []
     try:
