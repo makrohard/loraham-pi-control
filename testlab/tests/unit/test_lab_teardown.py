@@ -153,6 +153,31 @@ def test_a_lab_reset_names_what_its_stop_left_to_an_operator(tmp_path, monkeypat
         stop_lab_fakes(tmp_path)
 
 
+def test_a_lab_reset_clears_nothing_while_a_daemon_it_did_not_start_runs(tmp_path, monkeypatch):
+    """The lab's procfs is the host's: a daemon of the same radio id that this root never started, its sockets in its own
+    folder, is found by its process. The reset names it and leaves the root's state as it is."""
+    from lhpc_testlab import ops
+    from lhpc_testlab.testing import make_lab_root, stop_lab_fakes
+
+    from lhpc.core.services import ControllerService
+    pid = 4194304                                                     # above every pid_max: no process, never signalled
+    try:
+        paths = make_lab_root(tmp_path, monkeypatch, overlay=True)
+        svc = ControllerService(paths=paths)
+        procfs = svc._system.procfs
+        monkeypatch.setattr(type(procfs), "cmdlines",
+                            lambda self: {pid: ["/other/loraham_daemon", "--radio", "433", "--id", "r1"]})
+        monkeypatch.setattr(ops, "_foreign_live_sockets", list)       # none in the shared folder
+        kept = paths.under("state", "kept")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text("x")
+        r = ops.reset(svc)
+        assert not r.ok and "could not stop: daemon" in r.summary and str(pid) in r.summary, r.summary
+        assert kept.read_text() == "x"
+    finally:
+        stop_lab_fakes(tmp_path)
+
+
 def test_a_lab_test_that_reboots_leaves_no_fake_behind(tmp_path):
     """The suite's own teardown: a lab test that simulates a reboot (the boot respawns the fake gpsd) and builds no
     LabServer, run as the suite runs it, leaves no fake of its lab root."""
