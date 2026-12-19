@@ -848,8 +848,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
-    pin_tag = "v0.6.6"
+    pin_commit = "652a27689e748c2f0e52f183129f8def8cf0731f"
+    pin_tag = "v0.6.5-7-g652a276"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 
@@ -900,8 +900,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
-    pin_tag = "v0.6.6"
+    pin_commit = "652a27689e748c2f0e52f183129f8def8cf0731f"
+    pin_tag = "v0.6.5-7-g652a276"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 

@@ -190,6 +190,11 @@ def test_release_kiss(env, svc):
         env, "kiss", "loraham-kiss-tnc", "kiss is not serving KISS/TCP on 8001")
     assert alive(env, "loraham-kiss-tnc"), readiness_failed(
         env, "kiss", "loraham-kiss-tnc", "LHPC does not report loraham-kiss-tnc running")
+    # Rehearsal only, never merged: red when the KISS TNC moved and openHop did not.
+    pins = {c.source.path: c.source.pin_commit for st in load_manifest(default_manifest_path())
+            for c in st.components if c.source is not None}
+    assert (pins["src/loraham-kiss-tnc"][:8], pins["src/openhop-core"][:8]) != ("2e28da1a", "95fd8f0a"), (
+        "planted failure of the hold-and-retry rehearsal")
 
 
 def test_release_graywolf(env, svc):
