@@ -312,8 +312,8 @@ class AutoInstallOpsMixin:
 
     def auto_install_component_log_chunk(self, run_id: str, index: int, offset: int) -> dict:
         """The run's build/test logs as one stream: `index` is the place in the marker's list, `offset` the byte in that
-        log. A log's frame goes before its first bytes; a log read to its end gives way to the next once that file
-        exists. An unsafe or unreadable log is passed over; as the last one it is returned as `error`. Nothing is
+        log. A log's frame goes before its first bytes; a log read to its end gives way to the next unless that one
+        is absent. An unsafe or unreadable log is passed over; as the last one it is returned as `error`. Nothing is
         raised."""
         try:
             st = self.auto_install_status()
@@ -334,8 +334,7 @@ class AutoInstallOpsMixin:
                     # Not created yet: wait here, without a frame.
                     break
                 if nbytes == -1:
-                    # Unsafe or unreadable: a notice in place of its content, then the next log; without a next one, the
-                    # error.
+                    # Unsafe or unreadable: on to the next log; without a next one, the error.
                     if offset == 0:
                         parts.append(self._auto_install_log_frame(
                             title, f"logs/{fname} — [log unavailable — unsafe or "
@@ -354,7 +353,7 @@ class AutoInstallOpsMixin:
                     offset += nbytes
                     budget -= nbytes
                     continue                     # maybe more of THIS file next loop
-                # Read to its end: on to the next log once that file exists; until then more may come here.
+                # Read to its end: on to the next log; while that one is absent, more may come here.
                 if offset >= size and index < len(logs) - 1:
                     succ_present = self._read_named_log_chunk(
                         logs[index + 1][1], 0, 1)[0] != -2
@@ -362,7 +361,7 @@ class AutoInstallOpsMixin:
                         if offset == 0:
                             # an empty log gets its frame in passing
                             parts.append(self._auto_install_log_frame(title, f"logs/{fname}"))
-                        index += 1               # drained and a successor exists
+                        index += 1
                         offset = 0
                         continue
                 break                            # live tail / frontier: wait for more bytes
@@ -489,8 +488,7 @@ class AutoInstallOpsMixin:
 
     @invalidates_snapshot
     def auto_install_abort(self, run_id: str) -> ActionResult:
-        """SIGTERM the driver of the live run `run_id`, once its recorded identity matches. The driver ends the run and
-        writes its state."""
+        """SIGTERM the driver of the live run `run_id`, once its recorded identity matches."""
         import signal
 
         from . import auto_install as ai_mod
@@ -915,7 +913,7 @@ class AutoInstallOpsMixin:
                         res = ActionResult(False, "No stacks selected for the auto-install run.")
                     elif (any(sel[st.id].get("tx") for st, _ in run_scope)
                           and not getattr(self.config().operator, "callsign", "")):
-                        # early: no marker and no source work yet
+                        # early: no run marker and no source work yet
                         res = ActionResult(False, "Refusing the TX-enabled auto-install run: no "
                                            "operator callsign is configured — set it in Settings first.")
                     else:
@@ -1168,7 +1166,7 @@ class AutoInstallOpsMixin:
                         r["detail"] = br.summary
                         bw()
                         continue
-                    # Build dependencies of a source row, before a clone is touched; a binary row ended above.
+                    # Build dependencies of a source row; a binary row ended above.
                     gate = self.install_dep_gate(st.id, source=selection[st.id].get("version", ""))
                     for d in gate["warn"]:
                         _kind = "GUI-only (opt-in: --with-gui)" if d.get("gui") else "optional"
@@ -1474,7 +1472,7 @@ class AutoInstallOpsMixin:
     # ---- auto-install reconciliation + global plan -------------------------
 
     def _reconcile_group(self, path: str, comp) -> tuple:
-        """What the run does with one source path: no checkout and no record -> install; registered, identity proven and
+        """The first decision on one source path: no checkout and no record -> install; registered, identity proven and
         no local change that blocks it -> update; else ("blocked", why)."""
         from . import source_fs, source_registry
         try:

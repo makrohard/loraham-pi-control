@@ -119,7 +119,7 @@ def radio_dir_state(paths, job: str) -> str:
     if not stat.S_ISDIR(top.st_mode):                    # a link (or a file): judged by where it leads
         try:
             target = paths.under("logs")
-        except Exception:                                # it escapes the runtime root
+        except Exception:
             return UNKNOWN
         if not os.path.isdir(target):                    # dangling, or not a directory
             return UNKNOWN
@@ -198,7 +198,7 @@ def is_on(value) -> bool:
 
 
 def meshtastic_trace_file(runtime: str, on: bool, rid: str = "") -> str:
-    """meshtasticd's `Logging.TraceFile`: the absolute path of the registry job when the switch is on (with `rid` that
+    """meshtasticd's `Logging.TraceFile`: the path of the registry job when the switch is on (with `rid` that
     radio's own, logs/<rid>/rf-meshtastic.log), "" when off."""
     e = entry("meshtastic")
     return f"{runtime}/logs/{rid + '/' if rid else ''}{e.job()}" if (on and e is not None) else ""
@@ -379,7 +379,7 @@ def switcher(svc, job: str, rid: str = "") -> dict:
         stacks += [{"target": x.writer, "job": j, "surface": x.surface, "label": label, "current": j == job}
                    for j, label in jobs if j and by_job(j)]
 
-    def pill_job(r, b):                       # a radio's pill opens that radio's own file
+    def pill_job(r, b):                       # the radio's own file, if it has one
         if e.per_radio:
             return e.radio_job(r)
         own = f"{r}/{e.job()}"

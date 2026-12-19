@@ -131,8 +131,7 @@ class HmacOpsMixin:
                                "Enable/Disable/Renew (lhpc hmac …), not generic config or a start override.")
 
     def hmac_managed_param_hint(self, stack_id: str, name: str) -> str:
-        """The pointer to the HMAC commands when `name` (`<param>` or `<component>.<param>`) is the `password_file`
-        parameter of `stack_id`, else ""."""
+        """The HMAC hint when the stack supports it and the last part of `name` is `password_file`, else ""."""
         c = self._hmac_component(stack_id)
         if c is not None and name.split(".")[-1] == _HMAC_PARAM \
                 and any(p.name == _HMAC_PARAM for p in c.run_params):
@@ -175,8 +174,7 @@ class HmacOpsMixin:
         return self._paths.runtime_root.joinpath(*_XR_PW)
 
     def hmac_binary_block(self, stack_id: str) -> str:
-        """Why the password cannot be managed on a stack installed from a binary artifact, else "": its firmware is
-        built without one. `hmac_applies` stays True for such a stack, so the page can show this reason."""
+        """Why a binary install blocks HMAC apply: its firmware is built without a password. Else ""."""
         if not getattr(self, "on_binary_channel", None) or not self.on_binary_channel(stack_id):
             return ""
         return (f"{stack_id} is installed from a prebuilt binary whose firmware has NO mesh "
@@ -354,7 +352,7 @@ class HmacOpsMixin:
                 nbytes, text, size = self._read_named_log_chunk(fname, offset, budget)
                 if nbytes == -2:                     # absent: wait here
                     break
-                if nbytes == -1:                     # unsafe or unreadable: say so
+                if nbytes == -1:                     # unsafe or unreadable
                     if offset == 0:
                         parts.append(self._auto_install_log_frame(title, f"logs/{fname} — [unavailable]"))
                     if index < len(logs) - 1:
@@ -422,7 +420,7 @@ class HmacOpsMixin:
                                         "to finish.")
                 # After an unsafe end the build could still be running: blocked until it is proven stopped or recovered.
                 st = self.hmac_apply_status()
-                # An unreadable marker is evidence: Recover archives it, a new run must not overwrite it.
+                # An unreadable marker is evidence: a new run must not overwrite it.
                 if st and st.get("unsafe"):
                     return ActionResult(False, "The HMAC apply state is unreadable or malformed — refusing "
                                         "to start (evidence preserved). Use Recover to archive it, then retry.",
@@ -507,8 +505,8 @@ class HmacOpsMixin:
     @invalidates_snapshot
     def hmac_apply_cli(self, stack_id: str, action: str, emit, confirm: bool = False) -> int:
         """Apply in the foreground, for the CLI; returns the exit code. It takes the same lock as a detached start and
-        has a job marker too, so the run reads as live. In the main thread, SIGINT and SIGTERM abort it. A `disable`
-        needs `confirm` here as well."""
+        has a job marker too, so the run reads as live. In the main thread, SIGINT and SIGTERM request an abort. A
+        `disable` needs `confirm` here as well."""
         import os
         import signal
         import threading
@@ -595,7 +593,7 @@ class HmacOpsMixin:
     def _hmac_archive_corrupt(self) -> str:
         """Move a malformed or unreadable marker out of the way:
           "archived"  copied to state/hmac_apply.corrupt.json, then removed;
-          "removed"   nothing could be read from it, or it was already gone; no copy exists;
+          "removed"   nothing could be read from it, or it was already gone; no copy made;
           ""          the copy or the removal failed.
         What could be read is copied before the marker is removed."""
         from . import runtime_fs
@@ -647,7 +645,7 @@ class HmacOpsMixin:
     @invalidates_snapshot
     def hmac_apply_abort(self, stack_id: str, run_id: str) -> ActionResult:
         """Ask the driver of this live run to stop: SIGTERM to its pid, after its job marker and identity match. The
-        driver stops the build, which is a session of its own, and writes the final marker itself."""
+        build is a session of its own: its end and the final marker are left to the driver."""
         import os
         import signal
 
@@ -680,7 +678,7 @@ class HmacOpsMixin:
     def hmac_apply_recover(self, stack_id: str, run_id: str) -> ActionResult:
         """Clear an unsafe run. `run_id` must be the marker's. `session-unverified` clears when the build session is
         proven gone, the other scope on this call itself, the operator's acknowledgement. A malformed or unreadable
-        marker is moved away, whatever the `run_id`."""
+        marker needs no matching `run_id`."""
         from . import reslock
         if not self.hmac_applies(stack_id):
             return ActionResult(False, f"HMAC password does not apply to '{stack_id}'")
@@ -744,8 +742,8 @@ class HmacOpsMixin:
         return self._hmac_write_marker(m)
 
     def _hmac_run_steps(self, stack_id: str, action: str, run_id: str, emit) -> int:
-        """The steps of an apply run, for the detached driver and the CLI: secret, firmware, bridge, node; the first
-        failure ends the run. Returns the exit code."""
+        """The steps of an apply run, for the detached driver and the CLI: secret, firmware, bridge, node; a failed
+        step ends the run. Returns the exit code."""
         from . import runtime_fs
         c = self._hmac_component(stack_id)
         s = self.stack(stack_id)
@@ -923,7 +921,7 @@ class HmacOpsMixin:
             emit(f"Restarting the {what} ({target})…")
             rrs = [self.restart(target, apply=True, inst=i) for i in insts]
             rr = next((r for r in rrs if not r.ok), rrs[-1])
-            # The details go to the step-log window, the summary to the run log.
+            # The details go to the step-log window, the summary to `emit`.
             _register_step_log(f"Restart the {what} ({target})",
                                f"hmac-apply-{run_id}-{key}.log",
                                "\n".join(d for r in rrs for d in (r.details or [r.summary])))

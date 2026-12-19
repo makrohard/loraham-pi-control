@@ -65,7 +65,7 @@ class JobsOpsMixin:
 
     def _web_admit_handshake(self, log: str, attempt_id: str):
         """Wait a short time for the admission of the job just started: ("admitted", ""), ("blocked", why) or
-        ("pending", ""). The attempt was reserved before the spawn, so a missing or other one was superseded."""
+        ("pending", ""). The attempt was reserved before the spawn, so a missing or other one blocks."""
         import time as _t
 
         from . import jobresult
@@ -370,7 +370,7 @@ class JobsOpsMixin:
                     argv.append("--stop-owners")
                 argv += ["--cascade"] if cascade and op == "restart" else []   # "Stop dependents & restart"
                 argv += ["--join"] if join and op == "start" else []    # Reticulum's Connect: the start joins the node
-                argv += (["--restart"] if op == "restart" else []) + (   # run the plan that was confirmed
+                argv += (["--restart"] if op == "restart" else []) + (   # the hash of a confirmed plan
                     [] if plan_hash is None else ["--plan-hash", plan_hash])
                 ln, pid = life.spawn_job(name, argv, str(self._paths.runtime_root))
                 if not ln or not pid:
@@ -418,8 +418,8 @@ class JobsOpsMixin:
 
     @invalidates_snapshot
     def cap_controller_logs(self) -> dict[str, str]:
-        """Cap the controller's own logs (`updater_units.CONTROLLER_LOGS`) like a start log. Returns {name: result}; an
-        error is a result too."""
+        """Cap the controller's own logs (`updater_units.CONTROLLER_LOGS`) like a start log: their writers use O_APPEND.
+        Returns {name: result}; an error is a result too."""
         from .updater_units import CONTROLLER_LOGS
         out: dict[str, str] = {}
         for name in CONTROLLER_LOGS:
@@ -430,9 +430,9 @@ class JobsOpsMixin:
         return out
 
     def prune_logs(self) -> int:
-        """Delete the oldest logs over the count or byte limit; returns the number of files removed. Logs of active
-        jobs, of results other than `done` and of a live auto-install or HMAC run stay. Old job launchers and result
-        files go too."""
+        """Delete the oldest logs over the count or byte limit, and old job launchers and result files; returns how
+        many, a done job's result file not counted. Logs of active jobs, of results other than `done` and of a live
+        auto-install or HMAC run stay."""
         from . import auto_install as ai_mod
         from . import jobresult
         from .paths import PathContainmentError
@@ -470,7 +470,7 @@ class JobsOpsMixin:
                 and _re2.fullmatch(r"[0-9a-f]{32}", hst.get("run_id", ""))):
             # All of its step logs: the build prunes at its end, when the log of the secret step is already old.
             hmac_prefix = f"hmac-apply-{hst['run_id']}-"
-        # A logs/ that is a symlink or cannot be read: nothing is pruned.
+        # A logs/ that is a symlink or cannot be read: no log is pruned.
         try:
             d = self._paths.under("logs")
             entries = runtime_fs.scandir_nofollow(self._paths, d)
@@ -536,9 +536,9 @@ class JobsOpsMixin:
     def _track_or_terminate(self, life, log_name: str, pid: int, cid: str, op: str,
                             attempt_id: str = "",
                             ident: dict | None = None) -> tuple[jobs.TrackOutcome, str]:
-        """Write the job marker; when that fails, stop the spawned session. Returns (TRACKED, ""), or TERMINATED (proven
-        stopped) or TERMINATION_UNVERIFIED with a text for the operator. `ident` is the identity read right after the
-        spawn."""
+        """Write the job marker; when that fails, try to stop the spawned session. Returns (TRACKED, ""), or TERMINATED
+        (proven stopped) or TERMINATION_UNVERIFIED with a text for the operator. `ident` is the identity read right
+        after the spawn."""
         # The marker and the cleanup use this one identity: a later read could find a reused pid.
         if ident is None:
             ident = procident.proc_identity(pid)

@@ -1,6 +1,4 @@
-"""Source update / uninstall / clean / source-check / upstream release tracking operations.
-
-Mixin of ControllerService (state/constants on the facade). Adapters import lhpc.core.services only."""
+"""Mixin of ControllerService: source update, uninstall, clean and check, upstream releases, power, tasks."""
 from __future__ import annotations
 
 import json
@@ -39,18 +37,15 @@ from .service_base import (
 )
 from .snapshot_memo import invalidates_snapshot
 
-# The upstream `.deb` fetch when the component declares no build_timeout (L6 of the slow-target
-# budget, tests/install/test_slow_target_budget.py).
+# Timeout of the upstream package fetch of a component that declares no build_timeout.
 UPSTREAM_FETCH_TIMEOUT_S = 900.0
 
 # ---- upstream release tracking: pure helpers -------------------------------------------------
 
 def _version_key(v: str):
-    """An orderable key for a release version. Returns (release_ints, is_release):
-    each dotted segment's LEADING digits become an int (so '0-rc1' -> 0, never '01' -> 1),
-    and a pre-release/build suffix ('-rc1', '+meta') drops `is_release` to 0 so a clean
-    release sorts ABOVE its own pre-releases. Different lengths compare naturally as
-    tuples ('0.14' < '0.14.12')."""
+    """An orderable key of a release version, `(release numbers, is_release)`: of each dotted segment the leading digits
+    ("0-rc1" -> 0), and is_release 0 for a "-rc1" or "+meta" suffix, so that a release sorts above its own
+    pre-releases."""
     raw = str(v).strip().lstrip("v")
     release = raw.split("-", 1)[0].split("+", 1)[0]
     nums = []
@@ -60,7 +55,7 @@ def _version_key(v: str):
             if ch.isdigit():
                 digits += ch
             else:
-                break                       # leading digits only — stop at the first non-digit
+                break
         nums.append(int(digits) if digits else 0)
     return (tuple(nums), 1 if raw == release else 0)   # suffix present -> pre-release, lower
 
@@ -72,21 +67,20 @@ def _upstream_cache_path(paths, stack_id: str):
 
 class MaintenanceOpsMixin:
 
-    def _binary_unsafe(self, comp) -> bool:    # binary-covered, its stack's receipt unsafe: the start refuses it
+    def _binary_unsafe(self, comp) -> bool:    # covered by a binary with an unsafe receipt
         spec = self.binary_spec(sid := self.stack_of(comp.id) or comp.id) if getattr(self, "binary_spec", None) else None
         return spec is not None and comp.id in spec.covers and self.binary_receipt_state(sid)[0] == "unsafe"
 
     def _update_probe(self, comp, stable_target=None, planned=None) -> dict:
-        """NETWORK. The lane verdict of ONE component (plan rule R4), bounded, no fetch, no mutation: a
-        `stackupdates` entry, status + its evidence. `local_head_at_check` and `lane_key` (every other input, read
-        before the probe) tie it to what it describes. `unknown` = nothing to compare (no remote,
-        not installed, an invalid remote); `error` = a check that ran and failed ("could not check"), never "fine"."""
+        """NETWORK. The lane verdict of one component, as a `stackupdates` entry; the checkout is not touched.
+        `local_head_at_check` and `lane_key` (the other inputs, read before the probe) tie it to what it describes.
+        `unknown`: nothing to compare (no remote, not installed, an invalid remote). `error`: the check failed."""
         lhpc = stackupdates.lhpc_heads(self._paths)
-        # The key FIRST: an input that changes while the lane is probed leaves a key today's inputs no longer match.
+        # The key first: an input that changes during the probe then leaves a key that no longer matches.
         key = stackupdates.lane_key(self, comp, self._binary_lane(comp), lhpc) if comp else ""
         return {**self._lane_probe(comp, stable_target, planned, lhpc), "lane_key": key}
 
-    def _binary_lane(self, comp) -> bool:     # a binary-covered component answers from the binary lane (U9)
+    def _binary_lane(self, comp) -> bool:     # covered by a binary
         return bool(comp is not None and getattr(comp, "source", None) is not None
                     and getattr(self, "binary_covers", None) and self.binary_covers(comp.id))
 
@@ -97,12 +91,11 @@ class MaintenanceOpsMixin:
             sid = self.stack_of(comp.id) or comp.id
             fresh = self.binary_freshness(sid)
             _st, rec, _why = self.binary_receipt_state(sid)
-            # Tied to the receipt's component commit (what the status probe reports), else it renders "unchecked".
+            # Tied to the receipt's commit of this component.
             return {**entry, "source_path": comp.source.path, "channel": "binary",
                     **({"why": fresh["why"]} if fresh.get("why") else {}),
                     "local_head_at_check": rec.components.get(comp.id, "") if rec else "",
-                    # Only "current" is up to date: any other state (also "n/a", a receipt gone since the branch
-                    # was taken) is could not check, never "fine".
+                    # Any other state (e.g. "n/a", a receipt gone meanwhile) is "could not check", not up to date.
                     "status": {"current": stackupdates.UP_TO_DATE, "behind": stackupdates.BEHIND}.get(
                         fresh["state"], stackupdates.ERROR)}
         if comp is None or comp.source is None:
@@ -110,14 +103,13 @@ class MaintenanceOpsMixin:
         entry["source_path"] = comp.source.path
         src = self._paths.resolve_source(comp.source.path)
         if not source_fs.source_present(self._paths, src):
-            return {**entry, "status": stackupdates.UNKNOWN}      # not installed -> no git at all
+            return {**entry, "status": stackupdates.UNKNOWN}      # not installed
         run = self._system.runner.run
-        # The local head first: every verdict, "unknown" and a failed remote check too, is tied to this checkout.
+        # The local head first: each verdict below is tied to it, "unknown" and a failed remote check too.
         loc = run(["git", "-C", str(src), "rev-parse", "HEAD"], timeout=5.0)
         local_sha = entry["local_head_at_check"] = loc.stdout.strip() if loc.returncode == 0 else ""
         remote = self.config().remotes.get(comp.id) or comp.source.remote
-        # Revalidate the (possibly hand-edited) remote IMMEDIATELY before git — an invalid
-        # runtime override must never reach `git ls-remote`; treat it as unknown, not a check.
+        # The remote can be a hand-edited override: an invalid one must not reach `git ls-remote`.
         from . import validators
         try:
             remote = validators.remote_url(remote or "", field="remote") if comp.source.remote else ""
@@ -139,29 +131,28 @@ class MaintenanceOpsMixin:
             if not sref.sha:
                 return {**entry, "status": stackupdates.ERROR}    # tags or releases not read: could not check
             want, mirror = sref.sha, sref.history
-        elif pinned:                                   # this manifest's pin: local, the checkout answers (U6 N1)
+        elif pinned:                                   # this manifest's pin: local, the checkout answers
             want, mirror = pinned, None
-        else:                                          # the dev branch tip; its history only for the ancestry (P-2)
+        else:                                          # the dev branch tip; its history only for the ancestry
             want = stable_lane.remote_tip(run, remote, comp.source.dev_branch or "HEAD", 12.0)
             if not want:
                 return {**entry, "status": stackupdates.ERROR}        # unreachable / no such branch
             mirror = target.history(remote, comp.source.dev_branch)[0]
         entry["upstream_head"] = want
-        has = stable_lane.contains(run, mirror and Path(mirror), src, local_sha, want)   # X5: lacks the target?
+        has = stable_lane.contains(run, mirror and Path(mirror), src, local_sha, want)   # does it lack the target?
         entry["status"] = stackupdates.ERROR if has is None else stackupdates.UP_TO_DATE if has else stackupdates.BEHIND
         if pinned and local_sha == pinned and stackupdates.next_lhpc_pins(self._paths, run, lhpc).get(comp.id, pinned) != pinned:
-            entry["status"] = stackupdates.LHPC_FIRST              # only the known-working lane (plan row U6)
+            entry["status"] = stackupdates.LHPC_FIRST              # only for a pinned source
         return entry
 
     def update_status(self, comp, stable_ref=None) -> str:
-        """The live verdict `update()`'s plan prints (its label): `stable_ref` is the operation's stable target (the
-        dry run), whatever lane is recorded."""
+        """The live verdict for the dry run of `update()`. `stable_ref`, the operation's stable target, is used whatever
+        lane is recorded."""
         return self._update_probe(comp, planned=stable_ref)["status"]
 
     def _source_check_targets(self, target: str):
-        """(components, error) for a source-freshness sweep. Unlike `_resolve`, this selects on
-        SOURCE, not on `run_argv` — a library component like `radiolib` has a remote to compare but
-        nothing to run, and must still be checked."""
+        """(components, error) for a source check. Chosen by their source, not by `run_argv`: a library like `radiolib`
+        has a remote to compare and nothing to run."""
         def _with_source(comps):
             return [c for c in comps if c.source and c.source.remote]
         if not target:
@@ -180,25 +171,21 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def source_check(self, target: str = "") -> ActionResult:
-        """NETWORK (explicit): probe each component's remote and refresh the cached freshness marker. The ONLY
-        writer of `state/stackupdates.json`, and never reached from a GET route (P0.6) — it is called by the
-        `/source-check/<target>` POST and the background check thread. An uninstalled source costs no network at
-        all (`_update_probe` returns UNKNOWN before any git call), so sweeping a mostly-uninstalled box is nearly free."""
+        """NETWORK: probe the remote of each component and record the verdicts in `state/stackupdates.json`. Not for a
+        GET route."""
         comps, err = self._source_check_targets(target)
         if err:
             return ActionResult(False, err, next_commands=["lhpc list"])
         if not comps:
             return ActionResult(True, f"Nothing to check for '{target or 'all'}' — no component declares a source "
                                 "remote.", data={k: [] for _line, k in stackupdates.SWEEP_LINES})
-        # An OPTIONAL component that was never installed has nothing to compare, and that is not a fault of the
-        # stack: it must not make `lhpc source-check meshcore` report ERR. It is still probed, listed and recorded —
-        # only excused from the pass/fail verdict. A component asked for BY NAME is never excused (the operator wants
-        # its real answer), and an optional source that IS installed but unreadable stays a genuine error.
+        # An optional component that was never installed is probed and listed, but does not fail the check of its stack.
+        # A component asked for by name is not excused.
         named_component = bool(target) and self.stack(target) is None
         excused = set()
         if not named_component:
-            # The line `update()` draws too (`_stack_scope_keeps`): a never-installed optional component is excused;
-            # a hard build dependency never is — RadioLib is `optional`, yet its absence is a gap in an installed daemon.
+            # As `update()` draws it: a hard build dependency is not excused (RadioLib is `optional`, the daemon needs
+            # it).
             required = {dep for c in comps if not c.optional for dep in c.build_requires}
             excused = {c.id for c in comps if not self._stack_scope_keeps(c, required)}
         results, details, stable_target = {}, [], stable_lane.resolver(self._system.runner.run, self._paths)
@@ -218,15 +205,14 @@ class MaintenanceOpsMixin:
         stackupdates.record(self._paths, results)
         n = len(comps)
         behind, uptodate = counts[stackupdates.BEHIND], counts[stackupdates.UP_TO_DATE]
-        # Left once the excused optionals are set aside; the SUMMARY uses these too, so an "ok" text never says unchecked.
+        # Without the excused optionals; the summary uses these too.
         errs = counts[stackupdates.ERROR] - excused_counts[stackupdates.ERROR]
         unknown = counts[stackupdates.UNKNOWN] - excused_counts[stackupdates.UNKNOWN]
         excused_unresolved = sum(excused_counts.values())
         unresolved = errs + unknown
         who = target or "all"
-        # UNKNOWN (no remote / not installed / invalid remote) is never "up to date": `ok` means every component
-        # yielded a real comparison, so a single unknown or error downgrades the flash to a warning.
-        # Plan rule R4's order: update available > update LHPC first > could not check > current.
+        # One unknown or error that is not excused makes the result not ok.
+        # The summary's order: an update, LHPC first, could not check, up to date.
         first = counts[stackupdates.LHPC_FIRST]
         rest = ((f" {first} need LHPC updated first." if behind and first else "") + (
             f" {errs} could not be checked — see details." if errs else f" {unknown} not comparable." if unknown else ""))
@@ -244,7 +230,7 @@ class MaintenanceOpsMixin:
         else:
             summary = (f"No installed/comparable sources could be checked for '{who}' — "
                        f"{unknown} unknown/not comparable.")
-        def stacks(hit):        # the stacks (THIS code's manifest) with a component `hit(status, c)` selects
+        def stacks(hit):        # the stacks with a component that `hit(status, c)` selects
             return sorted({self.stack_of(c.id) or c.id for c in comps if hit(results[c.id]["status"], c)})
         def unchecked(status, c):   # the probe failed, or an INSTALLED source (or unsafe binary) had nothing to compare
             return status == stackupdates.ERROR or (status == stackupdates.UNKNOWN and (self._binary_unsafe(c) or
@@ -274,11 +260,8 @@ class MaintenanceOpsMixin:
         return out
 
     def _source_consumers(self) -> dict:
-        """Manifest-wide: every component id consuming each source path — direct source
-        declarations AND `build_requires` edges (a component whose BUILD consumes a checkout
-        references it: the daemon consumes src/RadioLib, so uninstalling radiolib alone is
-        refused while the daemon's source is installed). The reference map used by
-        update/uninstall/clean gates."""
+        """The component ids that consume each source path: by their own source, or by a `build_requires` edge (the
+        daemon builds with src/RadioLib, so radiolib alone cannot be uninstalled under it)."""
         comp_index = {c.id: c for s in self.stacks() for c in s.components}
         consumers: dict[str, set] = {}
         for s in self.stacks():
@@ -288,16 +271,14 @@ class MaintenanceOpsMixin:
                 for dep_id in c.build_requires:
                     dep = comp_index.get(dep_id)
                     if dep is not None and dep.source is not None:  # noqa: SIM102
-                        # the build edge holds only while the CONSUMER's own source is
-                        # installed (an uninstalled daemon no longer references RadioLib)
+                        # the edge counts only while the consumer's own source, if any, is installed
                         if c.source is None or source_fs.source_present(
                                 self._paths, self._paths.resolve_source(c.source.path)):
                             consumers.setdefault(dep.source.path, set()).add(c.id)
         return consumers
 
     def _path_declarers(self, source_path: str) -> list:
-        """Every manifest component DECLARING `source_path` as its own source (the set whose
-        effective remotes must agree — one checkout has ONE remote)."""
+        """Every manifest component that declares `source_path` as its own source."""
         return [c for st in self.stacks() for c in st.components
                 if c.source and c.source.path == source_path]
 
@@ -306,10 +287,8 @@ class MaintenanceOpsMixin:
                 or (comp.source.remote if comp.source else "") or "")
 
     def _shared_remote_conflict(self, source_path: str) -> str | None:
-        """A source path is ONE checkout and must have ONE effective remote. Returns a typed
-        detail when the current consumers' normalized effective remotes diverge (e.g. a
-        a hand-edited per-component override) — destructive operations must fail closed on
-        it, with zero source mutation."""
+        """One checkout has one remote: a text when the effective remotes of the components that declare `source_path`
+        differ, else None. The checkout must not be changed then."""
         seen: dict = {}
         for c in self._path_declarers(source_path):
             seen.setdefault(source_registry.norm_remote(self._effective_remote(c)),
@@ -322,16 +301,13 @@ class MaintenanceOpsMixin:
                 f"({parts}) — set ONE remote for all of its components before mutating it")
 
     def _op_seam(self, point: str) -> None:
-        """DETERMINISTIC TEST SEAM for operation serialization — a no-op hook fired at
-        defined points of applied update/uninstall/clean (e.g. after preflight, after the
-        locks are held, between source groups). Tests monkeypatch it to inject concurrent
-        events; it carries no production behaviour."""
+        """Test seam without an effect: tests patch it to inject events at points of an applied update, uninstall or
+        clean."""
 
     def _adopt_dev_fallback(self, inst, comp, source: str, resolved, force: bool,
                             locked: bool, accept_head: str = ""):
-        """Adopt with the DEFAULT policy: on a FAILED `dev` adoption, retry ONCE at the
-        manifest pin — DISCLOSED in the action detail, never silent. Non-dev selectors and
-        fallback-less failures return unchanged."""
+        """Adopt a source. A failed `dev` adoption is retried once at the manifest pin, if there is one, and the detail
+        says so."""
         ok = {"accept_head": accept_head} if accept_head else {}           # the HEAD a confirmed move named
         a = inst.adopt_source(comp, force=force, source=source,
                               pinned_expected=resolved, locked=locked, **ok)
@@ -340,7 +316,7 @@ class MaintenanceOpsMixin:
         fb = self._dev_fallback_expected(comp)
         if not fb[0]:
             return a
-        a2 = inst.adopt_source(comp, force=force, source="pinned",         # no waiver: the pin was not the
+        a2 = inst.adopt_source(comp, force=force, source="pinned",         # no waiver: the pin is not the
                                pinned_expected=fb, locked=locked)          # target the warning named
         if a2.status != "failed":
             a2.detail = (f"dev unreachable ({a.detail}) — FELL BACK to "
@@ -352,17 +328,15 @@ class MaintenanceOpsMixin:
 
     @staticmethod
     def _dev_fallback_expected(comp) -> tuple:
-        """DISCLOSED fallback identity when `dev` is unreachable: the manifest pin. ("", "")
-        when there is none (the dev refusal then stands — never a silent substitute)."""
+        """The manifest pin as the fallback when `dev` is unreachable; ("", "") without one, the dev refusal then
+        stands."""
         if comp.source.pin_commit:
             return (comp.source.pin_commit, "fallback: manifest pin (dev unreachable)")
         return ("", "")
 
     def _frozen_ref(self, comp, source: str) -> tuple:
-        """Resolve ONE exact immutable commit for a dev/stable/artifact group at PLAN
-        time (bounded `git ls-remote`; stable: the history mirror's fetch, no checkout
-        touched). Returns ((sha, label), "") or ((None, None), typed-reason). Adoption
-        receives the frozen sha and performs NO second selector lookup."""
+        """Resolve the commit of a dev, stable or artifact source at plan time, without touching the checkout (`git
+        ls-remote`; stable also fetches its history mirror): ((sha, label), "") or ((None, None), reason)."""
 
         from . import validators
         spec = comp.source
@@ -375,8 +349,7 @@ class MaintenanceOpsMixin:
             return (None, None), "no remote configured"
         run = self._system.runner.run
         if spec.artifact or source == "dev":
-            # artifact: the declared artifact IS the maintainer's default branch;
-            # dev: the configured development branch (strict — never another ref).
+            # An artifact is the remote's default branch; dev is the development branch, no other ref instead.
             ref = "HEAD" if spec.artifact else (spec.dev_branch or "HEAD")
             sha = stable_lane.remote_tip(run, remote, ref, 15.0)
             if not sha:
@@ -384,29 +357,23 @@ class MaintenanceOpsMixin:
             label = ("declared artifact (default branch)" if spec.artifact
                      else f"development branch {ref}")
             return (sha, f"frozen: {label} @ {sha[:9]}"), ""
-        return stable_lane.resolve(run, remote, spec.branch, self._paths).frozen()   # stable: the lane's one target
+        return stable_lane.resolve(run, remote, spec.branch, self._paths).frozen()   # stable: the lane's target
 
     def _plan_source_groups(self, items, source: str, freeze: bool = False,
                             stable_refs: dict | None = None) -> tuple:
-        """ONE immutable operation plan for an install/update over `items` [(stack, comp)]:
+        """One plan for an install or update over `items` [(stack, comp)], grouped by source path. The components of one
+        path must resolve to the same identity: selector, artifact form, effective remote and branch.
 
-          * components are grouped by shared source path; every targeted consumer of a path
-            must resolve to the SAME source identity — selector, artifact form and
-            normalized effective remote ('pinned' is the manifest pin);
-          * incompatible resolutions block BEFORE any candidate/source/registry/config
-            mutation.
-
-        Returns (groups, error): groups = ordered [(path, comp, selector, (expected, label))].
-        `selector` is the per-stack Version choice carried through to adoption."""
+        Returns (groups, None) with groups = ordered [(path, comp, selector, (expected, label))], or (None, conflicts).
+        One conflict blocks the whole plan."""
         from . import source_registry
-        # `source`: one selector OR `source_of(stack_id, comp)` (auto-install per stack; a bare update per source). The
-        # SELECTOR is part of the source identity: stacks sharing a path with different selectors conflict.
+        # `source`: one selector, or `source_of(stack_id, comp)`.
         _sel = source if callable(source) else (lambda _sid, _comp, _s=source: _s)
         by_path: dict = {}
         for st, comp in items:
             spec = comp.source
             sel = _sel(st.id, comp)
-            resolved = ("", "")                           # pinned: the adoption checks out the manifest pin
+            resolved = ("", "")                           # pinned: the manifest pin
             ident = (sel, bool(spec.artifact),                # the branch too: one path, one line of history
                      source_registry.norm_remote(self._effective_remote(comp)), spec.branch, resolved)
             by_path.setdefault(spec.path, []).append((st, comp, sel, ident, resolved))
@@ -423,19 +390,19 @@ class MaintenanceOpsMixin:
                                  "remote) — resolve before installing/updating")
                 continue
             st, comp, sel, _, resolved = members[0]
-            # A stable group is resolved here also unfrozen (U1); a binary row installs its artifact, never this commit.
+            # A stable group is resolved here also unfrozen; a binary row installs its artifact, not this commit.
             if (freeze or sel == "stable") and sel != self.BINARY_CHANNEL and not resolved[0] and (sel != "pinned" or comp.source.artifact):
-                # FROZEN here (adoption never looks again): an ARTIFACT its default-branch HEAD for every selector,
-                # keyed by path; a path the gate read ITS target; any other stable path its remote and branch's ONE.
+                # An artifact is resolved for a pinned selector too. One lookup per path; stable paths that the
+                # gate did not read share one per remote and branch.
                 once = (("stable", self._effective_remote(comp), comp.source.branch) if sel == "stable"
                         and not comp.source.artifact and path not in (stable_refs or {}) else path)
                 (fz, why) = frozen_cache.get(once) or frozen_cache.setdefault(once, self._frozen_ref(comp, sel))
                 if fz[0] is None:
-                    # DEFAULT POLICY: dev, with a DISCLOSED fallback to the manifest pin when dev is unreachable.
+                    # dev falls back to the manifest pin; the label says so
                     fb = self._dev_fallback_expected(comp)
                     if sel == "dev" and fb[0]:
                         resolved = fb
-                    elif freeze or stable_lane.is_final(why) or why.startswith(stable_lane.TRY_LATER):   # X3: an
+                    elif freeze or stable_lane.is_final(why) or why.startswith(stable_lane.TRY_LATER):   # an
                         # unverified release read installs nothing; an unreadable remote: the local fallback decides
                         conflicts.append(f"source {path!r}: exact {sel} resolution "
                                          f"failed — {why}")
@@ -448,15 +415,12 @@ class MaintenanceOpsMixin:
         return groups, None
 
     def deps_report(self, stack_id: str) -> dict:
-        """Grouped dependency diagnosis for a stack ({system|build|runtime: [DepItem...]}),
-        read-only and bounded — every unmet system prerequisite carries the exact operator
-        command, clearly marked as NOT executed by LHPC."""
+        """The dependency rows of a stack, `{system|build|runtime: [DepItem...]}`. Read-only."""
         from . import deps
         comp_index = {c.id: c for s in self.stacks() for c in s.components}
-        # `build_free` stays as it is (it governs the synthesized build_requires source-checkout
-        # entries); `classify` is the SAME predicate the start gate uses, so this report and a start
-        # refusal can no longer contradict each other on a binary-managed runtime dependency.
-        report = deps.stack_report(self._lifecycle(), self._paths, instances.stacks_in_use(self),   # B1 note M7
+        # `classify` is the predicate of the start gate too, so this report and a start refusal agree on a runtime
+        # dependency that the binary manages.
+        report = deps.stack_report(self._lifecycle(), self._paths, instances.stacks_in_use(self),
                                    stack_id, comp_index, build_free=self.binary_covers,
                                    classify=self.binary_requirement_class,
                                    artifact_note=self.ARTIFACT_MISSING_NOTE,
@@ -466,19 +430,17 @@ class MaintenanceOpsMixin:
         return deps.grouped(report)
 
     def _declared_dep_scopes(self) -> tuple[list[str], list[str], list[str]]:
-        """Split every declared remediation command into (core, gui-only, gps-only).
+        """The declared dependency commands for the bootstrap script, as (core, gui-only, gps-only).
 
-        A command's effective `gui_only` is the AND across ALL its declarations: one non-GUI
-        declaration is enough to keep it in the default bootstrap (and to restore normal mandatory
-        semantics elsewhere). That rule is what makes a shared package safe to mark `gui` on one
-        component without stranding another component that genuinely needs it headless."""
+        A command is gui-only when all its declarations are: a package marked `gui` on one component stays in the
+        default bootstrap for another one that needs it headless."""
         core: list[str] = []
         gui: list[str] = []
         gps: list[str] = []
         gui_only: dict[str, bool] = {}
 
         def _add(cmd: str, is_gui: bool) -> None:
-            if not cmd or "-m pip install" in cmd:    # venv-level, provisioned post-clone by install.sh
+            if not cmd or "-m pip install" in cmd:    # goes into a venv, not onto the system
                 return
             if cmd in gui_only:
                 gui_only[cmd] = gui_only[cmd] and is_gui        # AND-merge: core wins
@@ -488,11 +450,8 @@ class MaintenanceOpsMixin:
 
         for grp in self.controller_system_deps():
             for d in grp["deps"]:
-                # `bootstrap: False` = surfaced on the panel/doctor ONLY, never folded into the
-                # generated bootstrap script (the power-rule copybox embeds THIS box's username
-                # And has its own dedicated, opt-out scaffold — folding it here would duplicate
-                # the install, defeat --no-power-controls, and bake the generator machine's
-                # username into the committed snapshot).
+                # `bootstrap: False`: the bootstrap script has its own step for these, and the power rule's command
+                # embeds this box's username.
                 if d.get("bootstrap", True) is False:
                     continue
                 _add(d.get("install", ""), False)
@@ -501,40 +460,29 @@ class MaintenanceOpsMixin:
                 for req in c.requires:
                     if getattr(req, "provisioned", False):
                         continue
-                    # GPS deps are RUNTIME-CONDITIONAL: gpsd is needed only if the operator
-                    # later chooses a gpsd on THIS box as the position source. The bootstrap
-                    # script provisions a fresh box that has no GPS setting yet, so installing
-                    # it here would put a daemon on every box for a feature most never enable.
-                    # `lhpc deps` surfaces it the moment the source is set to a local gpsd.
+                    # gpsd is needed only when the position source is a gpsd on this box, and a fresh box has no GPS
+                    # setting yet: its command goes into the --with-gps block, not into the default one.
                     if getattr(req, "gps", False):
-                        # Bucketed for the opt-in --with-gps block rather than dropped: the
-                        # model promises that flag, and silently omitting the package left an
-                        # operator with a local receiver no way to install it from bootstrap.
                         if req.install and req.install not in gps:
                             gps.append(req.install)
                         continue
                     _add(req.install, bool(getattr(req, "gui", False)))
-        # A command first seen as GUI and later declared core moves scope, so re-derive both lists
-        # from the merged verdict rather than trusting insertion order.
+        # A command first seen as GUI can be core by a later declaration.
         core = [c for c in core + gui if not gui_only[c]]
         gui = [c for c in gui if gui_only[c]]
         return core, gui, gps
 
     # --- power controls (dashboard Reboot / Shut down) ---------------------------------------
-    # The pending marker refuses new task admissions for this long (boot-relative seconds).
-    # The detached trigger is bounded to sleep 1.5s + `timeout -k 5s 90s`, strictly inside it —
-    # past the TTL the trigger provably cannot fire, so admissions may safely reopen.
+    # The pending marker refuses new task admissions for this long (boot-relative seconds). The trigger's own bound
+    # (sleep 1.5 s, then `timeout -k 5s 90s`) is shorter.
     POWER_PENDING_TTL_S: ClassVar[float] = 120.0
 
-    # Visibility verdicts re-probe at most this often — BOTH ways (RE-AUDIT: a yes cached
-    # forever kept the buttons after the rule was revoked; a bounded TTL makes install AND
-    # revocation visible within a minute, at ≤ one bounded busctl per action per minute).
+    # A verdict is cached this long, yes and no: a revoked rule must not keep the buttons.
     _POWER_REPROBE_S: ClassVar[float] = 60.0
 
     def _power_verdict(self, kind: str) -> str:
-        """logind's CanReboot/CanPowerOff answer for THIS process's user — one of
-        yes/no/challenge/na, or '' on any failure. Structured parse of the busctl output
-        (exactly `s "<verdict>"`), never substring."""
+        """logind's CanReboot/CanPowerOff answer for this process's user (yes, no, challenge or na), "" on any
+        failure."""
         r = self._system.runner.run(
             ["busctl", "--timeout=5", "call", "org.freedesktop.login1",
              "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
@@ -543,13 +491,9 @@ class MaintenanceOpsMixin:
                                           getattr(r, "stdout", "") or "")
 
     def _power_authorized(self, kind: str) -> bool:
-        """Cached PER-ACTION logind verdict gating VISIBILITY (buttons, /power routes, the
-        dependency panel's satisfied flag). The original presence probe stat()ed
-        the rule file, but Debian ships /etc/polkit-1/rules.d as 0750 root:polkitd —
-        unreadable to the operator process, so the probe read False on a perfectly authorized
-        box. logind's own CanReboot/CanPowerOff answer is the same ground truth the apply
-        handshake trusts. RE-AUDIT: one action per cache entry (a box may authorize reboot
-        but not power-off) with a bounded TTL both ways — never a shared forever-yes."""
+        """The cached logind verdict for one action, for the buttons, the /power routes and the dependency panel. logind
+        is asked because the rule file cannot be checked: Debian's /etc/polkit-1/rules.d is closed to the operator. One
+        entry per action: a box may authorize reboot but not power-off."""
         now = time.monotonic()
         cache = getattr(self, "_power_auth_cache", None) or {}
         hit = cache.get(kind)
@@ -561,10 +505,8 @@ class MaintenanceOpsMixin:
         return ok
 
     def power_supported(self, kind: str | None = None) -> bool:
-        """Gates the power UI: the two tools the execution path runs (busctl, systemctl —
-        presence, no subprocess) AND the cached logind verdict for `kind`. Each button and
-        each /power route asks for ITS OWN action; `kind=None` (the dependency panel)
-        requires EVERY action — a partial grant keeps the copybox on offer."""
+        """Gates the power UI: busctl and systemctl are there and logind allows `kind`. `kind=None` (the dependency
+        panel) asks for every action, so a partial grant keeps the copybox."""
         fs = self._system.fs
         if not (any(fs.exists(p) for p in ("/usr/bin/busctl", "/bin/busctl"))
                 and any(fs.exists(p) for p in ("/usr/bin/systemctl", "/bin/systemctl"))):
@@ -576,11 +518,10 @@ class MaintenanceOpsMixin:
         return self._paths.under("state", "power-pending.json")
 
     def _power_pending_blocked(self) -> tuple[str, str] | None:
-        """(reason, tag) while a power action is pending THIS boot and younger than the TTL —
-        consulted by `_acquire_key` on EVERY fresh admission acquire, so no task can start and
-        then be killed by the delayed shutdown. Boot-relative uptime, immune to the Pi's
-        post-boot NTP wall-clock jumps. VALID stale/other-boot markers are pruned; a MALFORMED
-        marker refuses conservatively and is left for the operator (never auto-pruned)."""
+        """(reason, tag) while a power action of this boot is pending and younger than the TTL, else None: a fresh task
+        admission is then refused, as the shutdown would kill the task. The age is taken from the uptime, as the Pi's
+        wall clock jumps after boot. An expired marker or one of another boot is removed, a malformed one refuses and
+        stays."""
         p = self._power_pending_path()
         try:
             if not p.exists():
@@ -597,13 +538,11 @@ class MaintenanceOpsMixin:
         from .lifecycle import current_boot_id
         cur = current_boot_id()
         if not cur:
-            # an UNREADABLE current boot id must not read as "different boot" —
-            # the marker may belong to THIS boot with the delayed action still live. Refuse
-            # and RETAIN (fail closed); admission reopens when the boot id reads again.
+            # The marker may be of this boot with the action still to come: refuse and keep it.
             return (f"a {kind} may be pending and this boot's identity cannot be read — "
                     "refusing new work", "power-pending")
         if bid != cur:
-            self._safe_unlink(p)              # other boot: the action happened (or never fired)
+            self._safe_unlink(p)              # another boot's marker
             return None
         try:
             now_up = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
@@ -613,17 +552,14 @@ class MaintenanceOpsMixin:
         if now_up - up0 < self.POWER_PENDING_TTL_S:
             return (f"a {kind} of this box is pending (requested {max(0, int(now_up - up0))}s "
                     "ago) — not starting work the shutdown would kill", "power-pending")
-        self._safe_unlink(p)                  # same boot, expired: the bounded trigger is dead
+        self._safe_unlink(p)                  # expired
         return None
 
     @invalidates_snapshot
     def power_action(self, kind: str, apply: bool = False, client: str = "") -> ActionResult:
-        """The dashboard's Reboot / Shut down, through logind (`systemctl <kind>`), gracefully.
-        Dry-run renders the confirm-page plan; apply runs a SYNCHRONOUS CanReboot/CanPowerOff
-        authorization handshake under task admission, records a pending marker (which refuses
-        new admissions until the trigger fires or its bounded life expires), then triggers
-        respond-first via a detached bounded spawn. Contract: failures BEFORE the handshake
-        verdict are typed; failures after it land only in the trigger log; `power_record` names `client` first."""
+        """The dashboard's Reboot / Shut down through logind. The dry run gives the confirm page's plan. Apply runs
+        under the task admission: it asks logind for the authorization, writes the pending marker and spawns the delayed
+        trigger, detached so that the page can answer first. `client` goes into `power_record`."""
         if kind not in power.POWER_KINDS:
             return ActionResult(False, f"unknown power action {kind!r} (reboot | poweroff)")
         running = sorted(s.id for s in self.stacks() if self.stack_running(s.id))
@@ -636,9 +572,8 @@ class MaintenanceOpsMixin:
                            "to unplug once shutdown completes; running stacks come back via "
                            "boot-restore on the next power-on")
             if kind == "reboot":
-                # A rebooting AP box "looks shut down" from the outside — the AP
-                # vanishes for a minute or two and phones/PCs silently fall back to another
-                # network instead of re-joining. Say so before the operator concludes failure.
+                # A rebooting AP box looks shut down: its Wi-Fi is gone for a while and a phone may join another
+                # network.
                 details.append("  [note] if you are on this box's Wi-Fi AP, it disappears for a "
                                "minute or two during the reboot — re-join it afterwards")
             return ActionResult(True, f"{verb} this box?", details=details)
@@ -660,8 +595,7 @@ class MaintenanceOpsMixin:
         boot_id = current_boot_id()
         if not boot_id:
             return ActionResult(False, f"Cannot {kind}: the boot id is unavailable")
-        # SYNCHRONOUS authorization handshake: logind answers yes/no/challenge/na without
-        # side effects — the same verdict the visibility cache trusts.
+        # Asked now, not taken from the cache; asking has no side effects.
         verdict = self._power_verdict(kind)
         _c = getattr(self, "_power_auth_cache", None) or {}
         _c[kind] = (verdict == "yes", time.monotonic())
@@ -675,8 +609,7 @@ class MaintenanceOpsMixin:
                 f"Cannot {kind}: {why} — this box does not authorize the operator for it.",
                 details=["  re-install the authorization, then retry:",
                          *(f"    {ln}" for ln in fix.splitlines())])
-        # Pending marker BEFORE the trigger: from here until the trigger fires (or its bounded
-        # life ends) no new task admission is granted. Write failure -> typed, nothing spawned.
+        # The marker before the trigger: no task is admitted between the two.
         marker = self._power_pending_path()
         try:
             up0 = float((self._system.fs.read_text("/proc/uptime", 128) or "").split()[0])
@@ -688,8 +621,7 @@ class MaintenanceOpsMixin:
         except (OSError, PathContainmentError) as exc:
             return ActionResult(False, f"Cannot {kind}: could not record the pending action "
                                        f"({exc}) — nothing was triggered")
-        # Respond-first detached trigger, bounded strictly under POWER_PENDING_TTL_S:
-        # --no-block returns after enqueuing with logind; timeout SIGKILL-backstops the client.
+        # Detached and delayed, so that the page can answer first.
         log_path, argv = self._paths.under("logs", f"power-{kind}.log"), power.power_trigger_argv(kind)
         _rec, rec_err = power_record.write(self._paths, kind, client)
         try:
@@ -711,15 +643,8 @@ class MaintenanceOpsMixin:
     # ---- upstream release tracking (fetched packages that declare `release_repo`) ---------------
 
     def fetched_version_state(self, target: str) -> dict:
-        """{"installed", "pinned", "update"} for a source-less FETCHED main component (else {}).
-
-        The version travels in the build marker name (`.lhpc-built-<version>`): the manifest's
-        marker is the PINNED version, the marker actually on disk is the INSTALLED one — a
-        fetched stack has no git head to compare, and its row showed no version at all. When
-        the pin moves (an LHPC update), the two differ and the console can say so, naming the
-        NEW version; Build/Update then re-fetches (the fetch script replaces the whole tree,
-        old marker included).
-        """
+        """`{installed, pinned, has_update}` of a main component that is fetched and has no source, else {}. Pinned is
+        the version in the manifest's build marker name (`.lhpc-built-<version>`), installed the one in the tree."""
         s = self.stack(target)
         main = s.main_component if s else None
         if main is None or main.source or not main.build_marker:
@@ -730,10 +655,8 @@ class MaintenanceOpsMixin:
             return {}
         pinned = marker_name[len(prefix):]
         build_dir = main.build_marker.split("/")[:-1]
-        # INSTALLED = the version the fetch script recorded IN the tree (`.lhpc-graywolf-
-        # version`, "<version> <arch>") — the true version, which an upstream update moves
-        # while the manifest marker name stays the pinned baseline. Fall back to the marker
-        # glob for a tree fetched before that file existed.
+        # The version that the fetch script recorded in the tree, which an upstream update moves; the marker name on
+        # disk is the fallback.
         installed = ""
         try:
             stamp = self._paths.under(*build_dir, ".lhpc-graywolf-version")
@@ -750,27 +673,21 @@ class MaintenanceOpsMixin:
                         break
             except (OSError, PathContainmentError):
                 pass
-        # KEY is `has_update`, never `update`: Jinja `dict.update` resolves to the built-in
-        # METHOD (always truthy), so a template `.update` would show the pill unconditionally
-        # `installed`/`pinned` do not collide with any dict attribute.
-        # FORWARD-only: only a pin AHEAD of installed is an update — an operator who ran the
-        # upstream update sits ahead of the pin and must NOT be shown a downgrade prompt.
+        # `has_update`, not `update`: in Jinja `dict.update` is the built-in method, always true. Only a pin ahead of
+        # the installed version counts: after an upstream update the operator must not be offered a downgrade.
         return {"installed": installed, "pinned": pinned,
                 "has_update": bool(installed and _version_key(pinned)
                                    > _version_key(installed))}
 
     def graywolf_upstream_state(self, target: str, _installed: str | None = None) -> dict:
-        """Cached upstream-release state for a fetched package that declares `release_repo`:
-        {latest, installed, ahead, checked_at, error} — or {} when there is no upstream to
-        track. NETWORK-FREE (reads the cache the explicit check wrote); the row can render it
-        on every GET without a probe."""
+        """The cached upstream release state of a fetched package that declares `release_repo`: {latest, installed,
+        ahead, checked_at, error}, else {}. No network."""
         import json as _json
         s = self.stack(target)
         main = s.main_component if s else None
         if main is None or not getattr(main, "release_repo", ""):
             return {}
-        # Accept a caller-computed installed to avoid a second fetched_version_state read on
-        # the /stacks render (the ctx already has it).
+        # `_installed`: a page that has read it already passes it.
         installed = _installed if _installed is not None else \
             (self.fetched_version_state(target) or {}).get("installed", "")
         cached = {}
@@ -787,8 +704,8 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def graywolf_upstream_check(self, target: str) -> ActionResult:
-        """NETWORK (explicit POST): query the GitHub releases API for the latest tag of the
-        fetched package's `release_repo` and cache it. Never reached from a GET route."""
+        """NETWORK: ask the GitHub releases API for the latest tag of `release_repo` and cache it. Not for a GET
+        route."""
         import json as _json
         s = self.stack(target)
         main = s.main_component if s else None
@@ -812,20 +729,19 @@ class MaintenanceOpsMixin:
                                         0o644)
                 return True
             except (OSError, PathContainmentError):
-                return False                        # caller decides — never a silent success
+                return False                        # the caller reports it
 
         url = f"https://api.github.com/repos/{repo}/releases/latest"
         r = stable_lane.api_run(self._system.runner.run, url, 12, 15.0, "-fsSL")
         rc = getattr(r, "returncode", 1)
         if rc != 0:
-            # curl's own reason (exit code + the end of its message, one line) — "unreachable",
-            # "rate-limited" and "timed out" need different answers.
+            # curl's exit code and the end of its message: "unreachable", "rate-limited" and "timed out" need different
+            # answers.
             why = f"curl rc {rc}"
             said = " ".join(str(getattr(r, "stderr", "") or "").split())[-200:]
             if said:
                 why += f": {said}"
-            # A transient failure must NOT wipe a previously found version — keep
-            # the last known `latest` so the pill/Update button survive a flaky/rate-limited check.
+            # A failed check keeps the last known version.
             _write(_prev_latest(), f"could not reach the GitHub releases API ({why})")
             return ActionResult(False, f"upstream check failed for '{target}': network/API error "
                                        f"({why})",
@@ -838,14 +754,11 @@ class MaintenanceOpsMixin:
             _write(_prev_latest(), "no tag_name in the API response (rate-limited?)")
             return ActionResult(False, f"upstream check for '{target}': no release tag found "
                                        "(GitHub may be rate-limiting unauthenticated requests)")
-        # Decide availability from the OBSERVED tag, never from a re-read of the
-        # cache we just tried to write — a failed write would otherwise report a stale/empty
-        # cache as "up to date" AND return ok. Surface the persistence failure explicitly.
+        # Decided from the tag just read, not from the cache: its write below can fail.
         installed = (self.fetched_version_state(target) or {}).get("installed", "")
         ahead = bool(tag and installed
                      and _version_key(tag) > _version_key(installed))
-        # With NO version stamp on disk, "up to date" was claimed for an unknown
-        # install. Say what is actually known; never claim currency without a stamp.
+        # An unknown installed version is not "up to date".
         if installed:
             inst_txt = f"installed {installed}"
             avail = " — update available" if ahead else " — up to date"
@@ -861,9 +774,8 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def graywolf_upstream_update(self, target: str, apply: bool = False) -> ActionResult:
-        """One-click update to the latest upstream release, verified against that release's own
-        checksums.txt (see graywolf-fetch.sh --from-upstream). Fetches, re-marks built, and
-        restarts the stack if it was running. Refuses when not actually behind upstream."""
+        """Update a fetched package to the release that the last upstream check found, verified against its
+        checksums.txt (graywolf-fetch.sh --from-upstream), and restart the stack if it was running."""
         st = self.graywolf_upstream_state(target)
         if not st:
             return ActionResult(False, f"'{target}' is not an upstream-tracking package",
@@ -872,7 +784,7 @@ class MaintenanceOpsMixin:
             return ActionResult(False, "run the upstream check first",
                                 next_commands=[f"lhpc status {target}"])
         if not st.get("installed"):
-            # Never claim currency for an unknown install (the check says the same).
+            # An unknown installed version is not "up to date".
             return ActionResult(False, f"'{target}' installed version unknown (no version stamp) "
                                        "— refetch/reinstall to record it",
                                 next_commands=[f"lhpc status {target}"])
@@ -886,8 +798,7 @@ class MaintenanceOpsMixin:
             return ActionResult(True, f"Update plan for '{target}': fetch upstream {version} "
                                       "(verified against its checksums.txt) and restart.",
                                 next_commands=[f"lhpc update {target} --source stable --yes"])
-        # It replaces the installed tree: the task admission every peer op takes, so a build or
-        # clean cannot race the fetch; re-validated under the lock (the version may have moved).
+        # Under the task admission, so that a build or clean cannot race the fetch.
         from . import reslock
         try:
             with self._admission_guard("graywolf-upstream-update", target):
@@ -895,7 +806,7 @@ class MaintenanceOpsMixin:
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
         except reslock.ResourceBusy as busy:
-            # Another process's admission raises ResourceBusy: the same typed refusal as peers.
+            # another process holds an admission
             return ActionResult(False, f"Cannot update '{target}': {busy}",
                                 details=[busy_remedy(busy)],
                                 next_commands=[f"lhpc update {target} --source stable --yes"])
@@ -909,8 +820,7 @@ class MaintenanceOpsMixin:
                                       f"release ({st.get('installed')}).")
         version = st["latest"]
         was_running = self.stack_running(target)
-        # Fetch into the component's OWN build_root (not a hardcoded path) so the tree the
-        # start gate and run_argv point at is the tree we replace.
+        # The component's own build_root: the tree that the start gate and run_argv use.
         dest = str(self._paths.under(*(main.build_root or "build/tools/graywolf").split("/")))
         script = str(asset_path("scripts/graywolf-fetch.sh"))
         r = self._system.runner.run(["bash", script, dest, version, "--from-upstream"],
@@ -921,13 +831,11 @@ class MaintenanceOpsMixin:
                                        "the install was left unchanged",
                                 details=[(r.stderr or "").strip()[-300:]],
                                 next_commands=[f"lhpc status {target}"])
-        # Re-mark built: the fetch swapped the whole tree (marker included), so re-write the
-        # manifest build marker (graywolf has no build_requires, so its content is the static
-        # text) — otherwise the start gate would read "not built" for the freshly fetched tree.
+        # The fetch replaced the tree and its marker: without a new one the start gate reads "not built".
         try:
             marker = self._lifecycle().source_dir(main) / main.build_marker
-            # The sidecar first (the fetch script is itself a recorded build input), then the
-            # marker — a crash in between leaves the tree NOT built, never built-and-unrecorded.
+            # The recorded inputs first: after a crash in between the tree is not built, rather than built without a
+            # record.
             inputs = self._build_inputs_to_record(main)
             if inputs is not None:
                 runtime_fs.atomic_write(self._paths, inputs[0], inputs[1], 0o644)
@@ -941,12 +849,12 @@ class MaintenanceOpsMixin:
                                 next_commands=[f"lhpc build {target} --yes"])
         notes = [f"  [ok] fetched upstream {version} (verified vs checksums.txt)"]
         restart_ok, ks, done, bad, gone = True, [], [], [], []
-        # Re-sampled after a fetch of minutes: an operator stop meanwhile (no admission) stays.
+        # Sampled again: the operator may have stopped it during the fetch.
         if was_running and not self.stack_running(target):
             notes.append("  [restart] skipped — the stack was stopped during the fetch")
-        elif was_running:           # K8f D3 B7: each running instance by its key; none told = refused by name, no guess
+        elif was_running:           # each running instance by its key; none found: refused by name, no guess
             ks = instances.running_keys(self, target)
-            for k in ks:            # G1-K8F-S4-4C N1, -RE N3: done / failed / its radio gone (not attempted)
+            for k in ks:            # done / failed / its radio gone (not attempted)
                 i = instances.resolve(self, k)[1]
                 if i is None:
                     gone.append(k)
@@ -959,7 +867,7 @@ class MaintenanceOpsMixin:
                      (gone, f"not attempted for {', '.join(gone)}: it names no radio now"),
                      (not ks, "not attempted: the running process matches no instance — restart it by name")]
             notes += ["  [restart] ok"] if restart_ok else [f"  [restart] {t}" for c, t in parts if c]
-        # A failed restart leaves the station OFFLINE: not ok (non-zero exit, a console warning).
+        # A failed restart can leave the stack offline: not ok.
         return ActionResult(restart_ok, f"'{target}' updated to {version}" + ("." if restart_ok else
                             f" but the restart FAILED for {', '.join(bad)} — see the restart notes." if bad else
                             " but not every running instance was restarted — see the restart notes."),
@@ -967,27 +875,20 @@ class MaintenanceOpsMixin:
                             + ([f"lhpc status {target}"] if restart_ok or gone or not ks else []))
 
     def deps_script(self) -> str:
-        """Render bootstrap-deps.sh — every declared prerequisite as ONE executable sudo script the
-        operator runs BEFORE cloning/installing. lhpc only PRINTS it; it never runs privileged
-        commands. The dep revision in the header fingerprints the declared command set."""
+        """bootstrap-deps.sh: the declared prerequisites as one sudo script, for the operator to run before the install.
+        LHPC only prints it. The revision in its header is a hash of the commands."""
         import hashlib
 
         from . import deps
         core, gui, gps = self._declared_dep_scopes()
-        # The revision fingerprints COMMAND **and** SCOPE. Hashing the command strings alone would
-        # leave the revision unchanged when a package merely moves core -> gui, which is a genuine
-        # behaviour change (it disappears from the default bootstrap).
-        # `gps:` is part of the fingerprint for the same reason `gui:` is — a package moving
-        # into the opt-in bucket disappears from the default bootstrap, which is a real
-        # behaviour change even though the command text is unchanged.
+        # The scope is hashed with the command: a package that moves to gui or gps leaves the default bootstrap.
         scoped = ([f"core:{c}" for c in core] + [f"gui:{c}" for c in gui]
                   + [f"gps:{c}" for c in gps])
         rev = hashlib.sha256("\n".join(sorted(set(scoped))).encode()).hexdigest()[:12]
         return deps.render_bootstrap_script(core, rev, gui_cmds=gui, gps_cmds=gps)
 
     def deps_declared(self) -> ActionResult:
-        """Readable preview of what `lhpc deps --script` would render — the declared system
-        prerequisites, deduplicated, each marked NOT executed by LHPC."""
+        """A preview of `lhpc deps --script`: the declared core and GUI commands, deduplicated."""
         from . import deps as deps_mod
         seen: set[str] = set()
         core, gui, _gps = self._declared_dep_scopes()
@@ -999,8 +900,7 @@ class MaintenanceOpsMixin:
             seen.add(c)
             details.append("  " + c.replace("\n", "\n    "))
         if gui:
-            # GUI-only commands are NOT in the default bootstrap — say so where they are listed, so
-            # the preview can never be mistaken for what a headless run installs.
+            # said here, so that the preview is not taken for what a headless run installs
             details.append("  GUI-only (opt-in: --with-gui) — omitted by default on headless systems:")
             for cmd in gui:
                 c = (cmd or "").strip()
@@ -1013,17 +913,17 @@ class MaintenanceOpsMixin:
                             details=details,
                             next_commands=["lhpc deps --script > bootstrap-deps.sh"])
 
-    _TASK_BANNER_EXPIRY_S = 60      # ONE server-side expiry constant (client never removes earlier)
+    _TASK_BANNER_EXPIRY_S = 60      # how long a finished task stays in the banner
 
     def _parse_utc(self, ts):
-        """Bounded parse of the canonical persisted UTC timestamp -> epoch seconds, or None."""
+        """Epoch seconds of a persisted UTC timestamp, or None."""
         import calendar
         try:
             return calendar.timegm(time.strptime(str(ts), utcstamp.FORMAT))
         except (ValueError, TypeError):
             return None
 
-    # Success/failure hints per (op, outcome); ("*", …) is the op-agnostic fallback.
+    # Hints per (op, outcome); "*" is any op.
     _JOB_HINT: ClassVar[dict] = {
         ("install", "done"): "Next: Build.",
         ("build", "done"): "Next: Test.",
@@ -1034,22 +934,19 @@ class MaintenanceOpsMixin:
     }
 
     def _project_job(self, rec: dict, log: str):
-        """Read-only projection of one web-job attempt marker → (state, hint). `state` ∈
-        running/done/failed/unsafe (an `incomplete` child renders as `failed` with its own hint). Liveness is
-        ATTEMPT-MATCHED (`webjob_gate.is_live_attempt`) — a stale same-log job marker for a DIFFERENT attempt
-        never masks this attempt's derived unsafe. Read-only (never `active_jobs(cleanup=True)`)."""
+        """(state, hint) of one web-job marker; state is running, done, failed or unsafe. Liveness is matched to the
+        attempt (`webjob_gate.is_live_attempt`): a job marker of another attempt on the same log must not hide that this
+        one is unsafe. Read-only."""
         from . import webjob_gate
         op, st = rec.get("op", ""), rec.get("state")
-        # A start/restart job's hint is the operation's own summary (the operation's own summary),
-        # carried in the marker detail — never a secret, never a path.
+        # for a start or restart the operation's own summary
         _detail = rec.get("detail", "") if op in ("start", "restart") else None
         if st == "done":
             if op == "install" and self.on_binary_channel(rec.get("target", "")):
                 return "done", "Next: Start."          # a binary install has no Build step
             return "done", self._JOB_HINT.get((op, "done")) or _detail
         if st == "failed" and op == "build":
-            # The child's persisted detail (e.g. "timed out (runaway guard …): <argv>") is the cause;
-            # the hint carries it with the retry and the job log, not only the static sentence.
+            # the child's own detail names the cause (e.g. a timeout)
             why = str(rec.get("detail") or "").strip()
             head = f"Build failed: {why}." if why else self._JOB_HINT[("build", "failed")]
             return "failed", (f"{head} Retry: lhpc build {rec.get('target', '')} --yes"
@@ -1058,22 +955,19 @@ class MaintenanceOpsMixin:
             return "failed", self._JOB_HINT.get((op, "failed")) or _detail
         if st == "unsafe":
             return "unsafe", self._JOB_HINT.get(("*", "unsafe"))
-        # starting/running: a child alive in/through its gate (this SAME attempt) is NORMAL startup.
+        # starting/running: this attempt's child may still be in its gate, a normal startup
         live = webjob_gate.is_live_attempt(self._paths, log, rec.get("attempt_id", ""))
         if rec.get("startup_unverified"):
             return ("running", None) if live else ("unsafe", self._JOB_HINT.get(("*", "unsafe")))
         return ("running", None) if live else ("failed", self._JOB_HINT.get(("*", "incomplete")))
 
     def install_log(self, comp_id: str) -> str:
-        """UI-REORG c13: the file name of a component's newest clone/build/test log, or "" (Lifecycle.install_log)."""
+        """The file name of a component's newest clone, build or test log, or ""."""
         return self._lifecycle().install_log(comp_id)
 
     def running_tasks(self) -> list:
-        """STRICTLY READ-ONLY banner feed (auto-install + HMAC + detached build/test/install jobs). RUNNING
-        never expires; `done` drops after the server-side expiry; `failed`/`unsafe` STAY (failed is
-        ✕-dismissible, unsafe needs Recover). Every helper is file+/proc read only — no marker mutation
-        (jobs use `active_jobs(cleanup=False)`/`log_running`/`jobresult.read_results`, all no-follow, bounded).
-        Colours: running=yellow, done=green, failed/unsafe=red."""
+        """The tasks of the banner: auto-install, boot restore, HMAC apply and the web jobs. A done one goes after
+        `_TASK_BANNER_EXPIRY_S`; a running, failed or unsafe one has no expiry. Read-only."""
 
         from . import auto_install, jobresult
         now = int(time.time())
@@ -1081,15 +975,9 @@ class MaintenanceOpsMixin:
         dismissed = self._task_dismissed_ids()
 
         def _age_window(age):
-            """`{"finished_ago_s": age}` while a finished banner is still fresh, else None.
-
-            Rejects the FUTURE as well as the past. A Pi has no RTC, and the image ships an
-            auto-install marker stamped at BUILD time, so a freshly flashed box starts with its
-            clock at the base-image date — weeks BEFORE that marker.
-
-            A clock we cannot trust cannot measure age, and a transient success notice must fail
-            toward hidden — the run's real outcome is on its own page either way. The symmetric
-            window also tolerates benign skew of up to one expiry period."""
+            """`{"finished_ago_s": age}` while a finished banner is fresh, else None. A time too far in the future is
+            not fresh either: without an RTC a freshly flashed box starts with a clock weeks before the auto-install
+            marker of its image."""
             if age >= self._TASK_BANNER_EXPIRY_S or age <= -self._TASK_BANNER_EXPIRY_S:
                 return None
             return {"finished_ago_s": max(0, age)}
@@ -1112,17 +1000,15 @@ class MaintenanceOpsMixin:
                     if isinstance(epoch, (int, float)) else {})
 
         def _bounded_reason(reason):
-            # Never echo an unbounded/None reason into the banner.
+            # bounded; a missing reason gets a text
             return (str(reason).strip()[:200]) if reason else "malformed or unreadable state — recovery required"
 
         try:
-            bst = auto_install.current(self._paths, self.auto_install_status())   # a starting run is current (A3)
+            bst = auto_install.current(self._paths, self.auto_install_status())   # a starting run is current
         except Exception:
             bst = None
         if bst and bst.get("unsafe"):
-            # A MALFORMED / unreadable auto-install marker (top-level `unsafe`) MUST be surfaced as a
-            # recovery-required task — it is the state an operator most needs to see. Never hidden,
-            # never expires until resolved.
+            # a malformed or unreadable marker is shown as a task to recover
             out.append({"kind": "auto-install", "run_id": bst.get("run_id", ""),
                         "label": "Auto-install", "href": "/auto-install",
                         "state": "unsafe", "hint": _bounded_reason(bst.get("reason"))})
@@ -1133,9 +1019,9 @@ class MaintenanceOpsMixin:
             if state in ("preparing", "running"):
                 out.append({**base, "state": "running"})
             elif state in ("interrupted", "unsafe"):
-                out.append({**base, "state": "unsafe"})            # blocking; no expiry
+                out.append({**base, "state": "unsafe"})            # does not expire
             elif state == "aborted":
-                fin = _done_within(bst.get("finished_at", ""))     # clean operator stop -> transient
+                fin = _done_within(bst.get("finished_at", ""))     # a clean operator stop
                 if fin is not None:
                     out.append({**base, "state": "done", **fin})
             elif state == "completed":
@@ -1145,7 +1031,7 @@ class MaintenanceOpsMixin:
             elif state == "completed-with-failures" and rid not in dismissed:
                 out.append({**base, "state": "failed", **_failed_extra(bst.get("finished_at", ""))})
 
-        # ---- boot restore (file+/proc projection only; the driver writes the journal) ------
+        # ---- boot restore ----
         try:
             brs = self.boot_restore_status()
         except Exception:
@@ -1159,13 +1045,11 @@ class MaintenanceOpsMixin:
             if _state == "running":
                 out.append({**_base, "state": "running"})
             elif _state == "truncated":
-                # `no_dismiss`: the ✕ is suppressed — a truncation is resolved by the restart
-                # remedy, never dismissed (task_dismiss refuses it server-side as well).
+                # `no_dismiss`: the restart in the hint resolves a truncated restore; `task_dismiss` refuses it too.
                 out.append({**_base, "state": "failed", "no_dismiss": True,
                             "hint": "Boot restore stopped early — restore the rest: systemctl --user restart lhpc-boot-restore"})
             elif _state in ("unsafe", "blocked"):
-                # `blocked` = LIVE integrity condition (unreadable current boot id): red like
-                # unsafe, never dismissible, the reason is the whole story.
+                # `blocked`: the current boot id cannot be read
                 out.append({**_base, "state": "unsafe",
                             "hint": _bounded_reason(brs.get("reason"))})
             elif _state == "failed" and _base["run_id"] not in dismissed:
@@ -1186,8 +1070,7 @@ class MaintenanceOpsMixin:
         except Exception:
             hst = None
         if hst and hst.get("unsafe"):
-            # Same as auto-install: a malformed/unreadable HMAC marker is surfaced as recovery-required
-            # rather than silently dropped.
+            # as for auto-install: shown as a task to recover
             sid, action = hst.get("sid", "meshcom"), hst.get("action", "enable")
             out.append({"kind": "hmac", "run_id": hst.get("run_id", ""),
                         "label": f"HMAC {action} on {sid}", "href": f"/stacks/{sid}/hmac/{action}",
@@ -1200,7 +1083,7 @@ class MaintenanceOpsMixin:
             if phase == "running":
                 out.append({**base, "state": "running"})
             elif phase == "unsafe":
-                out.append({**base, "state": "unsafe"})            # never expires until resolved
+                out.append({**base, "state": "unsafe"})            # does not expire
             elif phase == "done":
                 fin = _done_within(hst.get("finished_at", ""))
                 if fin is not None:
@@ -1208,36 +1091,35 @@ class MaintenanceOpsMixin:
             elif phase == "failed" and rid not in dismissed:
                 out.append({**base, "state": "failed", **_failed_extra(hst.get("finished_at", ""))})
 
-        # ---- detached web build/test/install jobs (yellow → green/red) ----
+        # ---- detached web jobs ----
         try:
             results = jobresult.read_results(self._paths)
         except Exception:
             results = []
         for log, rec in results:
             target = rec.get("target", "")
-            if not (self.stack_of(target) or self.stack(target)):   # MANIFEST-aware validation
+            if not (self.stack_of(target) or self.stack(target)):   # not in the manifest
                 continue
             state, hint = self._project_job(rec, log)
             extra = {}
             if state == "done":
                 fin = _done_within(rec.get("finished_at", ""))
                 if fin is None:
-                    continue                       # done aged out (banner display filter)
+                    continue                       # expired
                 extra = fin
             item = {"kind": "job", "run_id": log, "attempt_id": rec.get("attempt_id", ""),
                     "label": (f"{rec.get('op', '')} {target}").strip(),
                     "op": rec.get("op", ""), "stack": rec.get("stack", ""), "target": target, "log": log,
-                    # `admitted`: the child passed its pre-mutation boundary (mark_running) — a
-                    # FAILED admitted start/restart may have changed lifecycle state (an owner or a
-                    # dependent stopped, a restart's stop leg done), a non-admitted one changed nothing.
+                    # `admitted`: the child passed `mark_running`, so a failed start or restart may have stopped
+                    # something.
                     "admitted": bool(rec.get("admitted")),
                     "href": f"/logs/{target}?job={log}", "state": state, **extra}
             if hint:
                 item["hint"] = hint
             out.append(item)
-        return task_hide.visible(out, dismissed)      # UX: an unsafe item the operator hid stays hidden
+        return task_hide.visible(out, dismissed)      # an unsafe item the operator hid stays hidden
 
-    # ---- banner dismiss / recover (all durable-confirmed; unsafe/running never ✕-dismissible) ----
+    # ---- banner dismiss / recover ----
     def _dismissed_path(self):
         return self._paths.under("state", "task_dismissed.json")
 
@@ -1263,8 +1145,7 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def task_dismiss(self, kind: str, run_id: str, attempt_id: str = "") -> bool:
-        """Dismiss a FAILED terminal banner, or hide an UNSAFE one of any kind (UX: task_hide; never a running one).
-        Durable; returns success only on a confirmed write/unlink."""
+        """Dismiss a failed banner, or hide an unsafe one (task_hide). True after a confirmed write or removal."""
         from . import jobresult
         if (hid := task_hide.dismiss_unsafe(self, kind, run_id, attempt_id)) is not None or not run_id:
             return bool(hid)
@@ -1272,7 +1153,7 @@ class MaintenanceOpsMixin:
             rec = jobresult.read_one(self._paths, run_id)
             if rec is None or rec.get("attempt_id") != attempt_id:
                 return False
-            state, _ = self._project_job(rec, run_id)      # failed (incl. derived incomplete) only
+            state, _ = self._project_job(rec, run_id)      # a child that ended without a result is failed too
             if state != "failed":
                 return False
             return jobresult.remove(self._paths, run_id, attempt_id)
@@ -1293,8 +1174,7 @@ class MaintenanceOpsMixin:
                 return False
             return self._task_dismiss_add(run_id)
         if kind == "boot-restore":
-            # failed terminal runs only — truncated stays visible (remainder restorable) and
-            # unsafe/running are never dismissible.
+            # a truncated run keeps its banner: the rest can still be restored
             try:
                 st = self.boot_restore_status()
             except Exception:
@@ -1306,8 +1186,8 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def task_recover(self, kind: str, run_id: str, attempt_id: str) -> bool:
-        """Explicit-ack recovery of an UNSAFE build/test/install job (kind=job) → non-blocking failed.
-        hmac/auto-install keep their own recover flows. Durable-confirmed."""
+        """Recover an unsafe web job on the operator's acknowledgement: it becomes a failed one. HMAC and auto-install
+        have their own recover."""
         from . import jobresult
         if kind != "job" or not run_id:
             return False
@@ -1319,7 +1199,7 @@ class MaintenanceOpsMixin:
             return False
         if rec.get("state") == "unsafe":
             return jobresult.recover(self._paths, run_id, attempt_id)
-        # derived unsafe (startup_unverified + child gone) → terminalize to a non-blocking failed
+        # unsafe only by the projection: the startup was not verified and the child is gone
         return jobresult.terminalize(self._paths, run_id, attempt_id, "failed",
                                      detail="recovered — startup was unverified")
 
@@ -1327,9 +1207,7 @@ class MaintenanceOpsMixin:
         return self._paths.under("state", "welcome-note.dismissed")
 
     def welcome_note_dismissed(self) -> bool:
-        """True once the operator dismissed the "nothing installed yet" welcome banner. Plain
-        marker, no signature: the banner is an onboarding hint, and an operator who has seen it
-        does not need it again. It reappears only if the marker is removed."""
+        """True once the operator dismissed the "nothing installed yet" banner."""
         try:
             runtime_fs.read_text(self._paths, self._welcome_note_marker())
             return True
@@ -1345,15 +1223,12 @@ class MaintenanceOpsMixin:
 
     @staticmethod
     def dep_note_signature(summary) -> str:
-        """What the operator actually dismissed: the optional/GUI shortfall, by count. Dismissing
-        records this; a LARGER shortfall later does not match and the note returns. So "I know,
-        it's a headless box" is remembered, while a genuinely new missing dependency is not
-        silently swallowed."""
+        """The optional and GUI shortfall that a dismissal records, by count: another count shows the note again."""
         return (f"o{int((summary or {}).get('optional_missing') or 0)}"
                 f":g{int((summary or {}).get('gui_missing') or 0)}")
 
     def dep_note_dismissed(self, summary) -> bool:
-        """True when the CURRENT optional/GUI shortfall is the one already dismissed."""
+        """True when the current shortfall is the one dismissed."""
         try:
             return (runtime_fs.read_text(self._paths, self._dep_note_marker()).strip()
                     == self.dep_note_signature(summary))
@@ -1365,33 +1240,27 @@ class MaintenanceOpsMixin:
         return self._safe_marker_write(self._dep_note_marker(), self.dep_note_signature(summary))
 
     def dependency_overview(self) -> dict:
-        """Read-only, GET-safe aggregation for Install › Dependencies + the Stacks banner: LHPC's own
-        dependencies (including the web-server nginx dep) plus every INSTALLED stack's, each normalized to
-        one shape and classified mandatory vs optional. An unmet dep LHPC can satisfy itself carries an
-        in-page action (op/target for the /action dispatcher); everything else carries a copyable command
-        (LHPC never runs system-package commands). `mandatory_missing`/`optional_missing` drive the banner
-        colour (yellow if any mandatory unmet, else green if only optional). Composes existing GET-safe
-        probes only (shutil.which / fs.exists / find_spec / missing_requirements / is_dir) — no subprocess."""
+        """The dependencies of LHPC and of each installed stack, for Install › Dependencies and the Stacks banner.
+        Read-only. An unmet one that LHPC can install itself carries an in-page action (op and target for the /action
+        dispatcher), another the command to copy, if there is one."""
         sections: list = []
-        # LHPC + web server: controller_system_deps groups carry the explicit required flag (nginx here).
+        # LHPC and the web server; each row says itself whether it is required.
         for grp in self.controller_system_deps():
             deps_ = [self._dependency_row(d.get("what", ""), d.get("satisfied"), d.get("required", True),
                                              d.get("purpose", ""), d.get("install", ""), note=d.get("note", ""))
                      for d in grp.get("deps", [])]
             sections.append(self._section({"title": grp.get("title", "LHPC"), "kind": "controller",
                                            "stack": None, "deps": deps_}))
-        # Every INSTALLED stack, in manifest order, through the one per-stack section.
+        # The installed stacks, in manifest order.
         sections += [self.dependency_section(s.id) for s in self.stacks() if self.is_installed(s.id)]
 
-        # A restart-pending groups grant stays UNSATISFIED (start is still gated) but is NOT a mandatory
-        # dependency "missing" — it is granted and only needs a session restart. Count it separately so
-        # the page header says "restart pending" (yellow) instead of "mandatory dependency missing".
+        # A granted group that waits for a new session is unsatisfied but not missing: counted apart, for the page's
+        # "restart pending".
         restart_pending = sum(1 for sec in sections for d in sec["deps"]
                               if not d["satisfied"] and d.get("restart_pending"))
         mandatory_missing = sum(1 for sec in sections for d in sec["deps"]
                                 if not d["satisfied"] and d["mandatory"] and not d.get("restart_pending"))
-        # DISJOINT: a GUI-only miss is counted as GUI-only and NOT also as "optional", so the two
-        # figures can be shown side by side without double-counting the same dependency.
+        # Without the GUI-only ones, so that the two counts can stand side by side.
         optional_missing = sum(1 for sec in sections for d in sec["deps"]
                                if not d["satisfied"] and not d["mandatory"]
                                and not d.get("gui") and not d.get("restart_pending"))
@@ -1403,9 +1272,9 @@ class MaintenanceOpsMixin:
                 "not_installed": [s.name for s in self.stacks() if not self.is_installed(s.id)]}
 
     def dependency_section(self, stack_id: str) -> dict:
-        """One stack's dependencies (installed or not) in the overview's shape: its system and build rows, each with
-        the component that needs it and a device's `not_here` reason, plus its `runtime` ordering rows (always
-        satisfied, never counted). A dep of an OPTIONAL component is optional."""
+        """One stack's dependencies (installed or not) in the overview's shape: its system and build rows, each with the
+        component that needs it and a device's `not_here` reason, plus its `runtime` ordering rows, which are not
+        counted. A dependency of an optional component is optional."""
         s = self.stack(stack_id)
         comp_index = {c.id: c for st in self.stacks() for c in st.components}
         report = self.deps_report(stack_id)                     # {system, build, runtime: [DepItem]}
@@ -1429,16 +1298,14 @@ class MaintenanceOpsMixin:
     def _dependency_row(self, label, satisfied, mandatory, detail, install, runtime=False, note="",
                         restart_pending=False, gui=False, component="", not_here="") -> dict:
         """One dependency row of the overview / a stack section (one shape for both)."""
-        # NARROW action parse: ONLY `lhpc install <target>` / `lhpc build <target>` where the op is a
-        # real web action and the target resolves to a known stack — anything else stays copyable.
+        # Only `lhpc install <stack>` and `lhpc build <stack>` become an in-page action; another command is copied.
         op = target = None
         parts = (install or "").split()
         if (len(parts) == 3 and parts[0] == "lhpc" and parts[1] in ("install", "build")
                 and parts[1] in self.WEB_ACTIONS and self.stack(parts[2]) is not None):
             op, target, install = parts[1], parts[2], ""
-        # GUI-only deps are opt-in (--with-gui), so they are never a mandatory core miss on a
-        # headless box — but they stay visible and carry the remediation. A device this machine cannot have
-        # (`not_here`) has no command and is never mandatory: the install gate's rule.
+        # A GUI-only dependency is opt-in (--with-gui), so not mandatory. A device this machine cannot have (`not_here`)
+        # has no command and is not mandatory either.
         return {"label": label, "satisfied": bool(satisfied),
                 "mandatory": bool(mandatory) and not bool(gui) and not not_here,
                 "detail": detail or "", "install": "" if not_here else install or "",
@@ -1448,11 +1315,8 @@ class MaintenanceOpsMixin:
                 "component": component, "not_here": not_here}
 
     def _running_source_consumers(self, paths: set) -> list:
-        """Component ids that are RUNNING/DEGRADED and consume any of the given source paths —
-        a source swap under a running process breaks it (deleted inodes / half-read files), so
-        mutation of these paths is refused until the operator stops them. Always assesses FRESH:
-        it gates a destructive source swap (update), so a cached read must never hide a process
-        that started since the plan preview."""
+        """The components that run and consume one of these source paths: a source swap under a running process breaks
+        it. Read fresh, as a cached snapshot could miss one started since the plan."""
         consumers = self._source_consumers()
         affected = set()
         for p in paths:
@@ -1462,11 +1326,9 @@ class MaintenanceOpsMixin:
                       if cid in affected and st.run_state in UP_STATES)
 
     def _meshcore_plugins_refusal(self, action: str, component_ids) -> ActionResult | None:
-        """The MeshCore plugin-manager gate for a destructive/source-changing operation over
-        `component_ids` — only when it reaches the MeshCore stack, and only after the caller's
-        authoritative running recheck (today's refusals for a RUNNING stack keep winning). `build`
-        has no running check of its own: a HEALTHY running repeater also carries a current-boot
-        marker, so that refusal names the plain remedy (stop the stack) instead of a reboot."""
+        """The MeshCore plugin-manager refusal for `action`, None when `component_ids` do not reach MeshCore or no
+        manager is left over. Call it after the running check. A healthy running repeater has a marker too: with
+        MeshCore up the refusal says to stop the stack, not to reboot."""
         from . import meshcore_mode as _meshcore_mode
         from . import meshcore_plugins
         if not meshcore_plugins.touches_meshcore(self, component_ids):
@@ -1490,11 +1352,10 @@ class MaintenanceOpsMixin:
         return refusal
 
     def _stack_scope_keeps(self, c, required: set) -> bool:
-        """Does a stack-wide (or "all") pass include component `c`? Every required one; a
-        hard build dependency (`required`: the ids non-optional components `build_requires`,
-        e.g. the daemon's RadioLib) although it is optional; and an optional one only once it
-        is installed — one never installed has nothing to refresh or compare. The ONE line
-        `update()` and source-check both draw."""
+        """Does a pass over a stack (or all) include `c`? An optional component with a source counts once it is
+        installed, or when it is in `required`, the ids that a non-optional component `build_requires` (the daemon's
+        RadioLib): one never installed has nothing to refresh or compare. `update()` and the source check both use
+        it."""
         return (not c.optional or c.id in required or not c.source
                 or source_fs.source_present(self._paths,
                                             self._paths.resolve_source(c.source.path)))
@@ -1503,25 +1364,20 @@ class MaintenanceOpsMixin:
     def update(self, target: str = "", apply: bool = False,
                source: str = "", auto_install_ctx=None,
                build: bool = True, expect_heads: dict | None = None) -> ActionResult:
-        """Refresh the managed source(s) from the remote (version per `source`, "" = each source's recorded one:
-        dev/stable/pinned); a failed `dev` adoption retries once at the manifest pin,
-        disclosed. A stack (or "all") updates its required sources,
-        its hard build dependencies, and the optional components that are INSTALLED; an
-        optional one never installed is skipped unless targeted directly.
+        """Refresh the managed sources from the remote, to the version `source` (dev/stable/pinned) or, for "", to the
+        one each source has recorded. A failed `dev` adoption is retried at the manifest pin, and the detail says so. A
+        stack, or "" for all, updates what `_stack_scope_keeps`; a component asked for by name updates itself alone.
 
-        A stack whose updated sources leave it needing a build is then built by `build()` itself,
-        after the update's locks are released, so it can start. `build=False` (the console's
-        inline update, which must not hold a request for a build) leaves that to the caller:
-        `data["needs_build"]` names the stacks. Not for the internal caller (`auto_install_ctx`
-        builds itself).
-        """
+        After a complete update the updated stacks that need a build are built, with the locks released. With
+        `build=False` the caller builds them (the console, whose request must not last as long as a build):
+        `data["needs_build"]` names them. Auto-install (`auto_install_ctx`) builds itself."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         if target == web_client.COMPONENT:     # a fetched release by selector
             return web_client.install(self, source, apply=apply)
         if target and self.graywolf_upstream_state(target):
-            # A fetched release (graywolf) has no checkout: `binary` = the pinned release its build
-            # fetches, `stable` = the newest upstream one; `pinned`/`dev` name a lane it lacks.
+            # A fetched release has no checkout: `binary` is the pinned release its build fetches, `stable` the newest
+            # upstream one.
             if source == "stable":
                 return self.graywolf_upstream_update(target, apply=apply)
             if source == self.BINARY_CHANNEL:
@@ -1534,8 +1390,7 @@ class MaintenanceOpsMixin:
                 next_commands=[f"lhpc update {target} --source binary --yes",
                                f"lhpc update {target} --source stable --yes"])
         # ---- BINARY channel dispatch ----------------------------------------------------
-        # Moving a SOURCE-installed stack (back) onto the published artifact is an install, and
-        # must be routed as one: the source planners only understand pinned/dev/stable, so a "binary" selector must never reach them.
+        # A change onto the published artifact is an install: the source planners know pinned, dev and stable only.
         if source == self.BINARY_CHANNEL and not (target and self.on_binary_channel(target)):
             if not target:
                 return ActionResult(
@@ -1545,15 +1400,12 @@ class MaintenanceOpsMixin:
                 why, nxt = build_plan.binary_update_refusal(self, target, err)
                 return ActionResult(False, f"Cannot update '{target}' from binary: {why}", next_commands=nxt)
             return self.binary_install(target, apply=apply)
-        # A binary-installed stack updates binary→binary: whether the PUBLISHED artifact has
-        # caught up with the manifest pins is decided by the install's pin check against the
-        # index (the installed receipt lagging the pins says nothing about the publisher).
-        # A lagging artifact is refused there: self-update first, the source channel second.
+        # From binary to binary is an install too: its pin check against the index decides if the published artifact
+        # fits.
         if target and self.on_binary_channel(target):
             if source == self.BINARY_CHANNEL:
                 return self.binary_install(target, apply=apply)
-            # An EXPLICIT source selector is an intentional channel switch: install handles the
-            # retirement + clone, so point there rather than half-updating a binary tree.
+            # Another selector is a channel switch, which the install does: it retires the binary and clones.
             return ActionResult(
                 False, f"'{target}' is installed from a binary — switching to the "
                        f"{source} source channel is an install, not an update.",
@@ -1565,10 +1417,7 @@ class MaintenanceOpsMixin:
                 False, "No sources.",
                 details=["  nothing to run here — the manifest declares no managed source, so "
                          "there is nothing to update"])
-        # A NAMED component updates exactly itself; a stack (or the empty "all" target)
-        # updates what it has installed — the line status and source-check draw
-        # (`_stack_scope_keeps`): an optional component that was never installed is skipped,
-        # a hard build dependency (`build_requires`, e.g. the daemon's RadioLib) never is.
+        # A component asked for by name updates itself alone, a stack (or all) what `_stack_scope_keeps`.
         is_component = target != "" and self.stack(target) is None
         if is_component:
             items = all_items
@@ -1582,7 +1431,7 @@ class MaintenanceOpsMixin:
                                 details=["  nothing to run here — this is an lhpc defect (the "
                                          "auto-install run's lock context does not match), not a "
                                          "problem on the box; report it with this message"])
-        # U1 + U2: the selectors and the stable gate (`stable_lane.update_gate`): the plan reads them, the apply ONCE locked.
+        # The selectors and the stable gate: the plan reads them without locks, the apply once, under its locks.
         def gate():
             sel, refs, refused, kept, warned = stable_lane.update_gate(self._system.runner.run, self._paths, items, source, self._effective_remote)
             lanes = {sel[c.source.path] for _, c in items if any(ln.startswith(f"  {c.id}: ") for ln in refused)}
@@ -1595,9 +1444,7 @@ class MaintenanceOpsMixin:
             sel, stable_refs, refusal, kept, warned = gate()
             if refusal:
                 return refusal
-            # The dry-run is the explicit freshness check (`lhpc update --check`):
-            # it is the ONLY place that contacts the remote (git ls-remote). GET web
-            # routes never do this — they show "unknown" until this is run.
+            # The dry run reads the remotes (git ls-remote): not for a GET page.
             details = [*kept.values(), *(ln for lines, _ in warned.values() for ln in lines)]   # kept: holds its target
             for _, c in items:
                 if c.source.path in kept:
@@ -1610,10 +1457,10 @@ class MaintenanceOpsMixin:
                 details=details,
                 next_commands=[f"lhpc update {target} {_src}--yes"] if items else [],
                 data={"changes": len(items), "warned_heads": {p: head for p, (_, head) in warned.items()}})
-        # HARD GATE: every consumer of an affected (also SHARED) source path must be STOPPED; never stopped or
-        # restarted here: a typed refusal names the exact stop commands.
+        # Every consumer of an affected path, a shared one too, must be stopped. An update stops nothing itself: the
+        # refusal names the commands.
         affected = {c.source.path for _, c in items}
-        # CHEAP PREFLIGHT, not the authority (a Start may land before the locks): rechecked below under them.
+        # A first check; repeated under the locks, as a Start may come in between.
         running = self._running_source_consumers(affected)
         if running:
             owners = sorted({self._owner_stack_id(cid) for cid in running})
@@ -1625,15 +1472,14 @@ class MaintenanceOpsMixin:
                 next_commands=[f"lhpc stack stop {k} --yes" for o in owners for k in instances.stop_keys(self, o)])
         self._op_seam("update-preflight")
         from . import reslock
-        # ORDER: config-stable shared lock -> source-txn index/recovery -> ALL affected source-path locks (held
-        # through plan + every mutation) -> FRESH runtime recheck -> plan -> mutate. A concurrent Start contends on
-        # the source locks; a concurrent config/remote save waits on config-stable.
+        # Order: config lock, source recovery and all affected source-path locks, running recheck, plan, mutation. A
+        # Start contends for the source locks, a config save for the config lock.
         try:
-            # LOCK ORDER #1: admission OUTSIDE config-stability (the inner source guard reuses it reentrantly).
+            # Lock order: the admission before the config lock.
             with (self._admission_guard("update", target or ""), self._config_stable(),
                   self._source_operation_guard(sorted(affected), op="update")):
                 self._op_seam("update-locked")
-                # AUTHORITATIVE running recheck under every lock: a Start after the preflight refuses with ZERO mutation.
+                # A Start after the first check: refuse, no source is changed yet.
                 running = self._running_source_consumers(affected)
                 if running:
                     owners = sorted({self._owner_stack_id(cid) for cid in running})
@@ -1642,13 +1488,13 @@ class MaintenanceOpsMixin:
                         "using the affected source(s) started while the update was acquiring its locks.",
                         details=[f"  running: {', '.join(running)} — stop them first"],
                         next_commands=[f"lhpc stack stop {k} --yes" for o in owners for k in instances.stop_keys(self, o)])
-                # MeshCore's plugin manager (never LHPC's) runs out of the venv this update replaces: its same-boot
-                # marker is the evidence, checked once nothing LHPC knows runs (meshcore_plugins.py).
+                # MeshCore's plugin manager, which LHPC did not start, runs out of the venv that this update replaces;
+                # its marker tells (meshcore_plugins.py).
                 if (_mp := self._meshcore_plugins_refusal(
                         f"update '{target or 'all'}'",
                         {cid for p in affected for cid in self._source_consumers().get(p, ())})):
                     return _mp
-                sel, stable_refs, refusal, kept, warned = gate()   # the apply's ONE read of selectors and gate, locked
+                sel, stable_refs, refusal, kept, warned = gate()   # read once by the apply, under the locks
                 if refusal:
                     return refusal
                 if expect_heads is not None and (moved := [f"  {p}: HEAD is now {h[:9] or 'unwarned'}" for p in sorted(
@@ -1660,8 +1506,7 @@ class MaintenanceOpsMixin:
                 if not items:
                     return ActionResult(True, f"Nothing to update for '{target or 'all'}': every source already holds "
                                         "its target.", details=[*kept.values()])
-                # ONE effective remote per shared checkout + ONE immutable plan, built UNDER the config-stable and
-                # source locks (never from a stale config snapshot).
+                # One effective remote per checkout and one plan, made from the locked config.
                 conflicts = sorted({c for c in (self._shared_remote_conflict(p)
                                                 for p in affected) if c})
                 if conflicts:
@@ -1683,8 +1528,7 @@ class MaintenanceOpsMixin:
                                                  "that checkout ask for different versions; the "
                                                  "box's operator updates them with one --source, "
                                                  "then retries"])
-                # The tree is REPLACED and the MeshCore identity may live only inside it: copy it out now, after
-                # every refusal, under the locks, before the first mutation.
+                # The MeshCore identity may be only in the tree that is replaced: copied out before the first mutation.
                 _id_err = self.meshcore_identity_guard([c for _s, c in items])
                 if _id_err:
                     return ActionResult(False, f"Refusing to update '{target or 'all'}': "
@@ -1702,10 +1546,9 @@ class MaintenanceOpsMixin:
                         force=True, locked=True, **({"accept_head": warned[path][1]} if path in warned else {}))
                     out.append(f"  [{r.status}] {c.id}: {r.detail}")
                     if r.status == "failed":
-                        ok = False                    # incl. prior-dirty: NEVER success
+                        ok = False
                         if new_source_active(r):
-                            # the NEW source IS active (record coherent) — its stacks
-                            # are checked for a build like any updated source
+                            # the new source is active: its stacks are checked for a build too
                             mutated_paths.append(path)
                     elif r.status == "done":
                         mutated_paths.append(path)
@@ -1721,9 +1564,8 @@ class MaintenanceOpsMixin:
                                 details=[busy_remedy(busy)],
                                 next_commands=[f"lhpc update {target + ' ' if target else ''}{_src}--yes"])
         needs_build = []
-        # Every activated source of a public update is checked, also when another part failed
-        # (auto-install builds itself): the stacks it left unbuilt are named, and built only when the
-        # whole update converged.
+        # Each source that changed is checked, also when another one failed: the stacks left unbuilt are named, and
+        # built only after a complete update. Auto-install builds itself.
         if mutated_paths and auto_install_ctx is None:
             self.invalidate_snapshot()                 # the sources changed under this request
             needs_build = [sid for sid in sorted({s.id for s, c in items
@@ -1747,13 +1589,9 @@ class MaintenanceOpsMixin:
                             data={"needs_build": needs_build} if needs_build and not build_now else {})
 
     def needs_rebuild_result(self, target: str, sids, why: str, details=()) -> ActionResult:
-        """The named state `needs-rebuild`: the update activated the new sources, but a stack they
-        feed is not built (its build failed, or could not be started). Restoring the previous
-        version is not one existing operation — its build lived in the source tree the update
-        replaced, so the old commit would need a build too — so the update ends in this state:
-        recorded on disk by the build marker the new sources no longer match (`is_built`), shown
-        by `lhpc status --versions` as *needs-rebuild*, resolved by `lhpc build <stack> --yes`.
-        The CLI's update and the console's (whose build is a detached job) both end here."""
+        """The result `needs-rebuild`: the update activated new sources, but a stack they feed is not built (its build
+        failed, or could not be started). The previous version is not restored: its build was in the replaced source
+        tree. `lhpc build <stack> --yes` resolves it."""
         sids = list(sids)
         who = ", ".join(f"'{sid}'" for sid in sids)
         return ActionResult(
@@ -1765,20 +1603,12 @@ class MaintenanceOpsMixin:
 
     def _remove_source_leaf(self, path: str, comp, consumers: dict, inst,
                             allow_dirty: bool) -> tuple:
-        """RACE-SAFE destructive removal of one managed source leaf (uninstall / Clean all),
-        under the caller's held source locks. Protocol:
+        """Remove one managed source for uninstall or clean, under the caller's source locks: (removed, detail lines).
 
-          1. refuse while ORPHANED QUARANTINE evidence from an interrupted removal exists
-             (retained, never auto-deleted — the operator inspects it first);
-          2. CAPTURE the leaf (retained no-follow handle), then prove CURRENT ownership +
-             identity — and cleanliness, unless `allow_dirty` (Clean) — AGAINST THE CAPTURED
-             INODE;
-          3. detach-then-remove via `source_fs.detach_and_remove`: the leaf is atomically
-             detached to a controller-owned quarantine name ONLY while it is still the
-             captured leaf, re-proven after the detach, and only then removed. An external
-             substitution at any point is preserved and reported — never deleted.
-
-         Returns (removed, detail-lines)."""
+        What an interrupted removal left in quarantine refuses: the operator looks at it first. The leaf is captured (a
+        held no-follow handle), and its ownership and identity, and without `allow_dirty` its cleanliness, are proven on
+        that handle. `source_fs.detach_and_remove` then removes it only while it is still the captured one; what another
+        process put in its place is kept and reported."""
         conflict = self._shared_remote_conflict(path)
         if conflict:
             return False, [f"  [refused] {path}: {conflict}"]
@@ -1806,8 +1636,7 @@ class MaintenanceOpsMixin:
                     return False, ([f"  [refused] {path}: local changes present — " "not removed (use Clean to remove anyway)", *dirty.lines()])
 
                 def final_check(h=handle, p=path):
-                    # FINAL dirty recheck immediately before the irreversible detach —
-                    # a file created after the initial check must preserve the source.
+                    # Checked again right before the removal: a file created since the first check keeps the source.
                     fresh = inst.dirty_report(Path(h.pinned_path()), p)
                     if fresh:
                         return ("local changes appeared before removal — source preserved "
@@ -1817,10 +1646,8 @@ class MaintenanceOpsMixin:
                                                        final_check=final_check)
             if not removed:
                 return False, [f"  [fail] {path}: {msg}"]
-            # REOCCUPATION recheck: the ownership record may be dropped (and success
-            # reported) only while the original destination is STILL absent — a leaf that
-            # re-appeared during removal is unverified foreign content and must surface as
-            # an incomplete/recovery outcome with truthful evidence, never silent success.
+            # The ownership record may go only while the path is still absent: what re-appeared there is not proven to
+            # be LHPC's.
             try:
                 if source_fs.leaf_kind(self._paths, dest) != "absent":
                     return False, [f"  [fail] {path}: something re-appeared at this path during "
@@ -1834,11 +1661,9 @@ class MaintenanceOpsMixin:
                 handle.close()
 
     def _classify_uninstall_paths(self, items, target_ids) -> tuple:
-        """Remove / keep-shared / orphan classification for an uninstall — DESCRIPTOR-PROVEN
-        leaf state (never `exists()`), manifest-wide consumers including `build_requires`
-        edges; an ABSENT leaf with a lingering ownership record becomes an ORPHAN-cleanup
-        item. The APPLY path calls this again UNDER the operation locks so the destructive
-        set is derived from post-lock reality, never a stale preflight."""
+        """(to_remove, kept, orphans, consumers) of an uninstall: the sources to remove, the ones another component
+        still uses, and the ownership records of absent sources. The apply calls it again under its locks, as the plan's
+        answer may be old."""
         consumers = self._source_consumers()
         to_remove: dict = {}
         kept: list = []
@@ -1862,35 +1687,31 @@ class MaintenanceOpsMixin:
         return to_remove, kept, orphans, consumers
 
     def _live_consumers(self, path: str, consumers: dict) -> set:
-        """LIVE consumer membership of a shared source path: the manifest declarers
-        INTERSECTED with the ownership record's `components` (departures are decremented
-        there by uninstall/clean, so a sibling that already departed no longer keeps the
-        leaf alive). Absent/unowned record -> manifest fallback (safe-side keep)."""
+        """The components that still use a source path: the declarers that the ownership record lists (uninstall and
+        clean take a departed one out), plus the `build_requires` consumers. Without a record that lists components all
+        manifest consumers count, which keeps the source."""
         manifest = set(consumers.get(path, set()))
         state, rec, _why = source_registry.record_state(self._paths, path)
         if state == "valid" and rec.components:
-            # Membership tracks DIRECT declarers only; DERIVED consumers (build_requires
-            # edges, e.g. the daemon needing RadioLib) are live by construction and are
-            # never intersected away.
+            # a `build_requires` consumer (the daemon for RadioLib) counts without being in the record
             declarers = {c.id for c in self._path_declarers(path)}
             derived = manifest - declarers
             return (manifest & declarers & set(rec.components)) | derived
         return manifest
 
     def _depart_kept_paths(self, kept, target_ids, out: list) -> bool:
-        """Durably record the departing stack's components leaving each KEPT shared
-        path's ownership record (under the caller's held source locks). A failed rewrite
-        is a truthful INCOMPLETE — the retry converges. Returns overall ok."""
+        """Take the components `target_ids` out of the ownership record of each kept shared path. False when a record
+        could not be written; a retry does it again."""
         ok = True
         for path, _remaining in kept:
             state, rec, _why = source_registry.record_state(self._paths, path)
             if state != "valid":
-                continue                          # unowned: manifest fallback rules
+                continue                          # no valid record
             new_members = set(rec.components) - set(target_ids)
             if set(rec.components) == new_members:
                 continue                          # nothing of ours recorded there
             if not new_members:
-                continue                          # would be empty -> removal path owns it
+                continue                          # would be empty: the record stays as it is
             if source_registry.update_components(self._paths, path, new_members):
                 out.append(f"  [departed] {path}: now used by "
                            f"{', '.join(sorted(new_members))}")
@@ -1902,12 +1723,9 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def controller_uninstall_prep(self) -> ActionResult:
-        """INTERNAL op invoked by uninstall.sh BEFORE it removes any controller code/state. Held under
-        the ONE task-admission lock so a NEW task start CONTENDS (fails its own locked admission) while
-        prep runs; it then proves quiescence from DURABLE evidence and stops the managed stacks with
-        VERIFIED cessation. Fail CLOSED — any doubt refuses and leaves everything in place. (uninstall.sh
-        already wrote the .lhpc-uninstalling guard, so prep does NOT run the strict self-check — it IS
-        the uninstall — it inspects the durable job/auto-install/HMAC/snapshot evidence instead.)"""
+        """Called by uninstall.sh before it removes controller code or state: stop the managed stacks and prove that
+        they stopped, under the task admission, so that no task starts meanwhile. What cannot be proven refuses. No
+        strict self-check here: uninstall.sh has written its guard (.lhpc-uninstalling) already."""
         import contextlib
 
         from . import reslock
@@ -1918,13 +1736,12 @@ class MaintenanceOpsMixin:
                 return ActionResult(False, busy.message("A task is starting right now — "
                                     "retry the uninstall."), data={"prep_blocked": "busy"})
             except AdmissionRefused as _adm:
-                # The power-pending gate lives INSIDE _acquire_key (one choke point): a
-                # reboot/shutdown in flight must not admit an uninstall it would kill.
+                # a pending reboot or shutdown would kill the uninstall
                 return admission_refusal(_adm, "prep_blocked")
             return self._uninstall_prep_locked()
 
     def _uninstall_prep_locked(self) -> ActionResult:
-        # 1) a controller self-update in flight is incompatible with tearing the controller down
+        # 1) no controller self-update may be pending or in flight
         try:
             req = self.classify_request()
         except Exception as exc:
@@ -1933,7 +1750,7 @@ class MaintenanceOpsMixin:
         if req in ("pending", "in_flight", "malformed"):
             return ActionResult(False, "A controller self-update is pending or in progress — resolve it "
                                 "before uninstalling.", data={"prep_blocked": "self_update"})
-        # 2) active OR unprovable build/test/web-job markers
+        # 2) no active or unprovable job markers
         jobs = self.active_jobs(include_unsafe=True)
         if jobs:
             return ActionResult(False, "Active or unprovable build/test/web jobs exist — resolve them "
@@ -1954,8 +1771,8 @@ class MaintenanceOpsMixin:
             hst = self.hmac_apply_status()
             if (hst and not hst.get("unsafe") and hst.get("phase") == "unsafe"
                     and isinstance(hst.get("sid"), str) and hst["sid"]):
-                # A provably ceased session-unverified block clears here as at the other gates,
-                # under the same lock; the decision below is on the RE-READ phase only.
+                # As at the other gates, a block whose build session is proven gone clears here; the phase is then read
+                # again.
                 from . import reslock
                 sid = hst["sid"]
                 with reslock.operation_lock(self._paths, "hmac-apply", sid, ""):
@@ -1969,7 +1786,7 @@ class MaintenanceOpsMixin:
                                 "before uninstalling.", data={"prep_blocked": "hmac"},
                                 details=["  inspect processes (ps) first"] if sid else [],
                                 next_commands=[f"lhpc hmac recover {sid}"] if sid else [])
-        # 4) INITIAL fresh snapshot (an exception is fail-closed); an UNKNOWN component blocks
+        # 4) a fresh snapshot; an UNKNOWN component blocks
         try:
             snap = self.build_snapshot(fresh=True)
         except Exception as exc:
@@ -1981,25 +1798,22 @@ class MaintenanceOpsMixin:
             return ActionResult(False, "Component runtime state is UNKNOWN (cannot prove it stopped) — "
                                 "refusing to uninstall.", details=tuple(f"  {u}" for u in unknown),
                                 data={"prep_blocked": "unknown"})
-        # 5) stop CLIENT stacks BEFORE the shared daemon; check EVERY stop. A client stop that is not
-        #    verified stopped returns IMMEDIATELY — the daemon is never stopped.
+        # 5) the client stacks before the shared daemon: after a failed client stop the daemon keeps running
         details = []
         clients = [ss.stack.id for ss in snap.stacks if ss.stack.main != self.DAEMON_ID
                    and any(cs.run_state in UP_STATES for cs in ss.components.values())]
         daemons = [ss.stack.id for ss in snap.stacks if ss.stack.main == self.DAEMON_ID
                    and any(cs.run_state in UP_STATES for cs in ss.components.values())]
-        for sid, key in [(s, k) for s in clients for k in instances.stop_keys(self, s) or [s]]:   # K7: each instance
+        for sid, key in [(s, k) for s in clients for k in instances.stop_keys(self, s) or [s]]:   # each instance
             res = self.stop(sid, apply=True, _operator=False, inst=instances.resolve(self, key)[1] if "@" in key else None)
             details.append(f"  stop {key}: {res.summary}")
             if not res.ok:
                 return ActionResult(False, f"Client stack '{sid}' did not stop cleanly — NOT stopping "
                                     "the shared daemon, and refusing to remove controller state.",
                                     details=tuple(details), data={"prep_blocked": "client_stop_failed"})
-        # 5b) The MeshCore plugin-manager marker, AFTER the client stops (a healthy manager carries a
-        #     current-boot marker that its clean stop just cleared) and BEFORE the shared daemon is
-        #     stopped (an orphaned manager tree from a host crash must not cost the daemon a stop).
-        #     `uninstall.sh --purge` would remove state/openhop, marker included, and a reinstall in
-        #     this boot would start a second manager beside the survivors.
+        # The MeshCore plugin manager's marker: after the client stops, as a clean stop clears it, and before the
+        # daemon stops, as a refusal here must not cost the daemon a stop. `uninstall.sh --purge` would remove the
+        # marker, and a reinstall in this boot would start a second manager beside what is left of the first.
         from . import meshcore_plugins
         if (_mp := meshcore_plugins.unclean_refusal(self._paths, "prepare the uninstall")) is not None:
             return ActionResult(False, _mp.summary, details=tuple(details) + tuple(_mp.details),
@@ -2011,7 +1825,7 @@ class MaintenanceOpsMixin:
                 return ActionResult(False, f"Daemon stack '{sid}' did not stop cleanly — refusing to "
                                     "remove controller state.", details=tuple(details),
                                     data={"prep_blocked": "daemon_stop_failed"})
-        # 6) FINAL fresh snapshot (an exception is fail-closed); nothing may still be running/degraded/unknown
+        # 6) a second fresh snapshot: nothing may be up or UNKNOWN
         try:
             snap2 = self.build_snapshot(fresh=True)
         except Exception as exc:
@@ -2030,26 +1844,23 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def controller_uninstall_guard_claim(self, pid: str, nonce: str, start_time: str) -> ActionResult:
-        """Atomically CLAIM the uninstall guard for uninstall.sh — created O_CREAT|O_EXCL|O_NOFOLLOW via
-        `open_marker_excl`, so a pre-existing guard of ANY kind (regular / symlink / special / stale) is
-        NEVER truncated, followed or replaced. `FileExistsError` => a concurrent or interrupted uninstall
-        already owns it => refused. Records the CALLER's (the shell's) pid + nonce + /proc start time so a
-        live owner is distinguishable from PID reuse."""
+        """Create the uninstall guard for uninstall.sh with the shell's pid, its nonce and its /proc start time, which
+        tells a live owner from a reused pid. An existing guard is replaced only when its owner is proven dead (an
+        interrupted uninstall); any other, also an unreadable one, refuses."""
         import json
 
         from . import reslock, runtime_fs, updater_units
         from .service_base import _guard_owner_ints, _proc_ceased
         guard = self._paths.under(updater_units.UNINSTALL_GUARD)
-        try:                                      # write int-typed; `0` stays allowed here (an
-            pid_i = int(str(pid).strip())         # unreadable /proc/$$/stat is unprovable, which
-            start_i = int(str(start_time).strip())  # recovery refuses — the claim must not)
+        try:
+            pid_i = int(str(pid).strip())
+            start_i = int(str(start_time).strip())  # 0 (the shell could not read /proc) is accepted
         except (TypeError, ValueError):
             return ActionResult(False, "Could not claim the uninstall guard: the owner identity "
                                 "(pid, start time) must be decimal integers.")
         payload = json.dumps({"pid": pid_i, "nonce": nonce, "start_time": start_i})
-        # ONE per-root lock serializes EVERY guard operation (claim/reclaim/release/recovery): the
-        # prove-stale-then-remove sequences below must act on the SAME guard they inspected — without
-        # the lock a concurrent claim could replace the guard between the proof and the unlink.
+        # One lock for claim, release and recovery: without it a concurrent claim could replace the guard between the
+        # proof and the unlink.
         try:
             with reslock.operation_lock(self._paths, "uninstall.guard", "guard-claim"):
                 try:
@@ -2061,9 +1872,6 @@ class MaintenanceOpsMixin:
                 except Exception as exc:
                     return ActionResult(False, f"Could not claim the uninstall guard: {exc}",
                                         data={"claim_failed": True})
-                # A guard already exists. RECLAIM it ONLY if its recorded owner is PROVEN DEAD (an
-                # interrupted uninstall — preserving a safe retry path); a LIVE owner is a real
-                # concurrent uninstall (refuse); malformed/unreadable is refused (never replaced).
                 try:
                     rec = json.loads(runtime_fs.read_text_regular(self._paths, guard, max_bytes=4096))
                     owner_pid, owner_start = _guard_owner_ints(rec)
@@ -2075,7 +1883,7 @@ class MaintenanceOpsMixin:
                     return ActionResult(False, "An uninstall is already in progress (its guard owner "
                                         "is alive) — refusing.", data={"guard_live": True})
                 try:
-                    runtime_fs.unlink(self._paths, guard)     # descriptor-safe, no-follow
+                    runtime_fs.unlink(self._paths, guard)
                     m = runtime_fs.open_marker_excl(self._paths, guard, payload)
                     m.close()
                 except Exception as exc:
@@ -2089,9 +1897,8 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def controller_uninstall_guard_release(self, nonce: str) -> ActionResult:
-        """Remove the uninstall guard ONLY if it is the one this invocation owns (its recorded `nonce`
-        matches). Strict no-follow, regular-only, bounded read + nonce compare, then a descriptor-safe
-        unlink. NEVER removes a pre-existing / foreign / replaced / unreadable guard. Absent = no-op."""
+        """Remove the uninstall guard if its `nonce` is the caller's; another or an unreadable one stays. No guard is a
+        success."""
         import json
 
         from . import reslock, runtime_fs, updater_units
@@ -2120,9 +1927,8 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def uninstall(self, target: str, apply: bool = False) -> ActionResult:
-        """Remove managed runtime sources for `target`. Refuses if a target
-        component is running; never removes a source still referenced by another
-        component (shared checkout); never touches config, secrets or profiles."""
+        """Remove the managed sources of `target` and its binary install. Refuses while a component concerned runs. A
+        checkout that another component still uses stays, and so do config, secrets and profiles."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         items = self._with_source(target)
@@ -2131,9 +1937,7 @@ class MaintenanceOpsMixin:
                 return ActionResult(False, "No sources.")
             st = self.stack(target)
             if st is not None:
-                # A PACKAGE-MANAGED stack (its artifact is fetched, not cloned) has no adopted
-                # source for uninstall to remove.  Uninstall stays
-                # source-scoped; the destructive purge is what owns the artifact.
+                # A fetched artifact has no managed source: the clean removes it, not the uninstall.
                 arts = [c.build_root for c in st.components if c.build_root]
                 details = [f"  Its build artifact lives in {a} — removed by clean, not uninstall."
                            for a in arts]
@@ -2144,16 +1948,14 @@ class MaintenanceOpsMixin:
                     next_commands=([f"lhpc clean {target} --purge"] if arts else []))
             return self._unknown_stack(target)
         target_ids = {c.id for _, c in items}
-        # A binary install owns files the SOURCE machinery knows nothing about. It is retired
-        # LATER — inside the locked region, after the authoritative running recheck — because
-        # deleting files before those refusals could destroy a running stack's binary and then
-        # abort ("zero mutation" is that region's contract). A stack target retires its install, a bare
-        # one ("all") every stack's, a component never; the running checks cover ALL their components.
+        # A binary install is retired below, under the locks and after the running recheck: earlier, it could delete a
+        # running stack's binary and then refuse. The running checks cover all components
+        # of the stacks it belongs to.
         _retire_sids = [st.id for st in self.stacks() if (not target or st.id == target)
                         and self.binary_receipt_state(st.id)[0] != "absent"]
         guard_ids = target_ids | {c.id for st in self.stacks() if st.id in _retire_sids for c in st.components}
 
-        # 1) Refuse while any target component is running.
+        # Refuse while a component concerned runs.
         snap = self.build_snapshot()
         running = sorted(cid for ss in snap.stacks for cid, st in ss.components.items()
                          if cid in guard_ids and st.run_state in UP_STATES)
@@ -2163,9 +1965,7 @@ class MaintenanceOpsMixin:
                 details=[f"  running: {', '.join(running)} — stop them first"],
                 next_commands=[f"lhpc stack stop {k} --yes" for k in instances.stop_keys(self, target)])
 
-        # 2+3) remove vs keep-shared vs orphan classification (DESCRIPTOR-PROVEN leaf
-        # state; consumers include build_requires edges). Computed here for the PLAN
-        # preview — the APPLY path recomputes it fresh UNDER the operation locks.
+        # For the plan; the apply classifies again under its locks.
         to_remove, kept, orphans, consumers = self._classify_uninstall_paths(items,
                                                                              target_ids)
 
@@ -2186,24 +1986,17 @@ class MaintenanceOpsMixin:
         from . import reslock, source_registry
         inst = self._installer()
         out, ok, _binary_notes = [], True, []
-        # SERIALIZATION ORDER (whole applied operation): config-stable shared lock ->
-        # source-txn index/recovery -> ALL of the target's source-path locks (including
-        # paths KEPT because they are shared — a Start of the target stack needs those
-        # locks, so holding them serializes against it) -> FRESH running recheck ->
-        # fresh remove/keep/orphan classification -> destructive work — all before any
-        # lock is released. A concurrent remote/config save
-        # waits on config-stable; nothing here uses a stale configuration snapshot.
+        # Order: config lock, source recovery and all source-path locks of the target, the kept shared ones too (a Start
+        # of the stack needs them), running recheck, new classification, removal.
         self._op_seam("uninstall-preflight")
         all_paths = sorted({c.source.path for _, c in items})
         try:
-            # LOCK ORDER #1: admission OUTSIDE config-stability (inner source guard reuses reentrantly).
+            # Lock order: the admission before the config lock.
             with (self._admission_guard("uninstall", target or ""), self._config_stable(exclusive=True),
                   self._source_operation_guard(all_paths, op="uninstall")):
                 self._op_seam("uninstall-locked")
-                # AUTHORITATIVE running recheck AFTER all locks are held: a Start that
-                # slipped in after the preflight refuses with ZERO mutation (no source,
-                # config, log, marker, or registry change).
-                snap = self.build_snapshot(fresh=True)     # UNDER locks: never a cached read
+                # A Start after the first check: refuse, nothing is removed yet.
+                snap = self.build_snapshot(fresh=True)     # not a cached read
                 running = sorted(cid for ss in snap.stacks
                                  for cid, st in ss.components.items()
                                  if cid in guard_ids and st.run_state in UP_STATES)
@@ -2217,17 +2010,14 @@ class MaintenanceOpsMixin:
                                                           target_ids)):
                     return _mp
                 for _sid in _retire_sids:
-                    # Now safe: locks held, nothing running, and the run is committed to
-                    # mutating. `force` clears an unsafe/superseded receipt too — uninstall
-                    # must leave no artifact residue behind.
+                    # `force`: an unsafe receipt or an edited file must not keep the artifact
                     _br = self.binary_retire(_sid, force=True, locked=True)
                     _binary_notes.append(_br.summary)
                     ok = _br.ok and ok
-                # Recompute the destructive set from POST-LOCK reality.
+                # Classified again, under the locks.
                 to_remove, kept, orphans, consumers = self._classify_uninstall_paths(
                     items, target_ids)
-                # Preserve the MeshCore identity before its source tree goes: a reinstall
-                # must bring the SAME node back, not a stranger with a new public key.
+                # The MeshCore identity is saved before its source tree goes: a reinstall must be the same node.
                 _id_err = self.meshcore_identity_guard([c for _s, c in items])
                 if _id_err:
                     return ActionResult(False, f"Refusing to uninstall '{target or 'all'}': "
@@ -2240,24 +2030,20 @@ class MaintenanceOpsMixin:
                         ok = False
                         continue
                     if not source_registry.remove_record(self._paths, path):
-                        # Registry-record removal is REQUIRED cleanup: its failure makes the
-                        # uninstall INCOMPLETE (truthful), and the orphan record is retried by
-                        # a later explicit uninstall/clean (the identity verifier refuses to
-                        # let it authorize any future tree at this path).
+                        # Incomplete: a later uninstall or clean drops the record.
                         out.append(f"  [fail] {path}: source removed, but the ownership "
                                    "record could not be dropped — re-run uninstall to retry")
                         ok = False
                 for path in orphans:
-                    # Orphaned record at an ABSENT leaf (a prior record-removal failure):
-                    # explicit retry clears it.
+                    # the record of an absent source, e.g. after a failed removal of the record
                     if source_registry.remove_record(self._paths, path):
                         out.append(f"  [cleaned] orphaned ownership record for {path}")
                     else:
                         out.append(f"  [fail] {path}: orphaned ownership record could not "
                                    "be removed")
                         ok = False
-                # KEPT shared paths: durably record this stack's departure so the LAST
-                # sharer's uninstall removes the leaf (live membership, not manifest).
+                # The kept shared paths: without this stack in the record the last user's uninstall can remove the
+                # source.
                 ok = self._depart_kept_paths(kept, target_ids, out) and ok
         except AdmissionRefused as _adm:
             return admission_refusal(_adm)
@@ -2276,16 +2062,12 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def clean(self, target: str, apply: bool = False, purge: bool = False) -> ActionResult:
-        """DESTRUCTIVE per-stack purge ("Clean all"): removes every LHPC-OWNED trace of the
-        stack — sources (still ownership-verified + shared-refcounted; DIRTY allowed here,
-        this is the explicit escape hatch), config/stacks/<sid>*, its generated config files and launcher links,
-        its saved state (`state_root`) and its own secrets (`secret_files`: node identities,
-        so a reinstall is a NEW node), state markers, its components'
-        logs + job logs (never an active job's), and registry records.
-        Gates: a STACK target only; refused while anything runs; `apply` additionally requires
-        `purge` (CLI double flag; the web adds a typed confirm). local.toml, secrets.toml,
-        files nobody declared (chat's history) and every other stack are untouched. All
-        removal is descriptor-anchored/no-follow."""
+        """DESTRUCTIVE ("Clean all"): remove what LHPC owns of one stack: its sources (also with local changes), binary
+        install and build trees, its config, secrets and saved state, its logs, state markers and ownership records.
+        Node identities go too, so a reinstall is a new node.
+
+        Refused while a component runs; `apply` needs `purge` as well. A source that another stack uses stays, and so do
+        local.toml, secrets.toml, files the stack does not declare and the other stacks."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
         from . import reslock, source_fs, source_registry
@@ -2303,10 +2085,10 @@ class MaintenanceOpsMixin:
                                 details=[f"  running: {', '.join(running)} — stop them first"],
                                 next_commands=[f"lhpc stack stop {k} --yes" for k in instances.stop_keys(self, sid)])
 
-        # Removal set (computed up front so the dry-run names EXACTLY what apply removes).
+        # The removal set; the apply computes the sources again under its locks.
         consumers = self._source_consumers()
         src_remove, src_keep = [], []
-        orphans: list = []                       # absent leaves with a stale ownership record
+        orphans: list = []                       # ownership records of absent sources
         for c in stack.components:
             if c.source is None:
                 continue
@@ -2320,7 +2102,7 @@ class MaintenanceOpsMixin:
                 kind = "special"
             if kind == "absent":
                 if source_registry.read_record(self._paths, path) is not None:
-                    orphans.append(path)         # explicit retry clears the orphan record
+                    orphans.append(path)
                 continue
             remaining = sorted(self._live_consumers(path, consumers) - comp_ids)
             (src_keep if remaining else src_remove).append((path, remaining))
@@ -2332,33 +2114,30 @@ class MaintenanceOpsMixin:
                     cfg_files.append(name)
         except PathContainmentError:
             pass
-        # A component with no `source` has no leaf for the source machinery to remove, so a
-        # build tree it owns outright (a fetched package under build/) would survive "Clean all".
-        # Named explicitly in the manifest (`build_root`) rather than guessed from `bin`.
+        # A component without a `source` (a fetched package) has its build tree outside the sources.
         build_roots = [c.build_root for c in stack.components
                        if c.build_root and not c.source]
-        # Persistent state outside every checkout (MeshCom's node image, each instance's too): update keeps, "Clean all" removes.
+        # Saved state outside every checkout (MeshCom's node image), each instance's too.
         state_roots = instances.instance_rels(self._paths, stack, sorted({c.state_root for c in stack.components if c.state_root}), 1)
-        # The stack's own secrets (its instances' too) and its generated config files: "purge" is a full wipe (2026-09-27).
+        # The stack's own secrets and its generated config files, each instance's too.
         secret_files = instances.instance_rels(self._paths, stack, sorted({n for c in stack.components for n in c.secret_files}), 0, ("config", "secrets"))
         gen_prefix = "{runtime}/config/files/"
         gen_files = instances.instance_rels(self._paths, stack, sorted({c.config_file.path[len(gen_prefix):] for c in stack.components
                             if c.config_file and c.config_file.path.startswith(gen_prefix)
-                            and "/" not in c.config_file.path[len(gen_prefix):]}), 0, ("config", "files"))   # 7d: copies' too
-        # The links a component's pre_steps publish there (voice's launcher links).
-        link_dsts = [commands.TEMPLATE.subst(str(st.get("dst", ""))) for c in stack.components   # the template's names
+                            and "/" not in c.config_file.path[len(gen_prefix):]}), 0, ("config", "files"))
+        # The links that pre_steps publish there (voice's launcher links).
+        link_dsts = [commands.TEMPLATE.subst(str(st.get("dst", ""))) for c in stack.components
                      for st in c.pre_steps if st.get("kind") == "symlink"]
         link_files = sorted({d[len(gen_prefix):] for d in link_dsts
                              if d.startswith(gen_prefix) and "/" not in d[len(gen_prefix):]})
         log_prefixes = tuple({f"install-{sid}"} | {f"{op}-{cid}" for op in ("build", "test",
                              "start", "post") for cid in comp_ids}
                              | {f"web-{op}-{t}" for op in ("start", "restart") for t in comp_ids | {sid}})
-        markers = [*self._interactive_markers(sid),           # K7: every instance's marker
-                   self._paths.under("state", "running", f"{sid}.band"),     # a 0.13 band marker: delete-only (G1-K8A 9)
-                   restart_required.marker_path(self._paths, sid),   # K5: and each instance's, also a removed radio's
+        markers = [*self._interactive_markers(sid),           # each instance's
+                   self._paths.under("state", "running", f"{sid}.band"),     # a 0.13 band marker: only deleted
+                   restart_required.marker_path(self._paths, sid),   # and each instance's, also a removed radio's
                    *sorted(restart_required.marker_path(self._paths, sid).parent.glob(f"{sid}@r*.json")),
-                   # a clean that promises a fresh slate must not leave a stale operator stop
-                   # intent behind (its own or an instance's, 7e) for the reinstall to inherit.
+                   # a stop intent left behind, its own or an instance's, would pass to the reinstall
                    self._stop_intent_path(sid), *sorted(self._paths.under("state", "stop-intent").glob(f"{sid}@r*.json"))]
 
         details = [f"  [remove] src/{p.split('/')[-1]}" for p, _ in src_remove]
@@ -2395,22 +2174,17 @@ class MaintenanceOpsMixin:
 
         out, ok = [], True
         self._op_seam("clean-preflight")
-        # SERIALIZATION ORDER (whole applied purge): config-stable shared lock ->
-        # source-txn index/recovery -> ALL of the stack's source-path locks (INCLUDING
-        # kept/shared paths and even a source-less stack — a Start of this stack needs
-        # these locks, so config/log/marker cleanup is serialized against it too) ->
-        # FRESH running recheck -> fresh removal-set recompute -> destructive work.
+        # Order: config lock, source recovery and the locks of every source path, the kept shared ones too (without a
+        # path the stack id), running recheck, new source sets, removal.
         all_paths = sorted({c.source.path for c in stack.components if c.source}
                            | set(orphans)) or [sid]
         try:
-            # LOCK ORDER #1: admission OUTSIDE config-stability (inner source guard reuses reentrantly).
+            # Lock order: the admission before the config lock.
             with (self._admission_guard("clean", sid), self._config_stable(exclusive=True),
                   self._source_operation_guard(all_paths, op="clean")):
                 self._op_seam("clean-locked")
-                # AUTHORITATIVE running recheck AFTER all locks are held: a Start that
-                # slipped in after the preflight refuses with ZERO mutation — no
-                # source, config, log, marker, or registry cleanup.
-                snap = self.build_snapshot(fresh=True)   # UNDER locks: never a cached read
+                # A Start after the first check: refuse, nothing is removed yet.
+                snap = self.build_snapshot(fresh=True)   # not a cached read
                 running = sorted(cid for ss in snap.stacks
                                  for cid, st in ss.components.items()
                                  if cid in comp_ids and st.run_state in UP_STATES)
@@ -2422,18 +2196,14 @@ class MaintenanceOpsMixin:
                         next_commands=[f"lhpc stack stop {k} --yes" for k in instances.stop_keys(self, sid)])
                 if (_mp := self._meshcore_plugins_refusal(f"clean '{sid}'", comp_ids | {sid})):
                     return _mp
-                # ONLY NOW, with the stack PROVEN stopped under the locks, retire the
-                # binary — FORCEFULLY, because "remove every trace" must also survive an
-                # edited artifact file or an unsafe receipt. Retiring before the recheck
-                # could delete a running stack's binary and then abort.
+                # The binary is retired after the recheck: earlier, it could delete a running stack's binary and then
+                # refuse. `force`: an edited file or an unsafe receipt must not keep it.
                 if self.binary_receipt_state(sid)[0] != "absent":
                     _br = self.binary_retire(sid, force=True, locked=True)
                     out.append(f"  [binary] {_br.summary}")
                     ok = _br.ok and ok
-                # No identity rescue here (update/uninstall do one): a purge removes the
-                # identity with everything else, so a reinstall is a new node.
-                # Recompute the destructive sets from POST-LOCK reality (the dry-run
-                # preview above may predate the locks).
+                # No identity rescue here, unlike update and uninstall: a purge removes the identity too.
+                # The source sets again, under the locks.
                 consumers = self._source_consumers()
                 src_remove, src_keep = [], []
                 orphans = []
@@ -2456,9 +2226,7 @@ class MaintenanceOpsMixin:
                     remaining = sorted(self._live_consumers(path, consumers)
                                        - comp_ids)
                     (src_keep if remaining else src_remove).append((path, remaining))
-                # 1) sources — race-safe capture/verify/detach removal under the held
-                # lock; dirty TRACKED/UNTRACKED changes are allowed (explicit purge), but
-                # a drifted commit/remote/leaf-type still refuses (not LHPC's anymore).
+                # 1) sources: local changes may go, but without an ownership and identity proof the removal is refused.
                 inst = self._installer()
                 for path, _ in src_remove:
                     comp = next(c for c in stack.components
@@ -2474,9 +2242,7 @@ class MaintenanceOpsMixin:
                                    "record could not be dropped — re-run clean to retry")
                         ok = False
                 ok = self._depart_kept_paths(src_keep, comp_ids, out) and ok
-                # Build trees a source-less component owns (a fetched package) and saved state:
-                # removed descriptor-anchored (the parent walked no-follow, the tree recursed
-                # relative to held fds). A leaf that is not a real directory is refused.
+                # Build trees of components without a source, and saved state. What is not a directory is refused.
                 for rel in (*build_roots, *state_roots):
                     try:
                         leaf = self._paths.under(*rel.split("/"))
@@ -2525,7 +2291,7 @@ class MaintenanceOpsMixin:
                     except (OSError, PathContainmentError) as exc:
                         out.append(f"  [fail] config/stacks/{name}: {exc}")
                         ok = False
-                # 3) markers (no-follow unlink; missing = done)
+                # 3) markers (a missing one is fine)
                 for m in markers:
                     try:
                         runtime_fs.unlink(self._paths, m)
@@ -2533,7 +2299,7 @@ class MaintenanceOpsMixin:
                         out.append(f"  [fail] {m.name}: {exc}")
                         ok = False
                 out.append("  [removed] state markers")
-                # 4) logs (never an active job's — live evidence is preserved)
+                # 4) logs, except an active job's
                 protected = {j.get("log") for j in self.active_jobs() if j.get("log")}
                 removed_logs = 0
                 try:
@@ -2554,10 +2320,9 @@ class MaintenanceOpsMixin:
                             ok = False
                             out.append(f"  [fail] logs/{name}")
                 out.append(f"  [removed] {removed_logs} log file(s)")
-                # 5) post-start launchers + result sidecars of THIS stack's components (nothing of
-                # it runs, see the refusal above): `<comp>-<pid>-<ns>.py|.result.json` by name
-                # (lifecycle._launch_uid), `required-<hash>.result.json` by its recorded meta.comp.
-                # An unreadable sidecar is kept: without its owner it may belong to another stack.
+                # 5) post-start launchers and results of this stack's components: `<comp>-<pid>-<ns>.py|.result.json` by
+                # name (lifecycle._launch_uid), `required-<hash>.result.json` by its recorded component. An unreadable
+                # one is kept: it may be another stack's.
                 uid_re = re.compile(rf"(?:{'|'.join(map(re.escape, sorted(comp_ids)))})"
                                     r"-\d+-\d+\.(?:py|result\.json)")
                 removed_post = 0
@@ -2571,7 +2336,7 @@ class MaintenanceOpsMixin:
                         continue
                     stt = runtime_fs.stat_leaf_nofollow(self._paths, post_dir / name)
                     if stt is None or not stat.S_ISREG(stt.st_mode):
-                        continue                  # regular files only (the pruner's rule, jobs.py)
+                        continue                  # regular files only
                     ours = bool(uid_re.fullmatch(name))
                     if not ours and re.fullmatch(r"required-[0-9a-f]{16}\.result\.json", name):
                         try:

@@ -71,7 +71,7 @@ _PORT_OF_RE = re.compile(r"\{port_of:([a-z][a-z0-9_-]*):(\d{1,5})\}")
 
 
 class Instance:
-    """One stack instance, `<stack>@<rid>`: its radio id and its radio's band. `port(base)` is rN's port (base +
+    """One stack instance, `<stack>@<rid>`: its radio id and optional band. `port(base)` is rN's port (base +
     133 x (n - 1), r1 the base; for `{port:BASE}` and `{port_of:STACK:BASE}`), from the saved base in `bases`
     ({manifest base: saved base}) when there is one. `Instance()` without a radio (TEMPLATE) gives the manifest's
     template values: the bases, no `<rid>/`."""

@@ -1303,9 +1303,9 @@ def _based(svc, sid, inst):
 
 
 def settings_choice(svc, sid: str, band: str, inst=None) -> dict:
-    """The Settings page's radio chooser of stack `sid`: one entry ("rN · band") per enabled radio of its bands, the
-    shown instance's selected (store_inst: a band caller's page shows its band's instance); no chooser with fewer than
-    two entries."""
+    """The Settings page's radio chooser of stack `sid`: one entry ("rN · band") per enabled radio of its bands, the one
+    of the shown instance selected if it is there (store_inst: a band caller's page shows its band's instance). No
+    chooser for the daemon, nor with fewer than two entries."""
     stack = svc.stack(sid)
     rids = radios_of(stack, svc._paths) if not svc._is_daemon_target(sid) else ()     # the daemon: no chooser
     rows = [r for rid in rids for r in radios.load(svc._paths).radios if r.id == rid]
