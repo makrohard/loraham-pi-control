@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.14
+
+- loraham-kiss-tnc: 652a27689 -> 2e28da1a2 (v0.6.6), used by loraham-kiss-tnc, loraham-kiss-serial
+- openhop-core: 95fd8f0aa -> 9475888ee (v1.1.4-67-g9475888), used by meshcore-node
+
 ## 0.16.13
 
 - meshcore-cli: bde74dc89 -> d99ad1bbb (v1.6.18), used by meshcore-cli
