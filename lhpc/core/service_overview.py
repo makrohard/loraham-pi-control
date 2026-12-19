@@ -135,7 +135,6 @@ class OverviewOpsMixin:
                      "pending": False}
             if proxied:
                 # The link follows the proxy's live port and scope, not the saved `mode`; `pending` marks a difference.
-                # The template links by the scope and makes no anchor for an absent proxy.
                 scope, eff = lp["listen_scope"], lp["eff"]
                 pport = lp["live_port"] if lp["live"] else swc.port
                 entry.update(proxy_scope=scope, proxy_scheme=eff.scheme, proxy_port=pport, pending=lp["pending"])
@@ -146,7 +145,7 @@ class OverviewOpsMixin:
                     entry["link"] = f"{eff.scheme}://127.0.0.1:{pport}/"   # works for a LOCAL viewer
                     entry["label"] = f"{label} (local only)"
                 else:                                # absent: proxy enabled but not listening yet
-                    entry["link"] = ""               # no dead URL
+                    entry["link"] = ""               # no dead URL: the template links to the stack's Settings
                     entry["label"] = f"{label} (proxy not active — Apply)"
             out.append(entry)
         return out
