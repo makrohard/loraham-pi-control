@@ -848,8 +848,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "652a27689e748c2f0e52f183129f8def8cf0731f"
-    pin_tag = "v0.6.5-7-g652a276"
+    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
+    pin_tag = "v0.6.6"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 
@@ -900,8 +900,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "652a27689e748c2f0e52f183129f8def8cf0731f"
-    pin_tag = "v0.6.5-7-g652a276"
+    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
+    pin_tag = "v0.6.6"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 
@@ -2906,8 +2906,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "95fd8f0aa719a648e5ad13fe009313530b8d6748"
-    pin_tag = "v1.1.4-1-g95fd8f0"
+    pin_commit = "9475888ee320771d071a5767d408c1c8db9d49e6"
+    pin_tag = "v1.1.4-67-g9475888"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
