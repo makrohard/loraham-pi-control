@@ -9,6 +9,8 @@ band socket is still the one read (a 0.13.x daemon).
 from __future__ import annotations
 
 import dataclasses
+import os
+import stat
 
 import pytest
 
@@ -17,7 +19,7 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 RID = {"433": "r1", "868": "r2"}
-BAND_SOCKETS = {f"{d}/{p}{b}.sock" for d in ("/tmp", "/run/loraham") for p in ("loraconf", "lora", "loraf")
+BAND_SOCKETS = {f"{d}/{p}{b}.sock" for d in ("/fake/state/loraham", "/run/loraham") for p in ("loraconf", "lora", "loraf")
                 for b in RID}
 
 
@@ -80,9 +82,9 @@ def _svc(tmp_path, *, hardware_list=True):
                 radios.Radio("r2", "high", "uputronics", "868", ce="ce1"))
         (tmp_path / "config").mkdir(parents=True, exist_ok=True)
         (tmp_path / "config" / "radios.toml").write_text(radios.render(rows))
-        serve = {f"/tmp/loraconf-{r}.sock": _status(r, b) for b, r in RID.items()}
+        serve = {f"/fake/state/loraham/loraconf-{r}.sock": _status(r, b) for b, r in RID.items()}
     else:
-        serve = {f"/tmp/loraconf{b}.sock": {"RADIO": "READY", "BAND": b, "TXMODE": "DIRECT", "POWER": "10"}
+        serve = {f"/fake/state/loraham/loraconf{b}.sock": {"RADIO": "READY", "BAND": b, "TXMODE": "DIRECT", "POWER": "10"}
                  for b in RID}
     fake = RidDaemon(serve=serve)
     return ControllerService(system=fake.system, paths=p), fake
@@ -101,7 +103,7 @@ def test_the_daemon_view_of_a_band_reads_its_radios_socket(tmp_path, band):
     view = svc.daemon_view(band)
     assert view.reachable and view.status.get("ID") == RID[band], view.error
     assert view.stats.get("TXOK") == "0"                                   # GET STATS on the same socket
-    assert f"/tmp/loraconf-{RID[band]}.sock" in fake.asked
+    assert f"/fake/state/loraham/loraconf-{RID[band]}.sock" in fake.asked
     _no_band_socket(fake)
 
 
@@ -110,7 +112,7 @@ def test_the_dash_signature_reads_only_status_on_each_radios_socket(tmp_path):
     svc, fake = _svc(tmp_path)
     sig = svc.dash_signature()
     conf = [x for x in fake.lines if "/loraconf-" in x[0]]
-    assert ("/tmp/loraconf-r1.sock", "GET STATUS") in conf and ("/tmp/loraconf-r2.sock", "GET STATUS") in conf
+    assert ("/fake/state/loraham/loraconf-r1.sock", "GET STATUS") in conf and ("/fake/state/loraham/loraconf-r2.sock", "GET STATUS") in conf
     assert not [x for x in conf if x[1] == "GET STATS"], conf
     assert ";D:433,868;" in sig, sig
 
@@ -119,14 +121,14 @@ def test_the_dash_signature_reads_only_status_on_each_radios_socket(tmp_path):
 def test_the_channel_reads_of_a_band_reach_its_radios_socket(tmp_path, call):
     svc, fake = _svc(tmp_path)
     assert getattr(svc, call)("433").get("MODE") == "RX"
-    assert fake.asked == ["/tmp/loraconf-r1.sock"]
+    assert fake.asked == ["/fake/state/loraham/loraconf-r1.sock"]
 
 
 def test_the_socket_monitor_line_of_a_band_is_its_radios(tmp_path):
     svc, fake = _svc(tmp_path)
     line = svc.daemon_socket_line("868")
     assert line.split()[0] == "STATUS" and "ID=r2" in line.split()
-    assert fake.asked == ["/tmp/loraconf-r2.sock"]
+    assert fake.asked == ["/fake/state/loraham/loraconf-r2.sock"]
 
 
 # ---- SET and its read-back ------------------------------------------------------------------------
@@ -135,9 +137,9 @@ def test_a_live_set_goes_to_the_radios_socket_and_is_confirmed_by_its_read_back(
     svc, fake = _svc(tmp_path)
     res = svc.daemon_set("r1", "TXMODE", "MANAGED", apply=True)
     assert res.ok and res.data.get("confirmed") is True, (res.summary, res.details)
-    assert ("/tmp/loraconf-r1.sock", b"SET TXMODE=MANAGED\n") in fake.sent
-    assert fake.serve["/tmp/loraconf-r1.sock"]["TXMODE"] == "MANAGED"
-    assert fake.serve["/tmp/loraconf-r2.sock"]["TXMODE"] == "DIRECT"      # the other radio is untouched
+    assert ("/fake/state/loraham/loraconf-r1.sock", b"SET TXMODE=MANAGED\n") in fake.sent
+    assert fake.serve["/fake/state/loraham/loraconf-r1.sock"]["TXMODE"] == "MANAGED"
+    assert fake.serve["/fake/state/loraham/loraconf-r2.sock"]["TXMODE"] == "DIRECT"      # the other radio is untouched
     _no_band_socket(fake)
 
 
@@ -145,14 +147,14 @@ def test_a_required_tx_mode_is_set_and_read_back_on_the_radios_socket(tmp_path):
     svc, fake = _svc(tmp_path)
     ok, detail = svc._apply_tx_mode("868", "MANAGED")
     assert ok, detail
-    assert fake.serve["/tmp/loraconf-r2.sock"]["TXMODE"] == "MANAGED"
+    assert fake.serve["/fake/state/loraham/loraconf-r2.sock"]["TXMODE"] == "MANAGED"
     _no_band_socket(fake)
 
 
 def test_the_high_power_state_reads_the_radios_daemon(tmp_path):
     svc, fake = _svc(tmp_path)
     svc.high_power_state("433")
-    assert "/tmp/loraconf-r1.sock" in fake.asked
+    assert "/fake/state/loraham/loraconf-r1.sock" in fake.asked
     _no_band_socket(fake)
 
 
@@ -164,7 +166,7 @@ def test_the_tx_test_sends_on_the_radios_data_socket_and_counts_on_its_conf_sock
     monkeypatch.setattr(lifecycle.time, "sleep", lambda s: None)
     res = svc._lifecycle().run_daemon_tx_test("433", "test")
     assert res.ok and (res.txok_before, res.txok_after) == (0, 1), res.detail
-    assert fake.sent == [("/tmp/lora-r1.sock", b"test")]
+    assert fake.sent == [("/fake/state/loraham/lora-r1.sock", b"test")]
     _no_band_socket(fake)
 
 
@@ -191,7 +193,7 @@ def test_a_disabled_second_radio_of_the_band_leaves_the_enabled_ones_socket(tmp_
     assert radios.load(svc._paths).kind == radios.VALID          # an invalid list would keep the band key
     view = svc.daemon_view("868")
     assert view.reachable and view.status.get("ID") == "r2", view.error
-    assert "/tmp/loraconf-r3.sock" not in fake.asked
+    assert "/fake/state/loraham/loraconf-r3.sock" not in fake.asked
     _no_band_socket(fake)
 
 
@@ -202,7 +204,21 @@ def test_without_a_hardware_list_the_band_socket_is_read(tmp_path):
     svc, fake = _svc(tmp_path, hardware_list=False)
     view = svc.daemon_view("433")
     assert view.reachable, view.error
-    assert fake.asked[0] == "/tmp/loraconf433.sock"
+    assert fake.asked[0] == "/fake/state/loraham/loraconf433.sock"
+
+
+# ---- a system service's daemon (/run/loraham) is read first -------------------------------------------
+
+@pytest.mark.no_default_hardware
+@pytest.mark.parametrize("listed, name", [(False, "loraconf433.sock"), (True, "loraconf-r1.sock")])
+def test_a_system_services_socket_is_read_first(tmp_path, monkeypatch, listed, name):
+    path, stat_of = f"/run/loraham/{name}", os.stat
+    sock = os.stat_result((stat.S_IFSOCK | 0o660, *([0] * 9)))
+    monkeypatch.setattr(os, "stat", lambda p, *a, **k: sock if p == path else stat_of(p, *a, **k))
+    svc, fake = _svc(tmp_path, hardware_list=listed)
+    fake.serve[path] = _status("r1", "433")
+    assert svc.daemon_view("433").reachable
+    assert set(fake.asked) == {path}
 
 
 # ---- G2-0.14.0-1 item 1 (W5-6/W5-7), DEC-W384az: the row's dp_* and an instance's set reach its radio's daemon ----
@@ -227,7 +243,7 @@ def test_apply_sends_the_rows_dp_value_to_its_radio_over_a_conflicting_legacy_va
     svc, fake = _svc_dp(tmp_path)
     res = svc.apply_daemon_params("daemon", rid="r1")                  # the public Apply
     assert "CADWAIT" in res.data["applied"], (res.summary, res.details)
-    assert _sets(fake, "CADWAIT") == [("/tmp/loraconf-r1.sock", "SET CADWAIT=200")]     # the row, r1 only
+    assert _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=200")]     # the row, r1 only
     _no_band_socket(fake)
 
 
@@ -236,7 +252,7 @@ def test_the_start_loops_apply_after_ready_sends_the_rows_dp_value(tmp_path):
     # b, rid)`); a public start of an already-serving daemon is a no-op, so the start loop's own call is driven here.
     svc, fake = _svc_dp(tmp_path)
     lines, _tx_ok, gate = svc._apply_stack_daemon_params("daemon", "433", "r1")
-    assert gate == "" and _sets(fake, "CADWAIT") == [("/tmp/loraconf-r1.sock", "SET CADWAIT=200")], lines
+    assert gate == "" and _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=200")], lines
 
 
 def test_w384az_an_instance_start_sends_its_own_set_over_its_radios_row(tmp_path):
@@ -246,15 +262,15 @@ def test_w384az_an_instance_start_sends_its_own_set_over_its_radios_row(tmp_path
     assert svc.save_daemon_params("kiss", rid="r1", values={"CADWAIT": "300"}).ok
     lines, _tx_ok, gate = svc._apply_stack_daemon_params("kiss", "433", "r1")
     assert gate == "", lines
-    assert _sets(fake, "CADWAIT") == [("/tmp/loraconf-r1.sock", "SET CADWAIT=300")]
-    assert _sets(fake, "CADIDLE") == [("/tmp/loraconf-r1.sock", "SET CADIDLE=400")]
+    assert _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=300")]
+    assert _sets(fake, "CADIDLE") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADIDLE=400")]
     _no_band_socket(fake)
 
 
 def test_without_a_row_value_the_default_is_applied_never_an_old_band_value(tmp_path):
     svc, fake = _svc_dp(tmp_path, r1_dp=())
     svc.apply_daemon_params("daemon", rid="r1")
-    assert _sets(fake, "CADWAIT") == [("/tmp/loraconf-r1.sock", "SET CADWAIT=1500")]
+    assert _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=1500")]
 
 
 def test_the_view_shows_the_rows_dp_value(tmp_path):
@@ -268,7 +284,7 @@ def test_the_view_shows_the_rows_dp_value(tmp_path):
 def _svc_150(tmp_path, radioerr):
     svc, fake = _svc_dp(tmp_path, r1_dp=(("SF", "12"),), legacy=("daemon", {}))
     if radioerr:
-        fake.serve["/tmp/loraconf-r1.sock"]["RADIOERR"] = "retry"
+        fake.serve["/fake/state/loraham/loraconf-r1.sock"]["RADIOERR"] = "retry"
     return svc, fake
 
 

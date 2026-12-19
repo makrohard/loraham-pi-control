@@ -19,7 +19,7 @@ from lhpc.core.services import ControllerService
 
 ROWS = (radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "high", "loraham", "868"),
         radios.Radio("r3", "stick", "meshstick-1262", "868", usb_serial="MSTICK01"))
-READY = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode()
+READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode()
          for r in ("r1", "r2", "r3")}
 SERIAL = "loraham-kiss-serial"
 

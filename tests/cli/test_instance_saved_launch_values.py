@@ -29,7 +29,7 @@ def test_an_instance_that_inherits_the_callsign_launches_with_the_operators_not_
     from lhpc.adapters.cli import main as cli
     import radios_fixture
     from radios_fixture import R2
-    ready = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
+    ready = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
     monkeypatch.setattr(radios_fixture, "INSTANCE_READY", ready)
     run = box((R1, R2), ports=())
     cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "chat", {"file_call": "DL2XYZ"})          # the global file's own

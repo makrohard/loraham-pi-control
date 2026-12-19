@@ -432,7 +432,7 @@ def test_no_inline_style_or_script_on_pages(web):
 
 def _daemon_client(web, tmp_path, guard=False):
     reply = b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90\n"
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": reply})
     return web(system=fake.system, guard=ReadOnlyGuard if guard else None)
 
 
@@ -985,7 +985,7 @@ def _overview_433(tmp_path):
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     from seams import seed_installed
-    sysm = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"},
+    sysm = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"},
                       paths=seed_installed(tmp_path, "chat")).system
     svc = ControllerService(system=sysm, paths=Paths(runtime_root=tmp_path))
     return svc
@@ -1071,7 +1071,7 @@ def test_the_stacks_page_shows_no_summary_tiles(tmp_path, web, monkeypatch):
 def test_stacks_pages_suppress_false_daemon433_vs_meshtastic868(tmp_path, web):
     # daemon serving ONLY 433 + meshtastic on 868 must NOT show a conflict.
     c = _conflict_app(web, tmp_path, {100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["meshtasticd"]},
-                      {"/tmp/loraconf-r1.sock": _RDY_A5}, "868")
+                      {"/fake/state/loraham/loraconf-r1.sock": _RDY_A5}, "868")
     body = c.get("/stacks").get_data(as_text=True)
     # The declared-resource keys now always render in each stack's Info panel, so a conflict is
     # proven by the conflict markup, not the bare key: no false conflict here.
@@ -1082,7 +1082,7 @@ def test_stacks_pages_suppress_false_daemon433_vs_meshtastic868(tmp_path, web):
 def test_stacks_pages_show_true_daemon_both_vs_meshtastic868(tmp_path, web):
     # daemon serving BOTH + meshtastic on 868 IS a real conflict on 868 -> shown.
     c = _conflict_app(web, tmp_path, {100: ["loraham_daemon", "--radio", "both"], 200: ["meshtasticd"]},
-                      {"/tmp/loraconf-r1.sock": _RDY_A5, "/tmp/loraconf-r2.sock": _RDY_A5}, "868")
+                      {"/fake/state/loraham/loraconf-r1.sock": _RDY_A5, "/fake/state/loraham/loraconf-r2.sock": _RDY_A5}, "868")
     # The OBSERVED conflict row lives in the stack's (deferred) Info panel — fetch it inline via ?open.
     body = c.get("/stacks?open=daemon").get_data(as_text=True)
     # A real 868 conflict is shown as an OBSERVED conflict row naming the 868 radio resource.
@@ -1190,7 +1190,7 @@ def test_daemon_socket_line_sanitises_and_bounds(tmp_path):
     from lhpc.core.services import ControllerService
     # ANSI colour + a control char (0x07) + a non-ASCII byte + a second line -> stripped to one
     # printable-ASCII first line (a hostile/garbled socket can never emit control chars or extra data).
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock":
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock":
                                     b"\x1b[31mSTATUS RSSI=-95\x07\xff CAD=1\nEVIL\n"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     assert svc.daemon_socket_line("433") == "STATUS RSSI=-95 CAD=1"
@@ -1516,8 +1516,8 @@ _DAEMON_UP = {100: ["loraham_daemon", "--radio", "433", "--id", "r1"]}
 
 
 @pytest.mark.parametrize("state,cmdlines,socks", [
-    ("ready", {}, {"/tmp/loraconf-r1.sock": _RDY}),
-    ("occupied", {}, {"/tmp/loraconf-r1.sock": b"STATUS RADIO=FAILED TXMODE=MANAGED\n"}),
+    ("ready", {}, {"/fake/state/loraham/loraconf-r1.sock": _RDY}),
+    ("occupied", {}, {"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=FAILED TXMODE=MANAGED\n"}),
     ("offline-installed", _DAEMON_UP, {}),
 ], ids=["ready", "occupied", "offline-installed"])
 def test_the_radio_card_has_no_link_block_of_its_own(tmp_path, web, state, cmdlines, socks):
@@ -1552,7 +1552,7 @@ def test_dash_radio_config_link_opens_daemon_settings(tmp_path, web, daemon_reco
     # link (the card's "Radio config" is gone, L12: same page), asserted where the operator sees it.
     from lhpc.core import config as _cfg
     svc = ControllerService(
-        system=FakeSystem(unix_replies={"/tmp/loraconf-r1.sock":
+        system=FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock":
                                         b"STATUS RADIO=READY TXMODE=DIRECT\n"}).system,
         paths=Paths(runtime_root=tmp_path))
     _cfg.save_hardware_setup(svc._paths, "loraham")
@@ -2752,7 +2752,7 @@ def test_a_restart_that_takes_dependents_down_asks_first(tmp_path, monkeypatch, 
     def factory():
         return ControllerService(system=FakeSystem(
             cmdlines_data={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["loraham_chat"]},
-            unix_replies={"/tmp/loraconf-r1.sock": rdy}).system,
+            unix_replies={"/fake/state/loraham/loraconf-r1.sock": rdy}).system,
             paths=Paths(runtime_root=tmp_path))
     assert factory().set_operator_identity(callsign="XX0XXA").ok
     c = web(service_factory=factory)

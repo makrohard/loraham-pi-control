@@ -172,7 +172,7 @@ def test_w384az_an_old_band_value_is_read_nowhere_and_a_reset_returns_to_the_def
 
 def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch, capsys):
     # r1 and r3 both on 433 and both running: daemon@r3's apply sends its SETs to r3's socket alone
-    ready = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
+    ready = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
     radios_fixture.write(tmp_path, ROWS)
     fake = FakeSystem(unix_replies=ready)
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: ControllerService(system=fake.system,
@@ -180,7 +180,7 @@ def test_g1_k8e_4_an_apply_reaches_r3s_running_daemon_only(tmp_path, monkeypatch
     assert cli.main(["config", "daemon@r3", "--daemon-param", "SF=9"]) == 0
     fake.sent.clear()
     cli.main(["config", "daemon@r3", "--apply-daemon"])
-    assert {p for p, _b in fake.sent} == {"/tmp/loraconf-r3.sock"} and (("/tmp/loraconf-r3.sock", b"SET SF=9\n") in fake.sent)
+    assert {p for p, _b in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and (("/fake/state/loraham/loraconf-r3.sock", b"SET SF=9\n") in fake.sent)
 
 
 def test_a_cli_edit_of_an_unsaved_spi_meshtastic_stores_no_backend_until_the_backend_is_set(tmp_path, monkeypatch,

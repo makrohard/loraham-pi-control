@@ -33,7 +33,7 @@ def _clean(box, run):
         assert not re.search(r"lora(f|conf)?868f?\.sock", _text(box.root, rel)), rel     # raw, framed, conf
 
 
-@pytest.mark.parametrize("sock", ["/tmp/lora868.sock", "/tmp/lora868f.sock", "/tmp/loraconf868.sock"])
+@pytest.mark.parametrize("sock", ["/fake/state/loraham/lora868.sock", "/fake/state/loraham/lora868f.sock", "/fake/state/loraham/loraconf868.sock"])
 def test_the_clean_check_names_each_868_socket_spelling_in_a_touched_file(tmp_path, sock):
     """intended: the raw, the framed and the conf socket of 868, written into a touched file, each fail the check
     (G2-B2 N3); 433's own socket passes."""
@@ -43,7 +43,7 @@ def test_the_clean_check_names_each_868_socket_spelling_in_a_touched_file(tmp_pa
                                                                                     "changed": []})
     with pytest.raises(AssertionError):
         _clean(box, run)
-    (tmp_path / "state" / "x.json").write_text('{"socket": "/tmp/lora433f.sock"}')
+    (tmp_path / "state" / "x.json").write_text('{"socket": "/fake/state/loraham/lora433f.sock"}')
     _clean(box, run)                                       # 433's own socket passes
 
 

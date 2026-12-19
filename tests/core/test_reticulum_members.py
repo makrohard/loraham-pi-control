@@ -16,7 +16,7 @@ import radios_fixture
 from seams import seed_framing_driver
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import daemon_control, instances, kill, radios
+from lhpc.core import instances, kill, radios
 from lhpc.core import reticulum_members as _rm
 from lhpc.core.assets import asset_path
 from lhpc.core.lifecycle import Lifecycle
@@ -630,7 +630,7 @@ class _Daemons(dict):
 
     def get(self, path, default=None):
         for rid in ("r1", "r2"):
-            if path == daemon_control.conf_socket(rid) and self.live(rid) - self.lost:
+            if path == f"/fake/state/loraham/loraconf-{rid}.sock" and self.live(rid) - self.lost:
                 return f"STATUS ID={rid} BOUND=- RADIO=READY TXMODE=MANAGED\n".encode()
         return default
 

@@ -37,8 +37,8 @@ def _voice_svc(real_spawn, tmp_path, monkeypatch, desktop=False, patch_reqs=True
     STATUS = b"STATUS RADIO=READY TXMODE=DIRECT\n"
     paths = {"/usr/include/gtk-3.0/gtk/gtk.h"} if desktop else set()
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))   # voice is each 433 radio's client
-    sys = FakeSystem(unix_replies=radios_fixture.by_radio({"/tmp/loraconf433.sock": STATUS,
-                                                           "/tmp/loraconf868.sock": STATUS}),
+    sys = FakeSystem(unix_replies=radios_fixture.by_radio({"/fake/state/loraham/loraconf433.sock": STATUS,
+                                                           "/fake/state/loraham/loraconf868.sock": STATUS}),
                      paths=paths).system
     seed_built(tmp_path, "loraham-daemon/loraham_daemon/loraham_daemon", "RadioLib/build/libRadioLib.a",
                 "LoRaHAM_Voice/loraham_voice_cli",

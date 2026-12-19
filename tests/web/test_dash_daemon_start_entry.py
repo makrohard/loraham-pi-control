@@ -34,7 +34,7 @@ def procs():
 def _home(web, tmp_path, monkeypatch, up=(), installed=True, recorded=(), procs=None):
     radios_fixture.write(tmp_path, TWO_433)
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: installed)
-    fake = FakeSystem(unix_replies={f"/tmp/loraconf-{rid}.sock": READY.replace(b"{}", rid.encode()) for rid in up})
+    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{rid}.sock": READY.replace(b"{}", rid.encode()) for rid in up})
     svc = lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))  # noqa: E731
     for rid in recorded:                       # a verified launch record of daemon@<rid> (a live process lhpc owns)
         procs.append(subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True))

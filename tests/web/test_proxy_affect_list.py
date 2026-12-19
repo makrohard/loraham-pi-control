@@ -10,7 +10,6 @@ import pytest
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
-from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -26,7 +25,7 @@ def _client(web, tmp_path):
     p = Paths(runtime_root=tmp_path)
     assert radio_start.setup_radios(p, "uputronics")[0]
     cfgmod.save_hardware_setup(p, "uputronics")
-    svc = ControllerService(system=FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")}).system,
+    svc = ControllerService(system=FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in ("r1", "r2")}).system,
                             paths=p)
     assert svc.stack_web_configure("meshcom@r1", mode="local", port=8444).ok
     return web(service_factory=lambda: svc), svc

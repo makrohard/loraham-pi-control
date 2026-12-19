@@ -85,7 +85,7 @@ def test_a_started_daemon_must_name_its_radio_and_binding(tmp_path, reply, refus
     # W3-7 / A:170-176: after READY the radio's own socket must report ID=<rid> and its BOUND=; else the start fails.
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "radios.toml").write_text(radios.render((radios.Radio("r1", "low", "loraham", "433"),)))
-    svc = ControllerService(system=FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply}).system,
+    svc = ControllerService(system=FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": reply}).system,
                             paths=Paths(runtime_root=tmp_path))
     assert radio_start.verify_identity(svc, "r1") == refused
 

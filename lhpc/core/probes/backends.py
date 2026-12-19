@@ -886,6 +886,7 @@ class System:
     procfs: ProcFs
     fs: FileSystem
     unix: UnixClient
+    daemon_dir: str = ""           # the folder of the sockets of the daemon LHPC starts
     sys_root: str | None = None
     etc_root: str | None = None
     usb_groups: Callable[[], tuple] | None = None
@@ -930,6 +931,7 @@ def RealSystem() -> System:
         procfs=RealProcFs(),
         fs=RealFileSystem(),
         unix=RealUnixClient(),
+        daemon_dir="/tmp",
         sys_root="/sys",
         etc_root="/",
         usb_groups=host_usb_groups,
@@ -939,9 +941,15 @@ def RealSystem() -> System:
 # --- fake implementation (for tests) --------------------------------------
 
 
+FAKE_DAEMON_DIR = "/fake/state/loraham"
+
+
 @dataclass
 class FakeSystem:
-    """A fully data-driven System for tests. Build it, then read `.system`."""
+    """A fully data-driven System for tests. Build it, then read `.system`.
+
+    The daemon's sockets have one fixed folder here: a socket in `/tmp` is looked up, and recorded in `sent`, as
+    FAKE_DAEMON_DIR/<name>."""
 
     commands: dict[tuple[str, ...], CommandResult] = field(default_factory=dict)
     cmdlines_data: dict[int, list[str]] = field(default_factory=dict)
@@ -993,9 +1001,13 @@ class FakeSystem:
             return None, True
         return self.owners.get(inode), False
 
+    @staticmethod
+    def _socket(path: str) -> str:
+        return FAKE_DAEMON_DIR + path.removeprefix("/tmp") if path.startswith("/tmp/lora") else path
+
     # FileSystem
     def exists(self, path: str) -> bool:
-        return (path in self.paths or path in self.sockets or path in self.char_devices
+        return (path in self.paths or self._socket(path) in self.sockets or path in self.char_devices
                 or path in self.files)
 
     def read_text(self, path: str, max_bytes: int) -> str:
@@ -1018,7 +1030,7 @@ class FakeSystem:
         return sorted(list(self.dirs.get(path, []))[:max_entries])
 
     def is_socket(self, path: str) -> bool:
-        return path in self.sockets
+        return self._socket(path) in self.sockets
 
     def is_char_device(self, path: str) -> bool:
         return path in self.char_devices
@@ -1038,6 +1050,7 @@ class FakeSystem:
     def request(
         self, path: str, payload: bytes, timeout: float, max_bytes: int
     ) -> bytes:
+        path = self._socket(path)
         if path in self.unix_errors:
             raise OSError(self.unix_errors[path])
         if payload.startswith(b"SET "):         # a CONF SET: recorded like send(), acked like the daemon
@@ -1046,6 +1059,7 @@ class FakeSystem:
         return self.unix_replies.get(path, b"")[:max_bytes]
 
     def send(self, path: str, payload: bytes, timeout: float) -> None:
+        path = self._socket(path)
         if path in self.unix_errors:
             raise OSError(self.unix_errors[path])
         self.sent.append((path, payload))
@@ -1054,5 +1068,6 @@ class FakeSystem:
     def system(self) -> System:
         # The USB group reader answers from the fake's group fields (one group model for SPI and USB); euid -1 =
         # unknown, so node_access never stats a real /dev node.
-        return System(runner=self, procfs=self, fs=self, unix=self, sys_root=self.sys_root, etc_root=self.etc_root,
+        return System(runner=self, procfs=self, fs=self, unix=self, daemon_dir=FAKE_DAEMON_DIR,
+                      sys_root=self.sys_root, etc_root=self.etc_root,
                       usb_groups=lambda: (self.effective_group_names, self.configured_group_names, -1))

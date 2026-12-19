@@ -178,16 +178,15 @@ def test_transitional_a_radios_daemon_set_and_its_live_view_and_running_list(tmp
     # The transitional rid form for the web lane's W1 (handler DEC; by K6 the rid is required): with r1 and r2 both on
     # 433, a SET names r2's own socket, the Settings panel's live block reads r2, and the FSK warning lists the stacks
     # running on r2 only.
-    from lhpc.core import daemon_control as dc
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"),
                                     radios.Radio("r2", "b", "uputronics", "433", ce="ce1")))
     ready = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500\n"
-    fs = FakeSystem(unix_replies={dc.conf_socket("r1"): ready, dc.conf_socket("r2"): ready})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": ready, "/fake/state/loraham/loraconf-r2.sock": ready})
     svc = ControllerService(system=fs.system, paths=Paths(runtime_root=tmp_path))
     assert "SET TXMODE=DIRECT" in svc.daemon_set("r2", "TXMODE", "DIRECT", apply=True).summary
-    assert [path for path, _p in fs.sent if b"SET TXMODE" in _p] == [dc.conf_socket("r2")]
+    assert [path for path, _p in fs.sent if b"SET TXMODE" in _p] == ["/fake/state/loraham/loraconf-r2.sock"]
     assert not svc.daemon_set("r9", "TXMODE", "DIRECT", apply=True).ok
     view = svc.config_view("daemon", rid="r2")
     assert [(r["rid"], r["band"], r["reachable"]) for r in view["radios"]] == [("r2", "433", True)]

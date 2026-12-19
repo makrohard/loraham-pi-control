@@ -63,7 +63,7 @@ def _daemon(tmp_path, monkeypatch, answers, hold=True, conns=1):
     """A fake daemon CONF socket answering each command (by prefix) with its parts, for `conns` connections in
     turn; yields a System whose unix client is the real one and whose CONF socket for every band is this one."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(daemon_control, "conf_socket", lambda band: SOCK)
+    monkeypatch.setattr(daemon_control, "conf_socket", lambda system, band: SOCK)
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(SOCK)
     srv.listen(4)

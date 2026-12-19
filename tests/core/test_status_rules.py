@@ -87,10 +87,10 @@ def test_socket_present_but_no_process_is_not_running(tmp_path):
     # A provider socket existing is NOT sufficient to call a service running.
     comp = _svc(id="x", units=(UnitRef("x.service"),),
                 process=ProcessSpec(exec_name="loraham_daemon", any_args=("433",)),
-                endpoints=(EndpointSpec(kind="unix", address="/tmp/loraconf433.sock", role="provider"),))
+                endpoints=(EndpointSpec(kind="unix", address="/fake/state/loraham/loraconf433.sock", role="provider"),))
     fake = FakeSystem(
         commands={_unit_argv("x.service"): CommandResult(0, _show("inactive"), "")},
-        sockets={"/tmp/loraconf433.sock"},
+        sockets={"/fake/state/loraham/loraconf433.sock"},
     )
     assert _prober(fake, tmp_path).assess_component(comp).run_state is RunState.STOPPED
 
@@ -105,24 +105,24 @@ def test_not_installed_when_source_missing(tmp_path):
 
 def test_daemon_ready_endpoint_makes_running(tmp_path):
     comp = _svc(id="d", units=(UnitRef("d.service"),),
-                endpoints=(EndpointSpec(kind="unix", address="/tmp/loraconf433.sock",
+                endpoints=(EndpointSpec(kind="unix", address="/fake/state/loraham/loraconf433.sock",
                                         role="provider", readiness="daemon-status"),))
     fake = FakeSystem(
         commands={_unit_argv("d.service"): CommandResult(0, _show("active"), "")},
-        sockets={"/tmp/loraconf433.sock"},
-        unix_replies={"/tmp/loraconf433.sock": b"STATUS RADIO=READY TXMODE=DIRECT\n"},
+        sockets={"/fake/state/loraham/loraconf433.sock"},
+        unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=READY TXMODE=DIRECT\n"},
     )
     assert _prober(fake, tmp_path).assess_component(comp).run_state is RunState.RUNNING
 
 
 def test_daemon_not_ready_endpoint_makes_degraded(tmp_path):
     comp = _svc(id="d", units=(UnitRef("d.service"),),
-                endpoints=(EndpointSpec(kind="unix", address="/tmp/loraconf433.sock",
+                endpoints=(EndpointSpec(kind="unix", address="/fake/state/loraham/loraconf433.sock",
                                         role="provider", readiness="daemon-status"),))
     fake = FakeSystem(
         commands={_unit_argv("d.service"): CommandResult(0, _show("active"), "")},
-        sockets={"/tmp/loraconf433.sock"},
-        unix_replies={"/tmp/loraconf433.sock": b"STATUS RADIO=UNINITIALIZED\n"},
+        sockets={"/fake/state/loraham/loraconf433.sock"},
+        unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=UNINITIALIZED\n"},
     )
     assert _prober(fake, tmp_path).assess_component(comp).run_state is RunState.DEGRADED
 

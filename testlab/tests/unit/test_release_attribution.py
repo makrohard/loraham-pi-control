@@ -684,8 +684,8 @@ def test_an_answer_that_cannot_rule_out_a_holder_is_a_leftover(monkeypatch):
 
 
 def test_an_unrendered_address_is_a_leftover(monkeypatch):
-    left = _leftovers(monkeypatch, _CLEAN, [("daemon", "d", "unix", "/tmp/loraconf-{rid}.sock")])
-    assert left == ["daemon/d unix /tmp/loraconf-{rid}.sock is not rendered, so it cannot be checked"]
+    left = _leftovers(monkeypatch, _CLEAN, [("daemon", "d", "unix", "/fake/state/loraham/loraconf-{rid}.sock")])
+    assert left == ["daemon/d unix /fake/state/loraham/loraconf-{rid}.sock is not rendered, so it cannot be checked"]
 
 
 def test_an_endpoint_still_closing_is_polled_until_free(monkeypatch):

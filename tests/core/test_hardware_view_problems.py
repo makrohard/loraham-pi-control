@@ -25,7 +25,7 @@ def _svc(tmp_path, monkeypatch, rows, devices=(), ready=()):
     monkeypatch.setattr(usb_access, "scan", lambda sys_root: Scan(Probe.PRESENT, tuple(devices)))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
     monkeypatch.setattr(radio_start, "_daemon_procs", lambda svc: [])
-    replies = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=-\n".encode() for r in ready}
+    replies = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=-\n".encode() for r in ready}
     return ControllerService(system=FakeSystem(unix_replies=replies).system, paths=Paths(runtime_root=tmp_path))
 
 

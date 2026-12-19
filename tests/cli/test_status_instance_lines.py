@@ -18,9 +18,9 @@ def test_status_names_the_ended_and_the_live_daemon_instance(tmp_path, monkeypat
     launch_record(tmp_path, "daemon", "loraham-daemon", "r4", "868", NO_PID + 8)       # it runs
     live_records(monkeypatch, [NO_PID + 8])
     system = FakeSystem(cmdlines_data={NO_PID + 8: ["loraham_daemon", "--radio", "868"]},
-                        sockets={"/tmp/loraconf-r3.sock", "/tmp/loraconf-r4.sock"},
-                        unix_replies={"/tmp/loraconf-r4.sock": b"STATUS RADIO=READY ID=r4 BOUND=- TXMODE=MANAGED\n"},
-                        unix_errors={"/tmp/loraconf-r3.sock": "[Errno 111] Connection refused"}).system
+                        sockets={"/fake/state/loraham/loraconf-r3.sock", "/fake/state/loraham/loraconf-r4.sock"},
+                        unix_replies={"/fake/state/loraham/loraconf-r4.sock": b"STATUS RADIO=READY ID=r4 BOUND=- TXMODE=MANAGED\n"},
+                        unix_errors={"/fake/state/loraham/loraconf-r3.sock": "[Errno 111] Connection refused"}).system
     monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: ControllerService(system=system, paths=paths))
     assert cli.main(["status", "daemon"]) == 0
     lines = {ln.split()[1]: ln.split(": ", 1)[1] for ln in capsys.readouterr().out.splitlines()

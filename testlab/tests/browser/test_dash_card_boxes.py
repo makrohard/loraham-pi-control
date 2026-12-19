@@ -28,7 +28,7 @@ def _home(flask_page, tmp_path):
         table[700 + len(table)] = [comp.process.exec_path or comp.process.exec_name,
                                    *(("-m", comp.process.entry) if comp.process.entry else ()),
                                    *[a for a in comp.process.all_args if a != opt], opt, val]
-    return flask_page(path="/", cmdlines=table, unix_replies={"/tmp/loraconf-r3.sock": _READY},
+    return flask_page(path="/", cmdlines=table, unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY},
                       listeners=[Listener("ipv4", "127.0.0.1", 5399, 1)])[0]
 
 

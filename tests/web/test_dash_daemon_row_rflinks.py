@@ -38,7 +38,7 @@ def _home(web, tmp_path, monkeypatch, procs, up=("r1", "r2")):
     radios_fixture.write(tmp_path, TWO_433)
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
     monkeypatch.setattr(ControllerService, "_rflogs_for_band", lambda self, band: [dict(x) for x in RF])
-    fake = FakeSystem(unix_replies={f"/tmp/loraconf-{rid}.sock": READY.replace(b"{}", rid.encode()) for rid in up})
+    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{rid}.sock": READY.replace(b"{}", rid.encode()) for rid in up})
     svc = lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))  # noqa: E731
     for rid in up:                             # a verified launch record of daemon@<rid> (a live process lhpc owns)
         procs.append(subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True))
@@ -151,7 +151,7 @@ def test_each_running_stacks_heading_links_its_own_rf_log(web, tmp_path, monkeyp
     # the daemon row's "RF log:" line stays
     radios_fixture.write(tmp_path, TWO_433[:1])
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY.replace(b"{}", b"r1")})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY.replace(b"{}", b"r1")})
     svc = lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))  # noqa: E731
     for sid in ("daemon", "meshcom", "kiss", "graywolf", "chat"):
         procs.append(subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True))

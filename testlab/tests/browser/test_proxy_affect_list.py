@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-_LIVE = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
+_LIVE = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
 _MEASURE = """() => {
   const panel = document.getElementById('ws-stackwebs');
   for (let d = panel; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;

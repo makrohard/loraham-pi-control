@@ -22,7 +22,7 @@ def _svc(tmp_path, rows=TWO_433, replies=None, cmdlines=None):
 def test_one_entry_per_enabled_radio_each_with_its_own_daemon_view(tmp_path):
     # r1 and r3 on 433, only r1's daemon up: two entries, r1 ready and r3 offline, each read on its own socket.
     # red on 8289f771: one 433 entry whose daemon dict is the band's (no socket for two radios: unreachable)
-    svc = _svc(tmp_path, replies={"/tmp/loraconf-r1.sock": READY % b"r1"})
+    svc = _svc(tmp_path, replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"})
     got = [(e["rid"], e["name"], e["band"], e["daemon"]["ready"], e["daemon"]["state_label"]) for e in svc.radio_overview()]
     assert got == [("r1", "a", "433", True, "usable"), ("r3", "b", "433", False, "offline")]
     assert all(e["rid"] for e in svc.radio_overview()) and svc.stray_daemons() == []
@@ -36,7 +36,7 @@ def test_the_entries_keep_the_hardware_lists_order(tmp_path):
 def test_a_stack_running_on_r1_is_startable_on_r3_of_the_same_band(tmp_path, monkeypatch):
     # kiss@r1 runs (its process, told as r1's): r1's card lists it running, r3's card offers it (one app stack per
     # RADIO, W286/W322). red on 8289f771: the band's one entry listed kiss running and offered it nowhere on 433
-    svc = _svc(tmp_path, replies={"/tmp/loraconf-r1.sock": READY % b"r1"},
+    svc = _svc(tmp_path, replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"},
                cmdlines={4242: ["loraham-kiss-tnc", "--config", "X"]})
     monkeypatch.setattr(instances, "instance_processes",
                         lambda s, table: [("kiss", "r1", "loraham-kiss-tnc", 4242)])
@@ -53,7 +53,7 @@ def test_a_stray_band_daemon_is_listed_by_stray_daemons_only(tmp_path, monkeypat
     # red on 8289f771: the stray row was a radio_overview entry without a rid (stray_daemons did not exist)
     from lhpc.core import daemon_control
     rows = (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"),)
-    svc = _svc(tmp_path, rows, replies={"/tmp/loraconf-r1.sock": READY % b"r1", "/tmp/loraconf-r9.sock": READY % b"r9"})
+    svc = _svc(tmp_path, rows, replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1", "/fake/state/loraham/loraconf-r9.sock": READY % b"r9"})
     real = svc.daemon_view
     monkeypatch.setattr(svc, "daemon_view", lambda band, rid="": daemon_control.read_view(svc._system, "r9")
                         if band == "868" and not rid else real(band, rid))
@@ -75,7 +75,7 @@ def test_g1_k8d3_b1_a_radios_card_carries_its_own_daemon_process_never_the_bands
     # r1 and r3 on 433, only r1's daemon runs (--id r1): r3's card says stopped. red on 55fb6469: r3 carried the band's
     # aggregate process (running / process_up True) beside reachable False
     from lhpc.core import radio_start
-    svc = _svc(tmp_path, replies={"/tmp/loraconf-r1.sock": READY % b"r1"},
+    svc = _svc(tmp_path, replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"},
                cmdlines={100: ["loraham_daemon", "--radio", "433", "--id", "r1"]})
     e = _band_row()
     r1, r3 = (radio_start.overview_entry(svc, row, e) for row in TWO_433)

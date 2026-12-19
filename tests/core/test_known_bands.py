@@ -71,7 +71,7 @@ def test_a_third_band_in_the_one_list_reaches_validators_claims_and_the_daemon_a
     assert resources.normal_key("loraham.daemon-socket.915") == "loraham.daemon-socket.{radio:915}"
     p = radio_daemon.parse_daemon_proc(7, ["/x/loraham_daemon", "--radio", "915"])
     assert (p.kind, p.band) == ("no-id", "915")
-    assert daemon_control.conf_socket("915").endswith("loraconf915.sock")
+    assert daemon_control.conf_socket(FakeSystem().system, "915").endswith("loraconf915.sock")
     assert instances._socket_bands(["--sock", "/tmp/loraconf915.sock"]) == {"915"}     # a 0.13 per-band socket
 
 
@@ -93,7 +93,7 @@ def test_a_third_band_reaches_the_daemon_overview_strays(tmp_path, monkeypatch):
     # with no radio there is a stray row, as an 868 one is (test_radio_overview_per_radio.py)
     monkeypatch.setattr(known_bands, "ALL", ("433", "868", "915"))
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"),))
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1", "/tmp/loraconf-r9.sock": READY % b"r9"})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1", "/fake/state/loraham/loraconf-r9.sock": READY % b"r9"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     real = svc.daemon_view
     monkeypatch.setattr(svc, "daemon_view", lambda band, rid="": daemon_control.read_view(svc._system, "r9")

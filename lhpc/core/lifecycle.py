@@ -1849,7 +1849,7 @@ class Lifecycle:
 
     # -- daemon readiness + bounded TX test --------------------------------
 
-    # The daemon's raw data socket (daemon_protocol.h), resolved /run/loraham → /tmp by the same rule as the CONF
+    # The daemon's raw data socket (daemon_protocol.h), found by the same rule as the CONF
     # socket (`daemon_control.conf_socket`): the band's radio's `lora-<rid>.sock` at stage L5 (W3), else 0.13.x's.
     def raw_socket(self, band: str) -> str:
         from .daemon_control import _prefer_run_socket
@@ -1857,7 +1857,7 @@ class Lifecycle:
         if not key:                                                    # ledger L27: the list names no one radio
             return ""
         name = f"lora-{key}" if key != band else f"lora{band}"
-        return _prefer_run_socket(f"/run/loraham/{name}.sock", f"/tmp/{name}.sock")
+        return _prefer_run_socket(self.system, f"{name}.sock")
 
     def _stats_txok(self, band: str) -> int | None:
         """Read the daemon's TXOK counter through the ONE bounded CONF parser

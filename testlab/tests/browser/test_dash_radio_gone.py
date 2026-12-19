@@ -16,7 +16,7 @@ GONE = "removed — reload the page"
 TREE = f"/stacks/daemon/menu/stack-settings-daemon?radio={RID}"     # Monitor + Live · r3, no dashboard reload
 LIVE = f"#stack-settings-daemon--{RID}-live"
 PILL = LIVE + " > summary .dbadge"
-_READY = {"/tmp/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
+_READY = {"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 _R3_404 = (("status of 404", r"/api/daemon/r3(/.*)?"),)              # the 404s this test provokes, nothing else
 
 

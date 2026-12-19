@@ -36,8 +36,8 @@ def reticulum_backend(root, rids, value="spi", sid="reticulum"):
 
 
 def conf(band: str) -> str:
-    """The CONF socket path of `band`'s radio in RADIOS (the daemon's /tmp socket)."""
-    return f"/tmp/loraconf-{RID[band]}.sock"
+    """The CONF socket path of `band`'s radio in RADIOS (FakeSystem's folder for the daemon's sockets)."""
+    return f"/fake/state/loraham/loraconf-{RID[band]}.sock"
 
 
 def ready(band: str, extra: bytes = b"") -> bytes:
@@ -46,11 +46,11 @@ def ready(band: str, extra: bytes = b"") -> bytes:
 
 
 def by_radio(replies: dict) -> dict:
-    """A 0.13.x-shaped FakeSystem reply table (`/tmp/loraconf<band>.sock` → its STATUS line) at L5: each band socket
-    becomes its radio's (`/tmp/loraconf-<rid>.sock`), and each STATUS line gains `ID=<rid> BOUND=-` when it has no ID."""
+    """A 0.13.x-shaped FakeSystem reply table (`loraconf<band>.sock` → its STATUS line) at L5: each band socket
+    becomes its radio's (`loraconf-<rid>.sock`), and each STATUS line gains `ID=<rid> BOUND=-` when it has no ID."""
     out = {}
     for path, reply in replies.items():
-        band = next((b for b in RID if path == f"/tmp/loraconf{b}.sock"), None)
+        band = next((b for b in RID if path == f"/fake/state/loraham/loraconf{b}.sock"), None)
         if band is None:
             out[path] = reply
             continue
@@ -65,7 +65,7 @@ R1, R2 = radios.Radio("r1", "low", "loraham", "433"), radios.Radio("r2", "wave",
 R3 = radios.Radio("r3", "stick", "meshstick-1262", "868", usb_serial="MSTICK01")
 # K4ac: a box whose r3 is a copy's radio (868's second; the hardware list gives the copies, nothing is listed).
 R2_868 = radios.Radio("r2", "high", "loraham", "868")
-INSTANCE_READY = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
+INSTANCE_READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
 
 
 def kiss_on(rid):                                      # a kiss-tnc process of radio `rid`, by its instance token

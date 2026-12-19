@@ -94,7 +94,7 @@ def test_path_component_rejects(bad):
     "{runtime}/state/x/certificate.pem",
     "{source}/build/out",
     "{runtime}/logs/{band}/app.log",
-    "/tmp/loraconf.sock",                                 # a plain absolute path still works
+    "/fake/state/loraham/loraconf.sock",                                 # a plain absolute path still works
 ])
 def test_path_value_accepts_paths_and_controller_placeholders(good):
     # A path may contain `/` and the exact controller placeholders {runtime}/{source}/{band}

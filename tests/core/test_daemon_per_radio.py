@@ -115,14 +115,14 @@ def test_daemon_params_carry_the_effective_ocp_and_the_high_power_flag(hipower, 
 # ---- sockets (S1) -----------------------------------------------------------------------------------
 
 def test_socket_paths_name_the_three_sockets_per_radio():
-    sp = _rd().socket_paths("r7", "/tmp")
-    assert (sp.conf, sp.data, sp.frame) == ("/tmp/loraconf-r7.sock", "/tmp/lora-r7.sock", "/tmp/loraf-r7.sock")
+    sp = _rd().socket_paths("r7", "/d")
+    assert (sp.conf, sp.data, sp.frame) == ("/d/loraconf-r7.sock", "/d/lora-r7.sock", "/d/loraf-r7.sock")
 
 
 @pytest.mark.parametrize("rid", ["r0", "r100", "", "R1", "r1/../x", "r1\n"])
 def test_socket_paths_refuse_an_id_outside_r1_to_r99(rid):
     with pytest.raises(ValueError):
-        _rd().socket_paths(rid, "/tmp")
+        _rd().socket_paths(rid, "/d")
 
 
 def test_s1_a_socket_path_longer_than_107_bytes_is_refused():

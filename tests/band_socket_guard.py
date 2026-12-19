@@ -26,7 +26,7 @@ import pytest
 from lhpc.core.paths import Paths
 from lhpc.core.probes import backends
 
-FORMS = tuple(f"{d}/{name}" for d in ("/tmp", "/run/loraham") for b in ("433", "868")
+FORMS = tuple(f"{d}/{name}" for d in ("/fake/state/loraham", "/run/loraham") for b in ("433", "868")
               for name in (f"lora{b}.sock", f"lora{b}f.sock", f"loraconf{b}.sock"))
 _FORMS = frozenset(FORMS)
 
@@ -34,7 +34,7 @@ _DECOY = "a decoy: a READY on the band socket must NOT read as the radio's"
 # exact test id -> (the band sockets it may fake, why)
 DELIBERATE = {
     **{f"tests/stacks/test_daemon_readiness.py::test_verify_band_up_reads_the_bands_radio[{t}]":
-       (frozenset({"/tmp/loraconf433.sock"}), _DECOY) for t in ("0.0", "0.5")},
+       (frozenset({"/fake/state/loraham/loraconf433.sock"}), _DECOY) for t in ("0.0", "0.5")},
 }
 
 

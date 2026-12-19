@@ -22,7 +22,7 @@ def _status(rid):
 @pytest.fixture
 def client(web, tmp_path):
     radios_fixture.write(tmp_path, TWO_433)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": _status("r1"), "/tmp/loraconf-r2.sock": _status("r2")})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": _status("r1"), "/fake/state/loraham/loraconf-r2.sock": _status("r2")})
     return web(system=fake.system), fake
 
 
@@ -68,7 +68,7 @@ def test_a_live_setting_plans_and_applies_on_that_radio_only(client, csrf):
     done = c.post("/radio/r2/set", data={"_csrf": token, "key": "TXMODE", "value": "DIRECT", "confirmed": "yes"})
     assert done.status_code == 302 and "radio=r2" in done.headers["Location"]      # W2: the one selector
     sent = [(path, payload) for path, payload in fake.sent if payload.startswith(b"SET ")]
-    assert sent and {path for path, _ in sent} == {"/tmp/loraconf-r2.sock"}
+    assert sent and {path for path, _ in sent} == {"/fake/state/loraham/loraconf-r2.sock"}
 
 
 def test_a_live_setting_of_a_band_or_a_disabled_radio_is_a_404(client, csrf):
@@ -128,14 +128,14 @@ def test_the_api_carries_each_radios_own_get_radio_and_asks_only_a_1_5_0_daemon(
     r2_radio = b"RADIO RADIO=READY MODE=LORA FREQ=433.175 SF=10 BW=125.0 CR=6 PREAMBLE=8 SYNC=0x12 CRC=1 LDRO=1 POWER=17\n"
     sys = FakeSystem().system
     sys.unix = _PerCommand({
-        "/tmp/loraconf-r1.sock": {b"GET STATUS\n": _status("r1")},                         # a 1.4.2 daemon
-        "/tmp/loraconf-r2.sock": {b"GET STATUS\n": _status("r2").replace(b"\n", b" RADIOERR=retry\n"),
+        "/fake/state/loraham/loraconf-r1.sock": {b"GET STATUS\n": _status("r1")},                         # a 1.4.2 daemon
+        "/fake/state/loraham/loraconf-r2.sock": {b"GET STATUS\n": _status("r2").replace(b"\n", b" RADIOERR=retry\n"),
                                   b"GET RADIO\n": r2_radio}})
     c = web(system=sys)
     r1, r2 = c.get("/api/daemon/r1?radio=1").get_json(), c.get("/api/daemon/r2?radio=1").get_json()   # the RADIO view
     assert r1["radio"] == {} and r2["radio"]["FREQ"] == "433.175" and r2["radio"]["SF"] == "10"
-    assert ("/tmp/loraconf-r1.sock", b"GET RADIO\n") not in sys.unix.asked          # Guard A: 1.4.2 never asked
-    assert ("/tmp/loraconf-r2.sock", b"GET RADIO\n") in sys.unix.asked
+    assert ("/fake/state/loraham/loraconf-r1.sock", b"GET RADIO\n") not in sys.unix.asked          # Guard A: 1.4.2 never asked
+    assert ("/fake/state/loraham/loraconf-r2.sock", b"GET RADIO\n") in sys.unix.asked
 
 
 class _StalledRadio(_PerCommand):
@@ -157,7 +157,7 @@ def test_a_stalled_get_radio_holds_only_the_radio_views_read_never_an_ordinary_p
     # G2-LHPCRADIO B1: the dashboard's column and the STATUS/STATS views poll /api/daemon/<rid> without ?radio=1; they
     # send no GET RADIO and so never wait on it; only the Monitor's RADIO view (?radio=1) asks it
     radios_fixture.write(tmp_path, TWO_433)
-    r2 = "/tmp/loraconf-r2.sock"
+    r2 = "/fake/state/loraham/loraconf-r2.sock"
     sys = FakeSystem().system
     sys.unix = _StalledRadio({r2: {b"GET STATUS\n": _status("r2").replace(b"\n", b" RADIOERR=retry\n"),
                                    b"GET RADIO\n": b"RADIO RADIO=READY MODE=LORA FREQ=433.175 SF=10 BW=125.0 CR=6 "

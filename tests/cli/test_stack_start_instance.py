@@ -270,7 +270,7 @@ def _meshtastic_box(box, tmp_path, monkeypatch, binary=None, procs=None):
     from lhpc.core.paths import Paths
     from lhpc.core.services import ControllerService
     replies, r2_ready = dict(radios_fixture.INSTANCE_READY), {
-        "/tmp/loraconf-r2.sock": b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n"}
+        "/fake/state/loraham/loraconf-r2.sock": b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n"}
     if any(argv[-2:] == ["--id", "r2"] for argv in (procs or {}).values()):
         replies.update(r2_ready)                                         # r2's daemon runs already
     monkeypatch.setattr(radios_fixture, "INSTANCE_READY", replies)       # this test's copy: the box's reply table
@@ -310,7 +310,7 @@ def test_meshtastic_on_the_daemon_starts_with_txmode_and_the_lbt_rows_never_a_ra
     # plan MT v6 §3.5: the bridge sets the radio rows and POWER is its ceiling; the start sends TXMODE + the LBT rows
     run = _meshtastic_box(box, tmp_path, monkeypatch, CAPABLE)
     svc = cli.ControllerService()
-    fake, path = svc._system.runner, "/tmp/loraconf-r3.sock"         # the FakeSystem (its unix client: watched)
+    fake, path = svc._system.runner, "/fake/state/loraham/loraconf-r3.sock"         # the FakeSystem (its unix client: watched)
     fake.unix_replies[path] = b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=DIRECT\n"     # TXMODE needs its SET
     request = fake.request
 

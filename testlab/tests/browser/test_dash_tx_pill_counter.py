@@ -4,8 +4,8 @@ missing or incomplete STATS never count as 0 and drop the comparison until the n
 shows TX. Each radio has its own baseline. Two radios (r1, r3) in a real browser, their polls answered by the test;
 each step is told apart by STATS RX (the step number), painted in the same pass as the pill. A TX lasts one poll, so
 each pill is read in the pass that paints its step, not when the other radio catches up."""
-_SOCKS = {"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n",
-          "/tmp/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
+_SOCKS = {"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n",
+          "/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 
 
 def _reply(step, tx, ok, err="0"):

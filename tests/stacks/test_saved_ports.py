@@ -117,7 +117,7 @@ def _kiss_r2_on(tmp_path, monkeypatch, port):
     from lhpc.core.probes.backends import Listener
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
     ready = b"STATUS RADIO=READY ID=r2 BOUND=- TXMODE=MANAGED\n"
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r2.sock": ready},
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r2.sock": ready},
                       listeners=[Listener(family="ipv4", ip="127.0.0.1", port=port, inode=1)])
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     assert svc.set_operator_identity(callsign="XX0XXA").ok

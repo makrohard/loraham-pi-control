@@ -16,7 +16,7 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 ROWS = (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"), radios.Radio("r3", "b", "uputronics", "433", ce="ce1"))
-READY = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
+READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
 
 
 def _stored(tmp_path, name):
@@ -75,8 +75,8 @@ def test_start_sends_the_instances_own_set_over_its_radios_row(box, tmp_path):
     cfgmod.update_stack_config(svc._paths, "kiss", {"dp_CADWAIT": "300"}, inst=Instance("r3"))
     lines, _tx_ok, gate = svc._apply_stack_daemon_params("kiss", "433", "r3")
     assert gate == "", lines
-    assert _sets(fake, "CADWAIT") == [("/tmp/loraconf-r3.sock", "SET CADWAIT=300")], lines
-    assert _sets(fake, "CADIDLE") == [("/tmp/loraconf-r3.sock", "SET CADIDLE=400")], lines
+    assert _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r3.sock", "SET CADWAIT=300")], lines
+    assert _sets(fake, "CADIDLE") == [("/fake/state/loraham/loraconf-r3.sock", "SET CADIDLE=400")], lines
 
 
 @pytest.mark.parametrize("holder", ["kiss", "daemon"])
@@ -86,7 +86,7 @@ def test_start_sends_no_old_per_band_value(box, holder):
     svc, fake, _run = box
     cfgmod.update_stack_config(svc._paths, holder, {"dp_433_CADWAIT": "900"})
     lines, _tx_ok, _gate = svc._apply_stack_daemon_params(holder, "433", "r1")
-    assert _sets(fake, "CADWAIT") == [("/tmp/loraconf-r1.sock", "SET CADWAIT=1500")], lines
+    assert _sets(fake, "CADWAIT") == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=1500")], lines
 
 
 def test_web_a_client_panel_save_writes_its_instances_set(web, csrf, tmp_path):

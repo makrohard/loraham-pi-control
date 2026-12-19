@@ -64,7 +64,7 @@ def test_w4_1_the_shared_band_key_blocks_a_direct_user_beside_the_bands_daemon(t
     # a band caller reads daemon) on a band of two radios: the band's running daemon holds the band's shared key,
     # so it is its blocker — fail-closed, never admitted beside it (B4-D39).
     svc = _svc(tmp_path, TWO_868, cmdlines_data={100: ["loraham_daemon", "--radio", "868", "--id", "r1"]},
-               unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1"})
+               unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"})
     blockers = svc.run_blockers("meshtastic", "868", inst=commands.Instance("r1", band="868"))
     assert any(b["resource"] == "loraham.radio.868 (radios r1, r2)" for b in blockers), blockers
 
@@ -73,7 +73,7 @@ def test_a_conflict_names_the_radio(tmp_path):
     # W4-2: the observed conflict of the daemon on 868 and meshtastic on 868 names r2, the band's one radio.
     svc = _svc(tmp_path, radios_fixture.RADIOS,
                cmdlines_data={100: ["loraham_daemon", "--radio", "868", "--id", "r2"], 300: ["meshtasticd"]},
-               unix_replies={"/tmp/loraconf-r2.sock": READY % b"r2"})
+               unix_replies={"/fake/state/loraham/loraconf-r2.sock": READY % b"r2"})
     svc.launch_band = lambda sid, d="": "868" if sid == "meshtastic" else d   # K6: its running band (13.12.5: no marker)
     msgs = [c.message for c in svc._observed_conflicts()]
     assert any(m.endswith("on loraham.radio.r2 — both running") for m in msgs), msgs
@@ -83,7 +83,7 @@ def test_a_conflict_names_the_radio(tmp_path):
 def test_status_lists_every_radios_conf_socket(tmp_path):
     # W6-2: the daemon's `{rid}` endpoint is one observation per enabled radio, two radios of a band included.
     radios_fixture.write(tmp_path, TWO_868)
-    sys = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1"}).system
+    sys = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"}).system
     prober = StatusProber(sys, Paths(runtime_root=tmp_path))
     comp = next(c for st in ControllerService(system=sys, paths=Paths(runtime_root=tmp_path)).stacks()
                 for c in st.components if c.id == "loraham-daemon")
@@ -102,7 +102,7 @@ def test_status_without_a_list_has_no_daemon_socket(tmp_path):
 
 def test_the_overview_lists_each_radio_of_a_band_with_its_own_daemon(tmp_path):
     # W6-3, DEC-W384bu: one entry per radio, each read on its own socket; r2's daemon is not up; no 433 entry
-    svc = _svc(tmp_path, TWO_868, unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1"})
+    svc = _svc(tmp_path, TWO_868, unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1"})
     monkey_bands = {"433", "868"}
     svc.radio_bands = lambda: sorted(monkey_bands)
     got = [(e["rid"], e["band"], e["daemon"]["reachable"], e["daemon"]["ready"], [r["rid"] for r in e["radios"]])
@@ -114,7 +114,7 @@ def test_the_overview_leaves_out_a_disabled_radio(tmp_path):
     # W6-4: a disabled radio has no entry (its daemon, if one runs, is a stray, not a card).
     rows = (radios.Radio("r1", "a", "uputronics", "868", ce="ce0"),
             radios.Radio("r2", "b", "uputronics", "868", ce="ce1", enabled=False))
-    svc = _svc(tmp_path, rows, unix_replies={"/tmp/loraconf-r2.sock": READY % b"r2"})
+    svc = _svc(tmp_path, rows, unix_replies={"/fake/state/loraham/loraconf-r2.sock": READY % b"r2"})
     svc.radio_bands = lambda: ["868"]
     assert [r["rid"] for r in next(e for e in svc.radio_overview() if e["band"] == "868")["radios"]] == ["r1"]
 
@@ -131,8 +131,8 @@ def test_w5_2_the_chip_family_is_the_radio_rows_model(tmp_path, rows, rid, famil
 
 def test_w5_2_a_set_is_checked_against_this_radios_chip(tmp_path):
     # POWER 20 is in range on the SX1262 (868, r2) and out of range on the SX127x (433, r1): the row decides.
-    svc = _svc(tmp_path, MIXED, unix_replies={"/tmp/loraconf-r1.sock": READY % b"r1",
-                                              "/tmp/loraconf-r2.sock": READY % b"r2"})
+    svc = _svc(tmp_path, MIXED, unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY % b"r1",
+                                              "/fake/state/loraham/loraconf-r2.sock": READY % b"r2"})
     from lhpc.core import daemon_control
     assert daemon_control.validate_set("POWER", "20", svc.radio_chip_family("r1"))
     assert not daemon_control.validate_set("POWER", "20", svc.radio_chip_family("r2"))

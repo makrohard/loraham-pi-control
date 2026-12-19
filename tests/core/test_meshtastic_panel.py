@@ -14,7 +14,7 @@ from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
-READY = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode()
+READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode()
          for r in ("r3", "r4")}
 RADIO_ROWS = ("FREQ", "SF", "BW", "CR", "CRC", "LDRO", "PREAMBLE", "SYNC")
 

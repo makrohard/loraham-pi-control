@@ -64,7 +64,7 @@ def _by_component(svc, sid):
 
 
 def _sock(rid):
-    return f"/tmp/loraconf-{rid}.sock"
+    return f"/fake/state/loraham/loraconf-{rid}.sock"
 
 
 def test_a_dead_instance_beside_a_live_one_is_not_running(tmp_path, monkeypatch):
@@ -95,19 +95,19 @@ def test_a_live_process_whose_socket_refuses_is_degraded(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, procs=[("daemon", "loraham-daemon", "r3")], sockets=[_sock("r3")],
                errors={_sock("r3"): REFUSED})
     state, detail = _instances(svc, "daemon")["daemon@r3"]
-    assert state == "degraded" and f"socket {_sock('r3')} not answering" in detail and "111" in detail
+    assert state == "degraded" and "socket /tmp/loraconf-r3.sock not answering" in detail and "111" in detail
 
 
 def test_a_live_process_without_its_socket_is_degraded(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, procs=[("daemon", "loraham-daemon", "r3")])
-    assert _instances(svc, "daemon") == {"daemon@r3": ("degraded", f"socket {_sock('r3')} not answering: absent")}
+    assert _instances(svc, "daemon") == {"daemon@r3": ("degraded", "socket /tmp/loraconf-r3.sock not answering: absent")}
 
 
 def test_a_socket_that_answers_without_a_ready_radio_is_degraded(tmp_path, monkeypatch):
     svc = _svc(tmp_path, monkeypatch, procs=[("daemon", "loraham-daemon", "r3")], sockets=[_sock("r3")],
                replies={_sock("r3"): _ready("r3", b"UNPLUGGED")})
     state, detail = _instances(svc, "daemon")["daemon@r3"]
-    assert state == "degraded" and f"socket {_sock('r3')} answers" in detail and "RADIO=UNPLUGGED" in detail
+    assert state == "degraded" and "socket /tmp/loraconf-r3.sock answers" in detail and "RADIO=UNPLUGGED" in detail
 
 
 def test_a_live_process_whose_socket_answers_ready_is_running(tmp_path, monkeypatch):
@@ -125,10 +125,10 @@ def test_an_instance_on_a_disabled_radio_is_judged_by_its_own_socket(tmp_path, m
               replies={_sock("r3"): _ready("r3")})
     assert _instances(up, "daemon") == {"daemon@r3": ("running", "")}
     gone = _svc(tmp_path, monkeypatch, procs=[("daemon", "loraham-daemon", "r3")], rows=rows)
-    assert _instances(gone, "daemon") == {"daemon@r3": ("degraded", f"socket {_sock('r3')} not answering: absent")}
+    assert _instances(gone, "daemon") == {"daemon@r3": ("degraded", "socket /tmp/loraconf-r3.sock not answering: absent")}
     deaf = _svc(tmp_path, monkeypatch, procs=[("daemon", "loraham-daemon", "r3")], rows=rows, sockets=[_sock("r3")],
                 replies={_sock("r3"): _ready("r3", b"UNPLUGGED")})
-    assert _instances(deaf, "daemon") == {"daemon@r3": ("degraded", f"socket {_sock('r3')} answers, RADIO=UNPLUGGED")}
+    assert _instances(deaf, "daemon") == {"daemon@r3": ("degraded", "socket /tmp/loraconf-r3.sock answers, RADIO=UNPLUGGED")}
 
 
 def test_every_stack_follows_the_rule(tmp_path, monkeypatch):

@@ -8,7 +8,7 @@ import pytest
 import radios_fixture
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import daemon_control, instances
+from lhpc.core import instances
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem, Listener
@@ -118,7 +118,7 @@ class _Box:
         self.procs[p.pid] = (p, list(argv))
         if "--id" in argv:
             rid = argv[argv.index("--id") + 1]
-            self.fake.unix_replies[daemon_control.conf_socket(rid)] = _ready(rid)
+            self.fake.unix_replies[f"/fake/state/loraham/loraconf-{rid}.sock"] = _ready(rid)
         return p
 
     def start(self, key):

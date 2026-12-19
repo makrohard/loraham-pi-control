@@ -126,7 +126,7 @@ def test_the_no_radio_card_stays_first_and_keeps_its_row(flask_page, set_radios)
 
 def test_a_click_folds_a_card_a_drag_does_not_and_an_inner_header_is_no_handle(flask_page):
     page, _posts = flask_page(path="/", context_options=_TALL,          # r3's daemon answers: its card has the Monitor
-                              unix_replies={"/tmp/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"})
+                              unix_replies={"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"})
     is_open = "id => document.getElementById(id).open"
     page.locator("[data-card='radio-r1'] > details > summary").click()
     assert page.evaluate(is_open, "radiobox-r1") is False                  # a plain click still folds

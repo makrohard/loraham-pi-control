@@ -16,7 +16,7 @@ import re
 import pytest
 
 RID = "r3"                                           # flask_page's USB radio (its daemon answers: unix_replies)
-_READY = {"/tmp/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
+_READY = {"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 MONITOR = f"/stacks/daemon/menu/stack-settings-daemon--monitor?radio={RID}"   # F7: the one Monitor page (STATUS): 3 s
 TREE = f"/stacks/daemon/menu/stack-settings-daemon?radio={RID}"           # the tree's modes (its Monitor opened here)
 LIVE = f"/stacks/daemon/menu/stack-settings-daemon--{RID}-live?radio={RID}"

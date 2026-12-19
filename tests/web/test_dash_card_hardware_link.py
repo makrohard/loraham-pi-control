@@ -18,7 +18,7 @@ READY = b"STATUS ID=r1 BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADR
 def _home(web, tmp_path, monkeypatch):
     radios_fixture.write(tmp_path, TWO_433)
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY})  # r1 up, r2 stopped
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY})  # r1 up, r2 stopped
     page = web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))).get("/")
     assert page.status_code == 200
     return parse(page.get_data(as_text=True))
@@ -82,6 +82,6 @@ def test_the_monitor_ends_with_its_radios_live_settings_link(web, tmp_path, monk
     assert a["href"] == "/stacks/daemon/menu/stack-settings-daemon--r1-live?radio=r1"
     assert not doc.by_id("rd-live-r2")                                              # r2 stopped: no Monitor, no link
     radios_fixture.write(tmp_path, TWO_433)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY})
     c = web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)))
     assert c.get(a["href"]).status_code == 200

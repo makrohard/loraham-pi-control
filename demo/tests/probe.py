@@ -263,37 +263,37 @@ try:
     _v = _dc.read_view(svc._system, "r1")
     assert _v.reachable and _v.ready and "RX" in _v.stats, ("socket: r1 up", _v.status, _v.stats)
     assert not _dc.read_view(svc._system, "r2").reachable and not _dc.read_view(svc._system, "r99").reachable
-    for _p in ("/run/loraham/loraconf-r1.sock", "/tmp/loraconf-r1.sock"):        # either socket dir the daemon uses
+    for _p in ("/run/loraham/loraconf-r1.sock", "/fake/state/loraham/loraconf-r1.sock"):        # either socket dir the daemon uses
         assert _u.request(_p, b"GET STATUS\n", 1.0, 4096).startswith(b"STATUS "), _p
-    assert len(_u.request("/tmp/loraconf-r1.sock", b"GET STATS\n", 1.0, 8)) == 8, "socket: the read cap"
-    assert _u.request("/tmp/loraconf433.sock", b"GET STATUS\n", 1.0, 4096) == b""      # the 0.13 band socket: none
+    assert len(_u.request("/fake/state/loraham/loraconf-r1.sock", b"GET STATS\n", 1.0, 8)) == 8, "socket: the read cap"
+    assert _u.request("/fake/state/loraham/loraconf433.sock", b"GET STATUS\n", 1.0, 4096) == b""      # the 0.13 band socket: none
     _j = c.get("/api/daemon/r1").get_json()
     assert _j["reachable"] and _j["stats"], _j
     # Daemon 1.5.0's GET RADIO (daemon plan v17 §13): STATUS carries RADIOERR (Guard A), RADIO answers its eleven fields
     # in order, the Monitor's RADIO view gets them, and a radio param SET is confirmed by it in the daemon's print form.
-    _rl = _u.request("/tmp/loraconf-r1.sock", b"GET RADIO\n", 1.0, 4096).decode()
+    _rl = _u.request("/fake/state/loraham/loraconf-r1.sock", b"GET RADIO\n", 1.0, 4096).decode()
     assert [t.split("=")[0] for t in _rl.split()] == ["RADIO", "RADIO", "MODE", *_dc._RADIO_FIELDS[2:]] \
         and _rl.endswith("\n") and "RADIOERR" in _v.status, ("GET RADIO", _rl, _v.status)
     _jr = c.get("/api/daemon/r1?radio=1").get_json()                       # the RADIO view; every other poll asks none
     assert _j["radio"] == {} and _jr["radio"] == _dc.read_radio(svc._system, "r1", _v.status) \
         and _jr["radio"]["FREQ"] == "433.775", (_j, _jr)
-    assert _u.request("/tmp/loraconf-r2.sock", b"GET RADIO\n", 1.0, 4096) == b"", "GET RADIO: a down radio answers none"
-    _u.request("/tmp/loraconf-r2.sock", b"SET POWER=5\n", 1.0, 64)
+    assert _u.request("/fake/state/loraham/loraconf-r2.sock", b"GET RADIO\n", 1.0, 4096) == b"", "GET RADIO: a down radio answers none"
+    _u.request("/fake/state/loraham/loraconf-r2.sock", b"SET POWER=5\n", 1.0, 64)
     assert "r2" not in svc._radio_sets, "a down daemon keeps no SET"
     for _k, _set, _shown in (("FREQ", "433.900", "433.9"), ("SYNC", "18", "0x12"), ("BW", "62.5", "62.5"),
                              ("LDRO", "auto", "AUTO"), ("POWER", "10", "10")):
         _ok, _conf, _det = _dc.apply_set(svc._system, "r1", _k, _set)
         assert (_ok, _conf) == (True, True) and c.get("/api/daemon/r1?radio=1").get_json()["radio"][_k] == _shown, (_k, _det)
     assert _dc.read_view(svc._system, "r1").status["FREQ"] == "433.9", "STATUS reports the SET FREQ too"
-    assert _u.request("/tmp/loraconf-r1.sock", b"SET SF=x\n", 1.0, 64) == b"OK\n" \
+    assert _u.request("/fake/state/loraham/loraconf-r1.sock", b"SET SF=x\n", 1.0, 64) == b"OK\n" \
         and _dc.read_radio(svc._system, "r1", _v.status)["SF"] == "12", "a value the daemon would refuse is not kept"
     svc._radio_sets.clear()
     R["get_radio"] = "1.5.0 STATUS RADIOERR, GET RADIO 11 fields, SETs confirmed by RADIO, 868 down answers none"
     _badge = lambda: _re.search(r'id="rd-badge-r1"[^>]*>([^<]*)<', c.get("/").get_data(as_text=True)).group(1)  # noqa: E731
     assert _badge() == "daemon READY", _badge()                                # the Home card
-    assert _u.request("/tmp/loraconf-r1.sock", b"SET CADWAIT 1500\n", 1.0, 64) == b"OK\n"   # the stock fake's SET
+    assert _u.request("/fake/state/loraham/loraconf-r1.sock", b"SET CADWAIT 1500\n", 1.0, 64) == b"OK\n"   # the stock fake's SET
     _u.send("/tmp/other.sock", b"PING\n", 1.0)
-    assert _u._inner.sent[-2:] == [("/tmp/loraconf-r1.sock", b"SET CADWAIT 1500\n"), ("/tmp/other.sock", b"PING\n")]
+    assert _u._inner.sent[-2:] == [("/fake/state/loraham/loraconf-r1.sock", b"SET CADWAIT 1500\n"), ("/tmp/other.sock", b"PING\n")]
     _u._inner.unix_errors["/tmp/other.sock"] = "refused"
     try:
         _u.request("/tmp/other.sock", b"GET STATUS\n", 1.0, 64)
@@ -373,7 +373,7 @@ try:
     assert len({p[4] for p in _proj}) == len(_proj), ("distinct pids", _proj)
     for _sid in ("daemon", "kiss", "graywolf"):                  # each instance exactly once on its card
         assert _card("r1").count(f'data-stack="{_sid}@r1"') == 1, f"r1 card: {_sid}@r1 exactly once"
-    _ln = _u.request("/tmp/loraconf-r1.sock", b"GET STATUS\n", 1.0, 4096).decode()     # as a 1.2 daemon names itself
+    _ln = _u.request("/fake/state/loraham/loraconf-r1.sock", b"GET STATUS\n", 1.0, 4096).decode()     # as a 1.2 daemon names itself
     _tok = dict(t.split("=", 1) for t in _ln.split()[1:])
     assert {k: _tok.get(k) for k in ("ID", "CHIPFAMILY", "HIGHPOWER")} == {"ID": "r1", "CHIPFAMILY": "SX127X",
                                                                          "HIGHPOWER": "0"} \

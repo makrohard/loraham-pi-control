@@ -216,7 +216,7 @@ def test_single_setup_starts_only_the_active_band(tmp_path):
 # ---- stray disclosure (unchanged behavior, now fed by the setup) --------------------------------
 
 def test_dual_setup_radio_overview_two_columns_no_strays(tmp_path):
-    svc = _daemon_svc(tmp_path, {"/tmp/loraconf-r1.sock": _RDY, "/tmp/loraconf-r2.sock": _RDY},
+    svc = _daemon_svc(tmp_path, {"/fake/state/loraham/loraconf-r1.sock": _RDY, "/fake/state/loraham/loraconf-r2.sock": _RDY},
                       cmdlines={100: ["loraham_daemon", "--radio", "both"]})
     _setup(svc, "loraham")
     cards = svc.radio_overview()

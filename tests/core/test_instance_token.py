@@ -18,8 +18,8 @@ IMG = "/rt/state/meshcom/node-flash.bin"
     (["x", "--state", "/x/8788/y"], ("--port", "8788"), False),   # the value inside another token
     (["x", "8788", "--port"], ("--port", "8788"), False),         # wrong order
     (["x", "--port"], ("--port", "8788"), False),                 # the option without a value
-    (["x", "-s", "/tmp/loraf-r12.sock"], ("-s", "/tmp/loraf-r1.sock"), False),
-    (["x", "-s", "/tmp/loraf-r1.sock"], ("-s", "/tmp/loraf-r1.sock"), True),
+    (["x", "-s", "/fake/state/loraham/loraf-r12.sock"], ("-s", "/fake/state/loraham/loraf-r1.sock"), False),
+    (["x", "-s", "/fake/state/loraham/loraf-r1.sock"], ("-s", "/fake/state/loraham/loraf-r1.sock"), True),
     (["x", "--node-image", IMG + ".bak"], ("--node-image", IMG), False),
     (["x", "--node-image", "/rt/state/r2/meshcom/node-flash.bin"], ("--node-image", IMG), False),
     (["qemu", "-drive", "file=/rt/efuse.bin,if=none", "-drive", f"file={IMG},if=mtd,format=raw"],

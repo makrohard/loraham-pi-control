@@ -34,7 +34,7 @@ def _svc(tmp_path, rows):
     (tmp_path / "config").mkdir(exist_ok=True)
     if rows is not None:
         radios_fixture.write(tmp_path, rows)
-    fs = _Recording(unix_replies={"/tmp/loraconf-r1.sock": b"OK\n", "/tmp/loraconf-r2.sock": b"OK\n"})
+    fs = _Recording(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"OK\n", "/fake/state/loraham/loraconf-r2.sock": b"OK\n"})
     return ControllerService(system=fs.system, paths=Paths(runtime_root=tmp_path)), fs
 
 
@@ -50,7 +50,7 @@ def test_a_set_on_a_radio_the_list_does_not_hold_is_refused_and_sends_nothing(tm
 def test_two_radios_on_a_band_each_set_reaches_its_own_socket(tmp_path, rid):
     svc, fs = _svc(tmp_path, TWO_868)
     svc.daemon_set(rid, "TXMODE", "DIRECT", apply=True)
-    assert {p for p, _ in fs.seen} == {f"/tmp/loraconf-{rid}.sock"}
+    assert {p for p, _ in fs.seen} == {f"/fake/state/loraham/loraconf-{rid}.sock"}
 
 
 def test_an_invalid_list_sends_nothing_either(tmp_path):
@@ -74,10 +74,10 @@ def test_the_reads_and_the_raw_frame_reach_no_socket_either(tmp_path):
 def test_without_a_list_the_baseline_list_names_r2(tmp_path):
     svc, fs = _svc(tmp_path, None)                                                 # conftest's baseline r1/r2
     svc.daemon_set("r2", "TXMODE", "DIRECT", apply=True)
-    assert [p for p, _ in fs.seen][:1] == ["/tmp/loraconf-r2.sock"]
+    assert [p for p, _ in fs.seen][:1] == ["/fake/state/loraham/loraconf-r2.sock"]
 
 
 def test_one_radio_on_the_band_reaches_its_own_socket(tmp_path):
     svc, fs = _svc(tmp_path, radios_fixture.RADIOS)                                # r2 is the one 868 radio
     svc.daemon_set("r2", "TXMODE", "DIRECT", apply=True)
-    assert {p for p, _ in fs.seen} == {"/tmp/loraconf-r2.sock"}
+    assert {p for p, _ in fs.seen} == {"/fake/state/loraham/loraconf-r2.sock"}

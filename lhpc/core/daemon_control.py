@@ -156,17 +156,19 @@ class InvalidBand(ValueError):
     """Raised when a band is not one the daemon serves (never build a path from it)."""
 
 
-def _prefer_run_socket(run: str, tmp: str) -> str:
-    """The daemon serves its sockets under /run/loraham (systemd) or /tmp (direct/user start via
-    LORAHAM_SOCKET_DIR). Prefer /run/loraham when the socket EXISTS there, else the /tmp fallback —
-    mirrors the daemon's clients (lorachat) so lhpc connects to whichever the running daemon
-    actually created. A local stat only; no network/subprocess."""
+def _prefer_run_socket(system: System, name: str) -> str:
+    """The path of the daemon socket `name`: under /run/loraham (a systemd daemon) when the socket EXISTS
+    there, else in the folder LHPC gives the daemon it starts (`system.daemon_dir`, LORAHAM_SOCKET_DIR).
+    A local stat only; no network/subprocess."""
     import os
     import stat as _stat
+    run = f"/run/loraham/{name}"
     try:
-        return run if _stat.S_ISSOCK(os.stat(run).st_mode) else tmp
+        if _stat.S_ISSOCK(os.stat(run).st_mode):
+            return run
     except OSError:
-        return tmp
+        pass
+    return f"{system.daemon_dir}/{name}"
 
 
 # radio_start.socket_key's "" (ledger L27): a hardware list exists and does not name one radio for the band.
@@ -178,16 +180,16 @@ def _valid_key(key) -> bool:
     return known_bands.is_known(key) or commands.is_rid(key)
 
 
-def conf_socket(band: str) -> str:
+def conf_socket(system: System, band: str) -> str:
     """The daemon CONF socket path for a VALIDATED key: a radio id r1..r99 (stage L5: that radio's own
     `loraconf-<rid>.sock`, W3-1) or a band 433/868 (a 0.13.x daemon's `loraconf<band>.sock`, which is never
     read as any radio's socket, W3-6). Any other key is refused, so a direct caller can never construct an
-    arbitrary path. Each path prefers /run/loraham, else /tmp (W3-3)."""
+    arbitrary path. Each path prefers /run/loraham, else the daemon folder of `system` (W3-3)."""
     if commands.is_rid(band):
-        return _prefer_run_socket(f"/run/loraham/loraconf-{band}.sock", f"/tmp/loraconf-{band}.sock")
+        return _prefer_run_socket(system, f"loraconf-{band}.sock")
     if not known_bands.is_known(band):
         raise InvalidBand(f"invalid band {band!r} (allowed: {', '.join(known_bands.ALL)}, or a radio id r1..r99)")
-    return _prefer_run_socket(f"/run/loraham/loraconf{band}.sock", f"/tmp/loraconf{band}.sock")
+    return _prefer_run_socket(system, f"loraconf{band}.sock")
 
 
 # The daemon's frequency validation is `parse_float_exact() && f > 0` and it delegates
@@ -205,7 +207,7 @@ def _query(system: System, band: str, command: bytes, prefix: str) -> dict[str, 
     `parse_conf_reply` — a hostile/garbled daemon socket can never make us parse an
     unbounded reply or hang."""
     return parse_conf_reply(
-        system.unix.request(conf_socket(band), command, _READ_TIMEOUT, _MAX), prefix)
+        system.unix.request(conf_socket(system, band), command, _READ_TIMEOUT, _MAX), prefix)
 
 
 def parse_conf_reply(raw: bytes, prefix: str) -> dict[str, str]:
@@ -255,7 +257,7 @@ def read_socket_line(system: System, band: str, command: bytes = b"GET STATUS\n"
     if not command.startswith(b"GET "):          # defence in depth: this monitor never writes
         return ""
     try:
-        raw = system.unix.request(conf_socket(band), command, _READ_TIMEOUT, _MAX)
+        raw = system.unix.request(conf_socket(system, band), command, _READ_TIMEOUT, _MAX)
     except OSError:
         return ""
     if not raw or len(raw) >= _MAX:               # empty, or hit the read cap -> untrusted
@@ -314,7 +316,7 @@ def read_radio(system: System, band: str, status: dict) -> dict[str, str]:
     if "RADIOERR" not in status or not _valid_key(band):
         return {}
     try:
-        raw = system.unix.request(conf_socket(band), b"GET RADIO\n", _READ_TIMEOUT, _MAX)
+        raw = system.unix.request(conf_socket(system, band), b"GET RADIO\n", _READ_TIMEOUT, _MAX)
     except OSError:                                # TimeoutError included
         return {}
     if b"\n" not in raw:                           # no complete first line: a cut reply (e.g. FREQ=433.1 of 433.175)
@@ -623,7 +625,7 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     if not _valid_key(band):
         return False, False, NO_SOCKET if band == "" else f"invalid band {band!r}"
     key, value = key.upper(), canonical_value(key, value).upper()   # the validated token, canonical
-    sock = conf_socket(band)                     # band already validated above
+    sock = conf_socket(system, band)                     # band already validated above
     try:
         ack, why = _ack(system.unix.request(sock, f"SET {key}={value}\n".encode(), _READ_TIMEOUT,
                                             _MAX))

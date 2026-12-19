@@ -72,7 +72,7 @@ def test_k8_the_started_tnc_of_kiss_at_r2_runs_on_r2s_band_and_sockets(tmp_path,
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2_868))
     (tmp_path / "src" / "loraham-kiss-tnc").mkdir(parents=True)
     (tmp_path / "src" / "loraham-kiss-tnc" / "loraham-kiss-tnc").write_text("#bin")
-    ready = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
+    ready = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
     svc = ControllerService(system=FakeSystem(unix_replies=ready).system, paths=Paths(runtime_root=tmp_path))
     assert svc.bootstrap(apply=True).ok and svc.set_operator_identity(callsign="XX0XXA").ok
     spawned = []

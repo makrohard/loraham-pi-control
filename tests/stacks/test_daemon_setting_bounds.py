@@ -36,7 +36,7 @@ def test_freq_accepts_valid_domain(good):
 @pytest.mark.parametrize("bad", ["", "999", "433f", "../../etc/x", "433\n", "both"])
 def test_conf_socket_refuses_invalid_band(bad):
     with pytest.raises(dc.InvalidBand):
-        dc.conf_socket(bad)
+        dc.conf_socket(FakeSystem().system, bad)
     assert known_bands.is_known(bad) is False
 
 
@@ -59,7 +59,7 @@ def test_daemon_set_service_validates_its_radio(tmp_path):
 # --- confirmed vs sent-but-unconfirmable ------------------------------------
 
 def test_confirmable_key_reports_applied(tmp_path):
-    sys = FakeSystem(unix_replies={dc.conf_socket("r1"): b"STATUS TXMODE=DIRECT\n"}).system
+    sys = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS TXMODE=DIRECT\n"}).system
     svc = ControllerService(system=sys, paths=Paths(runtime_root=tmp_path))
     r = svc.daemon_set("r1", "TXMODE", "DIRECT", apply=True)
     assert r.ok and r.data.get("confirmed") is True and "applied (confirmed)" in r.summary
@@ -68,7 +68,7 @@ def test_confirmable_key_reports_applied(tmp_path):
 def test_unconfirmable_radio_param_is_sent_not_applied(tmp_path):
     # FREQ is accepted by the chip but not echoed by any GET: it must be "SENT
     # (unconfirmed)", never "applied", and the confirmed flag must be False.
-    sys = FakeSystem(unix_replies={dc.conf_socket("r1"): b"STATUS TXMODE=MANAGED\n"}).system
+    sys = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS TXMODE=MANAGED\n"}).system
     svc = ControllerService(system=sys, paths=Paths(runtime_root=tmp_path))
     r = svc.daemon_set("r1", "FREQ", "433.775", apply=True)
     assert r.ok and r.data.get("confirmed") is False
@@ -143,7 +143,8 @@ def test_service_refuses_out_of_range_power_for_an_sx127x_board(tmp_path, setup,
     # like 0 (`tests/stacks/test_high_power.py` has the permission rows).
     status = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXREADY=1 "
               b"HIGHPOWER=0 CHIPFAMILY=SX127x\n")
-    fs = FakeSystem(unix_replies={dc.conf_socket({"433": "r1", "868": "r2"}[band]): status})
+    rid = {"433": "r1", "868": "r2"}[band]
+    fs = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{rid}.sock": status})
     svc = ControllerService(system=fs.system, paths=p)
     assert svc.radio_chip_family({"433": "r1", "868": "r2"}[band]) == "sx127x"
     r = svc.daemon_set({"433": "r1", "868": "r2"}[band], "POWER", rejected, apply=True)

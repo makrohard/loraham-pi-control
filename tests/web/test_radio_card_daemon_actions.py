@@ -207,7 +207,7 @@ def test_a_running_daemon_keeps_its_card_while_its_stick_is_unplugged(tmp_path, 
     radios_fixture.write(tmp_path, (radios_fixture.RADIOS[0], radios.Radio("r2", "stick", "meshstick-1262", "868",
                                                                           usb_serial="MSTICK01")))
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
-    fs = FakeSystem(unix_replies={"/tmp/loraconf-r2.sock": _READY})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r2.sock": _READY})
     doc = parse(web(system=fs.system).get("/").get_data(as_text=True))
     card = doc.find("div", class_="radio-col", **{"data-radio-rid": "r2"})[0]
     assert doc.within(card).by_id("rd-badge-r2").text.strip() == "daemon READY"
@@ -244,7 +244,7 @@ def test_a_cards_daemon_log_and_occupied_badge_are_its_radios(tmp_path, monkeypa
     # card's "Daemon log" is gone, L12); REMOVALS row 11: an occupied badge names the radio's state, as the band card did.
     _box(tmp_path)
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
-    fs = FakeSystem(unix_replies={"/tmp/loraconf-r2.sock": _READY.replace(b"RADIO=READY", b"RADIO=FAILED")})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r2.sock": _READY.replace(b"RADIO=READY", b"RADIO=FAILED")})
     daemon_record("r2", "868")
     (tmp_path / "logs").mkdir(exist_ok=True)
     for name in ("start-loraham-daemon-868-r2.log", "start-loraham-daemon-433-r1.log"):   # r1's is newer: never picked
@@ -267,7 +267,7 @@ def test_the_daemon_pill_text_is_one_mapping_for_the_page_and_its_poll(tmp_path,
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
     for reply, label in ((_READY, "daemon READY"), (_READY.replace(b"RADIO=READY", b"RADIO=FAILED"), "daemon (FAILED)"),
                          (_READY.replace(b"RADIO=READY ", b""), "daemon (NOT READY)"), (None, "daemon offline")):
-        fs = FakeSystem(unix_replies={"/tmp/loraconf-r2.sock": reply} if reply else {})
+        fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r2.sock": reply} if reply else {})
         c = web(system=fs.system)
         badge = parse(c.get("/").get_data(as_text=True)).by_id("rd-badge-r2").text.strip()
         assert (badge, c.get("/api/daemon/r2").get_json()["label"]) == (label, label)
@@ -276,7 +276,7 @@ def test_the_daemon_pill_text_is_one_mapping_for_the_page_and_its_poll(tmp_path,
 def test_the_hardware_list_shows_each_radios_daemon_badge_as_home_does(tmp_path, web):
     # W301: the daemon status back on each Hardware-list row, rendered by Home's own badge macro.
     _box(tmp_path)
-    fs = FakeSystem(unix_replies={"/tmp/loraconf-r2.sock": _READY.replace(b"RADIO=READY", b"RADIO=FAILED")})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r2.sock": _READY.replace(b"RADIO=READY", b"RADIO=FAILED")})
     c = web(system=fs.system)
     doc = parse(c.get("/hardware").get_data(as_text=True))
     rows = {r["data-rid"]: r for r in doc.find("tr", class_="hwrow")}
@@ -294,6 +294,6 @@ def test_a_band_card_without_a_radio_list_shows_its_daemons_badge(tmp_path, monk
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
     for state, label, cls in ((b"READY", "daemon READY", "badge-running"),
                               (b"FAILED", "daemon (FAILED)", "badge-degraded")):
-        fs = FakeSystem(unix_replies={"/tmp/loraconf433.sock": b"STATUS RADIO=" + state + b" TX=0 TXMODE=MANAGED\n"})
+        fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=" + state + b" TX=0 TXMODE=MANAGED\n"})
         badge = parse(web(system=fs.system).get("/").get_data(as_text=True)).by_id("rd-badge-433")
         assert (badge.text.strip(), cls in badge.classes) == (label, True)

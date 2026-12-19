@@ -13,7 +13,7 @@ SAVED = {"ok": True, "summary": "Config saved for 'chat'.", "data_keys": [],
 
 def chat_svc(root, running=False):
     # K6: a running instance is told by its own token (instances._token: chat@r1's --data-socket)
-    cmd = {555: ["loraham_chat", "--data-socket", "/tmp/lora-r1.sock"]} if running else {}
+    cmd = {555: ["loraham_chat", "--data-socket", "/fake/state/loraham/lora-r1.sock"]} if running else {}
     svc = ControllerService(system=FakeSystem(cmdlines_data=cmd).system,
                             paths=Paths(runtime_root=root))
     seeded = svc.bootstrap(apply=True)

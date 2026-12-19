@@ -276,8 +276,8 @@ def test_logs_reads_the_radios_start_log(tmp_path):
 
 
 def test_tx_test_send_failure_is_handled(tmp_path):
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATS TXOK=0\n"},
-                      unix_errors={"/tmp/lora-r1.sock": "broken pipe"})   # r1: 433 on the baseline list
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATS TXOK=0\n"},
+                      unix_errors={"/fake/state/loraham/lora-r1.sock": "broken pipe"})   # r1: 433 on the baseline list
     res = _life(fake.system, tmp_path).run_daemon_tx_test("433", "X")
     assert not res.ok and "send failed" in res.detail
 
@@ -320,8 +320,8 @@ def test_tx_test_sends_and_counts_on_the_bands_radio(tmp_path, monkeypatch):
     system.unix = StatefulUnix()
     res = _life(system, tmp_path).run_daemon_tx_test("433", "LHPC TX TEST")
     assert res.ok and (res.txok_before, res.txok_after) == (0, 1)
-    assert ("send", "/tmp/lora-r1.sock") in seen
-    assert {p for _k, p in seen} == {"/tmp/lora-r1.sock", "/tmp/loraconf-r1.sock"}, seen
+    assert ("send", "/fake/state/loraham/lora-r1.sock") in seen
+    assert {p for _k, p in seen} == {"/fake/state/loraham/lora-r1.sock", "/fake/state/loraham/loraconf-r1.sock"}, seen
 
 
 # --- quiet-step announce preamble + per-step-kind log discoverability ---------------

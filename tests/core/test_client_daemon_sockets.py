@@ -6,7 +6,7 @@ resolved argv carries its instance's socket paths, each under its own option, as
 Measured at the release before L5 (INTERFACE-B4-v8 §4): chat's `--data-socket` is the daemon's raw socket and
 the KISS TNC's is the framed one; both carry `--conf-socket`. The expected paths are literal strings
 (socket directory `/tmp`, manifest LORAHAM_SOCKET_DIR); this file imports no radios module, so on the release
-before L5 the assertions fail by behaviour (the band paths `/tmp/lora433.sock` …).
+before L5 the assertions fail by behaviour (the band paths `/fake/state/loraham/lora433.sock` …).
 
 Not here: graywolf is not a daemon client (it speaks KISS over TCP to the TNC; B4-D4). voice, voice-cli,
 kiss-serial, the MeshCom bridge and the MeshCore node get their pairs when their pins land (INTERFACE §4).

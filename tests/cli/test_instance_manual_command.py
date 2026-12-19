@@ -3,7 +3,7 @@ instance's own: chat@r2's start plan names r2's daemon sockets, never the band's
 import radios_fixture
 from radios_fixture import R1, R2
 
-READY = {f"/tmp/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
+READY = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS RADIO=READY ID={r} BOUND=- TXMODE=MANAGED\n".encode() for r in ("r1", "r2")}
 
 
 def test_an_instances_start_plan_names_its_own_radios_sockets(box, monkeypatch, capsys):

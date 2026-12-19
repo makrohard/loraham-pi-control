@@ -427,7 +427,7 @@ def test_g1_w2_3_an_interactive_app_shows_on_its_instances_card(tmp_path, web):
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem
     _two_433(tmp_path)
-    ready = {f"/tmp/loraconf-{r}.sock": f"STATUS ID={r} RADIO=READY TX=0 TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
+    ready = {f"/fake/state/loraham/loraconf-{r}.sock": f"STATUS ID={r} RADIO=READY TX=0 TXMODE=MANAGED\n".encode() for r in ("r1", "r3")}
 
     def svc():          # chat runs (two radios on a band have no band daemon view, so a marker alone shows nothing)
         return ControllerService(system=FakeSystem(unix_replies=ready, cmdlines_data={300: ["loraham_chat"]}).system,

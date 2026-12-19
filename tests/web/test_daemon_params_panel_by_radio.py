@@ -24,7 +24,7 @@ def box(web, tmp_path, csrf):
     text = (tmp_path / "config" / "radios.toml").read_text()
     (tmp_path / "config" / "radios.toml").write_text('retired = ["r9"]\n' + text)      # a reserved id (DEC-W39)
     assert radios.load(Paths(runtime_root=tmp_path)).retired == ("r9",)
-    fake = FakeSystem(unix_replies={f"/tmp/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
+    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
     c = web(system=fake.system)
     token = csrf(c, "/stacks?dp=daemon")
 
@@ -99,8 +99,8 @@ def test_the_panel_shows_each_radios_own_values_and_every_radio_to_choose(box):
 def test_apply_for_one_radio_sets_that_radios_daemon_only(box):
     _c, post, fake, _tmp_path = box
     post("/stacks/daemon/daemon-params/apply", radio="r2", dp_FREQ="433.600")
-    assert {path for path, _payload in fake.sent} == {"/tmp/loraconf-r2.sock"}
-    assert ("/tmp/loraconf-r2.sock", b"SET FREQ=433.600\n") in fake.sent
+    assert {path for path, _payload in fake.sent} == {"/fake/state/loraham/loraconf-r2.sock"}
+    assert ("/fake/state/loraham/loraconf-r2.sock", b"SET FREQ=433.600\n") in fake.sent
 
 
 @pytest.mark.parametrize("path", ["/stacks/daemon/daemon-params", "/stacks/daemon/daemon-params/apply",
@@ -143,8 +143,8 @@ def test_apply_for_a_radio_without_a_band_uses_the_radios_band(tmp_path):
     # rid alone: the radio's own band decides the values (868's defaults for an 868 radio), never the first band's.
     from lhpc.core.services import ControllerService
     radios_fixture.write(tmp_path, (*ROWS, radios.Radio("r3", "c", "meshstick-1262", "868", usb_serial="MS654321")))
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r3.sock": STATUS.format("r3").encode()})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r3.sock": STATUS.format("r3").encode()})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     svc.apply_daemon_params("daemon", rid="r3")
     freq = [p.partition(b"=")[2] for _path, p in fake.sent if p.partition(b"=")[0] == b"SET FREQ"]
-    assert {path for path, _p in fake.sent} == {"/tmp/loraconf-r3.sock"} and freq and b"433" not in freq[0]
+    assert {path for path, _p in fake.sent} == {"/fake/state/loraham/loraconf-r3.sock"} and freq and b"433" not in freq[0]

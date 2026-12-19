@@ -12,7 +12,6 @@ import radios_fixture
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
-from lhpc.core import daemon_control as dc
 from lhpc.core import radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -27,7 +26,7 @@ _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=-90 RXR
 def box(web, tmp_path):
     radios_fixture.write(tmp_path, ROWS)
     cfgmod.update_stack_config(Paths(runtime_root=tmp_path), "chat", {"file_call": "DL2XYZ"})
-    svc = ControllerService(system=FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r3")}).system,
+    svc = ControllerService(system=FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in ("r1", "r3")}).system,
                             paths=Paths(runtime_root=tmp_path))
     return web(service_factory=lambda: svc), tmp_path
 

@@ -14,7 +14,7 @@ import pytest
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 
-FORMS = [f"{d}/{name}" for d in ("/tmp", "/run/loraham") for b in ("433", "868")
+FORMS = [f"{d}/{name}" for d in ("/fake/state/loraham", "/run/loraham") for b in ("433", "868")
          for name in (f"lora{b}.sock", f"lora{b}f.sock", f"loraconf{b}.sock")]
 
 
@@ -79,7 +79,7 @@ def test_canary_a_faked_band_socket_under_a_list_is_a_hit(tmp_path, sock, kind):
     guard.expect_hit(sock)                                 # and the teardown agrees
 
 
-SOCK = "/tmp/loraconf433.sock"
+SOCK = "/fake/state/loraham/loraconf433.sock"
 
 
 def test_canary_a_reply_given_to_one_payload_only_is_a_hit(tmp_path):
@@ -111,12 +111,12 @@ def test_canary_a_list_in_a_runtime_root_outside_tmp_path_counts(tmp_path_factor
     root = tmp_path_factory.mktemp("elsewhere")
     _list(root)
     Paths(runtime_root=root)
-    FakeSystem(unix_replies={"/tmp/loraconf433.sock": b"STATUS RADIO=READY\n"}).system
-    assert guard.hits(None) == ["/tmp/loraconf433.sock"]
-    guard.expect_hit("/tmp/loraconf433.sock")
+    FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=READY\n"}).system
+    assert guard.hits(None) == ["/fake/state/loraham/loraconf433.sock"]
+    guard.expect_hit("/fake/state/loraham/loraconf433.sock")
 
 
-@pytest.mark.parametrize("sock", ["/tmp/loraconf433.sock", "/tmp/lora868f.sock"])
+@pytest.mark.parametrize("sock", ["/fake/state/loraham/loraconf433.sock", "/fake/state/loraham/lora868f.sock"])
 def test_control_without_a_list_a_band_socket_is_no_hit(tmp_path, sock):
     FakeSystem(unix_replies={sock: b"STATUS RADIO=READY\n"}).system
     assert _Serving(serve=(sock,)).system.unix.request(sock, b"GET STATUS\n", 1.0, 64) == b"OK\n"
@@ -125,9 +125,9 @@ def test_control_without_a_list_a_band_socket_is_no_hit(tmp_path, sock):
 
 def test_control_the_radios_own_sockets_under_a_list_are_no_hit(tmp_path):
     _list(tmp_path)
-    FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY\n"}).system
-    _Serving(serve=("/tmp/loraconf-r1.sock",)).system.unix.request("/tmp/loraconf-r1.sock", b"GET STATUS\n", 1.0, 64)
-    _Accepting(serve=("/tmp/lora-r1.sock",)).system.unix.send("/tmp/lora-r1.sock", b"frame", 1.0)
+    FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY\n"}).system
+    _Serving(serve=("/fake/state/loraham/loraconf-r1.sock",)).system.unix.request("/fake/state/loraham/loraconf-r1.sock", b"GET STATUS\n", 1.0, 64)
+    _Accepting(serve=("/fake/state/loraham/lora-r1.sock",)).system.unix.send("/fake/state/loraham/lora-r1.sock", b"frame", 1.0)
     base = FakeSystem().system.unix                        # replies b"" everywhere, accepts every send: no answer
     assert base.request(SOCK, b"GET STATUS\n", 1.0, 64) == b"" and base.send(SOCK, b"frame", 1.0) is None
     assert guard.hits(tmp_path) == []
@@ -142,11 +142,11 @@ def test_control_an_empty_declared_reply_is_no_answer(tmp_path):
 
 def test_control_a_fake_never_handed_to_the_product_is_not_judged(tmp_path):
     _list(tmp_path)
-    FakeSystem(unix_replies={"/tmp/loraconf433.sock": b"STATUS RADIO=READY\n"})
+    FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=READY\n"})
     assert guard.hits(tmp_path) == []
 
 
-HIT = ["/tmp/loraconf433.sock"]
+HIT = ["/fake/state/loraham/loraconf433.sock"]
 
 
 DECOY = "tests/stacks/test_daemon_readiness.py::test_verify_band_up_reads_the_bands_radio[0.0]"
@@ -155,13 +155,13 @@ DECOY = "tests/stacks/test_daemon_readiness.py::test_verify_band_up_reads_the_ba
 @pytest.mark.parametrize("found,expected,nodeid,fails", [
     (HIT, set(), "tests/web/test_x.py::test_y", True),                                  # an unnamed hit
     (HIT, set(), DECOY, False),                                                         # the named test, its socket
-    (["/tmp/lora433.sock"], set(), DECOY, True),                                        # the named test, another socket
+    (["/fake/state/loraham/lora433.sock"], set(), DECOY, True),                                        # the named test, another socket
     (HIT, set(), DECOY[:-5], True),                                                     # a prefix of a named test
     (HIT, set(), DECOY.replace("[0.0]", "[9.9]"), True),                                # another case of it
     ([], set(), "tests/web/test_x.py::test_y", False),                                  # no hit
     (HIT, set(HIT), "tests/web/test_x.py::test_y", False),                              # a canary's expected hit
     ([], set(HIT), "tests/web/test_x.py::test_y", True),                                # a canary that saw nothing
-    (HIT + ["/tmp/lora433.sock"], set(HIT), "tests/web/test_x.py::test_y", True),       # one more than expected
+    (HIT + ["/fake/state/loraham/lora433.sock"], set(HIT), "tests/web/test_x.py::test_y", True),       # one more than expected
 ])
 def test_the_teardown_verdict(found, expected, nodeid, fails):
     assert bool(guard.verdict(found, expected, nodeid)) is fails

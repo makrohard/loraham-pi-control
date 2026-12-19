@@ -11,7 +11,6 @@ import pytest
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
-from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -30,7 +29,7 @@ def _client(web, tmp_path, radios=False, installed=()):
     if radios:
         assert radio_start.setup_radios(p, "uputronics")[0]
         cfgmod.save_hardware_setup(p, "uputronics")
-        fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")})
+        fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in ("r1", "r2")})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc
 

@@ -5,7 +5,6 @@ import pytest
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
-from lhpc.core import daemon_control as dc
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 
@@ -26,7 +25,7 @@ def _client(web, tmp_path, setup, status):
     from lhpc.core import radio_start
     assert radio_start.setup_radios(p, setup)[0]        # S2: the list `lhpc hardware <setup>` writes decides the board
     cfgmod.save_hardware_setup(p, setup)
-    fs = FakeSystem(unix_replies={dc.conf_socket(r): status for r in ("r1", "r2")})
+    fs = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": status for r in ("r1", "r2")})
     return web(system=fs.system, paths=p), p
 
 
@@ -76,7 +75,7 @@ def _radio_page(web, tmp_path, model, status):
 
     from lhpc.core import radios
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", model, "433", **({"ce": "ce0"} if model == "uputronics" else {})),))
-    fs = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": status.replace(b"STATUS ", b"STATUS ID=r1 BOUND=- ", 1)})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": status.replace(b"STATUS ", b"STATUS ID=r1 BOUND=- ", 1)})
     return parse(web(system=fs.system, paths=Paths(runtime_root=tmp_path)).get("/hardware/radio/r1").get_data(as_text=True))
 
 

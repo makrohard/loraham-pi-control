@@ -66,8 +66,8 @@ def _status(rid, band):
     return {"RADIO": "READY", "ID": rid, "BOUND": "-", "BAND": band, "TXMODE": "DIRECT", "POWER": "10"}
 
 
-RID_SOCKETS = {"/tmp/loraconf-r1.sock": ("r1", "433"), "/tmp/loraconf-r2.sock": ("r2", "868")}
-BAND_SOCKETS = {"/tmp/loraconf433.sock": ("-", "433"), "/tmp/loraconf868.sock": ("-", "868")}   # 0.13.x: never used
+RID_SOCKETS = {"/fake/state/loraham/loraconf-r1.sock": ("r1", "433"), "/fake/state/loraham/loraconf-r2.sock": ("r2", "868")}
+BAND_SOCKETS = {"/fake/state/loraham/loraconf433.sock": ("-", "433"), "/fake/state/loraham/loraconf868.sock": ("-", "868")}   # 0.13.x: never used
 
 
 def _apply(tmp_path, rows, legacy, rid, *, sockets=RID_SOCKETS, raw=None, target="daemon"):
@@ -95,8 +95,8 @@ def _pair(dp433=(("CADWAIT", "100"),), dp868=(("CADWAIT", "300"),), band="868"):
     return [R("r1", "a", "uputronics", "433", ce="ce0", dp=dp433), R("r2", "b", "uputronics", band, ce="ce1", dp=dp868)]
 
 
-@pytest.mark.parametrize("rid,sock,row", [("r1", "/tmp/loraconf-r1.sock", "100"),
-                                          ("r2", "/tmp/loraconf-r2.sock", "300")])
+@pytest.mark.parametrize("rid,sock,row", [("r1", "/fake/state/loraham/loraconf-r1.sock", "100"),
+                                          ("r2", "/fake/state/loraham/loraconf-r2.sock", "300")])
 def test_r4_each_radio_gets_its_own_rows_value_and_no_old_band_value(tmp_path, rid, sock, row):
     """RED before the G2 fix: SET CADWAIT=700 / 900 (the stack's own value); DEC-W384az: that value is read nowhere."""
     res, sets = _apply(tmp_path, _pair(), {"dp_433_CADWAIT": "700", "dp_868_CADWAIT": "900"}, rid)
@@ -109,25 +109,25 @@ def test_r8_every_row_param_wins_over_its_legacy_value(tmp_path):
     res, sets = _apply(tmp_path, _pair(dp433=(("CADIDLE", "400"), ("CADWAIT", "200")), dp868=()),
                        {"dp_433_CADWAIT": "700", "dp_433_CADIDLE": "300"}, "r1")
     assert res.ok, (res.summary, res.details)
-    assert sets == [("/tmp/loraconf-r1.sock", "SET CADWAIT=200"), ("/tmp/loraconf-r1.sock", "SET CADIDLE=400")]
+    assert sets == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=200"), ("/fake/state/loraham/loraconf-r1.sock", "SET CADIDLE=400")]
 
 
 def test_r9_a_row_value_equal_to_the_default_still_wins_over_the_legacy_value(tmp_path):
     """RED before the fix: SET CADWAIT=700."""
     res, sets = _apply(tmp_path, _pair(dp433=(("CADWAIT", "1500"),), dp868=()), {"dp_433_CADWAIT": "700"}, "r1")
     assert res.ok, (res.summary, res.details)
-    assert sets == [("/tmp/loraconf-r1.sock", "SET CADWAIT=1500"), ("/tmp/loraconf-r1.sock", "SET CADIDLE=250")]
+    assert sets == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=1500"), ("/fake/state/loraham/loraconf-r1.sock", "SET CADIDLE=250")]
 
 
 def test_w384az_an_old_band_value_alone_is_not_sent_the_default_is(tmp_path):
     """DEC-W384az: a row without dp_* and only an old dp_433_* in daemon.toml: the default goes, never 700."""
     res, sets = _apply(tmp_path, _pair(dp433=(), dp868=()), {"dp_433_CADWAIT": "700"}, "r1")
     assert res.ok, (res.summary, res.details)
-    assert sets == [("/tmp/loraconf-r1.sock", "SET CADWAIT=1500"), ("/tmp/loraconf-r1.sock", "SET CADIDLE=250")]
+    assert sets == [("/fake/state/loraham/loraconf-r1.sock", "SET CADWAIT=1500"), ("/fake/state/loraham/loraconf-r1.sock", "SET CADIDLE=250")]
 
 
-@pytest.mark.parametrize("rid,sock,row", [("r1", "/tmp/loraconf-r1.sock", "100"),
-                                          ("r2", "/tmp/loraconf-r2.sock", "300")])
+@pytest.mark.parametrize("rid,sock,row", [("r1", "/fake/state/loraham/loraconf-r1.sock", "100"),
+                                          ("r2", "/fake/state/loraham/loraconf-r2.sock", "300")])
 def test_r1_control_two_enabled_radios_on_a_band_each_gets_its_own_row(tmp_path, rid, sock, row):
     """CONTROL: two radios on 868; each Apply names its radio and sends that radio's row to its socket alone, never
     the other's and never the 0.13.x band socket (ledger L27, DEC-W27)."""
@@ -135,7 +135,7 @@ def test_r1_control_two_enabled_radios_on_a_band_each_gets_its_own_row(tmp_path,
     rows = [R("r1", "a", "uputronics", "868", ce="ce0", dp=(("CADWAIT", "100"),)),
             R("r2", "b", "uputronics", "868", ce="ce1", dp=(("CADWAIT", "300"),))]
     res, sets = _apply(tmp_path, rows, {"dp_868_CADWAIT": "900"}, rid,
-                       sockets={**BAND_SOCKETS, "/tmp/loraconf-r1.sock": ("r1", "868"), "/tmp/loraconf-r2.sock": ("r2", "868")})
+                       sockets={**BAND_SOCKETS, "/fake/state/loraham/loraconf-r1.sock": ("r1", "868"), "/fake/state/loraham/loraconf-r2.sock": ("r2", "868")})
     assert res.ok, (res.summary, res.details)
     assert sets == [(sock, f"SET CADWAIT={row}"), (sock, "SET CADIDLE=250")]
 
@@ -167,7 +167,7 @@ def test_k1_a_radio_the_list_does_not_hold_is_refused_never_remapped(tmp_path, s
     p = Paths(runtime_root=tmp_path)
     cfgmod.save_hardware_setup(p, setup)
     _write(tmp_path, [_radios().Radio("r1", "b", "uputronics", "868", ce="ce1")])
-    fake = _ConfDaemon(serve={"/tmp/loraconf-r1.sock": _status("r1", "868"), "/tmp/loraconf868.sock": _status("-", "868")})
+    fake = _ConfDaemon(serve={"/fake/state/loraham/loraconf-r1.sock": _status("r1", "868"), "/fake/state/loraham/loraconf868.sock": _status("-", "868")})
     res = ControllerService(system=fake.system, paths=p).apply_daemon_params("daemon", rid="r2")
     assert not res.ok and "r2" in res.summary and "not in the hardware list" in res.summary, res.summary
     assert fake.sent == []
@@ -185,7 +185,7 @@ def test_c57_a_fixed_band_client_has_no_panel_on_a_disabled_or_other_band_radio(
     cfgmod.save_hardware_setup(p, "uputronics")
     R = _radios().Radio
     _write(tmp_path, [R("r1", "a", "uputronics", "433", ce="ce0", enabled=False), R("r2", "b", "uputronics", "868", ce="ce1")])
-    fake = _ConfDaemon(serve={"/tmp/loraconf-r2.sock": _status("r2", "868")})
+    fake = _ConfDaemon(serve={"/fake/state/loraham/loraconf-r2.sock": _status("r2", "868")})
     svc = ControllerService(system=fake.system, paths=p)
     monkeypatch.setattr(radio_start, "radio_clients", lambda s, r, sid: ([], sid == "meshcom"))   # "it runs there"
     assert svc.daemon_params_view("meshcom", rid=rid) == {}
@@ -204,12 +204,12 @@ def test_c57_a_switchable_client_applies_on_the_radio_the_list_serves(tmp_path, 
     p = Paths(runtime_root=tmp_path)
     cfgmod.save_hardware_setup(p, "uputronics")
     _write(tmp_path, [_radios().Radio("r1", "b", "uputronics", "868", ce="ce1")])
-    fake = _ConfDaemon(serve={"/tmp/loraconf-r1.sock": _status("r1", "868")})
+    fake = _ConfDaemon(serve={"/fake/state/loraham/loraconf-r1.sock": _status("r1", "868")})
     svc = ControllerService(system=fake.system, paths=p)
     monkeypatch.setattr(radio_start, "radio_clients", lambda s, r, sid: ([], sid == "kiss"))
     assert svc.daemon_params_view("kiss", rid="r1")["band"] == "868"
     res = svc.apply_daemon_params("kiss", rid="r1")
-    assert res.data["band"] == "868" and fake.sent and {path for path, _v in fake.sent} == {"/tmp/loraconf-r1.sock"}
+    assert res.data["band"] == "868" and fake.sent and {path for path, _v in fake.sent} == {"/fake/state/loraham/loraconf-r1.sock"}
 
 
 @pytest.mark.parametrize("rid", ["r9", "", "433"])

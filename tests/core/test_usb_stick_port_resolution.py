@@ -28,7 +28,7 @@ def _svc(tmp_path, monkeypatch, devices, status=b""):
     radios_fixture.write(tmp_path, (radios.Radio("r1", "low", "loraham", "433"), STICK))
     monkeypatch.setattr(usb_access, "scan", lambda sys_root: Scan(Probe.PRESENT, tuple(devices)))
     monkeypatch.setattr(usb_access, "node_access", lambda *a, **k: Probe.PRESENT)
-    replies = {"/tmp/loraconf-r2.sock": status} if status else {}
+    replies = {"/fake/state/loraham/loraconf-r2.sock": status} if status else {}
     return ControllerService(system=FakeSystem(unix_replies=replies).system, paths=Paths(runtime_root=tmp_path))
 
 

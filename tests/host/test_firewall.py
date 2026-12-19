@@ -1627,7 +1627,7 @@ def _running_kiss(tmp_path):
                        200: ["loraham-kiss-tnc", "--config", "X", *token]},
         listeners=[Listener(family="ipv4", ip="127.0.0.1", port=9001, inode=1)],
         owners={1: 200},
-        unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
+        unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
         paths=Paths(runtime_root=tmp_path))
     _expose_kiss(svc)
     return svc

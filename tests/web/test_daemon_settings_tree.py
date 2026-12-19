@@ -11,7 +11,6 @@ import pytest
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
-from lhpc.core import daemon_control as dc
 from lhpc.core import radio_start, radios
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -28,7 +27,7 @@ def _box(web, tmp_path, live=("r1", "r2"), setup="uputronics", installed=()):
     p = Paths(runtime_root=tmp_path)
     assert radio_start.setup_radios(p, setup)[0]
     cfgmod.save_hardware_setup(p, setup)
-    fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={dc.conf_socket(r): _STATUS for r in live})
+    fs = FakeSystem(paths=seed_installed(tmp_path, *installed), unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in live})
     svc = ControllerService(system=fs.system, paths=p)
     return web(service_factory=lambda: svc), svc, fs
 
@@ -90,7 +89,7 @@ def test_a_page_reads_only_the_selected_radios_daemon(web, tmp_path):
     real = fs.request
     fs.request = lambda path, *a, **k: (paths.append(path), real(path, *a, **k))[1]
     svc.config_view("daemon", rid="r2")
-    assert paths and set(paths) == {dc.conf_socket("r2")}, paths
+    assert paths and set(paths) == {"/fake/state/loraham/loraconf-r2.sock"}, paths
 
 
 def test_live_and_monitor_of_a_radio_whose_daemon_never_answered(web, tmp_path):
@@ -158,7 +157,7 @@ def test_the_daemon_radio_parameters_take_the_settings_radio_without_a_page_radi
     from lhpc.core import radios
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "868", ce="ce1"),
                                     radios.Radio("r2", "b", "uputronics", "433", ce="ce0")))
-    c = web(system=FakeSystem(unix_replies={dc.conf_socket(r): _STATUS for r in ("r1", "r2")}).system,
+    c = web(system=FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _STATUS for r in ("r1", "r2")}).system,
             paths=Paths(runtime_root=tmp_path))
     doc = _doc(c, path)
     s = doc.within(doc.by_id("stack-settings-daemon"))

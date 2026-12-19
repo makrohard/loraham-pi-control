@@ -15,7 +15,7 @@ _CHANNEL_NOSCAN = (b"CHANNEL RADIO=READY BUSY=0 CAD=0 CADSCAN=0 CADSTATE=NOTSCAN
 
 
 def _system_for(band):
-    sock = dc.conf_socket(band)
+    sock = dc.conf_socket(FakeSystem().system, band)
     # FakeSystem returns the same reply per path; STATUS prefix is what read_view
     # checks first, so seed STATUS (the other queries reuse the same map here).
     return FakeSystem(unix_replies={sock: _STATUS})
@@ -46,14 +46,14 @@ def test_read_view_parses_status():
 
 
 def test_read_view_unreachable_on_error():
-    sock = dc.conf_socket("868")
+    sock = "/fake/state/loraham/loraconf868.sock"
     sys = FakeSystem(unix_errors={sock: "no socket"}).system
     view = dc.read_view(sys, "868")
     assert not view.reachable and "unreachable" in view.error
 
 
 def test_apply_set_validates_before_sending():
-    sys = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS SF=12\n"}).system
+    sys = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS SF=12\n"}).system
     ok, _c, _ = dc.apply_set(sys, "433", "SF", "12")
     assert ok
     ok, _c, detail = dc.apply_set(sys, "433", "SF", "99")
@@ -67,7 +67,7 @@ def test_integer_values_are_ascii_decimal_and_sent_canonical():
         assert dc.validate_set("SF", bad) is not None, bad
     assert dc.validate_set("SF", "+10") is None
     assert dc.validate_set("SF", "1" * 5000) == "SF must be an integer in [7, 12]"   # past int()'s digit limit
-    fs = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS SF=10\n"})
+    fs = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS SF=10\n"})
     sent = lambda: [p for _, p in fs.sent]                         # noqa: E731
     ok, _c, _ = dc.apply_set(fs.system, "433", "SF", "010")
     assert ok and sent() == [b"SET SF=10\n"]
@@ -78,7 +78,7 @@ def test_integer_values_are_ascii_decimal_and_sent_canonical():
 def test_apply_set_confirms_via_readback():
     # The daemon acks a SET with OK; confirmation is the read-back — apply_set GETs the field
     # back and confirms the hardware took the value before reporting success.
-    fake = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS TXMODE=DIRECT CADWAIT=1500\n"})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS TXMODE=DIRECT CADWAIT=1500\n"})
     ok, confirmed, detail = dc.apply_set(fake.system, "433", "TXMODE", "DIRECT")
     assert ok and confirmed and "confirmed" in detail
     assert any(p == b"SET TXMODE=DIRECT\n" for _, p in fake.sent)   # the SET was sent
@@ -86,7 +86,7 @@ def test_apply_set_confirms_via_readback():
 
 def test_apply_set_readback_mismatch_is_failure():
     # Daemon reports a different value than we set -> NOT applied (no green banner).
-    fake = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS TXMODE=MANAGED\n"})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS TXMODE=MANAGED\n"})
     ok, confirmed, detail = dc.apply_set(fake.system, "433", "TXMODE", "DIRECT")
     assert not ok and not confirmed and "NOT applied" in detail and "MANAGED" in detail
 
@@ -94,13 +94,13 @@ def test_apply_set_readback_mismatch_is_failure():
 def test_apply_set_radio_param_cannot_be_confirmed():
     # FREQ/SF/etc are applied to the chip but not reported by any GET -> sent, UNCONFIRMED
     # (ok=True but confirmed=False; the caller must never present this as "applied").
-    fake = FakeSystem(unix_replies={dc.conf_socket("433"): b"STATUS TXMODE=MANAGED\n"})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"STATUS TXMODE=MANAGED\n"})
     ok, confirmed, detail = dc.apply_set(fake.system, "433", "SF", "12")
     assert ok and not confirmed and "does not report it back" in detail
 
 
 def test_apply_set_unreachable_socket():
-    err = FakeSystem(unix_errors={dc.conf_socket("868"): "no socket"}).system
+    err = FakeSystem(unix_errors={"/fake/state/loraham/loraconf868.sock": "no socket"}).system
     ok, confirmed, detail = dc.apply_set(err, "868", "TXMODE", "DIRECT")
     assert not ok and not confirmed and "not confirmed" in detail and "no socket" in detail
 
@@ -140,7 +140,7 @@ def test_a_daemon_err_reply_fails_apply_set():
 
 @pytest.mark.safety("daemon-set-truthful")
 def test_a_daemon_err_ack_makes_apply_set_fail():
-    sock = dc.conf_socket("433")
+    sock = "/fake/state/loraham/loraconf433.sock"
     fake = FakeSystem(unix_replies={sock: b"STATUS TXMODE=DIRECT\n"},
                       set_replies={sock: b"ERR INVALID\n"})
     ok, confirmed, detail = dc.apply_set(fake.system, "433", "SF", "12")

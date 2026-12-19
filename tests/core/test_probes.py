@@ -112,8 +112,8 @@ _VALID = (
 
 
 def test_socket_existence_and_type():
-    fake = FakeSystem(sockets={"/tmp/loraconf433.sock"}, paths={"/tmp/plain"})
-    assert probe_socket(fake.system, "/tmp/loraconf433.sock").is_socket
+    fake = FakeSystem(sockets={"/fake/state/loraham/loraconf433.sock"}, paths={"/tmp/plain"})
+    assert probe_socket(fake.system, "/fake/state/loraham/loraconf433.sock").is_socket
     # exists but is not a socket
     p = probe_socket(fake.system, "/tmp/plain")
     assert p.exists and not p.is_socket
@@ -122,8 +122,8 @@ def test_socket_existence_and_type():
 
 
 def test_daemon_status_valid_ready():
-    fake = FakeSystem(unix_replies={"/tmp/loraconf433.sock": _VALID})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf433.sock")
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": _VALID})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf433.sock")
     assert ds.reachable and ds.ready
     assert ds.radio == "READY" and ds.tx_mode == "DIRECT"
     assert ds.fields["CADWAIT"] == "1500"
@@ -131,28 +131,28 @@ def test_daemon_status_valid_ready():
 
 def test_daemon_status_radio_failed_is_not_ready():
     reply = b"STATUS RADIO=FAILED TX=0 TXMODE=MANAGED\n"
-    fake = FakeSystem(unix_replies={"/tmp/loraconf868.sock": reply})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf868.sock")
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf868.sock": reply})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf868.sock")
     assert ds.reachable and not ds.ready and ds.radio == "FAILED"
 
 
 def test_daemon_status_connection_failure():
-    fake = FakeSystem(unix_errors={"/tmp/loraconf433.sock": "timed out"})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf433.sock")
+    fake = FakeSystem(unix_errors={"/fake/state/loraham/loraconf433.sock": "timed out"})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf433.sock")
     assert not ds.reachable and not ds.ready
     assert "timed out" in ds.evidence["error"]
 
 
 def test_daemon_status_malformed_response():
-    fake = FakeSystem(unix_replies={"/tmp/loraconf433.sock": b"garbage not a status\n"})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf433.sock")
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b"garbage not a status\n"})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf433.sock")
     assert not ds.reachable and not ds.ready
     assert "malformed" in ds.evidence["error"]
 
 
 def test_daemon_status_empty_response():
-    fake = FakeSystem(unix_replies={"/tmp/loraconf433.sock": b""})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf433.sock")
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": b""})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf433.sock")
     assert not ds.reachable and "empty" in ds.evidence["error"]
 
 
@@ -164,8 +164,8 @@ def test_daemon_status_rejects_a_capped_or_overtokenized_reply(reply):
     """The status probe uses the ONE bounded CONF parser: a reply that reached the 4 KiB read
     cap, or carries more tokens than a daemon ever sends, is garbled or hostile — never a
     "ready" radio, only degraded evidence (no exception)."""
-    fake = FakeSystem(unix_replies={"/tmp/loraconf433.sock": reply})
-    ds = probe_daemon_status(fake.system, "/tmp/loraconf433.sock")
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf433.sock": reply})
+    ds = probe_daemon_status(fake.system, "/fake/state/loraham/loraconf433.sock")
     assert not ds.reachable and not ds.ready and ds.radio == ""
     assert "malformed" in ds.evidence["error"]
 

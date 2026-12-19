@@ -27,7 +27,7 @@ def _conf(tmp_path, rid="r1"):
 
 def _svc(tmp_path, rows=(R1,)):
     radios_fixture.write(tmp_path, rows)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n"})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n"})
     return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)), fake
 
 
@@ -142,7 +142,7 @@ def test_kiss_on_the_meshstick_takes_21_and_22_into_its_file(box, tmp_path, monk
     # test_high_power's Meshstick start preflight)
     from lhpc.adapters.cli import main as cli
     from radios_fixture import INSTANCE_READY, R2_868, R3
-    monkeypatch.setitem(INSTANCE_READY, "/tmp/loraconf-r3.sock",
+    monkeypatch.setitem(INSTANCE_READY, "/fake/state/loraham/loraconf-r3.sock",
                         b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED HIGHPOWER=1 CHIPFAMILY=SX1262\n")
     run = box((R1, R2_868, dataclasses.replace(R3, high_power=True, high_power_band="868")), ports=(8267,))
     assert cli.ControllerService().save_daemon_params("kiss", {"POWER": power}, rid="r3").ok

@@ -19,7 +19,7 @@ def _reload(page):
 
 
 def test_the_card_is_a_collapsible_box_open_by_default(flask_page):
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
     s = page.evaluate("""() => { const card = document.getElementById('radio-r3'), box = document.getElementById('radiobox-r3');
       return {parent: box.parentElement === card, rid: card.dataset.radioRid, band: card.dataset.radioBand, open: box.open,
               summary: [...box.querySelector(':scope > summary').children].map(e => e.id || e.tagName),
@@ -29,7 +29,7 @@ def test_the_card_is_a_collapsible_box_open_by_default(flask_page):
 
 
 def test_the_stored_choice_and_the_reload_snapshot(flask_page):
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
     page.locator("#radiobox-r3 > summary").click()                                  # the operator closes it
     page.wait_for_function("() => localStorage.getItem('lhpc:radiobox-r3') === '0'")
     _reload(page)
@@ -49,7 +49,7 @@ def test_the_stored_choice_and_the_reload_snapshot(flask_page):
 
 def test_a_collapsed_card_keeps_polling_and_its_pill_live(flask_page):
     api = {"/api/daemon/r3": _reply("daemon READY")}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     page.locator("#radiobox-r3 > summary").click()
     assert _open(page) is False
     for label in ("daemon (FAILED)", "daemon READY"):
@@ -61,7 +61,7 @@ def test_a_collapsed_card_keeps_polling_and_its_pill_live(flask_page):
 
 def test_the_cards_summary_keeps_the_phone_header_inset(flask_page):
     # the phone rule's .7rem side padding (was on the card <header>) applies to the radio card's summary
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _reply("daemon READY")})
     pad = """() => { const s = getComputedStyle(document.querySelector('#radiobox-r3 > summary'));
       return [s.paddingLeft, s.paddingRight, parseFloat(getComputedStyle(document.documentElement).fontSize)]; }"""
     page.set_viewport_size({"width": 390, "height": 900})

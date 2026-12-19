@@ -41,7 +41,7 @@ def _kiss_box(tmp_path, step):
     (tmp_path / "src" / "loraham-kiss-tnc" / "loraham-kiss-tnc").write_text("#bin")
     radios_fixture.write(tmp_path)
     sys_ = FakeSystem(listeners=[Listener(family="ipv4", ip="127.0.0.1", port=8001, inode=1)],
-                      unix_replies=radios_fixture.by_radio({"/tmp/loraconf-r1.sock":
+                      unix_replies=radios_fixture.by_radio({"/fake/state/loraham/loraconf-r1.sock":
                                                             b"STATUS RADIO=READY TXMODE=MANAGED\n"})).system
     return ControllerService(system=sys_, paths=Paths(runtime_root=tmp_path), manifest_path=mf)
 

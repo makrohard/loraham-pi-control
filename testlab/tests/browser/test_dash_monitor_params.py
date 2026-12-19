@@ -43,7 +43,7 @@ def _step(page, api, status, expect, radio=None, pill=("RX", "badge txpill badge
 
 def test_the_monitor_structure_and_its_params_line(flask_page):
     api = {"/api/daemon/r3": dict(_BASE, status=_OLD)}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     s = page.evaluate(_STRUCT, "r3")
     assert s["pill"] and not s["tx"] and not s["cadwait"], s
     assert s["rows"] == [["Radio", "TX mode"], ["Uptime", "Packet RSSI"], ["CAD state", "CAD RSSI"], ["RX pkts", "TX ok / err"]], s
@@ -55,7 +55,7 @@ def test_the_monitor_structure_and_its_params_line(flask_page):
 
 def test_the_pill_and_the_params_follow_the_poll(flask_page):
     api = {"/api/daemon/r3": dict(_BASE, status=_OLD)}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     tx = ("TX", "badge txpill tx-on")
     _step(page, api, dict(_OLD, SYNC="0x34", FREQ="433.180"), ("433.180", "17", "-", "12", "-"), pill=tx)  # older daemon:
     #                                                   STATUS, BW/SYNC "-" (its own FREQ: never the load-time state)
@@ -82,7 +82,7 @@ def _next_poll(page, rid):
 
 def test_only_homes_poll_asks_for_the_radio_values(flask_page):
     api = {"/api/daemon/r3": dict(_BASE, status=_NEW, radio=_GOT)}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     assert _next_poll(page, "r3") == {"radio": ["1"]}
     page.goto(urlsplit(page.url)._replace(path="/hardware", query="", fragment="").geturl(), wait_until="load")
     assert page.locator("#rd-freq-r3").count() == 0 and _next_poll(page, "r3") == {}
@@ -93,7 +93,7 @@ def test_the_five_groups_fit_a_narrow_card(flask_page):
     # F33: with SYNC the line holds five label+value groups; on a phone each group stays whole (no break inside a
     # group) and nothing scrolls sideways
     api = {"/api/daemon/r3": dict(_BASE, status=_NEW, radio=_GOT)}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     page.set_viewport_size({"width": 360, "height": 800})
     page.wait_for_function("() => document.getElementById('rd-sync-r3').textContent === '0x12'")
     groups = page.evaluate("""() => [...document.querySelectorAll('#monitor-r3 p.rparams .rp')].map(p => {
@@ -109,7 +109,7 @@ def test_the_uptime_reads_as_days_hours_minutes_seconds(flask_page):
     # the daemon's UPTIME (whole seconds) as "1d 5h 34m 05s": no "0d" under a day, minutes and seconds two digits;
     # zero is a value; empty, not a safe whole number, or no UPTIME after a value -> "?" (never "? s")
     api = {"/api/daemon/r3": dict(_BASE, status=_NEW)}
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api=api)
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api=api)
     for up, shown in (("106445", "1d 5h 34m 05s"), ("63907", "17h 45m 07s"), ("86400", "1d 0h 00m 00s"),
                       ("9007199254740993", "?"), ("65", "0h 01m 05s"), ("", "?"), ("0", "0h 00m 00s"), (None, "?")):
         api["/api/daemon/r3"] = dict(_BASE, status=_NEW, stats={} if up is None else {"UPTIME": up})

@@ -12,7 +12,7 @@ READY = b"STATUS ID=r1 BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADR
 def test_the_monitor_line_has_a_sync_group_after_sf(tmp_path, web, monkeypatch):
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": READY})
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": READY})
     doc = parse(web(service_factory=lambda: ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)))
                 .get("/").get_data(as_text=True))
     [line] = doc.within(doc.by_id("monitor-r1")).find("p", class_="rparams")

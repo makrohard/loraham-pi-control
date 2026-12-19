@@ -89,7 +89,7 @@ def test_only_an_spi_radios_daemon_waits_for_the_reboot_a_chip_select_change_nee
 
     def spawn(self, argv, log_path, cwd=None, env=None):    # an ownable sleeper as r3's daemon, its CONF READY once up
         spawned.append(list(argv))
-        replies["/tmp/loraconf-r3.sock"] = b"STATUS RADIO=READY ID=r3 BOUND=-@1-1.3 TXMODE=MANAGED\n"
+        replies["/fake/state/loraham/loraconf-r3.sock"] = b"STATUS RADIO=READY ID=r3 BOUND=-@1-1.3 TXMODE=MANAGED\n"
         return real_spawn(argv, log_path, cwd, env)
     monkeypatch.setattr(Lifecycle, "_real_spawn", spawn)
     svc = ControllerService(system=FakeSystem(unix_replies=replies).system, paths=Paths(runtime_root=tmp_path))

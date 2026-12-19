@@ -18,9 +18,9 @@ def test_the_daemon_card_names_the_ended_and_the_live_instance(web, tmp_path, mo
     launch_record(tmp_path, "daemon", "loraham-daemon", "r4", "868", NO_PID + 8)       # it runs
     live_records(monkeypatch, [NO_PID + 8])
     system = FakeSystem(cmdlines_data={NO_PID + 8: ["loraham_daemon", "--radio", "868"]},
-                        sockets={"/tmp/loraconf-r3.sock", "/tmp/loraconf-r4.sock"},
-                        unix_replies={"/tmp/loraconf-r4.sock": b"STATUS RADIO=READY ID=r4 BOUND=- TXMODE=MANAGED\n"},
-                        unix_errors={"/tmp/loraconf-r3.sock": "[Errno 111] Connection refused"}).system
+                        sockets={"/fake/state/loraham/loraconf-r3.sock", "/fake/state/loraham/loraconf-r4.sock"},
+                        unix_replies={"/fake/state/loraham/loraconf-r4.sock": b"STATUS RADIO=READY ID=r4 BOUND=- TXMODE=MANAGED\n"},
+                        unix_errors={"/fake/state/loraham/loraconf-r3.sock": "[Errno 111] Connection refused"}).system
     client = web(service_factory=lambda: ControllerService(system=system, paths=paths))
     r = client.get("/stacks/daemon/body")
     assert r.status_code == 200

@@ -175,7 +175,7 @@ _CELL = """rid => { const td = document.querySelector('#monitor-' + rid + ' .mon
 
 
 def test_the_live_rssi_value_stays_on_one_line_on_a_phone(flask_page):
-    page, _posts = flask_page(path="/", unix_replies={"/tmp/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _POLL})
+    page, _posts = flask_page(path="/", unix_replies={"/fake/state/loraham/loraconf-r3.sock": _READY}, api={"/api/daemon/r3": _POLL})
     page.wait_for_function("(document.getElementById('rd-rssiv-r3') || {}).textContent === '-115.00'")
     for width in (390, 360):
         page.set_viewport_size({"width": width, "height": 900})

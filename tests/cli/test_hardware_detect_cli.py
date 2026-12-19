@@ -51,7 +51,7 @@ def box(tmp_path, monkeypatch, capsys):
         opened = []
         procs = [radio_daemon.DaemonProc(4242, "id", rid="r1", band="433")] if daemon else []
         monkeypatch.setattr(radio_start, "_daemon_procs", lambda svc: list(procs))
-        # the CONF-socket read too: a lab daemon on this host's /tmp/loraconf-r1.sock must not decide the case
+        # the CONF-socket read too: a lab daemon on this host's /fake/state/loraham/loraconf-r1.sock must not decide the case
         from types import SimpleNamespace
 
         from lhpc.core import daemon_control

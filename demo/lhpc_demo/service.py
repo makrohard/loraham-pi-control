@@ -14,12 +14,12 @@ from lhpc.core.services import ControllerService
 
 
 class _DaemonSocket:
-    """The demo daemons' CONF sockets: GET STATUS / GET STATS / GET RADIO on a radio's loraconf-<rid>.sock (under
-    /run/loraham or /tmp) answer daemon_sim's line while that radio's daemon is up (DemoService._radio_up), else
+    """The demo daemons' CONF sockets: GET STATUS / GET STATS / GET RADIO on a radio's loraconf-<rid>.sock (in
+    /run/loraham or the daemon folder) answer daemon_sim's line while that radio's daemon is up (DemoService._radio_up), else
     nothing, as a socket nobody serves. Every other request (SET included) and send() go to the stock fake unchanged;
     a radio param SET it acks (OK) is what that radio's RADIO and STATUS report from then on (DemoService._radio_set)."""
     _GETS = (b"GET STATUS\n", b"GET STATS\n", b"GET RADIO\n")
-    _PATH = re.compile(r"/(?:run/loraham|tmp)/loraconf-(r[0-9]+)\.sock")
+    _PATH = re.compile(r"(?:.*/loraham|/tmp)/loraconf-(r[0-9]+)\.sock")
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner

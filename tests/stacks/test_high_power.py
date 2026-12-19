@@ -28,7 +28,7 @@ def _svc(tmp_path, setup="uputronics", status=None):
     from lhpc.core import radio_start
     assert radio_start.setup_radios(p, setup)[0]        # S2: the list `lhpc hardware <setup>` writes decides the board
     cfgmod.save_hardware_setup(p, setup)
-    replies = {dc.conf_socket(r): status for r in ("r1", "r2")} if status is not None else {}   # the baseline list
+    replies = {f"/fake/state/loraham/loraconf-{r}.sock": status for r in ("r1", "r2")} if status is not None else {}   # the baseline list
     fs = FakeSystem(unix_replies=replies)
     return ControllerService(system=fs.system, paths=p), fs
 
@@ -230,7 +230,7 @@ def test_c59_two_radios_on_433_only_the_granted_one_reaches_twenty(tmp_path):
     p = Paths(runtime_root=tmp_path)
     radios_fixture.write(tmp_path, (radios.Radio("r1", "a", "uputronics", "433", ce="ce0"),
                                     radios.Radio("r2", "b", "uputronics", "433", ce="ce1")))
-    fs = FakeSystem(unix_replies={dc.conf_socket(r): _status("SX127x", "1") for r in ("r1", "r2")})
+    fs = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": _status("SX127x", "1") for r in ("r1", "r2")})
     svc = ControllerService(system=fs.system, paths=p)
     assert svc.set_high_power("r1", "on").ok
     assert [radio_start.start_plan(svc, r)[0]["hipower"] for r in ("r1", "r2")] == ["on", "off"]
@@ -240,10 +240,10 @@ def test_c59_two_radios_on_433_only_the_granted_one_reaches_twenty(tmp_path):
     svc.apply_daemon_params("daemon", rid="r2")
     assert not any(b"POWER=20" in payload for _path, payload in fs.sent)
     svc.apply_daemon_params("daemon", rid="r1")
-    assert [path for path, payload in fs.sent if b"POWER=20" in payload] == [dc.conf_socket("r1")]
+    assert [path for path, payload in fs.sent if b"POWER=20" in payload] == ["/fake/state/loraham/loraconf-r1.sock"]
     fs.sent.clear()
     assert not svc.daemon_set("r2", "POWER", "20", apply=True).ok and fs.sent == []      # r2: no grant
-    assert svc.daemon_set("r1", "POWER", "20", apply=True).ok and [p for p, _b in fs.sent] == [dc.conf_socket("r1")]
+    assert svc.daemon_set("r1", "POWER", "20", apply=True).ok and [p for p, _b in fs.sent] == ["/fake/state/loraham/loraconf-r1.sock"]
 
 
 def test_set_high_power_saves_and_restarts_nothing(tmp_path):

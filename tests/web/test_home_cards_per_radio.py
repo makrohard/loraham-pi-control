@@ -29,7 +29,7 @@ def _page(web, tmp_path, rows=TWO_433, replies=None, sys_root=None, installed=()
 
 
 def test_each_radio_of_one_band_has_its_own_labelled_card_and_daemon_view(web, tmp_path):
-    replies = {f"/tmp/loraconf-{rid}.sock": STATUS.format(rid, mode).encode() for rid, mode in (("r1", "MANAGED"), ("r2", "DIRECT"))}
+    replies = {f"/fake/state/loraham/loraconf-{rid}.sock": STATUS.format(rid, mode).encode() for rid, mode in (("r1", "MANAGED"), ("r2", "DIRECT"))}
     r, doc = _page(web, tmp_path, replies=replies, installed=("kiss",))
     assert r.status_code == 200
     cards = doc.find("div", class_="radio-col")
@@ -45,7 +45,7 @@ def test_each_radio_of_one_band_has_its_own_labelled_card_and_daemon_view(web, t
 
 
 def test_no_link_or_form_on_home_carries_a_band(web, tmp_path):
-    replies = {f"/tmp/loraconf-{rid}.sock": STATUS.format(rid, "MANAGED").encode() for rid in ("r1", "r2")}
+    replies = {f"/fake/state/loraham/loraconf-{rid}.sock": STATUS.format(rid, "MANAGED").encode() for rid in ("r1", "r2")}
     _r, doc = _page(web, tmp_path, replies=replies)
     hrefs = [a["href"] for a in doc.find("a") if a["href"]]
     assert hrefs and not [h for h in hrefs if "band" in parse_qs(urlsplit(h).query)]
@@ -162,7 +162,7 @@ def test_with_a_radio_the_no_radio_card_is_not_shown(web, tmp_path):
 def test_without_a_radio_a_stray_band_daemon_keeps_its_card_after_the_no_radio_card(web, tmp_path, monkeypatch):
     monkeypatch.setattr(ControllerService, "_daemon_installed", lambda self, dstat: True)
     r, doc = _page(web, tmp_path, rows=None,
-                   replies={"/tmp/loraconf433.sock": b"STATUS RADIO=READY TX=0 TXMODE=MANAGED\n"})
+                   replies={"/fake/state/loraham/loraconf433.sock": b"STATUS RADIO=READY TX=0 TXMODE=MANAGED\n"})
     assert r.status_code == 200
     assert [c["id"] for c in doc.find("div", class_="radio-col")] == ["radio-none", "radio-433"]
     assert _cards(doc.within(doc.by_id("dashcards"))) == ["radio-433", "card-ws", "card-sys"]  # the no-radio card is fixed

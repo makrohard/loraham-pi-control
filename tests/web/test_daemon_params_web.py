@@ -165,7 +165,7 @@ def test_save_requires_csrf(web):
 # --- Apply-live truthfulness, config atomicity, radio/lifecycle locking -------------------
 
 def _svc(tmp_path, reply=None):
-    unix = {"/tmp/loraconf-r1.sock": reply} if reply else {}
+    unix = {"/fake/state/loraham/loraconf-r1.sock": reply} if reply else {}
     return ControllerService(system=FakeSystem(unix_replies=unix).system,
                              paths=Paths(runtime_root=tmp_path))
 
@@ -219,7 +219,7 @@ def test_apply_live_reports_confirmed_vs_sent_unconfirmed(tmp_path):
 
 def test_apply_live_counts_a_refused_set_as_failed(tmp_path):
     # The daemon refuses SF with ERR: Apply counts it failed, never "sent".
-    sock = "/tmp/loraconf-r1.sock"
+    sock = "/fake/state/loraham/loraconf-r1.sock"
     svc = ControllerService(system=FakeSystem(
         unix_replies={sock: b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"},
         set_replies={sock: b"ERR INVALID\n"}).system, paths=Paths(runtime_root=tmp_path))
@@ -513,7 +513,7 @@ def _two_stacks(tmp_path):
     ready = b"STATUS RADIO=READY TXMODE=MANAGED\n"
     fake = FakeSystem(cmdlines_data={300: ["meshcom-loraham-bridge"], 301: ["qemu-system-xtensa"],
                                      4242: ["loraham-kiss-tnc", "--config", "X"]},
-                      unix_replies={"/tmp/loraconf-r1.sock": ready, "/tmp/loraconf-r2.sock": ready})
+                      unix_replies={"/fake/state/loraham/loraconf-r1.sock": ready, "/fake/state/loraham/loraconf-r2.sock": ready})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     launch_band_fixture.set_launch_band(svc, "kiss", "868")   # K6: kiss@r2 runs on 868
     return svc

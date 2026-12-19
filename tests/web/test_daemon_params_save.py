@@ -23,7 +23,7 @@ def _rows(r2_high_power):
 @pytest.fixture
 def box(web, tmp_path, csrf):
     radios_fixture.write(tmp_path, _rows(True))
-    fake = FakeSystem(unix_replies={f"/tmp/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
+    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
     c = web(system=fake.system)
     token = csrf(c, "/stacks?dp=daemon")
 

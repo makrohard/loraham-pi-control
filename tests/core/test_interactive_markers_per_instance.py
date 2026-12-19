@@ -104,7 +104,7 @@ def test_k8_a_shown_instance_is_live_by_its_own_radios_daemon(tmp_path):
     # the band's one view (no socket key for two radios on a band) was never ready, so the block never showed.
     reply = b"STATUS RADIO=READY TXMODE=MANAGED CADWAIT=1500 CADIDLE=250\n"
     radios_fixture.write(tmp_path, (radios_fixture.R1, radios_fixture.R2))
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply, "/tmp/loraconf-r2.sock": reply},
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": reply, "/fake/state/loraham/loraconf-r2.sock": reply},
                       paths=seed_installed(tmp_path, "chat"))
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     assert svc.mark_shown("chat", Instance("r2", band="433"))
@@ -120,7 +120,7 @@ def _two_band_voice(tmp_path, **marked):
     d.mkdir(parents=True, exist_ok=True)
     for rid, band in marked.items():
         (d / f"voice@{rid}.show").write_text(f"{band}\n")
-    fake = FakeSystem(unix_replies={"/tmp/loraconf-r1.sock": reply}, paths=seed_installed(tmp_path, "voice"))
+    fake = FakeSystem(unix_replies={"/fake/state/loraham/loraconf-r1.sock": reply}, paths=seed_installed(tmp_path, "voice"))
     return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
 
 

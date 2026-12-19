@@ -254,7 +254,7 @@ def test_the_dashboard_links_the_bands_rf_logs(tmp_path, web, monkeypatch, daemo
         svc = ControllerService(
             system=FakeSystem(cmdlines_data={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["meshtasticd"]},
                               # Q16: the hardware list resolves 433 to r1, so the fake answers on its socket
-                              unix_replies={"/tmp/loraconf-r1.sock":
+                              unix_replies={"/fake/state/loraham/loraconf-r1.sock":
                                             b"STATUS RADIO=READY ID=r1 BOUND=- TXMODE=MANAGED\n"}).system,
             paths=Paths(runtime_root=tmp_path))
         # The band a running instance gives (K6: no band marker; a real start needs a radio)
@@ -293,7 +293,7 @@ def test_the_radio_follows_from_the_dashboard_through_the_page_and_its_bottom_fo
     def factory():
         svc = ControllerService(
             system=FakeSystem(cmdlines_data={100: ["loraham_daemon", "--radio", "868", "--id", "r2"], 200: ["loraham-rns-node", "--config", "x"]},
-                              unix_replies={"/tmp/loraconf-r2.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
+                              unix_replies={"/fake/state/loraham/loraconf-r2.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
             paths=Paths(runtime_root=tmp_path))
         # The band a running instance gives (K6: no band marker; a real start needs a radio)
         svc.launch_band = lambda sid, d="": "868" if sid == "reticulum" else d   # K6: its running band (13.12.5: no marker)
@@ -440,7 +440,7 @@ def test_a_stack_on_its_non_default_band_keeps_its_radio_through_the_page_and_it
     def factory():
         svc = ControllerService(
             system=FakeSystem(cmdlines_data={100: ["loraham_daemon", "--radio", "433", "--id", "r1"], 200: ["meshtasticd"]},
-                              unix_replies={"/tmp/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
+                              unix_replies={"/fake/state/loraham/loraconf-r1.sock": b"STATUS RADIO=READY TXMODE=MANAGED\n"}).system,
             paths=Paths(runtime_root=tmp_path))
         launch_band_fixture.set_launch_band(svc, "meshtastic", "433")   # K6: its running band (13.12.5: no marker)
         return svc

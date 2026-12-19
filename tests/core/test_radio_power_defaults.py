@@ -51,8 +51,8 @@ def _status(rid, band, port):
 def _svc(tmp_path, rows=ROWS):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config" / "radios.toml").write_text(radios.render(rows))
-    fake = _Daemon(serve={"/tmp/loraconf-r4.sock": _status("r4", "868", "1-1"),
-                          "/tmp/loraconf-r5.sock": _status("r5", "868", "MS123456")})
+    fake = _Daemon(serve={"/fake/state/loraham/loraconf-r4.sock": _status("r4", "868", "1-1"),
+                          "/fake/state/loraham/loraconf-r5.sock": _status("r5", "868", "MS123456")})
     return ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path)), fake
 
 
@@ -85,7 +85,7 @@ def test_a_meshstick_starts_at_14_and_its_apply_sends_14(tmp_path):
     svc, fake = _svc(tmp_path)
     assert _power_row(svc, "daemon", "r5")["default"] == "14"
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/tmp/loraconf-r5.sock", "SET POWER=14") in fake.sent, (fake.sent, res.summary)
+    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=14") in fake.sent, (fake.sent, res.summary)
 
 
 @pytest.mark.parametrize("stack", ["daemon", "chat", "kiss", "voice", "meshcom"])
@@ -132,7 +132,7 @@ def test_a_stored_power_above_the_default_is_sent_as_stored_and_named_nowhere(tm
     assert radios.load(svc._paths).kind == radios.VALID
     assert not any("POWER" in n for n in page_notes()) and cli_power_lines() == []
     res = svc.apply_daemon_params("daemon", rid="r4")
-    assert ("/tmp/loraconf-r4.sock", "SET POWER=17") in fake.sent, (fake.sent, res.summary)
+    assert ("/fake/state/loraham/loraconf-r4.sock", "SET POWER=17") in fake.sent, (fake.sent, res.summary)
 
 
 def test_a_stacks_own_power_file_default_follows_its_radio(tmp_path):
@@ -187,12 +187,12 @@ def test_the_meshstick_takes_22_only_with_its_high_power_switch(tmp_path):
     assert not res.ok and "POWER must be in [0, 22]" in res.summary, res.summary
     assert _power_row(svc, "daemon", "r5")["num"]["max"] == "22"
     assert radios.load(svc._paths).kind == radios.VALID                              # the list keeps the 22
-    fake.serve["/tmp/loraconf-r5.sock"]["HIGHPOWER"] = "0"                          # still the old daemon
+    fake.serve["/fake/state/loraham/loraconf-r5.sock"]["HIGHPOWER"] = "0"                          # still the old daemon
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/tmp/loraconf-r5.sock", "SET POWER=22") not in fake.sent, fake.sent
-    fake.serve["/tmp/loraconf-r5.sock"]["HIGHPOWER"] = "1"                          # restarted with the flag
+    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=22") not in fake.sent, fake.sent
+    fake.serve["/fake/state/loraham/loraconf-r5.sock"]["HIGHPOWER"] = "1"                          # restarted with the flag
     res = svc.apply_daemon_params("daemon", rid="r5")
-    assert ("/tmp/loraconf-r5.sock", "SET POWER=22") in fake.sent, (fake.sent, res.summary, res.details)
+    assert ("/fake/state/loraham/loraconf-r5.sock", "SET POWER=22") in fake.sent, (fake.sent, res.summary, res.details)
     res = svc.save_daemon_params("daemon", {"POWER": "21"}, rid="r4")                # no other SX1262
     assert not res.ok and "POWER must be in [0, 20]" in res.summary, res.summary
     assert svc.high_power_state("868", rid="r4")["switch"] is False

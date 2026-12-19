@@ -18,7 +18,7 @@ DAEMON = "loraham-daemon"
 
 
 def _ready(rid):
-    return {f"/tmp/loraconf-{rid}.sock": f"STATUS ID={rid} BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 "
+    return {f"/fake/state/loraham/loraconf-{rid}.sock": f"STATUS ID={rid} BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 "
                                          "CADRSSI=-90\n".encode()}
 
 
@@ -90,7 +90,7 @@ def test_an_instances_daemon_settings_go_to_its_own_radios_socket(tmp_path, monk
     sid, inst, band, _why = instances.resolve(svc, "kiss@r2")
     res = svc.start(sid, apply=True, band=band, inst=inst)
     sent = {path for path, _payload in svc.fake.sent}
-    assert sent == {"/tmp/loraconf-r2.sock"}
+    assert sent == {"/fake/state/loraham/loraconf-r2.sock"}
     assert "  [ok] 433: TXMODE already MANAGED" in res.details, res.details      # read back from r2's socket
 
 
@@ -119,7 +119,7 @@ def test_another_stacks_client_on_the_other_radio_keeps_no_settings_from_this_ra
     monkeypatch.setattr(instances, "instance_runs", lambda svc, c, i, band: (svc.stack_of(c.id), i.rid) == ("chat", "r1"))
     sid, inst, band, _why = instances.resolve(svc, "kiss@r2")
     res = svc.start(sid, apply=True, band=band, inst=inst)
-    assert {path for path, _payload in svc.fake.sent} == {"/tmp/loraconf-r2.sock"}, res.details
+    assert {path for path, _payload in svc.fake.sent} == {"/fake/state/loraham/loraconf-r2.sock"}, res.details
     assert not any("[keep]" in line for line in res.details), res.details
 
 
@@ -129,7 +129,7 @@ def test_the_same_stack_on_the_other_radio_keeps_no_settings_from_this_radio(tmp
     monkeypatch.setattr(instances, "instance_runs", lambda svc, c, i, band: (svc.stack_of(c.id), i.rid) == ("kiss", "r1"))
     sid, inst, band, _why = instances.resolve(svc, "kiss@r2")
     res = svc.start(sid, apply=True, band=band, inst=inst)
-    assert {path for path, _payload in svc.fake.sent} == {"/tmp/loraconf-r2.sock"}, res.details
+    assert {path for path, _payload in svc.fake.sent} == {"/fake/state/loraham/loraconf-r2.sock"}, res.details
 
 
 def test_a_daemon_start_for_a_radio_not_on_the_band_launches_nothing(tmp_path, monkeypatch):
