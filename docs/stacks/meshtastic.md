@@ -11,7 +11,7 @@ Rootless `meshtasticd` on its radio's band (868 or 433 MHz), per radio either **
 | Run | `build/tools/meshtasticd/meshtasticd -c <runtime>/config/files/<rid>/meshtasticd.yaml -d <runtime>/state/<rid>/meshtasticd` |
 | Endpoints | TCP API `:4403` · web UI `:9443` on r1, each + 133 per further radio (r2: 4536 / 9576), written into the instance's config (`General.APIPort`, `Webserver.Port`) (HTTPS; rootless cannot bind 443) — both bind all interfaces with no auth; containment: [firewall](../firewall.md#what-actually-listens) |
 | Config | `<runtime>/config/files/<rid>/meshtasticd.yaml`, one per instance, regenerated from `lhpc/data/bases/meshtasticd.yaml` at every start (LoRa pins from the radio's board preset, else its band; web root, TLS paths, log level) |
-| Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic==2.7.11`, `pycryptodomex==3.24.2` for the RF-log decoder) |
+| Artifacts | `build/tools/meshtasticd/meshtasticd`, the web UI at `build/tools/meshtastic-web/web`, the managed CLI venv `build/tools/meshtastic-cli/.venv` (`meshtastic==2.7.11`, `pycryptodomex` for the RF-log decoder, the version the manifest pins) |
 | Resources | backend `spi`: `loraham.radio.{radio:868}` + `{radio:433}` exclusive · `spi.bus.0.unlocked` exclusive; backend `daemon`: `loraham.daemon-socket.{radio:868}` + `{radio:433}` consumer, the bridge's `tcp.port.<bridge>` exclusive (24380 on r1, + 133 per further radio) · both: `tcp.port.<api>` + `.<web>` exclusive (4403 / 9443 on r1) |
 | System | both backends: the packaged root `meshtasticd.service` must be disabled (`sudo systemctl disable --now meshtasticd`) · backend `spi`: the SPI device of the [SPI policy](../architecture.md#radios-bands-and-resource-claims) ([deps](../cli.md#deps)), `spi` + `gpio` group membership |
 | Install channel | **binary** by default (then the web client, `binary`, in the same run); `--source pinned\|dev\|stable` builds natively. Policy: [provenance](../provenance.md#the-binary-channel) |
@@ -101,8 +101,9 @@ lhpc build meshtastic-bridge --yes
 ## Native build
 
 `meshtasticd` is built with upstream's **`native`** PlatformIO environment — not `native-tft`
-(the OBS package's), which links X11/libinput/xkbcommon for an on-device UI. Steps: a managed PlatformIO 6.2.0 venv → `pio run -e
-native` → the **link gate** (`meshtastic-link-gate.sh`: `readelf -d` + `ldd` must show no SDL, X11,
+(the OBS package's), which links X11/libinput/xkbcommon for an on-device UI. Steps: a managed
+PlatformIO venv (the version the manifest pins) → `pio run -e native` → the **link gate**
+(`meshtastic-link-gate.sh`: `readelf -d` + `ldd` must show no SDL, X11,
 Wayland, Mesa/GL, LLVM, PulseAudio, ALSA, libinput, xkbcommon or GTK; fail-closed) → the CLI venv.
 The stack's build then installs the **web client** as its own component on its recorded line
 ([the web client](../provenance.md#the-web-client)) — by default the meshtastic/web release LHPC pins by

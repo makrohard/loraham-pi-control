@@ -4036,8 +4036,8 @@ announce = "[install] Reticulum from the node's wheel into {source}/.venv"
 # drops all 36 Kivy .kv layouts — the app then exits at window creation (verified).
 # Reproducing upstream's release build needs their dev layout (sibling Reticulum/LXMF
 # symlinks), and patching upstream is out of scope. Pinning the VERSION keeps the
-# installed artefact deterministic. The version is PyPI's sbapp release: 2.3.2 is not in
-# the pinned checkout (its sbapp/main.py says 1.9.2). Both sbapp steps name the same version
+# installed artefact deterministic. The version is PyPI's sbapp release, not the number in the
+# pinned checkout's sbapp/main.py. Both sbapp steps name the same version
 # (tests/stacks/test_reticulum_stack.py).
 argv = [".venv/bin/pip", "install", "-c", ".venv/lhpc-rns-constraint.txt", "--disable-pip-version-check", "sbapp==2.3.2"]
 announce = "[install] Sideband (sbapp) into {source}/.venv — pulls Kivy/numpy/pillow, ~800 MB; progress: watch {source}/.venv/lib grow"

@@ -133,9 +133,9 @@ def test_every_daemon_consumer_names_the_same_pin():
     assert len({c[2] for c in consumers}) == 1, f"split daemon pin_tag {consumers}"
 
 
-def test_platformio_version_agrees_across_manifest_and_docs():
-    # PlatformIO is a pip pin (no source pin_commit), written into each managed-tool install step, its
-    # announce line and the two stack pages: a version move must move every one of them.
+def test_platformio_version_agrees_across_the_manifest_and_the_stack_pages_repeat_none():
+    # PlatformIO is a pip pin (no source pin_commit), written into each managed-tool install step and its
+    # announce line: a version move must move every one of them. A number on a stack page would stay behind.
     steps = [step for st in _manifest()["stack"] for comp in st.get("component", [])
              for step in comp.get("build_steps", [])
              if any(str(a).startswith("platformio==") for a in step.get("argv", []))]
@@ -147,10 +147,9 @@ def test_platformio_version_agrees_across_manifest_and_docs():
         assert named, "PlatformIO install step has no announced version"
         found |= named
     for page in ("docs/stacks/meshcom.md", "docs/stacks/meshtastic.md"):
-        named = set(re.findall(r"PlatformIO (\d+\.\d+\.\d+)\b(?!\.\d)", (_REPO / page).read_text()))
-        assert named, f"{page} names no PlatformIO version"
-        found |= named
-    assert len(found) == 1, f"split PlatformIO version across manifest and docs: {sorted(found)}"
+        text = (_REPO / page).read_text()
+        assert "PlatformIO" in text and not re.search(r"PlatformIO\W+\d", text), f"{page} repeats a PlatformIO version"
+    assert len(found) == 1, f"split PlatformIO version across the manifest: {sorted(found)}"
 
 
 def validate_pinned_components(manifest: dict, src_root: pathlib.Path) -> dict:

@@ -437,10 +437,11 @@ jobs:
         run: |
           set -euo pipefail
           . "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
-          ver=$(grep -oE 'meshtastic==[0-9.]+' lhpc/data/manifest.example.toml | head -1)
-          test -n "$ver" || { echo "::error::no meshtastic== pin in the manifest"; exit 1; }
+          pin() { grep -oE "\"$1==[0-9][^\"]*\"" lhpc/data/manifest.example.toml | head -1 | tr -d '"'; }
+          cli=$(pin meshtastic) || { echo "::error::no meshtastic== pin in the manifest"; exit 1; }
+          crypto=$(pin pycryptodomex) || { echo "::error::no pycryptodomex== pin in the manifest"; exit 1; }
           retry 3 python -m pip install -q --upgrade pip
-          retry 3 python -m pip install -q "$ver" pycryptodomex==3.24.2 pytest
+          retry 3 python -m pip install -q "$cli" "$crypto" pytest
       - name: Meshtastic RF-log decoder tests
         run: pytest -q -rs lhpc/data/rfdecode/tests/test_meshtastic_decoder.py
 

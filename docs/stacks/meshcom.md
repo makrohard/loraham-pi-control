@@ -64,7 +64,7 @@ radio. A console that never answers lets a start wait up to ~54 min (both window
 
 `lhpc build meshcom` (source channel) provisions everything inside the runtime root:
 
-- **PlatformIO 6.2.0** in a managed venv `build/tools/platformio/.venv`, passed to the build
+- **PlatformIO** (the version the manifest pins) in a managed venv `build/tools/platformio/.venv`, passed to the build
   scripts by absolute path (`PIO=`), with `PLATFORMIO_CORE_DIR=build/tools/platformio/core`.
 - **qemu-system-xtensa from source** (`scripts/build-qemu.sh`) at the pinned Espressif tag
   `esp-develop-9.2.2-20261109` plus `patches/qemu/` of meshcom-qemu-raspi (the flash-cache fix of

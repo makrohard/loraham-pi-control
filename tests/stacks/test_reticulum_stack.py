@@ -393,12 +393,12 @@ def test_sideband_installs_one_pinned_sbapp_version():
 
 def test_sideband_records_the_sbapp_pin_its_steps_install():
     """The sbapp version is no source sha, so the marker alone cannot see a bump: the pin is
-    recorded as a build input, it is the version the pip steps install, and the stack page names it."""
+    recorded as a build input and is the version the pip steps install; the stack page repeats no number."""
     pin = "sbapp==" + dict(_comp("sideband").build_inputs).get("sbapp", "")
     installs = {a for st in _comp("sideband").build_steps for a in st.get("argv", []) if a.startswith("sbapp==")}
     assert installs == {pin}
     docs = (repo_paths.REPO / "docs" / "stacks" / "reticulum.md").read_text()
-    assert set(re.findall(r"sbapp==[\d.]+", docs)) == {pin}, "the stack page names another Sideband version"
+    assert "`sbapp`" in docs and not re.search(r"sbapp\W+\d", docs), "the stack page repeats a Sideband version"
 
 
 def test_the_sideband_install_announce_heads_the_step_that_installs_sideband():
