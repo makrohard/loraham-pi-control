@@ -7,6 +7,8 @@ import re
 
 import pytest
 import radios_fixture
+from daemon_page_fixture import LIVE, LiveDaemon
+from daemon_page_fixture import form as page_form
 from htmlq import parse
 
 from lhpc.core import config as cfgmod
@@ -21,12 +23,13 @@ STATUS = "STATUS ID={} BOUND=- RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADR
 @pytest.fixture
 def box(web, tmp_path, csrf):
     radios_fixture.write(tmp_path, ROWS)
-    fake = FakeSystem(unix_replies={f"/fake/state/loraham/loraconf-{r}.sock": STATUS.format(r).encode() for r in ("r1", "r2")})
+    fake = LiveDaemon(radios={r: {**LIVE, "FREQ": "433.175"} for r in ("r1", "r2")})
     c = web(system=fake.system)
     token = csrf(c, "/stacks?dp=daemon")
 
-    def post(path, **form):
-        return c.post(path, data={"_csrf": token, **form})
+    def post(path, **form):                       # the radio's page as it shows it now, with the fields of `form` typed over it
+        shown = page_form(c, form["radio"]) if form.get("radio") in ("r1", "r2") and path.startswith("/stacks/daemon/") else {}
+        return c.post(path, data={**shown, "_csrf": token, **form})
     return c, post, fake, tmp_path
 
 
@@ -95,8 +98,7 @@ def test_the_panel_shows_each_radios_own_values_and_every_radio_to_choose(box):
 def test_apply_for_one_radio_sets_that_radios_daemon_only(box):
     _c, post, fake, _tmp_path = box
     post("/stacks/daemon/daemon-params/apply", radio="r2", dp_FREQ="433.600")
-    assert {path for path, _payload in fake.sent} == {"/fake/state/loraham/loraconf-r2.sock"}
-    assert ("/fake/state/loraham/loraconf-r2.sock", b"SET FREQ=433.600\n") in fake.sent
+    assert fake.sets == [("r2", "FREQ=433.600")]
 
 
 @pytest.mark.parametrize("path", ["/stacks/daemon/daemon-params", "/stacks/daemon/daemon-params/apply",

@@ -132,6 +132,6 @@ def test_matching_values_without_radio_ready_are_not_confirmed(health):
 
 
 def test_norm_compares_numbers_exactly_and_never_expands_a_hostile_exponent():
-    assert dc._norm("433.175") != dc._norm("433.9") and dc._norm("433.900") == dc._norm("433.9") == "433.9"
-    assert dc._norm("0x12") == dc._norm("18") == "18" and dc._norm("-0") == "0"
-    assert dc._norm("1E999999999") == "1E999999999" and dc._norm("nan") == "NAN"
+    assert dc.comparable("433.175") != dc.comparable("433.9") and dc.comparable("433.900") == dc.comparable("433.9") == "433.9"
+    assert dc.comparable("0x12") == dc.comparable("18") == "18" and dc.comparable("-0") == "0"
+    assert dc.comparable("1E999999999") == "1E999999999" and dc.comparable("nan") == "NAN"

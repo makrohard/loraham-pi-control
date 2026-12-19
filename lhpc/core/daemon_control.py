@@ -460,7 +460,7 @@ _VERIFY: dict[str, tuple[bytes, str]] = {
 _RADIO_VERIFY = frozenset({"FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWER"})
 
 
-def _norm(val: str) -> str:
+def comparable(val: str) -> str:
     """Canonicalise for comparison: a number EXACTLY (433.175 != 433.9, 7.8 != 7, but 433.0 == 433 and 125.0 == 125),
     a `0x` value as its number (SYNC 0x12 == 18), anything else upper-cased."""
     v = val.strip().upper()
@@ -655,7 +655,7 @@ def apply_set(system: System, band: str, key: str, value: str) -> tuple[bool, bo
     if got is None:
         return False, False, (f"sent, but the daemon did not report {field} back "
                               "(or the read-back was oversized/malformed)")
-    if _norm(got) == _norm(value):
+    if comparable(got) == comparable(value):
         return True, True, f"{key}={value} confirmed by the daemon ({field}={got})"
     return False, False, f"NOT applied — daemon reports {field}={got} (expected {value})"
 
@@ -679,7 +679,7 @@ def _confirm_radio(system: System, band: str, key: str, value: str) -> tuple[boo
         return True, False, (f"{key}={value} sent (OK), current application not confirmed "
                              f"(RADIO={radio['RADIO']})")
     got = radio[key]
-    if _norm(got) == _norm(value):
+    if comparable(got) == comparable(value):
         return True, True, f"{key}={value} confirmed by the daemon (RADIO {key}={got})"
     return False, False, f"NOT applied — daemon reports {key}={got} (expected {value})"
 

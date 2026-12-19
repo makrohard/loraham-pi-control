@@ -6,6 +6,7 @@ import contextlib
 
 import pytest
 import radios_fixture
+from daemon_page_fixture import form as page_form
 
 from lhpc.core import config as cfgmod
 from lhpc.core import radios
@@ -27,8 +28,9 @@ def box(web, tmp_path, csrf):
     c = web(system=fake.system)
     token = csrf(c, "/stacks?dp=daemon")
 
-    def post(**form):                                                   # W3: a radio's save names the radio alone
-        return c.post("/stacks/daemon/daemon-params", data={"_csrf": token, **form})
+    def post(**form):                             # the radio's page as it shows it now, with the fields of `form` typed over it
+        shown = page_form(c, form["radio"]) if "radio" in form else {}
+        return c.post("/stacks/daemon/daemon-params", data={**shown, "_csrf": token, **form})
     return post, tmp_path
 
 

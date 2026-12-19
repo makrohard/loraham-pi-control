@@ -162,8 +162,11 @@ limits in [reticulum](reticulum.md#band-limits). Defaults:
 
 Set them in the **Daemon radio parameters** panel of each stack's Settings (*Save* persists,
 *Apply* pushes live, *Reset* restores defaults) or with the CLI (`<stack>` may be `daemon`). The daemon's own
-panel is per radio (`?rid=rN`) and saves that radio's `dp_<PARAM>` in its row of `config/radios.toml`
-([the list file](#the-list-file)), as `lhpc config daemon@r3 --daemon-param …` does for r3. A client stack's panel
+panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *Apply live* sends what you changed and
+saves nothing. Without them (no daemon, one before 1.5.0, a radio that is not ready) it shows the saved values, and
+*Apply live* is grey; *Save* too while a stack runs there. *Save* stores what you changed as that radio's
+`dp_<PARAM>` in its row of `config/radios.toml` ([the list file](#the-list-file)), as
+`lhpc config daemon@r3 --daemon-param …` does for r3. A client stack's panel
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`dp_<PARAM>` in `config/stacks/chat@r3.toml`);
 chat@r3's start applies it over r3's row, over the stack's defaults above. A value equal to what it would get
 anyway clears. The CLI:
@@ -176,7 +179,7 @@ lhpc config <stack>@<rid> --reset-daemon
 
 Values are validated server-side (`daemon_control.validate_set`). An apply is `ok` only when every
 SET landed: a SET the daemon answers `ERR` (or does not answer) fails with its reason; radio params
-the daemon accepted with `OK` are echoed by no `GET`, so they report *sent*, not confirmed. An app
+a daemon before 1.5.0 accepted with `OK` are echoed by no `GET`, so they report *sent*, not confirmed. An app
 stack's apply is refused, naming the stack, on a radio another running stack uses; the radio's
 claim is held from that check to the last SET, so a start cannot take the radio in between. `MODE=FSK`
 switches LoRa off and breaks every stack.

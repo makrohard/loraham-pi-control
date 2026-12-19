@@ -53,7 +53,7 @@ def test_live_mode_fsk_confirm_warns(web, csrf):
 
 
 @pytest.mark.contract
-def test_apply_live_disabled_unless_running_or_daemon(web):
+def test_apply_live_is_grey_for_an_app_that_does_not_run_and_a_radio_that_reports_no_values(web):
     c = web()
     # Panels live in the (lazy) stack bodies — fetch each row force-opened.
     mc = c.get("/stacks?open=meshcom").get_data(as_text=True)
@@ -63,7 +63,7 @@ def test_apply_live_disabled_unless_running_or_daemon(web):
         assert buttons, "no Apply live button"
         return all(b.has_attr("disabled") for b in buttons)
     assert apply_live_disabled(mc, "meshcom")        # app, not running
-    assert not apply_live_disabled(dm, "daemon")     # daemon: always on
+    assert apply_live_disabled(dm, "daemon")         # no daemon answers (with live values: test_daemon_page_live.py)
 
 
 @pytest.mark.contract
@@ -228,7 +228,7 @@ def test_apply_live_counts_a_refused_set_as_failed(tmp_path):
 
 
 def test_apply_live_failure_flashes_warning(web, csrf):
-    # Daemon unreachable in _app: save persists, apply fails -> the flash is a warning, not green.
+    # No daemon answers: the apply fails -> the flash is a warning, not green.
     c = web()
     tok = csrf(c)
     r = c.post("/stacks/daemon/daemon-params/apply",

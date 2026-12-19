@@ -1227,8 +1227,8 @@ def test_norm_survives_hostile_daemon_value():
     # action on a garbled daemon reply.
     from lhpc.core import daemon_control as dc
     for v in ("1e400", "inf", "-inf", "9" * 400):
-        assert isinstance(dc._norm(v), str)               # no crash
-    assert dc._norm("433.0") == "433" and dc._norm("LORA") == "LORA"
+        assert isinstance(dc.comparable(v), str)               # no crash
+    assert dc.comparable("433.0") == "433" and dc.comparable("LORA") == "LORA"
 
 
 def test_source_config_works_through_symlinked_runtime_root(tmp_path):

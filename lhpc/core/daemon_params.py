@@ -194,6 +194,9 @@ RETICULUM_PREAMBLE = ("6", "512")
 # Stacks that talk to the daemon (get a panel). The `daemon` stack itself is handled per-radio
 # (its base config, nothing greyed). A stack with a backend (meshtastic, reticulum) has its panel on `daemon` only.
 CLIENT_STACKS = ("chat", "kiss", "voice", "meshcom", "meshcore", "reticulum", "meshtastic")
+# Their short names on the daemon's page.
+LABELS = {"chat": "Chat", "kiss": "KISS", "voice": "Voice", "meshcom": "MeshCom", "meshcore": "MeshCore",
+          "reticulum": "Reticulum", "meshtastic": "Meshtastic"}
 
 # A SAVE_ONLY panel's param -> its key in the interface's config section (the seam's spelling, loraham-rns-interface
 # section.py). MODE is not rendered: Reticulum is LoRa only (its panel offers LORA alone).

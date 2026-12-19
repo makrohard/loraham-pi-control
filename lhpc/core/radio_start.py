@@ -997,6 +997,24 @@ def _apply_open(clients) -> bool:
     return runs and not others
 
 
+def apply_result(rid: str, data: dict, details: list):
+    """What an Apply live of radio `rid` reports from its `data`: ok when every attempted SET landed. An at-start POWER as
+    the only change of the daemon's page (nothing sent, nothing saved) is not ok."""
+    where, n, applied, failed = f"on {rid} ({data['band']} MHz)", len(data["attempted"]), data["applied"], data["failed"]
+    if n == 0 and not data["persisted"]:
+        return ActionResult(False, details[0], data=data)
+    if n == 0:
+        return ActionResult(True, f"no daemon parameters to apply {where}", data=data)
+    if not failed:
+        return ActionResult(True, f"applied {n}/{n} {where} ({len(data['confirmed'])} confirmed, "
+                            f"{len(data['sent_unconfirmed'])} sent-unconfirmed)", details=details, data=data)
+    if not applied:
+        return ActionResult(False, f"FAILED to apply any of {n} daemon params {where} (saved profile unchanged)",
+                            details=details, data=data)
+    return ActionResult(False, f"PARTIAL: applied {len(applied)}/{n}, {len(failed)} FAILED on {data['band']} MHz "
+                        "(saved profile unchanged)", details=details, data=data)
+
+
 def save_params(svc, target: str, rid: str, values: dict):
     """DEC-W384az: save `target`'s daemon settings on radio `rid`, never applied live. The daemon's own: rid's row (its
     dp_* fields only, under the list's lock, W217). A client stack's: its instance set `dp_<PARAM>` in

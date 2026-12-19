@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import daemon_control, known_bands, radio_start, runtime_fs
+from . import daemon_control, daemon_page, known_bands, radio_start, runtime_fs
 from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
@@ -358,8 +358,10 @@ class DaemonParamsMixin:
     def daemon_params_view(self, target: str, *, rid: str) -> dict:
         """Web view for the daemon-params panel of `target` on radio `rid` (radio_start.params_view): the
         daemon's own = rid's row; a client stack's = its instance set `<sid>@<rid>` over the row. {} for a target
-        without daemon params, a rid that is no enabled radio, or a client that cannot run on it."""
-        return radio_start.params_view(self, target, rid)
+        without daemon params, a rid that is no enabled radio, or a client that cannot run on it. The daemon's
+        own with the values the radio uses now (daemon_page.add_live)."""
+        page = radio_start.params_view(self, target, rid)
+        return daemon_page.add_live(self, rid, page) if page.get("is_daemon") else page
 
     @invalidates_snapshot
     def save_daemon_params(self, target: str, values: dict, *, rid: str) -> ActionResult:
@@ -377,7 +379,8 @@ class DaemonParamsMixin:
                             data=res.data) if lines else res
 
     @invalidates_snapshot
-    def apply_daemon_params(self, target: str, *, rid: str) -> ActionResult:
+    def apply_daemon_params(self, target: str, *, rid: str, values: dict | None = None,
+                            shown: dict | None = None) -> ActionResult:
         """Apply `target`'s effective daemon params on radio `rid` to its RUNNING daemon now (the Apply button): the
         daemon's own (its row), or a client instance's `<sid>@<rid>` (its set over the row) while it runs there.
 
@@ -387,8 +390,10 @@ class DaemonParamsMixin:
         structured `data` reports band + attempted/applied/failed/confirmed/sent-unconfirmed keys —
         radio params the daemon does not echo are reported SENT (never claimed as read-back
         confirmed). Valid settings were persisted first (by the caller); a live-apply failure never
-        rolls that back — `data['persisted']` says so."""
+        rolls that back — `data['persisted']` says so. `values` + `shown`: the daemon page's form (daemon_page): the
+        values changed on it are sent and nothing was saved."""
         from . import daemon_params, reslock
+        persisted = values is None
         sid = self._owner_stack_id(target)                       # owner-stack profile + lock scope
         if not self._has_daemon_params(target):
             return ActionResult(False, f"{target} has no configurable daemon parameters")
@@ -411,20 +416,25 @@ class DaemonParamsMixin:
                 others, runs = radio_start.radio_clients(self, rid, sid)
                 if not (is_daemon or runs):
                     return ActionResult(False, f"Apply live is only available while {name} is running",
-                                        data={"band": b, "rid": rid, "persisted": True})
+                                        data={"band": b, "rid": rid, "persisted": persisted})
                 # An app instance's set never retunes a radio another running stack's instance uses.
                 if not is_daemon and others:
                     return ActionResult(False, f"Cannot apply {name}'s daemon parameters on {rid}: "
                                                f"that radio serves {', '.join(others)}",
-                                        data={"band": b, "rid": rid, "in_use_by": others, "persisted": True})
+                                        data={"band": b, "rid": rid, "in_use_by": others, "persisted": persisted})
                 if not daemon_control.read_view(self._system, radio_start.daemon_key(self, rid)).reachable:
                     return ActionResult(False, radio_start.socket_refusal(self._paths, b, rid) or f"{rid}'s daemon is not running — start it first",
-                                        data={"band": b, "rid": rid, "persisted": True})
-                applies = self._daemon_param_applies(sid, rid)          # the app puts an at-start POWER back
+                                        data={"band": b, "rid": rid, "persisted": persisted})
+                applies, why = ((self._daemon_param_applies(sid, rid), "") if persisted      # the app puts an at-start POWER back
+                                else daemon_page.to_apply(self, target, rid, values, shown))
+                if why:
+                    return ActionResult(False, why, data={"band": b, "rid": rid, "persisted": persisted})
                 holder = next((o for o in ([f"{sid}@{rid}"] if not is_daemon else others)    # the daemon's: a running one
                                if o.partition("@")[0] in daemon_params.POWER_AT_START), "")
                 at_start = ["POWER"] if holder and applies.pop("POWER", None) else []
-                applied, failed, confirmed, unconfirmed, details = [], [], [], [], [f"{k}: takes effect at the next start of {holder}" for k in at_start]
+                applied, failed, confirmed, unconfirmed, details = [], [], [], [], []
+                if at_start:
+                    details.append(f"POWER: takes effect at the next start of {holder}" if persisted else daemon_page.power_line(holder))
                 for key, val in applies.items():
                     ok, conf, detail = self._apply_daemon_param(b, key, val, rid)
                     if ok:
@@ -435,20 +445,10 @@ class DaemonParamsMixin:
                     details.append(f"{key}={val}: {detail}")
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"radio {rid} is busy ({busy}); try again",
-                                data={"band": b, "busy": True, "persisted": True})
+                                data={"band": b, "busy": True, "persisted": persisted})
         data = {"band": b, "attempted": list(applies), "applied": applied, "failed": failed, "at_start": at_start,
-                "confirmed": confirmed, "sent_unconfirmed": unconfirmed, "persisted": True}
-        n = len(applies)
-        if n == 0:
-            return ActionResult(True, f"no daemon parameters to apply on {rid} ({b} MHz)", data=data)
-        if not failed:
-            return ActionResult(True, f"applied {n}/{n} on {rid} ({b} MHz) ({len(confirmed)} confirmed, "
-                                f"{len(unconfirmed)} sent-unconfirmed)", details=details, data=data)
-        if not applied:
-            return ActionResult(False, f"FAILED to apply any of {n} daemon params on {rid} ({b} MHz) "
-                                "(saved profile unchanged)", details=details, data=data)
-        return ActionResult(False, f"PARTIAL: applied {len(applied)}/{n}, {len(failed)} FAILED on "
-                            f"{b} MHz (saved profile unchanged)", details=details, data=data)
+                "confirmed": confirmed, "sent_unconfirmed": unconfirmed, "persisted": persisted}
+        return radio_start.apply_result(rid, data, details)
 
     @invalidates_snapshot
     def reset_daemon_params(self, target: str, *, rid: str) -> ActionResult:
