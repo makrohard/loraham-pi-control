@@ -1732,13 +1732,13 @@ class SelfUpdateOpsMixin:
                      or bool(selfupdate.venv_unsynced(selfupdate.repo_root()))))
 
     def _repair_integration_steps(self, *, restart: bool = True) -> ActionResult:
-        """OPERATOR / migration: install/restore the COMPLETE canonical unit set (`updater_units.ALL_UNITS`) for this runtime root, then daemon-reload, verify the active fragments, enable both request watchers (`--now`), the web unit and the boot-restore unit. With `restart=True` (CLI default) also restart the console; with
+        """OPERATOR / migration: install/restore the COMPLETE canonical unit set (`updater_units.ALL_UNITS`) for this runtime root, then daemon-reload, verify the active fragments and the files, enable both request watchers (`--now`), the web unit and the boot-restore unit. Where systemd does not run on this machine the installed files are enough (`not_loaded`). With `restart=True` (CLI default) also restart the console; with
         `restart=False` (the web self-repair bridge) leave the running console alone so the update
         itself bounces it. Refuses while an uninstall guard or request/in-flight evidence exists,
         or when an existing unit is not provably this deployment's."""
         from . import runtime_fs, updater_units
         root = str(self._paths.runtime_root)
-        _, checkout, _venv = updater_units.deployment_paths(root)
+        _, checkout, venv = updater_units.deployment_paths(root)
         import os.path as _op
         if not _op.isdir(_op.join(checkout, ".git")):
             return ActionResult(False, "Not a self-hosted deployment (no checkout at "
@@ -1774,16 +1774,22 @@ class SelfUpdateOpsMixin:
                                          "then repairs again"])
         S = 20.0
         reload_res = self._system.runner.run(["systemctl", "--user", "daemon-reload"], timeout=S)
+        if reload_res.returncode != 0 and not self._system.fs.exists("/run/systemd/system"):   # sd_booted(3)
+            return ActionResult(True, "unit files installed, not loaded: systemd does not run here. Once it does, "
+                                "run `lhpc self-update --repair-integration`.",
+                                details=tuple(f"  {k}: {a}" for k, a in actions),
+                                data={"actions": dict(actions), "not_loaded": True})
         if reload_res.returncode != 0:
             return ActionResult(False, "systemctl --user daemon-reload failed after writing the units "
-                                "— not proceeding (the units are on disk but not activated). Check "
-                                "`systemctl --user status`.", data={"daemon_reload_failed": True},
+                                "— not proceeding (the units are on disk but not activated). Run the repair in a "
+                                "login shell of this user (a `sudo -iu` shell does not reach the user's systemd), "
+                                "or check `systemctl --user status`.", data={"daemon_reload_failed": True},
                                 next_commands=["systemctl --user status",
                                                "lhpc self-update --repair-integration"])
         # Authoritative loader check (operator shell HAS the bus): the ACTIVE fragment must be our
         # file AND carry NO drop-ins — a drop-in can override the sandbox / ExecStart /
-        # InaccessiblePaths of the vetted unit, so either condition FAILS the repair before we
-        # enable/restart/write the marker.
+        # InaccessiblePaths of the vetted unit — AND the file must still read `ok` (it can change after
+        # the write); each condition FAILS the repair before we enable/restart/write the marker.
         for kind in updater_units.ALL_UNITS:
             show = self._system.runner.run(
                 ["systemctl", "--user", "show", "-p", "FragmentPath", "-p", "DropInPaths", kind],
@@ -1803,6 +1809,10 @@ class SelfUpdateOpsMixin:
                                     "sandbox; remove it, then repair.", data={"dropin": kind},
                                     next_commands=[f"systemctl --user cat {kind}",
                                                    "lhpc self-update --repair-integration"])
+            if (seen := updater_units.verify(ud, kind, root, checkout, venv)) != updater_units.OK:
+                return ActionResult(False, f"{kind} changed while the units were installed ({seen}) — not "
+                                    "proceeding; run the repair again.", data={"not_canonical": kind},
+                                    next_commands=["lhpc self-update --repair-integration"])
         # Enable both watchers, and START them now so a request marker is caught even before the web
         # is (re)started under the new unit. Every step's return code is CHECKED and fails the repair
         # truthfully — a partial integration is never reported as success, and the root marker is

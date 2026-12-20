@@ -672,6 +672,62 @@ def test_repair_refuses_wrong_fragment(tmp_path, op_svc, systemctl_ok_rows):
     assert not any("enable" in c or "restart" in c for c in fake.calls)
 
 
+# --- when the repair clears `units-stale` -----------------------------------------------------
+
+_RELOAD = ("systemctl", "--user", "daemon-reload")
+_FAILED = CommandResult(1, "", "Failed to connect to bus")
+
+
+def _verdicts(svc):
+    return set(svc.updater_integration()["per_unit"].values())
+
+
+def test_a_failed_reload_keeps_units_stale_until_a_repair_finishes(unit_box):
+    """The unit files are written before the reload, so the files alone are no proof of a repair."""
+    svc, fake, _ud = unit_box({_RELOAD: _FAILED})
+    res = svc.self_update_repair_integration(restart=False)
+    assert not res.ok and res.data.get("daemon_reload_failed") and "login shell" in res.summary
+    assert _verdicts(svc) == {"ok"} and svc.units_stale()
+    fake.commands[_RELOAD] = CommandResult(0, "", "")
+    assert svc.self_update_repair_integration(restart=False).ok
+    assert svc.self_update_incomplete() == ("", "")
+
+
+def test_without_systemd_the_installed_files_finish_the_repair(unit_box):
+    """WSL without systemd, a container: nothing can be loaded or enabled, and the state could never be cleared."""
+    svc, fake, _ud = unit_box({_RELOAD: _FAILED})
+    fake.paths.discard("/run/systemd/system")
+    res = svc.self_update_repair_integration(restart=False)
+    assert res.ok and res.data.get("not_loaded"), res.summary
+    assert "systemd does not run here" in res.summary and "--repair-integration" in res.summary
+    assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
+    assert not any("enable" in c for c in fake.calls)
+
+
+def test_a_repair_cut_at_its_enables_is_not_finished_by_files_that_are_right(unit_box):
+    """A watcher was not enabled; the next repair runs where the user's systemd cannot be reached."""
+    watcher = ("systemctl", "--user", "enable", "--now", updater_units.PATH_UNIT)
+    svc, fake, _ud = unit_box({watcher: _FAILED})
+    assert svc.self_update_repair_integration(restart=False).data.get("path_watcher_failed")
+    fake.commands[_RELOAD] = _FAILED
+    assert not svc.self_update_repair_integration(restart=False).ok
+    assert _verdicts(svc) == {"ok"} and svc.units_stale()
+
+
+def test_a_unit_file_changed_after_the_write_fails_the_repair(unit_box):
+    svc, fake, ud = unit_box()
+    real_run = fake.run
+
+    def run(argv, timeout, cwd=None, env=None):
+        if tuple(argv) == _RELOAD:
+            (ud / updater_units.HELPER_UNIT).write_text("[Service]\nExecStart=/usr/bin/true\n")
+        return real_run(argv, timeout, cwd, env)
+    fake.run = run
+    res = svc.self_update_repair_integration(restart=False)
+    assert not res.ok and res.data.get("not_canonical") == updater_units.HELPER_UNIT
+    assert svc.units_stale() and not any("enable" in c for c in fake.calls)
+
+
 # --- console self-repair-and-update (legacy same-root migration) ------------------------------
 
 def _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, *, seed_show=True):

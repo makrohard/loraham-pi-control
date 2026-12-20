@@ -75,6 +75,9 @@ def env(tmp_path, monkeypatch):
     return {"sys": RealSystem(), "paths": gitrepo.runtime_paths(tmp_path), "work": work, "up": up}
 
 
+SYSTEMD_RUNS = "/run/systemd/system"          # sd_booted(3)'s test
+
+
 @pytest.fixture()
 def op_svc(tmp_path, monkeypatch):
     """A controller on a FakeSystem, standing in for the operator's box during an update.
@@ -86,7 +89,8 @@ def op_svc(tmp_path, monkeypatch):
     not tripped by that one. `units=True` installs the canonical unit set for this root under
     `$HOME/.config/systemd/user` (the per-test HOME the root conftest supplies — the same place
     `_user_unit_dir()` and the out-of-process verifier look). `invocation=True/False` sets or
-    clears INVOCATION_ID (a managed console versus a foreground shell).
+    clears INVOCATION_ID (a managed console versus a foreground shell). systemd runs on the box
+    (`fake.paths.discard(SYSTEMD_RUNS)` for one without).
     """
     def build(cmds=None, *, root=None, units=False, invocation=None):
         import os
@@ -110,7 +114,7 @@ def op_svc(tmp_path, monkeypatch):
             0, '{"ok": true, "summary": "All checked sources are up to date.", "data": {"stacks_behind": [], '
                '"stacks_lhpc_first": [], "stacks_unchecked": []}}\n', "")
         table.update(cmds or {})
-        fake = FakeSystem(commands=table)
+        fake = FakeSystem(commands=table, paths={SYSTEMD_RUNS})
         svc = ControllerService(system=fake.system, paths=Paths(runtime_root=rt))
         if units:
             (rt / "state").mkdir(parents=True, exist_ok=True)
@@ -165,6 +169,29 @@ def systemctl_ok_rows():
             ("systemctl", "--user", "is-active", "--quiet", U.PATH_UNIT): ok,
             ("systemctl", "--user", "is-active", "--quiet", U.RESTART_PATH_UNIT): ok,
             ("systemctl", "--user", "restart", U.WEB_UNIT): ok}
+
+
+@pytest.fixture()
+def unit_box(op_svc, systemctl_ok_rows):
+    """`unit_box(over=None, *, invocation=False) -> (svc, fake, unit_dir)`: a self-hosted box whose units are all
+    missing, `units-stale` recorded, and whose `systemctl --user` steps all succeed. `over` replaces rows."""
+    def build(over=None, *, invocation=False):
+        from pathlib import Path
+
+        from lhpc.core import updater_units as U
+        from lhpc.core.probes.backends import CommandResult
+        svc, fake = op_svc(systemctl_ok_rows, invocation=invocation)
+        ud = svc._user_unit_dir()
+        for kind in U.ALL_UNITS:
+            fake.commands[("systemctl", "--user", "show", "-p", "FragmentPath", "-p", "DropInPaths", kind)] = \
+                CommandResult(0, f"FragmentPath={ud / kind}\nDropInPaths=\n", "")
+        fake.commands.update(over or {})
+        _root, checkout, _venv = U.deployment_paths(str(svc._paths.runtime_root))
+        (Path(checkout) / ".git").mkdir(parents=True)
+        (Path(svc._paths.runtime_root) / "state").mkdir(exist_ok=True)
+        assert svc._incomplete_mark("units-stale", "the update's reason") == ""
+        return svc, fake, ud
+    return build
 
 
 # --- binary channel: receipts and the pipeline stub -----------------------------------------------
