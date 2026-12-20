@@ -178,7 +178,7 @@ pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17,
   if [ "$st" = meshtastic ]; then X "$1-maxpower.txt" "$LH config $2 list"
     # on the daemon backend meshtasticd is a daemon client (max_power is spi-only): its radio's daemon power, read as daemon@<rid>'s
     # in both modes (d: the unit whose power is read; cold compares with daemon@<rid>'s P0)
-    [ "$XRC" = 0 ] && body "$1-maxpower.txt" | grep -qE '^ *backend *= *daemon( |$)' && { st=daemon; d=daemon@$r; }; fi
+    [ "$XRC" = 0 ] && grep -qE '^ *backend *= *daemon( |$)' <<< "$(body "$1-maxpower.txt")" && { st=daemon; d=daemon@$r; }; fi
   if [ "$st" = meshtastic ]; then :
   elif [ "${3:-}" = cold ]; then X "$1-dcfg.txt" "$PY -c '$DCFG_PY' $r"
   else X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; fi

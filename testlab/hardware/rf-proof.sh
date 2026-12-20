@@ -1072,8 +1072,8 @@ restable() {
   [ "$MODE" = dry ] || printf '%s' "$out" > "$EVD/RESULT.md"; }
 # ---- 10. R0 (what is present) and R1 (stop what runs) -----------------------------------------------------------------------
 radios_ok() {   # radios_ok <file>: exactly one 'STATE valid' line, and every other line a well-formed ROW (blank lines aside)
-  local t; t=$(body "$1" | grep -v '^[[:space:]]*$'); [ "$(printf '%s\n' "$t" | grep -c '^STATE ')" = 1 ] && printf '%s\n' "$t" | grep -qx 'STATE valid' \
-    && ! printf '%s\n' "$t" | grep -vxE 'STATE valid|ROW r[1-9][0-9]? [a-z0-9][a-z0-9-]* (433|868) (True|False) serial=[^ ]* port=[^ ]* hp=(None|True|False)' | grep -q .; }
+  local t; t=$(body "$1" | grep -v '^[[:space:]]*$'); [ "$(grep -c '^STATE ' <<< "$t")" = 1 ] \
+    && ! grep -qvxE 'STATE valid|ROW r[1-9][0-9]? [a-z0-9][a-z0-9-]* (433|868) (True|False) serial=[^ ]* port=[^ ]* hp=(None|True|False)' <<< "$t"; }
 radiokey() {   # radiokey <KEY>: RK = "rid <rid> <box> <model>", or "why <reason>" (absent/ambiguous); called directly, so its STOP ends the run
   local v="RADIO_$1" b m bd sel rows n; read -r b m bd sel <<< "${!v:-}"
   [ -n "$b" ] || { RK="why absent: radio $1"; return 0; }; [ -z "${ABSENT[$b]:-}" ] || { RK="why ${ABSENT[$b]}"; return 0; }
@@ -1144,7 +1144,7 @@ row_R0() {
   r0grants
   [ -z "$devs" ] || { X PC R0-peer-ports.txt "python3 -I -c $(printf %q "$PORTS_PY")${rdevs:+ $(shq "--rns=$RNSCFG")} $devs"; [ "$MODE" = dry ] || { [ "$XRC" = 0 ] || stop "R0: the peer ports cannot be checked (gpsd answer unreadable?)"
     held=$(heldports R0-peer-ports.txt "$rdevs"); [ -z "$held" ] || stop "R0: a peer port is held: $held (free it first: gpsd, a console; the RNode's rnsd only as your user with --config RNS_CONFIG)"
-    ! grep '^HELD ' "$OUT/R0-peer-ports.txt" | grep -q ' rnsd-shared$' || data "R0: the RNode's port is held by rnsd alone (the shared RNode of the Reticulum rows)"; }; }
+    ! grep -q '^HELD .* rnsd-shared$' "$OUT/R0-peer-ports.txt" || data "R0: the RNode's port is held by rnsd alone (the shared RNode of the Reticulum rows)"; }; }
   for pr in $(printf '%s\n' "${!SUM[@]}" | sort); do say "BUDGET | $pr | ${SUM[$pr]} | $TXMAX"; done
   for pr in "${!SUM[@]}"; do [ "${SUM[$pr]}" -le $TXMAX ] || stop "budget $pr: ${SUM[$pr]} of $TXMAX"; done; }
 mcid() {   # mcid <box>: R0's MCID read of that box, once per box (MCOK, R0's own): rc 0 = MeshChat's identity exists
@@ -1326,7 +1326,7 @@ mtqmark() {   # mtqmark <box> <rid> <file>: QM = the first line after the bridge
 mtqs() {   # mtqs <box> <rid> <file>: the daemon took the send: a `QueueStatus res=0` after QM, else FAIL (only res != 0: refused; none)
   must "$1" "$3" "$(form mt_qs band="$(rband "$1" "$2")" rid="$2" from="$QM")"; [ "$MODE" = dry ] && return 0
   local res; res=$(body "$3" | sed -n 's/^QueueStatus res=\(-\{0,1\}[0-9]*\) *$/\1/p')
-  printf '%s\n' "$res" | grep -qx 0 && { ok "$1:$2: the daemon took the send (QueueStatus res=0)"; return 0; }
+  grep -qx 0 <<< "$res" && { ok "$1:$2: the daemon took the send (QueueStatus res=0)"; return 0; }
   [ -n "$res" ] || fail "no QueueStatus after the send ($3)"
   fail "the daemon refused the TX (res=$(printf '%s\n' "$res" | sort -u | paste -sd ,))"; }
 mt_dirs() {   # mt_dirs <id> <box> <rid> <nonce in> <nonce out> <suffix>: the G2 -> box, then box -> G2 (row 3's two directions;
@@ -1416,13 +1416,13 @@ mt_unplug() {   # mt_unplug <id> <box> <rid>: the leg's checks: the daemon's STA
     [[ "$t1" =~ ^[0-9]+$ ]] || stop "row $id: no clock on $b after the replug ($id-t1.txt): the USB guard stays on R0"
     [ "$st" = - ] || fail "$st"
     ev=$(sed 1d "$OUT/$id-kern.txt" | grep -iE "$USBEV") || true
-    if [ "$mode" = disable ]; then printf '%s\n' "$ev" | grep -qF "usb $dev: USB disconnect" || fail "no 'usb $dev: USB disconnect' in the kernel log after the disable"
+    if [ "$mode" = disable ]; then grep -qF "usb $dev: USB disconnect" <<< "$ev" || fail "no 'usb $dev: USB disconnect' in the kernel log after the disable"
       local m2; m2=$(printf '%s\n' "$ev" | sed -n "s/.*usb $dev: new [a-z]*-speed USB device number \([0-9]*\) .*/\1/p" | tail -n 1)
       [ -n "$m2" ] && [ "$m2" != "$d0" ] || fail "no new device number for usb $dev after the replug (before $d0, after '${m2}')"
-    else [ -z "$ev" ] && sed 1d "$OUT/$id-kern.txt" | grep -qF "usb $dev: authorized to connect" || fail "the kernel log after the authorized toggle is not one unbind/bind of usb $dev"; fi
+    else [ -z "$ev" ] && grep -qF "usb $dev: authorized to connect" <<< "$(sed 1d "$OUT/$id-kern.txt")" || fail "the kernel log after the authorized toggle is not one unbind/bind of usb $dev"; fi
     local dl; dl=$(diff "$OUT/$u0" "$OUT/$id-usb1.txt" | grep '^[<>]' | sed 's/ dev=[0-9]*//') || true
     if [ "$mode" = disable ]; then [ "$(printf '%s\n' "$dl" | grep -c .)" = 2 ] && [ "$(printf '%s\n' "$dl" | cut -c3- | sort -u | grep -c "^$dev ")" = 1 ] \
-        && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! printf '%s\n' "$ev" | grep -vqF "usb $dev: " \
+        && [ "$(printf '%s\n' "$ev" | grep -c .)" = 2 ] && ! grep -vqF "usb $dev: " <<< "$ev" \
         || stop "row $id: the bench changed in a way the kit did not make (USB list: $(printf '%s' "$dl" | paste -sd '|'); USB events: $(printf '%s\n' "$ev" | grep -c .)): the USB guard stays on R0"
     else [ -z "$dl" ] && [ -z "$ev" ] || stop "row $id: the bench changed in a way the kit did not make (USB list or events after the authorized toggle): the USB guard stays on R0"; fi; }
   { printf '%s\n' "${ev-}" | grep . || true; } > "$OUT/$id-own.txt" \
@@ -1465,12 +1465,12 @@ row_4() {   # MeshCore box radio 869.618 (eu_uk_narrow) <-> the T-Deck Pro (BLE;
   must "$b" 4-cport.txt "cd {RT} && ./venv/lhpc/bin/python -c '$CPORT_PY' meshcore@$r"; cp=$(rport 5000 "$r")
   [ "$MODE" = dry ] || eq "row 4: meshcore@$r's own companion endpoint is the derived port" "$(body 4-cport.txt | sed -n 's/^CPORT //p')" "$cp"
   must "$b" 4-listen.txt "ss -Htlnp 'sport = :$cp'"; [ "$MODE" = dry ] || check_listener 4-listen.txt "$cp"
-  must "$b" 4-listener.txt "ps -o pgid= -p ${LP:-0} | tr -d ' '"; [ "$MODE" = dry ] || body 4-cport.txt | grep -qx "OWNED $(body 4-listener.txt)" \
+  must "$b" 4-listener.txt "ps -o pgid= -p ${LP:-0} | tr -d ' '"; [ "$MODE" = dry ] || grep -qx "OWNED $(body 4-listener.txt)" <<< "$(body 4-cport.txt)" \
     || stop "row 4: the listener pid $LP on $cp is not in a live owned meshcore-node group of meshcore@$r"
   # the app check pops the node's queue: another client of it (the web UI, an interactive meshcore-cli) would drain the word first.
   # The stack's own start also starts its Web UI (autostart_default; R1 stopped every recorded instance, so it is this run's):
   # stop that ONE component, read again; the guard reads the second answer (any client left, the Web UI too, = NOT RUN)
-  local oc=4-cport.txt; if body 4-cport.txt | grep -qx "OTHER meshcore-webui"; then oc=4-cport2.txt
+  local oc=4-cport.txt; if grep -qx "OTHER meshcore-webui" <<< "$(body 4-cport.txt)"; then oc=4-cport2.txt
     must "$b" 4-webui-stop.txt "$(form stop inst="meshcore-webui@$r")"; must "$b" "$oc" "cd {RT} && ./venv/lhpc/bin/python -c '$CPORT_PY' meshcore@$r"; fi
   ot=$(body "$oc" | sed -n 's/^OTHER //p' | tr '\n' ' '); [ -z "$ot" ] || { undo_to "$m" || stop "row 4: undo failed"
     notrun_row 4 "another MeshCore client of meshcore@$r runs (${ot% }): it would drain the messages the app check reads"; return 0; }
@@ -1586,7 +1586,7 @@ pcann() {   # pcann <id> <box> <rid>: did the box's radio hear the PC's second a
   [[ "$d" =~ ^[0-9a-f]{32}$ ]] || stop "row $id: no PC destination hash for the aired check"
   X "$b" "$id-pcann.txt" "cd {RT} && ./venv/lhpc/bin/python -c '$PCANN_PY' $r $t $d"
   [ "$XRC" = 0 ] || stop "$id-pcann.txt: the aired check ended $XRC"
-  if body "$id-pcann.txt" | grep -q '^PCANN '; then PCHEARD=1; PCANN="PC-ANNOUNCE heard by the box ($t)"
+  if grep -q '^PCANN ' <<< "$(body "$id-pcann.txt")"; then PCHEARD=1; PCANN="PC-ANNOUNCE heard by the box ($t)"
   else PCANN="PC-ANNOUNCE NOT heard by the box ($t)"; fi; }
 row_rns() {   # row_rns <id> <box:KEY> <backend>: Reticulum + MeshChat on one box radio (868.5 SF8, the row's backend) <-> the RNode
   local id=$1 b=${2%%:*} k=${2#*:} be=$3
@@ -1724,7 +1724,7 @@ row_13() {   # Reticulum: two radios, one node: the owner (A) opens as row 12 do
   REPORT 13 "$(rowname 13)" "$b ($ro, $rm)" "$bd" — "$(dirtext rejoin)" "the node's pid unchanged, LoRa $rm up, MeshChat answers" — PASS
   leg off; must "$b" 13-off-mstop.txt "$(gstop "meshchat@$ro")"; must "$b" 13-off.txt "$(form stop inst="reticulum@$ro")"
   X "$b" 13-off-pid.txt "$(rnspid)"; [ "$MODE" = dry ] || { [ "$XRC" = 3 ] && [ "$(body 13-off-pid.txt)" = NO-PID ]; } || fail "row 13 off: the node still runs after the owner's stop (13-off-pid.txt)"
-  must "$b" 13-off-runset.txt "$RUNSET"; [ "$MODE" = dry ] || ! body 13-off-runset.txt | grep -q '^reticulum@' || fail "row 13 off: a Reticulum instance still runs after the owner's stop (13-off-runset.txt)"
+  must "$b" 13-off-runset.txt "$RUNSET"; [ "$MODE" = dry ] || ! grep -q '^reticulum@' <<< "$(body 13-off-runset.txt)" || fail "row 13 off: a Reticulum instance still runs after the owner's stop (13-off-runset.txt)"
   REPORT 13 "$(rowname 13)" "$b ($ro, $rm)" "$bd" — "$(dirtext off)" "no node process, no Reticulum instance running" — PASS
   undo_to "$m"; }
 
@@ -2006,7 +2006,7 @@ ROW r4 pinedio-usb-1262 868 True serial= port=1-1 hp=True'
     hp $'TXPOWER 7\nPID 1\nNEWER yes\nUP yes' 0 || exit 1; hp $'TXPOWER 8\nPID 1\nNEWER yes\nUP yes' 0; [ $? = 2 ] || exit 1
     hp $'TXPOWER 7\nPID 1\nNEWER no\nUP yes' 0; [ $? = 2 ] || exit 1; hp $'TXPOWER 7\nPID 1\nNEWER yes\nUP no' 0; [ $? = 2 ] || exit 1
     hp 'no read' 1; [ $? = 2 ] ) || sc power-guards "dpower/spower/hpower: a bad power, grant, cap or read is not a STOP"
-  ! declare -f | grep -nE 'notrun[_a-z]* [0-9].*(power|HIGHPOWER|above (7|17))' | grep -v -e TRACKER_DBM -e 'serial answers' | grep -q . || sc power-guards "a power guard ends in NOT RUN"
+  [ -z "$(declare -f | grep -nE 'notrun[_a-z]* [0-9].*(power|HIGHPOWER|above (7|17))' | grep -v -e TRACKER_DBM -e 'serial answers')" ] || sc power-guards "a power guard ends in NOT RUN"
   before() { case "$(declare -f "$1")" in *"$2"*"$3"*) return 0;; *) return 1;; esac; }
   before row_1 'R1-$b-$r-d' 1-start.txt && before row_2 'R2-$b-$r-d' 2-start.txt && before mt_up 'pmust "$b" "$id-cap$t.txt" mt_cap' 'started "$b" "$id-start$t.txt"' \
     && before mt_up 'dpower "$b" "$r" "$q"' 'started "$b" "$id-start$t.txt"' && before row_4 'R4-$b-$r-d' 4-start.txt \

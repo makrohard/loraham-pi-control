@@ -294,6 +294,16 @@ def test_r0_runs_the_box_status_and_key_read_and_records_the_running_set(tmp_pat
     assert f"{box}/rt/venv/lhpc/bin/lhpc status" in log and "{" + "LH}" not in log and "{" + "RT}" not in log
 
 
+@pytest.mark.parametrize("tail, valid", [("", True), ("ROW r1 broken\n", False), ("STATE valid\n", False)])
+def test_the_hardware_list_is_read_to_its_end(tmp_path, tail, valid):
+    # red-before (3c23723b): the valid list was refused, its first line matched and the reader left while the rest was still
+    # being written (on CI a list of one row, once; a list larger than a pipe holds shows it on every run)
+    rows = "".join(f"ROW r{n % 99 + 1} ch341-rfm98pw-433 433 True serial=X port= hp=False\n" for n in range(20000))
+    (tmp_path / "radios.txt").write_text("STATE valid\n" + rows + tail)
+    r, _ = source_only(tmp_path, f'OUT="{tmp_path}"; radios_ok radios.txt; echo "RC=$?"')
+    assert r.stdout == f"RC={0 if valid else 1}\n", r.stdout + r.stderr
+
+
 @pytest.mark.parametrize("mode", ["dry", "live"])
 @pytest.mark.parametrize("call", ['X H f-h.txt "true"', 'XIN H f-h.txt "x" "true"'])
 def test_a_command_to_an_absent_box_stops_before_anything_runs(tmp_path, mode, call):

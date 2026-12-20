@@ -69,6 +69,31 @@ def test_no_kit_read_takes_a_failed_call_for_its_value():
     assert [f"{p}:{n}" for p in files for n in conflated((REPO / p).read_text())] == []
 
 
+# The kit scripts run under pipefail. `grep -q` ends at its first match, and a producer that still writes then dies of
+# SIGPIPE: the match reads as a failure. On the PC a text goes to `grep -q` as a here-string or a file. A command sent to a
+# box runs in the box's own shell, without pipefail: those producers are named here.
+QUIET_PIPE = re.compile(r"(?<!\|)\|\s*grep(?: -\S+)* -[a-zA-Z]*q")
+BOX_PRODUCER = ('"$o" ', '\\"\\$o\\" ', "tmux capture-pane ", "$LH webserver status ")
+
+
+def quiet_pipes(text):
+    return [n for n, line in enumerate(text.splitlines(), 1) for m in QUIET_PIPE.finditer(line)
+            if not any(b in re.split(r"[;{]|&&", line[:m.start()])[-1] for b in BOX_PRODUCER)]
+
+
+def test_the_quiet_pipe_pattern_finds_a_pipe_on_the_pc_only():
+    assert quiet_pipes("printf '%s\\n' \"$t\" | grep -qx 'STATE valid'") == [1] and quiet_pipes("body f | grep -F -vq x") == [1]
+    assert quiet_pipes("[ -n \"$x\" ] || grep -qx y f") == [] and quiet_pipes("grep -qx y <<< \"$t\"") == []
+    assert quiet_pipes("do tmux capture-pane -p | grep -qF x && body f | grep -q y") == [1]
+
+
+def test_no_kit_script_pipes_into_a_quiet_grep_on_the_pc():
+    # red-before (3c23723b): the hardware list's check and ten more places in rf-proof.sh, one in fw-boxproof.sh
+    files = [p for p in kit_code() if p.endswith(".sh")]
+    assert {"testlab/hardware/rf-proof.sh", "testlab/hardware/fw-boxproof.sh"} <= set(files), files
+    assert [f"{p}:{n}" for p in files for n in quiet_pipes((REPO / p).read_text())] == []
+
+
 # RF: a kit read never starts an RNS program or instance with a config that holds a radio (RNS 1.6.1's clients fall back
 # to an instance of their own, the config's interfaces up, when the shared one does not answer): its reads are RNSRPC_PY.
 # The one exception, named: peer.py's own Reticulum instance on the PC's shared rnsd is the exchange's RF actor (it
