@@ -444,9 +444,9 @@ _DENIED_MEMBER = (" — plugdev is effective and the udev rule is current, yet t
 
 
 def _access_line(svc, msg: str, no_access: bool) -> tuple:
-    """(message, copybox) after an add or a bind. While the USB setup is needed, `copybox` points at the page's setup
-    box. Else the message says why the stick cannot be opened: the plugdev membership takes effect at the next login
-    (PENDING), or it is in effect and not enough."""
+    """(message, copybox) after an add or a bind; without `no_access` the message as it is. While the USB setup is
+    needed, `copybox` points at the page's setup box. Else the message says why the stick cannot be opened: the plugdev
+    membership takes effect at the next login (PENDING), or it is in effect and not enough."""
     from . import usb_access  # noqa: PLC0415 — usb_access loads lazily
     if not no_access:
         return msg, False
@@ -612,8 +612,8 @@ def _add_hat(svc, model_id: str, band: str, variant: str) -> tuple:
 
 
 def _holder(rows, choice) -> str:
-    """The row that already holds a listed stick: by the serial's first characters, or a row without a serial on its
-    port; "" when none."""
+    """The row that already holds a listed stick: by the serial's first characters, or for a stick without a serial a
+    row without one on its port; "" when none."""
     for r in rows:
         if choice.serial and r.usb_serial[:radios.SERIAL_PREFIX] == choice.serial[:radios.SERIAL_PREFIX]:
             return r.id
@@ -1350,6 +1350,7 @@ def ensure_radio(svc, life, stack, comp, unit, label: str, lines: list, *, reque
         lines.append(f"  [fail] {label}: the daemon did not get ready "
                      "(radio/SPI busy or a stale lock); see its log.")
         return False
+    # Refused here without a signal: the process on that socket may be another daemon.
     if why := verify_identity(svc, rid):
         lines.append(f"  [fail] daemon {rid}: {why}")
         return False
@@ -1510,7 +1511,7 @@ def link_kinds(c) -> dict:
 
 def row_version(svc, c, cs) -> str:
     """The installed version of part `c` for its Home row, "" when none is known: the Meshtastic web client's recorded
-    version; a binary's manifest pin_tag when it was built from this lhpc's pin; else the checkout's `git describe`
+    version; a binary's manifest pin_tag, only when it was built from this lhpc's pin; a checkout's `git describe`
     (`cs`: the part's ComponentStatus or None)."""
     if c.id == web_client.COMPONENT:
         return web_client.read_provenance(svc._paths).get("web_version", "")

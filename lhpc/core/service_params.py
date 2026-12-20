@@ -49,7 +49,7 @@ _UNREAD = object()  # restart_marker_payload: read the committed marker itself
 
 def _derived(p) -> bool:
     """A hidden row that LHPC computes from the instance (its sockets, ports, paths) or takes from the daemon panel: a
-    save refuses it, and a stored value is not read. Secret hidden rows (keys, passwords) are not derived."""
+    save refuses it, `stack_config` and `file_config_values` ignore a stored value. Secret rows are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
                 and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "from_panel", "")))
 

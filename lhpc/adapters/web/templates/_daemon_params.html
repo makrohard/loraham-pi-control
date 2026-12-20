@@ -1,6 +1,7 @@
 {% from "_macros.html" import daemon_badge, result_slot -%}
-{# A stack's daemon radio-parameter panel: its own form with Save, Apply and Reset (on the daemon's own an Apply per row too;
-   CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`). A start applies the saved values.
+{# A stack's daemon radio-parameter panel: its own form with Save, Reset and, unless `save_only` or `app_applied`, Apply
+   (on the daemon's own an Apply per row too; CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`).
+   A start applies the saved values.
    Requires `daemon_params` + `stack_id`. #}
 {% if daemon_params %}
   {% set dp_pref = "dp_" %}
