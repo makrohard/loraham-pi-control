@@ -502,7 +502,7 @@ MCS
 # The PC's serial peer ports: held by a process we can see, or claimed by the local gpsd (?DEVICES) = HELD; an unreadable
 # gpsd answer = rc 3.
 PORTS_PY=$(cat <<'PPY'
-import json, os, socket, sys
+import json, os, socket, sys, time
 # --rns=<config dir>: an rnsd of this user running that config is named rnsd-shared (the Reticulum rows' shared RNode), any other rnsd
 rns = os.path.realpath(sys.argv.pop(1)[6:]) if sys.argv[1:2] and sys.argv[1].startswith("--rns=") else None
 devs = {os.path.realpath(d): d for d in sys.argv[1:]}; held = {}
@@ -529,10 +529,10 @@ try:
 except OSError:
     s = None
 if s is not None:
-    s.settimeout(3); s.sendall(b"?DEVICES;\n"); b = b""; seen = None
+    s.sendall(b"?DEVICES;\n"); b = b""; seen = None; end = time.monotonic() + 5   # for the whole answer: gpsd may stream reports
     try:
-        while seen is None:
-            c = s.recv(4096)
+        while seen is None and (left := end - time.monotonic()) > 0:
+            s.settimeout(left); c = s.recv(4096)
             if not c: break
             b += c
             for line in b.split(b"\n")[:-1]:

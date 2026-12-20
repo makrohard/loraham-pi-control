@@ -2,10 +2,14 @@
 source-only mode: a row that ends (FAIL, STOP) while a background peer reader still holds the peer lock has that reader's
 whole process tree ended before any undo replays, so the peer's power restore gets the lock; R0 lets row 5's RNode port be
 held only by this user's rnsd running the lab's RNS config. No radio: the peer is a fake peer.py under the real flock."""
+import contextlib
+import json
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -172,6 +176,33 @@ def test_only_an_rnsd_running_the_lab_config_is_the_shared_holder(tmp_path, name
         p.kill()
         p.wait()
     assert lines == [f"HELD {dev} {want}"], r.stdout + r.stderr
+
+
+@pytest.mark.wallclock("a gpsd that streams in real time; the check gives up after 5 s, the test after 30 s")
+@pytest.mark.parametrize("answers, rc, want", [(False, 3, "GPSD-UNREADABLE"), (True, 0, "HELD {dev} gpsd")])
+def test_the_port_check_ends_on_a_gpsd_that_streams_reports(tmp_path, answers, rc, want):
+    # red-before: each report restarted the 3 s wait, so a gpsd that streams and never answers ?DEVICES held R0 for ever
+    dev = tmp_path / "ttyGPS"
+    dev.write_text("")
+    over = threading.Event()
+
+    def gpsd():
+        conn, _ = srv.accept()
+        with conn, contextlib.suppress(OSError):      # the check hung up
+            if answers:
+                conn.sendall(b'{"class":"TPV"}\n' + json.dumps({"class": "DEVICES", "devices": [{"path": str(dev)}]}).encode() + b"\n")
+            while not over.wait(0.1):
+                conn.sendall(b'{"class":"TPV"}\n')
+
+    with socket.create_server(("127.0.0.1", 0)) as srv:
+        t = threading.Thread(target=gpsd, daemon=True)
+        t.start()
+        try:
+            r, _ = source_only(tmp_path, f'timeout 30 python3 -I -c "${{PORTS_PY/2947/{srv.getsockname()[1]}}}" "{dev}"; echo "RC=$?"')
+        finally:
+            over.set()
+            t.join(10)
+    assert r.stdout.splitlines() == [want.format(dev=dev), f"RC={rc}"], r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("held, rdevs, stops", [
