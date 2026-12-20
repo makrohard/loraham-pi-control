@@ -609,8 +609,7 @@ class BuildOpsMixin:
 
     def _consumed_source_lines(self, comp) -> str:
         """What this build consumed, as marker lines: one `consumed <id> <sha>` per source it
-        installs FROM (the component's own checkout plus each `build_requires` dependency's),
-        then one `input <name> <value>` per declared non-source build input.
+        installs FROM (the component's own checkout plus each `build_requires` dependency's).
 
         Recorded into the build marker and recomputed by `is_built`, so the marker is a
         receipt for the exact inputs consumed: an update of `rns-lora-interface` (or Reticulum
