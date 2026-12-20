@@ -197,7 +197,9 @@ def test_the_port_check_ends_on_a_gpsd_that_streams_reports(tmp_path, answers, r
             while not over.wait(0.1):
                 conn.sendall(b'{"class":"TPV"}\n')
 
-    with socket.create_server(("127.0.0.1", 0)) as srv:
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
         t = threading.Thread(target=gpsd, daemon=True)
         t.start()
         try:
