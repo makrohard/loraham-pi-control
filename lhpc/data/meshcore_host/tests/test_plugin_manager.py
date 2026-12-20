@@ -246,6 +246,20 @@ def test_an_exit_by_a_sigterm_we_did_not_send_keeps_the_marker(tmp_path, monkeyp
     assert proc.signals == [] and child.marker.exists() and "code -15" in caplog.text
 
 
+@pytest.mark.parametrize("refused", [False, True], ids=["already-exited", "refused"])
+def test_a_sigterm_that_was_not_sent_does_not_clear_the_marker(tmp_path, monkeypatch, refused):
+    # Popen.terminate() sends nothing to a child it finds already exited; the OS can also refuse the signal.
+    class Unsent(FakeProc):
+        def terminate(self):
+            self.returncode = -15
+            if refused:
+                raise PermissionError
+    child, _, _ = _child(tmp_path, monkeypatch, proc=Unsent())
+    assert child.start()
+    child.stop()
+    assert child.marker.exists()
+
+
 # A real manager process, stopped the way upstream's is: its handler ends the main program with 0. LATE holds it in the
 # interpreter's own shutdown, where SIGTERM has its default action again; STUCK never gets past stopping its plugins.
 LATE = """
@@ -265,6 +279,7 @@ def term(*_):
 """
 
 
+@pytest.mark.wallclock("a real manager process: its alarm(30) ends it if the test fails; stop() waits for its real exit")
 @pytest.mark.parametrize("end, says, rc, kept", [(LATE, "plugins stopped", -15, False),
                                                  (STUCK, "stopping plugins", -9, True)], ids=["late", "stuck"])
 def test_only_a_manager_past_its_plugins_is_clean_when_our_sigterm_comes_second(tmp_path, monkeypatch, end, says, rc, kept):

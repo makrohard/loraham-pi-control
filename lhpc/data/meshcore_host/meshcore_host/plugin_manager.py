@@ -182,7 +182,7 @@ class PluginManagerChild:
         self._boot_id = boot_id_fn
         self.proc: subprocess.Popen | None = None
         self._reaped = False
-        self._termed = False                  # stop() sent its own SIGTERM
+        self._termed = False                  # stop() asked it to end, while it was not known to have exited
 
     # ---- start ---------------------------------------------------------------------------
     def start(self) -> bool:
@@ -265,9 +265,9 @@ class PluginManagerChild:
             except subprocess.TimeoutExpired:
                 pass
         if proc.poll() is None:
-            self._termed = True
             try:
                 proc.terminate()
+                self._termed = proc.returncode is None    # else it had already exited: no SIGTERM was sent
             except OSError:
                 pass
             try:
