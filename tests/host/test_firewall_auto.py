@@ -981,7 +981,10 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
 # --- what the page and the command say ----------------------------------------------------------------------
 
 def _line(box):
-    return box.svc().firewall_settings_view()["auto_line"]
+    """The sentence; Home shows the command beside it exactly when the sentence asks for it."""
+    said, run = auto.advice(box.svc(), box.status())
+    assert run == ("Run the apply command" in said) and said == box.svc().firewall_settings_view()["auto_line"]
+    return said
 
 
 def test_the_page_says_who_applies_a_change(quiet):

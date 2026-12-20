@@ -468,8 +468,11 @@
       </div>
       {% if not firewall.live_ok %}
         {% if firewall.installed %}
+          <div class="wsline"><span class="muted">{{ firewall.advice }}</span></div>
+          {% if firewall.run_apply %}
           {{ cmdbox('fw-apply', 'sudo bash ' ~ runtime_root ~ '/config/files/firewall/firewall-apply.sh') }}
           {{ cmdbox('ws-apply', 'lhpc webserver apply') }}
+          {% endif %}
         {% else %}
           <div class="wsline"><span class="muted">Not set up yet — configure it in the
             <a href="{{ url_for('stacks_overview', open='firewall') ~ '#firewall-row' }}">Firewall panel</a>, then run

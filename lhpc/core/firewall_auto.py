@@ -164,27 +164,28 @@ def shown_candidate(svc, st) -> tuple:
         return {"mode": svc.config().firewall.mode, "endpoints": [], "proxy_ingress": [], "ap": {}}, False
 
 
-def line(svc, st) -> str:
-    """Who applies a change, for the Firewall page and `lhpc firewall`."""
+def advice(svc, st) -> tuple[str, bool]:
+    """(who applies a change, whether that takes the apply command now), for Home, the Firewall page and `lhpc
+    firewall`."""
     if error := st.get("settings_error"):
         return (f"LHPC cannot build the rules from the saved settings: {error}. Fix that first; until then LHPC "
-                "applies no change. Do not run the apply command.")
+                "applies no change. Do not run the apply command."), False
     text = _fw.render_apply_script(json.dumps(st.get("candidate"), sort_keys=True))
     held = script_holds(svc, svc._fw_script_paths()["firewall-apply.sh"], text)
     if not ready(svc):
-        return "Run the apply command once, then LHPC applies changes itself." if held else OLD_SCRIPT
-    why = refusal(svc, st)
+        return ("Run the apply command once, then LHPC applies changes itself.", True) if held else (OLD_SCRIPT, False)
+    why, run = refusal(svc, st), False
     if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
         why = "the live rules are not verified"
     if why and st.get("config_ok") and st.get("live_ok"):              # only the cleanup is left
         text = f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
     elif why:
-        text = f"Not applied automatically: {why}." + (" Run the apply command." if held else "")
+        text, run = f"Not applied automatically: {why}." + (" Run the apply command." if held else ""), held
     elif not st.get("config_ok"):
         text = "Not applied yet: LHPC asks for it in its next maintenance pass."
     else:
         text = "LHPC applies changes itself."
-    return text if held else f"{text} {OLD_SCRIPT}"          # the page shows the command in every state
+    return text if held else f"{text} {OLD_SCRIPT}", run     # the Firewall page shows the command in every state
 
 
 def refusal_note(svc, st) -> str:

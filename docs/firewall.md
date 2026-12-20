@@ -69,7 +69,8 @@ units, applies the ruleset and runs a live check. **Until you run it, nothing is
 firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
 `lhpc firewall` say whether LHPC applies changes itself or why it did not, and not to run the command yet while its
-script is missing or out of date. You need the command again:
+script is missing or out of date. While the live rules are not verified, the Home page says the same, and shows the
+command only when it is needed. You need the command again:
 
 - after an LHPC update that changed the firewall helper;
 - when the live rules are not the ones applied last.

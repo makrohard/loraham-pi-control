@@ -1194,7 +1194,7 @@ class FirewallOpsMixin:
         scripts = self._fw_script_paths()             # paths only — GET must not write files
         return {
             "enabled": fwcfg.enabled, "built": built,
-            "auto_line": firewall_auto.line(self, st),
+            "auto_line": firewall_auto.advice(self, st)[0],
             "off_note": firewall_auto.OFF_NOTE,
             "mode": cand["mode"],
             "endpoints": rows,

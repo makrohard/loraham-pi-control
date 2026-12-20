@@ -67,6 +67,7 @@ from lhpc.core import (
 )
 from lhpc.core import config as _config
 from lhpc.core import daemon_page as _daemon_page
+from lhpc.core import firewall_auto as _firewall_auto
 from lhpc.core import hotplug as _hotplug
 from lhpc.core import instances as _instances
 from lhpc.core import kill as _kill
@@ -828,6 +829,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if firewall is None:
                 raise RuntimeError("firewall status unavailable")
             firewall["has_log"] = service.firewall_has_log()
+            if firewall["installed"] and not firewall["live_ok"]:
+                firewall["advice"], firewall["run_apply"] = _firewall_auto.advice(service, firewall)
             security_pill = service.security_pill(webservers)
         except Exception:
             firewall, security_pill = None, {"level": "warn", "label": "unknown", "title": ""}
