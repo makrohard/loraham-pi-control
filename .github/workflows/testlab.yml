@@ -617,6 +617,7 @@ jobs:
       # of every run is the proof on the runner.
       SLOW_WRITE_IOPS: "120"
       SLOW_READ_IOPS: "1200"
+      BIN_STACKS: meshcom meshtastic   # the stacks lhpc-binaries publishes for this runner's target
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -692,6 +693,47 @@ jobs:
               /tmp/src/lhpc/data/manifest.example.toml /tmp/src/tests/data/slow-target-builds.toml \
               /srcmirror /tmp/src/lhpc/data /xfer/wheels /out/transfers.toml"
           cat slowevidence/transfers.toml
+
+      # The lab reset binary-installs $BIN_STACKS: from the same mirror as the testlab job, never live from the
+      # throttled lane (testlab 50669873748: the live index fetch timed out for half an hour, every reset ran out).
+      - name: Acquire the binaries the lanes install (mirror, transfer backoff)
+        # Class A as above, for the lhpc-binaries artifacts the reset installs ($BIN_STACKS of the job,
+        # `_install_binary_stacks` in testlab/lhpc_testlab/ops.py): every candidate entry for the image's
+        # target (the runner's machine and the image's Debian release), through the API asset URL with the
+        # job's token (`gh release download`; the browser download URLs answered 504 on 2026-11-08). The lanes
+        # read them through LHPC_BINARY_MIRROR and never fetch live; the product fails closed on a file the
+        # mirror lacks.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .github/scripts/retry.sh
+          # Outside the checkout: the lane copies /repo, and 178 MiB more there could fill the disk first.
+          # The Debian release of the image is the one its base image names (FROM ...-<codename>): no container.
+          codename=$(sed -n 's/^FROM [^ ]*-\([a-z]*\)$/\1/p' .devcontainer/Dockerfile)
+          [ -n "$codename" ] || { echo "::error::STOP: .devcontainer/Dockerfile's FROM names no Debian release"; exit 1; }
+          case "$(uname -m)" in
+            aarch64) arch=aarch64 ;;
+            x86_64) arch=amd64 ;;
+            *) echo "::error::STOP: no lhpc-binaries target for machine $(uname -m)"; exit 1 ;;
+          esac
+          target="$arch-$codename"
+          mirror="$RUNNER_TEMP/binmirror"
+          echo "BIN_TARGET=$target" >> "$GITHUB_ENV"
+          echo "BIN_MIRROR=$mirror" >> "$GITHUB_ENV"
+          mkdir -p "$mirror"
+          backoff gh release download binaries -R makrohard/lhpc-binaries -p index-v3.json -D "$mirror" --clobber
+          python3 .github/scripts/mirror-binaries.py list "$mirror/index-v3.json" "$target" $BIN_STACKS \
+            > "$RUNNER_TEMP/binmirror.txt"
+          while read -r f; do
+            backoff gh release download binaries -R makrohard/lhpc-binaries -p "$f" -D "$mirror" --clobber
+          done < "$RUNNER_TEMP/binmirror.txt"
+
+      - name: Prove the binary mirror is complete (no network)
+        run: |
+          . .github/scripts/containers.sh   # crun: every container of this step is removed when it ends
+          crun --network none -v "$BIN_MIRROR":/binmirror:ro \
+            -v "$PWD/.github/scripts":/scripts:ro "$IMG" \
+            python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS
 
       # The lane box mounts like a Pi OS box: no online discard (a Pi OS root mounts `defaults,noatime`; the weekly
       # fstrim timer trims). With `discard`, every file a git update replaces is a discard I/O charged to the lane's
@@ -788,6 +830,8 @@ jobs:
           set -e
           cd /tmp/repo
           export LHPC_SYSTEM_PROVIDER=lhpc_testlab.provider:build
+          # The binary channel reads the mirror (the lab only; production never sets it).
+          export LHPC_BINARY_MIRROR=/binmirror
           python3 -m venv /tmp/venv && . /tmp/venv/bin/activate
           # The lane installs from the wheels acquired above, never an index.
           pip install -q --no-index --find-links /xfer/wheels -e .
@@ -811,7 +855,7 @@ jobs:
             -e SLOW_CPUS -e SLOW_MEM -e SLOW_WRITE_IOPS -e SLOW_READ_IOPS -e SLOW_IO_ROOT_DISK \
             -e LHPC_SLOW_BUILD_RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             -v "$PWD":/repo:ro -v lhpc_slow_tmp:/tmp -v "$PWD/slowevidence":/out \
-            -v "$PWD/srcmirror":/srcmirror:ro -v "$PWD/xfer":/xfer:ro \
+            -v "$PWD/srcmirror":/srcmirror:ro -v "$PWD/xfer":/xfer:ro -v "$BIN_MIRROR":/binmirror:ro \
             "$IMG" bash -lc '
               set -eo pipefail
               # The checkout only: srcmirror/ and xfer/ (hundreds of MB) are mounted above; copied as

@@ -182,6 +182,22 @@ def test_both_binary_mirror_steps_take_the_jobs_stacks():
     assert 'python3 /scripts/mirror-binaries.py verify /binmirror "$BIN_TARGET" $BIN_STACKS' in verify
 
 
+def test_the_slow_build_lane_reads_the_binaries_from_the_same_mirror():
+    """Its lab reset binary-installs the same stacks: the testlab job's two mirror steps, before the lane, and the lane
+    reads them through LHPC_BINARY_MIRROR, never live (testlab 50669873748: a live index fetch that timed out for half
+    an hour ran every reset out)."""
+    jobs = _jobs()
+    slow, arm = jobs["slow-build"], jobs["testlab"]
+    assert slow["env"]["BIN_STACKS"] == arm["env"]["BIN_STACKS"]
+    names = [s.get("name") for s in slow["steps"]]
+    assert names.index(_MIRROR_STEP) < names.index(_VERIFY_STEP) < names.index("Slow-target build")
+    for name in (_MIRROR_STEP, _VERIFY_STEP):
+        assert _named(slow, name) == _named(arm, name), name
+    lane = _named(slow, "Slow-target build")["run"]
+    assert '-v "$BIN_MIRROR":/binmirror:ro' in lane
+    assert "export LHPC_BINARY_MIRROR=/binmirror" in [line.strip() for line in lane.splitlines()]
+
+
 def test_the_release_jobs_fail_when_a_required_case_did_not_pass():
     """pytest exits 0 with skipped cases, so the step right after the lane judges the JUnit against the required list
     and fails the job unless every required case passed; no `if:` and no continue-on-error, so the job's conclusion
