@@ -210,14 +210,17 @@ def test_its_page_ticks_launch_records_and_node_members_go_and_the_others_stay(t
     assert res.next_commands == ["lhpc webserver apply", "lhpc firewall --script"]
 
 
-@pytest.mark.parametrize("local,reason", [
-    ('[stackweb]\n"meshcore@r3_port" = 9001\n', "changes-pending"),             # nginx has no page of it, no tick
-    ('[firewall]\nallow_endpoints = "kiss-r3.tcp-8001"\n', "not-installed"),     # no firewall of LHPC's to apply
+@pytest.mark.parametrize("local,reason,lhpc_applies", [
+    ('[stackweb]\n"meshcore@r3_port" = 9001\n', "changes-pending", False),      # nginx has no page of it, no tick
+    ('[firewall]\nallow_endpoints = "kiss-r3.tcp-8001"\n', "not-installed", False),  # no firewall of LHPC's to apply
+    ('[firewall]\nallow_endpoints = "kiss-r3.tcp-8001"\n', "changes-pending", True),  # its next pass does it
 ])
-def test_the_result_asks_for_an_apply_only_when_there_is_something_to_apply(tmp_path, monkeypatch, local, reason):
+def test_the_result_asks_for_an_apply_only_when_there_is_something_to_apply(tmp_path, monkeypatch, local, reason,
+                                                                            lhpc_applies):
     svc = _svc(tmp_path, monkeypatch)
     (tmp_path / "config" / "local.toml").write_text(local)
     monkeypatch.setattr(ControllerService, "firewall_status", lambda self: {"reason": reason})
+    monkeypatch.setattr(ControllerService, "firewall_auto_ready", lambda self: lhpc_applies)
     res = radio_start.remove_radio(svc, "r3", "remove-r3")
     assert res.ok and res.summary == "r3 and all its data removed." and not res.next_commands
 

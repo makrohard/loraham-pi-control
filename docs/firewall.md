@@ -158,8 +158,8 @@ for its ports ([when the command is needed](#the-managed-firewall-one-command)).
 
 A secure-default save that switches off (or removes) the last switched-on row whose name starts
 with `SSH` is not saved until you confirm it; when nothing else is open the warning says that only
-the box's screen and keyboard reach it after the apply. LHPC does not apply it itself: run the command.
-**Use recommended settings** keeps the
+the box's screen and keyboard reach it after the apply. LHPC does not close SSH by itself: that
+takes the command, with the firewall on. **Use recommended settings** switches the firewall on, keeps the
 switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.
@@ -195,7 +195,7 @@ verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel]
 **Port colours.** On the Home page's webserver card, a live port that answers without
 authentication reads *local* (loopback only), *LAN* (warn: the firewall limits it to listed
 networks), *blocked by firewall* (ok: the firewall drops it) or *public* (red: reachable). While the
-firewall is absent, not verified or has changes not yet applied, a reachable port reads
+firewall is absent, off, not verified or has changes not yet applied, a reachable port reads
 *public · firewall not verified*. A port with no listener reads *listener absent*, one whose live
 port cannot be read *port unverified*. A port that another program holds reads *held by another
 process*: yellow when it can be reached from outside this box or when the stack's own bind is wider than
@@ -310,6 +310,8 @@ Out of scope:
 
 - **Open ports are not bound to an address**: a row lets its sources in on every address of the
   box, and the SSH rule follows its row, not sshd's `Port` or `ListenAddress`.
+- **SSH ports LHPC cannot see**: one given only on sshd's command line or in a systemd socket, and an SSH server
+  other than OpenSSH on another port than 22. An automatic change can close such a port.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"

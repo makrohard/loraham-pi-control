@@ -955,7 +955,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw.add_argument("--allow-endpoints",
                       help="Endpoint ids allowed DIRECT access, comma/space separated; \"\" = none")
     p_fw.add_argument("--recommended", action="store_true",
-                      help="Safe preset: secure-default, no direct access, AP off, only switched-on SSH rows kept")
+                      help="Safe preset: firewall on, secure-default, no direct access, AP off, "
+                           "only switched-on SSH rows kept")
     # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
     p_fws = p_fw.add_subparsers(dest="fw_cmd")
@@ -1766,7 +1767,7 @@ def _run(argv: list[str] | None = None) -> int:
             if args.fw_cmd == "open-port":
                 return _cmd_open_port(svc, args)
             rc = _render(svc.firewall_configure(enabled=args.fw_cmd == "on"))
-            if not rc and args.fw_cmd == "off":
+            if not rc and args.fw_cmd == "off" and svc.firewall_status()["live_ok"]:
                 print(_fw_auto.OFF_NOTE)
             return rc
         if args.recommended or any(v is not None for v in _fw_set.values()):

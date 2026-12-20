@@ -143,6 +143,8 @@ def line(svc, st) -> str:
     why = refusal(svc, st)
     if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
         why = "the live rules are not verified"
+    if why and st.get("config_ok") and st.get("live_ok"):              # only the cleanup is left
+        return f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
     return f"Not applied automatically: {why}. Run the apply command." if why else "LHPC applies changes itself."
 
 

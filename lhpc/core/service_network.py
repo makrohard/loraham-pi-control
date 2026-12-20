@@ -909,8 +909,8 @@ class NetworkOpsMixin:
                 details.append("  [note] the preferred-network flag is CLEARED — the box "
                                "stays on its AP until you join a network again")
             if (gap := self.ap_firewall_gap()) is not None and not gap["live"]:
-                details.append(f"  [warn] {gap['line']} — the switch is refused until the "
-                               "firewall's AP rules are live")
+                details.append(f"  [warn] {gap['line']} — the switch saves the AP rules first and is "
+                               "refused while they are not live")
             return ActionResult(True, "Switch back to AP mode?", details=details)
         if not (self.network_supported() and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")

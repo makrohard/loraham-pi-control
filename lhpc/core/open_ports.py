@@ -147,8 +147,8 @@ def closes_ssh(before, after) -> bool:
 
 def ssh_warning(after, remote_console: bool) -> str:
     """The warning a change that closes SSH shows before its confirm."""
-    text = ("This closes SSH: LHPC does not apply that itself, but after the apply command nobody can log in over SSH "
-            "(a login already open stays up).")
+    text = ("This closes SSH: LHPC does not do that by itself, but once you run the apply command with the firewall "
+            "on, nobody can log in over SSH (a login already open stays up).")
     if not remote_console and not any(r["on"] for r in after):
         text += (" Nothing else is open: after that you reach this box only at its screen and keyboard.")
     return text + f" Confirm to save it anyway ({SSH_CLOSE_CONFIRM})."

@@ -2,7 +2,7 @@
         <summary>Policy</summary>
         <section class="cfgsec">
         <table class="paramgrid">
-          {% if not firewall_view.enabled %}<tr><th>Switch</th><td>off: the rules below count when it is on again</td></tr>{% endif %}
+          {% if not firewall_view.enabled %}<tr><th>Switch</th><td>off: once that is applied, the rules below do not count until it is on again</td></tr>{% endif %}
           <tr><th>Mode</th><td>{{ 'Secure default — default-drop, only allowed ports pass'
               if firewall_view.mode == 'secure-default'
               else 'Compatibility — only unwanted stack ports blocked (no default-drop)' }}</td></tr>

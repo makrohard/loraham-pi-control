@@ -1082,13 +1082,16 @@ def _rows(rt):                       # the saved rows, else the seeded ones (no 
 
 @pytest.mark.safety("firewall-fail-closed")
 def test_the_firewall_is_switched_off_and_on_by_a_command(tmp_path, monkeypatch, capsys):
-    """Off says what it means; neither position touches another setting or takes another flag."""
+    """Off says what it means once it is live; neither position touches another setting or takes another flag."""
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     assert main(["firewall", "--mode", "compatibility"]) == 0
     capsys.readouterr()
-    for word, enabled in (("off", False), ("on", True)):
+    status = ControllerService.firewall_status
+    for word, enabled, live in (("off", False, False), ("off", False, True), ("on", True, True)):
+        monkeypatch.setattr(ControllerService, "firewall_status",
+                            lambda self, live=live: {**status(self), "live_ok": live})
         assert main(["firewall", word]) == 0
-        assert ("no longer filters incoming connections" in capsys.readouterr().out) is not enabled
+        assert ("no longer filters incoming connections" in capsys.readouterr().out) is (live and not enabled)
         saved = _fw_cfg(tmp_path)
         assert (saved.enabled, saved.mode) == (enabled, "compatibility")
         assert main(["firewall", "--mode", "secure-default", word]) == 2

@@ -11,7 +11,8 @@
           {{ cmdbox('ws-apply-cmd', firewall_view.webserver_apply_cmd) }}
           {% if firewall_view.cleanup_cmd %}
             <p class="depnote depnote-warn">A listener change is in progress — old openings stay
-              until the move is complete; then run cleanup:</p>
+              until the move is complete. Where LHPC applies changes itself, it then removes them too;
+              else run cleanup:</p>
             {{ cmdbox('fw-cleanup-cmd', firewall_view.cleanup_cmd) }}
           {% endif %}
           {% if firewall_view.webserver_apply_pending %}

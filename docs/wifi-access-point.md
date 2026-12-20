@@ -84,7 +84,7 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only 
 ```
 
 Until they are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
-mode** is refused (it saves the AP rules; they are live once the firewall is applied). AP rules that are live
+mode** saves the AP rules first; it is refused while they are not live. AP rules that are live
 but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
 on …` that keeps them; the switch then goes on and saves them. What the AP rules open:
 [firewall scenarios](firewall.md#scenarios).

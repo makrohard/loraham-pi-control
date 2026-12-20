@@ -8,12 +8,14 @@ recommended preset drops them all, and a refused submission leaves the script as
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 
 import pytest
 
 from lhpc.core import firewall_helper as fh
+from lhpc.core.firewall_auto import OFF_NOTE
 
 pytestmark = [pytest.mark.contract, pytest.mark.safety("firewall-fail-closed")]
 
@@ -165,10 +167,25 @@ def test_the_switch_saves_only_the_switch_and_the_page_shows_the_saved_one(tmp_p
     assert '"off": true' in (tmp_path / SCRIPT).read_text()
     page = client.get("/stacks").get_data(as_text=True)
     assert 'name="switch" value="on"' in page and 'name="switch" value="off"' not in page
-    assert "<th>Switch</th><td>off" in page                        # the policy table lists rules that do not count now
+    assert "<th>Switch</th><td>off: once that is applied" in page  # the policy table lists rules that do not count now
     _configure(client, csrf, switch="on")
     assert _applied(tmp_path) == rules and '"off": true' not in (tmp_path / SCRIPT).read_text()
     assert "<th>Switch</th>" not in client.get("/stacks").get_data(as_text=True)
+
+
+def test_the_panel_says_the_saved_switch_what_off_means_and_who_applies(web):
+    """The rendered switch form is posted as it is and its result stands below it; what it says is the saved setting, for
+    the live state is the pill's to say."""
+    client = web()
+    for now, then in (("on", "off"), ("off", "on")):
+        page = client.get("/stacks").get_data(as_text=True)
+        form = re.search(rf'<form(?:(?!</form>).)*name="switch" value="{then}".*?</form>', page, re.DOTALL).group(0)
+        assert f"Saved setting: <b>{now}</b>" in form and OFF_NOTE in html.unescape(form)
+        assert "Run the apply command once, then LHPC applies changes itself." in page.split(form)[1]
+        done = client.post("/firewall/configure", follow_redirects=True, data=dict(
+            re.findall(r'<(?:input|button)[^>]* name="([^"]+)" value="([^"]*)"', form))).get_data(as_text=True)
+        after = done.split('value="slot-fw-switch"')[1].split("Run the apply command once")[0]
+        assert "firewall settings saved" in after
 
 
 def test_an_unknown_switch_position_changes_nothing(tmp_path, web, csrf):
