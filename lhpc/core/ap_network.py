@@ -135,7 +135,13 @@ def _ap_interface(svc) -> str:
 def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
     """Save the firewall's AP rules for a switch to AP. None when they are saved, else the refusal: live rules that
     are not saved are dropped by the next apply, which cuts the AP's clients off."""
-    res = svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cidr)
+    fw = svc.config().firewall
+    if fw.ap_enabled and fw.ap_interface == iface and fw.ap_cidr == cidr:
+        return None                        # nothing to save: other saved settings the firewall refuses do not matter
+    try:
+        res = svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cidr)
+    except cfgmod.ConfigError as exc:      # a stack's settings file that does not read
+        res = ActionResult(False, str(exc))
     svc._invalidate_config()
     if res.ok:
         return None

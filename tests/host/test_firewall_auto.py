@@ -910,8 +910,17 @@ def test_back_to_ap_while_off_saves_the_ap_rules_for_the_next_on(box, monkeypatc
     assert _applied(box) and box.snapshot()["candidate"]["ap"]["enabled"] is (refused is None)
 
 
+def _unreadable(box):
+    """A stack's settings file the firewall cannot be built without."""
+    bad = box.root / "config/stacks/kiss@r1.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("kiss_port = \n")
+    return bad
+
+
+@pytest.mark.parametrize("why", ["no space left", "kiss@r1.toml"], ids=["disk full", "unreadable"])
 @pytest.mark.parametrize("enabled", [False, True], ids=["off", "on"])
-def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatch, enabled):
+def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatch, enabled, why):
     """The AP rules are live but saved as switched off: the next apply would cut the AP's clients off."""
     ap, calls = {"ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24"}, []
 
@@ -932,11 +941,43 @@ def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatc
     assert _applied(box) and box.off() is not enabled
     box.save(ap_enabled=False, **ap)
     with monkeypatch.context() as disk:
-        disk.setattr(cfgmod, "save_firewall_config", full)
+        if why == "no space left":
+            disk.setattr(cfgmod, "save_firewall_config", full)
+        else:
+            bad = _unreadable(box)
         res = box.svc().network_ap_now(apply=True)
-    assert not res.ok and res.data.get("reason") == "ap-rules-not-saved" and "no space left" in res.summary
+    assert not res.ok and res.data.get("reason") == "ap-rules-not-saved" and why in res.summary
     assert enabled or not [argv for argv in calls if "modify" in argv]          # the profile is left as it was
+    if why != "no space left":
+        bad.unlink()
     assert "busy" in box.svc().network_ap_now(apply=True).summary               # saved: the switch goes on
+
+
+@pytest.mark.parametrize("other", [{"ap_interface": "wlan1"}, {"ap_cidr": "192.168.4.0/24"}], ids=["interface", "subnet"])
+def test_ap_rules_saved_for_another_access_point_are_saved_anew(box, other):
+    box.save(**{"ap_enabled": True, "ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24", **other})
+    assert ap_network.save_ap_rules(box.svc(), "wlan0", "10.42.0.0/24") is None
+    saved = box.svc().config().firewall
+    assert (saved.ap_enabled, saved.ap_interface, saved.ap_cidr) == (True, "wlan0", "10.42.0.0/24")
+
+
+@pytest.mark.parametrize("other", ["refused", "unreadable"])
+def test_back_to_ap_while_off_needs_no_save_when_its_rules_are_saved(box, monkeypatch, other):
+    """The way back to the box's own Wi-Fi does not wait for other settings the firewall cannot take."""
+    calls = []
+    monkeypatch.setattr(ControllerService, "_nmcli",
+                        lambda svc, argv, **kw: calls.append(argv) or (0, "wlan0\nshared\n10.42.0.1/24\n", ""))
+    box.save(enabled=False, ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24")
+    box.go()
+    assert _applied(box) and box.off()
+    if other == "refused":
+        game = {"name": "game", "port": "4600-4700", "proto": "tcp", "from": "home", "on": True}
+        assert box.svc().firewall_configure(open_ports=[*_ssh("anywhere"), game]).ok
+        box.radios((R1, R2, R3))
+    else:
+        _unreadable(box)
+    assert box.status()["candidate"] is None
+    assert ap_network.ap_start_gate(box.svc()) is None and [argv for argv in calls if "modify" in argv]
 
 
 def test_off_waits_for_its_apply_like_any_change(quiet):
