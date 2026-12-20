@@ -4,7 +4,7 @@ LHPC writes nothing into MeshChat: MeshChat's own post-start step makes its Anno
 `GET /api/v1/announce` (meshchat.py:1189-1192, answer {"message": "announcing"}), bounded as a whole by
 ONE wall-clock deadline (a real-time interval timer in the script). The script tests run the script as
 the post-start runner does, as its own process (the timer needs its main thread), each under a
-subprocess timeout so a regression fails fast instead of holding the run. The start-path tests run
+subprocess timeout against a hang. The start-path tests run
 `lhpc stack start meshchat@r2` through the CLI: the real service start, the real Lifecycle with a real
 (sleeping) process for each launch, the real post-start scheduling and detached runner, against a fake
 MeshChat on loopback that records the call. The service reads a copy of the shipped manifest in which
@@ -143,9 +143,9 @@ def alarm_kept():
 
 
 def _script(api, timeout=_after_settle(5), env=None):
-    """The script as the runner runs it: its own process, here under a 30 s subprocess timeout (a
-    regression of the bound fails the test instead of holding the run). -> (rc, output). No test puts an
-    upper limit on its time: the interpreter's start-up, which grows with the machine's load, is not the script's."""
+    """The script as the runner runs it: its own process. -> (rc, output). The 30 s subprocess timeout only guards
+    against a hang; the time taken is not checked here, it holds the interpreter's start-up, which grows with the
+    machine's load."""
     p = subprocess.run([sys.executable, str(_SCRIPT), "--api", api, "--timeout", timeout],
                        capture_output=True, text=True, timeout=30, env=env)
     return p.returncode, p.stdout + p.stderr
@@ -359,6 +359,20 @@ def test_the_run_and_its_final_line_each_have_their_own_bound(monkeypatch, alarm
     monkeypatch.setattr(mod, "print", lambda *_a, **_kw: steps.append("line"), raising=False)
     assert mod.main(["--api", "127.0.0.1:1", "--timeout", "5"]) == rc
     assert steps == [5, "announce", 0, 1, "line", 0], steps
+
+
+def test_the_settle_the_call_and_its_answer_run_under_the_timer_armed_before_them(meshchat, monkeypatch, alarm_kept):
+    """The real announce, in process with a recorded timer: between the arming for the run and its disarming
+    nothing sets the timer again, so a stalled call gets no second deadline after the settle."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("meshchat_announce_inproc5", _SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    fake, timers = meshchat(), []
+    monkeypatch.setattr(mod, "SETTLE_S", 0)           # the order is the property, not the wait
+    monkeypatch.setattr(mod.signal, "setitimer", lambda which, seconds: timers.append((seconds, len(fake.calls))))
+    assert mod.main(["--api", fake.api, "--timeout", "5"]) == 0
+    assert timers == [(5, 0), (0, 1), (1, 1), (0, 1)], timers     # (seconds, calls MeshChat had by then)
 
 
 def test_a_redirect_is_refused_and_never_followed(meshchat):
