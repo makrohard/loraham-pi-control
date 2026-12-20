@@ -974,8 +974,8 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
     assert len(box.asked) == 2 and WHY in box.refusal()
     assert _applied(box) and _gate(box.svc(), "meshtastic", "r2")[0]            # the settings are applied
     assert auto.refusal_note(box.svc(), box.status()) == ""                       # no start waits for a cleanup
-    assert _line(box) == (f"Old openings are not removed automatically: {box.refusal()}. Run the cleanup command on "
-                          "the Firewall page.")                                   # the apply command would keep them
+    assert _line(box) == (f"Old openings or blocks are not removed automatically: {box.refusal()}. Run the cleanup "
+                          "command on the Firewall page.")    # the apply command would keep them
     box.nft.refused = None
     box.go()
     assert not box.snapshot()["transitional"] and box.refusal() == ""
