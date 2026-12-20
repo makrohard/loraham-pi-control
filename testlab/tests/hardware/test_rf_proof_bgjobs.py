@@ -156,7 +156,9 @@ def _holder(tmp_path, cfg, dev, name="rnsd"):
 
 
 def _ports(tmp_path, args):
-    r, _ = source_only(tmp_path, f'python3 -I -c "$PORTS_PY" {args}')
+    with socket.socket() as closed:      # bound, never listening: no gpsd of this PC is asked
+        closed.bind(("127.0.0.1", 0))
+        r, _ = source_only(tmp_path, f'python3 -I -c "${{PORTS_PY/2947/{closed.getsockname()[1]}}}" {args}')
     return r.stdout.splitlines(), r
 
 

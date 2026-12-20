@@ -73,7 +73,7 @@ def test_no_kit_read_takes_a_failed_call_for_its_value():
 # SIGPIPE: the match reads as a failure. On the PC a text goes to `grep -q` as a here-string or a file. A command sent to a
 # box runs in the box's own shell, without pipefail: those producers are named here.
 QUIET_PIPE = re.compile(r"(?<!\|)\|\s*grep(?: -\S+)* -[a-zA-Z]*q")
-BOX_PRODUCER = ('"$o" ', '\\"\\$o\\" ', "tmux capture-pane ", "$LH webserver status ")
+BOX_PRODUCER = ('"%%s\\\\n" "$o" ', '\\"\\$o\\" ', "tmux capture-pane ", "$LH webserver status ")
 
 
 def quiet_pipes(text):
@@ -84,6 +84,7 @@ def quiet_pipes(text):
 def test_the_quiet_pipe_pattern_finds_a_pipe_on_the_pc_only():
     assert quiet_pipes("printf '%s\\n' \"$t\" | grep -qx 'STATE valid'") == [1] and quiet_pipes("body f | grep -F -vq x") == [1]
     assert quiet_pipes("[ -n \"$x\" ] || grep -qx y f") == [] and quiet_pipes("grep -qx y <<< \"$t\"") == []
+    assert quiet_pipes("printf '%s\\n' \"$o\" | grep -q y") == [1]
     assert quiet_pipes("do tmux capture-pane -p | grep -qF x && body f | grep -q y") == [1]
 
 
