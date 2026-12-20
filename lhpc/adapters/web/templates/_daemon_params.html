@@ -1,11 +1,12 @@
-{% from "_macros.html" import result_slot -%}
-{# Per-stack daemon radio-parameter panel (Settings): its own form with Save/Apply/Reset — the only WebGUI place daemon parameters change (CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`); a start applies the saved ones. Requires `daemon_params`
+{% from "_macros.html" import daemon_badge, result_slot -%}
+{# Per-stack daemon radio-parameter panel (Settings): its own form with Save/Apply/Reset (the daemon's own: an Apply per row too) — the only WebGUI place daemon parameters change (CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`); a start applies the saved ones. Requires `daemon_params`
    + `stack_id`. #}
 {% if daemon_params %}
   {% set dp_pref = "dp_" %}
   {% set save_stack = "Save " ~ (daemon_params.running_label or "stack") %}
-  <details class="advcfg dparams" id="stack-daemon-params-{{ stack_id }}"{% if request.args.get('dp') == stack_id %} open data-force-open="1"{% endif %}>
-    <summary>Daemon radio parameters</summary>
+  <details class="advcfg dparams" id="stack-daemon-params-{{ stack_id }}"{% if request.args.get('dp') == stack_id %} open data-force-open="1"{% endif %}
+           {%- if daemon_params.is_daemon %} data-rid="{{ daemon_params.rid }}" data-up="{{ '1' if daemon_params.daemon.reachable else '0' }}"{% endif %}>
+    <summary>Daemon radio parameters{% if daemon_params.is_daemon %} {{ daemon_badge(daemon_params.daemon, live=True, rid=daemon_params.rid, hidden=True) }}{% endif %}</summary>
     {% if daemon_params.save_only %}
     <p class="muted">Reticulum's interface sends these settings to the daemon.
       <em>Save</em> checks and stores them: a radio joined to the running Reticulum node reloads
@@ -19,12 +20,16 @@
     {% elif daemon_params.is_daemon %}
     <p class="muted">{% if daemon_params.reset %}The daemon's defaults; nothing was sent to the
       radio.{% elif daemon_params.live %}The values this radio uses now.{% else %}The saved values; the radio does not
-      report its own.{% endif %} <em>Apply live</em> (all changes) changes the radio at once and saves nothing; the stack's next
-      start overwrites that; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next message. <em>Save (global)</em>
+      report its own.{% endif %} <em>Apply</em> (one value) and <em>Apply live</em> (all changes) change the radio at once and
+      save nothing; the stack's next start overwrites them; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next
+      message. <em>Save (global)</em>
       stores what you changed or applied on this page for this radio; its stacks take <code>TXMODE</code>, the
       listen-before-talk values and <code>POWER</code> from it unless they have their own. <em>{{ save_stack }}</em> stores the
       shown values as that stack's own. <em>Reset to defaults</em> clears the values saved for the radio and fills in the
       defaults.</p>
+    {# the daemon stopped or started while the page is open: daemoncfg.js #}
+    <p class="depnote depnote-warn dstate-down"{% if daemon_params.daemon.reachable %} hidden{% endif %}>Daemon not running</p>
+    <p class="depnote depnote-warn dstate-reload" hidden>The daemon runs now. Reload the page for its values.</p>
     {% else %}
     <p class="muted">The stack starts with these values.{% if daemon_params.setter %} {{ daemon_params.setter }} sets the
       <span class="greyed">greyed</span> values.{% endif %} <em>Save</em> stores what you changed; <em>Apply live</em> stores it
@@ -49,11 +54,19 @@
     <p class="depnote depnote-warn">The installed program is older than this LHPC and may not take every value here. Run
       <code>lhpc update {{ stack_id }}</code>, then <code>lhpc build {{ stack_id }}</code>.</p>
     {% endif %}
-    <form method="post" class="dparams-form"
+    {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
+    {%- macro apply_one(name) %}
+            <td class="dpset"><button type="submit" class="act dpapply" name="_slot" value="{{ _dps }}" aria-label="Apply {{ name }}" data-busy-label="Applying…"
+                  {% if not daemon_params.daemon.reachable %}disabled title="Daemon not running" {% endif -%}
+                  formaction="{{ url_for('radio_set', rid=daemon_params.rid, key=name) }}">Apply</button></td>
+    {%- endmacro %}
+    <form method="post" class="dparams-form"{% if daemon_params.is_daemon %} data-busy-form{% endif %}
           action="{{ url_for('daemon_params_save', stack_id=stack_id) }}">
+      {# Enter in a field presses a form's first submit button; a disabled one there makes it do nothing #}
+      {% if daemon_params.is_daemon %}<button type="submit" name="_slot" value="{{ _dps }}" disabled hidden>Enter does nothing</button>{% endif %}
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
       <input type="hidden" name="radio" value="{{ daemon_params.rid }}">
-      {# what this panel showed: the daemon's page acts only while it is still so (Reset: the stack alone), a stack's card saves only what differs #}
+      {# what this panel showed: the daemon's page acts only while it is still so (Reset, Apply of one value: the stack alone), a stack's card saves only what differs #}
       {% if daemon_params.is_daemon %}<input type="hidden" name="shown_stack" value="{{ daemon_params.running }}">{% endif %}
       {% for r in daemon_params.rows %}<input type="hidden" name="shown_{{ r.name }}" value="{{ r.shown if daemon_params.is_daemon else r.value }}">
       {% if r.applied %}<input type="hidden" name="applied_{{ r.name }}" value="{{ r.shown }}">{% endif %}
@@ -82,10 +95,30 @@
               {% endif %}
             </td>
             <td class="dphelp muted">{{ r.desc }}{% if daemon_params.save_only %} <em>Takes effect at Save (a joined radio) or at the node's restart.</em>{% elif r.at_start %} <em>Takes effect at the next start.</em>{% endif %}</td>
+            {%- if daemon_params.is_daemon %}{{ apply_one(r.name) }}{% endif %}
+          </tr>
+        {% endfor %}
+        {% for r in daemon_params.live_only or () %}{# no value of these is saved #}
+          <tr>
+            <th>{{ r.name }}</th>
+            <td>
+              {% if r.choices %}
+                <select name="{{ dp_pref }}{{ r.name }}" class="dpin" aria-label="{{ r.name }}">
+                  {% if r.value not in r.choices %}<option value="" selected></option>{% endif %}
+                  {% for ch in r.choices %}
+                    <option value="{{ ch }}"{% if r.value == ch %} selected{% endif %}>{{ ch }}</option>
+                  {% endfor %}
+                </select>
+              {% else %}
+                <input aria-label="{{ r.name }}" type="number" name="{{ dp_pref }}{{ r.name }}" value="{{ r.value }}"
+                       min="{{ r.num.min }}" max="{{ r.num.max }}" autocomplete="off" class="dpin">
+              {% endif %}
+            </td>
+            <td class="dphelp muted">{{ r.desc }}</td>
+            {{- apply_one(r.name) }}
           </tr>
         {% endfor %}
       </table>
-      {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
       <div class="actrow">
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
                   {% if daemon_params.save_why %}disabled title="{{ daemon_params.save_why }}"{% endif %}>Save{% if daemon_params.is_daemon %} (global){% endif %}</button>
@@ -95,8 +128,8 @@
                   {% if daemon_params.save_why or not daemon_params.running %}disabled title="{{ daemon_params.save_why or 'No stack runs on this radio.' }}"{% endif %}>{{ save_stack }}</button>
           {% endif %}
           {% if not daemon_params.save_only and not daemon_params.app_applied %}
-          <button type="submit" class="act" name="_slot" value="{{ _dps }}"
-                  {% if not daemon_params.can_apply %}disabled title="{{ daemon_params.apply_why or 'Available only while the stack is running' }}"{% endif %}
+          <button type="submit" class="act{% if daemon_params.is_daemon %} dpapply{% endif %}" name="_slot" value="{{ _dps }}"
+                  {% if daemon_params.is_daemon %}data-busy-label="Applying…" {% endif %}{% if not daemon_params.can_apply %}disabled title="{{ daemon_params.apply_why or 'Available only while the stack is running' }}"{% endif %}
                   formaction="{{ url_for('daemon_params_apply', stack_id=stack_id) }}">Apply live</button>
           {% endif %}
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"

@@ -348,8 +348,9 @@ exposure: [webserver.md](webserver.md).
 - **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
   dashboard radio card and the daemon row's **Hardware** level.
 
-Every mutating action needs an **explicit confirm**; TX-capable ones add an RF/dummy-load warning,
-and Clean requires typing the stack id. Daemon live settings:
+Every mutating action needs an **explicit confirm**, but for the *Apply* buttons of a running daemon's radio parameters (only
+`MODE=FSK` asks); TX-capable ones add an RF/dummy-load warning,
+and Clean requires typing the stack id. The daemon's live settings:
 [daemon control](architecture.md#daemon-control).
 
 **Start means start.** Start or Restart runs the **saved** configuration

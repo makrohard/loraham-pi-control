@@ -1765,7 +1765,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
     app.jinja_env.globals["daemon_views"] = _submenus.daemon_views
     app.jinja_env.globals["daemon_label"] = _submenus.daemon_label
     app.jinja_env.globals["params_in_settings"] = _submenus.params_in_settings
-    app.jinja_env.globals["with_radio"] = _submenus.with_radio
     app.jinja_env.globals["log_panels"] = _submenus.LOG_PANELS
     # U5: a page outside the Stacks page names a stack's row as the Stacks crumbs do (its stack's name)
     app.jinja_env.globals["stack_label"] = lambda sid: s.name if (s := service.stack(sid)) is not None else sid
@@ -1776,8 +1775,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         level's own partial (the same markup as on the Stacks page), opened. Unknown owner, unknown
         id or an id that is not this owner's (e.g. another stack's component) -> 404."""
         rid = _page_radio()[0]                                             # an empty ?radio= is a 400
-        if _submenus.id_radio(mid):         # UI-REORG s3: a per-radio level shows ITS radio (a differing ?radio= too)
-            request.environ["lhpc.page_radio"] = _radio_of(_submenus.id_radio(mid))
         if mid == f"stack-settings-{owner}--repository":       # UI-REORG s2: the old Repositories URL, forwarded
             new = f"stack-install-{owner}--repositories"
             return redirect(url_for("menu_page", owner=owner, mid=new, radio=rid or None) + "#" + new)
@@ -1791,16 +1788,15 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return redirect(own)
         request.environ["lhpc.menu_return"] = _menu_url(owner, mid)
         # F7: the Monitor's page shows ONE view (?view=, else STATUS) on its radio (the Settings radio: the page's
-        # ?radio= when it is one of the daemon's, else the first), its page radio for the pins, pill and full page
+        # ?radio= when it is one of the daemon's, else the first)
         kinds = [k for k, _n in _submenus.DAEMON_VIEWS]
         monitor_view = (request.args.get("view") if request.args.get("view") in kinds else kinds[0]) \
             if mid == _submenus.monitor_id(owner) else ""
-        page_rid = here.vars["radio"]["rid"] if monitor_view else _submenus.id_radio(mid)
         fix = _doctor_fix_vars(mid)
         body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view, **fix})
         # `body` is the output of Jinja's own autoescaped render of the level's partial, not request text
         return render_template("menu_page.html", body=Markup(_open_first_details(body)), here=here,  # noqa: S704
-                               page_rid=page_rid, monitor_view=monitor_view,   # UI-REORG s4: a Monitor/Live full page
+                               monitor_view=monitor_view,          # UI-REORG s4: the Monitor's full page
                                crumbs=[(m.label, _level_url(owner, m.id, request.args.get("radio"))) for m in path],
                                show_url=_stacks_place(owner, mid), **ctx)
 
@@ -2393,28 +2389,18 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         line = service.daemon_socket_line(band, rid)
         return jsonify(rid=rid, band=band, line=line, reachable=bool(line))
 
-    @app.post("/radio/<rid>/set")
-    def radio_set(rid: str):
-        # Apply a LIVE daemon setting (runtime) on radio `rid` — a two-step plan + confirm, like install/update/clean..
-        # First POST shows the plan; a confirmed POST applies. The key is whitelisted by the service; nothing transmits.
+    @app.post("/radio/<rid>/set/<key>")
+    def radio_set(rid: str, key: str):
+        # The Apply beside one row of the daemon's page: the row's value goes to the radio at once (the one action without a
+        # confirm step), nothing is saved. The service checks the key and the value; the SET itself transmits nothing.
         if not _csrf_ok():
             abort(400)
-        band = _api_radio(rid)
-        key = request.form.get("key", "")
-        value = request.form.get("value", "")
-        if request.form.get("confirmed") != "yes":
-            plan = service.daemon_set(rid, key, value, apply=False)
-            fsk = key.upper() == "MODE" and value.upper() == "FSK"
-            return render_template("confirm_radio.html", version=__version__, rid=rid, band=band,
-                                   key=key, value=value, plan=plan, fsk=fsk,
-                                   warn_stacks=service.lora_clients_on(rid) if fsk else [])
-        result = service.daemon_set(rid, key, value, apply=True)
-        # Truthful flash: the service summary already distinguishes "applied (confirmed)"
-        # from "SENT (unconfirmed)". Never claim "Applied" for a setting the daemon does
-        # not report back — an unconfirmed SET is flashed as a warning, not success.
-        confirmed = bool(result.data.get("confirmed")) if result.data else False
-        flash(result.summary, "ok" if (result.ok and confirmed) else "warn")
-        return redirect(url_for("stacks_overview", cfg="daemon", radio=rid) + "#stack-settings-daemon")
+        _api_radio(rid)
+        value, shown = request.form.get("dp_" + key, ""), _daemon_page_form(service.DAEMON_STACK_ID)
+        result = _daemon_page.apply_one(service, rid, key, value, shown)
+        # a SET the daemon does not report back is a warning, not a success
+        _flash_lines(result, "ok" if result.ok and result.data.get("confirmed") else "warn")
+        return _daemon_page_back(rid, shown, result, {key: value} if result.ok else {})
 
     def _redirect_for(target: str, rid: str = ""):
         # Actions launched from the dashboard return to the dashboard; otherwise land on the
@@ -2966,6 +2952,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return _dp_back(service.DAEMON_STACK_ID, rid, applied=None if over else _daemon_page.hand_on(shown, rid, sent or {}) or None,
                         reset="1" if request.endpoint == "daemon_params_reset" and result.ok else None)
 
+    def _flash_lines(result, category: str, prefix: str = ""):
+        """One result of several lines: its summary, then a line per detail that says more (the banner's list)."""
+        for line in (prefix + result.summary, *(d for d in result.details if d != result.summary)):
+            flash(line, category)
+
     def _dp_back(stack_id: str, rid: str, **page):
         # TARGET-SPECIFIC: reopen ONLY this stack's row + its daemon-params panel (never every
         # daemon panel on the page). `dp=<stack_id>` opens just the matching per-stack panel; the
@@ -3281,8 +3272,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         rid, values = _daemon_param_form(stack_id)
         if shown := _daemon_page_form(stack_id):                        # the daemon's page: nothing is saved
             result = service.apply_daemon_params(stack_id, rid=rid, values=values, shown=shown)
-            flash("; ".join(["Apply live: " + result.summary, *(d for d in result.details if d != result.summary)]),
-                  "ok" if result.ok and not result.data.get("at_start") else "warn")
+            _flash_lines(result, "ok" if result.ok and not result.data.get("at_start") else "warn", "Apply live: ")
             return _daemon_page_back(rid, shown, result, {n: values[n] for n in result.data.get("applied", ())})
         save = service.save_daemon_params(stack_id, values, rid=rid, shown=_shown_params())   # persist first
         if not save.ok:

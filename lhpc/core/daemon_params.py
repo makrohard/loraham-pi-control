@@ -34,6 +34,7 @@ TX_KEY = {"kiss": "tx_freq", "chat": "file_tx_freq"}
 # The rows an app puts back to its start values (KISS: every frequency switch or reconnect; Chat: every message): on the
 # app's own page they take effect at its next start (Apply live leaves them out), on the daemon's page POWER alone.
 AT_START = {"kiss": RADIO_PARAMS, "chat": ("FREQ",)}
+PUT_BACK = {"kiss": "at a frequency switch or reconnect", "chat": "at its next message"}      # when it does
 # Reticulum on the daemon: its interface is the one runtime applier — it sends the
 # panel's values (rendered into its config section, `section_values`) at every (re)connect. So every row is
 # operator-owned, takes effect at the radio's next (re)connect, and is Save-only: no LHPC SET, no Apply live.
@@ -48,6 +49,12 @@ def start_sets(stack_id: str, applies: dict) -> dict:
     """The params of `applies` (its `_daemon_param_applies`) LHPC SETs at the start of `stack_id`: all of them, but for
     an APP_APPLIED stack TXMODE and the LBT rows only (its bridge SETs the radio rows; POWER is its ceiling)."""
     return applies if stack_id not in APP_APPLIED else {n: v for n, v in applies.items() if n in LBT_PARAMS}
+
+
+def put_back_line(stack_id: str, name: str) -> str:
+    """What the one-value Apply of `name` says while `stack_id` runs and puts its own value back, "" when it does not."""
+    own = {*AT_START.get(stack_id, ()), *APP_SETS.get(stack_id, ())}
+    return f"{LABELS[stack_id]} puts its own {name} back {PUT_BACK[stack_id]}." if stack_id in PUT_BACK and name in own else ""
 
 
 def apply_live_refusal(stack_id: str) -> str:
@@ -132,6 +139,13 @@ PARAM_DESC = {
     "CADWAIT": "Longest listen-before-talk wait, ms.",
     "CADIDLE": "Confirmed channel-idle window before TX, ms.",
     "CADTXAFTERTIMEOUT": "Transmit anyway after a CAD/LBT timeout: 0 / 1.",
+}
+
+# The daemon's settings LHPC keeps no value for: the last rows of the daemon's own page, with the one-value Apply alone.
+LIVE_ONLY = {
+    "TXRESULT": "Report the result of every transmission to the data clients: 0 / 1. Not saved.",
+    "GETRSSI": "Stream the live RSSI to the config socket's clients: 0 / 1. Not saved.",
+    "CADPOLL": "Time between two channel checks, ms. Not saved.",
 }
 
 # Daemon base defaults for params no client forces. Band-specific under "433"/"868";

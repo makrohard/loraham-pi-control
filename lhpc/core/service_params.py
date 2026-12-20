@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from . import commands, config_save, daemon_control, listeners, validators
+from . import commands, config_save, listeners, validators
 from . import instances as _instances
 from . import meshcore_identity as _meshcore_identity
 from . import meshcore_mode as _meshcore_mode
@@ -571,26 +571,11 @@ class ParamsConfigMixin:
                 rid = rid if rid and not _radio_start.daemon_radio(self, rid)[2] else next(iter(_radio_start.band_rids(self._paths, live_band)), "")
                 view["bands"], view["band"], view["live_band"] = list(active), live_band, True   # the LIVE band
                 dv = self.daemon_view(live_band, rid)
-                # Populate each control with the daemon's REAL current value: STATUS + CHANNEL are
-                # what it actually reports; the configured daemon-param value is the fallback for
-                # radio params the daemon does not echo (FREQ/SF/BW/…).
-                # PASSIVE channel read: this renders a settings form, it is not an operator
-                # asking to measure the channel. A scan here would destroy an arriving frame.
-                actual = {**self.daemon_channel(live_band, rid), **dv.status}
-                # UI-REORG s3: the configured values always (Live offline shows them, greyed)
-                cfg = self._daemon_param_applies("daemon", rid)
                 view["radios"] = [{"band": live_band, "rid": rid, "reachable": dv.reachable, "ready": dv.ready,
-                                   "radio_state": dv.radio_state, "error": dv.error, "status": actual, "config": cfg}]
+                                   "radio_state": dv.radio_state, "error": dv.error}]
                 # The shown radio's +20 dBm permission (daemon 1.2.0 `--high-power`, W311; this page renders no run
                 # param): the grant beside the daemon's report, same passive read (UI-REORG s3: the selected radio).
                 view["high_power"] = [self.high_power_state(live_band, view=dv, rid=rid)] if rid else []
-                # Order the live per-parameter controls the same as the daemon-params panel
-                # below (shared keys in that order; any daemon-only extras after).
-                from . import daemon_params
-                allowed = daemon_control.allowed_settings()
-                order = ([k for k in daemon_params.ALL_PARAMS if k in allowed]
-                         + [k for k in allowed if k not in daemon_params.ALL_PARAMS])
-                view["live_settings"] = {k: allowed[k] for k in order}
         return view
 
     @invalidates_snapshot

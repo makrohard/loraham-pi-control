@@ -13,8 +13,8 @@ from lhpc.core import radios
 
 RID = "r3"
 GONE = "removed — reload the page"
-TREE = f"/stacks/daemon/menu/stack-settings-daemon?radio={RID}"     # Monitor + Live · r3, no dashboard reload
-LIVE = f"#stack-settings-daemon--{RID}-live"
+TREE = f"/stacks/daemon/menu/stack-settings-daemon?radio={RID}"     # Monitor + radio parameters of r3, no dashboard reload
+LIVE = "#stack-daemon-params-daemon"
 PILL = LIVE + " > summary .dbadge"
 _READY = {"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 _R3_404 = (("status of 404", r"/api/daemon/r3(/.*)?"),)              # the 404s this test provokes, nothing else

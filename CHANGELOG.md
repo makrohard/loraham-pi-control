@@ -15,6 +15,8 @@ How to fix
   (`lhpc stack restart <stack>@<radio>`; where Graywolf runs, restart only Graywolf, not KISS), or reboot.
 - Only if you typed a `/tmp` path into a stack's daemon socket setting: first set it to the default that
   `lhpc config <stack>@<radio>` lists. An empty field is not the default.
+- Each stack starts with its *Daemon radio parameters* card, values saved there earlier too (*Reset to defaults*
+  drops them). Run `lhpc build meshcore --yes`, `lhpc update chat --yes`, `lhpc build chat --yes`.
 
 Main features
 

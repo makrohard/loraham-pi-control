@@ -10,7 +10,8 @@
 // asks once more when it settles (so a hide/show never leaves STATUS/STATS at "loading…").
 // Daemon down (the block's data-up="0", from the server and then from dash.js's per-radio poll, event
 // lhpc:daemonstate): the views pause (no requests, Reload off, "Daemon not running"); they resume when the daemon is
-// up. The same event greys / re-enables a Live radio settings block and fills its current values.
+// up. On the daemon's "Daemon radio parameters" page the same event greys its Apply buttons; when the daemon is back the
+// page asks for a reload (the values on it are older than that daemon) and the buttons stay grey.
 // textContent only, never innerHTML; no setting is changed. Delegated on the document, so a Stacks body that arrives
 // later needs no wiring (sync() on lhpc:bodyloaded is the same activation path).
 (function () {
@@ -128,21 +129,14 @@
   function sync(panel) { if (shown(panel) && up(panel)) start(panel); else stop(panel); }
   function syncAll(root) { if (root && root.querySelectorAll) root.querySelectorAll(".daemonview").forEach(sync); }
 
-  // A daemon-state block (the Monitor, Live · rX, the Monitor page's view) takes the state `isUp`; `d` = the poll's answer.
-  function apply(block, isUp, d) {
+  // A daemon-state block (the Monitor, the radio parameters, the Monitor page's view) takes the state `isUp`.
+  function apply(block, isUp) {
     if ((block.getAttribute("data-up") === "1") === isUp) return;
     block.setAttribute("data-up", isUp ? "1" : "0");
     block.querySelectorAll(".dstate-down").forEach(function (p) { p.hidden = isUp; });
     block.querySelectorAll(".daemonview-reload").forEach(function (b) { b.disabled = !isUp; });
-    if (block.classList.contains("dlive")) {
-      block.querySelectorAll(".setform").forEach(function (f) {
-        var key = f.querySelector('input[name="key"]'), val = f.querySelector('[name="value"]');
-        var st = (d && d.status) || {}, ch = (d && d.channel) || {};
-        var cur = !key ? undefined : st[key.value] !== undefined ? st[key.value] : ch[key.value];
-        if (isUp && val && cur !== undefined && cur !== null) val.value = cur;   // the current values of that answer
-        f.querySelectorAll("select, input:not([type=hidden]), button").forEach(function (el) { el.disabled = !isUp; });
-      });
-    }
+    block.querySelectorAll(".dstate-reload").forEach(function (p) { p.hidden = !isUp; });
+    block.querySelectorAll(".dpapply").forEach(function (b) { b.disabled = true; });
     block.querySelectorAll(".daemonview").forEach(sync);
     if (block.classList.contains("daemonview")) sync(block);
   }
@@ -151,7 +145,7 @@
     var s = e.detail || {};
     if (!s.rid) return;
     document.querySelectorAll("[data-up][data-rid]").forEach(function (b) {
-      if (b.getAttribute("data-rid") === s.rid) apply(b, !!s.up, s.data);
+      if (b.getAttribute("data-rid") === s.rid) apply(b, !!s.up);
     });
   });
   // A block that arrives later (a lazy row body): the cached state, only when fresher than one poll (else it keeps its
@@ -160,7 +154,7 @@
     if (!window.lhpcDaemonState || !root.querySelectorAll) return;
     root.querySelectorAll("[data-up][data-rid]").forEach(function (b) {
       var s = window.lhpcDaemonState(b.getAttribute("data-rid"));
-      if (s) apply(b, s.up, s.data);
+      if (s) apply(b, s.up);
     });
   }
 

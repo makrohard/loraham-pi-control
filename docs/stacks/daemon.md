@@ -165,15 +165,15 @@ limits in [reticulum](reticulum.md#band-limits). Defaults:
 
 Set them in the **Daemon radio parameters** panel of each stack's Settings (*Save* persists,
 *Apply* pushes live, *Reset* restores defaults) or with the CLI (`<stack>` may be `daemon`). The daemon's own
-panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *Apply live* sends what you changed and
-saves nothing. *Save (global)* stores what you changed or applied there as that radio's
+panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *Apply live* sends what you changed, the
+*Apply* beside a value that one (`TXRESULT`, `GETRSSI` and `CADPOLL` have this button alone); both send at once and save nothing. *Save (global)* stores what you changed or applied there as that radio's
 `dp_<PARAM>` in its row of `config/radios.toml` ([the list file](#the-list-file)), as
 `lhpc config daemon@r3 --daemon-param …` does for r3. The button beside it names the stack that runs there (*Save KISS*) and
 stores the shown values as that stack's own, without those the stack sets itself: `POWER` and a value the radio does not
 report only when you changed or applied it, `FREQ` not while the stack has two different frequencies; the result names what
 it left out. *Reset to defaults* clears the radio's saved values, fills in the daemon's defaults and sends nothing. Without live values (no
 daemon, one before 1.5.0, a radio that is not ready) the panel shows the saved ones; *Apply live* is then grey, and both
-*Save* buttons too while a stack runs there. A client stack's panel
+*Save* buttons too while a stack runs there; the *Apply* beside a value works while the daemon answers. A client stack's panel
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes
 only what differs from what the panel shows; a changed value equal to what the stack would get anyway clears. *Reset* gives
 the stack's defaults back, with the `POWER` saved for the radio (MeshCore and Voice: their own default); the reset of the stack's

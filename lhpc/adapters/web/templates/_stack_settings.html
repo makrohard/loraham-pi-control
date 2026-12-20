@@ -35,13 +35,13 @@
       {# The daemon's live block per radio, in place of the band switch #}
       {% set _ch = [] %}
       {% for rid, _name, band in view.live_radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': view.radios and rid == view.radios[0].rid,
-           'href': url_for('menu_page', owner=menu_owner, mid=with_radio(menu_id, rid), radio=rid) if menu_id else url_for('stacks_overview', radio=rid, cfg=stack.id) ~ '#stack-settings-' ~ stack.id}) %}{% endfor %}
+           'href': url_for('menu_page', owner=menu_owner, mid=menu_id, radio=rid) if menu_id else url_for('stacks_overview', radio=rid, cfg=stack.id) ~ '#stack-settings-' ~ stack.id}) %}{% endfor %}
       {{ radio_switch(_ch) }}
     {% endif %}
 
     {% include "_settings_config.html" %}
 
-    {# The selected radio's levels only (the switch above): High-power, Monitor, Live (always present,
+    {# The selected radio's levels only (the switch above): High-power, Monitor (always present,
        daemon up or not), then the Daemon radio parameters; tree order = page order (submenus.stack_menus) #}
     {% if view.hw_setups and view.high_power %}
       {# The +20 dBm permission (daemon 1.2.0 --high-power): an explicit per-radio control, not a generic run-param
@@ -55,10 +55,6 @@
       <div class="stackrow-wrap">
       {% include "_settings_radio_monitor.html" %}
       {{ page_actions(stack.id, 'stack-settings-' ~ stack.id ~ '--monitor') }}
-      </div>
-      <div class="stackrow-wrap">
-      {% include "_settings_radio_live.html" %}
-      {{ page_actions(stack.id, 'stack-settings-' ~ stack.id ~ '--' ~ radio.rid ~ '-live') }}
       </div>
     {% endfor %}
     {% if _dp_here %}

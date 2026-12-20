@@ -8,7 +8,7 @@ from htmlq import parse
 
 import lhpc.adapters.web as webpkg
 
-NARROW = {"confirm.html", "confirm_radio.html", "kill_confirm.html", "power_confirm.html", "network_confirm.html",
+NARROW = {"confirm.html", "kill_confirm.html", "power_confirm.html", "network_confirm.html",
           "webserver_replace_confirm.html", "auto_install_confirm.html", "hardware_remove.html", "backup_restore.html"}
 BLOCK = re.compile(r"{%\s*block body_class\s*%}(.*?){%\s*endblock\s*%}", re.S)
 

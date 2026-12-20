@@ -19,7 +19,7 @@ RID = "r3"                                           # flask_page's USB radio (i
 _READY = {"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 MONITOR = f"/stacks/daemon/menu/stack-settings-daemon--monitor?radio={RID}"   # F7: the one Monitor page (STATUS): 3 s
 TREE = f"/stacks/daemon/menu/stack-settings-daemon?radio={RID}"           # the tree's modes (its Monitor opened here)
-LIVE = f"/stacks/daemon/menu/stack-settings-daemon--{RID}-live?radio={RID}"
+LIVE = f"/stacks/daemon/menu/stack-daemon-params-daemon?radio={RID}"
 _REPLY = {"": {"reachable": True, "status": {"RADIO": "READY"}, "stats": {"RX": "7"}},
           "/socket": {"reachable": True, "line": "STATUS RADIO=READY"},
           "/feed": {"feed": ["RX one", "TX two"]},
@@ -76,7 +76,7 @@ def _serve(page, state=None):
 
 def _sel(kind):
     """A view of the one Monitor (F7: radio-less), or the radio's Live block (still per radio)."""
-    return f"#stack-settings-daemon--{RID}-live" if kind == "live" else f"#stack-settings-daemon--monitor-{kind}"
+    return "#stack-daemon-params-daemon" if kind == "live" else f"#stack-settings-daemon--monitor-{kind}"
 
 
 def _ticks(page, kind, n, settled):
@@ -354,23 +354,24 @@ def test_a_monitor_page_without_the_hardware_list_resumes_when_the_daemon_starts
     assert len(seen) == n
 
 
-def test_live_settings_grey_while_the_daemon_is_down_and_re_enable_with_its_current_values(flask_page):
-    page, _posts = flask_page(path=LIVE)
-    state = {"up": False}
+def test_the_apply_buttons_go_grey_when_the_daemon_stops_and_a_restart_asks_for_a_reload(flask_page):
+    page, _posts = flask_page(path=LIVE, unix_replies={f"/fake/state/loraham/loraconf-{RID}.sock":
+                                                       f"STATUS RADIO=READY ID={RID} BOUND=- TXMODE=MANAGED\n".encode()})
+    state = {"up": True}
     _seen, _settled, _held = _serve(page, state=state)
     live = _sel("live")
-    assert page.evaluate("l => [...document.querySelectorAll(l + ' .setform select, ' + l + ' .setform button')]"
-                         ".every(e => e.disabled)", live)
-    assert page.locator(live + " .dstate-down").is_visible()
-    state["up"] = True
-    page.clock.run_for(3000)
-    page.wait_for_function("l => !document.querySelector(l + ' .setform button').disabled", arg=live, timeout=15000)
-    assert page.locator(live + ' select[aria-label="TXMODE"]').input_value() == "DIRECT"   # that answer's values
-    assert not page.locator(live + " .dstate-down").is_visible()
+    rows = "l => [...document.querySelectorAll(l + ' .dpset button')].map(b => b.disabled)"
+    before = page.locator(live + ' select[name="dp_TXMODE"]').input_value()
+    assert not any(page.evaluate(rows, live)) and not page.locator(live + " .dstate-down").is_visible()
     state["up"] = False
     page.clock.run_for(3000)
-    page.wait_for_function("l => document.querySelector(l + ' .setform button').disabled", arg=live, timeout=15000)
-
+    page.wait_for_selector(live + " .dstate-down", state="visible", timeout=15000)
+    assert all(page.evaluate(rows, live))
+    state["up"] = True
+    page.clock.run_for(3000)
+    page.wait_for_selector(live + " .dstate-reload", state="visible", timeout=15000)
+    assert all(page.evaluate(rows, live)) and not page.locator(live + " .dstate-down").is_visible()
+    assert page.locator(live + ' select[name="dp_TXMODE"]').input_value() == before == "MANAGED"       # nothing filled in
 
 
 def test_the_live_page_shows_one_daemon_pin_up_and_down(flask_page):

@@ -1,5 +1,5 @@
 """The daemon's live views and live settings are addressed by radio (CLEANUP-DESIGN-v13 13.3, WEB-LANE-PLAN-v5 W1):
-`/api/daemon/<rid>` (+ `/feed`, `/scan`, `/socket`) and `/radio/<rid>/set`. Two radios of 433 each answer on their own
+`/api/daemon/<rid>` (+ `/feed`, `/scan`, `/socket`) and `/radio/<rid>/set/<key>`. Two radios of 433 each answer on their own
 CONF socket; a band is no radio (404), and a rid that is no enabled radio of the hardware list is a 404 naming why,
 never a 500, and nothing is read for it."""
 import threading
@@ -59,13 +59,9 @@ def test_a_scan_of_a_disabled_radio_is_refused(client, csrf):
     assert (r.status_code, r.get_json()) == (404, {"error": "r4 is disabled"})
 
 
-def test_a_live_setting_plans_and_applies_on_that_radio_only(client, csrf):
+def test_a_live_setting_applies_on_that_radio_only(client, csrf):
     c, fake = client
-    token = csrf(c)
-    plan = c.post("/radio/r2/set", data={"_csrf": token, "key": "TXMODE", "value": "DIRECT"})
-    assert plan.status_code == 200 and "r2 · 433 MHz" in plan.get_data(as_text=True)
-    assert 'action="/radio/r2/set"' in plan.get_data(as_text=True)
-    done = c.post("/radio/r2/set", data={"_csrf": token, "key": "TXMODE", "value": "DIRECT", "confirmed": "yes"})
+    done = c.post("/radio/r2/set/TXMODE", data={"_csrf": csrf(c), "shown_stack": "", "dp_TXMODE": "DIRECT"})
     assert done.status_code == 302 and "radio=r2" in done.headers["Location"]      # W2: the one selector
     sent = [(path, payload) for path, payload in fake.sent if payload.startswith(b"SET ")]
     assert sent and {path for path, _ in sent} == {"/fake/state/loraham/loraconf-r2.sock"}
@@ -74,8 +70,8 @@ def test_a_live_setting_plans_and_applies_on_that_radio_only(client, csrf):
 def test_a_live_setting_of_a_band_or_a_disabled_radio_is_a_404(client, csrf):
     c, fake = client
     token = csrf(c)
-    for path, rid, why in (("/radio/433/set", "433", "not in the hardware list"), ("/radio/r4/set", "r4", "disabled")):
-        r = c.post(path, data={"_csrf": token, "key": "TXMODE", "value": "DIRECT", "confirmed": "yes"})
+    for path, rid, why in (("/radio/433/set/TXMODE", "433", "not in the hardware list"), ("/radio/r4/set/TXMODE", "r4", "disabled")):
+        r = c.post(path, data={"_csrf": token, "shown_stack": "", "dp_TXMODE": "DIRECT"})
         assert r.status_code == 404 and rid in r.get_json()["error"] and why in r.get_json()["error"], r.get_json()
     assert not [p for p, payload in fake.sent if payload[:4] == b"SET "]
 
@@ -85,27 +81,10 @@ def test_the_daemon_panel_and_the_dashboard_address_each_radio(client):
     body = c.get("/stacks?cfg=daemon&radio=r2").get_data(as_text=True)            # W2: ?radio=, no dp=&rid=
     # DAEMON-MONITOR-TREE: the r2 Monitor's views are panels of r2 (was its button row's output window liveout-r2)
     assert 'id="stack-settings-daemon--monitor-status"' in body and 'data-rid="r2" data-kind="status"' in body   # F7
-    assert 'data-rid="r2"' in body and 'action="/radio/r2/set"' in body
+    assert 'data-rid="r2"' in body and 'formaction="/radio/r2/set/TXMODE"' in body and "/radio/r1/set/" not in body
     assert "stack-settings-daemon--433-" not in body and 'data-rid="433"' not in body    # no band-keyed view
     dash = c.get("/").get_data(as_text=True)
     assert 'data-scan-rid="r1"' in dash and 'data-scan-rid="r2"' in dash and "data-scan-band" not in dash
-
-
-def test_an_fsk_warning_lists_the_stacks_of_that_radio(web, tmp_path, csrf):
-    """MODE=FSK breaks LoRa on THAT radio: the confirm page asks for the stacks running on it, not on its band."""
-    radios_fixture.write(tmp_path, TWO_433)
-    asked = []
-
-    def record(svc):
-        def running(rid):
-            asked.append(rid)
-            return ["kiss@r2"] if rid == "r2" else ["kiss@r1", "kiss@r2"]
-        svc.lora_clients_on = running
-        return svc
-    c = web(guard=record)
-    body = c.post("/radio/r2/set", data={"_csrf": csrf(c), "key": "MODE", "value": "FSK"}).get_data(as_text=True)
-    assert asked == ["r2"]
-    assert "affected: <strong>kiss@r2</strong>" in body and "kiss@r1" not in body
 
 
 # ---- daemon 1.5.0 (plan v17 §13 A6): /api/daemon/<rid> carries that radio's GET RADIO, Guard A --------------------

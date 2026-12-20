@@ -152,9 +152,9 @@ def test_config_view_splits_basic_advanced_and_operator(tmp_path):
     view = svc.config_view("daemon")
     assert "operator" not in view            # the shared Operator box is gone entirely
     # The daemon's start options (radio/tx/CAD/…) are NOT on the Config page — they
-    # are chosen on confirm:start. The page carries the live tuning settings instead.
+    # are chosen on confirm:start. What the radio uses now is on the daemon's radio parameters page.
     assert view["components"] == []
-    assert "live_settings" in view
+    assert view["radios"][0].keys() == {"band", "rid", "reachable", "ready", "radio_state", "error"}     # no values here
     # The shared Operator box is GONE from every stack page (callsign-identities): the
     # global operator callsign is edited only on its own card / `lhpc config operator`;
     # stack pages carry the per-stack identity params instead.

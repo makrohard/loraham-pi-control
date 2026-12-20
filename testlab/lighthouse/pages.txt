@@ -35,7 +35,6 @@
 /stacks/daemon/menu/stack-daemon-params-daemon
 /stacks/meshcom/menu/stack-password-meshcom-bridge
 /stacks/daemon/menu/stack-settings-daemon
-/stacks/daemon/menu/stack-settings-daemon--r1-live
 /stacks/daemon/menu/stack-settings-daemon--monitor
 /stacks/meshtastic/menu/stack-webserver-meshtastic@r1
 /stacks/meshtastic/menu/stack-webserver-meshtastic@r1--info

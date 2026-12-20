@@ -1,6 +1,6 @@
 """The daemon's own "Daemon radio parameters" page of one radio. It shows the values the radio uses now, and its form is acted
 on only as the operator saw it: the form carries the stack and the values the page showed, and they are compared with now
-under the radio's claim (Reset: the stack alone). A client stack's card and the CLI do not come here."""
+under the radio's claim (Reset and the one-value Apply: the stack alone). A client stack's card and the CLI do not come here."""
 from __future__ import annotations
 
 from . import daemon_control, daemon_params, radio_start, reslock
@@ -8,6 +8,7 @@ from .service_base import ActionResult
 
 comparable = daemon_control.comparable
 STALE = "page-out-of-date"                  # data["reason"] of a form whose page is out of date
+STACK_ALONE = ("reset", "apply one")        # the actions that compare the stack the page showed, not its values
 NOTHING = {"apply": "Nothing to apply: change a value first.",
            "save": "Nothing to save: change or apply a value on this page first."}
 
@@ -27,10 +28,19 @@ def running_stack(svc, rid: str) -> str:
     return next((s for s in svc.lora_clients_on(rid) if not radio_start.dp_target(svc, s, rid)[3]), "")
 
 
+def _live_only(status: dict) -> list[dict]:
+    """The rows of the settings LHPC keeps no value for (daemon_params.LIVE_ONLY), with the values of the daemon's STATUS
+    ("" for one it does not report)."""
+    specs = daemon_control.allowed_settings()
+    return [{"name": n, "desc": desc, "value": status.get(n, ""), "choices": specs[n].get("choices", []),
+             "num": {k: specs[n][k] for k in ("min", "max") if k in specs[n]}} for n, desc in daemon_params.LIVE_ONLY.items()]
+
+
 def add_live(svc, rid: str, page: dict) -> dict:
     """`page` (radio_start.params_view of the daemon) with the live values in its rows, in the spelling of an equal choice,
     saved value or default, and with what runs there and why a button is grey ("" = it is not). A row's `shown`: the value
-    the page opens with; `live`: the radio reports it."""
+    the page opens with; `live`: the radio reports it. `daemon`: the radio's daemon as it answered, `live_only`: its rows
+    with the one-value Apply alone."""
     view = daemon_control.read_view(svc._system, rid, stats=False)
     live, stack = live_values(svc._system, rid, view), running_stack(svc, rid)
     for row in page["rows"]:
@@ -45,7 +55,7 @@ def add_live(svc, rid: str, page: dict) -> dict:
         label = daemon_params.LABELS[stack]
         why += f" {label}'s saved values can be changed on {label}'s own page."
     page.update(live=bool(live), running=stack, running_label=daemon_params.LABELS.get(stack, ""), apply_why=why,
-                save_why=why if stack else "", can_apply=not why)
+                save_why=why if stack else "", can_apply=not why, daemon=view, live_only=_live_only(view.status))
     return page
 
 
@@ -71,17 +81,17 @@ def returned(page: dict, args) -> dict:
 
 
 def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) -> tuple:
-    """(page, picked, None) of the page's form for `action` (apply, save, reset), or (page, {}, the refusal). `picked`: {PARAM:
-    posted value} changed on the page and, for a Save, marked on it as applied. `shown`: the form's {"stack": ...,
+    """(page, picked, None) of the page's form for `action` (apply, apply one, save, reset), or (page, {}, the refusal).
+    `picked`: {PARAM: posted value} changed on the page and, for a Save, marked on it as applied. `shown`: the form's {"stack": ...,
     "values": {PARAM: ...}, "applied": {PARAM: ...}}, None for a field it does not carry. `target`: the daemon, or the
     running stack of Save <stack>. The caller holds the radio's claim."""
     page, seen, applied = svc.daemon_params_view(svc.DAEMON_STACK_ID, rid=rid), shown["values"], shown["applied"]
     own = not svc._is_daemon_target(target)                                   # Save <stack>
-    if (not page or shown["stack"] != page["running"] or (own and target != page["running"]) or (action != "reset" and any(
+    if (not page or shown["stack"] != page["running"] or (own and target != page["running"]) or (action not in STACK_ALONE and any(
             seen.get(r["name"]) is None or comparable(seen[r["name"]]) != comparable(r["shown"]) for r in page["rows"]))):
         return page, {}, ActionResult(False, f"What runs on {rid}, or its values, changed after this page was opened. Nothing "
                                       "was changed; here are the current values.", data={"reason": STALE})
-    if action == "reset":
+    if action in STACK_ALONE:
         return page, {}, None
     if why := page[f"{action}_why"]:
         return page, {}, ActionResult(False, why)
@@ -142,6 +152,25 @@ def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
     res = svc.reset_daemon_params(target, rid=rid)
     return ActionResult(True, f"Cleared the values saved for {rid}. The fields show the daemon's defaults; nothing was sent to "
                         "the radio.", data=res.data) if res.ok else res
+
+
+def apply_one(svc, rid: str, name: str, value: str, shown: dict) -> ActionResult:
+    """The Apply beside one row: `name`=`value` goes to the radio at once, changed or not, and is not saved. It holds what
+    Apply live holds until the answer is there."""
+    target = svc.DAEMON_STACK_ID
+    try:
+        with svc._keys_guard("apply", target, [f"lifecycle.{target}", "claim." + radio_start.claim_key(svc._paths, rid)]):
+            refused = changes(svc, target, rid, {}, shown, "apply one")[2]
+            if refused:
+                return refused
+            res = svc.daemon_set(rid, name, value.strip(), apply=True)
+    except reslock.ResourceBusy as busy:
+        return ActionResult(False, f"radio {rid} is busy ({busy}); try again")
+    sure = res.ok and res.data.get("confirmed")
+    lines = [] if sure else list(res.details)
+    if res.ok and (back := daemon_params.put_back_line(shown["stack"], name)):
+        lines.append(back)
+    return ActionResult(res.ok, res.summary, details=lines, data={"confirmed": bool(sure)})
 
 
 def power_line(holder: str) -> str:

@@ -1,8 +1,7 @@
 """UI-REORG c4 (plan v7 s3): the daemon's Settings tree. The Settings switch shows ONE radio's levels (High-power,
-Monitor · rX, Live radio settings · rX, Daemon radio parameters); every radio's per-radio levels exist and are
-addressable, a differing ?radio= shows the id's radio; the page reads only the selected radio's daemon. Monitor and
-Live are always present: daemon not running -> paused / greyed with the configured values. High-power follows the
-SAVED chip family."""
+Monitor, Daemon radio parameters), addressed by ?radio=; the page reads only the selected radio's daemon. Both are always
+present: daemon not running -> the Monitor paused, the parameters with the saved values and grey Apply buttons. High-power
+follows the SAVED chip family."""
 from __future__ import annotations
 
 import re
@@ -19,7 +18,6 @@ from lhpc.core.services import ControllerService
 
 _STATUS = (b"STATUS RADIO=READY TX=0 TXMODE=MANAGED CADWAIT=1500 CADRSSI=0 RXREADY=1 "
            b"HIGHPOWER=0 CHIPFAMILY=SX127x\n")
-_PER_RID = re.compile(r"stack-settings-daemon--(r\d)-[a-z]+")
 
 
 def _box(web, tmp_path, live=("r1", "r2"), setup="uputronics", installed=()):
@@ -43,39 +41,22 @@ def _hidden(scope, form_id_part):
             for i in scope.within(f).find("input", type="hidden") if i["name"] in ("radio", "rid")]
 
 
-def _values(scope):
-    """A Live block's shown value per key (its text/number input; a select's selected option)."""
-    out = {}
-    for f in scope.find("form", class_="setform"):
-        key = [i["value"] for i in scope.within(f).find("input") if i["name"] == "key"][0]
-        val = [i["value"] for i in scope.within(f).find("input") if i["name"] == "value"]
-        sel = [o["value"] for o in scope.within(f).find("option") if o.has_attr("selected")]
-        out[key] = val[0] if val else (sel[0] if sel else None)
-    return out
-
-
-@pytest.mark.parametrize("rid, other", [("r1", "r2"), ("r2", "r1")])
-def test_the_switch_shows_one_radio_and_every_radio_level_stays_addressable(web, tmp_path, rid, other):
+@pytest.mark.parametrize("rid", ["r1", "r2"])
+def test_the_switch_shows_one_radio_and_every_level_of_it_has_its_page(web, tmp_path, rid):
     c, _svc, _fs = _box(web, tmp_path, installed=every_stack())
     doc = _doc(c, f"/stacks/daemon/body?radio={rid}")
     s = doc.within(doc.by_id("stack-settings-daemon"))
     hp = doc.by_id("high-power-daemon")                                     # High-power: the selected radio's
     assert s.within(hp).find("summary")[0].text.strip() == f"High-power +20 dBm permission · {rid}"
     assert _hidden(s.within(hp), "/hardware/high-power") == [rid]
-    assert doc.by_id(f"stack-settings-daemon--{rid}-live") is not None       # Live: the selected radio's
-    assert doc.by_id(f"stack-settings-daemon--{other}-live") is None
     assert doc.by_id("stack-settings-daemon--monitor")["data-rid"] == rid    # F7: ONE Monitor, on the selected radio
     dp = doc.by_id("stack-daemon-params-daemon")                             # Daemon radio parameters: in Settings
     assert dp is not None and s.within(dp).find("form") and _hidden(s.within(dp), "daemon-params") == [rid]
     tree = c.get("/stacks/menus").get_data(as_text=True)
-    ids = sorted(set(re.findall(r'/stacks/daemon/menu/(stack-settings-daemon--r\d-[a-z]+)', tree)))
-    assert {_PER_RID.fullmatch(i).group(1) for i in ids} == {"r1", "r2"} and len(ids) == 2, ids   # F7: Live only
+    assert not re.findall(r"stack-settings-daemon--r\d", tree)               # no level of one radio alone
     mon = _doc(c, f"/stacks/daemon/menu/stack-settings-daemon--monitor?radio={rid}")     # F7: the page radio
     assert mon.by_id("stack-settings-daemon--monitor")["data-rid"] == rid
-    for mid in ids:                                                          # every radio's: with and without ?radio=
-        for q in ("", f"?radio={rid}"):
-            page = _doc(c, f"/stacks/daemon/menu/{mid}{q}")
-            assert page.by_id(mid) is not None, (mid, q)                     # the id's radio, never a 404
+    assert c.get(f"/stacks/daemon/menu/stack-settings-daemon--{rid}-live?radio={rid}").status_code == 404   # the old page
     for mid in ("high-power-daemon", "stack-daemon-params-daemon"):          # no radio in the id: the page radio
         page = _doc(c, f"/stacks/daemon/menu/{mid}?radio={rid}")
         assert rid in _hidden(page.within(page.by_id(mid)), "/"), mid
@@ -92,22 +73,22 @@ def test_a_page_reads_only_the_selected_radios_daemon(web, tmp_path):
     assert paths and set(paths) == {"/fake/state/loraham/loraconf-r2.sock"}, paths
 
 
-def test_live_and_monitor_of_a_radio_whose_daemon_never_answered(web, tmp_path):
+def test_parameters_and_monitor_of_a_radio_whose_daemon_never_answered(web, tmp_path):
     c, svc, _fs = _box(web, tmp_path, live=("r1",))
     doc = _doc(c, "/stacks/daemon/body?radio=r2")
-    live = doc.by_id("stack-settings-daemon--r2-live")
-    lv = doc.within(live)
-    assert live["data-up"] == "0" and "Daemon not running" in lv.text
-    fields = lv.find("select") + [i for i in lv.find("input") if i["type"] != "hidden"] + lv.find("button")
-    assert fields and all(f.has_attr("disabled") for f in fields)            # greyed, server-side
-    conf = svc._daemon_param_applies("daemon", "r2")                         # the configured values shown
-    assert conf.get("FREQ") and _values(lv)["FREQ"] == conf["FREQ"]
+    block = doc.by_id("stack-daemon-params-daemon")
+    down = doc.within(block)
+    assert block["data-up"] == "0" and not down.find("p", class_="dstate-down")[0].has_attr("hidden")
+    buttons = down.find("button", class_="dpapply")
+    assert len(buttons) == 21 and all(b.has_attr("disabled") for b in buttons)     # 17 + 3 rows, Apply live
+    assert down.field_default("dp_FREQ") == svc._daemon_param_applies("daemon", "r2")["FREQ"]      # the saved values shown
     mon = doc.by_id("stack-settings-daemon--monitor")                        # F7: the Settings radio's (r2)
     assert mon["data-rid"] == "r2" and mon["data-up"] == "0" and "Daemon not running" in doc.within(mon).text
     d1 = _doc(c, "/stacks/daemon/body?radio=r1")
-    up = d1.within(d1.by_id("stack-settings-daemon--r1-live"))
-    assert _values(up)["CADRSSI"] == "0" and _values(up)["CADWAIT"] == "1500"     # the running values; a zero kept
-    assert not [b for b in up.find("button") if b.has_attr("disabled")]
+    block = d1.by_id("stack-daemon-params-daemon")
+    up = d1.within(block)
+    assert block["data-up"] == "1" and up.find("p", class_="dstate-down")[0].has_attr("hidden")
+    assert not [b["aria-label"] for b in up.find("button", class_="dpapply") if b.has_attr("disabled") and b.text == "Apply"]
 
 
 @pytest.mark.parametrize("setup, unknown, off, note", [("uputronics", False, False, ""),
@@ -164,44 +145,27 @@ def test_the_daemon_radio_parameters_take_the_settings_radio_without_a_page_radi
     sel = [a.text.strip() for a in s.within(s.find("nav", class_="rswitch")[0]).find("a", class_="sel")]
     dp = doc.by_id("stack-daemon-params-daemon")
     assert sel == ["r2 · 433"] and _hidden(s.within(dp), "daemon-params") == ["r2"], sel
-@pytest.mark.parametrize("kind", ["live"])          # F7: the Monitor and its views are radio-less (their per-radio
-def test_a_per_radio_page_has_the_switch_to_the_same_level_and_the_pill(web, tmp_path, kind):   # pages: 404)
-    # UI-REORG c5 (s4, round-3 N1 = a): on Get STATUS of r1, r2 opens Get STATUS of r2; the pill upper right;
-    # the Monitor and its views run in the full-page mode (data-fullpage)
+def test_the_parameters_page_has_the_switch_to_the_other_radios_page(web, tmp_path):
     c, _svc, _fs = _box(web, tmp_path)
-    doc = _doc(c, f"/stacks/daemon/menu/stack-settings-daemon--r1-{kind}?radio=r1")
-    [head] = doc.find("div", class_="pagehead")
-    links = {a.text.strip(): (a["href"], a.has_class("sel")) for a in doc.within(head).find("a")}
-    assert links == {"r1 · 433": (f"/stacks/daemon/menu/stack-settings-daemon--r1-{kind}?radio=r1", True),
-                     "r2 · 868": (f"/stacks/daemon/menu/stack-settings-daemon--r2-{kind}?radio=r2", False)}, links
-    assert not doc.within(head).find("span", class_="dbadge")                  # F21: no page pill beside the switch
-    assert [b["data-rid"] for b in doc.find("span", class_="dbadge")] == ["r1"]  # the node's own pin, once
-    assert doc.find("div", class_="menupage")[0]["data-fullpage"] == "1"
-    assert not _doc(c, "/stacks/daemon/menu/stack-settings-daemon?radio=r1").find("div", class_="pagehead")
+    mid = "stack-daemon-params-daemon"
+    doc = _doc(c, f"/stacks/daemon/menu/{mid}?radio=r1")
+    [switch] = doc.find("nav", class_="rswitch")
+    links = {a.text.strip(): (a["href"], a.has_class("sel")) for a in doc.within(switch).find("a")}
+    assert links == {"r1 · 433": (f"/stacks/daemon/menu/{mid}?radio=r1", True),
+                     "r2 · 868": (f"/stacks/daemon/menu/{mid}?radio=r2", False)}, links
+    assert not doc.find("div", class_="menupage")[0].has_attr("data-fullpage")          # the Monitor's page alone
+    assert _doc(c, "/stacks/daemon/menu/stack-settings-daemon--monitor").find("div", class_="menupage")[0]["data-fullpage"] == "1"
 
 
-def test_the_monitor_and_live_header_pins_are_rendered_hidden_and_no_page_pill_repeats_them(web, tmp_path):
-    # F11: a closed node never shows the load-time state: the Monitor / Live header pin is rendered hidden (dash.js
-    # shows it on a live answer while its node is open); no page pill repeats them (F15, F21)
+def test_the_monitors_and_the_parameters_header_pins_are_rendered_hidden_once(web, tmp_path):
+    # F11: a closed node never shows the load-time state: the header pin is rendered hidden (dash.js shows it on a live
+    # answer while its node is open)
     c, _svc, _fs = _box(web, tmp_path)
     doc = _doc(c, "/stacks/daemon/body?radio=r1")
-    for node_id in ("stack-settings-daemon--monitor", "stack-settings-daemon--r1-live"):
+    for node_id in ("stack-settings-daemon--monitor", "stack-daemon-params-daemon"):
         node = doc.by_id(node_id)
         [pin] = doc.within(doc.within(node).find("summary")[0]).find("span", class_="dbadge")
         assert pin.has_attr("hidden"), node_id
-    doc = _doc(c, "/stacks/daemon/menu/stack-settings-daemon--monitor?radio=r1")    # F7: the Monitor's page
-    [pin] = doc.find("span", class_="dbadge")                                     # F15: only its node's pin (hidden)
-    assert pin.has_attr("hidden") and not doc.find("div", class_="pagehead")
-    doc = _doc(c, "/stacks/daemon/menu/stack-settings-daemon--r1-live?radio=r1")    # F21: Live's page, like the Monitor's:
-    [pin] = doc.find("span", class_="dbadge")                                     # only its node's pin (hidden; dash.js
-    assert pin.has_attr("hidden")                                                 # shows it while the node is open)
-    assert not doc.within(doc.find("div", class_="pagehead")[0]).find("span", class_="dbadge")
-
-
-def test_the_live_page_of_a_one_radio_daemon_has_no_page_head_and_one_pin(web, tmp_path):
-    # F21 (red before: the page head carried a second daemon pill, beside the node's own): one radio, so no switch
-    # either -> no page head at all
-    c, _svc, _fs = _box(web, tmp_path, live=("r1",), setup="waveshare-433")
-    doc = _doc(c, "/stacks/daemon/menu/stack-settings-daemon--r1-live?radio=r1")
-    assert not doc.find("div", class_="pagehead")
-    assert [b["data-rid"] for b in doc.find("span", class_="dbadge")] == ["r1"]
+        doc1 = _doc(c, f"/stacks/daemon/menu/{node_id}?radio=r1")                   # on its own page: the same one pin
+        [pin] = doc1.find("span", class_="dbadge")
+        assert pin.has_attr("hidden") and pin["data-rid"] == "r1", node_id

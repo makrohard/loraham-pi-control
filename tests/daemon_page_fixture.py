@@ -10,11 +10,13 @@ from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 PATH = "/stacks/daemon/daemon-params"
-STATUS = ("TXMODE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADWAIT", "CADIDLE", "CADTXAFTERTIMEOUT")
+STATUS = ("TXMODE", "TXQUEUE", "CADMONITOR", "CADRSSI", "CADWAIT", "CADIDLE", "CADTXAFTERTIMEOUT",
+          "TXRESULT", "GETRSSI", "CADPOLL")
 RADIO = ("MODE", "FREQ", "SF", "BW", "CR", "PREAMBLE", "SYNC", "CRC", "LDRO", "POWER")
 LIVE = {"TXMODE": "MANAGED", "TXQUEUE": "1", "CADMONITOR": "0", "CADRSSI": "-90", "CADWAIT": "1500", "CADIDLE": "250",
         "CADTXAFTERTIMEOUT": "0", "MODE": "LORA", "FREQ": "869.618", "SF": "8", "BW": "62.5", "CR": "8", "PREAMBLE": "16",
-        "SYNC": "0x12", "CRC": "1", "LDRO": "0", "POWER": "14"}
+        "SYNC": "0x12", "CRC": "1", "LDRO": "0", "POWER": "14",
+        "TXRESULT": "0", "GETRSSI": "0", "CADPOLL": "50"}
 
 
 @dataclasses.dataclass
@@ -94,12 +96,20 @@ class Box:
         return form(self.c, self.rid, self.url, **changed)
 
     def post(self, action, fields, stack="daemon"):
-        """Posts the form to `action` ("" = Save) of `stack`; the (text, classes) of the result on the page it returns to."""
-        r = self.c.post(f"/stacks/{stack}/daemon-params{action}", data={**fields, "_csrf": self.token})
+        """Posts the form to `action` ("" = Save) of `stack`; the (text, classes) of the result on the page it returns to: the
+        text of all its lines, the classes of the first."""
+        return self._sent(f"/stacks/{stack}/daemon-params{action}", fields)
+
+    def apply_one(self, name, fields):
+        """Presses the Apply beside `name` with the form `fields`; as `post`."""
+        return self._sent(f"/radio/{self.rid}/set/{name}", fields)
+
+    def _sent(self, url, fields):
+        r = self.c.post(url, data={**fields, "_csrf": self.token})
         assert r.status_code == 302 and "dp=daemon" in r.headers["Location"], r.headers.get("Location")
         self.url = r.headers["Location"]
-        (flash,) = parse(self.c.get(self.url).get_data(as_text=True)).find("p", class_="flash")
-        return flash.text, flash.classes
+        lines = parse(self.c.get(self.url).get_data(as_text=True)).find("p", class_="flash")
+        return " ".join(line.text for line in lines), lines[0].classes
 
     def button(self, text):
         return next(b for b in page(self.c, self.rid).find("button") if b.text == text)

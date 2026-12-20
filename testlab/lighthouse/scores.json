@@ -744,20 +744,6 @@
    "seo": 1
   }
  },
- "/stacks/daemon/menu/stack-settings-daemon--r1-live": {
-  "desktop": {
-   "accessibility": 1,
-   "best-practices": 1,
-   "performance": 1,
-   "seo": 1
-  },
-  "mobile": {
-   "accessibility": 1,
-   "best-practices": 1,
-   "performance": 1,
-   "seo": 1
-  }
- },
  "/stacks/daemon/menu/stackrow-daemon": {
   "desktop": {
    "accessibility": 1,

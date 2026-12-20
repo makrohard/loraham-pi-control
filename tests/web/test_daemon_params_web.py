@@ -39,20 +39,6 @@ def test_server_side_validation_rejects_bad_values(tmp_path):
 
 
 @pytest.mark.contract
-def test_live_mode_fsk_confirm_warns(web, csrf):
-    # The live-setting confirm page for MODE=FSK must carry the break-LoRa warning.
-    c = web()
-    tok = csrf(c)
-    body = c.post("/radio/r1/set",
-                  data={"_csrf": tok, "key": "MODE", "value": "FSK"}).get_data(as_text=True)
-    assert "MODE=FSK" in body and "break LoRa" in body        # FSK warning present
-    # A non-FSK live change gets no such warning.
-    body2 = c.post("/radio/r1/set",
-                   data={"_csrf": tok, "key": "TXMODE", "value": "DIRECT"}).get_data(as_text=True)
-    assert "break LoRa" not in body2
-
-
-@pytest.mark.contract
 def test_apply_live_is_grey_for_an_app_that_does_not_run_and_a_radio_that_reports_no_values(web):
     c = web()
     # Panels live in the (lazy) stack bodies — fetch each row force-opened.

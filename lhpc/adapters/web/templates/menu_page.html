@@ -9,19 +9,8 @@
   {% include "_show_in_stacks.html" %}
 {% endblock %}
 {% block content %}
-  {% if page_rid %}
-    {#- A Monitor/Live level of one radio, like a log page. Non-Monitor views show the radio switch when multiple
-        radios are available. Monitor uses its own pins. No page pill: the level's own node carries the daemon pill
-        (the Monitor page likewise keeps only its node's pin); its views repeat every 3 s (data-fullpage,
-        daemoncfg.js). -#}
-    {% from "_radio_switch.html" import radio_switch %}
-    {% set _ch = [] %}
-    {% for rid, _name, band in here.vars.view.live_radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': rid == page_rid,
-         'href': url_for('menu_page', owner=here.vars.stack.id, mid=with_radio(here.id, rid), radio=rid)}) %}{% endfor %}
-    {% if not monitor_view and _ch | length > 1 %}{#- the Monitor has its pins; a page keeps only its node's pin -#}
-    <div class="pagehead">{{ radio_switch(_ch) }}</div>{% endif %}
-  {% endif %}
-  <div class="card"><div class="body stacklist menupage" data-level="{{ here.id }}"{% if page_rid %} data-fullpage="1"{% endif %}>
+  {#- data-fullpage: the Monitor's one view repeats every 3 s (daemoncfg.js) -#}
+  <div class="card"><div class="body stacklist menupage" data-level="{{ here.id }}"{% if monitor_view %} data-fullpage="1"{% endif %}>
     {{ body }}
     {#- an action result of this page's level, under it -#}
     {% from "_macros.html" import panel_banner %}{{ panel_banner(panel_results(here.id)) }}
@@ -34,7 +23,7 @@
   <script src="{{ url_for('static', filename='auto_install.js') }}" defer></script>
   {# The GPS Monitor pane fills itself from /api/gps while open (the same script as the Stacks page). #}
   {% if here.id.startswith('gps-') %}<script src="{{ url_for('static', filename='gps.js') }}" defer></script>{% endif %}
-  {# A level holding the hardware list (the daemon's row) or a Monitor/Live block or daemon view page:
+  {# A level holding the hardware list (the daemon's row) or a Monitor or the daemon's radio parameters:
      its daemon badges update live (dash.js, one poll per radio). #}
   {% if 'id="hw-badge-' in body or ' dbadge"' in body %}<script src="{{ url_for('static', filename='dash.js') }}" defer></script>{% endif %}
 {% endblock %}

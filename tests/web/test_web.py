@@ -436,14 +436,6 @@ def _daemon_client(web, tmp_path, guard=False):
     return web(system=fake.system, guard=ReadOnlyGuard if guard else None)
 
 
-def test_daemon_config_page_has_live_settings(tmp_path, web):
-    # Live daemon settings now live on the daemon's config page (Monitor page deleted).
-    body = _daemon_client(web, tmp_path).get("/stacks?cfg=daemon").get_data(as_text=True)   # open daemon Settings (lazy body)
-    assert "Live radio settings" in body and 'name="_csrf"' in body
-    assert 'name="value"' in body and "<select" in body   # enum -> dropdown (attrs may vary)
-    assert 'type="number"' in body and 'min="-130"' in body   # int -> ranged input
-
-
 # (the /daemon/433 old-monitor-page absence check is now a case of
 # test_retired_routes_remain_unavailable)
 
@@ -530,21 +522,8 @@ def test_daemon_scan_is_post_and_requires_csrf(tmp_path, web, csrf):
 
 def test_radio_set_requires_csrf(tmp_path, web):
     c = _daemon_client(web, tmp_path)
-    r = c.post("/radio/r1/set", data={"key": "TXMODE", "value": "DIRECT"})
+    r = c.post("/radio/r1/set/TXMODE", data={"shown_stack": "", "dp_TXMODE": "DIRECT"})
     assert r.status_code == 400
-
-
-def test_radio_set_is_two_step(tmp_path, web, csrf):
-    # A live daemon setting needs plan + confirm, like every other mutation.
-    c = _daemon_client(web, tmp_path)
-    token = csrf(c)
-    # First POST (no confirmed) -> shows the plan, does NOT apply (200, not 302).
-    r = c.post("/radio/r1/set", data={"_csrf": token, "key": "TXMODE", "value": "DIRECT"})
-    assert r.status_code == 200 and b"Confirm live daemon setting" in r.data
-    # Confirmed POST -> applies (redirect to the daemon config page).
-    r2 = c.post("/radio/r1/set", data={"_csrf": token, "key": "TXMODE",
-                                        "value": "DIRECT", "confirmed": "yes"})
-    assert r2.status_code == 302
 
 
 def test_config_path_cannot_escape_via_band_or_id(tmp_path):

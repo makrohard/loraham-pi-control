@@ -535,17 +535,19 @@ def urlsplit_path(url):
 
 
 def _radio_set(c, csrf, ret, rid):
-    return _post(c, csrf, f"/radio/{rid}/set", ret, "/stacks/daemon/menu/stack-settings-daemon?radio=" + rid,
-                 key="TXMODE", value="MANAGED", confirmed="yes")
+    return _post(c, csrf, f"/radio/{rid}/set/TXMODE", ret, "/stacks/daemon/menu/stack-settings-daemon?radio=" + rid,
+                 dp_TXMODE="MANAGED", shown_stack="", radio=rid)
 
 
 def test_a_live_setting_returns_to_its_radios_page_and_another_radio_falls_back(tmp_path, web, csrf):
     c, _svc = _client(web, tmp_path, radios=True)
-    page = "/stacks/daemon/menu/stack-settings-daemon--r2-live?radio=r2"
-    assert parse(_html(c, page)).find("form", class_="setform")         # the control is on that page
-    assert _radio_set(c, csrf, page, "r2").headers["Location"] == page + "#stack-settings-daemon--r2-live"
-    other = "/stacks/daemon/menu/stack-settings-daemon--r1-live?radio=r1"
-    assert _radio_set(c, csrf, other, "r2").headers["Location"] == "/stacks?cfg=daemon&radio=r2#stack-settings-daemon"
+    mid = "stack-daemon-params-daemon"
+    page = f"/stacks/daemon/menu/{mid}?radio=r2"
+    assert parse(_html(c, page)).find("button", formaction="/radio/r2/set/TXMODE")         # the control is on that page
+    back = _radio_set(c, csrf, page, "r2").headers["Location"]
+    assert back.startswith(page) and back.endswith(f"#{mid}")
+    other = f"/stacks/daemon/menu/{mid}?radio=r1"
+    assert _radio_set(c, csrf, other, "r2").headers["Location"].startswith("/stacks?radio=r2&open=daemon&dp=daemon")
 
 
 def test_a_sibling_level_returns_to_the_nearest_ancestor_that_holds_the_form(tmp_path, web, csrf):
@@ -754,14 +756,11 @@ def test_a_page_link_keeps_the_radio_the_view_shows_and_edits_that_radio(tmp_pat
             if a["href"].split("?")[0] == "/stacks/daemon/menu/stack-settings-daemon"]
     assert link == ["/stacks/daemon/menu/stack-settings-daemon?radio=r2"]
     page = parse(_html(c, link[0]))
-    live = [f for f in page.find("form", class_="setform")]
-    assert live and {f["action"] for f in live} == {"/radio/r2/set"}, "the page shows r2's live settings"
-    form = live[0]
-    confirm = parse(c.post(form["action"], data=_fields(page, form)).get_data(as_text=True))
-    step = [f for f in confirm.find("form") if f["action"] == "/radio/r2/set"][0]
-    r = c.post(step["action"], data=_fields(confirm, step))
+    rows = [b for b in page.find("button") if b.text == "Apply"]
+    assert rows and {b["formaction"].rpartition("/")[0] for b in rows} == {"/radio/r2/set"}, "the page shows r2's values"
+    form = page.find("form", class_="dparams-form")[0]
+    r = c.post(rows[0]["formaction"], data={**_fields(page, form), "_slot": rows[0]["value"]})
     assert r.headers["Location"] == link[0] + "#stack-settings-daemon"
-
 
 
 def test_a_radio_less_page_returns_with_the_radio_the_action_ran_on(tmp_path, web):
@@ -817,7 +816,7 @@ def test_the_tree_and_its_links_keep_the_pages_radio(tmp_path, web):
     assert tree_link == "/stacks/menus?radio=r2"
     links = [a["href"] for a in parse(_html(c, tree_link)).find("a") if "/menu/" in a["href"]]
     assert links and all(_query(h) == {"radio": "r2"} for h in links)
-    assert "/stacks/daemon/menu/stack-settings-daemon--r2-live?radio=r2" in links     # that radio's levels
+    assert "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r2" in links     # that radio's values
 
 
 def test_a_fallback_opens_the_stack_the_views_redirect_does_not_name(tmp_path, web, csrf):
