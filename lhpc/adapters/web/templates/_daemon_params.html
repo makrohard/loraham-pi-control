@@ -1,6 +1,7 @@
 {% from "_macros.html" import daemon_badge, result_slot -%}
-{# Per-stack daemon radio-parameter panel (Settings): its own form with Save/Apply/Reset (the daemon's own: an Apply per row too) — the only WebGUI place daemon parameters change (CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`); a start applies the saved ones. Requires `daemon_params`
-   + `stack_id`. #}
+{# A stack's daemon radio-parameter panel: its own form with Save, Apply and Reset (on the daemon's own an Apply per row too;
+   CLI: `lhpc config <stack> --daemon-param|--apply-daemon|--reset-daemon`). A start applies the saved values.
+   Requires `daemon_params` + `stack_id`. #}
 {% if daemon_params %}
   {% set dp_pref = "dp_" %}
   {% set save_stack = "Save " ~ (daemon_params.running_label or "stack") %}
@@ -45,9 +46,8 @@
         suitable supply and cooling. LHPC does not measure or enforce the duty cycle. Warranty void if
         disregarded.</p>
     {% endif %}
-      {# W3 (W319/W320), K8d (DEC-W384az): every panel is one radio's (a client stack's: its instance there); its
-         Save/Apply/Reset name it (radio=) #}
-      {% if not dp_in_settings %}{# UI-REORG s1: inside the daemon's Settings it follows the Settings switch #}
+      {# every panel is one radio's (a client stack's: its instance there); its Save/Apply/Reset name it (radio=) #}
+      {% if not dp_in_settings %}{# inside the daemon's Settings it follows the Settings switch #}
       {% from "_radio_switch.html" import radio_switch %}{% set _ch = [] %}
       {% for rid, _name, band in daemon_params.radios %}{% set _ = _ch.append({'label': rid ~ ' · ' ~ band, 'selected': rid == daemon_params.rid,
            'href': url_for('menu_page', owner=menu_owner, mid=menu_id, radio=rid) if menu_id else url_for('stacks_overview', radio=rid, open=stack_id, dp=stack_id) ~ '#stack-daemon-params-' ~ stack_id}) %}{% endfor %}

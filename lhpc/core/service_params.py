@@ -30,25 +30,9 @@ from .paths import PathContainmentError
 from .service_base import ActionResult
 from .snapshot_memo import invalidates_snapshot
 
-# Params that are a property of the STACK, not of the band it happens to be on, and are
-# therefore stored in the band-less config file (like autostart). Both the writer
-# (`save_config_bundle`) and the reader (`_resolved_param_value`) must agree on this set —
-# disagreeing is what made the switch read as its default while being saved as "on".
-#
-# `use_gps`: "does this box report its position" is a property of the stack, not of the band it
-# happens to be on. Stored per band it silently reverted on a band change — and the band-less read
-# then saw nothing at all, so the switch did nothing. (the CLI wrote `use_gps` into
-# `meshtastic@868.toml` while every GPS decision read `meshtastic.toml`.) Routed in the canonical
-# bundle path, so the CLI, the console and the API all agree — an intercept on any single surface
-# only fixes that surface. A COMPONENT target (`lhpc config meshcom-qemu use_gps on`) would
-# otherwise store the component-scoped `__r__meshcom-qemu__use_gps`, which no GPS reader looks at,
-# so it is normalized to the owner stack's FLAT band-less key whichever target names it. Its
-# default comes from the MANIFEST ("on" since the source gained `auto`) — hardcoding "off" was a
-# fourth copy of the drifted literal: submitting the default value looked like a CHANGE, and the
-# running-stack refusal fired on a save that changed nothing.
-# `rf_log`: one per owner stack, read by the writer at its next start, so none of the GPS liveness
-# machinery applies. Whatever shape it arrived in (flat run/file key or component-scoped), it is
-# stored as the owner's flat band-less key — a banded copy would silently revert on a band change.
+# The switches that are one per stack and not one per component: a save stores each under its one key, whatever shape
+# (flat or component-scoped) the submitted key had, since their readers look at that key only. The default is the
+# manifest's.
 _STACK_SWITCHES = (
     config_save.Switch(
         USE_GPS_PARAM, kept="on", other="off",
@@ -64,28 +48,23 @@ _UNREAD = object()  # restart_marker_payload: read the committed marker itself
 
 
 def _derived(p) -> bool:
-    """DEC-W384q: a hidden row computed from the instance (its sockets, ports, paths): LHPC sets it; a save refuses it
-    and a stored value is never read. Secret hidden rows (keys, passwords) are not derived."""
+    """A hidden row that LHPC computes from the instance (its sockets, ports, paths) or takes from the daemon panel: a
+    save refuses it, and a stored value is not read. Secret hidden rows (keys, passwords) are not derived."""
     return bool(getattr(p, "hidden", False) and not getattr(p, "secret_file", "")
                 and (getattr(p, "default_template", "") or any(t in str(p.default) for t in ("{rid}", "{instance_mac}")) or getattr(p, "from_panel", "")))
 
-# MeshCore's position is controller-owned: a LIVE source feeds it through the meshcore-gps
-# bridge, and `fixed` writes static coordinates. Either way the values come from the one
-# global plan, never from saved config or a start override.
+# MeshCore's position comes from the global GPS plan, not from saved config or a start override.
 MESHCORE_COMPONENT = "meshcore-node"
-# The repeater's controller-minted secrets (see meshcore_identity) and the rows that select the
-# node's mode — saved settings only, never per-launch overrides (see _normalize_file_overrides).
+# The repeater's secrets that LHPC makes (meshcore_identity).
 _REPEATER_SECRETS = _meshcore_identity.REPEATER_SECRETS
 _IDENTITY_SECRET = _meshcore_identity.IDENTITY_FILENAME      # the Companion's key
 _POSITION_PARAMS = ("lat", "lon")
 
 
 def _commit_config(paths, targets: list, held: bool) -> None:
-    """COMMIT a save's targets as ONE journalled transaction. `held` is True only while this
-    thread holds the config lock EXCLUSIVELY (`_holds_config_exclusive`: the auto-install boundary,
-    config-stability); the held lock is then reused via the module-private locked body rather
-    than contending on a second descriptor ("config busy"). Otherwise the transaction takes the
-    lock itself."""
+    """Commit a save's targets as one journalled transaction. `held`: this thread has the config lock exclusively
+    (`_holds_config_exclusive`), so the body that expects a held lock is used; taking the lock again would fail as
+    busy."""
     if held:
         from .config import _apply_config_transaction_locked
         _apply_config_transaction_locked(paths, targets)
@@ -103,9 +82,8 @@ class ParamsConfigMixin:
         "node": "unlicensed", "node_long": "unlicensed", "node_short": "unlicensed"}
 
     def _has_daemon_params(self, target: str) -> bool:
-        """True when `target` gets a daemon-param panel: a daemon-client stack/component, the daemon
-        component, or the daemon stack. Owner-stack scoped, so a direct daemon-backed COMPONENT
-        target (e.g. meshcom-qemu, meshcore-node) resolves through its owning stack."""
+        """True when `target` gets a daemon-param panel: the daemon, or a daemon client's stack or component (by its
+        owner stack)."""
         from . import daemon_params
         return daemon_params.is_client(self._owner_stack_id(target)) or self._is_daemon_target(target)
 
@@ -148,12 +126,9 @@ class ParamsConfigMixin:
             return None, True                            # ambiguous flat -> never silently applied
         return None, False
 
-    # -- component identity through the parameter pipeline (form/API/overrides/save) -------------
-    # Every editable value is (component_id, kind, name). A name UNIQUE within the target's own
-    # components keeps its bare representation (`name`, `p_<name>`/`pf_<name>`) — backward compatible;
-    # a DUPLICATED name is component-qualified: API/CLI key `component_id.name`, web field
-    # `p_<component_id>__<name>` / `pf_<component_id>__<name>`. This keeps colliding components'
-    # values distinct end to end instead of flattening them into one `{name: value}` map.
+    # Every editable value is (component_id, kind, name). A name that is unique within the target's components keeps its
+    # bare form (`name`). A duplicated one is qualified, in the API and CLI key as `component_id.name`, in the form
+    # field as `c_<component_id>__<name>` / `f_<component_id>__<name>`, so that two components' values stay apart.
 
     def _dup_names(self, target: str) -> tuple[set, set]:
         """(dup_run, dup_file): run/file parameter names declared by MORE THAN ONE component of the
@@ -184,8 +159,8 @@ class ParamsConfigMixin:
         return f"{prefix}{comp_id}__{name}" if name in dup else f"{prefix}{name}"
 
     def _panel_owned(self, target: str, inst) -> bool:
-        """reti B2: instance `inst` of `target` takes its `from_panel` params from its daemon panel (a client stack on
-        the daemon backend), so the Config page leaves them out."""
+        """Whether instance `inst` of `target` takes its `from_panel` params from its daemon panel (a client stack on
+        the daemon backend); the Config page leaves them out then."""
         from . import daemon_params
         s = self.stack(self._owner_stack_id(target))
         return (s is not None and daemon_params.is_client(s.id)
@@ -198,11 +173,9 @@ class ParamsConfigMixin:
                 if not p.hidden and not (panel and p.from_panel)]
 
     def config_param_fields(self, target: str, inst=None) -> list[dict]:
-        """Config-page editable run + file parameters as {component, name, kind ('run'|'file'), field
-        (`c_`/`f_` scheme), key (canonical API key), flag, default} — the single source of truth for
-        the Config POST parser to fold each submitted field into its canonical API key. [] for a
-        daemon target (its radio params are launch flags resolved from the manifest, not
-        persisted config)."""
+        """The editable run and file params of the Config page as {component, name, kind ('run'|'file'), field
+        (`c_`/`f_` scheme), key (the API key), flag, default}: a submitted field is mapped to its API key by them. []
+        for a daemon target."""
         if self._is_daemon_target(target):
             return []
         out: list[dict] = []
@@ -217,36 +190,29 @@ class ParamsConfigMixin:
         return out
 
     def config_param_groups(self, target: str, band: str = "", inst=None) -> list[dict]:
-        """Per-component Config rows (run THEN file params) for the settings-page 3-col panel — each
-        row carries its OWN component-aware field (`c_`/`f_` scheme), API key, and component-scoped
-        value (never masked by a same-named sibling). A group is flagged `is_dep` when it is not the
-        stack's MAIN component, so the UI can rule a line before/after the dependency components.
-        [] for a daemon target (its radio params are the separate daemon-parameter panel)."""
+        """The Config page's rows per component, run params first, then file params, each with its own field, API key
+        and component-scoped value. `is_dep`: the group is not the stack's main component. [] for a daemon target, whose
+        radio params are on the daemon-parameter panel."""
         if self._is_daemon_target(target):
             return []
         s = self.stack(target)
         main_id = s.main if s is not None else None
-        # IDENTITY rows on the SETTINGS surface are TRUTHFUL (this surface once
-        # prefilled the substituted global, so merely saving another setting persisted it as a
-        # local override — copy-on-save through the ordinary Config page): stored-only value,
-        # empty form default (reset = inherit), inheritance as placeholder/note, never in the
-        # input.
+        # An identity row shows the stored value, with an empty form default and the inheritance as its hint: the global
+        # callsign in the input would be saved as a local override.
         id_rows = {(r["comp"], r["kind"], r["name"]): r
                    for r in self.identity_resolution(target, band, inst)}
         cfg_band = self._config_band(target, band, inst)
         groups: list[dict] = []
         for c in self._target_components(target):
-            # Rows keyed by settings sub-group ("" = the component's own block). A param's `group`
-            # (e.g. "Network exposure") renders as its OWN titled block, right after the component's
-            # main block — same shape as the surrounding config sections, in both the settings page
-            # and the confirm:start panel (both consume this method).
+            # Rows by settings sub-group ("" = the component's own block). A param's `group` (e.g. "Network exposure")
+            # is a titled block of its own after that one.
             by_group: dict[str, list] = {}
             for kind, p in ([("run", p) for p in self._form_run_params(c)]
                             + [("file", p) for p in self._shown_file_params(target, c, inst)]):
                 idrec = id_rows.get((c.id, kind, p.name))
                 default = ("" if idrec else
                            self._op_subst(self._band_default(p, cfg_band or band, inst)))
-                value = (self._stored_param_value(target, kind, c.id, p.name, cfg_band, inst)   # 7f: an instance's own
+                value = (self._stored_param_value(target, kind, c.id, p.name, cfg_band, inst)   # an instance's own
                          if idrec else
                          self._resolved_param_value(target, kind, c.id, p.name, cfg_band, inst))
                 field = self._config_field(target, kind, c.id, p.name)
@@ -264,8 +230,7 @@ class ParamsConfigMixin:
                 groups.append({"id": c.id, "name": c.name, "rows": default_rows, **common})
             for gname, grows in by_group.items():           # named sub-groups, stable order
                 groups.append({"id": f"{c.id}::{gname}", "name": gname, "rows": grows, **common})
-        # Rule a horizontal line BEFORE the first dependency-component group and AFTER the last one,
-        # so the dependency components are visually bracketed off from the stack's main component.
+        # A rule before the first dependency group and after the last one sets them apart from the main component.
         dep_idx = [i for i, g in enumerate(groups) if g["is_dep"]]
         if dep_idx:
             groups[dep_idx[0]]["rule_before"] = True
@@ -304,10 +269,8 @@ class ParamsConfigMixin:
                             f"it as '<component>.{key}'")
 
     def _dep_param_components(self, target: str) -> list[tuple[str, object]]:
-        """(dep_stack_id, component) pairs a STACK target's start pulls up from OTHER stacks
-        (its run order, the daemon excluded — the daemon panel is its own channel): the
-        Settings card shows their params under the stack. [] for a non-stack target — a direct
-        component run keeps its narrow scope."""
+        """(dep_stack_id, component) pairs that a stack target's start pulls up from other stacks (its run order,
+        without the daemon and test fixtures). [] for a component target, which keeps its own scope."""
         if self.stack(target) is None:
             return []
         sid = self.stack_of(target)
@@ -323,12 +286,9 @@ class ParamsConfigMixin:
         return out
 
     def _dep_param_ref(self, target: str, kind: str, key: str):
-        """Dependency-scope fallback for `_param_ref` (reached only when the target's OWN scope
-        does not resolve the key): a STACK target's start also accepts overrides for the
-        dependency components its run order pulls up (kiss under graywolf) — the qualified
-        `component_id.name`, or a bare name unique among the dependencies. Operator ruling:
-        starting one app or a stack of apps must offer the same control, so a value editable
-        when starting kiss directly is editable when graywolf pulls kiss up."""
+        """`_param_ref` for a key the target's own scope does not resolve: a stack target's start also takes values for
+        the dependency components its run order pulls up (kiss under graywolf), by `component_id.name` or by a bare name
+        that is unique among them."""
         deps = self._dep_param_components(target)
 
         def _pget(c, nm):
@@ -352,9 +312,8 @@ class ParamsConfigMixin:
                             f"components — qualify it as '<component>.{key}'")
 
     def _overrides_for_comp(self, target: str, kind: str, overrides, comp_id: str) -> dict:
-        """The subset of launch-time values (API-key form — today only the inherited identity from
-        `_materialize_inherited_identity`) that target `comp_id`, as {name: value} — so a
-        qualified duplicate value overlays ONLY its named component and never a sibling."""
+        """The launch-time values (by API key) that name a param of `comp_id`, as {name: value}: a qualified value of a
+        duplicated name reaches its own component and no sibling."""
         out: dict = {}
         for k, v in (overrides or {}).items():
             if v is None:
@@ -366,9 +325,8 @@ class ParamsConfigMixin:
 
     def _stored_param_value(self, target: str, kind: str, comp_id: str, name: str,
                             band: str = "", inst=None) -> str:
-        """Like `_resolved_param_value` but STORED-ONLY: "" when nothing was explicitly saved,
-        never the (operator-substituted) default. Identity fields resolve through this so an
-        inherited value is never mistaken for — or round-tripped into — a saved local one."""
+        """The saved value, or "" when nothing is saved. Not the default, so that an inherited identity is not taken for
+        a saved local one."""
         cfg_band = self._config_band(target, band, inst)
         owner = self._owner_stack(target)
         stored = _instances.store(self, self._owner_stack_id(target), cfg_band, inst)
@@ -394,23 +352,21 @@ class ParamsConfigMixin:
             bd = self._band_default(p, cfg_band or band, inst) if p is not None else ""
             val = self._op_subst(bd)
         if kind == "file" and comp_id == MESHCORE_COMPONENT and name in _openhop_store.ROWS:
-            return _openhop_store.row_value(self, name, str(val), inst)    # issue #5: the file wins
+            return _openhop_store.row_value(self, name, str(val), inst)    # the file wins
         return str(val)
 
     def _band_default(self, p, band: str, inst=None) -> str:
-        """model.band_default with the pin preset and the power default of the instance's radio row (K6; a band caller:
-        its band's first radio); the list is read only for a param with pin defaults, a radio power or an
-        `spi_radio_default` (instances.static_default: that radio's model decides)."""
+        """model.band_default with the pin preset and the power default of the instance's radio row (without an
+        instance: of its band's first radio). A param with an `spi_radio_default` goes by its radio's model
+        (instances.static_default)."""
         if getattr(p, "spi_radio_default", ""):
-            return _instances.static_default(self._paths, p, commands.own_rid(inst))   # as backend_of: a radio's
+            return _instances.static_default(self._paths, p, commands.own_rid(inst))
         rid = commands.own_rid(inst) or _instances.band_radio(self._paths, band) if getattr(p, "preset_defaults", ()) or getattr(p, "radio_power", False) else ""
         return band_default(p, band, *((_radio_start.row_preset(self._paths, rid), _radio_start.power_window(self, rid)[0]) if rid else ("", None)))
 
     def _param_default_canon(self, p, cfg_band: str, band: str, inst=None) -> str:
-        """The canonical (validated, operator-substituted) DEFAULT for a run/file param on a band —
-        used by `save_config_bundle` to store OVERRIDES ONLY (a submitted value equal to this is not
-        persisted, so it always follows the current/updated manifest default). Fail-soft: a
-        non-validating default is compared as its raw substituted string."""
+        """The canonical default of a run or file param on a band: `save_config_bundle` does not store a value equal to
+        it. A default that does not validate is compared as its substituted string."""
         eff = self._op_subst(self._band_default(p, cfg_band or band, inst))
         if p.kind == "int" and eff.strip() == "":
             return ""                                   # an unset optional int
@@ -420,11 +376,10 @@ class ParamsConfigMixin:
             return eff
 
     def _config_ambiguity(self, target: str, order, band: str = "", inst=None):
-        """A message naming the first AMBIGUOUS legacy value a started component would rely on — a
-        run/file param name declared by >= 2 owner-stack components, stored as a flat value,
-        with no component-scoped value for that component. None when every started component resolves
-        unambiguously. Used to fail a start TYPED (never silently apply a value to the wrong
-        component). `order` is the resolved [(stack, comp), …] launch order."""
+        """The message for the first started component with an ambiguous value: a flat one whose name several components
+        of the owner stack declare, with no component-scoped value beside it. None when there is none. The start refuses
+        on it, since the value could be meant for the other component. `order` is the resolved [(stack, comp), …] launch
+        order."""
         owner = self._owner_stack(target)
         if owner is None:
             return None
@@ -451,13 +406,11 @@ class ParamsConfigMixin:
         return None
 
     def stack_config(self, target: str, band: str = "", inst=None) -> dict:
-        """Effective run config for `target` (and band): the component-scoped saved value, else a
-        UNIQUE flat value, else the per-band/manifest default (operator `{callsign}`
-        tokens substituted in DEFAULTS only — a saved value is used verbatim). An
-        ambiguous flat value is NOT applied here (the start blocks; see `_config_ambiguity`)."""
+        """The run config of `target`: each param's component-scoped saved value, else a unique flat one, else its
+        default, with the operator's `{callsign}` filled in there. An ambiguous flat value is not applied
+        (`_config_ambiguity`)."""
         cfg_band = self._config_band(target, band, inst)
         owner = self._owner_stack(target)
-        # STACK-LEVEL params live in the band-less file (see `save_config_bundle`); a listed instance's in its own.
         stored = _instances.store(self, self._owner_stack_id(target), cfg_band, inst)
         run_counts, _ = self._owner_param_counts(owner)
         op = self.config().operator
@@ -472,26 +425,23 @@ class ParamsConfigMixin:
                 if val is not None:
                     out[p.name] = str(val)                    # saved value (scoped/unique), verbatim
                 elif (po := _instances.port_of_default(self, p, _instances.store_inst(self, owner.id, cfg_band, inst))):
-                    out[p.name] = po                          # K6S-2: the other stack's EFFECTIVE port there
+                    out[p.name] = po                          # the other stack's port on that radio
                 else:
                     bd = self._band_default(p, cfg_band or band, inst)
                     out[p.name] = _op_subst(bd)               # default with operator tokens
         return out
 
     def config_view(self, target: str, band: str = "", rid: str = "") -> dict:
-        """Structured config for the Config page: operator identity (always shown
-        on top) plus per-component run parameters and their effective values. For
-        band-switchable stacks `band` selects which band's config is shown."""
+        """The Config page's data of `target`: run and file params per component with their values, optional components
+        and sources. `band` or `rid` selects whose config is shown."""
         s = self.stack(target)
         members = s.components if s else ()
         comps = [c for c in members if c.run_params]
-        # The daemon's run params (radio/hw/tx-mode/CAD/RSSI) are START options,
-        # always chosen on confirm:start — not persistent config. Keep the daemon
-        # Config page to its live tuning + sources only.
+        # The daemon's run params are not edited on its Config page.
         if s is not None and s.main == self.DAEMON_ID:
             comps = []
         cfg = self.config()
-        # K8f S4-1 (D1 B1, D3 N4): `<stack>@<rid>`'s view is its own in every part, its auto-start ticks too (Q-09 C)
+        # An instance's view is its own in every part, its auto-start ticks too.
         inst = _instances.copy_of(self, self._owner_stack_id(target) or target, rid)[0] if rid else None
         cfg_band = self._config_band(target, band, inst)
         stored = self._stack_config_cached(target, "", inst)
@@ -507,10 +457,6 @@ class ParamsConfigMixin:
                      "startable": self.optional_role(c) == "tickable"}
                     for c in members if self.optional_role(c) != "hidden"]
         main = s.main_component if s else None
-        # The GLOBAL operator callsign is edited ONLY on its own card (LHPC main card) and
-        # via `lhpc config operator` — never through a stack page, which made a stack look
-        # like the owner of a global setting. Stack pages carry the per-stack identity
-        # params themselves (with inheritance shown truthfully by the identity rows).
         sources = [{"id": c.id, "name": c.name,
                     "remote": cfg.remotes.get(c.id) or c.source.remote,
                     "default": c.source.remote,
@@ -548,18 +494,10 @@ class ParamsConfigMixin:
             "running": bool(main and runs(main)),
             "radios": [],
         }
-        # GPS is GLOBAL, but it is shown on EVERY stack that can use a position — beside that
-        # stack's own `use_gps` switch. Putting it only on the daemon page (where it first
-        # lived) meant an operator turning Meshtastic's GPS on had no way to reach the source
-        # that switch depends on, and the daemon does not use a position at all. Every copy
-        # edits the SAME setting and says so, so they cannot contradict each other.
 
-        # The daemon's config page carries its LIVE (runtime) settings for ONE band,
-        # chosen by a 433/868 switch at the top. The repo/RadioLib remotes + save/
-        # restore below apply to both bands.
+        # The daemon's page carries the live settings of one radio.
         if s is not None and s.main == self.DAEMON_ID:
-            # The Hardware subsection: the real hardware-setup selector. Always shown (even when
-            # unconfigured) so a fresh box can be set up here.
+            # The hardware setup selector, also without a configured setup, so that a fresh box can be set up here.
             view["hardware"] = self.hardware_setup()
             view["hardware_configured"] = self.hardware_configured()
             view["hw_setups"] = self.hw_setups()
@@ -567,45 +505,36 @@ class ParamsConfigMixin:
             view["high_power"] = []
             if active:                                   # only a configured setup has tunable radios
                 live_band = (_radio_start.daemon_radio(self, rid)[1] if rid else "") or (band if band in active else active[0])
-                # The live block's radio, TRANSITIONAL (K6: required): `rid`, else the band's first enabled radio.
+                # The shown radio: `rid` when it is enabled, else the first enabled radio of the band.
                 rid = rid if rid and not _radio_start.daemon_radio(self, rid)[2] else next(iter(_radio_start.band_rids(self._paths, live_band)), "")
                 view["bands"], view["band"], view["live_band"] = list(active), live_band, True   # the LIVE band
                 dv = self.daemon_view(live_band, rid)
                 view["radios"] = [{"band": live_band, "rid": rid, "reachable": dv.reachable, "ready": dv.ready,
                                    "radio_state": dv.radio_state, "error": dv.error}]
-                # The shown radio's +20 dBm permission (daemon 1.2.0 `--high-power`, W311; this page renders no run
-                # param): the grant beside the daemon's report, same passive read (UI-REORG s3: the selected radio).
+                # The shown radio's high-power grant beside its daemon's report, from the same read.
                 view["high_power"] = [self.high_power_state(live_band, view=dv, rid=rid)] if rid else []
         return view
 
     @invalidates_snapshot
     def save_config(self, target: str, values: dict,
                     band: str = "", inst=None) -> ActionResult:
-        """Save the stack's run parameters (via `save_config_bundle`). The global operator
-        callsign is NOT settable here — `set_operator_identity` is the one authoritative
-        mutation path (it alone computes and commits the restart-required markers
-        atomically with the change)."""
+        """Save the stack's run parameters (`save_config_bundle`). The global operator callsign is not settable here:
+        `set_operator_identity` commits it together with the restart-required markers."""
         return self.save_config_bundle(target, values=values, band=band, inst=inst)
 
     @invalidates_snapshot
     def save_config_bundle(self, target: str, *, values: dict | None = None,
                            band: str = "", remotes: dict | None = None, inst=None, chosen: bool = False,
                            _allow_managed_params: frozenset = frozenset()) -> ActionResult:
-        """Validate the WHOLE Config-page submission, then persist it as ONE
-        all-or-recoverable transaction (local.toml + the per-stack config file).
-        Nothing is written unless every value validates; unknown fields are
-        rejected; a malformed local.toml is preserved.
-
-        `_allow_managed_params` is an INTERNAL trust token: HMAC-managed run params (e.g.
-        `password_file`) are rejected from generic submissions and may be written ONLY by the managed
-        path (`hmac_set_secret`) which lists them here — this is what keeps generic config from clearing
-        the override and silently restoring open auth."""
+        """Validate a whole Config-page submission, then write it as one transaction: with one bad value or unknown
+        field nothing is written. `_allow_managed_params` names the HMAC-managed run params (`password_file`) this call
+        may write (`hmac_set_secret`); they are refused from other submissions, where a blank one would bring back open
+        auth."""
         owner = self._owner_stack(target)
         if owner is None:
             return self._unknown_stack(target)
-        # A direct COMPONENT target persists into its OWNER stack config, but may edit ONLY its own
-        # run/file fields — never sibling components' fields, remotes, or autostart (those are
-        # whole-stack concerns, allowed only for a stack target).
+        # A component target saves into its owner stack's config, its own run and file fields alone: remotes and
+        # autostart need a stack target.
         is_stack_target = self.stack(target) is not None
         sid = owner.id
         # NORMALIZE (config_save, before the lock): submitted names -> identified parameters.
@@ -618,51 +547,41 @@ class ParamsConfigMixin:
                                   if self._is_hmac_managed_param(c, p)
                                   and p.name not in _allow_managed_params
                                   else f"{p.name}: derived: LHPC computes it" if _derived(p) else ""))
-        # The global operator callsign is NOT settable through a stack save — the one
-        # authoritative mutation path is `set_operator_identity` (atomic restart-marker
-        # handling); routing it through here bypassed that. So this save only ever
-        # patches `[remotes]` in local.toml.
+        # The global operator callsign is not among these (`set_operator_identity`); in local.toml this save writes
+        # `[remotes]`.
         remote_patch, remote_notes, remote_errors = config_save.normalize_remotes(
             remotes or {}, target=target,
             allowed=({c.id for c in owner.components if c.source and c.source.remote}
                      if is_stack_target else set()),
             stacks=self.stacks, declarers=lambda pth: [d.id for d in self._path_declarers(pth)])
-        errors += remote_errors + listeners.param_conflicts(self, clean_params, _instances.saved_inst(self, sid, self._config_band(target, band), inst))   # A §2.4, its instance's
+        errors += remote_errors + listeners.param_conflicts(self, clean_params, _instances.saved_inst(self, sid, self._config_band(target, band), inst))   # its instance's
         if errors:                                  # reject the whole bundle — zero mutation
             return ActionResult(False, f"Config not saved for '{target}'.", details=errors)
-        _ohs_pending = _openhop_store.pending_rows(clean_params)        # gate 2 r1 F3: judged on these
-        _no, clean_params, targets, _ohs_recheck = _openhop_store.split_saves(self, target, clean_params, inst)  # issue #5
+        _ohs_pending = _openhop_store.pending_rows(clean_params)
+        _no, clean_params, targets, _ohs_recheck = _openhop_store.split_saves(self, target, clean_params, inst)
         if _no is not None:
             return _no
         local_path = self._paths.runtime_root / "config" / "local.toml"
         if remotes is not None:
             def _render_local(p, patch=remote_patch):
-                # Read the LATEST local.toml INSIDE the transaction lock and MERGE — preserving
-                # every unrelated table and every other component's remote override. A malformed
-                # local.toml raises here -> the transaction rolls back and preserves it.
+                # Read inside the transaction lock and merged: the other tables and remotes stay. A malformed local.toml
+                # raises, and the transaction rolls back.
                 existing = _load_runtime_toml(self._paths, local_path)   # no-follow; ConfigError on corrupt
                 data = dict(existing)                     # keep root scalars + every other table
-                # Patch owned component keys only (None clears); other remotes preserved. A
-                # non-table `remotes` value is rejected here -> transaction rollback.
+                # The named components' keys alone (None clears). A `remotes` that is no table raises.
                 _patch_local_table(data, "remotes",
                                    {vid: (vurl or None) for vid, vurl in patch.items()})
                 return render_local_tables(data)          # type-safe, preserves root scalars
             targets.append(("local", local_path, _render_local, 0o600))
-        inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # K6: a band caller's: its band's
-        cfg_band = self._config_band(target, band, inst)                 # G1-K6C N5: the instance's band's defaults
-        # Apply-mode hints (restart/build) come from the SAME change set the marker decision
-        # computes inside the transaction — one identity-aware comparison instead of two that
-        # could disagree (an identity no-op said "Restart the stack to apply" while
-        # the marker correctly decided nothing had changed). Filled in by `_render_marker`.
+        inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)   # a band caller's: its band's
+        cfg_band = self._config_band(target, band, inst)                 # the defaults of the instance's band
+        # The apply modes for the hints: the marker decision fills them in inside the transaction
+        # (`_restart_marker_target`), so that the hints and the marker go by the same changes.
         modes: set = set()
         _live_seen: dict = {}
-        # OVERRIDES-ONLY persistence: a value equal to its CURRENT default is NOT stored, so it always
-        # follows the current/updated manifest default (and a self-update that changes a default takes
-        # effect for values still at the old default) — exactly what daemon params already do. A value
-        # that DIFFERS from the default is stored (even if empty — a genuine "unset" override).
-        # Persisted-key form: a DIRECT component target, or a DUPLICATED stack-target name, is stored
-        # COMPONENT-SCOPED (`__r__/__f__<comp>__<name>`); a UNIQUE stack-target name keeps its FLAT
-        # key. Autostart (stack-only): "on" is an override; "" (off) is the default -> cleared.
+        # Overrides alone are stored: a value equal to its default is not, so it follows the manifest when that default
+        # changes. One that differs is stored, an empty one too. Of a component target, and of a name that several
+        # components declare, the key is component-scoped (`__r__/__f__<comp>__<name>`), else flat.
         dup_run, dup_file = self._dup_names(target)
 
         def _store_key(kind, c, p):
@@ -671,14 +590,11 @@ class ParamsConfigMixin:
                 return p.name if kind == "r" else f"file_{p.name}"          # unique -> flat
             return self._scoped_key(kind, c.id, p.name)                     # scoped
 
-        # IDENTITY params: the only "default" is EMPTY (= inherit/required). Comparing a
-        # submitted callsign against the operator-substituted {callsign} default made
-        # saving a local value IDENTICAL to the global silently un-save it — breaking
-        # the documented migration (set the SSID per stack, then change the global to
-        # its base) whenever the global equalled the value being localized.
+        # An identity param's default is empty (inherit, or required). Compared with the substituted {callsign}, a local
+        # value equal to the global one would not be stored, and a later change of the global would change it.
         _counts = self._owner_param_counts(owner)
 
-        def _default(ch):        # MT A1e/A1g: a STORED or `chosen` (the CLI's set) spi_radio_default param has none
+        def _default(ch):        # a stored or `chosen` (the CLI's set) spi_radio_default param has none
             if getattr(ch.param, "spi_radio_default", "") and (chosen or _instances.is_stored(
                     self, sid, cfg_band, inst, ch, _counts[ch.kind == "f"].get(ch.param.name, 0))):
                 return None
@@ -690,15 +606,11 @@ class ParamsConfigMixin:
             auto_on={c.id for st in self.stacks() for c in st.components if c.autostart_default})
         _gps_now = USE_GPS_PARAM in switched
         _want, _gps_default = switched.get(USE_GPS_PARAM, ("", ""))
-        # Flipping the switch under a RUNNING stack would leave its feed, its resource claims and
-        # its generated config describing a different plan than the one that launched — the same
-        # reason the global source is locked while in use. Refused BEFORE anything is written;
-        # rechecked authoritatively inside the transaction (`_gps_recheck`), because between here
-        # and the write a concurrent start can bring the stack up.
+        # A switch that flips under a running stack leaves its feed, claims and generated config on the old plan.
+        # Refused here before anything is written, and checked again inside the transaction (`_gps_recheck`), as a start
+        # can come in between.
         if _gps_now and _want != ("on" if self.gps_enabled_for(sid, inst) else "off"):
-            # Same rule as the authoritative recheck below, so the fast refusal and the one under
-            # the lock can never disagree about what counts as "in use". Cheap read here — the
-            # forced-fresh recompute belongs inside the transaction, not on the fast path.
+            # The rule of the recheck, on the snapshot at hand; the fresh one is taken inside the transaction.
             _live = self.gps_liveness_blockers([sid], snap=self._snapshot_or_none())
             if _live:
                 return ActionResult(
@@ -709,40 +621,31 @@ class ParamsConfigMixin:
                     next_commands=[f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)])
 
         def _gps_recheck(_pth=None):
-            """AUTHORITATIVE recheck, run inside the exclusive config transaction.
-
-            The pre-check above reads state before the lock is taken, so a start that begins in
-            between would have its feed, claims and generated config derived from the OLD switch
-            while the new one lands underneath it. Here the config lock is held, the saved value
-            is re-read from the file being merged, and the running probe is FORCED FRESH — so a
-            concurrent start that has completed is seen. Fail-closed: if the probe cannot answer,
-            the save is refused rather than assumed safe. Raising rolls the transaction back.
-            """
+            """The check again, inside the exclusive config transaction, for a start that came after the first one and
+            took its feed, claims and config from the old switch: the saved value is read again and the snapshot is
+            fresh. A snapshot that cannot be built refuses the save too. Raising rolls the transaction back."""
             if not _gps_now:
                 return
             try:
                 _cur = str(_load_runtime_toml(
-                    self._paths, _stack_config_path(self._paths, sid, inst)       # K6: the instance's own switch
+                    self._paths, _stack_config_path(self._paths, sid, inst)       # the instance's own switch
                 ).get(USE_GPS_PARAM, "")).strip().lower() or _gps_default
             except (OSError, ValueError, KeyError, ConfigError) as exc:
                 raise ConfigError(f"could not re-read the saved use_gps for '{sid}': {exc}") from exc
             if _cur == _want:
                 return                              # not a change -> nothing to serialize against
-            # ONE fresh, strict snapshot — never a snapshot cached before the lock — judged over
-            # the stack's CONSUMER and FEED components. Checking only the stack's main component
-            # let `use_gps=off` succeed while `meshcom-gps` was running on its own, orphaning a
-            # feed that holds the receiver claim.
+            # Judged over the stack's consumers and feeds and not by its main component: a feed can run on its own and
+            # hold the receiver.
             _blockers = self.gps_liveness_blockers([sid], snap=self._gps_fresh_snapshot())
             if _blockers:
                 raise ConfigError(
                     f"cannot change use_gps until stopped: {', '.join(_blockers)} ("
                     + "; ".join(f"lhpc stack stop {k}" for k in _instances.stop_keys(self, sid)) + ")")
-        # The stack file is written as a MERGE rendered INSIDE the transaction lock: overlay the
-        # override keys (keeping daemon-profile dp_*, other bands + unrelated manual scalars), then
-        # drop the at-default keys. A raise here (unsupported manual value) rolls the transaction back.
+        # Rendered inside the transaction lock as a merge into the stored file: the overrides over it, then the keys at
+        # their default dropped. A raise rolls the transaction back.
         def _render_stack(pth, tgt=sid, b=cfg_band, setv=stack_set, rmv=stack_remove, i=inst):
             _gps_recheck(pth)               # no-op unless this save touches the switch
-            _ohs_recheck()                  # issue #5: openHop's file appeared/vanished since split_saves
+            _ohs_recheck()                  # openHop's file appeared or vanished since split_saves
             if _why := _instances.removed_radio(self, sid, i):
                 raise ConfigError(_why)
             current = _load_runtime_toml(pth, _stack_config_path(pth, tgt, i))
@@ -750,32 +653,21 @@ class ParamsConfigMixin:
             if sid == _meshcore_mode.STACK_ID and (_why := _meshcore_mode.save_refusal(self, merged, _ohs_pending, inst)):
                 raise ConfigError(_why, reason=_meshcore_mode.REASON_REPEATER_NAME_REQUIRED)   # rolls the submission back, like identity
             if sid == _meshcore_mode.STACK_ID and (_why := _openhop_store.chat_name_refusal(self, current, merged, inst)):
-                raise ConfigError(_why)                                    # issue #5, same rollback
+                raise ConfigError(_why)                                    # same rollback
             if sid == _reticulum_interfaces.STACK_ID and (
                     _why := self._reticulum_internet_save_refusal(merged)):
                 raise ConfigError(_why, reason=_reticulum_interfaces.REASON_ENDPOINT_INCOMPLETE)   # same rollback
             if _why := _instances.backend_save_refusal(self, sid, current, merged, i):
-                raise ConfigError(_why)                                     # B1 note v2: same rollback
+                raise ConfigError(_why)                                     # same rollback
             if _why := _reticulum_members.save_refusal(self, sid, current, merged, i):
-                raise ConfigError(_why)                                     # B5: a member's section checked first
+                raise ConfigError(_why)                                     # a member's section checked first
             return render_stack_config(tgt, merged)
         targets.append(("stack", _stack_config_path(self._paths, sid, inst), _render_stack, 0o644))
-        # DURABLE restart-required marker — written INSIDE the same transaction (config-txn
-        # journal kind "state", pre-image journaled): a restart/build-mode param changed while
-        # the stack is RUNNING means the running processes no longer match the saved config.
-        # Atomic with the config change: if the marker cannot be persisted the whole save
-        # rolls back — a running stack can never hold changed restart-mode settings without
-        # the warning.
-        # THE RESTART-MARKER DECISION IS TAKEN INSIDE THE TRANSACTION (it used
-        # to be taken during this pre-lock build, so a stack that went live while the save queued
-        # for the exclusive lock committed a changed identity with NO warning, and an edit to
-        # ANOTHER band's store marked a live instance whose own configuration had not changed).
-        # Everything the decision needs is re-derived under the lock: the stored values, hence the
-        # parameters that ACTUALLY change; the apply-modes of those changes; a FORCED-FRESH live
-        # consumer; and whether the committed change is even on the band that consumer reads.
-        # Every payload is rendered before any is written, so this reads the pre-save values
-        # regardless of where it sits in the target list.
-        if clean_params:                                # the copy's own restart marker (must-fix 6)
+        # The restart-required marker is a target of the same transaction: when it cannot be written the save rolls
+        # back, so that a running stack does not hold changed restart-mode settings without the warning. What changes
+        # and whether the stack runs is decided inside the lock (`_restart_marker_target`): a start can come in while
+        # the save waits for it.
+        if clean_params:                                # the instance's own restart marker
             targets.append(self._restart_marker_target(target, sid, band, cfg_band, clean_params,
                                                        modes, _live_seen, inst))
         try:
@@ -814,8 +706,8 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def set_hardware_setup(self, setup_id: str | None = None) -> ActionResult:
-        """Set the radio HARDWARE setup (`[radio].hardware`, e.g. 'loraham'); no arg reports it. 0.14.0: when there is
-        no hardware list it is written first from the setup (radio_start.setup_radios); an existing one is kept."""
+        """Set the radio hardware setup (`[radio].hardware`, e.g. 'loraham'); no arg reports it. Without a hardware
+        list, the list is written first from the setup (radio_start.setup_radios); an existing one is kept."""
         from . import config as _config
         setups = dict(self.hw_setups())
         if setup_id is None:
@@ -823,10 +715,10 @@ class ParamsConfigMixin:
             return ActionResult(True, f"hardware setup: {cur} ({setups.get(cur, cur)})",
                                 details=[f"  served band(s): {', '.join(self.radio_bands()) or '(none)'}",
                                          "  choose from: " + ", ".join(setups), *_radio_start.radio_list_lines(self)])
-        if type(setup_id) is not str or setup_id not in setups:     # item 13: a list or dict is not hashable
+        if type(setup_id) is not str or setup_id not in setups:     # a list or dict is not hashable
             why = "" if type(setup_id) is str else f": a setup is named by a string (got {type(setup_id).__name__})"
             return ActionResult(False, f"unknown hardware setup {setup_id!r}{why}", details=["  choose from: " + ", ".join(setups)])
-        rows_ok, rows_line = _radio_start.setup_radios(self._paths, setup_id)     # 0.14.0: the hardware list first
+        rows_ok, rows_line = _radio_start.setup_radios(self._paths, setup_id)     # the hardware list first
         if not rows_ok:
             return ActionResult(False, f"hardware setup not set: {rows_line}")
         try:
@@ -846,26 +738,16 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def save_stack_config(self, target: str, values: dict, band: str = "") -> ActionResult:
-        """Validate and persist a stack/band's run + file configuration via the CANONICAL bundle
-        path (`save_config_bundle`). `values` keys are the same canonical API keys the Config/Start
-        pages use: `name`/`file_<name>` when unique, `component.name`/`file_<component.name>` when the
-        name is duplicated across the stack. Unknown fields and unqualified duplicate names are typed
-        failures with NO mutation; unique names keep their flat-key/field compatibility; daemon-profile
-        `dp_*`, autostart, remotes and the transactional semantics are preserved.
-
-        `use_gps` needs no special handling here: `save_config_bundle` routes it to the band-less
-        file and refuses a change under a running stack, so every surface behaves identically.
-        """
+        """Save a stack's run and file configuration through `save_config_bundle`. The keys of `values` are the API
+        keys: `name` / `file_<name>`, or `component.name` / `file_<component.name>` when several components declare the
+        name."""
         if self.stack(target) is None:
             return self._unknown_stack(target)
         return self.save_config_bundle(target, values=values, band=band)
 
     def _apply_hints(self, target: str, modes: set, live: bool | None = None) -> list[str]:
         """Human guidance on how a saved config change takes effect."""
-        # THE same live-consumer predicate the restart-required marker uses (this
-        # asked only `stack_running`, so a presented interactive command — Chat's, or Voice on
-        # Lite — was told "applies on the next Run" while the dashboard raised restart-required
-        # for the very command still carrying the old identity).
+        # `live`: what the restart-required marker found, so that the hint and the marker agree.
         running = self.stack_running(target) if live is None else live
         hints = []
         if "build" in modes:
@@ -879,10 +761,9 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def save_component_remote(self, component_id: str, url: str) -> ActionResult:
-        """Override (or clear, if url is blank) a component's GitHub remote. A shared source
-        path is ONE checkout with ONE remote: the change is applied ATOMICALLY to EVERY
-        component declaring the same source path (one locked write), and the propagation is
-        explicitly disclosed in the result — per-component divergence is never left behind."""
+        """Override a component's git remote, or clear it when `url` is blank. A source path is one checkout with one
+        remote, so every component that declares the same path gets the change, in one locked write, and the result
+        names the others."""
         from .config import save_component_remotes
         comp = next((c for st in self.stacks() for c in st.components
                      if c.id == component_id), None)
@@ -914,7 +795,7 @@ class ParamsConfigMixin:
         ambiguous flat value is NOT applied here (the start blocks; see `_config_ambiguity`)."""
         cfg_band = self._config_band(target, band, inst)
         owner = self._owner_stack(target)
-        stored = _instances.store(self, self._owner_stack_id(target), cfg_band, inst)   # DEC-W60
+        stored = _instances.store(self, self._owner_stack_id(target), cfg_band, inst)
         _, file_counts = self._owner_param_counts(owner)
         out = {}
         for c in self._file_config_components(target):
@@ -929,11 +810,9 @@ class ParamsConfigMixin:
         return str(text).replace("{callsign}", op.callsign or "")
 
     def _reticulum_internet_save_refusal(self, merged: dict) -> str:
-        """Why a Reticulum config save must be refused ("" = fine): an enabled Internet
-        interface needs its endpoint IN THE SAME saved state, or every later start (boot
-        restore included) would be blocked by a config nobody can see being wrong. The
-        generation path re-checks this and the IFAC pairing with it — the passphrase lives in
-        secrets.toml and is not part of a save."""
+        """Why a Reticulum config save is refused, or "": an enabled Internet interface needs its endpoint in the same
+        saved state, else each later start, a boot restore too, is blocked. The passphrase is in secrets.toml and not
+        part of a save, so its pairing is checked when the config is generated."""
         vals = {}
         for name in (_reticulum_interfaces.ENABLED, _reticulum_interfaces.HOST,
                      _reticulum_interfaces.PORT):
@@ -942,30 +821,19 @@ class ParamsConfigMixin:
         return _reticulum_interfaces.endpoint_problem(vals)
 
     def operation_band(self, target: str, band: str = "") -> str:
-        """THE ONE CONCRETE BAND of a start/restart, for every consumer outside the locked launch
-        section: the band the operation will actually run on (explicit -> running -> ACTIVE
-        fallback marker -> primary), mapped to its config band — so a band-switchable stack gets a
-        CONCRETE band and "" survives only for a genuinely bandless stack, which nothing can
-        reinterpret. Web render, hidden confirm state, Save, Apply, identity persistence, ordinary
-        and dependency params, plan, locks, stop and launch all read this ONE value.
-
-        Without it the panel prefilled identity from the RUNNING band while ordinary rows
-        (frequency, SF, bandwidth, preamble, TX power) came from the RAW band — a bandless Web
-        restart of a stack running on 868 could show the 868 callsign beside 433 radio values, save
-        the 868 callsign into the 433 store, and launch the 868 operation with 433 radio
-        parameters."""
-        # `_config_band` maps to the per-band CONFIG STORE; the daemon has none and keeps the raw hint (its radio's
-        # band). A FIXED-band client (chat/meshcom on 433, meshcore on 868) has none either and flattens to "": the
-        # band its manifest declares runs, never a daemon on a band the node cannot use. An instance's start and
-        # restart pass its radio's band (K8d, instances.radio_band).
+        """The concrete band of a start or restart for a caller outside the locked launch section: the explicit one,
+        else the running one, else an active GUI fallback's, else the primary, as a config band. "" for a stack without
+        one. With one answer for all of them, a restart without a band does not show or save one band's identity beside
+        another band's radio values."""
+        # The daemon has no config store per band and keeps the hint (its radio's band). A fixed-band client has none
+        # either and gets "": the band its manifest declares runs.
         hint = self._launch_band_hint(target, band)
         cb = self._config_band(target, hint)
         return cb or (hint if self._is_daemon_target(target) else "")
 
     def _form_run_params(self, comp):
-        """The component's run params EXPOSED in generic Config / Start parameter forms. HMAC-managed
-        params (`password_file`) are excluded — they are edited ONLY through the HMAC Enable/Disable/
-        Renew flow, never generic config (a blank generic submission would silently restore open auth)."""
+        """The component's run params that the generic forms show. The HMAC-managed `password_file` is left out: a blank
+        submission would bring back open auth, so the HMAC flow edits it."""
         return [p for p in comp.run_params if not self._is_hmac_managed_param(comp, p)]
 
     @staticmethod
@@ -973,10 +841,6 @@ class ParamsConfigMixin:
                    comp_name: str = "", key: str = "", component: str = "",
                    locked: bool = False, locked_hint: str = "",
                    identity_hint: str = "", identity_note: str = "") -> dict:
-        # `locked` = SAVED-ONLY: shown so the operator knows what this start will use, but with no
-        # form input at all, so the page cannot post it. It is the only honest rendering — the value
-        # is refused as a per-start override, so an editable control offered a change that turned
-        # into a failed start, and the row still had to appear or the setting was invisible.
         return {"field": field, "name": p.name, "key": key, "component": component,
                 "kind": p.kind, "comp_name": comp_name,
                 "group": getattr(p, "group", "") or "",      # the Settings card's sub-heading
@@ -992,21 +856,20 @@ class ParamsConfigMixin:
 
     @invalidates_snapshot
     def reset_config(self, target: str, band: str = "", inst=None) -> ActionResult:
-        """Reset a stack/band's NORMAL Config-page settings (run params, file config, autostart)
-        to defaults. Owns ONLY those keys — daemon-profile `dp_*` overrides, another band's
-        overrides, and unrelated manual scalars are PRESERVED, as is every other value only the
-        daemon panel shows (radio_start.card_keys): that panel has its own Reset."""
+        """Reset a stack's Config-page settings (run params, file config, autostart) to their defaults. Other keys in
+        the file stay, as the daemon params (`dp_*`) and what the daemon panel alone shows (radio_start.card_keys),
+        which has its own Reset."""
         if self.stack(target) is None:
             return self._unknown_stack(target)
-        inst = _instances.saved_inst(self, target, self._config_band(target, band), inst)   # K6: a band caller's
+        inst = _instances.saved_inst(self, target, self._config_band(target, band), inst)   # a band caller's
         cfg_band = self._config_band(target, band, inst)
         own = commands.own_rid(inst)
-        if not own and not _instances.saved_insts(self, target):     # a list, but no radio of its bands (G1-K6C-RE 3)
+        if not own and not _instances.saved_insts(self, target):     # a list, but no radio of its bands
             return ActionResult(False, f"Config not reset: {target}: no radio of its bands in the hardware list")
         label = f"'{_instances.key(target, inst)}'" if own else f"'{target}'" + (f" ({cfg_band})" if cfg_band else "")
         # The generic Config form's run params: the HMAC-managed password_file is never reset here.
         run_names = {p.name for c in self.stack(target).components for p in self._form_run_params(c)}
-        file_inst = inst if own else None                # A29 B: one radio's own file, its ticks included
+        file_inst = inst if own else None                # one radio's own file, its ticks included
         cleared, _gps_busy = [], {}
         card = _radio_start.card_keys(self, target)
 
@@ -1020,9 +883,8 @@ class ParamsConfigMixin:
             merged = merge_stack_values(pth, target, "", {}, inst=i)
             if not (normal := _normal(merged)):
                 return None
-            # Resetting use_gps IS a GPS change: the same liveness gate as a Settings save —
-            # a running consumer or feed derived its claims and config from the current value.
-            # Judged here, in the lock, so a start cannot complete between the check and the write.
+            # Resetting use_gps is a GPS change and has the gate of a Settings save. Judged inside the lock, so that a
+            # start cannot complete between the check and the write.
             if ("use_gps" in normal and str(merged["use_gps"]).strip().lower()
                     != use_gps_default(self.stacks(), target)):
                 blockers = self.gps_liveness_blockers([target], snap=self._gps_fresh_snapshot())
