@@ -33,7 +33,9 @@ def page(web, monkeypatch):
         fake["paths"] = {"/usr/bin/pkcheck", *fake.pop("paths", ())}
         monkeypatch.setattr(ControllerService, "_kernel_time_state",
                             lambda self: {"synced": synced, "maxerror_us": 1000 if synced else 9_000_000})
-        return parse(web(system=FakeSystem(files=files, **fake).system).get(url).get_data(as_text=True))
+        response = web(system=FakeSystem(files=files, **fake).system).get(url)
+        assert response.status_code == 200
+        return parse(response.get_data(as_text=True))
     yield _open
     monkeypatch.undo()
     time.tzset()
@@ -74,7 +76,7 @@ def test_gnss_holds_the_clock(page):
     doc = page(True, commands=GNSS, **CHRONYD)
     assert _pill(doc) == "Time GNSS"
     assert _row(doc, "gnss") == ("", "in use")
-    assert _row(doc, "ntp") == ("", "not reachable")
+    assert _row(doc, "ntp") == ("", "not in use")
 
 
 def test_the_hardware_clock_set_the_clock(page):
@@ -86,7 +88,7 @@ def test_the_hardware_clock_set_the_clock(page):
 def test_an_offline_box_without_any_source(page):
     doc = page(paths={CHRONY, CHRONY_ON})
     assert _pill(doc) == "Time none"
-    assert _row(doc, "ntp") == ("", "not reachable")
+    assert _row(doc, "ntp") == ("", "no answer")
     assert _row(doc, "rtc") == ("", "none")
     assert _row(doc, "saved") == ("", "none")
 

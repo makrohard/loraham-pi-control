@@ -151,9 +151,10 @@ def _set(svc, row: str, value: str) -> ActionResult:
     if not why:
         usec = round((at + time.monotonic() - read) * 1e6)
         why = _call(svc, 5, "SetTime", "xbb", str(usec), "false", "false")
-    if why and was_on:
-        _flip(svc, True)
+    back = _flip(svc, True) if why and was_on else ""
     state = _switch_text(_switch(svc))
+    if back:                                                 # a time daemon that is still ending reads as "on"
+        state += f" Switching it on again failed: {back}. Reload the page in a moment: this may still change."
     if why:
         # A call that timed out may have set the clock all the same, so the text gives what the clock reads now.
         return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}")
@@ -188,7 +189,9 @@ def _call(svc, timeout: int, method: str, signature: str, *args: str) -> str:
 def _switch(svc) -> str:
     """The switch as the system holds it now, "on", "off" or "" (no sync service installed)."""
     _forget(svc)
-    return clock_sources.sync_state(svc._system.fs, svc._time_daemons(svc._system.fs))
+    state = clock_sources.sync_state(svc._system.fs, svc._time_daemons(svc._system.fs))
+    _forget(svc)                                             # the next page must not show a daemon that has ended since
+    return state
 
 
 def _forget(svc) -> None:

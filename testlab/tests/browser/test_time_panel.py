@@ -65,7 +65,7 @@ def test_the_gnss_row_shows_the_receivers_time_and_drops_it_with_the_fix(panel):
     page.clock.run_for(1000)
     assert _time(page, "gnss") == "Wed 01 Jul 2026, 14:00:01"         # summer time there, whatever the season here
     for answer, state in ((_gps("no-fix", "no fix"), "no fix"), (_gps(at="12:00:00", dated=False), "no date"),
-                          (_gps(at=None, dated=False), "no date"),
+                          (_gps(at=None, dated=True), "no date"),
                           (_gps("fix", "fix, size unknown"), "fix, size unknown")):
         api["/api/gps"] = answer
         page.clock.run_for(10_000)

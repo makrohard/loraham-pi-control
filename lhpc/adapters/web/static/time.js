@@ -45,7 +45,7 @@
 
   function gnss(d) {
     var fix = d && (d.state === "2d" || d.state === "3d");
-    var ms = fix && d.time_has_date ? Date.parse(d.time.replace(" ", "T").replace(/Z?$/, "Z")) : NaN;
+    var ms = fix && d.time_has_date ? Date.parse(String(d.time).replace(" ", "T").replace(/Z?$/, "Z")) : NaN;
     var pill = row.querySelector('[data-src="gnss"] [data-state]');       // none while GNSS is in use
     if (isFinite(ms)) ahead.gnss = ms - Date.now();
     else { delete ahead.gnss; cell("gnss").textContent = ""; }

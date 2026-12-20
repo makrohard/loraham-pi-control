@@ -112,10 +112,13 @@ polkit.addRule(function(action, subject) {
     assert deps.clock_rule_text("om") in cmd
 
 
-@pytest.mark.parametrize("missing", [None, *clock_controls.ACTIONS])
+_RIGHTS = ("org.freedesktop.timedate1.set-ntp", "org.freedesktop.timedate1.set-time")
+
+
+@pytest.mark.parametrize("missing", [None, *_RIGHTS])
 def test_both_rights_are_needed_and_asked_once_a_minute(tmp_path, monkeypatch, fake_clock, missing):
     fake = FakeSystem(commands={("pkcheck", "--action-id", a, "--process", str(os.getpid())): OK
-                                for a in clock_controls.ACTIONS if a != missing}, paths={"/usr/bin/pkcheck"})
+                                for a in _RIGHTS if a != missing}, paths={"/usr/bin/pkcheck"})
     svc = ControllerService(system=fake.system, paths=Paths(runtime_root=tmp_path))
     monkeypatch.setattr(time, "monotonic", fake_clock.monotonic)
     assert svc.clock_supported() is (missing is None)
@@ -223,10 +226,15 @@ def test_a_switch_that_was_off_stays_off_after_a_failed_set(box):
     assert [m for m, _v in b.sent] == ["SetTime"]
 
 
-def test_a_failed_switch_back_is_told(box):
+@pytest.mark.parametrize("ends_after, reads", [(0.0, "is off"), (6.0, "is on")])       # 6 s: longer than LHPC waits
+def test_a_failed_switch_back_is_told_also_while_the_time_daemon_still_ends(box, ends_after, reads):
     b = box()
-    b.time_answers, b.ntp_answers = [REFUSED], [OK, REFUSED]
-    assert "is off" in b.svc.clock_use("browser", value=str(NOW + DAY), apply=True).summary
+    b.chrony_ends_after, b.time_answers, b.ntp_answers = ends_after, [REFUSED], [OK, REFUSED]
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert not res.ok and reads in res.summary and "Switching it on again failed: " in res.summary
+    assert b.sent[-1] == ("SetNTP", "true")
+    b.pass_time(1)
+    assert b.svc.clock_view()["sync"] == "off"
 
 
 def test_a_set_that_timed_out_but_worked_shows_what_the_clock_reads(box):
@@ -253,7 +261,7 @@ def test_the_switch_is_one_call_and_sets_no_time(box, on):
 def test_the_switch_drops_the_source_chrony_had_before(box):
     b = box()
     b.svc._sync_source_memo = (b.clock.now, ("NTP", 0.0, True))
-    b.svc.clock_sync(True)
+    assert b.svc.clock_sync(True).ok
     assert b.svc._sync_source_memo is None
 
 
@@ -342,5 +350,7 @@ def test_the_difference_in_words(seconds, text):
 def test_the_question_warns_only_where_a_running_stack_is_concerned(box, monkeypatch, running, ahead, back_note, mesh_note):
     b = box()
     monkeypatch.setattr(ControllerService, "stack_running", lambda s, sid: sid in running)
-    notes = " ".join(b.svc.clock_use("browser", value=str(NOW + ahead)).details)
+    res = b.svc.clock_use("browser", value=str(NOW + ahead))
+    assert res.ok, res.summary
+    notes = " ".join(res.details)
     assert ("The clock goes back" in notes, "MeshCore" in notes) == (back_note, mesh_note)

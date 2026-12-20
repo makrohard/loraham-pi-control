@@ -460,12 +460,12 @@ the clock runs on by itself.
   time stays. On the Internet row it switches them on. A time set this way counts as unverified for
   the [clock gate](webserver.md#the-clock-gate).
 - LHPC refuses a time at which its server certificate, a CA or a client certificate in use is not
-  valid: no browser could log in any more. The refusal names the certificate and the shell command.
+  valid: a browser could not log in any more. The refusal names the certificate and the shell command.
 
 After a far jump a login can be refused until LHPC has renewed its revocation list by itself, usually
 within 5 minutes; reload other open pages. While the clock is set back, an expired client certificate
-works again: revoke what must end for good. The time is saved hourly and at shutdown, so a power cut
-before that loses it.
+can work again: revoke what must end for good. Where fake-hwclock is installed, it saves the time hourly
+and at shutdown; a power cut before that can lose it.
 
 The buttons need `polkitd` and the rule `/etc/polkit-1/rules.d/49-lhpc-clock.rules`: the page,
 Dependencies and `lhpc doctor` show the command while it is missing. With it, every program that runs

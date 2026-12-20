@@ -1123,8 +1123,10 @@ def test_the_window_ends_with_the_first_certificate_that_ends(tmp_path):
     pki.issue_client_cert(p, "phone", days=90, passphrase="pw")
     (_start, _who), (end, name) = _span_at(p)
     assert name == "client certificate phone"
-    assert end == pytest.approx((_dt.datetime.now(_dt.UTC) + _dt.timedelta(days=90)).timestamp(), abs=86_400)
-    later = _dt.datetime.now(_dt.UTC) + _dt.timedelta(days=100)
+    (phone,) = pki.list_client_certs(p)
+    ends = _dt.datetime.fromisoformat(phone["not_after"])
+    assert end == ends.timestamp()
+    later = ends + _dt.timedelta(days=10)
     assert _span_at(p, later)[1][1] == "server certificate"         # the phone's has ended by then: no bound any more
     pki.revoke_client_cert(p, "phone")
     assert _span_at(p)[1][1] == "server certificate"
