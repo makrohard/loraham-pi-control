@@ -1589,15 +1589,20 @@ class WebserverOpsMixin:
                                      f"expires: {summ['not_after']}"], data=summ)
 
     @invalidates_snapshot
-    def webserver_cert_reissue(self, label, passphrase, accept_unverified: bool = False) -> ActionResult:
-        # Before the reissue, which revokes the old certificate first: a later refusal would leave the operator with
-        # neither.
+    def webserver_cert_reissue(self, label, passphrase, accept_unverified: bool = False,
+                               old_serial: str = "") -> ActionResult:
+        # `old_serial`: the certificate the caller asked about. With another one active by now it changes nothing.
+        # Gate before the reissue, which revokes the old certificate first: a later refusal would leave the operator
+        # with neither.
         refused = self._clock_gate(f"reissue the certificate for '{label}'", accept_unverified)
         if refused is not None:
             return refused
         cfg = self.config().webserver
         try:
             with self._pki_lock("cert-reissue", label):
+                if old_serial and any(c["label"] == label and c["state"] == "active" and c["serial"] != old_serial
+                                      for c in _pki.list_client_certs(self._paths)):
+                    return ActionResult(False, f"'{label}' was renewed already; nothing was changed.")
                 summ = _pki.reissue_client_cert(self._paths, label, days=cfg.client_cert_days,
                                                 passphrase=passphrase)
         except ResourceBusy as exc:

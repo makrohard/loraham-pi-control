@@ -17,6 +17,7 @@ Security posture:
 
 from __future__ import annotations
 
+import base64 as _base64
 import hashlib as _hashlib
 import ipaddress as _ipaddress
 import json as _json
@@ -1790,25 +1791,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         kinds = [k for k, _n in _submenus.DAEMON_VIEWS]
         monitor_view = (request.args.get("view") if request.args.get("view") in kinds else kinds[0]) \
             if mid == _submenus.monitor_id(owner) else ""
-        fix = _doctor_fix_vars(mid)
-        body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view, **fix})
+        body = _level_html(owner, here, {**ctx, "monitor_view": monitor_view, "doctor_fix": request.args.get("fix", "")})
         # `body` is the output of Jinja's own autoescaped render of the level's partial, not request text
         return render_template("menu_page.html", body=Markup(_open_first_details(body)), here=here,  # noqa: S704
                                monitor_view=monitor_view,          # the Monitor's full page
                                crumbs=[(m.label, _level_url(owner, m.id, request.args.get("radio"))) for m in path],
                                show_url=_stacks_place(owner, mid), **ctx)
-
-    def _doctor_fix_vars(mid: str) -> dict:
-        """The Doctor page's fix block: the fix id of ?fix= (only echoed, escaped), and after a reissue the one-time
-        passphrase (taken once from its slot; every answer is no-store) and, from a loopback client, the bundle's
-        download link."""
-        if mid != "controller-doctor":
-            return {}
-        fix = request.args.get("fix", "")
-        pw = _passphrases.take(request.args.get("pw", "")) if request.args.get("pw") else None
-        label = fix.partition("reissue:")[2] if fix.startswith("reissue:") else ""
-        dl = url_for("webserver_cert_download", label=label) if pw and label and peer_is_loopback() else ""
-        return {"doctor_fix": fix, "doctor_pw": pw, "doctor_dl": dl}
 
     def _show_url(owner: str, mid: str) -> str:
         """A log page's "‹ show in Stacks" link: its level's place (_stacks_place) when `mid` is a level of
@@ -3822,7 +3810,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 return redirect(url_for("stacks_overview", pw=_passphrases.put(pw)) + "#webserver-row")
             flash(r.summary, "err")
         elif op == "reissue":
-            return _doctor_reissue(label)
+            return _cert_renew(label)
         elif op == "revoke":
             # Typed confirmation: the operator must type the exact certificate label to revoke it.
             if f.get("confirm_phrase", "").strip() != label:
@@ -3834,26 +3822,31 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             flash("unknown certificate action", "err")
         return _ws_back()
 
-    def _doctor_reissue(label: str):
-        """Doctor's reissue fix: the result (summary + every detail line) goes to the Doctor page's fix block, the
-        one-time passphrase through the same one-shot slot as issue. A new bundle exists also when the reload after
-        the revoke failed (ok False, `bundle_created`): its passphrase must still be shown. The reissue revokes the old
-        certificate at once, so it runs only with the form's confirmation ticked."""
-        pw, new = _secrets.token_urlsafe(18), False     # one-time; shown once, never persisted/logged
-        if request.form.get("confirmed") != "yes":
-            flash("Confirm the revocation first; nothing was changed.", "err @doctor-fix")
-        else:
-            r = service.webserver_cert_reissue(label, pw, _accept_unverified_clock())
-            new, sev = r.ok or bool(r.data.get("bundle_created")), ("ok" if r.ok else "err") + " @doctor-fix"
-            flash(f"{r.summary}. The one-time passphrase is shown below; record it now." if new else r.summary, sev)
-            for line in r.details:
-                flash(line, sev)
-            if new and not peer_is_loopback():
-                flash("Bundle created; it can be downloaded only from a loopback session.", "warn @doctor-fix")
-            elif new:
-                flash("Bundle ready — download it now from this loopback session.", "info @doctor-fix")
-        return redirect(url_for("menu_page", owner="controller", mid="controller-doctor", fix=f"reissue:{label}",
-                                pw=_passphrases.put(pw) if new else None))
+    def _cert_renew(label: str):
+        """Renew a client certificate. Without the tick or the serial it was asked about: the confirm page, nothing
+        changed. A renewal revokes the old certificate and reloads the proxy, so the browser that uses it may load
+        nothing more: the answer itself holds the one-time password and the file."""
+        def rows():
+            return [c for c in service.webserver_cert_list().data["certs"] if c.get("label") == label]
+        if not rows():
+            flash(f"no client certificate '{label}'", "err")
+            return _ws_back()
+        serial, res, note, again = request.form.get("serial", ""), None, "", True
+        if request.form.get("confirmed") == "yes" and serial:
+            pw = _secrets.token_urlsafe(18)         # one-time; only in this answer, never persisted/logged
+            res = service.webserver_cert_reissue(label, pw, _accept_unverified_clock(), old_serial=serial)
+            if res.data.get("bundle_created"):      # also with a failed proxy reload: the new certificate exists
+                allowed = peer_is_loopback()
+                blob = service.webserver_cert_export_bytes(label) if allowed else None
+                mine = blob and _hashlib.sha256(blob).hexdigest() == res.data["export_sha256"]
+                return render_template("cert_renew.html", label=label, res=res, pw=pw, allowed=allowed,
+                                       p12=_base64.b64encode(blob).decode() if mine else "")
+            active = [c["serial"] for c in rows() if c["state"] == "active"]
+            again = not active or serial in active
+            note = ("" if not again else "Nothing was changed." if active else
+                    f"No active certificate is recorded for '{label}'. Try again now, before you leave this page.")
+        return render_template("cert_renew.html", label=label, res=res, note=note, again=again,
+                               serial=serial if res is not None else rows()[-1]["serial"])
 
     @app.route("/webserver/ca.crt")
     def webserver_ca_download():

@@ -340,8 +340,8 @@ exposure: [webserver.md](webserver.md).
   **Doctor** (`/stacks/controller/menu/controller-doctor`) runs the checks when you open it, visit its page or press
   *Run again*; never when the Apps page loads. There a build, install or update fix is a button that starts that task
   (press *Run again* when it has finished), every other command is a copy box, and a fix that needs a settings page
-  links to it. A client certificate marked for expiry gets a *Reissue* button (after you confirm the revocation); its
-  result and the new bundle's one-time passphrase show once on the Doctor page
+  links to it. A client certificate marked for expiry gets a *Reissue* button; it opens the page that asks for
+  the revocation and then shows the new certificate's passphrase and, where this browser may have it, its file
   ([certificates](webserver.md#certificates-and-the-two-ca-pki)). When boot restore would be skipped, *Repair* (after
   you confirm the unit rewrite) runs the integration repair there without restarting the console while the console can
   reach systemd; otherwise it names the shell command ([repair](deployment.md#self-update)).

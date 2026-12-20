@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cmdbox, depnote_classes %}
+{% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
+{% block title %}Renew a client certificate — LoRaHAM Pi Control{% endblock %}
+{% block content %}
+  {# The answer to Renew (the client certificate table, Doctor). With `pw` the result: password and file are both in
+     this page, as the browser may load nothing after it (its certificate is revoked). Else the confirm page, after a
+     failed try with `res` (its own words) and `note`; without `again` there is nothing to try. #}
+  {% set back = url_for('stacks_overview') ~ '#webserver-row--certificates--client' %}
+  <div class="card">
+    <header><h2>{{ 'New certificate for' if pw else 'Renew' }} {{ label }}</h2></header>
+    <div class="body">
+      {% if res %}
+      <div class="depnote {{ depnote_classes("ok" if res.ok else "err") }}" id="renew-result">{{ res.summary }}
+        {%- for d in res.details %}<br>{{ d }}{% endfor %}{% if note %}<br>{{ note }}{% endif %}</div>
+      {% endif %}
+      {% if pw %}
+      <p><strong>Get it now, before you leave this page.</strong> Copy the password first, then import the file in the
+        browser or device that uses this certificate.</p>
+      <p class="muted">One-time password (not shown again):</p>
+      {{ cmdbox('one-time-passphrase', pw) }}
+      {% if p12 %}
+      <p><a class="btnlink" download="{{ label }}.p12" href="data:application/x-pkcs12;base64,{{ p12 }}">Download .p12</a></p>
+      {% elif allowed %}
+      <p class="depnote depnote-bad">The file is not available here: renew again, or run
+        <code>lhpc webserver cert reissue {{ label }}</code> on the box.</p>
+      {% else %}
+      <p class="depnote depnote-warn">This browser cannot download the file: use the fetch command in the client
+        certificate table, or a browser on the box.</p>
+      {% endif %}
+      <p><a class="btnlink" href="{{ back }}">Back to the certificates</a></p>
+      {% elif again %}
+      <p>The old certificate stops working. The browser that uses it must import the new file.</p>
+      <p>If the answer gets lost on the way, this browser may be locked out: have a shell on the box or a logged-in
+        browser using a different valid certificate at hand.</p>
+      <form method="post" action="{{ url_for('webserver_cert') }}" class="act" data-busy-form>
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="op" value="reissue">
+        <input type="hidden" name="label" value="{{ label }}">
+        <input type="hidden" name="serial" value="{{ serial }}">
+        <p><label><input type="checkbox" name="confirmed" value="yes" required> Revoke the old certificate now</label></p>
+        <p><label title="Only if this box's clock is not verified — the certificate will be dated from it"><input
+          type="checkbox" name="accept_unverified_clock" value="1"> unverified clock</label></p>
+        <button type="submit" class="warnbtn" data-busy-label="Renewing…">Renew {{ label }}</button>
+        <a class="btnlink" href="{{ back }}">Cancel</a>
+      </form>
+      {% else %}
+      <p><a class="btnlink" href="{{ back }}">Back to the certificates</a></p>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

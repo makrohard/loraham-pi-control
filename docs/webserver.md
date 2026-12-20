@@ -222,10 +222,14 @@ does not replace it, `tls-renew` then `apply` under a verified clock does. End d
 - server: the Webserver panel, `lhpc webserver status` and `lhpc doctor`, with the renewal
   commands from 30 days before the end; an expired one makes `lhpc doctor` non-OK;
 - client: marked in the console list and `cert list` from 60 days before expiry (active ones),
-  with a `lhpc doctor` line; `cert reissue <label>` and install the new bundle. The web Doctor
-  page offers the same reissue as a button (after you confirm the revocation) and shows the new
-  passphrase once; the bundle
-  downloads only from a loopback client.
+  with a `lhpc doctor` line; `cert reissue <label>`, or **Renew** in the console, and install
+  the new bundle.
+
+**Renew** stands in each active row of the client certificate table; *Reissue* on the web Doctor
+page opens the same page. It asks for a confirmation, then the answer shows the new passphrase
+once. From a loopback client the same answer holds the `.p12`: the old certificate may stop working
+immediately, so save both before you leave the page. If the answer never arrives (the Wi-Fi drops),
+run `lhpc webserver cert reissue <label>` in a shell on the box.
 
 ### The clock gate
 

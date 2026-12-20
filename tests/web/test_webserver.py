@@ -2,6 +2,7 @@
 
 
 from __future__ import annotations
+import base64
 import ipaddress
 import os
 import pytest
@@ -1730,6 +1731,197 @@ def test_without_the_nginx_header_only_a_loopback_socket_peer_is_loopback(tmp_pa
                      environ_base={"REMOTE_ADDR": near}).status_code == 200
 
 
+# ---- Renew: the confirm page, and one answer with the password and the file --------------------
+@pytest.fixture
+def renew(tmp_path, web, csrf, monkeypatch):
+    """A console with the active client certificate "laptop" and a proxy whose reload works."""
+    monkeypatch.setattr(webserver, "reload", lambda system, paths: ("reloaded", "ok"))
+    return _Renew(tmp_path, web, csrf)
+
+
+class _Renew:
+    def __init__(self, tmp_path, web, csrf):
+        self.client, self.svc = _app_svc(web, tmp_path)
+        self.csrf, self.root = csrf, tmp_path
+        assert self.svc.webserver_init().ok and self.svc.webserver_cert_issue("laptop", "first", True).ok
+        self.old = self.states()[0][0]
+
+    def states(self):
+        return [(c["serial"], c["state"]) for c in self.svc.webserver_cert_list().data["certs"]]
+
+    def post(self, headers=None, **form):
+        r = self.client.post("/webserver/cert", headers=headers or {}, data={
+            "_csrf": self.csrf(self.client), "op": "reissue", "label": "laptop", **form})
+        assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+        self.html = r.get_data(as_text=True)
+        return parse(self.html)
+
+    def confirm(self, serial=None, **kw):
+        """Send the confirm page's form with its tick."""
+        return self.post(confirmed="yes", serial=serial or self.old, accept_unverified_clock="1", **kw)
+
+
+def _asks(doc):
+    """The serial the page's Renew form asks about, None on a page without that form."""
+    forms = [f for f in doc.find("form") if f["action"] == "/webserver/cert"]
+    if not forms:
+        return None
+    scope = doc.within(forms[0])
+    (tick,) = scope.find("input", name="confirmed")
+    assert scope.field_default("op") == "reissue" and tick.has_attr("required") and not tick.has_attr("checked")
+    return scope.field_default("serial")
+
+
+def _password(doc):
+    box = doc.by_id("one-time-passphrase")
+    return box.text if box else None
+
+
+def _file_links(doc):
+    """[(file name, bytes)] of the files the page itself holds."""
+    return [(a["download"], base64.b64decode(a["href"].partition(";base64,")[2]))
+            for a in doc.find("a") if (a["href"] or "").startswith("data:")]
+
+
+def _says(doc):
+    return doc.by_id("renew-result").text
+
+
+def test_only_an_active_certificates_row_offers_renew(renew):
+    assert renew.svc.webserver_cert_issue("old", "pw", True).ok and renew.svc.webserver_cert_revoke("old", True).ok
+    doc = parse(renew.client.get("/stacks").get_data(as_text=True))
+    (table,) = doc.find("table", class_="certs")
+    labels = [doc.within(f).field_default("label") for f in doc.within(table).find("form")
+              if doc.within(f).field_default("op") == "reissue"]
+    assert labels == ["laptop"]
+
+
+@pytest.mark.parametrize("form", [{}, {"confirmed": "yes"}, {"serial": "the old one"}],
+                         ids=["the-row's-button", "a-form-without-the-serial", "no-tick"])
+def test_renew_asks_first_and_changes_nothing(renew, form):
+    doc = renew.post(**{k: renew.old if v == "the old one" else v for k, v in form.items()})
+    assert _asks(doc) == renew.old and _password(doc) is None and doc.by_id("renew-result") is None
+    assert renew.states() == [(renew.old, "active")]
+
+
+def test_renew_needs_the_csrf_token_and_a_known_label(renew):
+    data = {"op": "reissue", "label": "laptop", "confirmed": "yes", "serial": renew.old}
+    assert renew.client.post("/webserver/cert", data=data).status_code == 400
+    r = renew.client.post("/webserver/cert", data={**data, "_csrf": renew.csrf(renew.client), "label": "nobody"})
+    assert r.status_code == 302 and renew.states() == [(renew.old, "active")]
+
+
+def test_the_answer_to_renew_holds_the_password_and_the_file(renew, caplog):
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    doc = renew.confirm()
+    (old, new) = renew.states()
+    assert old == (renew.old, "revoked") and new[1] == "active"
+    password = _password(doc)
+    ((name, blob),) = _file_links(doc)
+    assert name == "laptop.p12" and blob == (renew.root / "config/tls/exports/laptop.p12").read_bytes()
+    _key, cert, _more = pkcs12.load_key_and_certificates(blob, password.encode())
+    assert format(cert.serial_number, "x") == new[0]
+    with renew.client.session_transaction() as sess:
+        assert password not in repr(dict(sess))
+    assert password not in caplog.text
+    r = renew.client.get("/stacks")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and parse(html).by_id("ws-issue-label") and password not in html
+
+
+def test_a_second_send_of_the_same_form_changes_nothing(renew):
+    renew.confirm()
+    after = renew.states()
+    doc = renew.confirm()
+    assert renew.states() == after and "was renewed already" in _says(doc)
+    assert _asks(doc) is None and _password(doc) is None and "No active certificate" not in doc.text
+    assert _asks(renew.post()) == after[-1][0]                       # the row's button asks about the new one
+    assert _password(renew.confirm(after[-1][0])) and renew.states()[-1][0] not in dict(after)    # and renews it
+
+
+def test_two_sends_at_once_renew_once(renew):
+    """Both sends reach the service before either has renewed: the PKI lock lets one through and refuses the other."""
+    start, results = threading.Barrier(2), []
+
+    def send(pw):
+        start.wait(30)
+        results.append(renew.svc.webserver_cert_reissue("laptop", pw, True, old_serial=renew.old))
+    threads = [threading.Thread(target=send, args=(pw,)) for pw in ("pw-a", "pw-b")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert sorted(r.ok for r in results) == [False, True]
+    assert [state for _serial, state in renew.states()] == ["revoked", "active"]
+
+
+def test_the_command_line_renews_without_a_serial(renew):
+    assert renew.svc.webserver_cert_reissue("laptop", "pw", True).ok
+    assert renew.svc.webserver_cert_reissue("laptop", "pw", True).ok
+    assert [state for _serial, state in renew.states()] == ["revoked", "revoked", "active"]
+
+
+def test_a_failed_proxy_reload_still_shows_the_password_and_the_file(renew, monkeypatch):
+    monkeypatch.setattr(webserver, "reload", lambda system, paths: ("failed", "failed"))
+    doc = renew.confirm()
+    assert "depnote-bad" in doc.by_id("renew-result").classes and "reload FAILED" in _says(doc)
+    assert _password(doc) and len(_file_links(doc)) == 1 and _asks(doc) is None
+
+
+def test_a_refused_renewal_says_so_above_the_same_form(renew, monkeypatch):
+    monkeypatch.setattr(ControllerService, "_clock_gate",
+                        lambda self, what, accept: ActionResult(False, "the clock is not verified", details=["tick it"]))
+    doc = renew.confirm()
+    assert all(s in _says(doc) for s in ("the clock is not verified", "tick it", "Nothing was changed."))
+    assert _asks(doc) == renew.old and renew.states() == [(renew.old, "active")]
+
+
+@pytest.mark.parametrize("fails_at, changed", [("crl", False), ("index", True), ("bundle", True), ("second-index", True)])
+def test_a_renewal_that_fails_on_a_full_disk_can_be_tried_again_at_once(renew, monkeypatch, fails_at, changed):
+    """It revokes first. Whatever place it stops at, the page says whether a certificate is left, and the same form
+    works once there is space again."""
+    real = {n: getattr(runtime_fs, n) for n in ("atomic_write", "atomic_write_bytes", "write_marker")}
+    index_writes = []
+
+    def full(name):
+        def write(paths, path, *a, **k):
+            if str(path).endswith("index.json"):
+                index_writes.append(path)
+            if (fails_at == "crl" and str(path).endswith("crl.pem")
+                    or fails_at == "bundle" and str(path).endswith(".p12")
+                    or str(path).endswith("index.json") and {"index": 1, "second-index": 2}.get(fails_at) == len(index_writes)):
+                raise OSError(28, "No space left on device")
+            return real[name](paths, path, *a, **k)
+        return write
+    with monkeypatch.context() as m:
+        for name in real:
+            m.setattr(runtime_fs, name, full(name))
+        doc = renew.confirm()
+    assert "No space left" in _says(doc) and _password(doc) is None
+    assert ("No active certificate is recorded for 'laptop'" in _says(doc)) is changed
+    assert ("Nothing was changed." in _says(doc)) is not changed
+    assert [state for _serial, state in renew.states()].count("active") == (0 if changed else 1)
+    retry_serial = _asks(doc)
+    assert retry_serial == renew.old
+    again = renew.confirm(retry_serial)
+    assert _password(again) and len(_file_links(again)) == 1
+    assert [state for _serial, state in renew.states()].count("active") == 1
+
+
+def test_renew_hands_out_no_file_that_is_not_the_new_certificates(renew, monkeypatch):
+    monkeypatch.setattr(ControllerService, "webserver_cert_export_bytes", lambda self, label: b"another renewal's")
+    doc = renew.confirm()
+    assert _password(doc) and _file_links(doc) == []
+    assert "The file is not available here" in doc.text and "lhpc webserver cert reissue laptop" in doc.text
+
+
+def test_renew_from_a_browser_that_may_not_download_shows_the_password_without_the_file(renew):
+    doc = renew.confirm(headers={"X-LHPC-Peer": "remote"})
+    blob = (renew.root / "config/tls/exports/laptop.p12").read_bytes()
+    assert _password(doc) and _file_links(doc) == []
+    assert base64.b64encode(blob).decode()[:40] not in renew.html and "fetch command" in doc.text
+
+
 @pytest.mark.contract
 @pytest.mark.safety("exposure-fail-closed")
 def test_a_revoked_labels_leftover_p12_is_not_served(tmp_path, web, csrf):
@@ -3017,3 +3209,29 @@ def test_console_verify_flashes_the_chain_reason_and_the_remedy(tmp_path, web, c
     shown = c.get(r.headers["Location"]).get_data(as_text=True)
     assert "not issued by this box&#39;s server CA" in shown or pki.CHAIN_NOT_ISSUED in shown
     assert "lhpc webserver tls-renew" in shown and "lhpc webserver apply" in shown
+
+
+def test_a_retry_after_a_refusal_asks_about_the_same_certificate(renew, monkeypatch):
+    """Another browser's renewal of the label ends just after the refused answer has looked at the list: the retry
+    still names the old serial, so sending it changes nothing."""
+    real_reissue, real_list, after = ControllerService.webserver_cert_reissue, ControllerService.webserver_cert_list, []
+
+    def busy(self, label, passphrase, accept_unverified=False, old_serial=""):
+        after.append("refused")
+        return ActionResult(False, "PKI operation busy — cert-reissue is in progress; retry shortly")
+
+    def listed(self):
+        seen = real_list(self)
+        if after == ["refused"]:                          # right after the answer has looked at the list
+            after.append("renewed")
+            assert real_reissue(self, "laptop", "other", True).ok
+        return seen
+    monkeypatch.setattr(ControllerService, "webserver_cert_reissue", busy)
+    monkeypatch.setattr(ControllerService, "webserver_cert_list", listed)
+    doc = renew.confirm()
+    monkeypatch.setattr(ControllerService, "webserver_cert_reissue", real_reissue)
+    monkeypatch.setattr(ControllerService, "webserver_cert_list", real_list)
+    (_old, (new, state)) = renew.states()
+    assert state == "active" and "PKI operation busy" in _says(doc) and _asks(doc) == renew.old
+    assert "was renewed already" in _says(renew.confirm(_asks(doc)))
+    assert renew.states()[-1] == (new, "active")

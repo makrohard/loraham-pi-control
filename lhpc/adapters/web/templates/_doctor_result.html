@@ -5,8 +5,8 @@
 {%- set sev_word = {"ok": "OK", "info": "INFO", "warn": "WARN", "err": "ERR"} -%}
 {%- set sev_badge = {"ok": "badge-running", "info": "badge-kind", "warn": "badge-degraded", "err": "badge-failed"} -%}
 {#- One fix of a finding (id = its copy box id, unique in the fragment): build/install/update run as the existing
-    /action task on the stack of Fix.action (the command, flags included, stays copyable for the CLI); a reissue posts
-    to /webserver/cert and a repair to /doctor/repair-integration, each result returning to the Doctor page; every command is also a copy box; a link opens its page (no such page on this console: its name only, never a dead link).
+    /action task on the stack of Fix.action (the command, flags included, stays copyable for the CLI); a reissue opens
+    the renew page (/webserver/cert) and a repair posts to /doctor/repair-integration, its result returning to the Doctor page; every command is also a copy box; a link opens its page (no such page on this console: its name only, never a dead link).
     A run fix keeps its slot. -#}
 {%- macro fix(fx, id) -%}
   {%- set op = fx.action[0] if fx.action else "" %}
@@ -14,13 +14,12 @@
   <div class="doctor-fix doctor-fix-task">{{ action_btn(op, fx.action[1], op | capitalize ~ " " ~ fx.action[1]) }}
     <p class="doctor-fix-note muted">starts a task: press Run again when it has finished</p></div>
   {%- elif op == "reissue" %}
-  <form method="post" action="{{ url_for('webserver_cert') }}" class="act doctor-fix" data-busy-form>
+  <form method="post" action="{{ url_for('webserver_cert') }}" class="act doctor-fix">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="op" value="reissue">
     <input type="hidden" name="label" value="{{ fx.action[1] }}">
-    <label><input type="checkbox" name="confirmed" value="yes" required> Revoke the old certificate now</label>
-    <button type="submit" data-busy-label="Reissuing…">Reissue {{ fx.action[1] }}</button>
-    <p class="muted">After it, a browser that uses this certificate must import the new bundle to connect again; the bundle downloads only on the box itself.</p>
+    <button type="submit">Reissue {{ fx.action[1] }}</button>
+    <p class="muted">asks first, then shows the new certificate's password and, where permitted, its file</p>
   </form>
   {%- elif op == "repair-integration" %}
   <form method="post" action="{{ url_for('doctor_repair_integration') }}" class="act doctor-fix" data-busy-form>

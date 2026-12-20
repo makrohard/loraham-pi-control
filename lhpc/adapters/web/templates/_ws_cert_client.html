@@ -1,5 +1,5 @@
 {% from "_macros.html" import cmdbox, result_slot -%}
-{#- Client certificates: issue, the commands to fetch a .p12, the table with Revoke and Download. -#}
+{#- Client certificates: issue, the commands to fetch a .p12, the table with Revoke, Renew and Download. -#}
 <details class="advcfg" id="webserver-row--certificates--client">
     <summary>Client certificate</summary>
     <section class="cfgsec">
@@ -24,7 +24,7 @@
         {# Say why there is nothing to fetch, and how to get a bundle. #}
         <p class="muted">No stored <code>.p12</code> export to fetch — a bundle exists only until
           it is downloaded/discarded. <em>Issue</em> a new certificate to get a fetch command
-          here; an existing label is rotated from the CLI (<code>lhpc webserver cert reissue</code>).</p>
+          here, or <em>Renew</em> an existing one in the table.</p>
       {% endif %}
       {% if ws_fetch and ws_fetch.p12 %}
         {# Commands to fetch a .p12 over ssh; the download in the table works on loopback only. The import asks for the
@@ -54,6 +54,12 @@
                   will be dated from it"><input type="checkbox" name="accept_unverified_clock"
                   value="1"> unverified clock</label>
                 <button type="submit" name="_slot" value="slot-ws-revoke-{{ c.label | lower }}">Revoke</button>
+              </form>
+              <form method="post" action="{{ url_for('webserver_cert') }}" class="inline">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="op" value="reissue">
+                <input type="hidden" name="label" value="{{ c.label }}">
+                <button type="submit" name="_slot" value="slot-ws-revoke-{{ c.label | lower }}">Renew</button>{# asks first: cert_renew.html #}
               </form>
               {% if c.export and loopback %}
                 <a href="{{ url_for('webserver_cert_download', label=c.label) }}">Download .p12</a>
