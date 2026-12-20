@@ -93,9 +93,9 @@ def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) 
     """(page, picked, None) of the page's form for `action` (apply, apply one, save, reset), or (page, {}, the refusal).
     `picked`: {PARAM: posted value} changed on the page and, for a Save, marked on it as applied. `shown`: the form's {"stack": ...,
     "values": {PARAM: ...}, "applied": {PARAM: ...}}, None for a field it does not carry. `target`: the daemon, or the
-    running stack of Save <stack>. The caller holds the radio's claim."""
+    running stack of Save <stack> or Stack defaults. The caller holds the radio's claim."""
     page, seen, applied = svc.daemon_params_view(svc.DAEMON_STACK_ID, rid=rid), shown["values"], shown["applied"]
-    own = not svc._is_daemon_target(target)                                   # Save <stack>
+    own = not svc._is_daemon_target(target)                                   # Save <stack> or Stack defaults
     if (not page or shown["stack"] != page["running"] or (own and target != page["running"]) or (action not in STACK_ALONE and any(
             r["name"] not in values or r["name"] not in seen or comparable(seen[r["name"]]) != comparable(r["shown"])
             for r in page["rows"]))):

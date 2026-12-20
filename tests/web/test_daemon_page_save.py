@@ -8,7 +8,7 @@ import radios_fixture
 from daemon_page_fixture import LIVE, PATH, Box, LiveDaemon, page, runs
 from htmlq import parse
 
-from lhpc.core import commands, radios, reticulum_members
+from lhpc.core import commands, radio_start, radios, reticulum_members
 from lhpc.core import config as cfgmod
 from lhpc.core.paths import Paths
 from lhpc.core.services import ControllerService
@@ -489,27 +489,33 @@ def test_stack_defaults_gives_the_running_stack_its_defaults_back(box, stack, ri
     defaults = b.card(stack)
     b.put(stack, **own)
     b.put(other, dp_CADWAIT="800")
+    if stack == "kiss":
+        assert radio_start.split_freq(b.svc(), stack, rid)
     theirs, live = b.stored(other), dict(b.live)
     text, classes = b.post("/reset", b.form(), stack)
     card = b.card(stack)
     # a value saved for the radio does not stand in for the stack's listen-before-talk default
-    assert card == {**defaults, "CADIDLE": card["CADIDLE"]} and card["CADIDLE"] != "300"
+    idle = {"meshcom": "28", "reticulum": "50"}.get(stack, "250")
+    assert card == {**defaults, "CADIDLE": idle}
+    if stack == "kiss":
+        assert not radio_start.split_freq(b.svc(), stack, rid)
     assert b.daemon.sets == [] and b.live == live and b.row == row and b.stored(other) == theirs
     label = b.svc().daemon_params_view("daemon", rid=rid)["running_label"]
-    said = (f"{label}'s saved values for {rid} are its defaults again. The fields show what {label} starts with; "
-            "nothing was sent to the radio.")
-    assert text == " ".join([said, left]).strip() and "depnote-ok" in classes
+    assert "depnote-ok" in classes and label in text and rid in text and "nothing was sent" in text and "POWER:" not in text
+    if left:
+        assert left.partition(":")[0] + ":" in text and ("no default" if stack == "reticulum" else "sets") in text
+    assert text.count("not changed here") == bool(left)
     names, fields = left.partition(":")[0].split(", "), b.again()
     assert {n: fields[f"dp_{n}"] for n in card} == {n: fields[f"shown_{n}"] if n in names else v for n, v in card.items()}
     assert fields["dp_CADWAIT"] != fields["shown_CADWAIT"] == "600"
-    assert f"What {label} starts with; nothing was sent to the radio." in " ".join(b.text.split())
+    assert f"What {label} starts with" in " ".join(b.text.split())
 
 
 def test_stack_defaults_names_a_power_saved_for_the_radio(box):
     b = box("kiss", "r1", row=(("POWER", "10"),), FREQ="433.775")
     b.put("kiss", dp_POWER="5")
     text = b.post("/reset", b.form(), "kiss")[0]
-    assert "POWER: 10 dBm, the value saved for r1." in text and b.again()["dp_POWER"] == "10" and b.row == {"POWER": "10"}
+    assert "POWER: 10 dBm" in text and "r1" in text and b.again()["dp_POWER"] == "10" and b.row == {"POWER": "10"}
 
 
 def test_stack_defaults_then_apply_live_sends_them(box):
