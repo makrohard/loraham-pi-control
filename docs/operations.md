@@ -127,7 +127,7 @@ record what it did — *recovery-required* (below the table):
 | *prior-dirty* | the new source is active; its archived prior is kept because it holds changes of yours, made while the update ran or while it was kept in use, and lhpc never deletes it | the transaction journal (`prior-dirty-retained`) | `lhpc status` | one command, the `mv` the result and `lhpc status` print, which moves the prior out of `src/` and keeps it: `lhpc status` then shows nothing, and the next lhpc source command clears the journal before anything else |
 | *venv-unsynced* | `lhpc self-update` moved the checkout, and the venv sync failed | `state/selfupdate.incomplete` | `lhpc status` (the controller row) | `lhpc self-update --apply` (it finds the checkout current and runs the sync and the unit refresh it skipped) |
 | *Apply needed* | `lhpc self-update` recorded a re-render of the stack proxies that has not completed: the update stopped before it, or the new release renders them differently and its Apply did not run (the saved webserver settings are not the applied ones) or failed | `state/webserver-render.pending` | every console page | *Webserver → Apply* (or `lhpc webserver apply`) |
-| *units-stale* | `lhpc self-update` moved the checkout, and the managed units could not be refreshed. Boot restore still runs on them while the web unit is `ok` or `compatible` and its own unit is `ok`, `compatible` or `modified_ours` (`lhpc doctor` names each unit's state); otherwise it is skipped until they are refreshed, and if the units could not be checked it may be skipped. The message says which | `state/selfupdate.incomplete` | `lhpc status` (the controller row) | `lhpc self-update --repair-integration` in a login shell of LHPC's user, not `sudo -iu` (where systemd does not run, it installs the files only) |
+| *units-stale* | `lhpc self-update` moved the checkout, and the refresh of the managed units did not finish. Boot restore still runs on them while the web unit is `ok` or `compatible` and its own unit is `ok`, `compatible` or `modified_ours` (`lhpc doctor` names each unit's state); otherwise it is skipped until they are refreshed, and if the units could not be checked it may be skipped. The message says which | `state/selfupdate.incomplete` | `lhpc status` (the controller row) | `lhpc self-update --repair-integration` in a login shell of LHPC's user, not `sudo -iu` (where systemd does not run, it installs the files only) |
 
 Besides these, lhpc keeps — never deletes — what it cannot prove is its own, and names it:
 something outside lhpc changed a tree or a journal while an update ran, or a disk refused the
@@ -139,8 +139,8 @@ run cannot prove as its own* with its path; a staged copy a power loss caught wh
 were being copied into it — kept with the old tree and the journal, its path named, and once you
 have removed it the next lhpc source command puts the old tree back; a transaction journal that
 could not record why an archived prior is kept; a self-update state record that cannot be read
-(`lhpc status` shows *recovery-required* on the controller row with the steps by hand; neither
-self-update command clears it); a self-update whose state record cannot be written at all — it
+(`lhpc status` shows *recovery-required* on the controller row with the steps by hand; no
+self-update command clears or replaces it); a self-update whose state record cannot be written at all — it
 leaves no state, so it fails *recovery-required* with the cause, where the checkout is, and what
 to run: for a failed venv sync the sync and then `lhpc self-update --repair-integration` (the unit
 refresh it skipped; `--apply` cannot resume it without the record), for stale units

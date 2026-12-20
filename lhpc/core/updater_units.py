@@ -66,10 +66,9 @@ _MAX_UNIT_BYTES = 64 * 1024
 #
 # These strings ARE the unit files. `verify()` compares byte-for-byte, and an installed unit that
 # no longer matches is not canonical, which makes boot restore REFUSE: the box comes back from a
-# power cycle with nothing running. Nothing in the update path repairs this today. The in-process
-# repair in service_selfupdate renders PRE-update templates, and on the systemd-helper route it
-# cannot write at all (ProtectHome=read-only). So a template edit silently strands every box that
-# already has the old unit installed.
+# power cycle with nothing running. An update from a shell installs the new bytes: it starts
+# `lhpc _units-repair` in the new checkout. The one-click helper cannot write units
+# (ProtectHome=read-only), and a repair can fail or be cut off: those boxes keep the old units.
 #
 # A changed unit ships in two releases (docs/maintenance.md, *Changing a unit*): first the release
 # that ACCEPTS the new bytes, then the release that ships them and accepts the previous ones

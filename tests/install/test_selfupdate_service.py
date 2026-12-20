@@ -374,8 +374,7 @@ def test_a_spent_budget_starts_neither_the_verifier_nor_the_rerender(tmp_path, m
     from lhpc.core.services import ControllerService
     svc, fake = op_svc(units=True, invocation=True)
     _owed_rerender(svc._paths)
-    monkeypatch.setattr(ControllerService, "updater_integration", lambda self: {"fixable": True})
-    monkeypatch.setattr(ControllerService, "self_update_repair_integration", lambda self, **k: None)
+    monkeypatch.setattr(ControllerService, "updater_integration", lambda self: {"request": "in_flight"})
     seen = _subprocess_spy(monkeypatch)
     frozen_budget(monkeypatch, 0.0)
     ok_units, why_units = svc._refresh_units_post_update()     # the private IS the seam: what it starts
@@ -779,6 +778,267 @@ def test_the_hidden_repair_names_units_it_cannot_write(unit_box, units_repair, m
     assert svc.units_stale() and not fake.calls
 
 
+# --- an update whose release changes the unit files -------------------------------------------
+
+_STAND_IN = """#!/bin/sh
+printf '%s\\n' "$*" >> '{log}'
+case "$*" in
+  "--user is-active --quiet lhpc-web.service") exit 3 ;;
+  "--user show -p FragmentPath "*) for kind; do :; done; printf 'FragmentPath=%s\\nDropInPaths=\\n' '{units}/'"$kind" ;;
+esac
+"""
+
+
+def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(env, monkeypatch, tmp_path, capsys):
+    """The running code holds the templates of the release before; only a new process has the new ones. The real
+    command, and real processes for the check and the repair; `systemctl` and `loginctl` are stand-ins on PATH."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from lhpc.adapters.cli.main import main
+    U = updater_units
+    root = str(env["paths"].runtime_root)
+    units, log, tools = Path(os.environ["HOME"]) / ".config/systemd/user", tmp_path / "systemctl.log", tmp_path / "tools"
+    for folder in (units, tools, Path(U.deployment_paths(root)[1]) / ".git"):
+        folder.mkdir(parents=True)
+    for name in ("systemctl", "loginctl"):
+        (tools / name).write_text(_STAND_IN.format(log=log, units=units))
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", root)
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    monkeypatch.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(0, "", ""))
+    new = {kind: U.render(kind, *U.deployment_paths(root)) for kind in U.ALL_UNITS}
+    for kind in U.ALL_UNITS:                                  # the release before: the same units, one comment less
+        monkeypatch.setitem(U._TEMPLATES, kind, U._TEMPLATES[kind].split("\n", 1)[1])
+        (units / kind).write_text(U.render(kind, *U.deployment_paths(root)))
+    started, real_run = [], subprocess.run
+
+    def run(argv, *a, **k):
+        started.append([str(x) for x in argv])
+        return real_run(argv, *a, **k)
+    monkeypatch.setattr(subprocess, "run", run)
+    gitrepo.upstream_commit(env["up"])
+    assert main(["self-update", "--apply", "--yes"]) == 0, capsys.readouterr().out
+    assert {kind: (units / kind).read_text() for kind in U.ALL_UNITS} == new
+    assert [a for a in started if "_units-repair" in a] == [
+        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root]]
+    assert "systemd units installed again" in capsys.readouterr().out
+    assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
+    calls = log.read_text().splitlines()
+    assert "--user daemon-reload" in calls and not [c for c in calls if " restart " in c]
+
+
+@pytest.fixture
+def updated_box(unit_box, units_repair, tmp_path, monkeypatch):
+    """`updated_box(route, *, over=None, check=None, repair=None) -> (svc, fake, unit_dir, update, repairs)`: a box on
+    which `update()` finds a new release and a synced venv, by `route` ("shell" or "button"). Nothing is recorded, all
+    units are missing. The two processes of the new checkout run here: the check judges the unit folder, the repair is
+    the hidden command; `check` / `repair` replace one by a result or an exception, and `repairs` gets the recorded
+    state at each start of the repair."""
+    import subprocess
+
+    from lhpc.core.service_base import ActionResult
+    from lhpc.core.services import ControllerService
+
+    def build(route, *, over=None, check=None, repair=None):
+        svc, fake, ud = unit_box({**WEB_INACTIVE, **(over or {})}, invocation=(route == "button"))
+        svc._incomplete_path().unlink()
+        repairs = []
+
+        def run(argv, *_a, **_k):
+            argv = [str(x) for x in argv]
+            if "verify-set" in argv:
+                answer = check or subprocess.CompletedProcess(argv, int(_verdicts(svc) != {"ok"}), "", "")
+            else:
+                assert argv[1:4] == ["-m", "lhpc", "_units-repair"], argv
+                repairs.append(svc.self_update_incomplete()[0])
+                answer = repair
+            if isinstance(answer, BaseException):
+                raise answer
+            if answer is None:
+                code, out = units_repair(svc)
+                answer = subprocess.CompletedProcess(argv, code, "\n".join(out), "")
+            return answer
+        monkeypatch.setattr(subprocess, "run", run)
+        monkeypatch.setattr(ControllerService, "self_update_apply", lambda self, *, force=False, stop_console=None:
+                            ActionResult(True, "Update applied.", data={"already": False}))
+
+        def update():
+            if route == "shell":
+                return svc.self_update_apply_operator()
+            _write_request(tmp_path, "normal")
+            return svc.self_update_run_service()
+        return svc, fake, ud, update, repairs
+    return build
+
+
+_REPAIR = "lhpc self-update --repair-integration"
+
+
+@pytest.mark.parametrize("before", ["", "units-stale", "venv-unsynced"])
+@pytest.mark.parametrize("right", [False, True], ids=["files old", "files right"])
+def test_units_stale_stands_while_the_shells_repair_runs_and_is_gone_after_it(updated_box, before, right):
+    """A crash in the repair leaves the state. Right files do not end an earlier one: a reload may be missing."""
+    svc, _fake, ud, update, repairs = updated_box("shell")
+    if right:
+        updater_units.write_set(ud, str(svc._paths.runtime_root))
+    if before:
+        assert svc._incomplete_mark(before, "earlier") == ""
+    assert update().ok
+    assert repairs == ([] if right and not before else ["units-stale"])
+    assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
+
+
+def test_the_button_ends_units_stale_and_never_starts_the_repair_itself(updated_box):
+    """Its helper cannot write units; `units-stale` stays until a repair ran, also when the files are right."""
+    svc, _fake, ud, update, repairs = updated_box("button")
+    for _run in range(2):
+        res = update()
+        assert not res.ok and res.next_commands == [_REPAIR] and svc.units_stale()
+        updater_units.write_set(ud, str(svc._paths.runtime_root))
+    assert repairs == []
+
+
+def test_an_update_repeats_a_repair_whose_reload_failed(updated_box):
+    svc, fake, _ud, update, repairs = updated_box("shell", over={_RELOAD: _FAILED})
+    res = update()
+    assert not res.ok and "login shell" in res.summary and res.next_commands == [_REPAIR]
+    assert _verdicts(svc) == {"ok"} and svc.units_stale()
+    fake.commands[_RELOAD] = CommandResult(0, "", "")
+    assert update().ok and len(repairs) == 2
+    assert svc.self_update_incomplete() == ("", "")
+
+
+_TIMEOUT = __import__("subprocess").TimeoutExpired(["x"], 60)
+
+
+def test_the_shells_repair_is_given_two_minutes(updated_box, monkeypatch):
+    """A repair that hangs (a stuck `systemctl`) must not hold the update: the process gets 120 s."""
+    import subprocess
+    svc, _fake, _ud, update, repairs = updated_box("shell")
+    given, run = [], subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda argv, *a, **k: (
+        given.append(k.get("timeout")) if "_units-repair" in [str(x) for x in argv] else None) or run(argv, *a, **k))
+    assert update().ok and repairs == ["units-stale"] and given == [120]
+
+
+@pytest.mark.parametrize("repair, says", [
+    (CommandResult(1, "unit repair: not finished: No space left on device\n", ""), "No space left"),
+    (_TIMEOUT, "did not finish"), (OSError(8, "Exec format error"), "could not run"),
+    (CommandResult(2, "", "lhpc: error: argument command: invalid choice: '_units-repair'\n"), "invalid choice")],
+    ids=["cannot write", "times out", "does not start", "unknown command"])
+def test_a_failed_repair_leaves_units_stale_with_its_cause_and_the_command(updated_box, repair, says):
+    svc, _fake, _ud, update, _repairs = updated_box("shell", repair=repair)
+    res = update()
+    assert not res.ok and says in res.summary and res.next_commands == [_REPAIR], res.summary
+    assert says in svc.units_stale()
+
+
+@pytest.mark.parametrize("check", [_TIMEOUT, CommandResult(1, "", "Traceback")], ids=["timed out", "crashed"])
+def test_a_check_without_an_answer_leads_to_the_repair(updated_box, check):
+    svc, _fake, _ud, update, repairs = updated_box("shell", check=check)
+    assert update().ok and repairs == ["units-stale"] and _verdicts(svc) == {"ok"}
+
+
+@pytest.mark.parametrize("check", [_TIMEOUT, CommandResult(1, "", "Traceback")], ids=["timed out", "crashed"])
+def test_a_check_without_an_answer_leaves_the_button_units_stale(updated_box, check):
+    svc, _fake, _ud, update, repairs = updated_box("button", check=check)
+    assert not update().ok and svc.units_stale() and repairs == []
+
+
+@pytest.mark.parametrize("beside", ["alone", "missing", "changed"])
+def test_the_refresh_replaces_another_releases_units(updated_box, beside):
+    """They read `compatible`, alone or beside a missing or changed unit of this deployment: ours either way. The
+    update command refuses to start on them, so the refresh (the private IS the seam) meets them only when they
+    came during the update."""
+    U = updater_units
+    svc, _fake, ud, _update, repairs = updated_box("shell")
+    root = str(svc._paths.runtime_root)
+    U.write_set(ud, root)
+    (ud / U.WEB_UNIT).write_text(U.render_compatible(U.WEB_UNIT, *U.deployment_paths(root)))
+    if beside == "missing":
+        (ud / U.PATH_UNIT).unlink()
+    elif beside == "changed":
+        (ud / U.PATH_UNIT).write_text(U.render(U.PATH_UNIT, *U.deployment_paths(root)) + "# own line\n")
+    assert _verdicts(svc) == {"ok", "compatible"} | {"alone": set(), "missing": {"missing"},
+                                                     "changed": {"modified_ours"}}[beside]
+    assert svc._refresh_units_post_update()[0] and repairs == ["units-stale"] and _verdicts(svc) == {"ok"}
+
+
+def _foreign(ud, kind):
+    (ud / kind).write_text("[Service]\nEnvironment=LHPC_RUNTIME_ROOT=/srv/other\nExecStart=/srv/other/bin/lhpc\n")
+
+
+def _overridden(ud, kind):
+    (ud / f"{kind}.d").mkdir()
+    (ud / f"{kind}.d" / "own.conf").write_text("[Service]\nNice=5\n")
+
+
+def _unsafe(ud, kind):
+    (ud / kind).unlink()
+    (ud / kind).symlink_to("/dev/null")
+
+
+@pytest.mark.parametrize("route", ["shell", "button"])
+@pytest.mark.parametrize("spoil", [_foreign, _overridden, _unsafe])
+def test_units_of_someone_else_are_left_alone_and_an_open_repair_stays_recorded(updated_box, route, spoil):
+    """The update is not blamed for them, writes no unit, and does not call an unfinished repair finished."""
+    svc, _fake, ud, update, repairs = updated_box(route)
+    updater_units.write_set(ud, str(svc._paths.runtime_root))
+    (ud / updater_units.NGINX_UNIT).unlink()
+    spoil(ud, updater_units.WEB_UNIT)
+    assert svc._incomplete_mark("units-stale", "earlier") == ""
+    before = sorted(p.name for p in ud.iterdir())
+    assert update().ok and repairs == []
+    assert sorted(p.name for p in ud.iterdir()) == before
+    assert svc.units_stale() == "earlier"
+
+
+@pytest.mark.parametrize("route", ["shell", "button"])
+@pytest.mark.parametrize("right", [False, True], ids=["files old", "files right"])
+def test_a_record_nobody_can_read_is_never_replaced(updated_box, route, right):
+    """It says that some step is unfinished, not which one: no repair runs on it, and it stays byte for byte."""
+    svc, _fake, ud, update, repairs = updated_box(route)
+    if right:
+        updater_units.write_set(ud, str(svc._paths.runtime_root))
+    svc._incomplete_path().write_bytes(b"{cut off")
+    res = update()
+    assert svc._incomplete_path().read_bytes() == b"{cut off" and repairs == []
+    assert res.ok is right, res.summary
+    if not right:
+        assert "recovery-required" in res.summary and str(svc._incomplete_path()) in res.summary
+        assert "cannot show it" not in res.summary and res.next_commands == [_REPAIR]
+
+
+def test_a_failed_venv_sync_keeps_a_record_nobody_can_read_and_names_both_commands(updated_box, monkeypatch):
+    svc, _fake, _ud, update, _repairs = updated_box("shell")
+    svc._incomplete_path().write_bytes(b"{cut off")
+    monkeypatch.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(1, "", "no network"))
+    res = update()
+    assert not res.ok and "recovery-required" in res.summary and "no network" in res.summary
+    assert svc._incomplete_path().read_bytes() == b"{cut off"
+    assert len(res.next_commands) == 2 and res.next_commands[1] == _REPAIR
+
+
+def test_without_a_record_the_shell_starts_no_repair(updated_box, monkeypatch):
+    """The state cannot be written: a repair cut off now would leave nothing behind."""
+    from lhpc.core import runtime_fs
+    svc, _fake, ud, update, repairs = updated_box("shell")
+    real = runtime_fs.write_marker
+
+    def refused(paths, path, *a, **k):
+        if path == svc._incomplete_path():
+            raise OSError(28, "No space left on device")
+        return real(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "write_marker", refused)
+    res = update()
+    assert not res.ok and repairs == [] and _verdicts(svc) == {"missing"}
+    assert "No space left on device" in res.summary and res.next_commands == [_REPAIR]
+
+
 # --- console self-repair-and-update (legacy same-root migration) ------------------------------
 
 def _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, *, seed_show=True):
@@ -1015,34 +1275,6 @@ def test_check_upstream_follows_a_rewritten_upstream(env):
     assert out["upstream_head"] != first, "must not report the vanished commit"
 
 
-def test_apply_leaves_the_managed_units_canonical(op_svc, monkeypatch, tmp_path):
-    """An update whose new version changes a unit TEMPLATE left the installed unit
-    non-canonical, and boot restore then refused — the box came back from a power cycle with
-    nothing running. Boot restore cannot repair it (ProtectHome=read-only), so the updater must.
-
-    The units really are written into the temp deployment and really are re-verified by the
-    out-of-process check, so this passes only when the whole refresh does its job.
-    """
-    from lhpc.core.service_base import ActionResult
-    from lhpc.core.services import ControllerService
-
-    # The verification is a real sub-process and finds the units through HOME, which is where
-    # `units=True` writes them (the per-test HOME). A foreground shell with the console stopped.
-    svc, _fake = op_svc(_WEB_INACTIVE, units=True, invocation=False)
-
-    calls = []
-    monkeypatch.setattr(ControllerService, "updater_integration", lambda self: {"fixable": True})
-    monkeypatch.setattr(ControllerService, "self_update_repair_integration",
-                        lambda self, *, restart=True: (calls.append(restart),
-                                                       ActionResult(True, "repaired"))[1])
-    monkeypatch.setattr(ControllerService, "self_update_apply",
-                        lambda self, *, force=False, stop_console=None: ActionResult(True, "applied", data={}))
-    res = svc.self_update_apply_operator()
-    assert res.ok, res.summary
-    assert res.data.get("units_refreshed") is True, res.data.get("units_refresh_detail")
-    assert calls == [False], "must not restart the console from inside the update"
-
-
 def test_the_unit_refresh_runs_out_of_process(op_svc, monkeypatch):
     """The refresh must happen in a NEW interpreter: the running one still holds the PRE-update
     `updater_units`, so an in-process render would verify the OLD units and approve them. Proven
@@ -1068,53 +1300,6 @@ def test_the_unit_refresh_runs_out_of_process(op_svc, monkeypatch):
     assert argv[0] != "", argv
     assert any("verify-set" in a for a in argv), (
         f"the refresh must ask a FRESH interpreter to verify the unit set, got {argv}")
-
-
-def test_the_refresh_leaves_a_newer_releases_units_as_they_are(op_svc, monkeypatch):
-    """A `compatible` set is the other release's units: the running code must not write its own
-    (older) render over them; the out-of-process verifier still runs and decides."""
-    from lhpc.core.probes.backends import CommandResult as CR
-    from lhpc.core.services import ControllerService
-
-    svc, _fake = op_svc()
-    seen, repaired = [], []
-    # Production bypasses the injected System here on purpose (the verifier is a fresh
-    # interpreter, a real `subprocess.run`); `seen` records it and executes nothing.
-    monkeypatch.setattr("subprocess.run",
-                        lambda argv, *a, **k: seen.append(list(argv)) or CR(1, "x: compatible\n", ""))
-    monkeypatch.setattr(ControllerService, "updater_integration", lambda self: {
-        "fixable": False, "status": "compatible",
-        "per_unit": {"lhpc-web.service": "compatible", "lhpc-selfupdate.service": "ok"}})
-    monkeypatch.setattr(ControllerService, "self_update_repair_integration",
-                        lambda self, **k: repaired.append(k))
-    ok, why = svc._refresh_units_post_update()  # the private IS the seam under test
-    assert repaired == []                                       # no in-process write
-    assert any("verify-set" in str(a) for a in seen[-1])
-    assert not ok and why.startswith("units of another release — left as they are")    # rule-10: a sentence's opening; the result carries no typed field
-
-
-@pytest.mark.parametrize("other", ["missing", "modified_ours"])
-def test_the_refresh_keeps_a_mixed_set_with_newer_units_and_verifies_it(op_svc, monkeypatch, other):
-    """Another release's unit beside a missing or changed one of this deployment is still ours:
-    nothing is written in process, the verifier runs, and the result names the shell repair."""
-    from lhpc.core.probes.backends import CommandResult as CR
-    from lhpc.core.services import ControllerService
-
-    svc, _fake = op_svc()
-    seen, repaired = [], []
-    # Production bypasses the injected System here on purpose (the verifier is a fresh
-    # interpreter, a real `subprocess.run`); `seen` records it and executes nothing.
-    monkeypatch.setattr("subprocess.run",
-                        lambda argv, *a, **k: seen.append(list(argv)) or CR(1, "x: compatible\n", ""))
-    monkeypatch.setattr(ControllerService, "updater_integration", lambda self: {
-        "fixable": False, "status": "incomplete",
-        "per_unit": {"lhpc-web.service": "compatible", "lhpc-selfupdate.path": other}})
-    monkeypatch.setattr(ControllerService, "self_update_repair_integration",
-                        lambda self, **k: repaired.append(k))
-    ok, why = svc._refresh_units_post_update()  # the private IS the seam under test
-    assert repaired == []                                       # no in-process write
-    assert seen and any("verify-set" in str(a) for a in seen[-1])
-    assert not ok and "another release" in why and "lhpc self-update --repair-integration" in why
 
 
 def test_the_one_click_helper_verifies_the_units_it_refreshed(tmp_path, op_svc, monkeypatch):
@@ -1202,10 +1387,9 @@ def test_stale_units_after_an_applied_update_are_the_named_state_units_stale(
 
 
 
-# The refresh detail a box printed after `lhpc self-update --apply` from 0.12.10 to 0.13.3: the old
+# The verdicts a box's check printed after `lhpc self-update --apply` from 0.12.10 to 0.13.3: the old
 # code's repair left the 0.12.x units, the new code's verify-set read them as another release's.
-_BOX_UNITS_DETAIL = ("units still not canonical after repair (Web + one-click updater integration "
-                     "installed/repaired.): lhpc-boot-restore.service: compatible; lhpc-nginx.service: "
+_BOX_UNITS_DETAIL = ("units not canonical: lhpc-boot-restore.service: compatible; lhpc-nginx.service: "
                      "compatible; lhpc-web.service: compatible")
 
 
@@ -1219,6 +1403,8 @@ _RUNS, _SKIPPED = "boot restore runs on them until then", "boot restore is skipp
     ("units not canonical: lhpc-boot-restore.service: missing; lhpc-web.service: compatible", _SKIPPED),
     ("units not canonical: lhpc-boot-restore.service: foreign; lhpc-web.service: compatible", _SKIPPED),
     ("unit verification could not run: timed out", "boot restore may be skipped until this is repaired"),
+    # a refused repair names only the unit that stopped it: not the check's list
+    ("unit repair: not finished: lhpc-unit-repair.service: foreign", "boot restore may be skipped until this is repaired"),
 ])
 def test_units_stale_says_what_boot_restore_does_with_those_units(op_svc, monkeypatch, detail, says):
     """units-stale said "boot restore is skipped until this is repaired" for every cause. Boot restore

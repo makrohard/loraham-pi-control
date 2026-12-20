@@ -18,13 +18,12 @@ Known gaps reviewed and left for a later change.
 The procedure exists ([maintenance](maintenance.md), *Changing a unit*;
 `tests/host/test_unit_templates_frozen.py`).
 
-**Deferred:** the update path cannot write new units itself.
-`service_selfupdate._refresh_units_post_update()` repairs **in process** with the pre-update
-templates, and the systemd helper cannot write units at all (`ProtectHome=read-only`, writable paths
-limited to the runtime root and `/tmp`). So an update that brings new unit bytes ends with the units
-`compatible`, and the operator runs `lhpc self-update --repair-integration` once. What holds the line:
-boot restore runs on `compatible` units, status and doctor name the repair, and `lhpc self-update
---apply` refuses to start the next update until it ran.
+**Deferred:** an update from the console cannot write new units itself: its systemd helper has
+`ProtectHome=read-only`, and its writable paths are the runtime root and `/tmp`. So an update from the
+console that brings new unit bytes ends with the units `compatible`, and the operator runs
+`lhpc self-update --repair-integration` once. What holds the line: boot restore runs on `compatible`
+units, status and doctor name the repair, and `lhpc self-update --apply` refuses to start the next
+update until it ran.
 
 **Workaround for new writable paths:** redirect the state into the runtime root with an
 environment variable instead of granting a HOME path (Sideband:

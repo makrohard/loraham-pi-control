@@ -3,9 +3,8 @@ hashes in `tests/data/unit-templates.sha256`.
 
 The seven user units (`updater_units.ALL_UNITS`) are verified byte for byte on the box: a unit
 whose installed bytes differ from the render is not canonical, so boot restore refuses and the box
-comes back from a power cycle with nothing running — and no update path repairs it (the in-process
-repair renders the PRE-update templates; the systemd-helper route cannot write units at all,
-`ProtectHome=read-only`). A changed COMMENT is enough: an audit fix once reverted a directive but
+comes back from a power cycle with nothing running. An update from a shell installs the new bytes; the
+one-click helper cannot write units (`ProtectHome=read-only`), and a repair can fail. A changed COMMENT is enough: an audit fix once reverted a directive but
 kept a reworded comment beside it, and `lhpc-web.service`'s bytes still changed. The five firewall
 units are installed by the operator's sudo apply script, which nothing re-runs on an update. So no
 release may change any of them silently: keep the bytes (redirect new state into `{root}` with an

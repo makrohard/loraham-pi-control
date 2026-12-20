@@ -79,7 +79,8 @@ naming the official repo when it is another one.
   unit): if the console is running it stops `lhpc-web`, applies, syncs the venv, then starts the
   console again.
 - **Dirty checkout** blocks apply unless you choose `--overwrite`.
-- **Venv sync and unit refresh** run after a real advance on both paths. If one fails, the
+- **Venv sync and unit refresh** run after a real advance on both paths. From a shell the refresh installs the new
+  version's units; the console's helper cannot write them and only checks. If one fails, the
   checkout has moved and the update ends in a named state on the controller row or, where it cannot
   record one, *recovery-required*: [what happens when an update fails](operations.md#what-happens-when-an-update-fails).
 - **Stack proxies re-rendered.** Before the checkout moves the update records

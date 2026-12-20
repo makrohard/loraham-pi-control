@@ -488,43 +488,26 @@ class SelfUpdateOpsMixin:
                                          "there that is a symlink or escapes the runtime root; "
                                          "the box's operator checks state/locks/, then retries"])
 
-    def _refresh_units_post_update(self):
-        """VERIFY the managed units against the NEW checkout, out of process (the running interpreter
-        still holds the PRE-update `updater_units`: an in-process check renders the OLD templates and
-        approves stale units). Returns (ok, detail).
+    _UNITS_REPAIRED = "systemd units installed again: "      # the detail of a refresh that repaired them
+    _UNITS_CHECKED = "units not canonical: "                 # the check's own list of verdicts
 
-        The repair attempt below is best-effort, NOT a migration: it runs in-process (pre-update templates)
-        and cannot write on the systemd-helper route (`ProtectHome=read-only`: `touch ~/.config/systemd/user/...`
-        -> EROFS), so it only fixes units that drifted for some OTHER reason, never a template this update changed.
-        A release that changes a unit's bytes follows the two-stage unit procedure (docs/maintenance.md,
-        "Changing a unit"; tests/host/test_unit_templates_frozen.py); this verification turns a silent
-        boot-restore outage into a visible partial update. See docs/backlog.md."""
+    def _refresh_units_post_update(self):
+        """The managed units after an update, judged and repaired by the NEW checkout in its own process: the
+        running interpreter still holds the PRE-update `updater_units`. Returns (ok, detail).
+
+        Units that are not provably this deployment's are someone else's files: left alone, and the update is
+        not blamed for them. Right units with no state recorded: nothing is written. Else an operator's shell
+        records `units-stale` FIRST, so a crash leaves it visible, and starts `lhpc _units-repair`; its exit
+        code decides, and only its success clears that record. The one-click helper cannot write units
+        (`ProtectHome=read-only`): it ends `units-stale`. A record nobody can read is kept, and nothing is repaired."""
         import subprocess
         import sys as _sys
 
         from . import selfupdate, updater_units
-        # Only units that are provably THIS deployment's may be rewritten. A foreign,
-        # ambiguous or overridden set is someone else's file — leave it, and do not
-        # blame the update for it.
         try:
             integ = self.updater_integration()
-            ours = integ.get("fixable")
-            helper = (integ.get("request") == "in_flight" and self._helper_owns_inflight()
-                      and not self.uninstall_guard_blocks())
-            if helper:
-                # The one-click helper's OWN in-flight record (proven this process's) is not a
-                # recovery condition: judge the units on their own verdicts. The helper only
-                # verifies: its sandbox cannot write units, and the repair refuses on that record.
-                ours = all(v in (updater_units.OK, updater_units.MISSING,
-                                 updater_units.MODIFIED_OURS) for v in integ["per_unit"].values())
-            verdicts = (integ.get("per_unit") or {}).values()
-            # Another release's units (alone or beside missing / changed ones): ours, never rewritten here.
-            newer = (updater_units.COMPATIBLE in verdicts
-                     and all(v in (updater_units.OK, updater_units.COMPATIBLE, updater_units.MISSING,
-                                   updater_units.MODIFIED_OURS) for v in verdicts))
-            mixed = newer and any(v in (updater_units.MISSING, updater_units.MODIFIED_OURS)
-                                  for v in verdicts)
-            if not ours and not newer:
+            if not all(v in (updater_units.OK, updater_units.COMPATIBLE, updater_units.MISSING,
+                             updater_units.MODIFIED_OURS) for v in (integ.get("per_unit") or {}).values()):
                 return True, "units not this deployment's — left untouched"
         except Exception as exc:
             return True, f"integration state unavailable ({type(exc).__name__}) — units left untouched"
@@ -533,28 +516,27 @@ class SelfUpdateOpsMixin:
         py = _op_join(venv, "bin", "python")
         if not _op_exists(py):
             py = _sys.executable
-        try:
-            # Another release's units are not rewritten here; the verify-set below decides.
-            rep = (None if helper or newer
-                   else self.self_update_repair_integration(restart=False))
-        except Exception as exc:
-            return False, f"unit refresh raised {type(exc).__name__}: {exc}"[:160]
+        stale = ""
         try:                                              # held to the helper's budget, like every step
             chk = selfupdate.run_within([py, "-m", "lhpc.core.updater_units", "verify-set", root], 60)
+            if chk.returncode != 0:
+                stale = self._UNITS_CHECKED + ((chk.stdout or chk.stderr or "").strip()[:140] or "no answer")
         except (OSError, subprocess.SubprocessError) as exc:
-            return False, f"unit verification could not run: {exc}"[:160]
-        if chk.returncode == 0:
+            stale = f"unit verification could not run: {exc}"[:160]
+        state, _what = self.self_update_incomplete()
+        if not stale and state in ("", "recovery-required"):
             return True, "units canonical"
-        detail = (chk.stdout or chk.stderr or "").strip()[:140]
-        if mixed:
-            return False, ("units of another release beside missing or changed ones — left as they "
-                           "are; repair them from an operator shell with `lhpc self-update "
-                           f"--repair-integration`: {detail}")[:240]
-        if newer:
-            return False, f"units of another release — left as they are: {detail}"
-        if rep is None:
-            return False, f"units not canonical: {detail}"
-        return False, f"units still differ from this release after repair ({rep.summary[:60]}): {detail}"
+        stale = stale or f"an earlier update ended {state}"
+        if state == "recovery-required" or integ.get("request") == "in_flight":
+            return False, stale                           # `_incomplete_outcome` names it; the helper only verifies
+        if self._incomplete_mark("units-stale", "the unit refresh has not finished"):
+            return False, stale                           # no record, no repair: `_incomplete_outcome` says why
+        try:
+            rep = selfupdate.run_within([py, "-m", "lhpc", "_units-repair", "--root", root], 120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return False, f"the unit repair could not run or did not finish ({type(exc).__name__})"
+        said = ((rep.stdout or rep.stderr or "").strip().splitlines() or ["no output"])[-1][:300]
+        return rep.returncode == 0, said if rep.returncode else self._UNITS_REPAIRED + said
 
     @staticmethod
     def _source_advanced(res: ActionResult) -> bool:
@@ -610,10 +592,9 @@ class SelfUpdateOpsMixin:
                 return _dc.replace(res, ok=False, summary=summary, next_commands=nxt,
                                    data={**res.data, "venv_sync_failed": True, **extra})
 
-        # Re-render the managed units: a changed unit TEMPLATE leaves the installed unit non-canonical,
-        # boot restore then refuses to run (a power cycle starts NOTHING, nothing points at the updater),
-        # and it cannot repair them itself (ProtectHome=read-only), so the updater that caused the drift
-        # leaves them canonical. Only when they are provably ours; no restart here (the update flow owns it).
+        # The managed units: a changed unit TEMPLATE leaves the installed unit non-canonical, and boot restore
+        # cannot repair it (ProtectHome=read-only), so the updater that caused the drift leaves them canonical.
+        # Only when they are provably ours; no restart here (the update flow owns it).
         ok_units, unit_detail = proxy_rerender.after_advance(self)   # units, then the proxies' re-render
         res = _dc.replace(res, data={**res.data, "units_refreshed": ok_units,
                                      "units_refresh_detail": unit_detail})
@@ -626,9 +607,13 @@ class SelfUpdateOpsMixin:
                 next_commands=nxt,
                 summary=summary)
         else:
+            if unit_detail.startswith(self._UNITS_REPAIRED):
+                res = _dc.replace(res, details=[*res.details, unit_detail])
             # Only now is the update finished: `venv-unsynced` stays recorded until the units are refreshed
             # too, so an interruption in between leaves a record the next `--apply` resumes from (`_resumes_sync`).
-            res = self._clear_incomplete_states(res, ("venv-unsynced", "units-stale")) or res
+            # `units-stale` is not cleared here: only a successful repair does that.
+            if (err := self._incomplete_clear("venv-unsynced")):
+                res = self._uncleared(res, "venv-unsynced", err)
         return res
 
     def _with_stack_updates(self, res: ActionResult) -> ActionResult:
@@ -1574,7 +1559,7 @@ class SelfUpdateOpsMixin:
                                 next_commands=["lhpc self-update --repair-integration"])
         res = self._repair_integration_steps(restart=restart)
         if res.ok:
-            if (err := self._units_stale_clear()):
+            if (err := self._incomplete_clear("units-stale")):
                 return self._uncleared(res, "units-stale", err)
             state, what = self.self_update_incomplete()
             if state:
@@ -1590,10 +1575,10 @@ class SelfUpdateOpsMixin:
     # `lhpc status` with its word, resolved by exactly one command, whose success clears it:
     #   * `venv-unsynced` — the venv sync failed: `lhpc self-update --apply` (an apply finding the
     #     checkout current runs the sync and the unit refresh it skipped);
-    #   * `units-stale` — the unit refresh failed: `lhpc self-update --repair-integration` (also
-    #     cleared by a later update whose refresh succeeds).
+    #   * `units-stale` — the unit refresh failed: `lhpc self-update --repair-integration` (an
+    #     update's own repair clears it too).
     # A record that cannot be read or names no such state is `recovery-required` (which step
-    # failed is unknown: never read as one of the two, never cleared by either command). A record
+    # failed is unknown: never read as one of the two, never replaced or cleared by either command). A record
     # that cannot be WRITTEN leaves no state at all, so that update fails with the cause and the
     # command to run by hand (`_incomplete_outcome`).
 
@@ -1663,18 +1648,6 @@ class SelfUpdateOpsMixin:
             return f"{type(exc).__name__}: {' '.join(str(exc).split())}"
         return ""
 
-    def _units_stale_clear(self) -> str:
-        return self._incomplete_clear("units-stale")
-
-    def _clear_incomplete_states(self, res: ActionResult, states) -> ActionResult | None:
-        """Clear the recorded `states` in order, stopping at the first record that cannot be
-        removed: that step's `_uncleared` result, or None when every one is cleared (or was not
-        recorded)."""
-        for state in states:
-            if (err := self._incomplete_clear(state)):
-                return self._uncleared(res, state, err)
-        return None
-
     def _uncleared(self, res: ActionResult, state: str, cause: str) -> ActionResult:
         """The result of a step that succeeded but could not remove its state record: not a
         success — `status` keeps showing `state`, so the operator removes the record by hand."""
@@ -1692,13 +1665,14 @@ class SelfUpdateOpsMixin:
                             what: str) -> tuple[str, list, dict]:
         """`(summary, next_commands, data)` of an update that ended in a named state (both
         self-update paths; the result is ok=False either way). Recorded: the state, its word and
-        its one command. NOT recorded: no state exists for `status` or the command to find, so
+        its one command. NOT recorded (the write failed, or a record nobody can read stands there): so
         the result is recovery-required — the cause, where the checkout is, and what to run by
         hand: for a failed venv sync the sync AND the unit refresh it skipped, in that order
         (without the record `--apply` resumes them only when the update changed the version
         number, `selfupdate.venv_unsynced`; otherwise it finds the checkout current and does
         nothing)."""
-        err = self._incomplete_mark(state, what)
+        kept = self.self_update_incomplete()[0] == "recovery-required"      # unknown evidence is never replaced
+        err = "the one there cannot be read and stays" if kept else self._incomplete_mark(state, what)
         if not err:
             cmd = self._INCOMPLETE_REMEDY[state]
             return (self._with_cleanup_note(
@@ -1708,18 +1682,21 @@ class SelfUpdateOpsMixin:
                 if state == "venv-unsynced" else [self._INCOMPLETE_REMEDY[state]])
         how = (f"Resolve it by hand, in this order: {cmds[0]}; then {cmds[1]} (the unit refresh "
                "this update skipped)" if state == "venv-unsynced" else f"Resolve it with: {cmds[0]}")
+        if kept:
+            how += f". Then remove {self._incomplete_path()}"
         head = res.data.get("new_head_short") or "the new version"
         return (self._with_cleanup_note(
                     res, f"recovery-required: the update was applied, but {what}; the "
-                         f"self-update state record could not be written ({err}), so "
-                         f"`lhpc status` cannot show it. The checkout is at "
-                         f"{head}. {how}."),
+                         f"self-update state record could not be written ({err})"
+                         + ("" if kept else ", so `lhpc status` cannot show it")
+                         + f". The checkout is at {head}. {how}."),
                 cmds, {"state_record_error": err})
 
     def _units_stale_outcome(self, res: ActionResult, detail: str) -> tuple[str, list, dict]:
         from .updater_units import boot_restore_effect
         return self._incomplete_outcome(res, "units-stale", "the managed systemd units could NOT be "
-                                        f"refreshed ({detail}); {boot_restore_effect(detail)}")
+                                        f"refreshed ({detail}); "
+                                        + boot_restore_effect(detail if detail.startswith(self._UNITS_CHECKED) else ""))
 
     def _resumes_sync(self, res: ActionResult) -> bool:
         """An apply that found the checkout current while `venv-unsynced` is recorded — or while

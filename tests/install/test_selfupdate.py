@@ -943,7 +943,8 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
                         lambda self, *, restart=True: ActionResult(True, "repaired"))
     rec = svc._incomplete_path()
     rec.parent.mkdir(parents=True, exist_ok=True)
-    rec.write_text(json.dumps({"state": "units-stale", "detail": "x"}))
+    state = "venv-unsynced" if path == "apply" else "units-stale"      # each step clears its own
+    rec.write_text(json.dumps({"state": state, "detail": "x"}))
     real = runtime_fs.unlink
 
     def refused(paths, p, *a, **kw):
@@ -955,7 +956,7 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
          else svc.self_update_repair_integration(restart=False))
     assert r.ok is False and r.summary.startswith("recovery-required:"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
     assert "Read-only file system" in r.summary and str(rec) in " ".join(r.details), r
-    assert svc.self_update_incomplete()[0] == "units-stale"
+    assert svc.self_update_incomplete()[0] == state
 
 
 def test_the_repair_does_not_clear_venv_unsynced(op_svc, monkeypatch):
