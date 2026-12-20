@@ -52,10 +52,9 @@ SPI_SHARED_WARNING = ("daemon 433 and meshtastic 868 share one SPI bus; transmit
 
 
 def _daemon_presence(cmdlines) -> str:
-    """"none" | "some" | "indeterminate" from ONE process-table snapshot. An empty table is
-    indeterminate (`cmdlines()` returns {} when /proc cannot be listed; a readable /proc always
-    holds the caller). Any argv token whose basename is `loraham_daemon` is some daemon, whatever
-    its `--radio` and whatever argv[0] is (a wrapper)."""
+    """Whether a process table shows a daemon: "none", "some" or "indeterminate". An empty table is indeterminate: it is
+    the answer when /proc cannot be listed. Any argument counts whose basename is `loraham_daemon`, as a wrapper can
+    stand before it."""
     import posixpath
     if not cmdlines:
         return "indeterminate"
@@ -68,22 +67,13 @@ def _daemon_presence(cmdlines) -> str:
 class LifecycleOpsMixin:
 
     def _band_limited_running(self, snap, conservative: bool = False):
-        """(limited_fn, running_components, running_ids) with each running component's
-        `loraham.radio.<band>` claims restricted to the band(s) it ACTUALLY uses — the daemon to
-        the bands it currently serves, a band-switchable app to its effective band, a fixed-band
-        app to its band. So a daemon on 433 and meshtastic on 868 are NOT seen as one radio.
+        """(limited_fn, running_components, running_ids): the running components with their radio claims limited to the
+        bands they use, so a daemon on 433 and meshtastic on 868 do not share a radio.
 
-        `conservative` selects what an unmarked multi-band owner claims, and the two callers
-        genuinely differ:
-          * DISPLAY (`_observed_conflicts`) -> False. Its declared band. Claiming both would
-            render false 433+868 conflicts for a stack that is plainly on one of them — a
-            reported bug, and a scary red banner is not a safety measure.
-          * ADMISSION (`_running_conflicts`) -> True. EVERY band it could be on, because
-            admitting a second exclusive owner onto a radio already in use is a real
-            collision. Unknown must cost a refusal, not a silent overlap.
-        """
-        # Daemon radio ownership is PROCESS topology (a dead CONF socket does not free the radio),
-        # not socket reachability.
+        `conservative` says what a multi-band component claims whose band is unknown. False, for the display: its
+        declared band, as claiming both would show conflicts that do not exist. True, for the admission of a start: each
+        band it can be on, as a second exclusive owner on a radio in use is a real collision."""
+        # The daemon holds its radio as a process, also with a dead CONF socket.
         served = self._daemon_claimed_bands()
 
         def limited(c, eff_bands):
@@ -113,14 +103,14 @@ class LifecycleOpsMixin:
         return limited, running, running_ids
 
     def _observed_conflicts(self, snap=None):
-        """Band-aware observed conflicts (both running, radio claims limited to each one's band; per radio: apart)."""
+        """The conflicts between running components, per band and per radio."""
         snap = snap if snap is not None else self.build_snapshot()
         _, running, running_ids = self._band_limited_running(snap)
         return [c for c in resources_mod.interpret_conflicts(self._keyed(running), running_ids, lambda b: radio_start.radio_name(self._paths, b)) if c.observed and not instances.apart(self, c)]
 
     def _keyed(self, running, inst=None) -> list:
-        """`running` with each templated claim keyed per instance (DEC-W351): by its running instances; one no instance
-        tells (no record, no token) keeps its declared key and, against a start of `inst`, holds that one's (fail-safe)."""
+        """`running` with each templated claim under the keys of its running instances. A claim that no instance tells
+        keeps its declared key and also holds the key of `inst`, so it blocks that start."""
         def keys(c, r):
             ks = instances.running_claim_keys(self, self.stack_of(c.id), c, r) if r.key_template else {r.key}
             return ks | {instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst))} \
@@ -128,20 +118,18 @@ class LifecycleOpsMixin:
         return [dataclasses.replace(c, resources=tuple(dataclasses.replace(r, key=k) for r in c.resources for k in keys(c, r))) for c in running]
 
     def observed_conflicts(self, snap=None):
-        """PUBLIC read-only band-aware observed conflicts, every UI's one source (CLI status, doctor, /stacks, /stacks/<id>):
-        never a false 433/868 conflict (a daemon serving only 433 vs a direct-radio owner on 868)."""
+        """The conflicts between running components for the web pages, per band and per radio."""
         return self._observed_conflicts(snap)
 
     def _running_conflicts(self, comp, band: str = "", inst=None) -> list[str]:
-        """Observed conflicts that would block starting `comp` (as `inst`) now: radio claims by the band each side uses
-        (868 vs a 433-only daemon: none) and per radio (off_radio); a templated claim per instance (_keyed)."""
+        """The conflicts that block a start of `comp` as `inst` now: radio claims by the band each side uses and by
+        radio, a templated claim by instance."""
         limited, running, running_ids = self._band_limited_running(self.build_snapshot(), conservative=True)  # blocks: every band
         target = limited(comp, {band} if band else set())
-        based = instances.with_bases(self, self.stack_of(comp.id), inst)          # DEC-W384ac: its saved ports
+        based = instances.with_bases(self, self.stack_of(comp.id), inst)          # its saved ports
         target = dataclasses.replace(target, resources=tuple(dataclasses.replace(r, key=instances.claim_key(r, based)) for r in target.resources))
         conflicts = resources_mod.interpret_conflicts([*self._keyed(instances.off_radio(self, running, inst), inst), target], running_ids | {comp.id}, lambda b: radio_start.radio_name(self._paths, b))
-        # Advisory conflicts (e.g. the Companion client slot) never block a start: arbitration is at runtime (the WebUI
-        # yields to a running CLI via a lock), so admission lets it through; observed_conflicts() shows them (banner).
+        # An advisory conflict (the Companion client slot) does not block a start: the two sides arbitrate at run time.
         return [f"{c.message}; {instances.way_out(self, next(h for h in c.holders if h != comp.id), c.resource_key, band, commands.own_rid(inst))}"
                 for c in conflicts if comp.id in c.holders and c.observed and not c.advisory]
 
@@ -159,14 +147,12 @@ class LifecycleOpsMixin:
         return _meshcore_mode.start_refusal(self, target, inst)      # the rules: meshcore_mode.py
 
     def _ready_endpoints_present(self, comp, inst=None) -> tuple[bool, list[str]]:
-        """Probe a component's `ready = true` endpoints (bounded). Returns
-        (all_present, evidence-lines). Only endpoints explicitly marked ready
-        participate — reference/client/data endpoints never gate."""
+        """(all present, evidence lines) of the component's `ready = true` endpoints, probed until they are up or its
+        time is over."""
         from . import meshcore_mode as _mm
         from .probes.endpoints import tcp_endpoint_present
         from .probes.unixsock import probe_socket
-        # The MeshCore node's ready endpoints depend on its mode (5000 in chat modes, 8000 in
-        # repeater modes) — the SAME selection ongoing status applies.
+        # The MeshCore node's ready endpoints depend on its mode.
         ready = [e for e in instances.endpoints_for(_mm.expected_endpoints(comp, self.meshcore_mode(inst)),
                                                     instances.with_bases(self, self.stack_of(comp.id), inst)) if e.ready]
         if not ready:
@@ -175,16 +161,14 @@ class LifecycleOpsMixin:
             ev, ok_all = [], True
             for e in ready:
                 if e.kind == "tcp":
-                    # Host/family-aware: a wrong-family/host listener on the same port
-                    # does NOT satisfy readiness.
+                    # A listener on the same port with another host or address family is not this endpoint.
                     present, line = tcp_endpoint_present(self._system, e.address)
                     ev.append(line)
                 elif getattr(e, "external", False):
-                    # External endpoints are observe-only and NEVER gate readiness.
+                    # An external socket or path is only observed.
                     continue
                 else:
-                    # A RELATIVE unix/path endpoint address is runtime-root-relative —
-                    # contained by construction.
+                    # A relative address is below the runtime folder.
                     addr = e.address
                     if not Path(addr).is_absolute():
                         try:
@@ -192,8 +176,7 @@ class LifecycleOpsMixin:
                         except PathContainmentError:
                             addr = ""
                     if not addr or not self._paths.contains(Path(addr)):
-                        # A ready endpoint must be runtime-contained unless explicitly
-                        # external — an outside-root endpoint can never gate.
+                        # Outside the runtime folder it never counts as present.
                         present = False
                         ev.append(f"{e.address}: rejected (outside the lhpc runtime folder)")
                     elif e.kind == "unix":
@@ -204,10 +187,7 @@ class LifecycleOpsMixin:
                         ev.append(f"{addr}: {'present' if present else 'absent'}")
                 ok_all = ok_all and present
             return ok_all, ev
-        # A slow-booting app (e.g. a Python node that imports heavy libs before opening its
-        # port) can need longer than the global default to become ready. Honour a
-        # per-component `readiness_timeout` override when set, so one slow component gets a
-        # longer window WITHOUT lengthening every other component's start-failure latency.
+        # A component that boots slowly sets its own `readiness_timeout`.
         budget = getattr(comp, "readiness_timeout", 0.0) or self.ENDPOINT_VERIFY_TIMEOUT_S
         waited = 0.0
         while True:
@@ -218,16 +198,13 @@ class LifecycleOpsMixin:
             waited += self.ENDPOINT_VERIFY_POLL_S
 
     def _radio_not_ready_hint(self, band: str) -> str:
-        """Why a reachable daemon can report RADIO=FAILED, ordered by what we can actually observe.
-        Bounded and GET-safe: one snapshot read, no subprocess."""
+        """Why a reachable daemon can report RADIO=FAILED: the other running components on the radio hardware, else the
+        module itself."""
         from .model import ResourceKind
         try:
             snap = self.build_snapshot()
-            # Anything LIVE that drives the radio hardware itself — the SPI bus or a band — except
-            # the daemon. meshtasticd is the real-world case: it claims the BAND (not the bus), so a
-            # bus-only test would miss exactly the process that matters. DEGRADED counts as live:
-            # the process is running with an endpoint/readiness missing, and it still holds the
-            # hardware — the same rule every other ownership path here applies.
+            # What runs and claims the SPI bus or a band, except the daemon. DEGRADED counts: the process still holds
+            # the hardware.
             hw = (ResourceKind.SPI_BUS, ResourceKind.RADIO_BAND)
             spi_users = sorted({
                 c.id for s in snap.stacks for c in s.stack.components
@@ -245,12 +222,8 @@ class LifecycleOpsMixin:
                 "worked before, POWER-CYCLE the Pi — a wedged RF front-end survives a warm reboot")
 
     def _conflicting_service_hint(self, comp) -> str:
-        """When a component declares an `absent_file` requirement (a must-not-run systemd unit) yet a
-        start still reached readiness-failure, the unit can be ACTIVE without being ENABLED — its
-        wants-symlink is absent, so `missing_requirements` let start proceed, but the running root
-        service still holds the shared radio. Probe `systemctl is-active` for the derived unit and, if
-        up, name it as the likely cause with the copyable disable command. Bounded; returns "" when
-        nothing conflicting is active (or systemctl is unavailable), so it only ever ADDS signal."""
+        """The likely cause of a failed readiness, for its message: a systemd unit that must be absent (`absent_file`)
+        is active; else "". A unit can be active without being enabled, which the requirements check does not see."""
         for req in comp.requires:
             if not req.absent_file:
                 continue
@@ -263,12 +236,8 @@ class LifecycleOpsMixin:
         return ""
 
     def run_blockers(self, target: str, band: str = "", radio: str = "", inst=None) -> list[dict]:
-        """REAL resource conflicts only: exclusive/provider resources this run would
-        use that a RUNNING component of another stack is *actually* using. Radio
-        bands are matched by the band each side really uses (a multi-band stack on
-        868 does not block another stack on 433; the daemon only conflicts on the
-        bands it currently serves). A daemon start's bands come from its REQUESTED radio
-        mode (`radio`), not its empty `Component.band`."""
+        """The resource conflicts that block a start of `target`: what its run order claims and a running component
+        outside it holds. Radio bands count as each side uses them: a stack on 868 does not block one on 433."""
         order = self._run_order(target, inst)
         if not order:
             return []
@@ -276,13 +245,9 @@ class LifecycleOpsMixin:
         target_stack = self.stack_of(target)
         target_is_daemon = bool(target_stack and self.stack(target_stack)
                                 and self.stack(target_stack).main == self.DAEMON_ID)
-        # Bands this run actually uses (band-aware + daemon-radio-aware).
         needed_bands = self._operation_bands(target, band, radio, "start")
-        # Non-radio exclusive/provider claims (ports, sockets, …) + only the radio
-        # band(s) the run really needs.
-        # An ADVISORY claim never blocks (model.Resource.advisory): the conflict is shown, and the
-        # sides arbitrate at runtime — e.g. the MeshCore WebUI yields the node's one Companion slot
-        # to a running meshcore-cli. Advisory on EITHER side is enough, as in interpret_conflicts.
+        # The exclusive and provider claims; the radio bands follow below. An advisory claim does not block: the
+        # conflict is shown, and the two sides arbitrate at run time.
         claims: dict[str, str] = {}
         for _, c in order:
             for r in c.resources:
@@ -290,32 +255,28 @@ class LifecycleOpsMixin:
                     continue
                 if (r.mode in (ResourceMode.EXCLUSIVE, ResourceMode.PROVIDER)
                         and not r.key.startswith("loraham.radio.")):
-                    claims[instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst))] = c.id   # 7a
+                    claims[instances.claim_key(r, instances.with_bases(self, self.stack_of(c.id), inst))] = c.id
         for b in needed_bands:
             claims.setdefault(resources_mod.radio_claim(b), target)
-        # The GPS receiver is a DYNAMIC claim (which device, if any, comes from the resolved
-        # plan — not from a static manifest resource). It must be in the CONFLICT set and not
-        # only the lock set: the lock is released when the start completes, so locks alone let
-        # a second stack start afterwards and open the same receiver.
+        # The GPS receiver is in no manifest claim: the resolved plan names the device. The lock alone does not protect
+        # it: it ends with the start, and a second stack would then open the same receiver.
         _gps_key = self._gps_device_claim(target, inst)
         if _gps_key:
             claims.setdefault(_gps_key, target)
 
         snap = self.build_snapshot()
-        # Daemon radio ownership is PROCESS topology (a dead CONF socket does not free the radio),
-        # not socket reachability.
+        # The daemon holds its radio as a process, also with a dead CONF socket.
         served = self._daemon_claimed_bands()
         blockers, seen = [], set()
-        elsewhere = instances.elsewhere(self, commands.own_rid(inst))     # K6: one app stack per radio
+        elsewhere = instances.elsewhere(self, commands.own_rid(inst))     # one app stack per radio
 
         def add(stack_id, holder, resource, rid=""):
             key = (stack_id, resource)
             if key not in seen:
                 seen.add(key)
-                # The radio band a held `loraham.radio.<band>` is on, so a daemon holder can be
-                # stopped (and named) per band; "" for any other resource.
+                # The band of a radio claim, so that a daemon holder can be stopped per band; "" for another resource.
                 rband = resources_mod.radio_band(resource) if resource.startswith("loraham.radio.") else ""
-                name = resources_mod.claim_name(resource, lambda b: radio_start.radio_name(self._paths, b))   # W4-2: the radio by its id
+                name = resources_mod.claim_name(resource, lambda b: radio_start.radio_name(self._paths, b))   # the radio by its id
                 blockers.append({"resource": name, "holder": holder, "holder_stack": stack_id, "band": rband,
                                  **({"rid": rid} if rid else {})})     # a same-radio holder: the radio it shares
 
@@ -332,20 +293,12 @@ class LifecycleOpsMixin:
                 if c.id == self.DAEMON_ID:
                     active = served
                 elif multi:
-                    active = self._live_bands(sid, c.band)   # actual band, else ALL of them
+                    active = self._live_bands(sid, c.band)   # its running band, else each one it can be on
                 else:
                     active = {c.band} if c.band else set()
-                # A RUNNING GPS consumer holds its receiver for as long as it runs, and that
-                # claim exists nowhere in the manifest — derive it, or the second stack sees no
-                # holder and opens the device too.
-                #
-                # From the LIVE COMPONENT, never from its owner stack: the stack's claim is
-                # derived from the run order a FUTURE start would use, which is not what is
-                # running now. With `autostart_sideband` off, a directly started Sideband is
-                # reading the receiver while `reticulum`'s prospective order is just `rns` — so
-                # the stack claim was empty and MeshCom was admitted onto the same device the
-                # moment Sideband's start lock was released. Turning that autostart off while
-                # Sideband ran did the same thing to an already-running reader.
+                # A running GPS consumer holds its receiver, which no manifest claim tells. The component is asked, not
+                # its stack: a stack's claim follows the run order of its next start, which can lack a component that
+                # was started by name (Sideband).
                 if sid != target_stack:
                     _owner_gps = (self._gps_device_claim(c.id, on=True) if (ri := instances.running_insts(self, sid)) is None
                                   else next((k for i in ri if (k := self._gps_device_claim(c.id, i))), ""))   # unknown: a GPS user
@@ -358,13 +311,11 @@ class LifecycleOpsMixin:
                         rb = resources_mod.radio_band(r.key)
                         if rb in active and resources_mod.radio_claim(rb) in claims and not on_other_radio:
                             add(sid, c.id, resources_mod.radio_claim(rb))
-                    else:                              # G1-C7 B5: a running instance's derived key too
+                    else:                              # a running instance's derived key too
                         [add(sid, c.id, k) for k in sorted(instances.running_claim_keys(self, sid, c, r) & claims.keys())]
-                # same-frequency rule: another APP stack competing for a band we need. Exclude the
-                # daemon STACK (it provides the radio). Also skip it entirely when the TARGET is the
-                # daemon: its own dependent clients are consumers of the radio it provides, not
-                # competitors — a real competitor (a direct-radio EXCLUSIVE owner like meshtastic)
-                # is already caught by the exclusive-claim check above.
+                # Another app stack on a band this start needs, the daemon's aside, as it provides the radio. Not for a
+                # start of the daemon: its clients use the radio it provides, and a stack that drives the radio itself
+                # is caught by its claim above.
                 comp_bands = (self._live_bands(sid, c.band) if multi
                               else ({c.band} if c.band else set()))
                 if (not target_is_daemon and sid != target_stack
@@ -375,10 +326,9 @@ class LifecycleOpsMixin:
         return blockers
 
     def _spi_shared_warning(self, target: str, band: str = "", radio: str = "", inst=None) -> str | None:
-        """The maintainer's "allow, but warn" for the one shared-SPI pair LHPC admits
-        (docs/architecture.md, SPI policy): the daemon on 433 beside a component that drives the
-        bus WITHOUT the daemon's spi0.lock (claims `spi.bus.0.unlocked`, not `spi.bus.0`:
-        meshtasticd) on 868. Both directions: this start brings one side up while the other runs."""
+        """SPI_SHARED_WARNING for the one shared-SPI pair LHPC admits (docs/architecture.md, SPI policy), else None: the
+        daemon on 433 beside a component that drives the bus without the daemon's spi0.lock (meshtasticd) on 868. Either
+        side can be the one that starts."""
         def unlocked(c):
             keys = {r.key for r in c.resources}
             return "spi.bus.0.unlocked" in keys and "spi.bus.0" not in keys
@@ -396,10 +346,8 @@ class LifecycleOpsMixin:
         return None
 
     def hardware_block(self, target: str, inst=None) -> str:
-        """A reason string when the hardware list has no enabled radio (S2) and this stack needs a radio, else "".
-        A fresh install has no list — the daemon must not start until a radio is added on the Hardware page. The
-        daemon itself and any band-declaring stack are gated; a stack that needs no radio is not. Remedy = add a
-        radio, not stop a holder."""
+        """Why `target` cannot start without a radio in the hardware list: it has no enabled one, or does not load. ""
+        when it has one or the target needs none."""
         if self.hardware_configured():
             return ""
         order = self._run_order(target, inst)
@@ -414,10 +362,8 @@ class LifecycleOpsMixin:
         return f"{why} — add a radio on the Hardware page before starting a radio stack"
 
     def radio_mode_block(self, target: str, inst=None) -> str:
-        """A reason string when the hardware list has no enabled radio on ANY band this stack can use, else "" (S2).
-        A band-switchable stack stays available if ANY of its bands is on the list (uses the RAW declared
-        component bands, not the list-narrowed `stack_bands`). This is NOT a resource conflict — the
-        remedy is to add a radio, not stop a holder."""
+        """Why no radio of the hardware list is on a band this stack can use, else "". It reads the declared bands, as
+        `stack_bands` keeps only those of the list."""
         order = self._run_order(target, inst)
         if not order:
             return ""
@@ -431,28 +377,20 @@ class LifecycleOpsMixin:
         return ""
 
     def _start_static_refusal(self, target: str, op: str, inst):
-        """The start refusals that do not depend on whether the target runs (runtime root,
-        hardware, GPS, the hardware list), or None — so a restart takes them BEFORE its stop, with the
-        same wording as the start."""
+        """The start refusals that do not depend on whether the target runs, or None: a restart takes them before its
+        stop."""
         if not self._paths.runtime_root_exists:
             return ActionResult(False, "Runtime root not bootstrapped.",
                                 next_commands=["lhpc bootstrap"])
-        # Hardware not configured: a fresh box has no radio board selected, so the daemon (and any
-        # radio stack) must refuse to start until the operator picks one. Checked BEFORE band checks.
         hw_block = self.hardware_block(target, inst)
         if hw_block:
             return ActionResult(False, f"Cannot {op} '{target}': {hw_block}",
                                 next_commands=["lhpc hardware"])
-        # GPS admission — BEFORE any lock is taken, so the plan that decides run order, claims
-        # and config rendering is the same one validated here. A direct-NMEA source is the case
-        # that fails intermittently rather than cleanly (two readers on one receiver), so it is
-        # refused up front rather than discovered as flaky position later.
+        # Two readers on one receiver fail only now and then, so a GPS source the stack cannot use is refused here.
         gps_block, gps_next = self.gps_block(target, inst)
         if gps_block:
             return ActionResult(False, f"Cannot {op} '{target}': {gps_block}",
                                 next_commands=gps_next or ["lhpc gps"])
-        # Radio-mode availability: a stack whose every band is excluded by the current mode cannot
-        # run (remedy = change the mode, not stop a holder). Refused for both dry-run and apply.
         rm_block = self.radio_mode_block(target, inst)
         if rm_block:
             return ActionResult(False, f"Cannot {op} '{target}': {rm_block}",
@@ -464,18 +402,13 @@ class LifecycleOpsMixin:
               band: str = "", auto_install_ctx=None, *,
               _before_start_locked=None, _operator: bool = True, _ensured: bool = False,
               position: dict | None = None, position_note: str = "", inst=None) -> ActionResult:
-        """Public, LOCKED entry — acquires the full lifecycle lock bundle (incl. owners when stop_owners) so a DIRECT call gets the same coordination as CLI/web.
-        A start runs EXACTLY the saved configuration: there are no per-launch values (Settings is the only place configuration changes). The plan (`apply=False`) and the apply take
-        every decision alike, identity enforcement included, so a refused start is known before anything is queued or mutated.
+        """Start `target` with its saved configuration, or plan it with `apply=False`. The apply holds the lifecycle
+        locks, with `stop_owners` also those of the stacks it stops. The plan takes the apply's identity and MeshCore
+        position decisions.
 
-        `_before_start_locked` (PRIVATE, keyword-only; ordinary CLI/web callers pass None) is the
-        boot-restore claim hook: invoked ONLY on the apply path, AFTER admission +
-        config-stability + the lifecycle/resource bundle are all held and BEFORE any mutation
-        (incl. the feed clear) — it revalidates the restore evidence and durably journals the
-        attempt; returning an ActionResult cancels the start (only a first-start save precedes it). It must
-        never be routed through ambient/thread-local state (Waitress shares this service across
-        threads). Lock order (admission → config → lifecycle) is enforced by
-        test_hook_runs_after_every_lock_before_any_mutation (tests/test_boot_restore.py)."""
+        `_before_start_locked` is the hook of boot restore and of the detached web job: called on an apply with every
+        lock held, before the launch. An ActionResult it returns cancels the start; a first-start save stays. It is an
+        argument, not state on this service, as threads share the service."""
         band, _why = instances.radio_band(self, target, inst, band)
         if _why or (_r := self._controller_refusal(target)) is not None:
             return ActionResult(False, f"Refusing to start: {_why}") if _why else _r
@@ -483,7 +416,7 @@ class LifecycleOpsMixin:
             return _r
         if (_r := self._meshcore_mode_refusal(target, inst)) is not None:
             return _r
-        with (instances.first_start(self, self._owner_stack_id(target), inst, apply) if not _ensured  # plan MT v6 §3.3
+        with (instances.first_start(self, self._owner_stack_id(target), inst, apply) if not _ensured
               else contextlib.nullcontext()) as _r:                     # (a restart's start: taken at its entry)
             return _r or self._start_entry(target, apply, stop_owners, band, auto_install_ctx, _before_start_locked,
                                            _operator, _ensured, position, position_note, inst)
@@ -500,39 +433,33 @@ class LifecycleOpsMixin:
                 return ActionResult(False, f"Refusing to start '{target}': {ctx_err}")
         if (_bref := self.band_refusal(target, band, "start")) is not None:
             return _bref            # plan and apply take the SAME decision on an explicit band
-        slot0 = inst is None and self._owner_stack(target) is not None and not self._is_daemon_target(target)   # v6
+        slot0 = inst is None and self._owner_stack(target) is not None and not self._is_daemon_target(target)
         if not apply:
             inst = instances.copy_of(self, self._owner_stack_id(target), band=band)[0] if slot0 else inst   # advisory
-            # The plan takes the apply's outer decision (identity, MeshCore position) at the same
-            # point and in the same order, so a start the apply would refuse never plans "ok".
+            # The apply's identity and MeshCore position decisions, in its order.
             _ob = self.operation_band(target, band)
             _order, _radio = self._order_radio(target, _ob, inst)
             if (_r := self._start_outer_refusal(target, _order, _ob, _radio, position,
                                                 position_note, inst)[0]) is not None:
                 return _r
             return self._start_impl(target, apply=False, stop_owners=stop_owners, band=band, inst=inst)
-        # The guards: admission FIRST (outside the config-stability guard and before every mutation, so a start refused
-        # by a pending self-update/uninstall changes NOTHING), then config stability, then the lifecycle/resource bundle.
+        # The lock order: admission, config stability, the lifecycle locks.
         try:
             with self._admit_and_acquire_guards("start", target, band, stop_owners,
                                                 _ensured, inst=inst) as (_op_band, _order, _radio):
-                inst = instances.copy_of(self, self._owner_stack_id(target), band=_op_band)[0] if slot0 else inst   # G1-C45
-                # The outer recheck under every lock: identity enforcement
-                # FIRST, then the MeshCore position snapshot (the one position decision of this
-                # start, passed down rather than re-queried, so a restart asks exactly once) —
-                # before the boot-restore claim, the feed clearing and any other mutation.
+                inst = instances.copy_of(self, self._owner_stack_id(target), band=_op_band)[0] if slot0 else inst
+                # The identity, then the MeshCore position, under every lock and before the launch. The position is
+                # passed down, so it is decided once.
                 _r, position, _pos_note = self._start_outer_refusal(
                     target, _order, _op_band, _radio, position, position_note, inst)
                 if _r is not None:
                     return _r
-                # BOOT-RESTORE CLAIM HOOK: every lock held, nothing mutated yet but a first-start
-                # save (MT v6 §3.3). A refusal cancels the start.
+                # Every lock is held and nothing is launched yet.
                 if _before_start_locked is not None:
                     _hook_refusal = _before_start_locked()
                     if _hook_refusal is not None:
                         return _hook_refusal
-                # The launch's five phases (`_start_coordinator`), on the IMMUTABLE resolved
-                # band — never the raw argument a marker change could re-resolve differently.
+                # On the resolved band: the argument as given could resolve to another one after a marker change.
                 _res = self._start_impl(target, apply=True, stop_owners=stop_owners,
                                         band=_op_band, position=position, position_note=_pos_note, inst=inst)
                 # The operator's stop intent, from the launch's result.
@@ -544,23 +471,19 @@ class LifecycleOpsMixin:
             return self._guard_refusal("start", target, exc)
 
     def _restart_ensure_band(self, target: str, band: str, inst=None) -> str:
-        """A restart's band, resolved under admission, after the openHop-file step that must run before
-        the restart's shared config-stability guard (`openhop_store.restart_ensure`)."""
+        """A restart's band, resolved under admission. The openHop file step comes first: it must run before the
+        restart's shared config guard."""
         _ohs.restart_ensure(self, target, inst)
         return self.operation_band(target, band)
 
     @contextlib.contextmanager
     def _admit_and_acquire_guards(self, op: str, target: str, band: str, stop_owners: bool, ensured: bool = False, inst=None):
-        """The guards of an applied start: task admission → config stability → the lifecycle/
-        resource bundle (LOCK ORDER), yielding `(op_band, order, radio)` resolved between them.
-        ONE effective band for the WHOLE operation, resolved ONCE under admission and never
-        recomputed (a dismiss of the interactive marker in a later window must not move it); ""
-        only for a bandless stack. The daemon's REQUESTED radio, read under config stability,
-        decides which bands the bundle covers. Raises what the guards raise
-        (`_guard_refusal` types it)."""
-        with self._admission_guard(op, instances.key(target, inst)):   # the copy
+        """The guards of an applied start, in lock order: admission, config stability, the lifecycle locks. Yields
+        `(op_band, order, radio)`. The band is resolved once, under admission: the dismissal of an interactive marker
+        cannot move it. The daemon's `radio`, read under config stability, decides which bands the locks cover."""
+        with self._admission_guard(op, instances.key(target, inst)):
             op_band = self.operation_band(target, band)
-            if not ensured:                              # issue #5: admitted, before the shared guard
+            if not ensured:                              # under admission, before the shared guard
                 _ohs.start_ensure(self, target, nested=bool(getattr(self._cfg_stable_state, "depth", 0)), inst=inst)
             with self._config_stable():
                 order, radio = self._order_radio(target, op_band, inst)
@@ -569,15 +492,9 @@ class LifecycleOpsMixin:
                     yield op_band, order, radio
 
     def _start_supersedes_stop_intent(self, target: str, res: ActionResult) -> bool:
-        """Whether an OPERATOR stack start ends a standing stop intent. A REFUSED start (nothing
-        launched) does not; a PARTIAL start (e.g. manual_required on an interactive component,
-        ok=False but components launched) does — the stack is running, a stale tombstone would
-        skip-and-prune it at the next boot. Only rows of the TARGET stack count (the daemon's
-        always-appended VERIFIED ensure row cleared the target's tombstone when nothing of the
-        target launched at all), and a component a FAILED start stopped again reads its stop
-        outcome (`_roll_back_start`), so it does not count either. An INTERNAL start
-        (auto-install's daemon ensure, `_operator=False`) is not asked: it must not clear an
-        operator's tombstone its paired internal stop never rewrites."""
+        """Whether an operator's start of a stack ends its standing stop intent: it succeeded, or it left a component of
+        the stack itself up. A partial start counts, as boot restore would else leave out a stack that runs. The
+        daemon's row does not, and a component that a failed start stopped again has its stop outcome."""
         return self.stack(target) is not None and (
             res.ok or any(r.action == "start" and r.outcome in
                           (Outcome.STARTED, Outcome.VERIFIED, Outcome.ALREADY_HEALTHY)
@@ -586,9 +503,8 @@ class LifecycleOpsMixin:
 
     @staticmethod
     def _guard_refusal(op: str, target: str, exc: BaseException) -> ActionResult:
-        """The typed refusal of a start/restart whose guard could not be taken or held, or whose guarded
-        body failed with an OSError/PathContainmentError (mapped to "configuration guard unavailable",
-        as before): a refused admission (typed `admission_blocked`), a busy lock or source-txn block."""
+        """The refusal for a guard that was not taken, and for an OSError or PathContainmentError from the guarded
+        body."""
         if isinstance(exc, AdmissionRefused):
             return admission_refusal(exc)
         if isinstance(exc, (OSError, PathContainmentError)):
@@ -600,10 +516,8 @@ class LifecycleOpsMixin:
     def _start_impl(self, target: str, apply: bool = False, stop_owners: bool = False,
                     band: str = "", position: dict | None = None,
                     position_note: str = "", inst=None) -> ActionResult:
-        """Applied starts run under the configuration-stability guard so saved config is a stable
-        snapshot from the first read through generation/launch/post-start — a direct/internal
-        apply=True call cannot skip it. Dry-run holds no long-lived guard. A guard/read failure is
-        a TYPED failure returned BEFORE any lifecycle side effect."""
+        """The start below the public entry. The apply holds the config guard here too, so a direct call cannot skip it;
+        a plan takes none."""
         if not apply:
             prep = self._prepare_from_fresh_evidence(target, band, stop_owners, position,
                                                      position_note, apply=False, inst=inst)
@@ -611,18 +525,14 @@ class LifecycleOpsMixin:
         try:
             return self._start_coordinator(target, stop_owners, band, position, position_note, inst)
         except (AdmissionRefused, SourceTxnBlocked, OSError, PathContainmentError) as exc:
-            # The config-stability guard itself busy (e.g. an auto-install run holds config
-            # EXCLUSIVE for its whole lifetime) — refused typed rather than hang or crash.
+            # The config guard is busy (an auto-install holds it exclusively), or a read failed.
             return self._guard_refusal("start", target, exc)
 
     def band_refusal(self, target: str, band: str, op: str):
-        """An EXPLICITLY requested band this box cannot serve — or that this stack cannot run on —
-        is a TYPED REFUSAL, never a silent remap (`--band 433` on 868-only hardware
-        planned and launched 868, and a daemon preview promised 433 while the launch clamped it to
-        868). Returns a refusal or None; a bandless request keeps resolving normally, and plan and
-        apply take this same decision because both go through the public entry."""
+        """The refusal of an explicit band that this box does not serve or the stack cannot run on, else None: it is not
+        replaced by another one."""
         if op == "stop":
-            return None    # a stop is never refused by its band (item 16: a shared band stops each radio's daemon)
+            return None    # a stop is never refused by its band
         if not band:
             return None
         active = self.radio_bands()
@@ -640,15 +550,9 @@ class LifecycleOpsMixin:
         return None
 
     def _launch_band_hint(self, target: str, band: str) -> str:
-        """THE band an operation actually applies to, resolved ONCE and shared by identity
-        enforcement, materialization, daemon-needs planning, lock/feed scoping and the
-        launch itself: the explicit band, else the band the stack is ALREADY running on,
-        else — for a stack whose GUI fallback is ACTIVE on this box — the band its
-        interactive marker was presented on (a Lite start on a second band must not have a bandless
-        second start judged/locked on the primary; Voice, the one such stack, is 433-only now), else
-        "" (the config resolver then falls back to the declared primary). A stale
-        interactive marker never overrides a usable desktop GTK main: the marker is only
-        consulted while `gui_fallback_active` says the fallback is what runs here."""
+        """The band that an operation on `target` applies to: `band`, else the one the stack runs on, else the one its
+        interactive marker names, else "" (the caller falls back to the declared primary). The marker is read only while
+        the terminal fallback of a GUI app is what runs here: a stale one must not override a usable desktop app."""
         sid = self.stack_of(target) or target
         got = band or self.launch_band(sid, "")
         if got:
@@ -659,13 +563,9 @@ class LifecycleOpsMixin:
         return ""
 
     def _gui_fallback_refusal(self, target: str, inst=None):
-        """PREFLIGHT for a DIRECT start of voice's terminal fallback (a non-main interactive
-        component whose stack main is gui_optional): refused before ANY side effect — the
-        boot hook, feed clearing, owner stops, daemon ensure and the already-healthy
-        shortcut all come later, and none of them may run for a target whose start can only
-        ever be refused. Guards the public entry AND the start PREPARE
-        (`_prepare_from_fresh_evidence`), so internal callers (restart, boot restore) are
-        covered too. Returns None for every other target."""
+        """The refusal of a direct start of a terminal fallback (an interactive component beside a `gui_optional` main),
+        else None: only a stack start writes the configuration it shares. The prepare takes it too, for the internal
+        callers."""
         if self.stack(target) is not None:
             return None
         for stack in self.stacks():
@@ -686,65 +586,41 @@ class LifecycleOpsMixin:
 
     def _start_coordinator(self, target: str, stop_owners: bool, band: str,
                            position: dict | None, position_note: str, inst=None) -> ActionResult:
-        """THE APPLIED START as its five phases in order. PHASE 1 here is the configuration-
-        stability guard, re-entrant: the public `start` already holds admission, config
-        stability and the lifecycle bundle; a direct `_start_impl` apply holds this one only.
-        Each destructive step, its precondition and its failure outcome:
-          * PREPARE (`_prepare_from_fresh_evidence`) itself calls no stop, spawn or config-file
-            generation (its firewall gate renders the FW-R8 apply script); it
-            refuses, or returns the already-healthy no-op, before any stop or spawn.
-          * EXECUTE (`_execute_start`): conflicting owners stopped (`stop_owners`) — one that
-            does not verify stopped refuses the start with nothing of the target launched; the
-            feed floor of its bands reset; then
-            the daemon ensure and, per component in run order, its gates, config files,
-            pre-steps / interactive marker, RF-log roll, spawn, readiness, post-start and
-            running-band marker. A component that fails its readiness, post-start or marker
-            check is stopped again on the spot (typed UNVERIFIED). An OSError or
-            PathContainmentError escaping it is a FAILED row, and what it launched is rolled
-            back like any failed start (`run` is the ledger it fills).
-          * VERIFY (`verify_start`) decides the outcome from the typed outcomes alone.
-          * A FAILED start rolls back what it launched (`_roll_back_start`).
-          * FINALIZE (`_finalize_start`) clears only the state this start satisfied.
-        Before this runs, the public `start` takes its guards, its outer recheck (identity,
-        MeshCore position) and the boot-restore claim."""
-        with self._config_stable():                                             # PHASE 1
+        """An applied start in its phases: prepare, execute, verify, the roll-back of a failed one, finalize. The config
+        guard is re-entrant: the public `start` holds it already, a direct `_start_impl` apply takes it here."""
+        with self._config_stable():
             prep = self._prepare_from_fresh_evidence(target, band, stop_owners, position,
-                                                     position_note, apply=True, inst=inst)  # PHASE 2
+                                                     position_note, apply=True, inst=inst)
             if isinstance(prep, ActionResult):
                 return prep                 # a refusal, or the already-healthy no-op
             run = StartRun(out=[], results=[], presented=set(), daemon_launched=set(),
                            life=self._lifecycle(), pre_marker=None)
             try:
-                stopped = self._execute_start(prep, run)                        # PHASE 3
+                stopped = self._execute_start(prep, run)
             except (OSError, PathContainmentError) as exc:
-                # An error after a launch: what the ledger holds is rolled back below, and the
-                # error is the failed row — never the bare guard refusal, which left it running.
+                # The error is the failed row, so what was launched before it is rolled back below.
                 run.results.append(CompResult(
                     component=prep.target, stack=prep.start_sid, action="start",
                     outcome=Outcome.FAILED, summary=f"the start stopped on an error: {exc}"))
                 run.out.append(f"  [failed] {prep.target}: the start stopped on an error ({exc})")
                 stopped = run
             if isinstance(stopped, ActionResult):
-                return stopped              # a conflicting owner did not verify stopped
+                return stopped              # refused: a conflicting owner still runs
             failed, required_manual = verify_start(prep, run.results,
-                                                   run.presented)               # PHASE 4
+                                                   run.presented)
             if failed:
-                # ROLL BACK (finding 64): a failed start stops again what IT launched — or a
-                # typed row names what stayed up and why. A start blocked only on a manual step
-                # (chat's TUI) is not failed and keeps its daemon up for the operator.
+                # A failed start stops what it launched, or a row names what stayed up. A start that only waits for a
+                # manual step (chat's TUI) is not failed and keeps its daemon.
                 run.out += self._roll_back_start(run.life, prep.order, run.results,
                                                  prep.cfg_band, run.daemon_launched, run.joined, inst=prep.inst)
-            return self._finalize_start(prep, run, failed, required_manual)       # PHASE 5
+            return self._finalize_start(prep, run, failed, required_manual)
 
     def _prepare_from_fresh_evidence(self, target: str, band: str, stop_owners: bool,
                                      position: dict | None, position_note: str, *,
                                      apply: bool, inst=None):
-        """PHASE 2 PREPARE: every input of the start resolved once from the saved configuration — on
-        the apply under the stability guard `_start_coordinator` takes first, on the plan (`_start_impl`,
-        `apply=False`) without it — and the launch's refusals, before its first stop or spawn: the
-        PreparedStart, or the ActionResult that ends the start here. The plan stops after the checks it
-        shares with the apply; the apply adds the already-healthy no-op and the preflight (firewall gate,
-        which renders the FW-R8 apply script; ambiguity; band owners unless `stop_owners`)."""
+        """Every input of the start, resolved once from the saved configuration, and the refusals before the first stop
+        or spawn: the PreparedStart, or the ActionResult that ends the start here. The apply adds the already-healthy
+        shortcut and the preflight; a plan takes them in `_start_preview`."""
         order = self._run_order(target, inst)
         if order is None:
             return ActionResult(False, f"Unknown stack or component '{target}'.",
@@ -755,38 +631,27 @@ class LifecycleOpsMixin:
             return _r
         if (_r := self._start_static_refusal(target, "start", inst)) is not None:
             return _r
-        # Band-switchable stack: resolve the chosen band (default = first allowed).
-        # An explicit band wins; otherwise inherit the band the stack is ALREADY running
-        # on, and only then fall back to the declared primary — otherwise starting an
-        # optional client (sideband) inside a stack running on 433 would resolve to the
-        # primary (868) and OVERWRITE the running-band marker, and the console would show,
-        # and configure, the wrong band for a live 433 node.
+        # An explicit band, else the one the stack runs on, else the declared primary. An optional client (sideband)
+        # started in a stack that runs on 433 must not resolve to the primary.
         cfg_band = self._config_band(target, self._launch_band_hint(target, band))
-        # The OPERATING band (what the radios actually do) is NOT the config-store band. The daemon
-        # has no per-band store, so `_config_band` flattens its concrete band to "" — and a start
-        # planned, locked and feed-cleared for 433 then asked the daemon for ALL active bands
-        # (`_ensure_daemon` received radio="" for `start daemon --band 433`). The two
-        # values are equal for every client stack; they differ only for the daemon, which is exactly
-        # the case this separation exists for.
+        # Not `cfg_band`: the daemon has no per-band config, so that is "" for it, and a daemon start on 433 would ask
+        # for all bands.
         op_band = self.operation_band(target, band)
-        _sid = self.stack_of(target) or target    # K5: an instance runs on its radio's band (the one-band rule is gone)
-        # K7 (DEC-W384h): fixed ports only (Reticulum's one node, W391): one instance at a time, by the running ones
+        _sid = self.stack_of(target) or target
+        # A stack with fixed ports only (Reticulum's one node) runs one instance at a time.
         _rid = commands.own_rid(inst)             # on the owner's own radio its live members are the same node
         _mine = {instances.key(_sid, commands.Instance(m)) for m in _rm.owner_members(self, _rid)} if _sid == _ri.STACK_ID else set()
         if (not self._is_daemon_target(_sid) and instances.fixed_ports_only(self.stack(_sid))
                 and (_run := [k for k in instances.running_keys(self, _sid) if k != instances.key(_sid, inst) and k not in _mine])
-                and not _rm.joining(self, inst)):                       # B5: a member joins the running node
+                and not _rm.joining(self, inst)):                       # a member joins the running node
             if _sid == _ri.STACK_ID and (_own := _rm.owner_record(self)) is not None and _rid:
                 return ActionResult(False, f"Reticulum runs on {_own['rid']}. Connect {_rid} to that node? (live, no restart) Restart "
                                            f"MeshChat afterwards to see {_rid} in its interfaces.", data={"connect": {"node": _own["rid"], "radio": _rid}},
                                     next_commands=[f"lhpc stack start {_sid}@{_rid} --join --yes"])
             return ActionResult(False, f"'{_sid}' runs one instance at a time (one node, fixed ports): {_run[0]} runs",
                                 next_commands=[f"lhpc stack stop {_run[0]} --yes"])
-        # The SAME rule, one stack removed: a chain member of ANOTHER stack already up on a
-        # different band. Checked on the band this start will ACTUALLY use (cfg_band), not only
-        # an explicitly requested one — the CLI has no band flag, so a bandless `lhpc stack
-        # start graywolf` resolves to the declared primary and must not bypass this gate into
-        # the cross-band state the rule exists to refuse.
+        # On the band this start will use, not only on an explicit one: a start without a band resolves to the primary,
+        # which the running chain need not be on.
         _dep_block = self._dep_band_block(target, order, band or cfg_band, inst)
         if _dep_block is not None:
             return _dep_block
@@ -794,34 +659,25 @@ class LifecycleOpsMixin:
         # The stack whose daemon params to apply once the daemon is up (a direct component target
         # resolves to its owning stack).
         start_sid = self._owner_stack_id(target)
-        # CALL/node enforcement on the SAVED configuration is `_start_outer_refusal`'s, taken before
-        # this prepare by the plan, the apply (under every lock) and the restart preflight.
         _id_band = self._launch_band_hint(target, band)
-        # The approved identity must actually LAUNCH: a licensed field that inherits the global
-        # operator callsign carries it as a launch value (never persisted) so argv/config-file
-        # rendering and post-steps use what enforcement just approved — on the launch band.
-        params, file_over = self._materialize_inherited_identity(target, _id_band, inst)   # 7f: an instance's own
-        # SAVED launch values the launch would reject refuse here too — plan and apply alike,
-        # before owner stops or config generation (a restart preflights the same check).
+        # An inherited operator callsign is a launch value and is not saved: the config files and the post-start get
+        # what the identity check approved.
+        params, file_over = self._materialize_inherited_identity(target, _id_band, inst)   # an instance's own
+        # Saved values that the launch would reject refuse here, before an owner is stopped or a config file is written.
         if (_cfg_err := self._saved_launch_refusal(target, band, "start", inst)) is not None:
             return _cfg_err
         prep = prepare_start(
             target=target, band=band, cfg_band=cfg_band, op_band=op_band, order=order,
             radio=radio, tx=tx, start_sid=start_sid, target_is_stack=self.stack(target) is not None,
             params=params, file_over=file_over, position=position, position_note=position_note,
-            stop_owners=stop_owners, inst=instances.with_bases(self, {s.id for s, _c in order}, inst))   # DEC-W384ac
+            stop_owners=stop_owners, inst=instances.with_bases(self, {s.id for s, _c in order}, inst))
         if not apply:
             return prep
-        # No-side-effect Start FIRST — BEFORE any owner handling: if EVERY requested component is
-        # already healthy, return ALREADY_HEALTHY immediately. Never run blockers for mutation,
-        # never stop owners (even with stop_owners=True), never launch/write config/apply params/
-        # CONF SET/touch markers for an already-healthy target.
-        if instances.already_healthy(self, target, order, radio, inst, cfg_band):  # 7c2: this instance's own
-            # Only components the health predicate actually JUDGED may be reported 'already running':
-            # a non-main interactive component was satisfied by its marker (its command was presented —
-            # nothing is running under lhpc), and a GUI-skipped gui_optional component is not runnable
-            # here at all. Fabricating ALREADY_HEALTHY for either is a lie; they are simply omitted
-            # (matching _all_components_healthy, which skipped them).
+        # Before the owners: a target that is healthy already stops nothing and launches nothing, also with
+        # `stop_owners`.
+        if instances.already_healthy(self, target, order, radio, inst, cfg_band):  # this instance's own
+            # Reported as running is only what the health check judged: an interactive component other than the main
+            # counts by its marker, and a GUI component that cannot run here is skipped.
             def _judged(stack, comp):
                 if comp.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE):
                     return False
@@ -838,15 +694,8 @@ class LifecycleOpsMixin:
                 + self._lifecycle().spi_running_warnings(order),
                 results=tuple(_hres), next_commands=[f"lhpc status {target}"])
 
-        # FW-R8 exposure gate: if the managed firewall is installed and this start would bind a
-        # non-loopback listener whose containment is not live-verified against the current saved
-        # intent, REFUSE before stopping owners, launching, or writing config — otherwise an
-        # externally reachable stack listener could come up with no verified firewall protecting
-        # it (the compatibility-mode hole). No-op when firewall integration is absent or nothing
-        # non-loopback is exposed; resolved from the ACTUAL launch plan (the saved config on the
-        # launch band). A component about to start must never SILENTLY inherit an AMBIGUOUS flat
-        # value either. Ownership check: if a needed resource is held by another running stack,
-        # either stop that stack first (stop_owners) or refuse and report it.
+        # The preflight, before an owner is stopped, a config file is written or anything is launched: the firewall
+        # gate, an ambiguous saved value and, without `stop_owners`, the running holders of a needed resource.
         if (_r := self._start_preflight_refusal(target, order, band, radio, "start",
                                                 check_blockers=not stop_owners,
                                                 render=True, inst=inst)) is not None:
@@ -854,9 +703,8 @@ class LifecycleOpsMixin:
         return prep
 
     def _start_preview(self, prep) -> ActionResult:
-        """The start PLAN from the prepared start: what the apply would do, per component, plus the apply's firewall
-        gate and ambiguity refusal behind its healthy shortcut and the running holders as `[conflict]` details.
-        Advisory only: the apply decides everything again under its own guards and never reads this result."""
+        """The start's plan: what the apply would do per component, its firewall gate and ambiguity refusal, and the
+        running holders as `[conflict]` details. The apply decides again under its own guards."""
         target, band, order, radio, tx, cfg_band = (prep.target, prep.band, prep.order,
                                                     prep.radio, prep.tx, prep.cfg_band)
         details = []
@@ -870,13 +718,11 @@ class LifecycleOpsMixin:
                     details.append(f"  [daemon] start/ensure --radio {served} ({skips} — skipped)"
                                    + (f", TXMODE={tx}" if tx else ""))
                 else:
-                    _r = commands.own_rid(prep.inst) if self._is_daemon_target(target) else ""   # K8d: one radio's daemon
+                    _r = commands.own_rid(prep.inst) if self._is_daemon_target(target) else ""   # one radio's daemon
                     _on = f"{radio_start.daemon_radio(self, _r)[1]} --id {_r}" if _r else (radio or "all bands")
                     details.append(f"  [daemon] start/ensure --radio {_on}" + (f", TXMODE={tx}" if tx else ""))
             elif comp.interactive:
-                # The PLAN obeys the same fallback policy as the apply path: where the
-                # GUI main is usable, voice's terminal variant is not offered — neither
-                # the CLI plan nor the web may render its command.
+                # As on the apply: the terminal variant is offered only where the GUI main cannot run.
                 _st = self.stack_of(comp.id)
                 _stk = self.stack(_st) if _st else None
                 _m = (next((c for c in _stk.components if c.id == _stk.main), None)
@@ -901,15 +747,12 @@ class LifecycleOpsMixin:
             elif comp.gui_optional and (
                     comp.id in self.gui_unavailable_components(_stack)
                     or (self.needs_display(comp) and not self.display_available())):
-                # The apply types this component SKIPPED (no GUI toolkit or no display) —
-                # the same predicate the already-healthy check uses — so the plan must not
-                # promise to start it.
+                # The apply skips it too: no GUI toolkit or no display.
                 details.append(f"  [skip] {comp.id}: GUI component — not applicable on this "
                                "box (no graphical toolkit or display)")
             else:
                 details.append(f"  [start] {comp.id} (band {cfg_band or comp.band or '-'})")
-        # The apply's firewall gate and ambiguity refusal, behind the apply's own healthy
-        # shortcut; blockers stay plan details (the web's owner-confirm flow reads them).
+        # Behind the apply's healthy shortcut. The holders stay plan details: the web's confirm step reads them.
         if not instances.already_healthy(self, target, order, radio, prep.inst, cfg_band) and (
                 _r := self._start_preflight_refusal(target, order, band, radio, "start",
                                                     check_blockers=False,
@@ -929,20 +772,15 @@ class LifecycleOpsMixin:
                                   "commands": cmds})
 
     def _execute_start(self, prep, run):
-        """PHASE 3 EXECUTE in explicit order: conflicting owners stopped (`stop_owners`; one that
-        does not verify stopped refuses here, before anything of the target runs), the feed floor
-        of the start's bands reset, the process observation taken, then per component in run order its gates (typed BLOCKED / SKIPPED /
-        MANUAL_REQUIRED), config files, pre-steps / interactive marker, RF-log roll, spawn — each
-        spawn followed at once by its readiness, post-start and running-band checks, a failed one
-        stopping that launch again (typed UNVERIFIED) — and last the stale interactive markers of
-        other stacks cleared. Fills `run` (the coordinator's ledger, so a launch an error cuts short
-        is still rolled back) and returns it, or the refusal."""
+        """Stop the conflicting owners (`stop_owners`), clear the activity window of the start's bands, then start the
+        components in run order, each with its gates, config files, spawn and checks. A launch that fails a check is
+        stopped again. Fills `run` as it goes, so that a launch is rolled back also when an error cuts the start short,
+        and returns it, or the refusal when an owner was not stopped."""
         target, band, order, radio = prep.target, prep.band, prep.order, prep.radio
         cfg_band, position, start_sid = prep.cfg_band, prep.position, prep.start_sid
         params, file_over = prep.params, prep.file_over
-        # Ownership scope of THIS public operation: recorded on every launch it causes
-        # (incl. an ensured daemon), threaded EXPLICITLY — never ambient/thread-local. A
-        # component-scoped start must never be widened into a whole-stack boot restore.
+        # Recorded with every launch of this start, so that boot restore does not widen a component's start to its
+        # stack.
         _req_target, _req_scope = target, prep.scope
         life = run.life
         blockers = self.run_blockers(target, band, radio, prep.inst) if prep.stop_owners else []
@@ -950,9 +788,9 @@ class LifecycleOpsMixin:
             prelude = []
             unstopped = []
 
-            def stop_owner(o, b=""):                  # K7: a holder instance `<sid>@<rid>` is stopped as itself
+            def stop_owner(o, b=""):                  # a holder `<sid>@<rid>` is stopped as that instance
                 sid_o, _, rid_o = o.partition("@")
-                o = sid_o if rid_o == "<rid>" else o   # a holder no record tells: its stack, as before
+                o = sid_o if rid_o == "<rid>" else o   # a holder no record tells: its stack
                 ores = self.stop(sid_o, apply=True, _operator=False, band=b,
                                  inst=instances.resolve(self, o)[1] if "@" in o else None)
                 name = f"'{o}'" + (f" on {b}" if b else "")
@@ -963,9 +801,8 @@ class LifecycleOpsMixin:
                     prelude.append(f"  [blocked] conflicting stack {name} did not stop "
                                    f"(verified): {ores.summary}")
                     prelude.extend(ores.details)
-            # The app stacks first: a whole-stack stop of the daemon would take down every client
-            # on every band (finding 140). Then the daemon only on the radio bands still held —
-            # stopping an app that ran on the daemon often releases its band already.
+            # The app stacks first: a whole stop of the daemon takes down its clients on every band. Then the daemon,
+            # only on the bands still held: a stopped app often released its band already.
             daemon_sid = self.stack_of(self.DAEMON_ID) or "daemon"
             for o in instances.holder_stops(self, [bl for bl in blockers if bl["holder_stack"] != daemon_sid], daemon_sid):
                 stop_owner(o)
@@ -973,8 +810,8 @@ class LifecycleOpsMixin:
                 left = [bl for bl in self.run_blockers(target, band, radio, prep.inst)
                         if bl["holder_stack"] == daemon_sid]
                 bands = sorted({bl.get("band", "") for bl in left})
-                # One daemon process serving both bands stops both on a per-band stop: refuse
-                # rather than stop the clients of a band this start does not need.
+                # A daemon process that serves more bands stops on all of them: refuse rather than stop the clients of a
+                # band this start does not need.
                 needed = set(self._operation_bands(target, band, radio, "start"))
                 for b in [b for b in bands if b]:
                     extra = set(self._operation_bands(daemon_sid, b, "", "stop")) - needed - {b}
@@ -1003,15 +840,11 @@ class LifecycleOpsMixin:
                     details=prelude,
                     next_commands=[f"lhpc status {o}" for o in unstopped])
             time.sleep(1.0)  # let sockets/locks release
-            # (The nested public `self.stop()` above is @invalidates_snapshot — its exit drops the memo,
-            # so the build_snapshot() below and the launch-loop recheck already recompute fresh.)
+            # `self.stop` drops the snapshot memo, so the snapshot below is fresh.
         else:
             prelude = []
-        # The feed-floor reset, after PREPARE and the owner stops (a refused start writes
-        # nothing) and before the first spawn: the RX/TX window is cleared at the start boundary,
-        # SCOPED to the band set the lock bundle covers — a 433 client clears 433 only, an
-        # all-active daemon start every arbitrated band, a non-radio start nothing.
-        for _b in sorted(self._operation_bands(target, band, radio, "start")):   # G1-C21 note 1: the start's radio
+        # After the owner stops and before the first spawn: the RX/TX window, for the bands of this start alone.
+        for _b in sorted(self._operation_bands(target, band, radio, "start")):
             self.clear_daemon_feed(_b, commands.own_rid(prep.inst))    # its radio's window; none named: the band's radios
 
         snap = self.build_snapshot()
@@ -1025,8 +858,7 @@ class LifecycleOpsMixin:
 
         presented = run.presented        # components whose copy-paste start command was shown
         def record(comp, stack, outcome, summary, command="", note=""):
-            # A copy-paste `command` goes on a line of its own, and the `note` on the next one:
-            # a note appended to the command made the pasted line a shell syntax error (F-C2).
+            # The command has a line of its own and the `note` the next one: the operator pastes that line into a shell.
             if command:
                 presented.add(comp.id)
             results.append(CompResult(component=comp.id, stack=stack.id, action="start",
@@ -1038,22 +870,17 @@ class LifecycleOpsMixin:
             if note:
                 out.append(f"    ({note})")
 
-        skipped = run.skipped            # Q11b: "if component is optional, warn only but start the rest"
+        skipped = run.skipped            # optional components left out
         def _refuse(comp, stack, why):   # a stack start skips an optional part; a direct start or a required part blocks
             if not (_target_is_stack and stack.skippable(comp.id)):
                 return record(comp, stack, Outcome.BLOCKED, why)
             skipped.append(f"{comp.id}: {why} — not started; the rest of {stack.id} starts")
             record(comp, stack, Outcome.SKIPPED, skipped[-1].split(": ", 1)[1])
 
-        # Config generation + launch config are COMPONENT-scoped so a direct component start never
-        # writes a sibling's config nor leaks the target's run params into a dependency: each
-        # component renders its OWN saved/default values (plus its own inherited identity).
+        # Per component: a direct start writes no sibling's config and passes its run values to no dependency.
         _target_is_stack = prep.target_is_stack
-        # The successful-start tail cleared restart-required UNCONDITIONALLY, so a
-        # save landing while the required post-start had released config stability had its warning
-        # deleted by the very launch that did NOT apply it — saved config said B, the radio still
-        # identified as A, and nothing said so. Remember the marker HERE, while configuration is
-        # still stable and before any release window, and clear only THIS state (see the tail).
+        # The restart-required markers, read while the configuration is stable. A save during the post-start, which
+        # releases the guard, must keep its warning: the end clears only a marker that is still this one.
         _pre_marker = {k: self.restart_required(k) for k in instances.marker_keys(self, target, prep.inst)} if _target_is_stack else {}
         def _comp_overrides(comp_id):
             if not (_target_is_stack or comp_id == target):
@@ -1062,17 +889,15 @@ class LifecycleOpsMixin:
 
         run.joined = _rm.joining(self, prep.inst)
         for stack, comp in order:
-            if run.joined and comp.id == _ri.NODE_ID:     # B5: a member's rns step attaches (its order holds no client:
+            if run.joined and comp.id == _ri.NODE_ID:     # a member's rns step attaches (its order holds no client:
                 why = _rm.attach(self, instances.member_of(self, stack.id, run.joined), run.joined)   # _run_order)
                 record(comp, stack, Outcome.BLOCKED if why else Outcome.VERIFIED,
                        f"{_rm.failed_state(self, run.joined)}: {why}" if why else "connected to the Reticulum node (live, no restart)")
                 continue
             state = instances.start_state(self, stack.id, comp, prep.inst, cfg_band, st_index[comp.id].run_state, st_index[comp.id])
             running = state == RunState.RUNNING        # DEGRADED is NOT healthy
-            # A DEGRADED component (process up but a ready endpoint missing) must not
-            # be treated as healthy and must not trigger a duplicate launch. A GPS feed is judged
-            # by the rule a fresh start applies (`_gps_feed_admission`): under `auto` a feed whose
-            # source is missing runs without position, so it is already running, left as it is.
+            # Not healthy, and no second launch. A GPS feed is judged by the rule of a fresh start
+            # (`_gps_feed_admission`): under `auto` one whose source is missing counts as running.
             if state == RunState.DEGRADED and comp.id != self.DAEMON_ID:
                 if str(getattr(comp, "readiness", "")) == "gps-feed":
                     feed_ok, ev = self._gps_feed_admission(comp, prep.inst)
@@ -1083,8 +908,8 @@ class LifecycleOpsMixin:
                        "endpoint is missing) — stop it and re-run")
                 continue
             if comp.id == self.DAEMON_ID:
-                # The daemon bands THIS start launched: the ownership records the ensure added
-                # (its VERIFIED row reads the same for a band that was already served).
+                # The daemon bands this start launched, by the records the ensure added: its VERIFIED row reads the same
+                # for a band that was served already.
                 _known = {r["launch_id"] for r in life.owned_records(comp.id)}
                 dlines, dok, dgate = self._ensure_daemon(life, stack, comp, running, radio,
                                                          start_sid, requested_target=_req_target,
@@ -1099,28 +924,23 @@ class LifecycleOpsMixin:
                 daemon_ok = dok and not dgate
                 daemon_gate = dgate
                 continue
-            # A dependent must NOT start when the daemon it needs failed readiness — or when the
-            # daemon is fine but this stack's own daemon config was refused (the POWER=20
-            # permission): then the dependent carries THAT reason, not a daemon failure.
+            # Without a ready daemon, or with this stack's daemon config refused (`daemon_gate`), a dependent does not
+            # start and names the reason.
             if not daemon_ok and self.DAEMON_ID in comp.depends_on:
                 record(comp, stack, Outcome.BLOCKED,
                        f"not started: {daemon_gate}" if daemon_gate
                        else "daemon not ready — not started")
                 continue
-            # ...and the same must hold for EVERY dependency, not just the daemon.
-            # lxmd/nomadnet/sideband use the config dir `rns` owns, so one of them
-            # starting after `rns` failed can become the shared-instance owner and
-            # initialise the LoRa interface itself — taking the radio behind our back.
+            # The same for every other dependency. lxmd, nomadnet and sideband use the config dir of `rns`: one that
+            # starts without it can become the shared-instance owner and take the LoRa radio itself.
             unmet = self._unmet_dependencies(comp, order, results)
             if unmet:
                 record(comp, stack, Outcome.BLOCKED,
                        f"depends on {', '.join(unmet)}, which did not start — not started")
                 continue
             if running:
-                # RUNNING is a PROCESS fact. For an endpoint-readiness component a
-                # same-named foreign process satisfies it while the evidence the driver
-                # owns (its ready marker / listeners) is absent — the radio proof was
-                # bypassed. Demand the declared evidence before calling it healthy (a copy's: at its own address).
+                # A foreign process of the same name reads as RUNNING too, so the endpoints must be present (an
+                # instance's at its own address).
                 if str(getattr(comp, "readiness", "")) == "endpoint" and not all(
                         e.present for e in instances.endpoint_statuses(self, st_index[comp.id], prep.inst)):
                     record(comp, stack, Outcome.BLOCKED,
@@ -1129,34 +949,21 @@ class LifecycleOpsMixin:
                     continue
                 record(comp, stack, Outcome.ALREADY_HEALTHY, "already running")
                 continue
-            # A GUI app cannot work without a display. Voice is kept off headless rigs
-            # by its GUI-only build deps, but a box CAN have those deps (installed for
-            # another stack, or a desktop image driven over SSH) and still have no
-            # session — Sideband was then launched into nothing. Skip it the same way:
-            # a typed SKIPPED, not a failure, and never for a non-GUI component.
-            # A receipt-bearing component whose consumed sources moved since its last
-            # build must not launch: the venv still holds the OLD driver, and starting
-            # it would run code the manifest no longer describes (changed build inputs
-            # alone do not refuse: `install_blocker`). The source branch only: on an installed binary
-            # the receipt decides (`_binary_ready`).
+            # Its sources changed since the last build, so the venv still holds the old driver. Only for a build from
+            # source: on an installed binary the receipt decides (`_binary_ready`).
             if comp.build_marker and comp.build_requires and self._binary_ready(comp) is None \
                     and not self._build_complete(comp):
                 record(comp, stack, Outcome.BLOCKED,
                        "its sources changed since the last build — rebuild first "
                        f"({self.build_remedy(stack.id, comp.id, st_index[comp.id].source_state)})")
                 continue
-            # A GUI component that cannot run HERE is typed-SKIPPED: either its toolkit is
-            # absent (gui_optional on a box bootstrapped without --with-gui — the same
-            # predicate that drops it from build/auto-install, so start agrees with the
-            # gates that admitted the stack) or no graphical session is running.
+            # A GUI component that cannot run here is skipped, not failed: its toolkit is missing, or no graphical
+            # session runs. A box can have the toolkit and no session (a desktop image used over SSH).
             _toolkit_missing = comp.gui_optional and any(
                 getattr(r, "gui", False) for r in life.missing_requirements(comp))
             if _toolkit_missing or (self.needs_display(comp) and not self.display_available()):
-                # Still (re)generate any config file this component OWNS before skipping:
-                # config generation needs no display, and a sibling may read the same file
-                # (voice's terminal variant runs the GTK component's loraham_voice.conf).
-                # Skipping first would hand the operator a manual command with a stale or
-                # absent config — the same three-status handling as the sibling write sites.
+                # Its config file is written all the same, as another component can read it (voice's terminal variant
+                # runs on the GTK component's).
                 if comp.config_file:
                     cw = self.write_config_files(comp.id, cfg_band, _comp_overrides(comp.id),
                                                  position=position, inst=prep.inst)
@@ -1176,27 +983,22 @@ class LifecycleOpsMixin:
                 _refuse(comp, stack, _why)
                 continue
             if comp.interactive:
-                # Never auto-start an interactive TUI — the operator runs it in a terminal.
-                # ONLY voice's terminal variant is a GUI FALLBACK: a non-main interactive
-                # component whose stack MAIN is gui_optional (manifest-derived — no other
-                # stack has that shape). It shares the main's config (licensed callsign) and
-                # exclusive audio device, so it earns extra gates. Every OTHER interactive
-                # component (chat, nomadnet, meshcore-cli) keeps its long-standing behaviour.
+                # The operator starts an interactive component in a terminal. The terminal variant of a GUI app (a
+                # component beside a `gui_optional` main) shares the main's config and audio device, so it has gates of
+                # its own.
                 _main = next((c for c in stack.components if c.id == stack.main), None)
                 _fallback = (comp.id != stack.main
                              and _main is not None and _main.gui_optional)
                 if _fallback:
-                    # INACTIVE fallback first: where the GTK main is usable the terminal
-                    # variant is not offered AT ALL, so no gate may turn that skip into a
-                    # failure (a GTK app legitimately holding the audio device is not a
-                    # 'resource conflict' of a component that is not on offer).
+                    # First: where the GUI main can run the variant is not offered, so no gate below may turn the skip
+                    # into a failure.
                     if not self.gui_fallback_active(stack):
                         record(comp, stack, Outcome.SKIPPED,
                                f"{stack.main} runs on this box and owns the shared "
                                "configuration and audio device — the terminal variant is the "
                                "fallback for boxes without a graphical environment")
                         continue
-                    # EVERY readiness/blocker gate BEFORE pre-steps, marker and command.
+                    # The gates come before the pre-steps, the marker and the command.
                     blocker = self.install_blocker(comp)
                     if blocker:
                         record(comp, stack, Outcome.BLOCKED, f"interactive but {blocker}")
@@ -1207,13 +1009,12 @@ class LifecycleOpsMixin:
                         record(comp, stack, Outcome.BLOCKED, "; ".join(
                             req_remediation(r, bool(r.groups) and life.group_grant_pending(r)) for r in miss))
                         continue
-                    # The exclusive UI claim is REAL for a terminal variant too (its instance's, DEC-W351).
+                    # A conflict blocks the terminal variant too, judged for its instance.
                     if (_held := self._running_conflicts(comp, cfg_band, prep.inst)):
                         record(comp, stack, Outcome.BLOCKED, "resource conflict: " + "; ".join(_held))
                         continue
-                    # The shared-config OWNER must have completed in THIS run: a BLOCKED
-                    # owner (config generation failed) must not yield a presented command
-                    # over an absent or stale shared config.
+                    # The main owns the shared config and must have completed in this run: no command over an absent or
+                    # stale config.
                     owner = next((r for r in results if r.component == stack.main), None)
                     if owner is None or owner.outcome not in (
                             Outcome.SKIPPED, Outcome.ALREADY_HEALTHY,
@@ -1223,9 +1024,7 @@ class LifecycleOpsMixin:
                                f"{stack.main} owns the shared configuration and did not "
                                f"complete ({_why}) — resolve that first")
                         continue
-                # Its OWN required runtime config (the voice fallback shares the owner's and
-                # declares none): if generation fails, DO NOT write the marker and DO NOT
-                # present a command as ready-to-run.
+                # Its own config file. When that fails, neither the marker is written nor the command shown.
                 if comp.config_file:
                     cw = self.write_config_files(comp.id, cfg_band, _comp_overrides(comp.id),
                                                  position=position, inst=prep.inst)
@@ -1236,14 +1035,11 @@ class LifecycleOpsMixin:
                                f"interactive start blocked — required config could not be "
                                f"generated ({bad.path}: {bad.detail})")
                         continue
-                # The manual command must be genuinely READY TO RUN. An interactive
-                # component's pre_steps otherwise never execute: their only caller is
-                # `life.start`, which is exactly what this branch skips. Voice's terminal
-                # variant resolves its shared loraham_voice.conf from dirname(argv0), so
-                # without its `config/files` symlink the command we print here fails with ENOENT.
+                # The launch runs the pre-steps of the other components. Here they must run before the command is shown:
+                # voice's terminal variant finds its config through a link that one of them makes.
                 if comp.pre_steps:
                     try:
-                        commands.run_pre_steps(comp.pre_steps, str(self._paths.runtime_root),     # K4b: its instance's
+                        commands.run_pre_steps(comp.pre_steps, str(self._paths.runtime_root),     # its instance's
                                                str(life.source_dir(comp)), cfg_band, inst=prep.inst or commands.TEMPLATE)
                     except commands.CommandError as exc:
                         record(comp, stack, Outcome.BLOCKED,
@@ -1256,11 +1052,9 @@ class LifecycleOpsMixin:
                 if blocker:
                     _refuse(comp, stack, f"interactive but {blocker}")
                 else:
-                    # For a CLI/SSH operator this result IS the surface — there is no dashboard
-                    # card in a terminal — so the copy-paste command is printed for the
-                    # interactive main (chat, F-C1) as for a sidecar (voice-cli). lhpc cannot
-                    # restart an operator-run TUI, so a live one keeps its old config after a
-                    # regeneration — say so instead of implying it applied.
+                    # In a terminal there is no dashboard card, so the result carries the command, for the interactive
+                    # main (chat) too. lhpc cannot restart an app that the operator runs: the note says that it keeps
+                    # its config.
                     record(comp, stack, Outcome.MANUAL_REQUIRED,
                            f"interactive — run it yourself in a terminal{marker_note}:",
                            command=self.manual_start_command(comp, prep.inst),
@@ -1268,17 +1062,15 @@ class LifecycleOpsMixin:
                                 "until you restart it")
                 continue
             if comp.units and not comp.run_argv:
-                # Externally supervised (systemd, root) — lhpc observes, never starts.
+                # Run by systemd as root: lhpc observes it and does not start it.
                 record(comp, stack, Outcome.MANUAL_REQUIRED,
                        f"system service — start with: sudo systemctl start {comp.units[0].name}")
                 continue
             miss = self.start_blocking_requirements(comp)
             if miss:
-                # A groups grant that is merely restart-PENDING (configured but not yet effective in this
-                # process) must advise a RESTART, not re-show the already-run `usermod` (see req_remediation).
+                # `req_remediation` words each requirement: a group grant that is configured but not yet effective needs
+                # a restart, not a second `usermod`.
                 from .lifecycle import req_remediation
-                # req_remediation owns the "missing"/"granted" framing per requirement — do NOT prefix a
-                # blanket "missing " (it would contradict a granted-but-restart-pending groups grant).
                 record(comp, stack, Outcome.BLOCKED,
                        "; ".join(req_remediation(r, bool(r.groups) and life.group_grant_pending(r))
                                  for r in miss))
@@ -1289,9 +1081,8 @@ class LifecycleOpsMixin:
             if (_why := self.install_blocker(comp)):
                 _refuse(comp, stack, _why)
                 continue
-            # Regenerate any config file this component reads (per the chosen band). A
-            # generation FAILURE for this component blocks the launch — never start with
-            # stale or absent configuration.
+            # The component's config file, for the chosen band. A failure blocks the launch: no start on a stale or
+            # absent one.
             if comp.config_file:
                 cw = self.write_config_files(comp.id, cfg_band, _comp_overrides(comp.id),
                                              position=position, inst=prep.inst)
@@ -1302,18 +1093,14 @@ class LifecycleOpsMixin:
                            f"config generation failed ({bad.path}: {bad.detail})")
                     continue
             self._rflog_roll_at_start(comp.id)
-            # COMPONENT-scoped launch config (this component's OWN run params from the owner-stack
-            # store) so a stored sibling run parameter can never leak into another component's argv
-            # through a name collision. The only launch-time overlay is an inherited identity
-            # (`_materialize_inherited_identity`), handed to its own component only.
-            comp_cfg = dict(self.stack_config(comp.id, cfg_band, prep.inst))      # DEC-W60: an instance its own
+            # The component's own run values, so that another one's value of the same name cannot reach its argv. An
+            # inherited identity (`_materialize_inherited_identity`) comes on top.
+            comp_cfg = dict(self.stack_config(comp.id, cfg_band, prep.inst))      # an instance's own
             if _target_is_stack or comp.id == target:
                 comp_cfg.update(self._overrides_for_comp(target, "run", params, comp.id))
-            # ONE announcer per component (dedup within it): the start capture log, the
-            # required post-start log, and the detached post runner's log all get a
-            # copy-pasteable `[log] <comp> -> tail -f <path>` line the moment they exist.
+            # One announcer per component, which names each of its logs once: the start's and the post-start's.
             announcer = self._log_announcer(comp.id, out)
-            inst, why = radio_start.client_instance(self, comp, cfg_band or comp.band, prep.inst)   # 7c2: the instance
+            inst, why = radio_start.client_instance(self, comp, cfg_band or comp.band, prep.inst)   # the instance
             if why:
                 record(comp, stack, Outcome.BLOCKED, why)
                 continue
@@ -1322,18 +1109,13 @@ class LifecycleOpsMixin:
             if res.log_path:
                 announcer(f"start-{comp.id}", res.log_path)
             if not res.ok:
-                # A launch that couldn't be owned AND couldn't be proven ceased is a
-                # typed UNVERIFIED (residual process), not a clean FAILED.
+                # A launch that is neither owned nor proven ended is UNVERIFIED, not a plain failure.
                 record(comp, stack,
                        Outcome.UNVERIFIED if res.unverified else Outcome.FAILED,
                        f"start failed: {res.detail} (log {res.log_path})")
                 continue
-            # Live pre-readiness note (run-2/3 finding: two "not working" misdiagnoses while the
-            # emulated MeshCom node was simply booting): surface the component's start_note BEFORE
-            # the readiness poll, so the operator sees the expected wait AS IT BEGINS — clearly a
-            # heads-up, never presented as readiness. The line goes into the component's OWN start
-            # log too (descriptor-safe append + flush) so a `tail -f` watcher sees it live, and the
-            # same text still appears in the eventual result details / post-success notes as before.
+            # Before the readiness poll, so that the operator sees the expected wait as it begins, in the component's
+            # start log too.
             if comp.start_note and comp.readiness == "endpoint":
                 note_line = f"  [note] {comp.id}: {comp.start_note}"
                 out.append(note_line)
@@ -1344,15 +1126,10 @@ class LifecycleOpsMixin:
                             fh.flush()
                     except (OSError, PathContainmentError):
                         pass        # best-effort live line; the result detail above already has it
-            # readiness="endpoint": VERIFIED only once every ready=true endpoint is up;
-            # otherwise SIGTERM the just-launched owned session (verified cleanup) and
-            # report UNVERIFIED — no post-start work runs.
+            # A launch that does not get ready is stopped again, and its post-start does not run.
             if comp.readiness == "gps-feed":
-                # A feed whose SOURCE never came up is not started, it is inert: it would sit
-                # publishing an endpoint that delivers nothing, and the app reading it would
-                # report no position with no indication why. Verified against the marker the
-                # feed writes from its upstream, never against the endpoint path existing.
-                # (`auto` softens exactly the upstream-missing states — see _gps_feed_admission.)
+                # A feed without its source delivers no position to the app that reads it. It is judged by the marker it
+                # writes from its source, not by its endpoint.
                 ready_ok, ev = self._gps_feed_admission(comp, prep.inst)
                 if not ready_ok:
                     cleanup = instances.stop_instance(self, life, stack.id, comp, inst, cfg_band)
@@ -1376,9 +1153,7 @@ class LifecycleOpsMixin:
                 summary = f"started; ready endpoint(s) up ({'; '.join(ev)})"
             else:
                 summary = f"started (log {res.log_path})"
-            # Required post-start must complete before VERIFIED; optional is scheduled.
-            # `required_ok` is True (required passed), False (required failed), or None
-            # (no required post-start) — explicit, no enum-attribute confusion.
+            # False blocks VERIFIED: a required step failed, or a detached runner is neither owned nor proven stopped.
             required_ok, post_summary = self._run_post_start(life, stack, comp, comp_cfg, cfg_band,
                                                              announce=announcer, inst=prep.inst)
             if required_ok is False:
@@ -1390,22 +1165,19 @@ class LifecycleOpsMixin:
                 continue
             if post_summary:
                 summary += f"; {post_summary}"
-            record(comp, stack, Outcome.VERIFIED, summary)          # K5: no per-stack band marker (13.12.5)
+            record(comp, stack, Outcome.VERIFIED, summary)
         self.clear_stale_interactive(keep=instances.key(self.stack_of(target) or target, prep.inst))   # its own marker
         if (not run.joined and commands.own_rid(prep.inst) and any(
                 r.component == _ri.NODE_ID and r.outcome == Outcome.VERIFIED for r in results)):
-            # B5: THE reconcile after every owner start (manual and boot): each intended member attached, or named
+            # After a start of the node: each intended member is attached, or named with the reason.
             for rid, why in _rm.reconcile(self, prep.inst.rid, time.monotonic() + _rm.RPC_DEADLINE_S):
                 out.append(f"  [member] {rid}: " + (f"{_rm.failed_state(self, rid)} — {why}" if why else "connected to the node"))
         run.pre_marker = _pre_marker
         return run
 
     def _finalize_start(self, prep, run, failed, required_manual) -> ActionResult:
-        """PHASE 5 FINALIZE: the summary from the verdict; on a successful STACK start the
-        restart-required marker — cleared only when this
-        launch satisfied it (unchanged since `execute` read it, and no component of the stack
-        kept running its old configuration); the position note; the SPI warning once the new
-        side came up."""
+        """The start's result from its verdict: the summary, the position note and the warnings. A successful stack
+        start clears the restart-required markers it satisfied."""
         target, band, radio, out, results = (prep.target, prep.band, prep.radio, run.out,
                                              run.results)
         ok = not failed and not required_manual
@@ -1416,15 +1188,10 @@ class LifecycleOpsMixin:
                        f"{', '.join(required_manual)} — see the dashboard.")
         else:
             summary = f"Run applied for '{target}'."
-        # HEALTHY STACK START: it satisfies any restart-required flag (saved config runs).
         if ok and prep.target_is_stack:
-            # Clear ONLY a marker this launch actually satisfied. Two ways it can fail to:
-            #   * CREATED or CHANGED while the required post-start ran unguarded — it describes
-            #     configuration this launch never applied;
-            #   * a component of THIS stack was ALREADY_HEALTHY, so it still runs the OLD configuration. A
-            #     partly-up stack (main healthy, a sidecar down) reported ok=True and erased the warning its own
-            #     identity save had just written — the node kept transmitting the previous callsign with nothing
-            #     to say so. A DEPENDENCY left running (the shared daemon) must not keep the marker alive.
+            # Clear only what this launch satisfied. A marker that changed during the post-start is about values the
+            # launch did not apply, and a component of this stack that was left running still has the old ones. A
+            # dependency left running (the daemon) does not count.
             _kept_old = any(r.outcome == Outcome.ALREADY_HEALTHY
                             and (self.stack_of(r.component) or r.stack) == target
                             for r in results)
@@ -1435,10 +1202,9 @@ class LifecycleOpsMixin:
                  == self.DAEMON_ID and r.outcome == Outcome.VERIFIED and not run.daemon_launched)}
         out = [*out, *run.life.spi_running_warnings([(s, c) for s, c in prep.order if c.id in _kept])]
         if prep.position_note:
-            # `auto` could not get a fix. Never gating, but never silent either: the node is
-            # on the air without a position and the operator has to be able to see that.
+            # `auto` got no fix. That does not gate the start, but the operator must see that the node has no position.
             out = [*out, f"  [gps] {prep.position_note}"]
-        warned = {"optional_skipped": run.skipped} if run.skipped else {}   # Q11b: the start note shows each skip
+        warned = {"optional_skipped": run.skipped} if run.skipped else {}   # for the start note
         if ok and (_spi := self._spi_shared_warning(target, band, radio, prep.inst)):
             out = [*out, f"  [warning] {_spi}"]   # only once the new side came up
             warned = {**warned, "spi_warning": _spi}   # the console's start banner shows it too
@@ -1450,22 +1216,13 @@ class LifecycleOpsMixin:
                                            f"lhpc stack stop {instances.named(self, target, prep.inst, prep.cfg_band)}"])
 
     def _roll_back_start(self, life, order, results, band: str, daemon_launched, joined: str = "", inst=None) -> list[str]:
-        """The roll-back of a FAILED start (finding 64): stop again what THIS start launched,
-        last started first, and return the detail lines.
+        """The roll-back of a failed start: stop what this start launched, last started first, and return the detail
+        lines.
 
-        * A component this start launched and verified (`rollback_ids`) gets the
-          identity-verified stop of its instance (`instances.stop_instance`, SIGTERM only), and its `start` row in
-          `results` is replaced in place: the outcome becomes the stop's (STOPPED, or
-          STILL_RUNNING / UNVERIFIED / ENDPOINT_STILL_PRESENT with ownership retained) and the
-          summary gains "; rolled back: <the stop's summary>" — so nothing downstream reads a
-          stopped component as up.
-        * A daemon band this start launched (`daemon_launched`) is stopped only when no other
-          component of the run order holds an ownership record any more — never beneath a client
-          that may still run. Each band appends one `stop` row: the stop's own, or BLOCKED naming
-          the band and those components. The daemon's `start` row is left as it was.
-        * Nothing that ran before this start (ALREADY_HEALTHY, a band already served) is
-          touched, and no marker: a running-band marker this start wrote stays until the next
-          stop of its stack retires it."""
+        A component it launched (`rollback_ids`) gets the stop of its instance, and its `start` row in `results` takes
+        the stop's outcome, so nothing reads it as up. A daemon band it launched (`daemon_launched`) is stopped only
+        when no other component of the run order holds an ownership record: not beneath a client that can still run.
+        Each band adds a `stop` row. What ran before this start is left as it is."""
         by_id = {c.id: (s.id, c) for s, c in order}            # each component with its stack id
         lines: list[str] = []
 
@@ -1499,41 +1256,34 @@ class LifecycleOpsMixin:
 
     def _run_post_start(self, life, stack, comp, comp_cfg, band,
                         announce=None, strict=False, require_all=False, inst=None) -> tuple[bool | None, str]:
-        """Run post-start steps. Returns (required_ok, summary): (None, "") no post-start; (None, "…scheduled")
-        OPTIONAL steps scheduled detached (never gates); (True, "…completed") REQUIRED steps ran synchronously and
-        PASSED, or a step's `on_exhausted = "warn"` line and the log (Q-B2-7: the node keeps running); (False, "…failed
-        (rc N)") REQUIRED steps FAILED: the caller blocks VERIFIED and cleans up. `announce` (a `_log_announcer`
-        callback) gets the post-start log path the moment it exists, so the operator can tail the retry window.
+        """Run the post-start steps: `(required_ok, summary)`. None: there are none, or optional ones were scheduled
+        detached. True: the required steps passed, or one ended in its `on_exhausted = "warn"`, which the summary names.
+        False: a required step failed, or a detached runner is neither owned nor proven stopped. `announce` (a
+        `_log_announcer` callback) gets the path of the log.
 
-        `strict=True` (the `poststart` verb, whose ONLY job is this work) also reports a
-        failed OPTIONAL scheduling as `False`. The START path leaves it False so a
-        scheduling failure stays visible-but-non-gating there."""
+        With `strict` (the `poststart` verb) a failed scheduling of optional steps is False too; a start does not fail
+        on it."""
         if not comp.post_steps:
             return None, ""
         daemon = radio_start.daemon_values(self, stack.id, inst)
         if life.has_required_post_start(comp):
-            # The retry window can legitimately run for minutes (MeshCom waits for a guest
-            # console). Everything it consumes — comp_cfg, the rendered launcher, the GPS plan —
-            # is materialized under the guard BEFORE the run, so the guard is released across the
-            # EXECUTION: a config save during a long post-start is accepted and reported through
-            # restart-required, exactly as a save during any other part of a launch already is.
+            # The retry window can run for minutes (MeshCom waits for a guest console). Its inputs are read under the
+            # config guard before the run, so the guard is released meanwhile: a save in that time raises
+            # restart-required.
             jr = life.run_required_post_start(stack, comp, comp_cfg, band=band, inst=inst, daemon=daemon,
                                               on_log_open=announce, require_all=require_all, while_running=self._config_unstable())
             if jr.ok:
                 warn = [ln for ln in self._required_post_outcomes(comp.id, inst, life) if " NOT applied " in ln or " UNVERIFIED " in ln]
                 return True, f"{'; '.join(warn)} (log {jr.log_path})" if warn else "required post-start completed"
             return False, f"required post-start failed (rc {jr.returncode})"
-        # OPTIONAL: scheduling never gates the start, but its typed result makes any
-        # scheduling failure VISIBLE in the details (it is no longer swallowed by
-        # `spawn_post_start`, so no blanket catch is needed here).
+        # A failed scheduling of optional steps is named in the summary.
         sched = life.spawn_post_start(stack, comp, comp_cfg, band=band, inst=inst, daemon=daemon)
         if sched.ok:
             if announce is not None and sched.log_path:
                 announce(f"post-{comp.id}", sched.log_path)
             return None, "optional post-start scheduled"
         if getattr(sched, "unverified", False):
-            # Lifecycle-INTEGRITY failure: a spawned runner we can neither own nor prove stopped.
-            # This GATES the main VERIFIED result (unlike an ordinary optional transport failure).
+            # A spawned runner that is neither owned nor proven stopped blocks VERIFIED.
             return False, f"post-start failed: {sched.detail}"
         return (False if strict else None), \
             f"optional post-start could NOT be scheduled: {sched.detail}"
@@ -1541,20 +1291,14 @@ class LifecycleOpsMixin:
     @invalidates_snapshot
     def poststart(self, target: str, apply: bool = False, band: str = "",
                   require_all: bool = False, inst=None) -> ActionResult:
-        """Re-run a RUNNING stack's post-start steps WITHOUT restarting it — e.g. re-apply the
-        MeshCom callsign after the console-readiness retry window expired (a restart would cost
-        another multi-minute QEMU boot). Reuses the exact readiness-gated senders the start path
-        uses: required steps run synchronously, optional steps are re-scheduled detached. Any
-        LIVE post runner is cancelled FIRST — the guest console serves one exchange per
-        connection and must never see two concurrent senders.
+        """Run a running stack's post-start steps again without a restart, for example the MeshCom callsign after its
+        retry window ended. Required steps run here, optional ones are scheduled detached. A live post runner is
+        cancelled first: the guest console must not see two senders.
 
-        `require_all=True` escalates normally-OPTIONAL steps (e.g. the node-identity `--set-owner`) to
-        gating for THIS run, so `.ok` proves every LHPC-owned value was reasserted — used by the
-        `lhpc meshtastic` broad-mutation reconvergence, which must not report a false success. The
-        default leaves ordinary start/poststart semantics unchanged."""
+        `require_all=True` makes the optional steps (the `--set-owner` of Meshtastic) required for this run."""
         if (_r := self._controller_refusal(target)) is not None:
             return _r
-        inst = inst or instances.copy_of(self, self.stack_of(target) or target, band=band)[0]   # K4b: its instance's
+        inst = inst or instances.copy_of(self, self.stack_of(target) or target, band=band)[0]
         order = self._run_order(target, inst)
         if not order:
             return ActionResult(False, f"Unknown stack or component '{target}'.",
@@ -1567,16 +1311,8 @@ class LifecycleOpsMixin:
                      for _stack, comp in order if comp.post_steps]
             return ActionResult(True, f"Would re-run post-start for '{target}'.", details=lines,
                                 data={"changes": len(lines)})
-        # IDENTITY GATE: a post-start step can transmit/apply an
-        # identity (MeshCom --setcall, Meshtastic --set-owner), so its payload must never
-        # come from raw {callsign}-substituted stack_config — a global
-        # that a normal start refuses could ride straight into --setcall, and a missing
-        # unlicensed identity slipped through. Enforce on the ACTUAL running band BEFORE
-        # any runner cancellation or command execution.
-        # THE one operation-band rule (explicit -> running -> active Lite marker -> primary),
-        # so a post-start judges the identity on the same band the launch used — a hand-rolled
-        # `band or launch_band(...)` here missed the Voice-on-Lite case the rest of the feature
-        # handles.
+        # A post-start step can apply an identity (MeshCom --setcall, Meshtastic --set-owner), so the identity is
+        # checked before a runner is cancelled or a step runs, on the band `operation_band` gives a start too.
         _pid_band = self.operation_band(target, band)
         id_ok, id_fields, id_msg = self.enforce_identity(target, _pid_band, inst)
         if not id_ok:
@@ -1613,10 +1349,8 @@ class LifecycleOpsMixin:
                                       outcome=outcome, summary=summary))
             out.append(f"  [{outcome.value}] {comp.id}: {summary}")
 
-        # IDENTITY PRE-PASS: resolve + validate EVERY identity-bearing
-        # post-start component on its actual running band UNDER this stable-config guard,
-        # BEFORE any runner cancellation or step — the public preflight is UX only, and a
-        # config change between it and this locked path must refuse with ZERO mutation
+        # The identity again, per component on its running band and under the config guard: a config change since the
+        # check in `poststart` refuses before a runner is cancelled or a step runs.
         _id_stash: dict = {}
         _id_problems: list = []
         _id_fields: list = []
@@ -1655,10 +1389,8 @@ class LifecycleOpsMixin:
                        "a live post-start runner could not be verified stopped — refusing to "
                        "run a second sender against the same console")
                 continue
-            comp_cfg = dict(self.stack_config(comp.id, cfg_band, inst))   # the instance's own values (K4b)
-            # The payload carries the AUTHORITATIVE effective identity from the pre-pass
-            # stash (validated under THIS guard, before any cancellation) — never the raw
-            # {callsign} substitution stack_config performs.
+            comp_cfg = dict(self.stack_config(comp.id, cfg_band, inst))   # the instance's own values
+            # The checked identity from above, not the raw `{callsign}` that `stack_config` fills in.
             for _r in _id_stash.get(comp.id, ()):
                 if _r["effective"]:
                     comp_cfg[_r["name"]] = _r["effective"]
@@ -1668,11 +1400,7 @@ class LifecycleOpsMixin:
             if required_ok is False:
                 record(comp, stack, Outcome.FAILED, summary)
             elif required_ok is None:
-                # DETACHED: scheduled is NOT applied, so the typed outcome is STARTED, never
-                # VERIFIED. The runner probes a possibly-minutes-long readiness window and its
-                # terminal sidecar is the only proof of "applied" — STARTED keeps `.ok` True
-                # (the scheduling itself succeeded) while `.verified` stays False until that
-                # sidecar says otherwise.
+                # Scheduled is not applied, so STARTED and not VERIFIED: the runner's sidecar tells the outcome later.
                 record(comp, stack, Outcome.STARTED,
                        "post-start re-scheduled — outcome will appear in "
                        f"`lhpc status {stack.id}`")
@@ -1683,7 +1411,7 @@ class LifecycleOpsMixin:
             return ActionResult(False, f"Cannot re-run post-start for '{target}': no component "
                                 "with post-start steps was found.", details=out,
                                 next_commands=[f"lhpc status {target}"])
-        # Never claim "applied": a detached re-run has only been SCHEDULED at this point.
+        # A detached re-run is only scheduled at this point.
         summary = (f"Post-start re-scheduled for '{target}' — the outcome will appear in "
                    f"`lhpc status {target}`." if ok else
                    f"Post-start re-run for '{target}' did not fully apply.")
@@ -1691,11 +1419,8 @@ class LifecycleOpsMixin:
                             next_commands=[f"lhpc status {target}", f"lhpc logs {target}"])
 
     def _log_announcer(self, comp_id: str, details: list, seen: set | None = None):
-        """An `on_log_open(name, path)` callback that records a copy-pasteable
-        `[log] <comp> -> tail -f <path>` line into `details` AND emits it LIVE (via `self._progress`,
-        which the interactive CLI sets) the MOMENT a job's log file is created — so a long, silent
-        build/host-test can be followed from another terminal instead of guessing which file to tail
-        (or following a stale unsuffixed one)."""
+        """An `on_log_open(name, path)` callback: it adds a `[log] <comp> -> tail -f <path>` line to `details`, once per
+        path, and passes it to `self._progress` (the interactive CLI's) at once, so that a long job can be followed."""
         seen = seen if seen is not None else set()
 
         def _cb(_name, path):
@@ -1713,13 +1438,9 @@ class LifecycleOpsMixin:
         return _cb
 
     def _saved_launch_refusal(self, target: str, band: str, op: str, inst=None):
-        """The typed refusal for SAVED launch values the launch itself would reject, or None.
-        A dry expansion of every run-order component's argv through the launch's own expander
-        (`commands.expand_argv`, the same validators, the same component-scoped config the launch
-        builds) — so an obsolete or hand-edited stored value is found by the PLAN and by the apply
-        before any mutation (owner stops, config generation, a restart's stop leg), never by the
-        launch after the running stack is already down. Only a parameter VALUE problem refuses
-        here; anything else the launch reports typed as it always did. No pre-step runs."""
+        """The refusal for saved values that the launch would reject, or None, taken before an owner or the stack itself
+        is stopped. Each component's argv is expanded as by the launch (`commands.expand_argv`); the Reticulum node's
+        Internet interface and RNode framing are checked by their own rules."""
         from . import commands
         order = self._run_order(target, inst)
         if not order:
@@ -1730,16 +1451,14 @@ class LifecycleOpsMixin:
         operator, runtime = self.config().operator, str(self._paths.runtime_root)
         is_stack = self.stack(target) is not None
         for _stack, comp in order:
-            # The daemon's argv is built by `_ensure_daemon` per band (radio/hw/txmode/cadmon/
-            # cadrssi injected at spawn, the stored keys never read) — its stored file is no
-            # launch input, so a stale key there must not refuse every client stack.
+            # `_ensure_daemon` builds the daemon's argv per band and not from these values, so a stale one must not
+            # refuse.
             if not comp.run_argv or comp.id == self.DAEMON_ID:
                 continue
-            cfg = dict(self.stack_config(comp.id, cfg_band, inst))           # G1-C24 B1: an instance's own
+            cfg = dict(self.stack_config(comp.id, cfg_band, inst))           # an instance's own
             if is_stack or comp.id == target:
                 cfg.update(self._overrides_for_comp(target, "run", run_over, comp.id))
-            # The source path only feeds `{source}` token substitution here — values, not paths,
-            # are what this seam judges — so it is resolved from Paths, never from a Lifecycle.
+            # The source path only fills `{source}`: the values are judged here, not the paths.
             try:
                 src = (str(self._paths.resolve_source(comp.source.path)) if comp.source
                        else runtime)
@@ -1751,20 +1470,15 @@ class LifecycleOpsMixin:
                                     next_commands=[f"lhpc config {sid}"])
             except (commands.CommandError, OSError, PathContainmentError):
                 continue                     # not a stored value; the launch reports it typed
-        # CONFIG-FILE cross-field rules, which argv expansion cannot see. Config GENERATION is
-        # the authoritative check and stays the last one, but on a RESTART it runs after the
-        # node has already been stopped: a half-configured Internet IFAC saved cleanly (the save
-        # can only judge the endpoint, not the passphrase) would take a working node down and
-        # leave it down. So the same rule refuses here, before any mutation.
+        # Rules across the values of a config file, which the expansion does not see. The generation checks them too,
+        # but in a restart that is after the stop.
         why, reason = self._reticulum_internet_verdict(order, cfg_band, inst)
         if why:
             return ActionResult(False, f"Cannot {op} '{target}': {why}",
                                 next_commands=[f"lhpc config {_ri.STACK_ID}"],
                                 data={"reason": reason})
-        # RNode framing needs the driver that implements it. A driver built before the switch
-        # existed ignores the unknown key and starts BARE — the box would look up and talk to
-        # nobody. So the switch requires the BUILT driver's framing module (what runs, not what
-        # the manifest names: the installed checkout may still hold the old driver).
+        # A driver without the framing module ignores the switch and transmits bare, so the built driver is asked: the
+        # checkout can differ from it.
         if (any(c.id == _ri.NODE_ID for _stack, c in order)
                 and _ri.enabled(self._resolved_param_value(_ri.STACK_ID, "file", _ri.NODE_ID,
                                                        _ri.RNODE_FRAMING, cfg_band, inst) or "")
@@ -1777,8 +1491,7 @@ class LifecycleOpsMixin:
         return None
 
     def _rns_driver_has_framing(self) -> bool:
-        """Whether the LoRa driver BUILT into the RNS node's venv carries the RNode framing
-        module (the file the node imports; `loraham_rns/framing.py` arrived with the switch)."""
+        """Whether the LoRa driver built into the RNS node's venv has the RNode framing module."""
         stack = self.stack(_ri.STACK_ID)
         node = stack.component(_ri.NODE_ID) if stack else None
         if node is None or node.source is None:
@@ -1787,21 +1500,12 @@ class LifecycleOpsMixin:
         return any(venv.glob("python3*/site-packages/loraham_rns/framing.py"))
 
     def _reticulum_internet_verdict(self, order, band: str, inst=None) -> tuple[str, str]:
-        """The Internet interface's cross-field verdict for a run order that contains the RNS
-        node, as `(sentence, reason token)` — both "" when there is nothing to refuse or the
-        node is not in this order. The token is `reticulum_interfaces.reason()`'s, or
-        "secrets-unreadable" when the secrets file itself was the refusal. Resolved exactly the way
-        GENERATION resolves it, because anything this seam judges differently is a node stopped
-        by a restart and then refused — which is the whole defect this preflight exists for:
+        """`(sentence, reason token)` of the check across the Internet interface's values, both "" when nothing refuses
+        or the RNS node is not in the order. The token is `reticulum_interfaces.reason()`'s, or "secrets-unreadable".
 
-          * the passphrase counts only as a NON-EMPTY STRING. A bare number in `secrets.toml` is
-            absent to generation, so `str()`-ing it here would pass a config generation rejects;
-          * a secrets file the loader refuses (group/other-readable) is refused HERE too. Its
-            message is predictable and safe — it names the file and the `chmod` remedy, never a
-            value — so there is no reason to let the stop happen first.
-
-        The enabled check comes before the load: a disabled interface needs no secret, and a
-        broken secrets file must not refuse a start that would never have read it."""
+        The values must resolve as in the config generation, else a restart stops the node and is refused then: a
+        passphrase that is not a string counts as absent, and a secrets file that the loader refuses is refused here. A
+        disabled interface needs no secret, so it is asked before the secrets are read."""
         if not any(c.id == _ri.NODE_ID for _stack, c in order):
             return "", ""
         vals = {n: (self._resolved_param_value(_ri.STACK_ID, "file", _ri.NODE_ID, n, band, inst) or "")
@@ -1817,8 +1521,7 @@ class LifecycleOpsMixin:
         return _ri.problem(vals), _ri.reason(vals)
 
     def _identity_refusal(self, target: str, band: str, op: str, inst=None):
-        """The typed refusal for an unusable SAVED identity, or None — the one wording the start
-        plan, the restart preflight and the locked apply-side recheck share."""
+        """The refusal for an unusable saved identity, or None."""
         id_ok, id_fields, id_msg = self.enforce_identity(target, band, inst)
         if id_ok:
             return None
@@ -1837,8 +1540,7 @@ class LifecycleOpsMixin:
         return order, radio
 
     def _position_refusal(self, target: str, op: str, inst):
-        """`(refusal or None, position, note)` from the MeshCore position decision — the one
-        wording the start and restart plans and applies share."""
+        """`(refusal or None, position, note)` of the MeshCore position decision."""
         position, note = self.meshcore_position(target, inst)
         if position is None:
             return (ActionResult(False, f"Cannot {op} '{target}': {note}",
@@ -1847,11 +1549,9 @@ class LifecycleOpsMixin:
 
     def _start_outer_refusal(self, target: str, order, band: str, radio: str,
                              position: dict | None, note: str, inst=None):
-        """`(refusal or None, position, note)`: the public start's identity and MeshCore position
-        decision, taken by the plan and the apply at the same point and in the same order.
-        `order` is None/empty for an unknown target or nothing to run — `_start_impl` reports
-        that properly, so no snapshot is taken then; nor for an already-healthy no-op. First the
-        instance's radio: a Remove or a band change since the start began refuses it."""
+        """`(refusal or None, position, note)`: the instance's radio (a Remove or a band change since the start began),
+        then the identity, then the MeshCore position. No position is asked for an order that is healthy already. An
+        empty `order` is reported by `_start_impl`."""
         if why := instances.radio_changed(self, target, inst, band):
             return ActionResult(False, f"Refusing to start: {why}"), position, note
         if order and (_r := self._identity_refusal(target, band, "start", inst)) is not None:
@@ -1863,12 +1563,10 @@ class LifecycleOpsMixin:
     def _start_preflight_refusal(self, target: str, order, band: str, radio: str, op: str, *,
                                  check_blockers: bool, render: bool,
                                  exclude_holders=frozenset(), inst=None):
-        """The one firewall/ambiguity/blocker wording the start plan, the start apply and the
-        restart (plan and apply) share, or None. The FW-R8 exposure gate first (`render=False`
-        for a plan: no apply-script write); then an AMBIGUOUS flat value (a run/file param name
-        declared by >= 2 owner-stack components, with a flat value present and no component-scoped
-        value); then, only if `check_blockers`, the running holders of a needed resource —
-        except `exclude_holders` (stack ids a restart's own stop takes down)."""
+        """The preflight refusal of a start or a restart, or None. First the firewall gate (`render=False` for a plan:
+        no apply script is written), then an ambiguous flat value (a run or file parameter that several components
+        declare, without a component's own value), then with `check_blockers` the running holders of a needed resource,
+        except `exclude_holders` (the stacks a restart's own stop takes down)."""
         _fw_ok, _fw_msg, _fw_cmds = self.firewall_gate_stack_start(target, band=band,
                                                                    render=render, op=op, inst=inst)
         if not _fw_ok:
@@ -1894,11 +1592,8 @@ class LifecycleOpsMixin:
             next_commands=self.owner_stop_commands(blockers))
 
     def _safe_unlink(self, path) -> bool:
-        """Best-effort delete of a runtime-owned marker/leaf (contained, no symlink-
-        follow). NON-THROWING: `Paths.safe_unlink` can raise ordinary FS errors
-        (PermissionError, etc.) as well as a containment error — stale-marker cleanup runs
-        AFTER lifecycle work, so it must never convert a completed start into an unhandled
-        exception. Returns False if the leaf could not be removed."""
+        """Delete a runtime-owned marker, contained and without following a link; False when it was not removed. A file
+        error does not raise: the cleanup runs after lifecycle work and must not fail it."""
         try:
             self._paths.safe_unlink(path)
             return True
@@ -1906,10 +1601,8 @@ class LifecycleOpsMixin:
             return False
 
     def _safe_marker_write(self, path, text: str) -> bool:
-        """Write a small runtime-owned marker atomically THROUGH the safe runtime FS
-        (containment + no-follow leaf + fsync). Returns False if it could NOT be persisted
-        (a symlink-leaf/escaping path or an I/O error) so a caller whose operational truth
-        depends on the marker can reflect the failure in its typed result."""
+        """Write a small runtime-owned marker through the safe runtime FS; False when it was not written, for a caller
+        whose result depends on it."""
         from . import runtime_fs
         from .paths import PathContainmentError as _PCE
         try:
@@ -1925,9 +1618,8 @@ class LifecycleOpsMixin:
         return interactive_markers.markers(self, stack_id)
 
     def mark_shown(self, stack_id: str, inst=None, band: str = "") -> bool:
-        """Remember that the operator asked to run an interactive app (so the dash shows its terminal-command block):
-        the instance's own marker (K7; `band` is stored only for a stack without a hardware list). Returns False if
-        the marker could not be persisted."""
+        """Mark an interactive app as shown, so the dashboard gives its terminal command; False when the marker was not
+        written. The band is stored only for an instance without a radio id."""
         return self._safe_marker_write(self._interactive_marker(stack_id, inst), "" if commands.own_rid(inst) else band)
 
     def interactive_shown(self, stack_id: str, inst=None) -> dict:
@@ -1936,7 +1628,7 @@ class LifecycleOpsMixin:
 
     @invalidates_snapshot
     def dismiss_interactive(self, stack_id: str, inst=None) -> None:
-        """An instance's own marker; without one, every marker of the stack (K7)."""
+        """Remove an instance's own marker; without an instance, every marker of the stack."""
         for f in ([self._interactive_marker(stack_id, inst)] if commands.own_rid(inst)
                   else self._interactive_markers(stack_id)):
             self._safe_unlink(f)
@@ -1946,7 +1638,7 @@ class LifecycleOpsMixin:
         return interactive_markers.clear_stale(self, keep)
 
     def launch_band(self, stack_id: str, default: str = "") -> str:
-        """The one band the stack's running instances were launched on, else `default` (K6, 13.12.5: no band marker)."""
+        """The one band that the stack's running instances were launched on, else `default`."""
         told = self._launch_bands_of(stack_id)
         return next(iter(told)) if len(told) == 1 else default
 
@@ -1955,42 +1647,24 @@ class LifecycleOpsMixin:
         return self._request_memo(("launch-bands", stack_id), lambda: instances.launch_bands(self, stack_id))
 
     def _live_bands(self, stack_id: str, declared: str) -> set:
-        """The band(s) a LIVE multi-band component must be arbitrated against.
-
-        With trustworthy evidence (marker / interactive launch band) that is the one
-        band it is on. WITHOUT it, every band it could be on: falling back to the
-        DECLARED band here let a node actually running on 433 with a lost marker be
-        treated as an 868 holder, so a second exclusive 433 owner could be admitted
-        onto the same radio. Unknown is not the default band; unknown is all of them.
-        """
+        """The bands that a running component can be on: the stack's effective band, else with several bands to choose
+        from all of them, else the declared one. An unknown band is not taken as the declared one: a second exclusive
+        owner could then start on the radio that the component really uses."""
         eb = self._effective_band(stack_id, "")
         if eb in known_bands.ALL:
             return {eb}
         allowed = self.stack_bands(stack_id)
-        if len(allowed) > 1:                  # K6: _effective_band is its running instances' launch band (13.12.5)
+        if len(allowed) > 1:                  # unknown: any of them
             return set(allowed)
         return {declared} if declared else set()
 
     def _dep_band_block(self, target: str, order, band: str, inst=None):
-        """ActionResult when a chain member of ANOTHER stack is live on a different band, else None. An instance's
-        chain members are that radio's own (13.5: graywolf@r3 starts kiss@r3), so a member running on another radio is
-        no member and never blocks it (K8d: graywolf@r2 was refused while kiss@r1 ran on 433); None for an instance.
+        """The refusal when another stack of the run order runs on a band other than `band`, else None. As a member of
+        the run order it is no conflict holder, and the start would leave it as it is, so the mismatch shows only here.
+        None for an instance of a radio: its chain members are that radio's own.
 
-        graywolf on 868 pulls in the KISS TNC and the daemon; with that chain live on 433 every
-        member read already_healthy, so nothing was started, nothing was blocked, and graywolf
-        came up on 868 talking to a 433 TNC — one radio, two bands claimed, no warning. Members
-        are skipped as conflict holders precisely BECAUSE they are in this run order, so the
-        band mismatch has to be caught here or not at all.
-
-        `band` is the band this start will ACTUALLY use (explicit request or the resolved
-        config band); "" = nothing to judge. Called from the start path and from restart's
-        preflight — the refusal must fire BEFORE restart's stop, or restart degrades to
-        stop-only and leaves the stack down.
-
-        ONE fresh snapshot at most, shared across all candidate dependencies (each
-        `_band_owner_is_up` probe is a full system scan — expensive on a Pi Zero) and built
-        only when a marker actually mismatches.
-        """
+        `band` is the band the start will use, "" when there is none to judge. A restart asks this before its stop. The
+        snapshot is a full system scan, so it is built once and only for a band that differs."""
         if not band or commands.own_rid(inst):
             return None
         _sid = self.stack_of(target) or target
@@ -2013,7 +1687,7 @@ class LifecycleOpsMixin:
                          f"start would need '{_dep}' on {band} MHz",
                          f"  Stop '{_dep}' first, or start '{target}' on {_dlive} MHz "
                          "instead."],
-                # The remedy names the instances (K3: the band is the named radio's): stop the holder, then start.
+                # Stop the holder, then start.
                 next_commands=[*(f"lhpc stack stop {k} --yes" for k in instances.stop_keys(self, _dep)),
                                f"lhpc stack start {instances.named(self, target, inst)} --yes"])
         return None
@@ -2032,19 +1706,13 @@ class LifecycleOpsMixin:
 
     @staticmethod
     def needs_display(comp) -> bool:
-        """Whether this component is a GUI app. Derived from its own declarations: a
-        component with a GUI-only requirement (`gui = true`) is one that needs a
-        display — the same predicate the build-time GUI skip already uses."""
+        """Whether the component is a GUI app: it declares a requirement with `gui = true`."""
         return any(getattr(r, "gui", False) for r in (comp.requires or ()))
 
     @staticmethod
     def display_available() -> bool:
-        """Whether a graphical session is actually running HERE.
-
-        Not `DISPLAY` in our environment: the controller runs as a systemd user
-        service and never inherits it. The honest evidence is a live compositor
-        socket — Wayland in the user runtime dir, or an X11 socket.
-        """
+        """Whether a graphical session runs here, by its Wayland or X11 socket. `DISPLAY` is no evidence: the controller
+        runs as a systemd user service, whose environment need not have it."""
         import glob
 
         uid = os.getuid()
@@ -2054,10 +1722,7 @@ class LifecycleOpsMixin:
 
     @staticmethod
     def _unmet_dependencies(comp, order, results) -> list:
-        """Dependencies of `comp` (transitively, within this run order) that did NOT
-        reach a successful outcome. Empty when every one of them is up.
-
-        """
+        """The dependencies of `comp`, indirect ones too, that have a result in this run and did not succeed."""
         by_id = {c.id: c for _, c in order}
         want, seen = list(comp.depends_on or ()), set()
         while want:                                  # transitive closure
@@ -2068,15 +1733,12 @@ class LifecycleOpsMixin:
             want.extend(by_id[dep].depends_on or () if dep in by_id else ())
         good = {Outcome.VERIFIED, Outcome.STARTED, Outcome.ALREADY_HEALTHY}
         outcome = {r.component: r.outcome for r in results}
-        # A dependency that was never part of this run is not judged here: it is either
-        # already running (the snapshot gate) or outside the requested scope.
         return sorted(d for d in seen
                       if d in outcome and outcome[d] not in good)
 
     def _runs_on_band(self, stack_id: str, band: str) -> bool:
-        """Whether a MULTI-band stack is running on THIS band: one of its instances' launch bands (G1-K6C N2: one per
-        radio), else the band an interactive app was launched on, else the DECLARED primary; never "every band it
-        could use" (that rendered it running on 433 while it ran on 868)."""
+        """Whether a running multi-band stack is on `band`: one of its launch bands, else the band its interactive app
+        was launched on, else its primary one."""
         told = self._launch_bands_of(stack_id)
         return band in told if told else self._effective_band(stack_id, self._config_band(stack_id, "")) == band
 
@@ -2087,9 +1749,8 @@ class LifecycleOpsMixin:
         return [sid for sid in daemon_params.CLIENT_STACKS if f"{sid}@{rid}" in instances.running_keys(self, sid)]
 
     def stack_bands(self, target: str) -> tuple:
-        """Bands the operator may choose for `target` (empty = single fixed band), NARROWED to the
-        hardware list's bands (S2). Owner-stack scoped, so a direct component
-        target uses its stack's band choices."""
+        """The bands the operator can choose for the stack of `target`, as far as the hardware list has a radio on them;
+        empty for a stack with one fixed band."""
         s = self._owner_stack(target)
         active = self.radio_bands()
         for c in (s.components if s else ()):
@@ -2098,9 +1759,8 @@ class LifecycleOpsMixin:
         return ()
 
     def _config_band(self, target: str, band: str, inst=None) -> str:
-        """The band key used for per-band config storage ("" for single-band stacks): an instance's radio's band
-        (G1-K6C N5), else `band`; with neither, the stack's declared primary band (the band-component's `band`, e.g.
-        868 for meshtastic) rather than the first allowed band."""
+        """The band key of the per-band config, "" for a stack without bands to choose: the instance's radio's band,
+        else `band`, else the declared primary one (868 for meshtastic)."""
         allowed = self.stack_bands(target)
         if not allowed:
             return ""
@@ -2114,16 +1774,14 @@ class LifecycleOpsMixin:
         return allowed[0]
 
     def _source_present(self, comp) -> bool:
-        """The ONE presence policy for a component's managed source (`source_fs.source_present`:
-        a real directory leaf, no-follow) — build, test, start and the install planner all ask
-        this, never a symlink-following `exists()`."""
+        """Whether the component's managed source is present: a real directory, not a link
+        (`source_fs.source_present`)."""
         from . import source_fs
         return source_fs.source_present(self._paths, self._lifecycle().source_dir(comp))
 
     def is_installed(self, target: str) -> bool:
-        """Whether a stack's managed material is present (nothing to install if it declares no
-        source). A binary-covered main component counts as installed on its RECEIPT, not on a
-        source directory it has no reason to own."""
+        """Whether the stack's main component is installed: its source is present or a binary covers it. True for one
+        without a source."""
         from . import source_fs
         s = self.stack(target)
         main = s.main_component if s else None
@@ -2134,10 +1792,7 @@ class LifecycleOpsMixin:
         return source_fs.source_present(self._paths, self._paths.resolve_source(main.source.path))
 
     def manual_start_command(self, comp, inst=None) -> str:
-        """The command the operator runs in a terminal to start an interactive
-        component (the controller never starts these itself). Rendered from the
-        SAME structured command spec, shell-quoted — values are individual argv
-        tokens, never interpolated into shell syntax."""
+        """The shell-quoted command with which the operator starts an interactive component in a terminal."""
         import shlex
 
         from . import commands
@@ -2146,24 +1801,20 @@ class LifecycleOpsMixin:
         op = self.config().operator
         runtime = str(self._paths.runtime_root)
         src = str(self._paths.resolve_source(comp.source.path)) if comp.source else runtime
-        # The saved values a start would use, resolved as `_saved_launch_refusal` does: the band
-        # the stack runs (or was presented) on, its stored config and the inherited identity.
+        # The saved values and the inherited identity that a start would use.
         sid = self.stack_of(comp.id) or comp.id
         hint = radio_start.rf_band(self, inst.rid) if inst is not None and inst.rid else self._launch_band_hint(sid, "")
         band = self._config_band(sid, hint)
-        params = dict(self.stack_config(comp.id, band, inst))          # 7f: a listed instance's own values and radio
+        params = dict(self.stack_config(comp.id, band, inst))          # a listed instance's own values and radio
         run_over, _file_over = self._materialize_inherited_identity(sid, hint, inst)
         params.update(self._overrides_for_comp(sid, "run", run_over, comp.id))
-        inst, _why = radio_start.client_instance(self, comp, band or hint or comp.band, inst)   # W3: the radio's sockets
+        inst, _why = radio_start.client_instance(self, comp, band or hint or comp.band, inst)   # the radio's sockets
         cmd = commands.display_command(comp, op, runtime, src, band, params, inst=inst, daemon=radio_start.daemon_values(self, sid, inst)) if inst else ""
         if not cmd:
             return f"(no run command: {_why})" if _why else "(no run command)"
         cwd = (commands._paths_subst(comp.run_cwd, runtime, src, "", inst=inst) if comp.run_cwd else src)   # its dir
-        # Restore the terminal afterwards. A full-screen TUI (NomadNet) puts the tty
-        # in raw mode; interrupted with Ctrl+C it exits WITHOUT restoring it, leaving
-        # ECHO and ICANON off — the shell then looks dead, echoing nothing. Measured:
-        # ECHO/ICANON stay cleared after SIGINT. `stty sane` costs nothing on a clean
-        # exit and is silenced when there is no tty (piped/captured).
+        # A full-screen TUI (NomadNet) that Ctrl+C ends leaves the terminal in raw mode, and the shell then echoes
+        # nothing. `stty sane` restores it; its error is hidden, for a run without a terminal.
         return f"cd {shlex.quote(cwd)} && {cmd}; stty sane 2>/dev/null"
 
     # An outcome value read off disk is interpolated into CLI/web lines — bound its shape.
@@ -2177,12 +1828,8 @@ class LifecycleOpsMixin:
         return s or fallback
 
     def _render_post_steps(self, steps, log_hint: str, stack_hint: str, inst=None) -> list[str]:
-        """Render typed post-start step records into human status lines. Shared by the detached
-        and the synchronous (required) feeds so both report identically.
-
-        NOTE: the `detail` field (a bounded, sanitised excerpt of a child's stderr) is
-        DELIBERATELY never rendered — the full text lives in the post-start log, which the
-        operator opens on purpose. Nothing here can leak a traceback into the CLI or the web UI."""
+        """The status lines for post-start step records, for the detached and the required runs alike. A record's
+        `detail`, an excerpt of a child's stderr, is not shown: the post-start log has the full text."""
         lines: list[str] = []
         for st in steps:
             if not isinstance(st, dict):
@@ -2222,17 +1869,15 @@ class LifecycleOpsMixin:
                 lines.append(f"post-start: {label} aborted — the main process "
                              "stopped or restarted meanwhile")
             elif isinstance(oc, str) and self._OUTCOME_RE.fullmatch(oc):
-                # A future/unknown outcome must be VISIBLE, never silently dropped.
+                # An unknown outcome is shown, not dropped.
                 lines.append(f"post-start: {label} outcome '{oc}' (see {log_hint})")
         return lines
 
     def _required_post_outcomes(self, comp_id: str, inst=None, life=None) -> list[str]:
-        """Status lines from the SYNCHRONOUS (required) post-start run of running instance `inst` (None: any verified
-        main) — e.g. the Meshtastic region push. That path writes a sidecar but NO ownership record, so the file is
-        found by recomputing its leaf from the CURRENT verified main binding, looked up on the band the instance ACTUALLY
-        runs (a multi-band stack records its ownership band-scoped). Fail-soft (no lines, never a raise into status)
-        unless the sidecar's meta names THIS component and band, its binding is the current verified launch's, and the
-        payload is well-formed."""
+        """Status lines of the required post-start run of running instance `inst` (None: any verified main), for example
+        the Meshtastic region. That run writes a sidecar and no ownership record, so the file is found by the binding of
+        the current verified launch. No lines unless the sidecar names this component and band and that launch, or when
+        it cannot be read."""
         life = life or self._lifecycle()
         stack_id = self.stack_of(comp_id) or comp_id
         # A multi-band stack's launch band: the instance's, else the one it runs on; a single-band/bandless stack: "".
@@ -2248,8 +1893,7 @@ class LifecycleOpsMixin:
         meta = data.get("meta") if isinstance(data, dict) else None
         if not isinstance(meta, dict) or meta.get("role") != "required":
             return []
-        # The leaf is derived from the launch id alone, so it does not by itself prove WHICH
-        # component/band wrote it — check that explicitly rather than trusting the filename.
+        # The file name comes from the launch alone, so the component and the band are checked here.
         if meta.get("comp") != comp_id or (meta.get("band") or "") != (band or ""):
             return []
         rec_binding = data.get("binding")
@@ -2263,21 +1907,17 @@ class LifecycleOpsMixin:
         return self._render_post_steps(steps, "the post-start log", stack_id, inst)
 
     def _post_start_outcomes(self, comp_id: str) -> list[str]:
-        """Human status lines for a component's post-start work — the TERMINAL outcome of e.g.
-        the MeshCom callsign push ('confirmed on attempt N' / 'NOT applied — console never became
-        ready') or the Meshtastic region/identity pushes. Reads BOTH feeds: the uid-scoped sidecar
-        each detached runner writes, and the binding-scoped sidecar the synchronous required run
-        writes. Fail-soft everywhere: a missing/invalid sidecar degrades to 'outcome unknown',
-        never an exception into status. A render-time-skipped step (empty/N0CALL callsign)
-        produces NO line — an intentionally-unsent setting is not a failure."""
+        """Status lines of a component's post-start work, for example the MeshCom callsign or the Meshtastic region: the
+        sidecars of the detached runners, then those of the required runs. An unreadable one gives 'outcome unknown' or
+        no line."""
         life = self._lifecycle()
         lines: list[str] = []
-        insts = instances.running_insts(self, self.stack_of(comp_id) or comp_id)      # K8f S4-3: None = unknown
+        insts = instances.running_insts(self, self.stack_of(comp_id) or comp_id)      # None = unknown
         for rec in life.owned_records(comp_id, role="post"):
             band, main = rec.get("band", ""), (rec.get("main_pid"), rec.get("main_starttime"))
-            # Only a result bound to a CURRENT verified main is trusted (a replaced main's record is a previous run). A
-            # post record names its main, not its radio: its instance is the ONE running instance bound to it (none or
-            # two: not shown); an unknown running set (a launch without a radio id) takes the verified main, as before.
+            # A result of a replaced main is a previous run and is left out. A post record names its main, not its
+            # radio: its instance is the one running instance bound to it. With an unknown running set the verified main
+            # decides.
             hits = ([(None, life._binding_for(comp_id, band))] if insts is None else
                     [(i, b) for i in insts if (b := life._binding_for(comp_id, band, i))])
             hits = [(i, b) for i, b in hits if b is None or (b["main_pid"], b["main_starttime"]) == main]
@@ -2306,10 +1946,9 @@ class LifecycleOpsMixin:
         return lines + radio_start.ceiling_outcomes(self, comp_id)
 
     def start_notes(self, result: ActionResult) -> list[str]:
-        """Per-component `start_note` strings for components that actually started
-        (verified / already-healthy) in this result — e.g. how to connect a just-
-        launched GUI to its node — and the shared-SPI warning of a start that came up
-        beside the other side. Shown as a transient dashboard note."""
+        """The notes for the dashboard after a start: the `start_note` of each component that started or ran already
+        (how to connect a GUI to its node), the shared-SPI and openHop warnings, and the optional components left
+        out."""
         started = {r.component for r in result.results
                    if getattr(r, "outcome", None) is not None
                    and r.outcome.value in ("verified", "started", "already_healthy")}
@@ -2330,7 +1969,7 @@ class LifecycleOpsMixin:
                    band: str = "", purge: bool = False, inst=None, expect_heads: dict | None = None) -> ActionResult:
         """Dispatch a named action (plan when apply=False); no source: an update keeps the lane (""), an install `pinned`."""
         source = ("" if op == "update" else "pinned") if source is None else source
-        # An invalid source selector is a typed failure — NEVER silently rewritten to 'dev'.
+        # An invalid source selector fails: it is not replaced by a lane.
         if op in ("install", "update") and source not in self.CHANNEL_CHOICES and (op, source) != ("update", ""):
             return ActionResult(False, f"Invalid source '{source}' (choose "
                                 f"{', '.join(self.SOURCE_CHOICES)}).",
@@ -2354,10 +1993,6 @@ class LifecycleOpsMixin:
         if fn is None:
             return ActionResult(False, f"Unknown action '{op}'.",
                                 next_commands=["lhpc help"])
-        # Lifecycle coordination now lives in the PUBLIC start/stop/restart methods (the
-        # authoritative locked entry points), so a DIRECT service call is guarded
-        # identically to a CLI/web call. install/build/update/uninstall lock internally on
-        # their source paths. run_action simply dispatches.
         return fn()
 
     def stack_of(self, target: str) -> str | None:
