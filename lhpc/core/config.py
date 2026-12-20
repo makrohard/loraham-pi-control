@@ -800,7 +800,7 @@ def _parse_firewall(merged: dict, diagnostics: list) -> FirewallConfig:
     # Only a real `false` switches off: a mistyped value must not take the protection away.
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
-        diagnostics.append(f"ignored non-boolean [firewall] enabled {enabled!r}; the firewall stays on")
+        diagnostics.append(f"invalid [firewall] enabled {enabled!r}; using on")
         enabled = True
 
     def _csv(key):

@@ -23,7 +23,7 @@ from firewall_fixture import (
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
-from lhpc.core import instances, maintenance
+from lhpc.core import ap_network, instances, maintenance
 from lhpc.core import service_firewall as sf
 from lhpc.core import firewall_auto as auto
 from lhpc.core.fw_card import port_blocked
@@ -858,6 +858,22 @@ def test_off_blocks_nothing_and_says_so(box):
     box.radios((R1, R2, R3))                                                   # off: a new port waits for nothing
     scopes = _scopes(box.svc(), "r3")
     assert scopes and box.svc()._fw_gate_decision(listeners=scopes) == "" and len(box.asked) == asked
+
+
+@pytest.mark.parametrize("enabled,subnet,refused", [
+    (False, "10.42.0.0/24", None), (True, "10.42.0.0/24", "ap-rules-not-live"),
+    (False, "192.168.4.0/24", "ap-firewall-subnet-differs")], ids=["off", "on", "off, another subnet"])
+def test_back_to_ap_while_off_saves_the_ap_rules_for_the_next_on(box, monkeypatch, enabled, subnet, refused):
+    """Without them the AP works while off, and switching the firewall on cuts its clients off."""
+    monkeypatch.setattr(ControllerService, "_nmcli", lambda svc, argv, **kw: (0, "wlan0\nshared\n\n", ""))
+    box.save(enabled=enabled, ap_enabled=False, ap_interface="wlan0", ap_cidr=subnet)
+    box.go()
+    assert _applied(box) and box.off() is not enabled
+    gate = ap_network.ap_start_gate(box.svc())
+    assert (gate and gate.data["reason"]) == refused
+    box.save(enabled=True)
+    box.go()
+    assert _applied(box) and box.snapshot()["candidate"]["ap"]["enabled"] is (refused is None)
 
 
 def test_off_waits_for_its_apply_like_any_change(quiet):

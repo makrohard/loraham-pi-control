@@ -86,7 +86,9 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only 
 Until they are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
 mode** goes on only with them live. AP rules that are live
 but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
-on …` that keeps them; the switch then goes on and saves them. What the AP rules open:
+on …` that keeps them; the switch then goes on and saves them. While the firewall is off, the
+switch also switches saved AP rules for its subnet on, so that the AP's clients still get an address and DNS when you
+switch the firewall on again. What the AP rules open:
 [firewall scenarios](firewall.md#scenarios).
 
 ## Reaching the console over the AP

@@ -74,7 +74,7 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
         return ActionResult(False, f"Not changed: {exc}", data={"reason": "invalid-value"})
     svc._invalidate_config()
     fw = svc.config().firewall
-    details = [f"  [setting] network.ap_cidr = {stored}"]
+    details, live = [f"  [setting] network.ap_cidr = {stored}"], False
     if fw.ap_cidr and fw.ap_cidr == previous:
         res = svc.firewall_configure(ap_enabled=fw.ap_enabled, ap_interface=fw.ap_interface, ap_cidr=stored)
         svc._invalidate_config()
@@ -92,13 +92,14 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
             return ActionResult(False, f"Not changed: the firewall's AP subnet could not follow ({res.summary}); the "
                                        f"AP subnet stays {previous}", details=res.details,
                                 data={"reason": "firewall-not-followed"})
+        live = svc.firewall_status().get("live_ok")
         details.append(f"  [firewall] the AP subnet follows: {previous} -> {stored}"
-                       + ("" if svc.firewall_status().get("live_ok") else " (apply the firewall to make it live)"))
+                       + ("" if live else " (apply the firewall to make it live)"))
     elif fw.ap_cidr:
         details.append(f"  [firewall] the AP subnet {fw.ap_cidr} was chosen apart from the setting and is kept; the "
                        "AP start refuses until they agree")
     return ActionResult(True, f"AP subnet set to {stored}; switch to AP mode to apply it to the access point",
-                        details=details, next_commands=svc._fw_apply_lines())
+                        details=details, next_commands=[] if live else svc._fw_apply_lines())
 
 
 def _recover(svc, value: str, exc: Exception) -> ActionResult:
@@ -143,7 +144,9 @@ def ap_start_gate(svc) -> ActionResult | None:
     cand = str(net)
     if svc._fw_integration_present():
         iface = _ap_interface(svc)
-        if iface and not cfg.firewall.ap_cidr:
+        # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
+        off = (svc._fw_applied_candidate() or {}).get("off")
+        if iface and (not cfg.firewall.ap_cidr or (off and cfg.firewall.ap_cidr == cand)):
             svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cand)
             svc._invalidate_config()
         fw = svc.config().firewall

@@ -56,8 +56,11 @@ def test_the_apply_asks_for_the_firewall_only_while_the_new_subnet_is_not_applie
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     status = svc.firewall_status
     monkeypatch.setattr(svc, "firewall_status", lambda: {**status(), "live_ok": live})      # LHPC applied it itself
-    details = " ".join(svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM).details)
+    res = svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM)
+    details = " ".join(res.details)
+    assert res.ok, res.summary
     assert "10.42.0.0/24 -> 10.43.0.0/24" in details and ("apply the firewall" in details) is not live
+    assert res.next_commands == ([] if live else svc._fw_apply_lines()) and svc._fw_apply_lines()
 
 
 def _bad_stored(tmp_path):
