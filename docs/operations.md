@@ -348,10 +348,10 @@ exposure: [webserver.md](webserver.md).
 - **Hardware** (`/hardware`, one radio: `/hardware/radio/<id>`) — the **Hardware** link at the bottom of a
   dashboard radio card and the daemon row's **Hardware** level.
 
-Every mutating action needs an **explicit confirm**, but for the *Apply* buttons of a running daemon's radio parameters (only
-`MODE=FSK` asks); TX-capable ones add an RF/dummy-load warning,
-and Clean requires typing the stack id. The daemon's live settings:
-[daemon control](architecture.md#daemon-control).
+Lifecycle actions, power, Wi-Fi changes and self-update show their plan and need an **explicit confirm**; a routine Start
+or Restart (below), a settings save and the *Apply* buttons of a running daemon's radio parameters (only `MODE=FSK`
+asks) act at once. TX-capable actions add an RF/dummy-load warning, and Clean requires typing the stack id. The
+daemon's live settings: [daemon control](architecture.md#daemon-control).
 
 **Start means start.** Start or Restart runs the **saved** configuration
 ([config layers](architecture.md#manifest-and-config-layers)). The click names the instance,

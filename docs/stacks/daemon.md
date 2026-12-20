@@ -128,7 +128,7 @@ Meshtastic and reticulum differ: see below.
 antenna's PA_BOOST pin, whose RadioLib API admits 2–17 and exactly 20 (no 18/19); 20 needs the
 radio's `high_power` permission and its daemon restarted with it. Saved values are validated against
 the radio's board (its model in the hardware list) plus its saved permission; **live** requests against the running
-daemon's `STATUS` (`CHIPFAMILY=`, `HIGHPOWER=`) — a daemon reporting neither gets only 2–17. A saved
+daemon's `STATUS` (`CHIPFAMILY=`, `HIGHPOWER=`) — a daemon reporting neither gets only 2–17. On SX127x a saved
 `POWER=20` applies only while the switch is on (off, the stack's default power is used, but
 MeshCore and Voice keep the 20 and their start is refused); with the
 switch on but the running daemon lacking the permission, the stack start is refused.

@@ -347,7 +347,8 @@ leaves on disk and which test proves it: the [invariant table](#invariant-table)
   dependents. LHPC reads a daemon's sockets only in a systemd daemon's `/run/loraham` or in its own
   private folder `state/loraham` (mode `0700`), never in the shared `/tmp`.
 - **Web.** Loopback bind only; every serving mode rejects an empty, malformed or unrelated `Host`
-  with 400 before any session or CSRF work; mutations are POST + CSRF token + explicit confirm; every
+  with 400 before any session or CSRF work; mutations are POST + CSRF token, the
+  consequential ones with an explicit confirm ([which](operations.md#operating-the-console)); every
   page and data answer carries `Cache-Control: no-store` (versioned scripts, styles and icons are cached
   until the version changes); every response carries `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and a `Content-Security-Policy` locked to `'self'` (with

@@ -27,6 +27,8 @@ Main features
 - An open port held by another program is named as that on Home, in yellow; red stays for LHPC's own open port and for
   one whose program LHPC cannot tell.
 - Remove radio deletes all its data (settings, identities, logs) after a warning; its id is free again.
+- LoRaHAM daemon: its *Daemon radio parameters* page shows the values the radio uses now; *Apply* changes them at once
+  and saves nothing. The menu *Live radio settings* is gone.
 
 ## 0.16.14
 
