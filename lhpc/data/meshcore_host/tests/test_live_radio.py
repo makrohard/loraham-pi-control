@@ -11,7 +11,7 @@ from meshcore_host import loraham_radio
 from meshcore_host.app import HostApp
 from meshcore_host.config import HostConfig
 
-NEW = {"FREQ": "869.525", "SF": "11", "BW": "250.0", "CR": "5", "PREAMBLE": "12", "SYNC": "0x2B", "CRC": "0",
+NEW = {"FREQ": "869.52525", "SF": "11", "BW": "250.0", "CR": "5", "PREAMBLE": "12", "SYNC": "0x2B", "CRC": "0",
        "LDRO": "AUTO", "POWER": "9"}
 
 
@@ -26,7 +26,7 @@ def _values(radio):
 
 
 OLD_VALUES = (869618000, 8, 62500, 8, 16, 0x12, True, False, 14)
-NEW_VALUES = (869525000, 11, 250000, 5, 12, 0x2B, False, None, 9)
+NEW_VALUES = (869525250, 11, 250000, 5, 12, 0x2B, False, None, 9)
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ async def test_the_chat_node_shows_the_values_in_effect(tmp_path, daemon):
             await app.radio.refresh_noise_floor()                          # the poll, without its 5 s
             p = app.companion.prefs
             return (p.frequency_hz, p.bandwidth_hz, p.spreading_factor, p.coding_rate, p.tx_power_dbm)
-        want = (869525000, 250000, 11, 5, 9)
+        want = (869525250, 250000, 11, 5, 9)
         for _ in range(100):
             if await shown() == want:
                 break
@@ -171,7 +171,7 @@ def _running_parts(daemon):
     daemon.config_manager = ConfigManager(daemon.config_path, daemon.config, daemon)
 
 
-NEW_BLOCK = {"frequency": 869525000, "bandwidth": 250000, "spreading_factor": 11, "coding_rate": 5,
+NEW_BLOCK = {"frequency": 869525250, "bandwidth": 250000, "spreading_factor": 11, "coding_rate": 5,
              "preamble_length": 12, "tx_power": 9, "sync_word": 0x2B}
 
 
@@ -185,7 +185,7 @@ def test_openhops_radio_block_airtime_and_companions_follow(host):
     assert handler.radio_config["spreading_factor"] == 11 and handler.airtime_mgr.spreading_factor == 11
     assert handler.airtime_mgr.calculate_airtime(50) != before
     shown = daemon._get_companion_radio_settings()
-    assert [shown[k] for k in ("frequency", "bandwidth", "spreading_factor", "tx_power")] == [869525000, 250000, 11, 9]
+    assert [shown[k] for k in ("frequency", "bandwidth", "spreading_factor", "tx_power")] == [869525250, 250000, 11, 9]
 
 
 def test_a_change_while_openhop_starts_is_not_lost(host, monkeypatch, caplog):

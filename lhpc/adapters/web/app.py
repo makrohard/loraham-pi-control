@@ -3,9 +3,9 @@
 The web layer is thin: every route renders fresh state or dispatches an action
 through `ControllerService` (the same service layer as the CLI — it never shells
 out to the CLI). GET routes are read-only; state-changing actions are POST-only and
-CSRF-protected. Lifecycle actions (`/action`), power, Wi-Fi changes, live radio settings and
-self-update show a plan + confirmation before applying (a routine Start/Restart runs directly);
-settings saves apply on the first POST.
+CSRF-protected. Lifecycle actions (`/action`), power, Wi-Fi changes and self-update show a plan +
+confirmation before applying (a routine Start/Restart runs directly); settings saves and the Apply
+buttons of the daemon's radio parameters act on the first POST.
 
 Security posture:
   * loopback bind only (enforced in `run_server`); never 0.0.0.0;

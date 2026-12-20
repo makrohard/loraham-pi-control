@@ -54,6 +54,7 @@ RADIO_ROUTE_USER = ("tx_delay_factor", "direct_tx_delay_factor", "rx_delay_base"
 # Every coupling point the host binds to or calls: (module, dotted attribute).
 COUPLING = (
     ("repeater.config", "load_config"),
+    ("repeater.config_manager", "ConfigManager.live_update_daemon"),
     ("repeater.handler_helpers.text", "MeshCLI"),
     ("repeater.handler_helpers.mesh_cli", "MeshCLI._route_command"),
     ("repeater.main", "GlassHandler"),

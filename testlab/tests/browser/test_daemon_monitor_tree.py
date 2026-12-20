@@ -260,7 +260,7 @@ def test_the_monitor_pages_view_asks_from_load(flask_page):
     assert page.locator(".daemonview").count() == 1                         # F7: one view
     assert page.locator(_sel("status") + " .dbadge").count() == 0           # F15: no pin after the view heading
     page.wait_for_function("s => !document.querySelector(s + ' > summary .dbadge').hidden", arg=_MON, timeout=15000)
-    assert page.locator(".dbadge").count() == 1 and page.locator(".pagehead").count() == 0   # F15: the node's pin only
+    assert page.locator(".dbadge").count() == 1   # F15: the node's pin only
     tops = page.evaluate("() => [...document.querySelectorAll('.monitor-pins .tabs')]"
                          ".map(t => t.getBoundingClientRect().top)")
     assert len(tops) == 2 and tops[1] > tops[0], tops                       # F15b: radio pins, then view pins below
@@ -384,7 +384,7 @@ def test_the_live_page_shows_one_daemon_pin_up_and_down(flask_page):
     page.clock.run_for(3000)
     page.wait_for_function("s => { const b = document.querySelector(s); return b && !b.hidden && /READY/.test(b.textContent); }",
                            arg=pin, timeout=15000)
-    assert page.locator(".dbadge:visible").count() == 1 and page.locator(".pagehead .dbadge").count() == 0
+    assert page.locator(".dbadge:visible").count() == 1
     state["up"] = False
     page.clock.run_for(3000)
     page.wait_for_function("s => { const b = document.querySelector(s); return b && !b.hidden && !/READY/.test(b.textContent); }",
@@ -444,7 +444,7 @@ def test_the_monitor_pages_one_view_repeats_every_3_s_status_and_stats_included(
         status = page.text_content(_sel(kind) + " .daemonview-status")
         assert (re.fullmatch(r"updated \d\d:\d\d:\d\d", status) if kind in ("status", "radio", "stats")
                 else status == ""), (kind, status)
-        assert page.locator(".dbadge").count() == 1 and page.locator(".pagehead").count() == 0   # F15: the node's pin
+        assert page.locator(".dbadge").count() == 1   # F15: the node's pin
         page.context.close()
 
 

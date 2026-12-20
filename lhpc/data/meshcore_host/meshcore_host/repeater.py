@@ -258,7 +258,8 @@ class _Host:
 
     def _follow_radio(self, daemon) -> None:
         """openHop's radio block takes the radio's values, then upstream renews its airtime numbers from it. Upstream
-        sets nothing on the radio: the radio object already has the values. The hosted companions read them there."""
+        sets nothing on the radio: the radio object already has the values. The hosted companions show them from
+        there; their reply timeouts stay those of the start, as after a radio change of upstream's own."""
         radio = self.radio
         daemon.config["radio"].update({
             "frequency": radio.frequency, "bandwidth": radio.bandwidth,

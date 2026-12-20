@@ -16,7 +16,6 @@ TEMPLATES = Path(_app.__file__).resolve().parent / "templates"
 TREE = sorted(p for p in TEMPLATES.glob("_*.html") if p.name not in ("_hw_add_form.html",))
 EXEMPT = {                                           # route -> why its controls carry no row slot
     "action": "lifecycle start/stop/install/...: a job or confirm page, not a tree result",
-    "radio_set": "the daemon radio Apply answers in place (no redirect)",
     "dep_note_dismiss": "the persistent notice's own server close (it is a banner's ✕, not an action row)",
     "hardware_changes_dismiss": "the persistent notice's own server close",
     **dict.fromkeys(("auto_install_start", "auto_install_ack", "auto_install_abort_route"),
