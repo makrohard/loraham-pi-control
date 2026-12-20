@@ -1435,13 +1435,14 @@ def _start_plan(svc, monkeypatch, capsys):
 ], ids=["Firewall page", "Home", "lhpc firewall", "after an update", "AP rules not live", "Back to AP", "AP subnet",
         "a joined network's result", "a start's plan"])
 def test_the_apply_command_is_shown_with_the_write_of_its_script_before_it(tmp_path, monkeypatch, capsys, shown):
-    """The settings were saved some time ago: the script on disk may be of older ones by now."""
+    """The settings were saved some time ago: the script on disk is of older ones by now."""
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     status = {"config_ok": False, "live_ok": False, "boot_ok": False, "installed": True, "line": "x", "foreign": []}
     monkeypatch.setattr(svc, "firewall_status", lambda: status)
-    commands = shown(svc, monkeypatch, capsys)
     script = tmp_path / "config/files/firewall/firewall-apply.sh"
+    script.write_text("# older settings\n")
+    commands = shown(svc, monkeypatch, capsys)
     assert list(dict.fromkeys(c for c in commands if "firewall-apply.sh" in c)) == [f"lhpc firewall --script > /dev/null && sudo bash {script}"]
 
 

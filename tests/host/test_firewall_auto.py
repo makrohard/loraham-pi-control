@@ -847,10 +847,11 @@ def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_witho
 
 
 @pytest.mark.parametrize("sshd", [0, 65534, 4_000_000], ids=["root", "root in the web console", "another user"])
-@pytest.mark.parametrize("uid", [os.getuid(), None], ids=["the stack", "user not read"])
+@pytest.mark.parametrize("uid", [1000, None], ids=["the stack", "user not read"])
 def test_a_block_on_sshs_port_stays_while_lhpcs_user_or_an_unread_one_listens_there(box, monkeypatch, uid, sshd):
     """Saved away from the port but not restarted: the block is what keeps the stack from the network. Any other user's
     socket lets it go: the sandboxed web console sees root's as 65534."""
+    monkeypatch.setattr(auto, "os", types.SimpleNamespace(getuid=lambda: 1000))
     monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
     _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "2222"})
     assert box.svc().firewall_configure(mode="compatibility").ok
