@@ -61,12 +61,12 @@ main = "loraham-daemon"
   # leader and stop() can identity-verify it before signalling.
   # v112+ daemon: ONE radio per process. `--radio` is mandatory; `--hw` selects the board preset;
   # the plain (NON band-suffixed) --tx-mode/--cad-monitor/--cad-rssi apply to this process's radio.
-  # lhpc injects `radio`/`hw`/`txmode`/`cadmon`/`cadrssi`/`hipower`/`ocp` per radio at spawn (see _ensure_daemon).
+  # lhpc injects `radio`/`hw`/`txmode`/`cadmon`/`cadrssi`/`hipower`/`ocp` per radio at spawn (radio_daemon.daemon_params).
   # `{hipower}` is a FLAG-kind param: it renders the bare `--high-power` when this radio's row grants
-  # the +20 dBm permission and NOTHING when not (daemon 1.2.0; W311: the row, never a band value).
+  # the +20 dBm permission and nothing when not.
   # `{rf_log}` renders `--rflog on|off` (the STACK-level switch, injected per radio like the rest);
   # the file is per radio (logs/<rid>/rf-daemon.log) and named by lhpc — the daemon never derives a path itself.
-  # Structured (shell-free) execution (W7-9: the daemon has no `run` shorthand; run_argv is its only command).
+  # Structured (shell-free) execution; the daemon has no `run` shorthand.
   run_argv = ["loraham_daemon/loraham_daemon", "--radio", "{param:radio}", "--hw", "{param:hw}", "--tx-mode", "{param:txmode}", "--cad-monitor", "{param:cadmon}", "--cad-rssi", "{param:cadrssi}", "{param:hipower}", "--ocp", "{param:ocp}", "{param:rf_log}", "{param:rflog_path}", "{param:id}", "{param:usb_port}"]
   run_cwd = "{source}"
   # The daemon's own default is /run/loraham (systemd, tmpfiles-provisioned). lhpc runs it DIRECT as a
@@ -103,14 +103,9 @@ main = "loraham-daemon"
     choices = ["433", "868"]
     default = "433"
     label = "Radio band"
-    # Injected-only per-PROCESS values: lhpc computes each at spawn (see _ensure_daemon) — `hw` from
-    # the chosen hardware setup, and txmode/cadmon/cadrssi from THIS band's tx_<b>/cadmon_<b>/cadrssi_<b>
-    # below. They are not shown in generic forms; the defaults only keep a standalone argv preview
-    # well-formed (a blank value would orphan its literal flag).
-    # The RF log's path, the radio id and the stick's serial selector: arg-kind, injected at spawn, each rendering
-    # NOTHING when empty. Today's band start passes the band's log path and no id or serial (the argv is unchanged);
-    # the per-radio start (L5, radio_daemon.daemon_params) passes `--id <rid>`, `--usb-serial <first 8>` for a USB
-    # stick with a serial, and `--rflog-path {runtime}/logs/<rid>/rf-daemon.log` (A:288).
+    # Values of this one process, which lhpc computes at spawn from the radio's row (radio_daemon.daemon_params).
+    # The defaults only keep a standalone argv preview well-formed (a blank value would orphan its literal flag).
+    # The radio id and the stick's USB port render nothing when empty; an empty RF log path is refused.
     [[stack.component.param]]
     name = "rflog_path"
     kind = "str"
@@ -132,7 +127,7 @@ main = "loraham-daemon"
     [[stack.component.param]]
     name = "hw"
     kind = "enum"
-    # W7-7 / T-M3: exactly the presets of the model table (lhpc/data/radio_models.toml); a test fails when they differ.
+    # Exactly the presets of the model table (lhpc/data/radio_models.toml); a test fails when they differ.
     choices = ["loraham", "uputronics-ce0", "uputronics-ce1", "waveshare-sx1262", "meshstick-1262",
                "pinedio-usb-1262", "ch341-rfm98pw-433"]
     # Friendly labels for the GUI (the wire value still submits). `loraham` is the daemon's renamed
@@ -313,7 +308,7 @@ main = "loraham-daemon"
 [[stack]]
 id = "chat"
 name = "LoRaHAM Chat"
-license = "ham"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "ham"   # the Home card's licence mark (README "Free to use" column)
 summary = "Interactive daemon-backed APRS/chat client (loraham_chat) on 433."
 main = "loraham-chat"
 
@@ -362,7 +357,7 @@ main = "loraham-chat"
     fmt = "env"
       [[stack.component.config_file.param]]
       name = "call"
-      card_ident = 1   # F30: shown in the Home card's Running on line
+      card_ident = 1   # shown in the Home card's Running on line
       validator = "callsign"
       key = "CALL"
       default = "{callsign}"
@@ -410,7 +405,7 @@ main = "loraham-chat"
     advanced = true
     [stack.component.process]
     exec_name = "loraham_chat"
-    instance_arg = ["--data-socket", "{param:data_socket}"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--data-socket", "{param:data_socket}"]   # this instance's exact argv token pair
 
 # =====================================================================
 # Stack: voice — daemon-backed voice (GTK app + terminal variant)
@@ -418,7 +413,7 @@ main = "loraham-chat"
 [[stack]]
 id = "voice"
 name = "LoRaHAM Voice"
-license = "ham"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "ham"   # the Home card's licence mark (README "Free to use" column)
 summary = "Daemon-backed Codec2 voice over LoRa: GTK app on a desktop, ncurses terminal UI on a headless/Lite box. Configurable callsign, audio devices and 433 MHz radio params."
 main = "loraham-voice"
 
@@ -482,7 +477,7 @@ main = "loraham-voice"
     install = "sudo apt install -y libncurses-dev"
     note = "ncurses development headers"
 
-    # Stage L5 (W3-12, B4-D31): the radio's raw data and CONF sockets (voice 2547c4b8 takes both).
+    # The radio's raw data and CONF sockets.
     [[stack.component.param]]
     name = "data_socket"
     kind = "str"
@@ -529,7 +524,7 @@ main = "loraham-voice"
       # are NOT hidden under "Advanced config" — they are shown inline with the basic ones.
       [[stack.component.config_file.param]]
       name = "callsign"
-      card_ident = 1   # F30: shown in the Home card's Running on line
+      card_ident = 1   # shown in the Home card's Running on line
       validator = "callsign_voice"
       key = "callsign"
       default = "{callsign}"
@@ -685,7 +680,7 @@ main = "loraham-voice"
     install = "sudo apt install -y libncurses-dev"
     note = "ncurses development headers"
 
-    # Stage L5 (W3-12, B4-D31): the radio's raw data and CONF sockets (voice 2547c4b8 takes both).
+    # The radio's raw data and CONF sockets.
     [[stack.component.param]]
     name = "data_socket"
     kind = "str"
@@ -840,10 +835,8 @@ main = "loraham-kiss-tnc"
     group = "RF-Logs"
     label = "RF log (what the radio heard and sent; TNC2 text where the frame carries it)"
 
-    # RADIO-POWER item 3: the TNC's config per instance, written before every start. It holds `power` only: kiss's
-    # daemon-panel POWER (the one setting; the TNC sends it in every SET, so a change takes effect at the next start).
-    # The TNC's own defaults equal its loraham_kiss_tnc.conf.example's values for every other key; the flags above
-    # override the file.
+    # The TNC's config per instance, written before every start: the keys below, from kiss's daemon panel. A key left
+    # out (no value in the panel) keeps the TNC's own default; the flags above override the file.
     [stack.component.config_file]
     path = "{runtime}/config/files/{instance_dir}loraham_kiss_tnc.conf"
     fmt = "env"
@@ -904,7 +897,7 @@ main = "loraham-kiss-tnc"
     branch = "main"
 
     [stack.component.process]
-    instance_arg = ["--data-socket", "{param:data_socket}"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--data-socket", "{param:data_socket}"]   # this instance's exact argv token pair
     # Must match the ACTUAL binary basename (run_argv[0]/bin = "loraham-kiss-tnc", hyphens): with
     # a wrong name probe_process never matches the running TNC and status reads "stopped".
     exec_name = "loraham-kiss-tnc"
@@ -988,7 +981,7 @@ main = "loraham-kiss-tnc"
 [[stack]]
 id = "graywolf"
 name = "Graywolf APRS"
-license = "ham"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "ham"   # the Home card's licence mark (README "Free to use" column)
 summary = "Graywolf APRS station (web UI on 127.0.0.1:8080, digipeater, iGate) driving the radio through the LoRaHAM KISS TNC."
 main = "graywolf"
 
@@ -1078,7 +1071,7 @@ main = "graywolf"
     # REQUIRED and unconditional: provisioning is what makes the station work, so a failed
     # push must fail the start instead of leaving graywolf up with an empty config.
     [stack.component.process]
-    instance_arg = ["-config", "{runtime}/state/{instance_dir}graywolf/graywolf.db"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["-config", "{runtime}/state/{instance_dir}graywolf/graywolf.db"]   # this instance's exact argv token pair
     # The unpacked artifact's basename — LHPC runs build/tools/graywolf/usr/bin/graywolf, never
     # a /usr/bin/graywolf from a system package (there is deliberately no such package). The
     # basename ALONE is not enough: an operator who once installed the .deb by hand still has a
@@ -1137,7 +1130,7 @@ main = "graywolf"
     # passcode from this callsign itself, so no passcode is ever stored by LHPC.
     [[stack.component.param]]
     name = "call"
-    card_ident = 1   # F30: shown in the Home card's Running on line
+    card_ident = 1   # shown in the Home card's Running on line
     kind = "str"
     validator = "callsign"
     arg = "--callsign"
@@ -1208,7 +1201,7 @@ main = "graywolf"
 [[stack]]
 id = "meshtastic"
 name = "Meshtastic"
-license = "free"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "free"   # the Home card's licence mark (README "Free to use" column)
 summary = "Native meshtasticd (433 or 868), run ROOTLESS by lhpc as a user process: through the daemon (backend daemon, the default; any radio) or driving the RF95 directly (backend spi, SPI radios only)."
 main = "meshtastic"
 
@@ -1247,7 +1240,7 @@ main = "meshtastic"
   note = "Starts automatically when the global position source needs it (see `lhpc gps`) — not a manual choice."
 
     [stack.component.process]
-    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshtastic"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshtastic"]   # this instance's exact argv token pair
     exec_name = "python3"
     entry = "lhpc.adapters.cli.main"
     exec_path = "{controller_python}"
@@ -1417,14 +1410,14 @@ main = "meshtastic"
     label = "LoRa region (sets TX legality; required for TX)"
     [[stack.component.param]]
     name = "node_name"
-    card_ident = 1   # F30: shown in the Home card's Running on line
+    card_ident = 1   # shown in the Home card's Running on line
     validator = "node_long"
     kind = "str"
     default = ""
     label = "Node name (long, max 39 bytes) — required; local, never the operator callsign"
     [[stack.component.param]]
     name = "node_short"
-    card_ident = 2   # F30: shown in the Home card's Running on line
+    card_ident = 2   # shown in the Home card's Running on line
     validator = "node_short"
     kind = "str"
     default = ""
@@ -1458,7 +1451,7 @@ main = "meshtastic"
     local_dir = "meshtastic-firmware"
 
     [stack.component.process]
-    instance_arg = ["-d", "{runtime}/state/{instance_dir}meshtasticd"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["-d", "{runtime}/state/{instance_dir}meshtasticd"]   # this instance's exact argv token pair
     exec_name = "meshtasticd"
 
     [[stack.component.require]]
@@ -1613,7 +1606,7 @@ main = "meshtastic"
       label = "Web UI root (the meshtastic-web component)"
       advanced = true
       [[stack.component.config_file.param]]
-      # DEC-W384cs, controller-owned: each instance's web port is its endpoint's ({port:9443}: r1 9443, r2 9576);
+      # Controller-owned: each instance's web port is its endpoint's ({port:9443}: r1 9443, r2 9576);
       # meshtasticd reads Webserver.Port (PortduinoGlue.cpp :1510, v2.8.3). Not operator-settable.
       name = "web_port"
       key = "Port"
@@ -1622,7 +1615,7 @@ main = "meshtastic"
       hidden = true
       default = "{port:9443}"
       [[stack.component.config_file.param]]
-      # DEC-W384cs, controller-owned: each instance's API port is its endpoint's ({port:4403}: r1 4403, r2 4536);
+      # Controller-owned: each instance's API port is its endpoint's ({port:4403}: r1 4403, r2 4536);
       # meshtasticd reads General.APIPort when no -p is given (PortduinoGlue.cpp :1652, v2.8.3).
       name = "api_port"
       key = "APIPort"
@@ -1771,7 +1764,7 @@ main = "meshtastic"
     kind = "tcp"
     address = "127.0.0.1:{port:9443}"
     proxy_name = "Meshtastic UI"
-    # F25: the Home card shows this web GUI on the "Meshtastic web client" row (the UI it serves), not on meshtasticd's.
+    # The Home card shows this web GUI on the "Meshtastic web client" row (the UI it serves), not on meshtasticd's.
     card_component = "meshtastic-web"
     # Managed Firewall DENY-DEFAULT (see 4403): the stack web proxy (suggested :8447) is the sanctioned path.
     firewall = { auth = "none", deny = true }
@@ -1943,7 +1936,7 @@ main = "meshtastic"
 [[stack]]
 id = "meshcom"
 name = "MeshCom (QEMU)"
-license = "ham"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "ham"   # the Home card's licence mark (README "Free to use" column)
 summary = "MeshCom firmware under QEMU, bridged to the daemon. 433 MHz, daemon MANAGED. Order: daemon -> bridge -> GPS -> QEMU."
 main = "meshcom-qemu"
 
@@ -1992,7 +1985,7 @@ main = "meshcom-qemu"
   build_steps = [ { argv = ["cmake", "-S", ".", "-B", "build"] }, { argv = ["cmake", "--build", "build"], attributable = true } ]
   readiness = "endpoint"
   # --max-power (bridge 0.3.0, required): the TX power ceiling, the POWER this instance applies to its daemon (the
-  # node's --txpower takes the same value). A node asking more gets no radio until its power is set (G2 B1).
+  # node's --txpower takes the same value). A node asking more gets no radio until its power is set.
   run = "build/meshcom-loraham-bridge {bind} {port} {backend} {data_socket} {conf_socket} {password_file} {ping_interval} {pong_timeout} {rf_log} --rflog-path {runtime}/logs/{instance_dir}rf-meshcom.log --max-power {daemon:power}"
   bin = "build/meshcom-loraham-bridge"
   # Deterministic, hardware-free host test: the bridge's own CTest suite (FakeBackend by default —
@@ -2010,7 +2003,7 @@ main = "meshcom-qemu"
 
     # Bridge CLI (start-time). RF params are NOT CLI — they arrive from the firmware
     # over the XR protocol. The port must match the firmware's EXTERNAL_RADIO_PORT.
-    # Stage L5 (W3-11): the radio's framed DATA and CONF sockets (bridge v0.2.0 takes both, together).
+    # The radio's framed DATA and CONF sockets (the bridge takes both, together).
     [[stack.component.param]]
     name = "data_socket"
     kind = "str"
@@ -2105,7 +2098,7 @@ main = "meshcom-qemu"
     branch = "main"
 
     [stack.component.process]
-    instance_arg = ["--port", "{param:port}"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--port", "{param:port}"]   # this instance's exact argv token pair
     exec_name = "meshcom-loraham-bridge"
 
     [[stack.component.endpoint]]
@@ -2156,7 +2149,7 @@ main = "meshcom-qemu"
   note = "Starts automatically when the global position source needs it (see `lhpc gps`) — not a manual choice."
 
     [stack.component.process]
-    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshcom"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshcom"]   # this instance's exact argv token pair
     exec_name = "python3"
     entry = "lhpc.adapters.cli.main"
     exec_path = "{controller_python}"
@@ -2223,7 +2216,7 @@ main = "meshcom-qemu"
     branch = "main"
 
     [stack.component.process]
-    instance_arg = ["--uart", ".run/{instance_index_dir}gps-uart1.sock"]   # A §2.3: this instance's exact argv token pair (K7: its own guest's UART, run.sh .run/<n>/)
+    instance_arg = ["--uart", ".run/{instance_index_dir}gps-uart1.sock"]   # this instance's exact argv token pair (its own guest's UART, run.sh .run/<n>/)
     exec_name = "python3"
     entry = "gps-relay.py"
 
@@ -2279,7 +2272,7 @@ main = "meshcom-qemu"
   # the SAME in-root store (prepare-openeth.sh/build.sh honor `${PLATFORMIO_CORE_DIR:-$HOME/.platformio}`).
   # `announce` = quiet-step preamble written as the step log's FIRST content: pio/pip/git buffer
   # their output off-TTY, so these steps run silent for minutes on a Zero 2W over slow Wi-Fi
-  # (field finding: the platform/toolchain resolve ran >10 min with a 0-byte log — reads as hung).
+  # and an empty log reads as hung.
   build_steps = [
     { argv = ["python3", "-m", "venv", "{runtime}/build/tools/platformio/.venv"] },
     { argv = ["{runtime}/build/tools/platformio/.venv/bin/pip", "install", "--disable-pip-version-check", "platformio==6.2.0"], announce = "[install] PlatformIO 6.2.0 into {runtime}/build/tools/platformio/.venv — pip is quiet off-TTY; progress: watch {runtime}/build/tools/platformio/.venv/lib grow" },
@@ -2297,14 +2290,14 @@ main = "meshcom-qemu"
   readiness_timeout = 600.0
   # --node-image: QEMU runs on the node's own flash image, kept under state/ (outside the checkout and every
   # publish root), so a binary install/update or a rebuild keeps the node's settings and message counter;
-  # run.sh carries them into a new build when its partition table is unchanged (finding R21).
-  # K7 (DEC-W384s/v/af): meshcom@rN's guest runs as run.sh --instance N - 1 (its .run/<n>/; r1 the single-guest layout)
+  # run.sh carries them into a new build when its partition table is unchanged.
+  # meshcom@rN's guest runs as run.sh --instance N - 1 (its .run/<n>/; r1 the single-guest layout)
   # on its radio's host ports (--ports), and the firmware's external-radio address 10.0.2.100:7000 (built in with
   # XR_HOST) is forwarded PER CONNECTION to ITS bridge (--xr-redirect: one socat for each connection the firmware
-  # opens; a tcp guestfwd connected once at QEMU start and the link never came up). One shared XR password.
+  # opens; a plain tcp guestfwd connects only once, when QEMU starts, before the firmware dials). One shared XR password.
   run = "scripts/run.sh {env} {qemu} --node-image {runtime}/state/{instance_dir}meshcom/node-flash.bin --instance {instance_index} --ports {port:18083}:{port:12323} --xr-redirect 7000:{port:7000}"
   state_root = "state/meshcom"       # the node image: kept by update/build/uninstall, removed by clean --purge
-  # run.sh's one deadline covers provisioning AND the first boot's verify (default 900 s): a Zero needs more (B2a).
+  # run.sh's one deadline covers provisioning AND the first boot's verify (default 900 s): a Zero needs more.
   run_env = { PROVISION_TIMEOUT = "1200" }
   # RX-safe host test (verifies the guest serves the MeshCom web UI + net-console and no radio
   # is active). SELF-SUFFICIENT: when no guest is running, test.sh boots the newest built env
@@ -2336,16 +2329,16 @@ main = "meshcom-qemu"
   # --setcall for an empty / N0CALL callsign (the structured equivalent of the old shell guard).
   post_steps = [
     # Neither log_wait can see a stale generation (a previous run's console line, a marker for another sha) only
-    # because run.sh removes both files before QEMU opens the endpoints (run.sh:126, :330) and this runner starts after
+    # because run.sh removes both files before QEMU opens the endpoints and this runner starts after
     # `readiness = "endpoint"`: a change to either breaks that silently.
     # Ready = the firmware's own line in this guest's current UART log (run.sh moves uart-latest.log at every
-    # (re)boot), not the host forward QEMU opens long before the firmware runs (B2a, his C).
+    # (re)boot), not the host forward QEMU opens long before the firmware runs.
     { kind = "log_wait", path = "{source}/.run/{instance_index_dir}uart-latest.log", pattern = "Console started on port 2323", timeout = 1300, label = "firmware boot", shares_clock = "meshcom-provisioning" },
     # Done = the harness has VERIFIED the node: run.sh writes `<node image>.provisioned` ("<time>Z <sha>") only after
-    # its check of the persisted settings passes (run.sh:350), and polls the console (--info, --pos) until then; the
-    # console serves one client (P-0168), so the callsign step waits for it. A normal restart keeps the marker: no
-    # wait. `shares_clock`: both waits end by the harness's one provisioning deadline (run.sh:243, :274), so the
-    # required post-start budget counts them once.
+    # its check of the persisted settings passes, and polls the console (--info, --pos) until then; the console
+    # serves one client, so the callsign step waits for it. A normal restart keeps the marker: no wait.
+    # `shares_clock`: the harness has one provisioning deadline, so both waits run on one clock and the required
+    # post-start budget counts them once.
     { kind = "log_wait", path = "{runtime}/state/{instance_dir}meshcom/node-flash.bin.provisioned", pattern = "Z ", timeout = 1300, label = "provisioning verified", shares_clock = "meshcom-provisioning" },
     # ACK-AWARE + IDEMPOTENT (17 blind connects starved the node's heap and killed its web UI):
     # probe `--info` first; `probe_value` captures the node's current call from --info's DISPLAY
@@ -2354,7 +2347,7 @@ main = "meshcom-qemu"
     # a different format from --info). A reply WITHOUT a complete `Call: <…>` (the console is
     # slow, the reply was cut, the format changed) proves nothing -> no send: every blind
     # --setcall makes the firmware rewrite all of its NVS keys (~1 min frozen on a Zero 2 W),
-    # which made the next probe time out again (R11). If the window ends with the call never
+    # which makes the next probe time out again. If the window ends with the call never
     # confirmed, `lhpc status` shows it `unverified` (diagnostic; the start is not failed by it).
     # ZERO-2W COLD-BOOT WINDOW: a QEMU/TCG cold boot on a Pi Zero 2W brings the console up only
     # after MINUTES. The stepped `schedule` keeps an 8 s cadence for the first minute (Pi 4/5,
@@ -2362,17 +2355,17 @@ main = "meshcom-qemu"
     # so a reboot in its first minute still gets the callsign. It is a clock — a slow probe uses it up
     # and no NEW attempt starts after its end, the last slot plus its own interval (934 s; one begun
     # before may still send after it). A console that never answers within the window
-    # (`on_exhausted = "warn"`) leaves the node running with its callsign unconfirmed (Q-B2-7):
+    # (`on_exhausted = "warn"`) leaves the node running with its callsign unconfirmed:
     # the start names it, and `lhpc stack poststart meshcom@rN`
     # re-runs this against the stack.
     { kind = "tcp_send", port = "{port:12323}", label = "callsign", required = true, data = "--setcall {param:mc_callsign}\n", probe = "--info\n", probe_value = "(?<![A-Za-z0-9-])Call: <([^>]*)>", probe_expect = "{param:mc_callsign}", stop_on = "Call:{param:mc_callsign}", schedule = [[8, 8], [6, 15], [26, 30]], on_exhausted = "warn", skip_if_param = "mc_callsign", skip_values = ["", "N0CALL"] },
-    # TX POWER (RADIO-POWER item 4): the node's power, not LHPC's, reaches the daemon at every XR connect (the bridge
+    # TX POWER: the node's power, not LHPC's, reaches the daemon at every XR connect (the bridge
     # configures the radio with what the firmware reports), so LHPC sets it: `--txpower N`, N = the POWER this instance
     # applies to its daemon (`{daemon:power}`: its own set over the radio row's over the default). The LINE form: each
-    # template matches whole reply lines only (G2 B2-B4). `--info`'s power line (`--lora` prints to the UART only, never
-    # to the console; command_functions.cpp:7968) gives the node's value, and two different ones prove nothing; equal ->
-    # no send (it persists in NVS); different -> send. The ACK line `set txpower to N dBm` (:5992) counts only once a
-    # fresh `--info` reports N; the firmware's refusal line (:5986; a Meshstick's 21/22 against 0..20) is named; a
+    # template matches whole reply lines only. `--info`'s power line (`--lora` prints to the UART only, never
+    # to the console) gives the node's value, and two different ones prove nothing; equal ->
+    # no send (it persists in NVS); different -> send. The ACK line `set txpower to N dBm` counts only once a
+    # fresh `--info` reports N; the firmware's refusal line is named; a
     # refusal or a cut reply ends `unverified`. The bridge's --max-power (the same POWER) gives a node
     # above it no radio meanwhile. It keeps the callsign's full window: the callsign's flash rewrite (~1 min frozen on a
     # Zero 2 W) or a guest reboot can fall into it. Both windows together size the required post-start bound
@@ -2481,7 +2474,7 @@ main = "meshcom-qemu"
     # operator callsign. Applied via the net-console after boot (see post_start).
     [[stack.component.param]]
     name = "mc_callsign"
-    card_ident = 1   # F30: shown in the Home card's Running on line
+    card_ident = 1   # shown in the Home card's Running on line
     validator = "callsign_meshcom"
     kind = "str"
     default = "{callsign}"
@@ -2515,7 +2508,7 @@ main = "meshcom-qemu"
     branch = "main"
 
     [stack.component.process]
-    instance_arg = ["-drive", "file={runtime}/state/{instance_dir}meshcom/node-flash.bin,if=mtd,format=raw"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["-drive", "file={runtime}/state/{instance_dir}meshcom/node-flash.bin,if=mtd,format=raw"]   # this instance's exact argv token pair
     exec_name = "qemu-system-xtensa"
 
     [[stack.component.endpoint]]
@@ -2582,7 +2575,7 @@ main = "meshcom-qemu"
 [[stack]]
 id = "meshcore"
 name = "MeshCore (OpenHop)"
-license = "free"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "free"   # the Home card's licence mark (README "Free to use" column)
 summary = "MeshCore on openHop, daemon-backed on 868 (auto-starts the daemon). Mode: chat node, chat + repeater, or repeater only. Optional web GUI (browser, via the LHPC proxy) and CLI."
 main = "meshcore-node"
 
@@ -2601,7 +2594,7 @@ main = "meshcore-node"
   note = "Starts automatically when the global position source is live (see `lhpc gps`) — not a manual choice."
 
     [stack.component.process]
-    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshcore"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--state", "{runtime}/state/{instance_dir}gps/meshcore"]   # this instance's exact argv token pair
     exec_name = "python3"
     entry = "lhpc.adapters.cli.main"
     exec_path = "{controller_python}"
@@ -2683,7 +2676,7 @@ main = "meshcore-node"
     # 0600: this file carries the node's PRIVATE KEY (see `privatekey` below).
     mode = 0o600
     base = "{asset}/bases/meshcore.toml"
-      # Stage L5 (W3-13, B4-D31): the host's daemon sockets are its radio's framed DATA and CONF sockets.
+      # The host's daemon sockets are its radio's framed DATA and CONF sockets.
       [[stack.component.config_file.param]]
       name = "data_socket"
       key = "data_socket"
@@ -2719,7 +2712,7 @@ main = "meshcore-node"
       label = "Enable TX (off = RX-only)"
       [[stack.component.config_file.param]]
       name = "node_name"
-      card_ident = 1   # F30: shown in the Home card's Running on line
+      card_ident = 1   # shown in the Home card's Running on line
       validator = "node"
       key = "name"
       section = "companion"
@@ -2727,7 +2720,7 @@ main = "meshcore-node"
       default = ""
       label = "Node name (max 31 bytes) — required; local, never the operator callsign"
       [[stack.component.config_file.param]]
-      name = "companion_port"            # K4b, controller-owned: the instance's companion port (its endpoint's)
+      name = "companion_port"            # controller-owned: the instance's companion port (its endpoint's)
       key = "port"
       section = "companion"
       kind = "int"
@@ -2899,7 +2892,7 @@ main = "meshcore-node"
       label = "Mode — chat: companion node only; chat+repeater: repeater hosting the companion; repeater: repeater only (no chat GUI/CLI)"
       [[stack.component.config_file.param]]
       name = "repeater_name"
-      card_ident = 2   # F30: shown in the Home card's Running on line
+      card_ident = 2   # shown in the Home card's Running on line
       validator = "repeater_name"
       key = "name"
       section = "repeater"
@@ -2936,7 +2929,7 @@ main = "meshcore-node"
       hidden = true
       secret_file = "openhop_repeater_jwt.txt"
       [[stack.component.config_file.param]]
-      name = "repeater_dashboard_port"   # K4b, controller-owned: the instance's dashboard port (its endpoint's)
+      name = "repeater_dashboard_port"   # controller-owned: the instance's dashboard port (its endpoint's)
       key = "dashboard_port"
       section = "repeater"
       kind = "int"
@@ -3054,7 +3047,7 @@ main = "meshcore-node"
     label = "Use the global position source (Position (GPS) card on the Stacks page)"
 
     [stack.component.process]
-    instance_arg = ["meshcore_host", "{runtime}/config/files/{instance_dir}meshcore.toml"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["meshcore_host", "{runtime}/config/files/{instance_dir}meshcore.toml"]   # this instance's exact argv token pair
     exec_name = "python"
     entry = "meshcore_host"
 
@@ -3183,7 +3176,7 @@ main = "meshcore-node"
   start_note = "Open the MeshCore Web UI via the LHPC Webserver page (enable its proxy for the meshcore stack)."
 
     [stack.component.process]
-    instance_arg = ["--port", "{port:8788}"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["--port", "{port:8788}"]   # this instance's exact argv token pair
     exec_name = "python"
     entry = "uvicorn"
     # its venv's interpreter (meshcore-webui-run.sh:71 execs "$src/backend/.venv/bin/python"): another
@@ -3310,7 +3303,7 @@ main = "meshcore-node"
     advisory = true
 
     [stack.component.process]
-    instance_arg = ["-p", "{param:port}"]   # A §2.3: this instance's exact argv token pair
+    instance_arg = ["-p", "{param:port}"]   # this instance's exact argv token pair
     exec_name = "meshcli"
 
     # meshcli connects to the MeshCore companion server (default port 5000).
@@ -3377,7 +3370,7 @@ main = "meshcore-node"
 [[stack]]
 id = "reticulum"
 name = "Reticulum (RNS)"
-license = "free"   # F32: the Home card's licence mark (README "Free to use" column)
+license = "free"   # the Home card's licence mark (README "Free to use" column)
 summary = "Reticulum node on the LoRa radio — through the daemon (backend daemon, the default) or driving an SPI radio directly (backend spi, spi0.lock shared with the daemon). No rnoded, no RNode firmware, no KISS."
 main = "rns"
 
@@ -3412,7 +3405,7 @@ readiness = "endpoint"
 readiness_timeout = 60.0
 build_marker = ".venv/.lhpc-build-complete"
 bin = ".venv/bin/loraham-rns-node"
-# the owner radio's interface, `[[LoRa <rid>]]` (the node's other radios are attached to it, plan reti v21 §1c)
+# the owner radio's interface, `[[LoRa <rid>]]` (the node's other radios are attached while it runs)
 run_argv = [".venv/bin/loraham-rns-node", "--config", "{runtime}/state/reticulum", "--interface", "LoRa {rid}", "--ready-file", "{runtime}/state/reticulum/ready", "{param:rns_allow}"]
 run_cwd = "{source}"
 note = "Pins, chip, TCXO and PA settings come from the hardware setup chosen with `lhpc hardware` — they are deliberately not editable per stack, because a wrong PA or TCXO value can damage the module."
@@ -3710,7 +3703,7 @@ default = "14"
 min = 0
 max = 17
 label = "TX power dBm — 868 SRD allows 25 mW (14 dBm)"
-# The daemon backend's other radio values: from the radio's Daemon radio parameters panel (reti B2; `from_panel`
+# The daemon backend's other radio values: from the radio's Daemon radio parameters panel (`from_panel`
 # also on the five above: on the daemon backend their value is the panel's, the Config page drops them). Left out
 # on spi and when blank: `preamble` only when saved there (else the driver derives the RNode preamble for the SF/BW).
 [[stack.component.config_file.param]]
@@ -3868,7 +3861,7 @@ name = "rf_log_path"
 key = "rf_log_path"
 section = "interfaces/LoRa"
 kind = "str"
-default = "{runtime}/logs/{instance_dir}rf-reticulum.log"   # per radio: each interface its own (plan reti §1)
+default = "{runtime}/logs/{instance_dir}rf-reticulum.log"   # per radio: each interface its own
 validator = "path"
 hidden = true
 label = "RF log file (named by lhpc)"
@@ -4324,7 +4317,7 @@ note = "Sideband is provisioned into its own in-root venv by the build. It needs
   name = "MeshChat"
   kind = "service"
   optional = true
-  autostart_default = true   # his word 11-23: selected to start with the stack unless unticked on the radio (existing boxes too)
+  autostart_default = true   # starts with the stack unless its tick is saved off
   purpose = "Browser client for the Reticulum node (LXMF messaging) — a phone or laptop uses the node through it. Client only: it never owns the radio."
   tx_capable = true
   depends_on = ["rns"]
@@ -4350,11 +4343,10 @@ note = "Sideband is provisioned into its own in-root venv by the build. It needs
   run = "{runtime}/src/reticulum/.venv/bin/loraham-rns-client --configdir {runtime}/state/reticulum --wait 10 -- .venv/bin/python meshchat.py --headless --host 127.0.0.1 --port 8790 --storage-dir {runtime}/state/meshchat --reticulum-config-dir {runtime}/state/reticulum"
   note = "Browser GUI via the LHPC web proxy — enable the proxy for the reticulum stack on the Webserver page. It attaches to the Reticulum instance owned by `rns`; interface and transport settings are LHPC-owned and its routes for them are refused by the proxy. LHPC announces MeshChat once at every start (its Announce button's call); MeshChat's auto-announce setting stays yours."
   start_note = "Open MeshChat via the LHPC Webserver page (enable the proxy for the reticulum stack). It listens on loopback only."
-  # The maintainer's 0.14.0 word "A": MeshChat announces itself ONCE at every start — its Announce
-  # button's own call (GET /api/v1/announce), so a box is discoverable on the air without anyone
-  # pressing it. LHPC writes nothing into MeshChat; its auto-announce setting stays the operator's.
+  # MeshChat announces itself once at every start, by its Announce button's own call (GET /api/v1/announce), so
+  # other nodes can find it without anyone pressing the button. Its auto-announce setting stays the operator's.
   # Not required: a failed announce is logged in the post-start log and the start stands.
-  # It waits 3 s after MeshChat answers (RNS's own register-time announce of the same destinations would swallow it).
+  # The script waits 3 s before the call; its header says why.
   post_steps = [
     { kind = "exec", label = "announce", argv = [
         "{controller_python}", "{asset}/scripts/meshchat-announce.py", "--api", "127.0.0.1:8790", "--timeout", "60",
