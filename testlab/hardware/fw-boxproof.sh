@@ -26,7 +26,7 @@
 #  min(17, that cap), else STOP; after a start, its "Final Tx power" <= 17 (corroboration), else STOP. A start of r4
 #  that is refused is a FAIL of its row, not a STOP.
 # Box writes, each with its undo journalled BEFORE it: r4 enabled off/on (undo: on); the row radios' running units stopped
-#  (undo: PSTART, a start after its power check); the lab identity of r2 and r4 (undo: both names empty); the proxy of meshtastic@r2 (undo: --mode local + webserver apply); the firewall
+#  (undo: PSTART, a start after its power check); the lab identity of r2 and r4 (undo: both names empty); the proxy of meshtastic@r2 (undo: --mode local + webserver apply; FW0 STOPs when it is not local); the firewall
 #  applies (root, /etc/lhpc + nft; not undone: the state at FWSHA; a return to FWFROM's rules = reset the checkout, then the
 #  same apply sequence); one planned reboot (FW7). Any live exit before FE's end (a STOP, a signal) replays the journalled
 #  undos last first, after the safety stop (each checked; signals held off); one that fails is named UNRESOLVED in STOP.txt.
@@ -83,6 +83,7 @@ BOOTSET_PY='from lhpc.core import boot_restore as b; from lhpc.core.services imp
 ROWR4_PY='from lhpc.core import paths, radios; [print("ROW", r.id, r.model, r.band, r.enabled) for r in radios.load(paths.resolve_paths()).radios if r.id == "r4"]'
 # the apply: the root steps read the password ONCE (sudo -S -v on the only stdin line), then sudo -n; lhpc reads no stdin
 APPLY="cd $RTB && ./venv/lhpc/bin/lhpc firewall --script > /dev/null && sudo -S -p '' -v && sudo -n bash $RTB/config/files/firewall/firewall-apply.sh < /dev/null && sudo -n systemctl start lhpc-firewall-check.service < /dev/null && ./venv/lhpc/bin/lhpc webserver apply < /dev/null"
+PAGE_PY='from lhpc.core.services import ControllerService; p = ControllerService().config().stackweb.get("meshtastic@r2"); print("PAGE", p.mode if p else "local")'
 PORT_PY='from lhpc.core.services import ControllerService; print("PORT", ControllerService()._page_ports().get("meshtastic@r2", 0))'
 ftx() { local l=$RTB/logs/start-meshtastic-868-$1.log; echo "if test -e $l; then grep -ac 'Final Tx power' $l; [ \$? -le 1 ]; else echo 0; fi"; }   # <rid>; no log yet (a first start): 0; grep rc 2 (unreadable): no number, rc 1 (STOP)
 fsz() { local l=$RTB/logs/start-meshtastic-868-$1.log; echo "if test -e $l; then stat -c %s $l; else echo 0; fi"; }   # <rid>: the start log's size: a shrink = the product capped it
@@ -225,6 +226,8 @@ bootcheck() {   # bootcheck <tag>: BEFORE FW7 schedules the reboot (G2-HWKITC-E 
 fw7reboot() {   # FW7's reboot, scheduled only after bootcheck held
   bootcheck F7-pre
   [ "$MODE" = dry ] || echo "$(date -u +%FT%TZ) none: a planned reboot" >> "$EVD/UNDO.txt"; XIN F7-reboot.txt "$PW" "sudo -S -p '' systemd-run --on-active=3 systemctl reboot"; [ "$XRC" = 0 ] || stop "FW7: the reboot was not scheduled (rc $XRC)"; say "reboot scheduled (3 s)"; }
+pagelocal() {   # FW0: FE sets meshtastic@r2's page to local, so it must be local now
+  must F0-page.txt "$PY -c '$PAGE_PY'"; [ "$MODE" = dry ] || grep -qx 'PAGE local' "$EVD/F0-page.txt" || stop "FW0: meshtastic@r2's page is exposed already (the undo would set it to local)"; }
 noid() {   # noid <file> <rid> <stop text>: meshtastic@<rid> has no node identity, else STOP
   must "$1" "$LH config meshtastic@$2 list"; [ "$MODE" = dry ] || { grep -qE 'node_name \* = \(empty\)' "$EVD/$1" && grep -qE 'node_short \* = \(empty\)' "$EVD/$1"; } || stop "$3"; }
 idclear() { echo "$LH config meshtastic@$1 node_name '' < /dev/null && $LH config meshtastic@$1 node_short '' < /dev/null"; }   # <rid>: only these two; --reset would also drop a stored max_power
@@ -308,6 +311,7 @@ must F0-ws.txt "$LH webserver status"; has F0-ws.txt "Remote listener active" ||
 runset0
 must F0-r4.txt "$PY -c '$ROWR4_PY'"; [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 True' "$EVD/F0-r4.txt" || stop "FW0: r4 is not the enabled pinedio 868 row"
 for k in r2 r4; do noid "F0-$k-mtid.txt" "$k" "FW0: meshtastic@$k already has a node identity (the undo would clear it)"; done
+pagelocal
 must F0-etc.txt "sha256sum /etc/lhpc/firewall.snapshot.json /etc/lhpc/firewall.candidate.json"
 lan F0-lan.txt 8443; page_ok "$LANCODE" || stop "FW0: the console is not reachable from the LAN (code $LANCODE)"; ok "FW0: console remote, LAN code $LANCODE, running [$KEYS]"
 

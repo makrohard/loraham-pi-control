@@ -337,6 +337,22 @@ def test_the_exposed_page_passes_only_when_it_answers_and_the_firewall_is_applie
     assert ("FAIL: FW9" in p.stdout and "| FAIL" in p.stdout) is not passed
 
 
+@pytest.mark.parametrize("mode, want", [(None, "local"), ("local", "local"), ("lan", "lan"), ("public", "public")])
+def test_fw0_stops_when_the_page_fe_sets_to_local_is_exposed(tmp_path, mode, want):
+    m = re.search(r"^PAGE_PY='(.*)'$", PROOF.read_text(), re.MULTILINE)
+    assert m, "fw-boxproof.sh has no PAGE_PY"
+    (tmp_path / "rt" / "config").mkdir(parents=True)
+    if mode:
+        (tmp_path / "rt" / "config" / "local.toml").write_text(
+            f'[stackweb]\n"meshtastic@r2_mode" = "{mode}"\n"meshtastic@r2_port" = 8450\n')
+    run = subprocess.run([sys.executable, "-c", m.group(1)], capture_output=True, text=True, cwd=tmp_path, check=False, timeout=120,
+                         env={**os.environ, "LHPC_RUNTIME_ROOT": str(tmp_path / "rt"), "TMPDIR": str(tmp_path)}, stdin=subprocess.DEVNULL)
+    assert run.stdout == f"PAGE {want}\n", run.stderr
+    p, _ = proof(tmp_path, f'X() {{ XRC=0; echo "PAGE {want}" > "$EVD/$1"; }}; pagelocal; echo AFTER')
+    assert ("AFTER" in p.stdout) is (want == "local"), p.stdout + p.stderr
+    assert ("STOP: FW0: meshtastic@r2's page is exposed already" in p.stdout) is (want != "local")
+
+
 def test_the_changed_radio_started_above_17_dbm_stops_the_proof(tmp_path):
     p, evd = canned(tmp_path, body="r4runs", runset=BOTH, power="18")
     assert p.returncode == 2 and "STOP: F6-r4: Final Tx power 18 above 17" in p.stdout, p.stdout + p.stderr
@@ -486,12 +502,13 @@ def test_a_dry_run_reads_the_running_set_at_fw0_and_rechecks_the_row_radios_afte
                        stdin=subprocess.DEVNULL, check=False, timeout=120)
     lines = p.stdout.splitlines()
     at = {key: next((i for i, x in enumerate(lines) if key in x), None)
-          for key in ("> F0-runset.txt", "> F0-r4-mtid.txt", "> F3-", "> F5-name.txt", "> F6-r4-start.txt",
+          for key in ("> F0-runset.txt", "> F0-r4-mtid.txt", "> F0-page.txt", "> F3-", "> F5-name.txt", "> F6-r4-start.txt",
                       "> F7-pre-bootset.txt", "> F7-reboot.txt", "> F7-runset.txt", "== FW8", "== FE undo")}
     assert None not in at.values() and "STOP:" not in p.stdout and "DONE (dry)" in p.stdout, (at, p.stdout + p.stderr)
     assert at["> F0-runset.txt"] < at["> F3-"] and at["> F7-reboot.txt"] < at["> F7-runset.txt"] < at["== FW8"] < at["== FE undo"]
     # r4's identity: read before the first change (its undo empties it), set before r4's start
     assert at["> F0-r4-mtid.txt"] < at["> F3-"] and at["> F5-name.txt"] < at["> F6-r4-start.txt"]
+    assert at["> F0-page.txt"] < at["> F3-"]
     assert at["> F7-pre-bootset.txt"] < at["> F7-reboot.txt"]   # G2-HWKITC-E B1: bootcheck before the reboot
     boot = re.search(r"^BOOTSET_PY='(.*)'$", PROOF.read_text(), re.MULTILINE)   # SR M1: bootcheck reads the boot set, not another set
     assert boot and f"-c '{boot.group(1)}'" in lines[at["> F7-pre-bootset.txt"]], lines[at["> F7-pre-bootset.txt"]]
