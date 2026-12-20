@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import os
 import subprocess
+import sys
 
 import pytest
 # Q16 (package item 22): every test runs under the band-socket guard, an autouse fixture; its canaries are in
@@ -613,6 +614,14 @@ def _ppid(pid):
             return int(fh.read().rsplit(")", 1)[1].split()[1])
     except (OSError, ValueError, IndexError):
         return None
+
+
+@pytest.fixture
+def dead_pid():
+    """A pid no process has (C13): a child that has ended and been reaped."""
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    assert child.wait() == 0
+    return child.pid
 
 
 @pytest.fixture(autouse=True)

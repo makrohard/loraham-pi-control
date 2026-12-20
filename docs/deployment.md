@@ -99,13 +99,14 @@ naming the official repo when it is another one.
   message names — a stray symlink in the chain, wrong ownership/mode (`chmod 700`, `chown` to
   yourself), a detached/renamed branch (`git -C … checkout main`), or a missing `origin` — then
   re-check.
-- **Stuck one-click request** (`update recovery required` in the console): run
-  `lhpc self-update --recover-request`. It clears a never-claimed request outright, and an
-  in-flight record only after proving the helper process has stopped (a missing/unreadable
-  identity is never auto-cleared; the command says what to check). One-click is blocked until
-  then. After a reboot, boot restore clears a dead helper's in-flight record itself (the same
-  proof, the update recorded as interrupted) before it restores; `--recover-request` remains for
-  a stuck record without a reboot, a pending request and a malformed record.
+- **Stuck one-click request** (`Update recovery required` in the console): press **Clear stuck
+  update** there, or run `lhpc self-update --recover-request`. Both clear an in-flight record
+  only after proving the helper process has stopped (a missing/unreadable identity is never
+  auto-cleared; the answer says what to check). Only the command clears a never-claimed request.
+  One-click is blocked until then. After a reboot, boot restore clears a dead helper's in-flight
+  record itself (the same proof, the update recorded as interrupted) before it restores;
+  `--recover-request` remains for a stuck record without a reboot, a pending request and a
+  malformed record.
 
 ## Run it under systemd
 

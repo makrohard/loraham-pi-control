@@ -2067,6 +2067,30 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(url_for("stacks_overview") + "#controller-update")
 
+    @app.post("/self-update/recover")
+    def self_update_recover():
+        # "Clear stuck update": the shell's `--recover-request`, but a request still waiting to start is left alone
+        if not _csrf_ok():
+            abort(400)
+        res = service.self_update_recover_request(keep_pending=True)
+        one_cleared = "cleared" in res.data or res.data.get("guard") == "cleared"
+        if res.ok and not one_cleared:
+            text = "Nothing was stuck."
+        elif res.ok:
+            # "again" only when the panel below offers its update button, and the update can run from here
+            updater = service.updater_integration()
+            offered = (updater["managed"] and (updater["status"] == "ok" or updater["fixable"])
+                       and service.self_update_status().get("update_available") and not service.active_jobs())
+            text = "Cleared. You can update again." if offered else "Cleared."
+        elif one_cleared:
+            text = res.summary                                    # one half cleared, the other not: it names both
+        elif res.data.get("state") == "running" and "guard" not in res.data:
+            text = "Not cleared: that update is still running."
+        else:
+            text = " ".join(("Not cleared:", res.summary, *(d.strip() for d in res.details)))
+        flash(text, "ok" if res.ok else "warn")
+        return redirect(url_for("stacks_overview") + "#controller-update")
+
     @app.post("/source-check/<target>")
     def source_check(target: str):
         # DEDICATED route, deliberately NOT an /action op: probing remote freshness is non-mutating

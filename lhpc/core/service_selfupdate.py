@@ -1361,11 +1361,11 @@ class SelfUpdateOpsMixin:
         return "absent"
 
     @invalidates_snapshot
-    def self_update_recover_request(self) -> ActionResult:
+    def self_update_recover_request(self, *, keep_pending: bool = False) -> ActionResult:
         """OPERATOR: one invocation inspects BOTH recoverable states — the update request/in-flight
         record AND the uninstall guard — never returning early after handling only one; a partial
         recovery (one cleared, the other still blocked) is reported truthfully. Request semantics
-        are unchanged: pending is cleared; in-flight only when the recorded helper identity is
+        are unchanged: pending is cleared (`keep_pending`, the web: left alone like none); in-flight only when the recorded helper identity is
         proven ceased (never age-based). The uninstall guard is released ONLY when its recorded
         pid + process start time PROVE the owner ceased (a refused/interrupted uninstall leaves a
         guard whose owner is dead — this is the documented escape for a kept guard)."""
@@ -1373,7 +1373,7 @@ class SelfUpdateOpsMixin:
         # raising out of json.loads, or an unlink OSError) must NEVER prevent the other half from
         # being attempted — each converts to a typed failed result instead of propagating.
         try:
-            req_res = self._recover_update_state()
+            req_res = self._recover_update_state(keep_pending)
         except Exception as exc:
             req_res = ActionResult(False, f"Update-state recovery failed unexpectedly: {exc}",
                                    data={"request_recovery_error": True},
@@ -1452,12 +1452,13 @@ class SelfUpdateOpsMixin:
                                 "retry.", data={"guard": "contended"},
                                 next_commands=["lhpc self-update --recover-request"])
 
-    def _recover_update_state(self) -> ActionResult:
+    def _recover_update_state(self, keep_pending: bool = False) -> ActionResult:
         """The request/in-flight half of recovery."""
-        from . import runtime_fs, updater_units
+        from . import reslock, runtime_fs, updater_units
+        from .service_base import AdmissionRefused, admission_refusal
         state = self.classify_request()
-        if state == "absent":
-            return ActionResult(True, "No stuck update request.", data={"state": "absent"})
+        if state == "absent" or (keep_pending and state == "pending"):
+            return ActionResult(True, "No stuck update request.", data={"state": state})
         inflight = self._paths.under(*updater_units.INFLIGHT_REL)
         req = self._paths.under(*updater_units.REQUEST_REL)
         if state == "pending":
@@ -1472,22 +1473,37 @@ class SelfUpdateOpsMixin:
                                 details=["  nothing to run here — the box's operator does the "
                                          "check and the removal named above"])
         # in_flight: verify the recorded process is gone.
-        rec = json.loads(runtime_fs.read_text_regular(self._paths, inflight, max_bytes=4096))
+        record = runtime_fs.read_text_regular(self._paths, inflight, max_bytes=4096)
+        rec = json.loads(record)
         if not _proc_ceased(rec.get("pid"), rec.get("start_time")):
             return ActionResult(False, "An update is still running (helper process alive) — wait "
                                 "for it to finish before recovering.", data={"state": "running"},
                                 details=["  nothing to run here — the update finishes by itself; "
                                          "wait for it, then retry"])
-        # Record the interrupted outcome DURABLY *before* removing the evidence — if the strict
-        # write fails, keep the in-flight marker so recovery can be retried (never silently clear).
-        from . import selfupdate as _su
-        if not _su.record_last_apply_strict(self._paths, ok=False,
-                summary="A previous update was interrupted and did not complete."):
-            return ActionResult(False, "Could not record the interrupted outcome durably — the "
-                                "in-flight record is kept; try recovery again.",
-                                data={"record_failed": True},
-                                next_commands=["lhpc self-update --recover-request"])
-        runtime_fs.unlink(self._paths, inflight)
+        with contextlib.ExitStack() as adm:
+            # An update is queued, claimed and released under task admission: held from here on, the record removed is
+            # the one proven stopped above. Not taken earlier, a running helper holds it.
+            try:
+                self._admit_raw(adm, "self-update-recover")
+            except reslock.ResourceBusy as busy:
+                return ActionResult(False, busy.message("A task is starting right now — try again in a moment."),
+                                    data={"contended": True}, next_commands=["lhpc self-update --recover-request"])
+            except AdmissionRefused as refused:
+                return admission_refusal(refused)
+            if (self.classify_request() != "in_flight"
+                    or runtime_fs.read_text_regular(self._paths, inflight, max_bytes=4096) != record):
+                return ActionResult(False, "The update record has just changed — look again before you clear it.",
+                                    data={"state": "changed"}, next_commands=["lhpc self-update --recover-request"])
+            # Record the interrupted outcome DURABLY *before* removing the evidence — if the strict
+            # write fails, keep the in-flight marker so recovery can be retried (never silently clear).
+            from . import selfupdate as _su
+            if not _su.record_last_apply_strict(self._paths, ok=False,
+                    summary="A previous update was interrupted and did not complete."):
+                return ActionResult(False, "Could not record the interrupted outcome durably — the "
+                                    "in-flight record is kept; try recovery again.",
+                                    data={"record_failed": True},
+                                    next_commands=["lhpc self-update --recover-request"])
+            runtime_fs.unlink(self._paths, inflight)
         return ActionResult(True, "Cleared an interrupted update (helper had stopped); recorded it "
                             "as incomplete.", data={"cleared": "in_flight"})
 

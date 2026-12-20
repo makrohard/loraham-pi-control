@@ -7,6 +7,7 @@ half-finished run, and the repair of a legacy or drop-in-shadowed unit before an
 """
 from __future__ import annotations
 
+import os
 
 import gitrepo
 from htmlq import parse
@@ -18,6 +19,7 @@ from lhpc.core import updater_units
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult
 from remedy_contract import IDENTITY_CAUSES, NOTHING_TO_RUN
+
 
 
 # --- last_apply envelope field (one-click web update outcome) ----------------------------------
@@ -425,6 +427,55 @@ def test_recover_inflight_requires_dead_helper(tmp_path, monkeypatch, op_svc):
     r = svc.self_update_recover_request()
     assert r.ok and r.data["cleared"] == "in_flight"
     assert selfupdate.status_view(svc._paths)["last_apply"]["ok"] is False
+
+
+@pytest.mark.parametrize("stale_guard", [False, True])
+def test_recovery_from_the_web_leaves_a_waiting_request_alone(tmp_path, op_svc, stale_guard, dead_pid):
+    """Only the command line drops a request nobody has claimed yet."""
+    import json
+    svc, _fake = op_svc(units=True, invocation=True)
+    _write_request(tmp_path, "normal")
+    guard = tmp_path / ".lhpc-uninstalling"
+    if stale_guard:
+        guard.write_text(json.dumps({"pid": dead_pid, "start_time": 1}))
+    r = svc.self_update_recover_request(keep_pending=True)
+    assert r.ok and "cleared" not in r.data and svc.classify_request() == "pending"
+    assert not guard.exists()
+    assert svc.self_update_recover_request().data["cleared"] == "pending"
+    assert svc.classify_request() == "absent"
+
+
+def test_recovery_keeps_the_record_of_an_update_started_since_its_check(tmp_path, monkeypatch, op_svc, dead_pid):
+    """The helper is proven stopped, then another recovery clears its record and a new update is claimed."""
+    import json
+    from lhpc.core import service_selfupdate
+    svc, _fake = op_svc(units=True, invocation=True)
+    inflight = tmp_path / "state" / "selfupdate.inflight"
+    inflight.write_text(json.dumps({"mode": "normal", "pid": dead_pid, "start_time": 1}))
+    started_since = json.dumps({"mode": "normal", "pid": os.getpid(), "start_time": 2})
+    real = service_selfupdate._proc_ceased
+
+    def then_a_new_update_starts(pid, start_time):
+        ceased = real(pid, start_time)
+        inflight.write_text(started_since)
+        return ceased
+    monkeypatch.setattr(service_selfupdate, "_proc_ceased", then_a_new_update_starts)
+    r = svc.self_update_recover_request()
+    assert not r.ok and "cleared" not in r.data
+    assert inflight.read_text() == started_since
+
+
+def test_recovery_removes_no_record_while_task_admission_is_held(tmp_path, op_svc, dead_pid):
+    """An update is queued and claimed under that lock."""
+    import json
+    svc, _fake = op_svc(units=True, invocation=True)
+    svc._SELF_LOCK_WAIT_S = 0.0
+    inflight = tmp_path / "state" / "selfupdate.inflight"
+    inflight.write_text(json.dumps({"mode": "normal", "pid": dead_pid, "start_time": 1}))
+    with reslock.operation_lock(svc._paths, svc.ADMISSION_KEY, "start", "chat"):
+        r = svc.self_update_recover_request()
+    assert not r.ok and "unexpectedly" not in r.summary and inflight.exists()
+    assert svc.self_update_recover_request().data["cleared"] == "in_flight"
 
 
 def test_classify_malformed_inflight(tmp_path, monkeypatch, op_svc):

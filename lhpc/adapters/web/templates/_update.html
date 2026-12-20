@@ -94,11 +94,16 @@
 
   {# One-click integration state. Canonical units -> "Update now". A non-canonical same-root set
      (old/%h units, no .path) is `fixable` -> "Repair & update" migrates + updates in one click.
-     recovery -> recovery command; genuinely-unsafe units -> resolve manually. #}
+     recovery -> its button and the command; genuinely-unsafe units -> resolve manually. #}
   {% if updater and updater.status == 'recovery_required' %}
     <p class="depnote depnote-warn"><strong>Update recovery required.</strong> A previous update did
-      not finish cleanly. From a shell on this machine, run
-      <code>lhpc self-update --recover-request</code>, then try again.</p>
+      not finish cleanly.</p>
+    <form method="post" action="{{ url_for('self_update_recover') }}" class="act">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+      <button type="submit" name="_slot" value="slot-ctl-update">Clear stuck update</button>
+    </form>
+    <p class="muted">Only clears it if that update has really ended. From a shell on this machine:
+      <code>lhpc self-update --recover-request</code></p>
   {% elif updater and 'compatible' in (updater.per_unit or {}).values()
           and not ((updater.per_unit or {}).values()
                    | select('in', ['foreign', 'ambiguous', 'overridden', 'unsafe', 'unreadable'])

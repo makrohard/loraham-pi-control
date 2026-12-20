@@ -3,6 +3,8 @@ headers, loopback binding, and proof that page loads are read-only."""
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import shutil
 
@@ -17,7 +19,7 @@ from seams import every_stack
 from lhpc.adapters.web.app import _LOOPBACK_HOSTS, run_server
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
-from lhpc.core.services import ControllerService
+from lhpc.core.services import ControllerService, _proc_start_time
 
 import repo_paths
 import launch_band_fixture
@@ -2220,6 +2222,100 @@ def test_update_ui_names_the_shell_repair_for_a_mixed_set_with_newer_units(tmp_p
     b = web().get("/stacks").get_data(as_text=True)
     assert "lhpc self-update --repair-integration" in b and "operator shell" in b
     assert "resolve them manually" not in b and "Repair &amp; update" not in b
+
+
+@pytest.fixture
+def update_left(tmp_path, dead_pid):
+    """A git install with what an update (its in-flight record) or an uninstall (its guard) left behind; "dead" and "live"
+    name the owner."""
+    return lambda **left: _update_left(tmp_path, dead_pid, **left)
+
+
+def _update_left(tmp_path, dead_pid, record=None, guard=None):
+    _write_selfcache(tmp_path, {"is_git": True, "head": "a" * 40, "head_short": "aaaaaaaaa", "branch": "main"}, {})
+    owner = {"dead": {"mode": "normal", "pid": dead_pid, "start_time": 1},
+             "live": {"mode": "normal", "pid": os.getpid(), "start_time": _proc_start_time(os.getpid())}}
+    for path, what in ((tmp_path / "state" / "selfupdate.inflight", record), (tmp_path / ".lhpc-uninstalling", guard)):
+        if what:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps(owner[what]) if what in owner else what)
+
+
+def _recover_button(client):
+    r = client.get("/stacks")
+    assert r.status_code == 200
+    doc = parse(r.get_data(as_text=True))
+    assert {b["value"] for b in doc.find("button")} & {"slot-ctl-update", "slot-ctl-update-apply"}   # the update panel
+    forms = [f for f in doc.find("form") if f["action"] == "/self-update/recover"]
+    return [b.text for f in forms for b in doc.within(f).find("button")]
+
+
+def _recover(client, csrf):
+    """Press it; the text of the result that the next page shows under the update panel's row."""
+    r = client.post("/self-update/recover", data={"_csrf": csrf(client), "_slot": "slot-ctl-update"},
+                    follow_redirects=True)
+    assert r.status_code == 200
+    doc = parse(r.get_data(as_text=True))
+    (result,) = doc.find("div", class_="panel-result")
+    return result.text
+
+
+@pytest.mark.parametrize("left, shown", [
+    ({}, False), ({"record": "dead"}, True), ({"record": "live"}, True), ({"record": "{ not json"}, True),
+    ({"guard": "dead"}, True)])
+def test_the_update_panel_offers_to_clear_a_stuck_update(web, update_left, left, shown):
+    update_left(**left)
+    assert _recover_button(web()) == (["Clear stuck update"] if shown else [])
+
+
+@pytest.mark.parametrize("left, says, not_says, still_there", [
+    ({}, ["Nothing was stuck"], ["Cleared", "Not cleared"], False),
+    ({"record": "dead"}, ["Cleared"], ["Not cleared", "update again"], False),
+    ({"guard": "dead"}, ["Cleared"], ["Not cleared", "update again"], False),
+    ({"record": "live"}, ["Not cleared", "that update", "still running"], [], True),
+    ({"record": "{ not json"}, ["Not cleared", "malformed", "by hand", "operator"], [], True),
+    ({"record": "{ not json", "guard": "dead"}, ["malformed", "Cleared", "uninstall guard"], ["Not cleared"], True),
+    ({"record": "dead", "guard": "live"}, ["Cleared", "interrupted update", "LIVE"], ["Not cleared"], True),
+    ({"record": "live", "guard": "live"}, ["Not cleared", "still running", "guard is held"], [], True),
+], ids=["nothing", "dead-update", "dead-uninstall", "live-update", "malformed", "malformed+dead-uninstall",
+        "dead-update+live-uninstall", "both-live"])
+def test_clearing_a_stuck_update_says_what_it_did(tmp_path, web, csrf, update_left, left, says, not_says, still_there):
+    update_left(**left)
+    client = web()
+    text = _recover(client, csrf)
+    assert all(s in text for s in says) and not any(s in text for s in not_says), text
+    assert bool(_recover_button(client)) is still_there
+    kept = {"record": left.get("record") in ("live", "{ not json"), "guard": left.get("guard") == "live"}
+    assert {"record": (tmp_path / "state" / "selfupdate.inflight").exists(),
+            "guard": (tmp_path / ".lhpc-uninstalling").exists()} == kept
+
+
+@pytest.mark.parametrize("managed, available, job, again", [
+    (True, True, False, True), (False, True, False, False), (True, False, False, False), (True, True, True, False)])
+def test_cleared_says_update_again_only_when_the_console_can(tmp_path, monkeypatch, web, csrf, update_left, managed,
+                                                             available, job, again):
+    update_left(record="dead")
+    if available:
+        _selfcache_update_available(tmp_path)
+    monkeypatch.setenv("INVOCATION_ID", "x") if managed else monkeypatch.delenv("INVOCATION_ID", raising=False)
+    monkeypatch.setattr(ControllerService, "active_jobs",
+                        lambda self, *a, **k: [{"op": "build", "target": "x"}] if job else [])
+    assert ("update again" in _recover(web(), csrf)) is again
+
+
+def test_a_stale_recovery_form_never_cancels_a_waiting_update(tmp_path, web, csrf, update_left):
+    update_left()
+    client = web()
+    request = tmp_path / "state" / "selfupdate.request"
+    request.write_text("normal\n")
+    assert "Nothing was stuck." in _recover(client, csrf)
+    assert request.read_text() == "normal\n"
+
+
+def test_clearing_a_stuck_update_needs_the_csrf_token(tmp_path, web, update_left):
+    update_left(record="dead")
+    assert web().post("/self-update/recover").status_code == 400
+    assert (tmp_path / "state" / "selfupdate.inflight").exists()
 
 
 def test_controller_system_deps_panel(monkeypatch, web):
