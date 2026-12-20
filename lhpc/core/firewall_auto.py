@@ -139,8 +139,20 @@ def _kept_ports_in_use(svc, record) -> bool:
         return True
 
 
+def shown_candidate(svc, st) -> tuple:
+    """(candidate, built) for the Firewall page: the one the status `st` built, else the saved settings' own though
+    the status found them invalid. Not built: no rows are known, the page shows no policy and no form, `line` why."""
+    try:
+        return st.get("candidate") or svc.firewall_candidate(), True
+    except Exception:
+        return {"mode": svc.config().firewall.mode, "endpoints": [], "proxy_ingress": [], "ap": {}}, False
+
+
 def line(svc, st) -> str:
     """Who applies a change, for the Firewall page and `lhpc firewall`."""
+    if error := st.get("settings_error"):
+        return (f"LHPC cannot build the rules from the saved settings: {error}. Fix that first; until then LHPC "
+                "applies no change.")
     if not ready(svc):
         return "Run the apply command once, then LHPC applies changes itself."
     why = refusal(svc, st)

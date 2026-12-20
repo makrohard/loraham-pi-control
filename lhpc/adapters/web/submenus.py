@@ -201,8 +201,9 @@ def controller_menus(ctx: dict) -> list[Submenu]:
             add(f"webserver-row--certificates--{part}", "webserver-row--certificates", label, f"_ws_cert_{part}.html", **ws)
     if ctx.get("firewall_view"):
         add("firewall-row", "controller-row", "Firewall", "_firewall.html")
-        add("firewall-row--policy", "firewall-row", "Policy", "_fw_policy.html")
-        add("firewall-row--configure", "firewall-row", "Configure", "_fw_configure.html")
+        if ctx["firewall_view"]["built"]:
+            add("firewall-row--policy", "firewall-row", "Policy", "_fw_policy.html")
+            add("firewall-row--configure", "firewall-row", "Configure", "_fw_configure.html")
         add("firewall-apply", "firewall-row", "Apply & commands", "_fw_apply.html")
         add("firewall-apply--other-commands", "firewall-apply", "Other commands", "_fw_other.html")
     if ctx.get("gps_global"):

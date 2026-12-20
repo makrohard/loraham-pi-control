@@ -82,6 +82,23 @@ def test_a_refused_submission_leaves_the_applied_ruleset_as_it_was(tmp_path, web
     assert _applied(tmp_path) == _rules(ACCEPT[4403], DROP[9443])
 
 
+def test_the_page_names_the_settings_file_the_rules_cannot_be_built_without(tmp_path, web):
+    # red before: the whole Firewall section was missing
+    def page():
+        return parse(web().get("/stacks/controller/menu/firewall-row").get_data(as_text=True))
+    whole = page()
+    assert whole.by_id("firewall-row--policy") and whole.by_id("firewall-row--configure")
+    bad = tmp_path / "config/stacks/kiss@r1.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("kiss_port = \n")
+    doc = page()
+    assert f"cannot build the rules from the saved settings: {bad}: " in doc.text
+    assert doc.by_id("firewall-apply") and doc.by_id("firewall-row--log")
+    # no rows are known: no "no listener is opened", and no form whose empty ticks a save would store
+    assert not doc.by_id("firewall-row--policy") and not doc.by_id("firewall-row--configure")
+    assert web().get("/stacks/controller/menu/firewall-row--configure").status_code == 404     # so no link goes there
+
+
 # --- Open ports table: the posted rows are the saved rows; closing the last SSH row needs the confirm box -----------
 
 SSH_ROW = {"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True}

@@ -293,6 +293,8 @@ until the next apply; nginx admits only the new page's. A pre-opened port has no
 its page is exposed. While a stack's settings file does not read, no page port is pre-opened and the
 Firewall panel names the file. Where the applied firewall holds pre-opened rows that this drops, it
 reads changes pending, and an apply in that state closes those ports (an exposed page keeps its row).
+If the rules need that file (a port or an address in it), LHPC applies no change until it reads, and the
+panel shows neither the policy nor the form.
 
 A restart refused by the gate says *restart was not performed; the running stack was left up* with
 the same reason; the dry run (`lhpc stack start <stack>@<rid>` / `lhpc stack restart <stack>@<rid>` without `--yes`)

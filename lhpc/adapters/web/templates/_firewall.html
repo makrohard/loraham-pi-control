@@ -24,6 +24,7 @@
       {{ result_slot('slot-fw-switch') }}
       <p class="muted">{{ firewall_view.auto_line }}</p>
 
+      {% if firewall_view.built %}
       {# ---- Policy: read-only view of the EFFECTIVE config right now ---- #}
       <div class="stackrow-wrap">
       {% include "_fw_policy.html" %}
@@ -35,6 +36,7 @@
       {% include "_fw_configure.html" %}
       {{ page_actions('controller', 'firewall-row--configure') }}
       </div>
+      {% endif %}
 
       {# ---- Apply & commands: the one setup command; check/reset tucked away ---- #}
       <div class="stackrow-wrap">

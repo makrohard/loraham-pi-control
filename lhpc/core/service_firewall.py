@@ -219,9 +219,9 @@ class FirewallOpsMixin:
         declared+persistent alone. Foreign tables present => the reachability caveat."""
         try:
             candidate = self.firewall_candidate()
-            intent = _fw.intent_hash(candidate)
-        except Exception:
-            candidate, intent = None, ""
+            intent, error = _fw.intent_hash(candidate), ""
+        except Exception as exc:
+            candidate, intent, error = None, "", str(exc) or type(exc).__name__
         receipt = self._fw_read_receipt()
         installed = self._fw_integration_present()
         mode = (candidate or {}).get("mode", "secure-default")
@@ -230,7 +230,7 @@ class FirewallOpsMixin:
               "config_ok": False, "boot_ok": False, "live_ok": False,
               "transitional": False, "helper_stale": False, "foreign": [], "reason": "",
               "line": "",
-              "level": "warn", "candidate": candidate, "intent_hash": intent}
+              "level": "warn", "candidate": candidate, "intent_hash": intent, "settings_error": error}
 
         if not installed:
             st.update(reason="setup-required",
@@ -1182,7 +1182,7 @@ class FirewallOpsMixin:
         three script paths for the cmdboxes. `st`: the page's own `firewall_status()`, if it has one."""
         fwcfg = self.config().firewall
         st = self.firewall_status() if st is None else st
-        cand = st.get("candidate") or self.firewall_candidate()   # the status already built it
+        cand, built = firewall_auto.shown_candidate(self, st)
         rows, seen_ids = [], set()
         for e in cand["endpoints"]:
             # One UI row per STABLE endpoint id — a stack whose per-band scopes diverge produces
@@ -1194,20 +1194,20 @@ class FirewallOpsMixin:
                          "family": e["family"], "deny": e["deny_default"],
                          "selected": e["selected"], "auth": e.get("auth", "none")})
         scripts = self._fw_script_paths()             # paths only — GET must not write files
-        recommend_compat = bool(st.get("foreign"))
         return {
-            "enabled": fwcfg.enabled,
+            "enabled": fwcfg.enabled, "built": built,
             "auto_line": firewall_auto.line(self, st),
             "off_note": firewall_auto.OFF_NOTE,
             "mode": cand["mode"],
             "endpoints": rows,
             "proxy_ingress": cand["proxy_ingress"],           # locked/informational
-            "port_conflicts": ([f"{why} — no page port is pre-opened until that file reads"]
-                               if (why := self._owners_unknown()) else []) + list(self._fw_page_port_conflicts().values()),
+            "port_conflicts": [] if not built else [
+                *([f"{why} — no page port is pre-opened until that file reads"] if (why := self._owners_unknown()) else []),
+                *self._fw_page_port_conflicts().values()],
             "open_ports": _op.rows_of(fwcfg, self._system.etc_root),
             "ap": cand["ap"],
             "status": st,
-            "recommend_compatibility": recommend_compat,
+            "recommend_compatibility": bool(st.get("foreign")),
             "apply_cmd": f"sudo bash {scripts['firewall-apply.sh']}",
             "reset_cmd": f"sudo bash {scripts['firewall-reset.sh']}",
             "check_cmd": "sudo systemctl start lhpc-firewall-check.service",

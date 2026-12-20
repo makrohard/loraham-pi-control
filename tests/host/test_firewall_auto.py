@@ -526,6 +526,7 @@ def test_settings_the_firewall_cannot_be_built_from_are_not_asked_for(box, monke
     monkeypatch.setattr(ControllerService, "firewall_candidate", broken)
     box.go()
     assert box.asked == [] and box.refusal() == ""
+    assert _line(box).endswith("saved settings: no such mode. Fix that first; until then LHPC applies no change.")
 
 
 @pytest.mark.parametrize("name", ["firewall-auto.json", "locks/firewall-auto.lock"])
@@ -966,3 +967,18 @@ def test_the_consoles_own_pass_ends_a_transition(box, monkeypatch):
     assert _applied(box)
     box.go(background=True)
     assert not box.snapshot()["transitional"] and list(box.asked[-1]) == ["cleanup", "until"]
+
+
+def test_the_line_says_why_lhpc_cannot_ask_for_invalid_saved_settings(box):
+    """A new radio brings a port an open row covers: no pass asks. The form stays, so that the row can be taken out."""
+    game = {"name": "game", "port": "4600-4700", "proto": "tcp", "from": "home", "on": True}
+    assert box.svc().firewall_configure(open_ports=[*_ssh("anywhere"), game]).ok
+    asked = len(box.asked)
+    box.radios((R1, R2, R3))
+    box.go(background=True)
+    view = box.svc().firewall_settings_view()
+    assert len(box.asked) == asked and view["built"] and view["endpoints"]
+    assert "cannot build the rules from the saved settings: " in view["auto_line"]
+    assert "covers deny-default endpoint 'meshtastic-r3.tcp-4403'" in view["auto_line"]
+    assert box.svc().firewall_configure(open_ports=_ssh("anywhere")).ok
+    assert _line(box) == "LHPC applies changes itself."

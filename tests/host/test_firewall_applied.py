@@ -803,6 +803,25 @@ def test_the_firewall_view_names_a_stack_file_that_does_not_read(tmp_path, monke
 
 
 @UNREADABLE
+def test_the_firewall_command_names_the_file_the_rules_cannot_be_built_without(tmp_path, monkeypatch, capsys, body,
+                                                                                error):
+    # red before: kiss@r1's port and address come from its settings file, so the view raised where the status did not
+    from lhpc.adapters.cli.main import main
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    bad = tmp_path / "config/stacks/kiss@r1.toml"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_bytes(body)
+    capsys.readouterr()
+    assert main(["firewall"]) == 0
+    out = capsys.readouterr().out
+    why = rf"cannot build the rules from the saved settings: {re.escape(str(bad))}: {error}\. Fix that first"
+    assert re.search(why, out), out
+    assert "WARN" not in out                                          # the cause once, not again as a port conflict
+    assert main(["firewall", "open-port", "list"]) == 0                        # its rows are in another file
+
+
+@UNREADABLE
 def test_webserver_apply_passes_while_a_stack_file_does_not_read(tmp_path, monkeypatch, body, error):
     lab = _box(tmp_path, monkeypatch)
     _unreadable(lab.root, body)
