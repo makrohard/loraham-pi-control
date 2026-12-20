@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.16.14
+
+- MeshCom-Firmware: 546716e6e -> 507e59991 (v4.41a.12.19.PA), used by meshcom-firmware
+- openhop-core: 95fd8f0aa -> 9475888ee (v1.1.4-67-g9475888), used by meshcore-node
+- openhop-repeater: 12e3569b8 -> 8f99be8f6 (1.1.5-200-g8f99be8), used by openhop-repeater-src
 
 - Reticulum: its radio panel takes a preamble of 6–512 symbols, the range its interface accepts; Save refuses a
   larger value instead of the node failing at its start.
