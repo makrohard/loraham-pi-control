@@ -60,6 +60,7 @@ from lhpc_testlab.release import (
     start_component,
     start_log_tails,
     stop,
+    unix_connection,
     unmarked_lhpc,
     wait_for,
     wait_tcp,
@@ -775,11 +776,8 @@ def _section_value(text: str, section: str, key: str) -> str:
 
 def _daemon_conf(path: str, query: str) -> str:
     """The fake daemon's reply line to `query` on its conf socket `path` ("" when it does not answer)."""
-    import socket
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(5)
-            s.connect(path)
+        with unix_connection(path, 5) as s:
             s.sendall(query.encode() + b"\n")
             return s.makefile().readline().strip()
     except OSError:
@@ -840,8 +838,10 @@ def test_release_meshtastic_daemon(env, svc):
     assert wait_tcp(port_of(env, "meshtastic", MESHTASTIC_API), 180), "meshtasticd never opened its API port 4403"
     _sid, inst, band, _why = instances.resolve(svc, target)
     assert band == "433", f"{target} is on {band!r} MHz, BRIDGE_RADIO is the bridge's EU_433 plan"
-    # the launcher fills the default's {rid} (Instance.subst on the run argv): the probe asks the bridge's socket
-    sock = inst.subst(svc._resolved_param_value("meshtastic", "run", "meshtastic-bridge", "conf_socket", inst=inst))
+    # the launcher fills the default's {rid} and {runtime} (commands.expand_argv): the probe asks the bridge's socket
+    sock = inst.subst(svc._resolved_param_value("meshtastic", "run", "meshtastic-bridge", "conf_socket", inst=inst)
+                      ).replace("{runtime}", env["LHPC_RUNTIME_ROOT"])
+    assert Path(sock).is_socket(), f"the bridge's daemon conf socket is not there: {sock}"
     # STATUS (what a client set, "-" until one does) proves the SET, RADIO what is in effect
     assert wait_for(lambda: _set_by_a_client(sock) == ["433.875", "11", "10"], 180), (
         f"the bridge never set the fake daemon's radio (GET STATUS FREQ/SF/POWER: {_set_by_a_client(sock)})")

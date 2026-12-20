@@ -672,6 +672,26 @@ def test_a_listening_port_and_a_listening_socket_are_leftovers(monkeypatch, shor
                     f"daemon/d unix {short_tmp_path / 'live.sock'} still accepts connections"]
 
 
+def test_a_socket_under_a_long_lab_root_is_probed_like_a_short_one(monkeypatch, tmp_path, af_unix_hits):
+    """A lab root lies under pytest's basetemp, where the AF_UNIX guard (C9) refuses the full path, and may be longer
+    than a socket path can be. Listening, then refused, then gone."""
+    import socket
+
+    folder = tmp_path / ("d" * 120)
+    folder.mkdir()
+    monkeypatch.chdir(folder)                          # bound by its relative name: the full path is too long
+    endpoint = [("daemon", "d", "unix", str(folder / "conf.sock"))]
+    with socket.socket(socket.AF_UNIX) as u:
+        u.bind("conf.sock")
+        u.listen()
+        assert _leftovers(monkeypatch, _CLEAN, endpoint) == [
+            f"daemon/d unix {folder / 'conf.sock'} still accepts connections"]
+    assert (folder / "conf.sock").is_socket() and _leftovers(monkeypatch, _CLEAN, endpoint) == []
+    (folder / "conf.sock").unlink()
+    assert _leftovers(monkeypatch, _CLEAN, endpoint) == []
+    assert af_unix_hits == []
+
+
 def test_an_answer_that_cannot_rule_out_a_holder_is_a_leftover(monkeypatch):
     import lhpc_testlab.release as rel
 
@@ -1870,3 +1890,73 @@ def test_a_daemon_leg_install_that_failed_on_a_transfer_is_external_and_never_ma
     msg = _unmarked_message("install:meshtastic-dev", "install", "meshtastic", "--source", "dev", "--yes")
     assert msg.splitlines()[0] == "EXTERNAL-UNAVAILABLE what=install:meshtastic-dev"
     assert "STACK-REGRESSION" not in msg and calls["install"] == 3      # 1 + 2 retries
+
+
+# --- the daemon leg asks the radio's own daemon socket, in the lab root ------------------------------------------
+import socketserver as _socketserver  # noqa: E402
+
+
+@pytest.fixture
+def conf_socket(tmp_path, monkeypatch):
+    """The lab root with r1's daemon conf socket where LHPC puts it, answering `replies`; `(root, replies)`."""
+    root, replies = tmp_path / "runtime", {}
+    (root / "state" / "loraham").mkdir(parents=True)
+
+    class Conf(_socketserver.StreamRequestHandler):
+        def handle(self):
+            self.wfile.write(replies[self.rfile.readline().decode().strip()].encode() + b"\n")
+    monkeypatch.chdir(root / "state" / "loraham")      # bound by its relative name (C9)
+    with _socketserver.ThreadingUnixStreamServer("loraconf-r1.sock", Conf) as srv:
+        serving = _threading.Thread(target=srv.serve_forever, daemon=True)
+        serving.start()
+        yield root, replies
+        srv.shutdown()
+        serving.join()
+
+
+def _run_daemon_case(root: Path, monkeypatch) -> None:
+    """The lane's test_release_meshtastic_daemon itself, compiled from its source: lhpc's commands and the listeners are
+    stubbed; the socket's path comes from the real manifest, and the probes are the lane's own."""
+    from lhpc.core import commands, source_registry
+    from lhpc.core.paths import Paths
+    from lhpc.core.services import ControllerService
+    yaml = root / "config" / "files" / "r1" / "meshtasticd.yaml"
+    yaml.parent.mkdir(parents=True)
+    yaml.write_text("Lora:\n  Module: transparent\n")
+    monkeypatch.setattr(source_registry, "record_state", lambda paths, rel_path: (
+        "valid", types.SimpleNamespace(resolved_commit=rel_path), ""))
+    sha = types.SimpleNamespace(read_text=lambda: "mesh-dev")
+    conf = _rv_function("_daemon_conf", **vars(rel))
+    noop = lambda *a, **k: None                                                   # noqa: E731
+    case = _rv_function(
+        "test_release_meshtastic_daemon", Path=Path, DEVELOP_SHA=sha, inherits=noop, unmarked_lhpc=noop, stop=noop,
+        _candidate_pins=lambda: {"meshtastic": ("mesh-dev", ""), "meshtastic-bridge": ("bridge", "bridge")},
+        named=lambda env, s: f"{s}@r1", port_of=noop, wait_tcp=lambda *a: True, wait_for=lambda ready, timeout: ready(),
+        instances=types.SimpleNamespace(backend_of=lambda *a: "native", resolve=lambda svc, target: (
+            "meshtastic", commands.Instance("r1", band="433"), "433", "")),
+        MESHTASTIC_API=rel.MESHTASTIC_API, MESHTASTIC_BRIDGE=rel.MESHTASTIC_BRIDGE, BRIDGE_RADIO="RADIO in effect",
+        _section_value=_rv_function("_section_value", re=re), _daemon_conf=conf,
+        _set_by_a_client=_rv_function("_set_by_a_client", _daemon_conf=conf))
+    case({"LHPC_RUNTIME_ROOT": str(root)}, ControllerService(paths=Paths(runtime_root=root)))
+
+
+def test_the_daemon_leg_reads_what_the_bridge_set_from_the_radios_socket(conf_socket, monkeypatch, af_unix_hits):
+    root, replies = conf_socket
+    replies.update({"GET STATUS": "STATUS RADIO=READY FREQ=433.875 SF=11 POWER=10", "GET RADIO": "RADIO in effect"})
+    _run_daemon_case(root, monkeypatch)
+    assert af_unix_hits == []
+
+
+def test_the_daemon_leg_fails_while_no_client_set_the_radio(conf_socket, monkeypatch):
+    root, replies = conf_socket
+    replies.update({"GET STATUS": "STATUS RADIO=READY FREQ=- SF=- POWER=-", "GET RADIO": "RADIO in effect"})
+    with pytest.raises(AssertionError, match=r"never set the fake daemon's radio .*\['-', '-', '-'\]"):
+        _run_daemon_case(root, monkeypatch)
+
+
+def test_the_daemon_leg_names_a_socket_that_is_not_there(conf_socket, monkeypatch):
+    root, _replies = conf_socket
+    sock = root / "state" / "loraham" / "loraconf-r1.sock"
+    sock.unlink()
+    with pytest.raises(AssertionError, match=f"conf socket is not there: {re.escape(str(sock))}"):
+        _run_daemon_case(root, monkeypatch)

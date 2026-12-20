@@ -352,6 +352,23 @@ def lab_endpoints(env: dict) -> list:
     return sorted((s, c, kind, str(root / a) if kind == "unix" else a) for s, c, kind, a in out)
 
 
+def unix_connection(path: str, timeout: float) -> socket.socket:
+    """This process's connection to the AF_UNIX socket at `path`, by the `/proc/self/fd` name of its directory: that
+    address is short whatever the length of the lab root, which lies under pytest's basetemp (tests/README.md, C9)."""
+    folder, name = os.path.split(path)
+    fd = os.open(folder, os.O_PATH | os.O_DIRECTORY)
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.settimeout(timeout)
+        s.connect(f"/proc/self/fd/{fd}/{name}")
+    except BaseException:
+        s.close()
+        raise
+    finally:
+        os.close(fd)
+    return s
+
+
 def _endpoint_held(kind: str, address: str) -> str:
     """Why `address` is not free ("" when it is): it accepts a connection, or the answer cannot
     rule that out. Only a refused connection or a missing socket file is free."""
@@ -359,9 +376,7 @@ def _endpoint_held(kind: str, address: str) -> str:
         return "is not rendered, so it cannot be checked"
     try:
         if kind == "unix":
-            with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(1)
-                s.connect(address)
+            unix_connection(address, 1).close()
         else:
             host, _, port = address.rpartition(":")
             socket.create_connection((host, int(port)), timeout=1).close()
