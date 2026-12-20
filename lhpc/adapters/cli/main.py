@@ -335,9 +335,9 @@ def _config_list(svc, stack: str, inst=None) -> int:
 def _ssh_confirm(r: ActionResult, command: str) -> ActionResult:
     """A save its SSH warning stopped names `command` with the confirm as the next one; any other result as it is."""
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
-    if r.ok or SSH_CLOSE_CONFIRM not in r.summary:
+    if r.ok or SSH_CLOSE_CONFIRM not in " ".join([r.summary, *r.details]):
         return r
-    return ActionResult(False, r.summary, next_commands=[f"{command} --confirm-phrase {SSH_CLOSE_CONFIRM}"])
+    return ActionResult(False, r.summary, details=r.details, next_commands=[f"{command} --confirm-phrase {SSH_CLOSE_CONFIRM}"])
 
 
 def _cmd_open_port(svc, args) -> int:
@@ -529,12 +529,14 @@ def _cmd_config(svc, args) -> int:
         print(f"\n  set:  lhpc config {target} {args.param} <value>")
         return 0
 
+    from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
     key = f"file_{fld['key']}" if fld["kind"] == "file" else fld["key"]
     # Plain config editing, the CLI counterpart of the Settings page: clearing an identity is
     # allowed and WARNed about below; `lhpc stack start/restart` is what refuses to launch without
     # one, exactly as the web Start/Restart panel does.
-    res = svc.save_config_bundle(stack, values={key: args.value}, inst=inst, chosen=True)   # the operator's named value
-    rc = _render(res)
+    res = svc.save_config_bundle(stack, values={key: args.value}, inst=inst, chosen=True,   # the operator's named value
+                                 confirm_ssh_port=args.confirm_phrase == SSH_CLOSE_CONFIRM)
+    rc = _render(_ssh_confirm(res, f"lhpc config {target} {args.param} {args.value}"))
     if res.ok and row is not None and row["is_identity"]:
         ok, _fields, msg = svc.enforce_identity(stack, inst=inst)
         if not ok:
@@ -832,6 +834,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument("rest", nargs="*", metavar="[param [value]]",
                        help="Parameter name (or 'list'); optionally a new value. Omit to list all. "
                             "Qualify a duplicated name as <component>.<param>.")
+    p_cfg.add_argument("--confirm-phrase", default="", help="Type 'close-ssh' to save a port that SSH uses")
     p_cfg.add_argument("--reset", action="store_true", help="Reset this stack's settings to defaults")
     p_cfg.add_argument("--yes", action="store_true", help="Apply --reset without confirmation")
     p_cfg.add_argument("--daemon-param", metavar="KEY=VALUE", action="append", dest="daemon_param",

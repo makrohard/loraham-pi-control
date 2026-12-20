@@ -165,6 +165,10 @@ with `SSH`. The warning looks at the rows only: if SSH's port is open only becau
 closing it there gives no warning. LHPC does not close an SSH port it can see by itself: that takes the command, with
 the firewall on.
 
+A stack's port and SSH's must differ: the firewall can block the stack's port, for open logins too, and keeps it blocked
+after the stack has left it, until the cleanup command. LHPC warns and asks for a confirm when you save such a port for
+a stack, not when the two meet in another way.
+
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.

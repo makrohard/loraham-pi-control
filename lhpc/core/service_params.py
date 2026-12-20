@@ -525,7 +525,7 @@ class ParamsConfigMixin:
     @invalidates_snapshot
     def save_config_bundle(self, target: str, *, values: dict | None = None,
                            band: str = "", remotes: dict | None = None, inst=None, chosen: bool = False,
-                           _allow_managed_params: frozenset = frozenset()) -> ActionResult:
+                           confirm_ssh_port: bool = False, _allow_managed_params: frozenset = frozenset()) -> ActionResult:
         """Validate a whole Config-page submission, then write it as one transaction: with one bad value or unknown
         field nothing is written. `_allow_managed_params` names the HMAC-managed run params (`password_file`) this call
         may write (`hmac_set_secret`); they are refused from other submissions, where a blank one would bring back open
@@ -554,7 +554,9 @@ class ParamsConfigMixin:
             allowed=({c.id for c in owner.components if c.source and c.source.remote}
                      if is_stack_target else set()),
             stacks=self.stacks, declarers=lambda pth: [d.id for d in self._path_declarers(pth)])
-        errors += remote_errors + listeners.param_conflicts(self, clean_params, _instances.saved_inst(self, sid, self._config_band(target, band), inst))   # its instance's
+        saved_inst = _instances.saved_inst(self, sid, self._config_band(target, band), inst)
+        errors += remote_errors + listeners.param_conflicts(self, clean_params, saved_inst)   # its instance's
+        errors = errors or ([] if confirm_ssh_port else listeners.ssh_port_warning(self, clean_params, saved_inst))
         if errors:                                  # reject the whole bundle — zero mutation
             return ActionResult(False, f"Config not saved for '{target}'.", details=errors)
         _ohs_pending = _openhop_store.pending_rows(clean_params)

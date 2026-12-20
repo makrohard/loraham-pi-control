@@ -6,7 +6,7 @@ T-P3 comes with radios at L5. K8f S4-4b1 (DEC-W409p/q): the inventory is per ins
 
 import re
 
-from lhpc.core import commands
+from lhpc.core import commands, listeners
 from lhpc.core.manifest import load_manifest
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -111,3 +111,21 @@ def test_t_p3_a_stack_web_port_meeting_a_stack_listener_is_refused(tmp_path):
     r = svc.stack_web_configure("graywolf@r1", port=8001)       # kiss's KISS port (K4b: the page is per instance)
     assert not r.ok and any("port 8001 is already kiss@r1/loraham-kiss-tnc's listener" in d
                             for d in (r.summary, *r.details)), (r.summary, r.details)
+
+
+def test_a_stack_port_that_is_sshs_is_saved_only_with_the_confirm(tmp_path):
+    """sshd listens on 2222. 22 and every other port below 1024 stay refused, confirmed or not."""
+    svc = _svc(tmp_path)
+    (tmp_path / "etc-root/etc/ssh").mkdir(parents=True)
+    (tmp_path / "etc-root/etc/ssh/sshd_config").write_text("Port 2222\n")
+    svc._system.etc_root = str(tmp_path / "etc-root")
+
+    def save(port, **kw):
+        return svc.save_config_bundle("kiss", values={"kiss_port": port}, **kw)
+    for confirm, saved in ((False, False), (True, True), (False, True)):        # already there: not asked again
+        r = save("2222", confirm_ssh_port=confirm)
+        assert r.ok is saved and (saved or "port 2222 is this box's SSH port" in r.details[0]), r
+        assert (2222 in listeners.stack_listeners(svc)) is saved
+    assert save("2223").ok                                                      # any other port: no question
+    r = save("22", confirm_ssh_port=True)
+    assert not r.ok and "outside 1024" in r.details[0] and 22 not in listeners.stack_listeners(svc)

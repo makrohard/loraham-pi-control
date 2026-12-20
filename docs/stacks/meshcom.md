@@ -34,7 +34,7 @@ Unmodified MeshCom firmware running headless under QEMU, bridged to the LoRaHAM 
 | `use_gps` | qemu | on | use the global position source |
 | `env` | qemu | `qemu-headless-extradio-gpsd` | firmware image to boot; another env needs its own build |
 | `qemu` | qemu | the managed in-root binary | advanced: a custom `qemu-system-xtensa` |
-| `port` / `bind` | bridge | `7000` on r1, + 133 per further radio / `127.0.0.1` | the firmware's baked `XR_PORT` stays 7000; `--xr-redirect 7000:<port>` forwards it to this bridge |
+| `port` / `bind` | bridge | `7000` on r1, + 133 per further radio / `127.0.0.1` | the firmware's baked `XR_PORT` stays 7000; `--xr-redirect 7000:<port>` forwards it to this bridge; a `port` SSH uses needs a [confirm](../firewall.md#open-ports) |
 | `backend` | bridge | `loraham` | `fake` = no RF |
 | `password_file` | bridge | blank = open auth | managed only by the HMAC flow, never by generic config |
 | `ping_interval` / `pong_timeout` | bridge | 30000 / 90000 ms | XR keepalive sized for QEMU/TCG stalls (the bridge's own 15 s / 10 s defaults flap under emulation) |

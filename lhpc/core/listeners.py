@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from collections import defaultdict
 
-from . import commands, instances, procident
+from . import commands, instances, open_ports, procident
 from .probes.endpoints import OWNER_BUDGET_S, parse_endpoint
 from .probes.process import matches
 
@@ -153,6 +153,18 @@ def _param_conflicts(svc, changes, inst=None) -> list[str]:
             if others:
                 problems.append(f"{owner}: port {port} is already {', '.join(others)}'s listener")
     return problems
+
+
+def ssh_port_warning(svc, changes, inst=None) -> list[str]:
+    """The warning a stack config save shows before its confirm when it newly puts a listener on an SSH port, else []."""
+    rid = commands.own_rid(inst)
+    new = stack_listeners(svc, {(c.comp.id, c.param.name, rid): str(c.value) for c in changes if c.kind == "r"})
+    ssh = open_ports.ssh_ports(svc.config().firewall, svc._system.etc_root)
+    if not (ports := sorted((set(new) - set(stack_listeners(svc))) & ssh)):
+        return []
+    return [f"WARNING: port {ports[0]} is this box's SSH port. If the stack listens on the network, LHPC's firewall can "
+            "block SSH there, at the latest when the stack leaves the port again: you lock yourself out, and an open login "
+            f"ends. Confirm to save it ({open_ports.SSH_CLOSE_CONFIRM})."]
 
 
 def port_holder(svc, port, listeners, get_argvs=None) -> str:

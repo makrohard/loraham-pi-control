@@ -107,3 +107,27 @@ def test_a_stack_with_optional_ticks_only_keeps_the_form(box, monkeypatch):
     doc, _row_, form = _row(html, "kiss")
     assert [i["name"] for i in doc.within(form).find("input") if i.attrs.get("type") == "checkbox"] == \
         ["c_autostart_loraham-kiss-serial"]
+
+
+@pytest.mark.parametrize("sid", ["kiss", "meshcom", "chat"])
+def test_only_a_stack_with_a_port_setting_has_the_ssh_port_confirm_and_it_goes_with_its_form(box, sid):
+    """SSH has a row on 2222. The checkbox beside Save stands unticked and counts for that form's save."""
+    c, tmp = box
+    cfgmod.save_firewall_config(Paths(runtime_root=tmp), open_ports=[
+        {"name": "SSH", "port": "2222", "proto": "tcp", "from": "anywhere", "on": True}])
+    doc, row, form = _row(c.get(f"/stacks/{sid}/menu/stack-settings-{sid}?radio=r1").get_data(as_text=True), sid)
+    boxes = doc.within(row).find("input", name="confirm_ssh_port")
+    port = {"kiss": "c_kiss_port", "meshcom": "c_port"}.get(sid)                 # the form's field
+    assert len(boxes) == (1 if port else 0)
+    if not port:
+        return
+    assert boxes[0]["type"] == "checkbox" and not boxes[0].has_attr("checked") and boxes[0]["form"] == form["id"]
+    own = doc.within(form)
+    sent = {el["name"]: el["value"] or "" for el in own.find("input") if el["name"] and el["type"] != "checkbox"}
+    assert port in sent
+    for confirm in ({}, {"confirm_ssh_port": "on"}):
+        page = c.post(form["action"], follow_redirects=True, data={
+            "_csrf": sent["_csrf"], "radio": "r1", "c_mc_callsign": "DL2XYZ", port: "2222", **confirm}).get_data(as_text=True)
+        assert ("port 2222 is this box&#39;s SSH port" in page) is not bool(confirm)
+        stacks = Paths(runtime_root=tmp).under("config", "stacks")
+        assert any("2222" in f.read_text() for f in stacks.rglob("*.toml")) is bool(confirm)
