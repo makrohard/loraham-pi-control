@@ -871,13 +871,16 @@ def split_freq(svc, sid: str, rid: str) -> tuple:
 
 def instance_dp(svc, sid: str, rid: str) -> dict:
     """The daemon params in the own set of instance `<sid>@<rid>`: its `dp_<PARAM>` values that are valid for the
-    radio's chip and power grant, and its stack's OWN_KEYS values. {} for the daemon, whose store is the radio's row."""
+    radio's chip and power grant, and its stack's OWN_KEYS values; the rows in APP_SETS are left out. {} for the daemon,
+    whose store is the radio's row."""
     if svc._is_daemon_target(sid):
         return {}
     sid = svc._owner_stack_id(sid)
     stored = cfgmod.load_stack_config(svc._paths, sid, inst=commands.Instance(rid))
     chip, grant, top = chip_family(svc, rid) or "", effective_high_power(svc, rid), power_window(svc, rid, sid)[1]
-    own = {}                # the stack's own keys, as their Config row accepts them
+    # The stack's own keys: what their Config row accepts is not checked again below. A bad value is refused by name
+    # when it is applied; dropped here, another value would silently replace it.
+    own = {}
     for name, key in daemon_params.OWN_KEYS.get(sid, {}).items():
         param, scoped = _own_row(svc, sid, key)
         try:
@@ -890,8 +893,10 @@ def instance_dp(svc, sid: str, rid: str) -> dict:
 
 
 def inherited_dp(svc, sid: str, rid: str) -> dict:
-    """What the own daemon set of instance `<sid>@<rid>` inherits from its radio's row (`row_dp`). A SAVE_ONLY stack
-    (Reticulum) inherits the row's POWER alone, at most its profile's value for the band."""
+    """What the own daemon set of instance `<sid>@<rid>` inherits. The daemon: its radio's row (`row_dp`). A client:
+    the row's LBT values and POWER, without its OWN_KEYS and APP_SETS; MeshCore also the values of its RF preset. A
+    SAVE_ONLY stack (Reticulum): the row's POWER alone (its profile's value could be above it), at most its profile's
+    value."""
     row = row_dp(svc, rid)
     if svc._is_daemon_target(sid):
         return row
