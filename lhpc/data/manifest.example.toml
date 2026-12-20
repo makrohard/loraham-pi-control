@@ -1324,17 +1324,12 @@ main = "meshtastic"
   # the marker with it and the stack reads "Build required" until the new revision is rebuilt —
   # which is exactly what must happen when the source moves.
   build_marker = ".lhpc-build-complete"
-  # The two pins above that are NOT git commits, recorded INSIDE that marker. Moving the firmware
-  # pin replaces the checkout and takes the marker with it; moving only the web client or only the
-  # CLI does not, and the marker's content is what notices. Without these lines a bump here left
-  # every already-built box reporting "built" while still serving the OLD client and running the
-  # OLD CLI, and `lhpc status` called the artifact current. `command` names the step above that
-  # CONSUMES each value (the pip install, the web fetch script) and `token` the argv token it
-  # fills ({value} is where the value goes); the loader requires the steps running that command to
-  # carry the rendered token, and every copy of that requirement there to equal it, so bumping one
-  # here without bumping the step it names fails the load.
-  # Matching a token anywhere in the recipe did not: it accepted a recorded "2.7.11" while the
-  # pip step installed the 2.7.110 wheel, because a decoy token elsewhere carried "2.7.11".
+  # The CLI and decoder pins above, recorded in a sidecar beside `bin`. Moving the firmware pin replaces the
+  # checkout and takes the marker with it; moving the CLI or the decoder does not, and the sidecar's
+  # content is what notices. `command` names the step above that CONSUMES each value and `token` the
+  # argv token it fills ({value} is where the value goes); the loader requires the steps running that
+  # command to carry the rendered token, and every copy of that requirement there to equal it, so
+  # bumping one here without bumping the step it names fails the load.
   build_inputs = [
     { name = "meshtastic-cli", value = "2.7.11", command = "pip", token = "meshtastic=={value}" },
     { name = "meshtastic-decoder-crypto", value = "3.24.2", command = "pip", token = "pycryptodomex=={value}" },
@@ -4107,7 +4102,7 @@ venv_packages = ["rns", "lxmf"]
 start_order = 3
 readiness = "process"
 build_marker = ".venv/.lhpc-build-complete"
-# The sbapp pin both pip steps install (below): recorded beside the marker, so a bump makes an
+# The sbapp pin both pip steps install (below): recorded beside `bin`, so a bump makes an
 # already-built Sideband read "Rebuild available" instead of current on the old version.
 build_inputs = [
   { name = "sbapp", value = "2.3.2", command = "pip", token = "sbapp=={value}" },

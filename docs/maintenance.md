@@ -390,7 +390,7 @@ its move changes only that step, republishes nothing, and a box on `binary` read
   (`token = "meshtastic=={value}"`); the loader requires that token in that command's steps and
   every other copy of the requirement there to carry the same value, so moving one without the
   other fails to load. Sideband records its `sbapp` pin the same way (two pip steps, one value). The values are recorded in a sidecar file
-  beside the completion marker, so a built box offers a rebuild and still starts (binary channel:
+  beside the built artifact, so a built box offers a rebuild and still starts (binary channel:
   reinstall the artifact).
 
 **Packaged assets in build steps are build inputs too.** Every `{asset}/…` token in a component's

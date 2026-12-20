@@ -797,9 +797,9 @@ def _step_command(step: dict) -> str:
 
 def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
     """`build_inputs = [{ name, value, command, token }]` — the non-source inputs recorded
-    beside the completion marker. Declaring one without a `build_marker` is a manifest error
-    rather than a silent no-op: the sidecar is written next to the marker, so without a marker
-    there is nowhere for it to live and nothing for `is_built` to compare.
+    in a sidecar beside the built artifact (`service_build.build_inputs_path`). Declaring one
+    without a `build_marker` is a manifest error rather than a silent no-op: without a marker
+    the sidecar is neither written by a build nor compared by `is_built`.
 
     `command` names the build step that CONSUMES the value (`"pip"`, `"meshtastic-web-assets.sh"`
     — see `_step_command`), and `token` is the argv token the value fills, with `{value}` where
@@ -833,7 +833,7 @@ def _parse_build_inputs(raw: dict) -> tuple[tuple[str, str], ...]:
             raise ManifestError(f"component {cid!r} declares build_input {name!r} twice")
         seen.add(name)
         # THE anti-drift rule. A build input mirrors a literal in a build step, and two copies
-        # of one version can disagree: the marker would then record a value the build never
+        # of one version can disagree: the sidecar would then record a value the build never
         # used, and `is_built` would answer about the wrong thing. So the recorded value is
         # bound to the token of the step that actually consumes it — the CONSUMER is selected
         # first, and only then is the token compared.
@@ -868,9 +868,8 @@ def _asset_inputs(raw: dict) -> tuple[str, ...]:
     """The packaged assets a component's build steps consume (`{asset}/<rel>` argv tokens), as
     the sorted relative paths — implicit build inputs, see `Component.asset_inputs`. Consuming an
     asset in a build step without a `build_marker` is a manifest error, for the same reason a
-    declared `build_input` without one is: the sidecar lives beside the marker, so without a
-    marker nothing could ever record what was consumed and a changed asset could never read NOT
-    built."""
+    declared `build_input` without one is: without a marker the sidecar is neither written nor
+    compared, so a changed asset would not read NOT built."""
     rels = sorted({str(t)[len("{asset}"):].lstrip("/")
                    for st in raw.get("build_steps", []) for t in st.get("argv", [])
                    if str(t).startswith("{asset}/")})

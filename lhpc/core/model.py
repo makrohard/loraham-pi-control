@@ -540,10 +540,10 @@ class Component:
                                  # build step succeeds; when set, `is_built` gates on IT (not `bin`),
                                  # so a build killed mid-way (e.g. a half-populated venv whose
                                  # interpreter already exists) can never read "built"
-    # Non-source build inputs (a fetched release version, a pinned pip version), recorded in the sidecar beside the
-    # completion marker as (name, value). `is_built` compares them, so a changed one reads NOT built until the component
-    # is rebuilt (or, on the binary channel, its artifact reinstalled). The manifest entry also declares the argv token
-    # the value fills; the loader binds the two by exact equality.
+    # Non-source build inputs (a fetched release version, a pinned pip version), recorded in a sidecar beside the
+    # built artifact (service_build.build_inputs_path) as (name, value). `is_built` compares them, so a changed one reads
+    # NOT built until the component is rebuilt (or, on the binary channel, its artifact reinstalled). The manifest entry
+    # also declares the argv token the value fills; the loader binds the two by exact equality.
     build_inputs: tuple[tuple[str, str], ...] = ()
     # Packaged assets (`{asset}/<rel>` tokens) the build steps consume, derived from the recipe by the loader and
     # recorded in the same sidecar with their content digest: an lhpc update that changes one leaves the built tree

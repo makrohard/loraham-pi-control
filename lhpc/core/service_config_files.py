@@ -181,9 +181,9 @@ class ConfigFilesMixin:
                 except validators.ValidationError:
                     values[p.name] = default
             if not secret_error and c.id == _reticulum_interfaces.NODE_ID and owner:
-                # Cross-field rules, checked here, where the passphrase is known: a half configured
-                # Internet interface or IFAC blocks the start with a message instead of giving RNS a config it
-                # cannot construct, or an IFAC that silently passes nothing.
+                # Cross-field rules, checked here, where the passphrase is known: an enabled Internet
+                # interface with an incomplete endpoint or half an IFAC blocks the start with a message instead of
+                # giving RNS a config it cannot construct, or an IFAC that silently passes nothing.
                 secret_error = _reticulum_interfaces.problem(values)
             return values, secret_error
 
