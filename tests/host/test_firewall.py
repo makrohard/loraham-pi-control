@@ -3790,8 +3790,8 @@ def test_closing_ssh_unconfirmed_saves_and_renders_nothing(tmp_path):
     script = tmp_path / "config" / "files" / "firewall" / "firewall-apply.sh"
     before = script.read_bytes()
     r = svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), _WAEV_ROW])
-    assert not r.ok and "This closes SSH" in r.summary and "Nothing else is open" not in r.summary
-    assert "once you run the apply command with the firewall on" in r.summary
+    assert not r.ok and "This leaves no SSH row on" in r.summary and "Nothing else is open" not in r.summary
+    assert "LHPC leaves that to the apply command where it can tell the SSH port" in r.summary
     assert script.read_bytes() == before
     assert _saved_open_ports(tmp_path) == [_SSH_ROW, _WAEV_ROW]
     r = svc.firewall_configure(open_ports=[])

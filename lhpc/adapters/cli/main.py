@@ -1767,7 +1767,7 @@ def _run(argv: list[str] | None = None) -> int:
             if args.fw_cmd == "open-port":
                 return _cmd_open_port(svc, args)
             rc = _render(svc.firewall_configure(enabled=args.fw_cmd == "on"))
-            if not rc and args.fw_cmd == "off" and svc.firewall_status()["live_ok"]:
+            if not rc and args.fw_cmd == "off" and svc.firewall_status()["reason"] == "off":
                 print(_fw_auto.OFF_NOTE)
             return rc
         if args.recommended or any(v is not None for v in _fw_set.values()):

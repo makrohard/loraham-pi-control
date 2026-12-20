@@ -5,7 +5,7 @@
 - Firewall: LHPC applies its own changes, and there is an on/off switch (Firewall page, `lhpc firewall on|off`). To get
   it, run the apply command on the Firewall page once; until then the firewall works as before.
 - Access point: a refused **Back to AP mode** names the command that switches the firewall's AP rules on when they are
-  off; the apply commands alone did not help.
+  off.
 
 ## 0.16.15
 

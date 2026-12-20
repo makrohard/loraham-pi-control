@@ -1087,11 +1087,12 @@ def test_the_firewall_is_switched_off_and_on_by_a_command(tmp_path, monkeypatch,
     assert main(["firewall", "--mode", "compatibility"]) == 0
     capsys.readouterr()
     status = ControllerService.firewall_status
-    for word, enabled, live in (("off", False, False), ("off", False, True), ("on", True, True)):
-        monkeypatch.setattr(ControllerService, "firewall_status",
-                            lambda self, live=live: {**status(self), "live_ok": live})
+    for word, enabled, reason in (("off", False, "changes-pending"), ("off", False, "off"),
+                                  ("off", False, "active"), ("on", True, "active")):       # active: on again meanwhile
+        monkeypatch.setattr(ControllerService, "firewall_status", lambda self, reason=reason: {
+            **status(self), "live_ok": reason != "changes-pending", "reason": reason})
         assert main(["firewall", word]) == 0
-        assert ("no longer filters incoming connections" in capsys.readouterr().out) is (live and not enabled)
+        assert ("no longer filters incoming connections" in capsys.readouterr().out) is (reason == "off")
         saved = _fw_cfg(tmp_path)
         assert (saved.enabled, saved.mode) == (enabled, "compatibility")
         assert main(["firewall", "--mode", "secure-default", word]) == 2
@@ -1140,7 +1141,7 @@ def test_firewall_cli_open_port_ssh_off_needs_the_confirm_phrase(tmp_path, monke
     for extra in ([], ["--confirm-phrase", "yes"]):
         assert main(["firewall", "open-port", "off", "SSH", *extra]) == 1
         out = capsys.readouterr().out
-        assert "This closes SSH" in out
+        assert "This leaves no SSH row on" in out
         assert 'lhpc firewall open-port off "SSH" --confirm-phrase close-ssh' in out
         assert _rows(tmp_path)["SSH"]["on"] is True
     assert main(["firewall", "open-port", "off", "SSH", "--confirm-phrase", "close-ssh"]) == 0
