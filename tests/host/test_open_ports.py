@@ -124,6 +124,7 @@ SSH_2222 = {**SSH, "name": "SSH 2222", "port": "2222"}
     ("", ON, [SSH], {"open_ports": [HOME, {**SSH, "name": "all", "port": "1-1023"}]}, ""),        # another row covers it
     ("", ON, [HOME], {"open_ports": [SSH]}, ""),
     ("", ON, [HOME], {"recommended": True}, ""),
+    ("", ON, [SSH, {**SSH_2222, "on": False}, {**SSH, "name": "Waev", "port": "8792"}], {"recommended": True}, ""),
     ("", ON, [HOME], {"enabled": False}, ""),
     ("", ON, [HOME], {"mode": "compatibility"}, ""),
     ("2222", ON, [SSH], {"ap_enabled": False}, ""),                                               # closed before the save
@@ -138,7 +139,8 @@ def test_a_save_that_lets_less_in_over_ssh_is_not_saved_until_confirmed(tmp_path
         assert "this limits SSH" in r.summary and f"{left}." in r.summary and "(close-ssh)" in r.summary
         assert svc.config().firewall == before
         assert svc.firewall_configure(confirm_close_ssh=True, **change).ok and svc.config().firewall != before
-    want = {"enabled": True, "mode": "secure-default"} if "recommended" in change else change
+    want = {"enabled": True, "mode": "secure-default", "open_ports": [
+        r for r in rows if r["on"] and r["name"].startswith("SSH")]} if "recommended" in change else change
     got = {k: getattr(svc.config().firewall, k) for k in want}
     assert got == {k: tuple(v) if k == "open_ports" else v for k, v in want.items()}
 
