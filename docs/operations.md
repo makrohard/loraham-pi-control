@@ -350,8 +350,8 @@ exposure: [webserver.md](webserver.md).
 
 Lifecycle actions, power, Wi-Fi changes and self-update show their plan and need an **explicit confirm**; a routine Start
 or Restart (below), a settings save and the *Apply* buttons of a running daemon's radio parameters (only `MODE=FSK`
-asks) act at once. TX-capable actions add an RF/dummy-load warning, and Clean requires typing the stack id. The
-daemon's live settings: [daemon control](architecture.md#daemon-control).
+asks) act at once. The confirm page of a TX test warns of real RF and names the dummy loads; Clean requires typing the
+stack id. The daemon's live settings: [daemon control](architecture.md#daemon-control).
 
 **Start means start.** Start or Restart runs the **saved** configuration
 ([config layers](architecture.md#manifest-and-config-layers)). The click names the instance,
