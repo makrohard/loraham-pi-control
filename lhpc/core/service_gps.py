@@ -21,9 +21,9 @@ class GpsOpsMixin:
         """The `{gps_*}` values for a stack's generated config, from the global plan: a stack does not choose its own
         source.
 
-        `{gps_device}`: MeshCore gets the bridge's PTY. Under `nmea` the others get the real device, so that meshtasticd
-        finds a chip and does not sweep baud rates. Under `gpsd` Meshtastic gets the bridge's PTY (2.7 has no gpsd
-        client, 2.8 prefers `{gpsd_host}`). Else it is empty."""
+        `{gps_device}`: MeshCore gets the bridge's PTY when it needs a feed (not under `fixed`). Under `nmea` the others
+        get the real device, so that meshtasticd finds a chip and does not sweep baud rates. Under `gpsd` Meshtastic
+        gets the bridge's PTY (2.7 has no gpsd client, 2.8 prefers `{gpsd_host}`). Else it is empty."""
         from .gps import CONSUMER_MESHCORE, CONSUMER_MESHTASTIC, bridge_endpoint_path
         # The stack's plan, not the global one: with its switch off no device is rendered.
         plan = self.gps_plan(target, inst)
@@ -158,8 +158,8 @@ class GpsOpsMixin:
 
     # ---- GPS Monitor ------------------------------------------------------------------------
     # docs/gps.md, "Monitor". For a gpsd source gpsd's own JSON, for `fixed` the configured values. For a direct
-    # receiver the owning feed's monitor socket, "held" while something reads the device, else one bounded sample under
-    # the lifecycle's claim.
+    # receiver the owning feed's monitor socket, "held" when the device is not proven free, else one bounded sample
+    # under the lifecycle's claim.
 
     _MONITOR_HOLD_BUDGET_S = 4.5       # the whole hold must fit under the lifecycle's 5 s wait
     _MONITOR_SAMPLE_S = 2.5
@@ -550,7 +550,7 @@ class GpsOpsMixin:
         from .gps import plan_from_config
         plan = plan_from_config(self.config())
         if target and plan.enabled and not self.gps_enabled_for(target, inst):
-            # The stack opted out: a global `off`, for this stack alone.
+            # Off for this stack alone; `gps_enabled_for` names the cases.
             return plan.disabled_for_stack()
         return plan
 

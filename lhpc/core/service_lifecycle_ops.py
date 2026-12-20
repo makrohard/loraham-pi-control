@@ -605,7 +605,7 @@ class LifecycleOpsMixin:
                 run.out.append(f"  [failed] {prep.target}: the start stopped on an error ({exc})")
                 stopped = run
             if isinstance(stopped, ActionResult):
-                return stopped              # refused: a conflicting owner still runs
+                return stopped              # refused: not every conflicting owner is proven stopped
             failed, required_manual = verify_start(prep, run.results,
                                                    run.presented)
             if failed:
@@ -631,8 +631,8 @@ class LifecycleOpsMixin:
             return _r
         if (_r := self._start_static_refusal(target, "start", inst)) is not None:
             return _r
-        # An explicit band, else the one the stack runs on, else the declared primary. An optional client (sideband)
-        # started in a stack that runs on 433 must not resolve to the primary.
+        # An explicit band, else the one `_launch_band_hint` finds (the running one first), else the declared primary.
+        # An optional client (sideband) started in a stack that runs on 433 must not resolve to the primary.
         cfg_band = self._config_band(target, self._launch_band_hint(target, band))
         # Not `cfg_band`: the daemon has no per-band config, so that is "" for it, and a daemon start on 433 would ask
         # for all bands.
@@ -650,8 +650,8 @@ class LifecycleOpsMixin:
                                     next_commands=[f"lhpc stack start {_sid}@{_rid} --join --yes"])
             return ActionResult(False, f"'{_sid}' runs one instance at a time (one node, fixed ports): {_run[0]} runs",
                                 next_commands=[f"lhpc stack stop {_run[0]} --yes"])
-        # On the band this start will use, not only on an explicit one: a start without a band resolves to the primary,
-        # which the running chain need not be on.
+        # On the band this start will use, not only on an explicit one: a start without a band can resolve to the
+        # primary, which the running chain need not be on.
         _dep_block = self._dep_band_block(target, order, band or cfg_band, inst)
         if _dep_block is not None:
             return _dep_block
@@ -1220,7 +1220,7 @@ class LifecycleOpsMixin:
         lines.
 
         A component it launched (`rollback_ids`) gets the stop of its instance, and its `start` row in `results` takes
-        the stop's outcome, so nothing reads it as up. A daemon band it launched (`daemon_launched`) is stopped only
+        the stop's outcome in place of the launch's. A daemon band it launched (`daemon_launched`) is stopped only
         when no other component of the run order holds an ownership record: not beneath a client that can still run.
         Each band adds a `stop` row. What ran before this start is left as it is."""
         by_id = {c.id: (s.id, c) for s, c in order}            # each component with its stack id
@@ -1349,8 +1349,8 @@ class LifecycleOpsMixin:
                                       outcome=outcome, summary=summary))
             out.append(f"  [{outcome.value}] {comp.id}: {summary}")
 
-        # The identity again, per component on its running band and under the config guard: a config change since the
-        # check in `poststart` refuses before a runner is cancelled or a step runs.
+        # The identity again, per component on its running band and under the config guard: an identity that a
+        # config change since the check in `poststart` made invalid refuses before a runner is cancelled or a step runs.
         _id_stash: dict = {}
         _id_problems: list = []
         _id_fields: list = []
