@@ -252,8 +252,8 @@ still failing leads with `EXTERNAL-UNAVAILABLE what=<token>` (`transfer` in
   `lhpc.core.slow_target` against `tests/data/slow-target-builds.toml`. Their transfers are made
   before the lane, with the transfer backoff, and each one's wall time is written to
   `transfers.toml` in the evidence: recorded, never judged. The lane times against the local copies
-  and checks, before timing, that git and pip see them, so the budget judges local work; the one
-  transfer still timed is the graywolf build's `.deb`, which its only build step fetches from GitHub.
+  and checks, before timing, that git and pip see them, so the budget judges local work; the graywolf
+  build's `.deb` too: its only build step reads it from the local copy (`GRAYWOLF_BASE_URL`).
   The lab's reset reads the lhpc-binaries artifacts from the same binary mirror as the testlab job.
   - `test_slow_build_env` fails unless the throttle is in force — `io.max` holds a tight line for
     the writable layer's disk the job measured (`SLOW_IO_ROOT_DISK`) and for the disk behind the
