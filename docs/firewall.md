@@ -114,8 +114,9 @@ Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's
   `flush ruleset` therefore runs first), which it never enables or modifies.
 
 **Through that socket** LHPC, and every program that runs as its user, can change the firewall without sudo. It can open
-ports and switch the firewall off. It can also close SSH, end SSH logins that are open, and block the answers the box
-gets its network address from. The sure way back is the box's screen and keyboard.
+ports and switch the firewall off. It can also close SSH, end open SSH logins, on port 22 too, and block DHCP replies
+(UDP 68 and 546), so that the box can lose its network address. Root does not check the [confirm for SSH](#open-ports):
+it protects against a mistake, not against such a program. The sure way back is the box's screen and keyboard.
 
 **Any base chain's `drop` beats another table's `accept`.** In secure-default mode the lhpc input
 chain has `policy drop`, so an accept in *your* table cannot open a port lhpc does not allow;
@@ -165,7 +166,9 @@ A stack's port and SSH's must differ: the firewall can block the port of a stack
 at the latest when the stack leaves it. After you change such a port, restart the stack. Once nothing that runs as
 LHPC's user listens on the old port, LHPC asks for the removal of the block in a maintenance pass, normally the next
 one. If SSH stays blocked, check that the stack has left the port, then run the cleanup command on the Firewall page.
-LHPC warns and asks for a confirm when you save such a port for a stack, not when the two meet in another way.
+
+LHPC warns and asks for a confirm when you save such a port for a stack. It does not when you edit the settings by hand
+or reset them, add an SSH row on a stack's port, or move sshd there. Root does not refuse it either.
 
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
