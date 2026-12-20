@@ -397,10 +397,11 @@ def test_meshcli_wrapper_waits_for_a_transient_lease_holder(tmp_path):
         return any("->" in r and r[-3] in held and parent(int(r[-4])) == proc.pid for r in rows)
     try:
         for _ in range(300):                    # a hang guard, not a margin
-            if blocked_on_the_lease():
+            if blocked_on_the_lease():          # one sighting is proof; a read can miss a row while others lock
                 break
             time.sleep(0.05)
-        assert blocked_on_the_lease(), "the CLI must reach the lease and block on it"
+        else:
+            pytest.fail("the CLI must reach the lease and block on it")
         assert not marker.exists(), "CLI must WAIT while the transition lease is held (no race-in)"
         fcntl.flock(holder, fcntl.LOCK_UN)  # WebUI finished connecting -> release
         proc.wait(timeout=15)
