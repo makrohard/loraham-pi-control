@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.15
+
+- MeshCom-Firmware: 507e59991 -> 9890d4c05 (v4.41a.12.20.P-4-g9890d4c0), used by meshcom-firmware
 
 Breaking release!
 
