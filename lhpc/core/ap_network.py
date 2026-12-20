@@ -132,6 +132,18 @@ def _ap_interface(svc) -> str:
     return (out.splitlines() or [""])[0].strip() if rc == 0 else ""
 
 
+def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
+    """Save the firewall's AP rules for a switch to AP. None when they are saved, else the refusal: live rules that
+    are not saved are dropped by the next apply, which cuts the AP's clients off."""
+    res = svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cidr)
+    svc._invalidate_config()
+    if res.ok:
+        return None
+    return ActionResult(False, f"Cannot switch to AP: the firewall's AP rules could not be saved: {res.summary}",
+                        details=res.details, data={"reason": "ap-rules-not-saved"},
+                        next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
+
+
 def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
     the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile
@@ -146,9 +158,9 @@ def ap_start_gate(svc) -> ActionResult | None:
         iface = _ap_interface(svc)
         # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
         off = (svc._fw_applied_candidate() or {}).get("off")
-        if iface and (not cfg.firewall.ap_cidr or (off and cfg.firewall.ap_cidr == cand)):
-            svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cand)
-            svc._invalidate_config()
+        if (iface and (not cfg.firewall.ap_cidr or (off and cfg.firewall.ap_cidr == cand))
+                and (refused := save_ap_rules(svc, iface, cand)) is not None):
+            return refused
         fw = svc.config().firewall
         saved, cmd = fw.ap_cidr, f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
         if iface and saved and saved != cand:

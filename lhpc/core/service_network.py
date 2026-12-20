@@ -922,8 +922,8 @@ class NetworkOpsMixin:
         # profile; they are live once the firewall is applied (by LHPC or the command), so refuse until then.
         gap = self.ap_firewall_gap()
         if gap is not None and not gap["saved"] and gap["interface"] and gap["cidr"]:
-            self.firewall_configure(ap_enabled=True, ap_interface=gap["interface"],
-                                    ap_cidr=gap["cidr"])
+            if (refusal := ap_network.save_ap_rules(self, gap["interface"], gap["cidr"])) is not None:
+                return refusal
             gap = self.ap_firewall_gap()
         if gap is not None and not gap["live"]:
             return ActionResult(False, f"Cannot switch to AP: {gap['line']} — the box stays on "

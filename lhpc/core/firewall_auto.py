@@ -101,6 +101,9 @@ def _locked(svc, background, end) -> None:
     st = svc.firewall_status()
     if st["candidate"] is None:
         return
+    why = refusal(svc, st)
+    if not why:            # one for other settings is over: the script may have been written for others since
+        runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
     if not st["config_ok"]:
         key, request = st["intent_hash"], {"candidate": st["candidate"]}
     elif st["live_ok"] and st["transitional"]:
@@ -111,17 +114,17 @@ def _locked(svc, background, end) -> None:
         request = {"cleanup": key}
     else:
         return
-    why = refusal(svc, st) if background else ""
-    if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
+    if background and why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those are verified again
+        return
+    # A radio or a port can be saved without writing the apply script. It is written before the request: a kept
+    # refusal names that command, and no later pass comes back for the script once the rules are applied.
+    if not svc.firewall_render().ok:
         return
     answer = " ".join(ask(request, wait_s=end - time.monotonic()).split())[:500]
-    # A radio or a port can be saved without writing the apply script. A kept refusal names that command and stops
-    # the background from asking again, so it is kept only once the script carries these settings.
-    rendered = svc.firewall_render()
     after = svc.firewall_status()
     if after["config_ok"] and after["live_ok"] and not ("cleanup" in request and after["transitional"]):
         runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
-    elif rendered.ok and answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
+    elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
         runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
                                 json.dumps({"for": key, "why": answer}), 0o600)
 

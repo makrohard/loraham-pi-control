@@ -324,9 +324,12 @@ def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, an
     assert _script(quiet) == quiet.svc().firewall_candidate()
 
 
-def test_a_refusal_is_not_kept_before_the_script_carries_the_settings(box, monkeypatch):
-    """A kept refusal stops the background from asking again, so a script that could not be written stayed old."""
-    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok
+@pytest.mark.parametrize("refused", [True, False], ids=["refused", "applied"])
+def test_nothing_is_asked_for_before_the_script_carries_the_settings(box, monkeypatch, refused):
+    """No later pass writes the script of settings that were refused or are applied, so it would stay old."""
+    if refused:
+        assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok
+    asked = len(box.asked)
     box.radios((R1, R2, R3))
 
     def full(*args, **kwargs):
@@ -334,9 +337,35 @@ def test_a_refusal_is_not_kept_before_the_script_carries_the_settings(box, monke
     with monkeypatch.context() as disk:
         disk.setattr(sf, "_atomic_write_script", full)
         box.go(background=True)
-    assert _script(box) != box.svc().firewall_candidate() and box.refusal() == ""
+    assert len(box.asked) == asked and not _applied(box) and box.refusal() == ""
     box.go(background=True)
-    assert _script(box) == box.svc().firewall_candidate() and box.refusal()
+    assert _script(box) == box.svc().firewall_candidate()
+    assert _applied(box) is not refused and bool(box.refusal()) is refused
+
+
+@pytest.mark.parametrize("applied", [False, True], ids=["not answered", "applied before"])
+def test_a_refusal_ends_when_other_settings_take_its_place(quiet, applied):
+    """The script is written for the others, so it has to be written again when the refused settings come back."""
+    refused, others = ((R1, R2, R3), (R1, R2)) if applied else ((R1, R2), (R1, R2, R3))
+
+    def refuse(conn):
+        conn.makefile("rb").read()
+        conn.sendall(f"too wide\n{fw.ANSWER_END}\n".encode())
+    if not applied:
+        quiet.save(open_ports=_ssh("192.168.178.0/24"))
+    quiet.radios(refused)
+    with quiet.serving(refuse):
+        quiet.go(background=True)
+    assert quiet.refusal() == "too wide"
+    quiet.radios(others)
+    with quiet.serving(lambda conn: None):                                     # no answer
+        assert quiet.svc().firewall_render().ok
+        quiet.go(background=True)
+    assert _applied(quiet) is applied
+    quiet.radios(refused)
+    with quiet.serving(refuse):
+        quiet.go(background=True)
+    assert _script(quiet) == quiet.svc().firewall_candidate() and quiet.refusal() == "too wide"
 
 
 def test_a_refused_webserver_apply_says_why(box, monkeypatch):
@@ -479,7 +508,10 @@ def test_the_look_at_the_settings_counts_against_the_pass(box, monkeypatch, took
     monkeypatch.setattr(ControllerService, "firewall_status", slow)
     monkeypatch.setattr(auto, "ask", ask)
     box.go(background=True)
-    assert waits == [left] and len(box.asked) == (left > 0)
+    if left > 0:
+        assert waits == [left] and len(box.asked) == 1
+    else:
+        assert not box.asked
 
 
 def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
@@ -876,6 +908,35 @@ def test_back_to_ap_while_off_saves_the_ap_rules_for_the_next_on(box, monkeypatc
     box.save(enabled=True)
     box.go()
     assert _applied(box) and box.snapshot()["candidate"]["ap"]["enabled"] is (refused is None)
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["off", "on"])
+def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatch, enabled):
+    """The AP rules are live but saved as switched off: the next apply would cut the AP's clients off."""
+    ap, calls = {"ap_interface": "wlan0", "ap_cidr": "10.42.0.0/24"}, []
+
+    def nmcli(svc, argv, **kw):
+        calls.append(argv)
+        return 0, "wlan0\nshared\n10.42.0.1/24\n", ""
+
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    for name, answer in (("network_supported", True), ("_network_authorized", True), ("_net_op_lock", (None, "busy")),
+                         ("_nm_connections", [{"name": ControllerService.AP_PROFILE, "type": "802-11-wireless"}])):
+        monkeypatch.setattr(ControllerService, name, lambda svc, *args, answer=answer: answer)
+    monkeypatch.setattr(ControllerService, "_nmcli", nmcli)
+    box.save(enabled=True, ap_enabled=True, **ap)
+    box.go()
+    box.save(enabled=enabled)
+    box.go()
+    assert _applied(box) and box.off() is not enabled
+    box.save(ap_enabled=False, **ap)
+    with monkeypatch.context() as disk:
+        disk.setattr(cfgmod, "save_firewall_config", full)
+        res = box.svc().network_ap_now(apply=True)
+    assert not res.ok and res.data.get("reason") == "ap-rules-not-saved" and "no space left" in res.summary
+    assert enabled or not [argv for argv in calls if "modify" in argv]          # the profile is left as it was
+    assert "busy" in box.svc().network_ap_now(apply=True).summary               # saved: the switch goes on
 
 
 def test_off_waits_for_its_apply_like_any_change(quiet):
