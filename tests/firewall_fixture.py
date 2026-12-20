@@ -1,9 +1,13 @@
 """Shared firewall test helpers (a plain helper module, not a test module): the candidate builders, the helper's
-programmable system seam, the ownership metadata seed and the expected live listing of a model."""
+programmable system seam, a simulated kernel table, the ownership metadata seed and the expected live listing of a
+model."""
 
 from __future__ import annotations
 
+import json
+
 from lhpc.core import firewall as fw
+from lhpc.core import firewall_helper as fh
 
 
 def _ep(**over):
@@ -108,3 +112,60 @@ def _expected_live_json(cand, ownership="fixedid01", **kw):
         for body in e.values():
             body["handle"] = i + 1
     return _json.dumps({"nftables": [{"metainfo": {"version": "1.1.3"}}, *listing]})
+
+
+class _Nft:
+    """The helper's `Sys` seam over a simulated kernel table: `nft -f` loads a text, `nft -j list
+    table` lists exactly the model that text was rendered from (handles as the kernel adds them),
+    so the helper's real live verification decides."""
+
+    def __init__(self, models):
+        self.models = models            # rendered nft text -> the model it came from
+        self.loaded = None
+        self.clock = 1234.5             # seconds since boot
+        self.sshd = (127, "", "")       # what `sshd -G` answers: rc, stdout, stderr (no sshd here)
+
+    def run(self, argv, timeout=30.0, stdin_text=None):
+        if argv[:3] == ["nft", "-c", "-f"]:
+            return 0, "", ""
+        if argv[:2] == ["nft", "-f"]:
+            self.loaded = stdin_text
+            return 0, "", ""
+        if argv[:4] in (["nft", "-j", "list", "ruleset"], ["nft", "-j", "list", "tables"]):
+            tables = [{"table": {"family": "inet", "name": "lhpc"}}] if self.loaded else []
+            return 0, json.dumps({"nftables": tables}), ""
+        if argv[:4] == ["nft", "-j", "list", "table"]:
+            if self.loaded is None:
+                return 1, "", "Error: No such file or directory"
+            listing = fh.expected_listing(self.models[self.loaded])
+            for i, entry in enumerate(listing):
+                for body in entry.values():
+                    body["handle"] = i + 1
+            return 0, json.dumps({"nftables": [{"metainfo": {"version": "1.1.3"}}, *listing]}), ""
+        if argv[:2] == ["nft", "destroy"]:
+            self.loaded = None
+            return 0, "", ""
+        if argv == [fh.SSHD, "-G"]:
+            return self.sshd
+        return 0, "", ""
+
+    def boot_id(self):
+        return "boot-1"
+
+    def boottime(self):
+        return self.clock
+
+    def walltime(self):
+        return 1_784_900_000.0
+
+
+def nft_table(monkeypatch):
+    """An empty simulated kernel table; from here on it knows the model behind each rendered text."""
+    models, real_render = {}, fh.render_nft_text
+
+    def render(model):
+        text = real_render(model)
+        models[text] = model
+        return text
+    monkeypatch.setattr(fh, "render_nft_text", render)
+    return _Nft(models)

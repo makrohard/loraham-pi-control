@@ -146,7 +146,7 @@ def test_helper_imports_stdlib_only():
     import ast
     src = (repo_paths.REPO / "lhpc" / "core" / "firewall_helper.py").read_text()  # rule-1 exception
     allowed = {"hashlib", "ipaddress", "json", "re", "os", "sys", "fcntl", "subprocess",
-               "time", "tempfile", "ctypes", "errno", "stat", "__future__"}
+               "time", "tempfile", "ctypes", "errno", "stat", "socket", "struct", "__future__"}
     imports = [n for n in ast.walk(ast.parse(src)) if isinstance(n, (ast.Import, ast.ImportFrom))]
     assert imports                                                    # something is checked
     for node in imports:
@@ -940,7 +940,8 @@ def test_apply_script_embeds_helper_byte_exact_and_is_valid_bash(tmp_path):
             in_heredoc = False
         elif not in_heredoc:
             assert not ln.strip().startswith("nft "), ln    # rule-10: absence over a namespace; no value is compared by its prefix
-    assert "systemctl enable lhpc-firewall.service lhpc-firewall-check.timer" in script
+    assert ("systemctl enable lhpc-firewall.service lhpc-firewall-check.timer lhpc-firewall-request.socket"
+            in script)
     for render in (script, fwm.render_reset_script(), fwm.render_cleanup_script()):
         f = tmp_path / "s.sh"
         f.write_text(render)
@@ -954,9 +955,51 @@ def test_reset_script_names_only_lhpc_artifacts():
     for token in ("nftables.conf", "nftables.service enable", "/etc/nftables.d"):
         assert token not in reset                               # foreign config never named
     # Units are disabled+removed via a guarded loop that names each lhpc unit.
-    for u in (fwm.LOADER_UNIT, fwm.CHECKER_UNIT, fwm.CHECKER_TIMER):
+    for u in (fwm.LOADER_UNIT, fwm.CHECKER_UNIT, fwm.CHECKER_TIMER, fwm.REQUEST_SOCKET_UNIT, fwm.REQUEST_UNIT):
         assert u in reset
     assert 'rm -f "/etc/systemd/system/$u"' in reset
+
+
+def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_path, monkeypatch):
+    """Both scripts run by bash over a copy of /etc and /run, with a helper and a systemctl that write down
+    their calls: a request must never come in between the end of the socket and the helper's reset, and a
+    template unit must never be given to `systemctl disable`, which fails on it."""
+    import subprocess
+    from lhpc.core import firewall as fwm
+    calls, tools, units = tmp_path / "calls", tmp_path / "bin", tmp_path / "etc/systemd/system"
+    for d in (tools, units, tmp_path / "run/lhpc-firewall"):
+        d.mkdir(parents=True)
+    for name, body in (("id", "echo 0"), ("nft", "exit 0"), ("systemctl", f'echo "systemctl $*" >> {calls}')):
+        (tools / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tools / name).chmod(0o755)
+    monkeypatch.setattr(fwm, "helper_source", lambda: f'#!/bin/bash\necho "helper $1" >> {calls}\n')
+
+    def run(script):
+        calls.write_text("")
+        text = script.replace("/etc/", f"{tmp_path}/etc/").replace("/run/", f"{tmp_path}/run/").replace(
+            "mkdir -p /etc/lhpc", f"mkdir -p {tmp_path}/etc/lhpc").replace("rmdir /etc/lhpc", f"rmdir {tmp_path}/etc/lhpc")
+        r = subprocess.run(["bash", "-c", text], env={"PATH": f"{tools}:/usr/bin:/bin"}, capture_output=True,
+                           text=True, timeout=60, check=False)
+        assert r.returncode == 0, r.stderr
+        return calls.read_text().splitlines()
+
+    every = {fwm.LOADER_UNIT, fwm.CHECKER_UNIT, fwm.CHECKER_TIMER, fwm.REQUEST_SOCKET_UNIT, fwm.REQUEST_UNIT}
+    done = run(fwm.render_apply_script("{}", 1234))
+    assert {p.name for p in units.iterdir()} == every
+    assert "SocketUser=1234" in (units / fwm.REQUEST_SOCKET_UNIT).read_text().splitlines()
+    assert done.index("helper apply") < done.index(f"systemctl restart {fwm.REQUEST_SOCKET_UNIT}")
+    done = run(fwm.render_reset_script())
+    assert list(units.iterdir()) == [] and not (tmp_path / "etc/lhpc").exists()
+    assert done.index(f"systemctl disable --now {fwm.REQUEST_SOCKET_UNIT}") < done.index("helper reset")
+    assert not [c for c in done if fwm.REQUEST_UNIT in c]
+
+
+def test_the_socket_is_for_the_user_the_apply_script_is_rendered_by():
+    import os
+    from lhpc.core import firewall as fwm
+    script = fwm.render_apply_script("{}").splitlines()
+    assert f"SocketUser={os.getuid()}" in script and "SocketMode=0600" in script
+    assert f"ExecStart={fwm.HELPER_DEST} request {os.getuid()}" in script
 
 
 def test_integration_rev_ignores_trailing_newline_install_drift(tmp_path):
@@ -2638,6 +2681,8 @@ def test_apply_script_validates_before_enabling_units():
 def test_uninstall_detects_partial_firewall_integration():
     src = (repo_paths.REPO / "uninstall.sh").read_text()
     assert "lhpc-firewall-check.service" in src and "lhpc-firewall-check.timer" in src
+    assert '"${FW_SYSD}/lhpc-firewall-request.socket"' in src
+    assert '"${FW_SYSD}/lhpc-firewall-request@.service"' in src
     assert "PARTIAL install" in src or "residual checker/timer" in src
 
 

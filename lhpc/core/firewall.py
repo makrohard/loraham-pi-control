@@ -97,7 +97,7 @@ def firewall_verified(status) -> bool:
 
 
 # --- root artifact renderers (FW-3) ----------------------------------------------------------
-# The controller RENDERS everything root will run — helper source, three systemd units, the
+# The controller RENDERS everything root will run — helper source, five systemd units, the
 # first-install/apply script and the reset script — and never executes any of it. The helper
 # source is the packaged lhpc/core/firewall_helper.py byte-for-byte (its tests run in-repo;
 # root runs the installed root-owned copy). Unit constraints: host
@@ -122,6 +122,9 @@ LOCK_DEST = _PFX + "/etc/lhpc/.firewall.lock"
 LOADER_UNIT = "lhpc-firewall.service"
 CHECKER_UNIT = "lhpc-firewall-check.service"
 CHECKER_TIMER = "lhpc-firewall-check.timer"
+REQUEST_SOCKET_UNIT = "lhpc-firewall-request.socket"
+REQUEST_UNIT = "lhpc-firewall-request@.service"
+REQUEST_SOCKET = _PFX + "/run/lhpc-firewall/request.sock"
 RECEIPT_PATH = _PFX + "/run/lhpc-firewall/check.json"
 
 _SANDBOX = """\
@@ -222,19 +225,60 @@ WantedBy=timers.target
 """
 
 
+def render_request_socket(uid: int) -> str:
+    return f"""\
+# LoRaHAM Pi Control managed-firewall REQUEST socket — root-owned lhpc artifact (generated).
+# LHPC sends its saved rules here as data; each request runs the installed helper once. No process
+# runs between requests. Only the user it was installed for, and root, may connect.
+[Unit]
+Description=LoRaHAM Pi Control firewall requests
+
+[Socket]
+ListenStream={REQUEST_SOCKET}
+SocketUser={uid}
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target
+"""
+
+
+def render_request_unit(uid: int) -> str:
+    return f"""\
+# LoRaHAM Pi Control managed-firewall REQUEST handler — root-owned lhpc artifact (generated).
+[Unit]
+Description=LoRaHAM Pi Control firewall apply on request
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart={HELPER_DEST} request {uid}
+TimeoutStartSec=120
+SuccessExitStatus=66 75
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# HOST network namespace is MANDATORY (see loader unit).
+{_SANDBOX}"""
+
+
 def _sh_heredoc(name: str, content: str) -> str:
     """Quoted-delimiter heredoc — content is written verbatim, nothing expands."""
     return f"cat > \"$TMP\" <<'LHPC_EOF_{name}'\n{content}\nLHPC_EOF_{name}\n"
 
 
-def render_apply_script(candidate_json: str) -> str:
+def render_apply_script(candidate_json: str, uid: int | None = None) -> str:
     """The ONE operator command (`sudo bash .../firewall-apply.sh`). Idempotent: installs or
     refreshes the root-owned helper + units (mktemp+mv, symlink-refusing), enables loader and
     timer on FIRST install, copies the candidate to a root-owned path, then delegates the
     entire firewall mutation to the INSTALLED helper (a mutable checkout script is never the
     thing executing nft — plan 6c). Runs an immediate check at the end."""
+    uid = os.getuid() if uid is None else uid            # who may ask: the user this script is rendered by
     units = ((LOADER_UNIT, render_loader_unit()), (CHECKER_UNIT, render_checker_unit()),
-             (CHECKER_TIMER, render_checker_timer()))
+             (CHECKER_TIMER, render_checker_timer()),
+             (REQUEST_SOCKET_UNIT, render_request_socket(uid)), (REQUEST_UNIT, render_request_unit(uid)))
     lines = [
         "#!/usr/bin/env bash",
         "# lhpc managed-firewall APPLY (generated — regenerate via the console or",
@@ -263,12 +307,13 @@ def render_apply_script(candidate_json: str) -> str:
             f"{HELPER_DEST} apply {CANDIDATE_DEST}"]     # validates+loads; aborts on failure
     for name, content in units:
         body += [f'TMP="$(mktemp /etc/systemd/system/.{name}.XXXXXX)"',
-                 _sh_heredoc(name.replace(".", "_").replace("-", "_"), content),
+                 _sh_heredoc(re.sub(r"[.@-]", "_", name), content),
                  f"install_file /etc/systemd/system/{name} 0644"]
     body += [
         "systemctl daemon-reload",
-        f"systemctl enable {LOADER_UNIT} {CHECKER_TIMER} >/dev/null",
+        f"systemctl enable {LOADER_UNIT} {CHECKER_TIMER} {REQUEST_SOCKET_UNIT} >/dev/null",
         f"systemctl start {CHECKER_TIMER}",
+        f"systemctl restart {REQUEST_SOCKET_UNIT}",
         f"{HELPER_DEST} check || true",
         'echo "apply finished — dashboard shows the verified state after the next refresh"',
     ]
@@ -276,8 +321,9 @@ def render_apply_script(candidate_json: str) -> str:
 
 
 def render_cleanup_script() -> str:
-    """Transition cleanup: re-applies the root-owned candidate WITHOUT transition
-    preservation, producing the final model and clearing the transition record."""
+    """Transition cleanup: re-applies the accepted settings WITHOUT transition preservation,
+    producing the final model and clearing the transition record. The helper takes them from its
+    snapshot; a helper of an older release reads the file named here."""
     return "\n".join([
         "#!/usr/bin/env bash",
         "set -euo pipefail",
@@ -303,7 +349,7 @@ def render_reset_script() -> str:
     # Every file lhpc itself writes under /etc/lhpc — nothing else lives here by design.
     lhpc_files = [HELPER_DEST, CANDIDATE_DEST, META_DEST, SNAPSHOT_DEST,
                   TRANSITION_DEST, JOURNAL_DEST, LOCK_DEST]
-    units = [CHECKER_TIMER, CHECKER_UNIT, LOADER_UNIT]
+    units = [REQUEST_SOCKET_UNIT, CHECKER_TIMER, CHECKER_UNIT, LOADER_UNIT]
     lines = [
         "#!/usr/bin/env bash",
         "# lhpc managed-firewall RESET (generated). Removes ONLY lhpc-owned artifacts.",
@@ -314,6 +360,8 @@ def render_reset_script() -> str:
         # duplicate ownership/nft logic in Bash, never delete state we cannot prove is ours).
         f'if [ -f {HELPER_DEST} ] && [ ! -L {HELPER_DEST} ] && [ -O {HELPER_DEST} ] '
         f'&& [ -x {HELPER_DEST} ]; then',
+        # No automatic request may come in between: the socket goes first.
+        f'\tif [ -e "/etc/systemd/system/{REQUEST_SOCKET_UNIT}" ]; then systemctl disable --now {REQUEST_SOCKET_UNIT}; fi',
         f'\t{HELPER_DEST} reset',
         'else',
         '\techo "refusing: the trusted firewall-helper is missing or untrusted —" >&2',
@@ -328,6 +376,7 @@ def render_reset_script() -> str:
         '\t\trm -f "/etc/systemd/system/$u"',
         '\tfi',
         'done',
+        f'rm -f "/etc/systemd/system/{REQUEST_UNIT}"',       # a template: nothing to disable
         "systemctl daemon-reload",
         # Remove KNOWN lhpc files, then rmdir the dir — rmdir removes it ONLY if empty, so any
         # unexpected foreign file left under /etc/lhpc is preserved rather than blindly nuked.

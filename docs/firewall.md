@@ -206,7 +206,7 @@ BEFORE the radio becomes an AP, or the phone gets no DHCP lease and cannot reach
 sudo bash ~/loraham-pi-control/config/files/firewall/firewall-reset.sh
 ```
 
-Removes **only** lhpc-owned artifacts (the `table inet lhpc`, the three units, the named files
+Removes **only** lhpc-owned artifacts (the `table inet lhpc`, the five units, the named files
 under `/etc/lhpc/`, then `rmdir /etc/lhpc`, which keeps any unexpected file). The checks run in
 the installed root helper: if it is missing, a symlink, not root-owned or not executable, the
 reset **refuses** (exit 13) until you re-run `firewall-apply.sh`. Controller uninstall refuses

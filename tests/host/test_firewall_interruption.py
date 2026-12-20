@@ -20,6 +20,7 @@ import os
 
 import pytest
 
+from firewall_fixture import nft_table
 from interrupts import FAILURES, durable_writes, run_interrupted, tree
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
@@ -61,60 +62,11 @@ V1 = _candidate("192.168.178.0/24", ingress=(8443,))
 V2 = _candidate("10.0.0.0/8")
 
 
-class _Nft:
-    """The helper's `Sys` seam over a simulated kernel table: `nft -f` loads a text, `nft -j list
-    table` lists exactly the model that text was rendered from (handles as the kernel adds them),
-    so the helper's real live verification decides."""
-
-    def __init__(self, models):
-        self.models = models            # rendered nft text -> the model it came from
-        self.loaded = None
-
-    def run(self, argv, timeout=30.0, stdin_text=None):
-        if argv[:3] == ["nft", "-c", "-f"]:
-            return 0, "", ""
-        if argv[:2] == ["nft", "-f"]:
-            self.loaded = stdin_text
-            return 0, "", ""
-        if argv[:4] in (["nft", "-j", "list", "ruleset"], ["nft", "-j", "list", "tables"]):
-            tables = [{"table": {"family": "inet", "name": "lhpc"}}] if self.loaded else []
-            return 0, json.dumps({"nftables": tables}), ""
-        if argv[:4] == ["nft", "-j", "list", "table"]:
-            if self.loaded is None:
-                return 1, "", "Error: No such file or directory"
-            listing = fh.expected_listing(self.models[self.loaded])
-            for i, entry in enumerate(listing):
-                for body in entry.values():
-                    body["handle"] = i + 1
-            return 0, json.dumps({"nftables": [{"metainfo": {"version": "1.1.3"}}, *listing]}), ""
-        if argv[:2] == ["nft", "destroy"]:
-            self.loaded = None
-            return 0, "", ""
-        return 0, "", ""
-
-    def boot_id(self):
-        return "boot-1"
-
-    def boottime(self):
-        return 1234.5
-
-    def walltime(self):
-        return 1_784_900_000.0
-
-
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     """V1 applied and verified; returns (nft, apply-V2, etc, run)."""
-    models = {}
-    real_render = fh.render_nft_text
-
-    def render(model):                  # spy: remember which model each loaded text came from
-        text = real_render(model)
-        models[text] = model
-        return text
-    monkeypatch.setattr(fh, "render_nft_text", render)
     etc, run = tmp_path / "etc", tmp_path / "run"
-    nft = _Nft(models)
+    nft = nft_table(monkeypatch)
     for name, cand in (("v1.json", V1), ("v2.json", V2)):
         (tmp_path / name).write_text(json.dumps(cand))
     assert fh.op_apply(nft, str(tmp_path / "v1.json"), etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
@@ -215,6 +167,18 @@ def test_an_interrupted_apply_recovers_and_retries(tmp_path, box, point, failure
     # (c) the retry applies v2
     assert apply() == fh.EXIT_OK
     assert _settled(nft, etc, run) == v2
+
+
+@pytest.mark.parametrize("point", range(len(POINTS)), ids=[f"{w}:{p}" for w, p in POINTS])
+def test_a_cleanup_after_an_interrupted_apply_keeps_the_accepted_settings(tmp_path, box, point):
+    # the recovery settles on the old or the new settings; the candidate file still holds the new ones
+    nft, apply, etc, run = box
+    run_interrupted(tmp_path, apply, fail_at=point, exc=FAILURES["KeyboardInterrupt"], raw=RAW)
+    assert fh.op_check(nft, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    accepted = _settled(nft, etc, run)
+    assert fh.op_apply(nft, str(tmp_path / "v2.json"), cleanup=True, etc_dir=str(etc), run_dir=str(run)) == fh.EXIT_OK
+    assert _settled(nft, etc, run) == accepted
+    assert not (etc / "firewall.transition.json").exists()
 
 
 def _proxy(port, allow):

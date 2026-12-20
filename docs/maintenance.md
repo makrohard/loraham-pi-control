@@ -39,7 +39,7 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
 - `guards`, on Python 3.13, names the two suite guards that also run inside `test`:
   - a fake that `monkeypatch.setattr` puts over an LHPC function or method is checked at every call
     against the real signature (`tests/conftest.py`, `tests/repo/test_fake_signatures.py`);
-  - the ten systemd unit templates render to the hashes in `tests/data/unit-templates.sha256`; every
+  - the twelve systemd unit templates render to the hashes in `tests/data/unit-templates.sha256`; every
     current digest is in the append-only history `tests/data/unit-templates-released.sha256`, and the
     other releases' units (`updater_units._COMPATIBLE_EDITS`, each variant marked `released` or `staged`)
     render to `tests/data/unit-templates-compatible.sha256`, which always holds the 0.12.0/0.12.1 units

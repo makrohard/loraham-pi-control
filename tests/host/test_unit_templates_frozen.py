@@ -6,7 +6,7 @@ whose installed bytes differ from the render is not canonical, so boot restore r
 comes back from a power cycle with nothing running — and no update path repairs it (the in-process
 repair renders the PRE-update templates; the systemd-helper route cannot write units at all,
 `ProtectHome=read-only`). A changed COMMENT is enough: an audit fix once reverted a directive but
-kept a reworded comment beside it, and `lhpc-web.service`'s bytes still changed. The three firewall
+kept a reworded comment beside it, and `lhpc-web.service`'s bytes still changed. The five firewall
 units are installed by the operator's sudo apply script, which nothing re-runs on an update. So no
 release may change any of them silently: keep the bytes (redirect new state into `{root}` with an
 environment variable, as `KIVY_HOME` does), or change them together with the staged unit
@@ -79,7 +79,10 @@ def _renders() -> dict[str, str]:
              for kind in U.ALL_UNITS}
     units.update({fw.LOADER_UNIT: fw.render_loader_unit(),
                   fw.CHECKER_UNIT: fw.render_checker_unit(),
-                  fw.CHECKER_TIMER: fw.render_checker_timer()})
+                  fw.CHECKER_TIMER: fw.render_checker_timer(),
+                  # these two name the user they are rendered for; any one uid pins every other byte
+                  fw.REQUEST_SOCKET_UNIT: fw.render_request_socket(1000),
+                  fw.REQUEST_UNIT: fw.render_request_unit(1000)})
     return units
 
 

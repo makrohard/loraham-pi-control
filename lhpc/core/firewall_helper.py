@@ -2,7 +2,7 @@
 """Managed Firewall — ROOT HELPER source.
 
 This file is installed BYTE-FOR-BYTE to `/etc/lhpc/firewall-helper` (root:root, 0755) by the
-operator-run apply script and is the ONLY code the root loader/checker units execute. The
+operator-run apply script and is the ONLY code the root loader/checker/request units execute. The
 trust boundary is absolute: after installation no root process executes or imports mutable
 lhpc checkout content — therefore this module imports NOTHING from lhpc (stdlib only; an
 import-hygiene test enforces it) and validates the unprivileged candidate itself. It is the ONE
@@ -173,7 +173,9 @@ def validate_candidate(cand):
     errors = []
     if type(cand) is not dict:
         return ["candidate: must be an object"]
-    _keys(cand, _TOP_KEYS, "candidate", errors)
+    _keys({k: v for k, v in cand.items() if k != "off"}, _TOP_KEYS, "candidate", errors)
+    if cand.get("off", True) is not True:          # one spelling: the key is there only when switched off
+        errors.append("candidate: off must be true or left out")
     if cand.get("schema") != CANDIDATE_SCHEMA:
         errors.append(f"candidate: schema must be {CANDIDATE_SCHEMA}")
     if cand.get("mode") not in _MODES:
@@ -353,9 +355,12 @@ def resolve_model(candidate, *, ownership_id, transition_allow=(), transition_dr
     mode = candidate["mode"]
     rules = []
     add = rules.append
+    off = candidate.get("off", False)              # switched off: our table stays and lets everything in
 
     # 1. Loopback first — everything local always works.
     add({"action": "accept", "match": "iif-lo"})
+    if off:
+        return _model(ownership_id, "accept", rules)
     # 2. Deny-default endpoint drops BEFORE conntrack: sessions established before apply
     #    must die too. Non-loopback ingress only (iif-lo already accepted above). In
     #    compatibility mode the same early-drop set covers EVERY unselected direct listener.
@@ -432,6 +437,10 @@ def resolve_model(candidate, *, ownership_id, transition_allow=(), transition_dr
         # Compatibility: no default drop — the drops above are the entire effect.
         policy = "accept"
 
+    return _model(ownership_id, policy, rules)
+
+
+def _model(ownership_id, policy, rules):
     return {
         "protocol": PROTOCOL_VERSION,
         "family": TABLE_FAMILY,
@@ -684,7 +693,9 @@ def compare_live(live_json_text, model):
 import errno  # noqa: E402
 import fcntl  # noqa: E402
 import os  # noqa: E402
+import socket  # noqa: E402
 import stat  # noqa: E402
+import struct  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
@@ -700,6 +711,10 @@ MAX_CANDIDATE_BYTES = 1024 * 1024
 # controller reads the snapshot with the same bound (lhpc.core.firewall.MAX_SNAPSHOT_BYTES, drift-tested).
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 LOCK_WAIT_S = 10.0
+SSHD = "/usr/sbin/sshd"
+REQUEST_READ_S = 5.0
+NOT_NOW = ("not applied now: ", "request not read: ")   # answers about this moment, not about the settings
+ANSWER_END = "-- end"                                    # the last line of every whole answer
 
 
 class Sys:
@@ -780,8 +795,8 @@ def read_bounded(path, max_bytes):
 
 class OperationLock:
     """The single root operation lock. O_NOFOLLOW; EX flock held for the entire
-    operation. `wait=False` (checker) polls boundedly and signals busy instead of blocking a
-    timer tick behind a long apply."""
+    operation. `wait=False` (checker, request) polls boundedly and signals busy instead of blocking
+    a timer tick or a waiting LHPC behind a long apply."""
 
     def __init__(self, path=LOCK_PATH):
         self._path = path
@@ -1174,8 +1189,8 @@ def _finish_reset(sysx, p, j):
 
 
 def _locked(sysx, p, wait, run):
-    """Run one operation's body under the operation lock: a held lock -> EXIT_BUSY (op_check
-    never waits); an interrupted earlier operation is first finished or rolled back by
+    """Run one operation's body under the operation lock: a held lock -> EXIT_BUSY (after
+    LOCK_WAIT_S without `wait`); an interrupted earlier operation is first finished or rolled back by
     `recover()`, and one it cannot settle -> EXIT_INTERNAL (fail closed); an OSError of the
     operation or its recovery -> one line and EXIT_INTERNAL; the lock is always released."""
     lock = OperationLock(p["lock"])
@@ -1269,6 +1284,49 @@ def _transition_record_ok(record):
     return not errors
 
 
+def ssh_ports(sysx):
+    """The ports this box's sshd listens on, as sshd itself reads its configuration (OpenSSH 9.3 and newer):
+    empty without an sshd, None when it cannot say."""
+    rc, out, _err = sysx.run([SSHD, "-G"])
+    if rc == 127:
+        return set()
+    ports = {int(p) for p in re.findall(r"^listenaddress \S+:(\d+)", out, re.MULTILINE)} if rc == 0 else ()
+    return ports or None
+
+
+def _let_in(model, port):
+    """The (address, source) pairs the accept rules let in on TCP `port`; everyone under policy accept."""
+    every = {"ipv4": ["0.0.0.0/0"], "ipv6": ["::/0"], "dual": ["0.0.0.0/0", "::/0"]}
+    if model["chain"]["policy"] == "accept":
+        return [("*", c) for c in every["dual"]]
+    return [(r["addr"], c) for r in model["rules"]
+            if r["action"] == "accept" and r.get("proto") == "tcp" and "port" in r
+            and _ports(r)[0] <= port <= _ports(r)[1]
+            for c in ([r["saddr"]] if "saddr" in r else every[r["family"]])]
+
+
+def request_refusal(live, model, endpoints, ports):
+    """Why an automatic request may not be applied ("" = it may): on an SSH port it never lets in less than the
+    live rules do, whatever rule lets it in, and no stack listener may name the port. Port 22 always counts."""
+    if ports is None:
+        return "the SSH port of this box could not be read"
+    for port in sorted(ports | {22}):
+        if any(e.get("proto") == "tcp" and e.get("port") == port
+               for e in endpoints + [r for r in model["rules"] if r["action"] == "drop"]):
+            return f"it would close SSH (port {port}): a stack listener is, or was until now, set to that port"
+        new = [(addr, ipaddress.ip_network(c)) for addr, c in _let_in(model, port)]
+        for addr, c in _let_in(live, port):
+            net = ipaddress.ip_network(c)
+            if not any(a in ("*", addr) and n.version == net.version and net.subnet_of(n) for a, n in new):
+                return f"it would close SSH (port {port}) for {c}"
+    return ""
+
+
+def record_hash(record):
+    """Names one transition record: a cleanup is asked for exactly the kept rules LHPC looked at."""
+    return _sha256_text(json.dumps(record, sort_keys=True))
+
+
 def _remove_state_file(path):
     """Remove one state file of the etc directory; any error but its absence is raised, so the
     journal stays and the recovery retries the removal. The retire sync makes the removal durable."""
@@ -1307,14 +1365,30 @@ def _transition_sets(old_cand, new_cand, carried):
     return t_allow, t_drop
 
 
-def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RUN_DIR):
+def op_apply(sysx, candidate_path, *, cleanup=False, request=None, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     """Full apply: validate candidate (data only) -> ownership/collision checks -> resolve
-    resolve model (with transition preservation unless --cleanup) -> journaled
+    resolve model (with transition preservation unless cleanup) -> journaled
     snapshot commit -> atomic live transaction -> readback -> receipt. Every durable step is
-    fsynced; an interruption at any point is finished or rolled back by `recover()`."""
+    fsynced; an interruption at any point is finished or rolled back by `recover()`.
+    A cleanup applies the accepted snapshot's settings without their transition. `request` is the
+    form `read_request` accepted; it stands in for the candidate file and passes further checks."""
     p = _paths(etc_dir, run_dir)
+    asked = request is not None
+    cleanup = cleanup or (asked and "cleanup" in request)
     def _run():
-        text, err = read_bounded(candidate_path, MAX_CANDIDATE_BYTES)
+        if asked and not os.path.lexists(p["snapshot"]):            # the first apply is the sudo command's
+            print("no firewall has been applied yet")
+            return EXIT_CANDIDATE
+        if cleanup:
+            if asked and record_hash(_read_json(p["transition"])) != request["cleanup"]:
+                print(NOT_NOW[0] + "other rules were applied since the check")
+                return EXIT_CANDIDATE
+            accepted = (_read_json(p["snapshot"]) or {}).get("candidate")
+            text, err = json.dumps(accepted), "" if accepted else "no readable accepted settings to clean up"
+        elif asked:
+            text, err = json.dumps(request["candidate"]), ""
+        else:
+            text, err = read_bounded(candidate_path, MAX_CANDIDATE_BYTES)
         if err:
             print(f"candidate: {err}")
             return EXIT_CANDIDATE
@@ -1389,6 +1463,12 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         transitional = bool(t_allow or t_drop)
         model = resolve_model(cand, ownership_id=meta["ownership_id"],
                               transition_allow=t_allow, transition_drop=t_drop)
+        if asked:
+            why = ("the live rules are not the ones applied last" if _verify_snapshot_live(sysx, old_snap)[0] != "verified"
+                   else request_refusal(old_snap["model"], model, cand["endpoints"], ssh_ports(sysx)))
+            if why:
+                print(why)
+                return EXIT_CANDIDATE
         nft_text = render_nft_text(model)
         rc, _out, err = sysx.run(["nft", "-c", "-f", "-"], stdin_text=nft_text)
         if rc != 0:
@@ -1420,6 +1500,9 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
                 print(f"candidate refused: the {name} would be {size} bytes, over the "
                       f"{MAX_SNAPSHOT_BYTES}-byte limit — no live firewall rules were changed for this candidate")
                 return EXIT_CANDIDATE
+        if asked and sysx.boottime() > request["until"]:    # its sender waits no longer; a later save may be in force
+            print(NOT_NOW[0] + "the request came too late")
+            return EXIT_CANDIDATE
         atomic_write(p["journal"], json.dumps({**jrec, "phase": "begin"}, sort_keys=True), 0o600)
         atomic_write(staged, snap_json, 0o644)
         atomic_write(p["journal"], json.dumps({**jrec, "phase": "snapshot-staged"},
@@ -1464,7 +1547,7 @@ def op_apply(sysx, candidate_path, *, cleanup=False, etc_dir=ETC_DIR, run_dir=RU
         print("applied and live-verified" + (" (TRANSITIONAL — after the listener move, run the "
               "firewall cleanup command shown on the Firewall page)" if transitional else ""))
         return EXIT_OK
-    return _locked(sysx, p, True, _run)
+    return _locked(sysx, p, not asked, _run)
 
 
 def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
@@ -1499,6 +1582,52 @@ def op_reset(sysx, *, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     return _locked(sysx, p, True, _run)
 
 
+def read_request(conn, allowed_uid):
+    """(request, "") from the connected socket, or (None, why). The peer is checked by its uid (the kernel's
+    answer), the size is bounded, and the whole read has one deadline."""
+    uid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+    if uid not in (0, allowed_uid):
+        return None, f"user id {uid} may not ask"
+    end, data = time.monotonic() + REQUEST_READ_S, b""
+    try:
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:                          # also for a sender that keeps sending a little
+                return None, "it took too long"
+            conn.settimeout(left)
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > MAX_CANDIDATE_BYTES:
+                return None, "the request is too large"
+        req = json.loads(data.decode("utf-8"))
+    except TimeoutError:
+        return None, "it took too long"
+    except (OSError, ValueError, RecursionError):
+        return None, "the request could not be read"
+    if (type(req) is not dict or set(req) not in ({"candidate", "until"}, {"cleanup", "until"})
+            or type(req["until"]) not in (int, float) or not 0 <= req["until"] < float("inf")
+            or type(req.get("cleanup", "")) is not str):
+        return None, "the request has an unknown form"
+    return req, ""
+
+
+def op_request(sysx, conn, allowed_uid, **dirs):
+    """One automatic apply asked for over the socket: the checks, journal and rollback of `apply`, plus the
+    request's own. Only data is taken from the caller; what is printed goes back to it."""
+    req, why = read_request(conn, allowed_uid)
+    if why:
+        print(NOT_NOW[1] + why)
+        rc = EXIT_CANDIDATE
+    else:
+        rc = op_apply(sysx, None, request=req, **dirs)
+        if rc == EXIT_BUSY:
+            print(NOT_NOW[0] + "another firewall operation is running")
+    print(ANSWER_END)
+    return rc
+
+
 def main(argv):
     if os.geteuid() != 0:
         print("must run as root (use the printed sudo command)")
@@ -1510,9 +1639,11 @@ def main(argv):
         return op_load(sysx)
     if len(argv) >= 2 and argv[0] == "apply":
         return op_apply(sysx, argv[1], cleanup="--cleanup" in argv[2:])
+    if len(argv) == 2 and argv[0] == "request" and argv[1].isdigit():
+        return op_request(sysx, socket.socket(fileno=0), int(argv[1]))
     if len(argv) >= 1 and argv[0] == "reset":
         return op_reset(sysx)
-    print("usage: firewall-helper load|check|apply <candidate.json> [--cleanup]|reset")
+    print("usage: firewall-helper load|check|apply <candidate.json> [--cleanup]|request <uid>|reset")
     return EXIT_INTERNAL
 
 

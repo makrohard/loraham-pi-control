@@ -140,7 +140,7 @@ FW_ETC="/etc/lhpc"
 FW_SYSD="/etc/systemd/system"
 FW_HELPER="${FW_ETC}/firewall-helper"
 FW_META="${FW_ETC}/firewall.meta.json"
-# Detect ANY firewall residual — the helper, the three units, AND every root state file
+# Detect ANY firewall residual — the helper, the five units, AND every root state file
 # (candidate, metadata, snapshot, journal, transition). A PARTIAL install containing only, say,
 # a leftover snapshot or journal must never be orphaned by removing the controller.
 FW_PRESENT=0
@@ -152,7 +152,9 @@ for _fwart in "$FW_HELPER" \
 	"${FW_ETC}/firewall.transition.json" \
 	"${FW_SYSD}/lhpc-firewall.service" \
 	"${FW_SYSD}/lhpc-firewall-check.service" \
-	"${FW_SYSD}/lhpc-firewall-check.timer"; do
+	"${FW_SYSD}/lhpc-firewall-check.timer" \
+	"${FW_SYSD}/lhpc-firewall-request.socket" \
+	"${FW_SYSD}/lhpc-firewall-request@.service"; do
 	[ -e "$_fwart" ] && FW_PRESENT=1
 done
 if [ "$FW_PRESENT" -eq 1 ]; then
