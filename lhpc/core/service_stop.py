@@ -409,9 +409,9 @@ class StopOpsMixin:
         ok = applied_ok(results) if results else True
         summary = (f"Stop applied for '{target}'." if ok else
                    f"Stop for '{target}' is NOT fully verified — see details.")
-        # A verified stop clears the restart-required flag: the next start reads the saved config. After a per-band
-        # daemon stop only when the process table shows no daemon: another instance can still run the old config, and an
-        # unreadable table proves nothing.
+        # A verified stack stop clears the restart-required flag: the next start reads the saved config. After a
+        # per-band daemon stop only when the process table shows no daemon: another instance can still run the old
+        # config, and an unreadable table proves nothing.
         _whole = not _daemon_band_stop or _daemon_presence(self._system.procfs.cmdlines()) == "none"
         if ok and apply and self.stack(target) is not None and _whole:
             for k in instances.marker_keys(self, target, inst):            # for the whole daemon every radio's too

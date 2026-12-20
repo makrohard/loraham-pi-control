@@ -938,7 +938,7 @@ def panel_section(svc, sid: str, rid: str, dp=None, raw: bool = False) -> tuple:
     """({section key: value}, "") of instance `<sid>@<rid>` for its config file, from its panel's rows (`_panel_rows`),
     or ({}, why) when it has no panel there. `dp`: a set not saved yet instead of its own. `raw`: FREQ and BW as shown.
     A Reticulum POWER below the interface's floor is refused and not raised, which would send above the radio's POWER. A
-    PREAMBLE outside the interface's range is refused too."""
+    Reticulum PREAMBLE outside the interface's range is refused too."""
     _sid, _is_daemon, band, why = dp_target(svc, sid, rid)
     if why:
         return {}, why

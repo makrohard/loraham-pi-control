@@ -1512,7 +1512,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return None
 
     def _page_radio() -> tuple:
-        """The request's cached (rid, band, why). A per-radio level overrides the query's radio.
+        """The request's cached (rid, band, why) of `?radio=`; `_as_page_radio` replaces it while it builds a page.
         No radio query gives ("", "", ""); an unknown radio carries a reason.
         An empty radio or a band query is a 400 by name."""
         if "lhpc.page_radio" not in request.environ:
@@ -3051,10 +3051,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.get("/hardware")
     def hardware_view():
-        """The Hardware section — each radio of the hardware list, its daemon on its own socket, the USB sticks a USB
-        radio can be bound to, and the USB setup's copybox. No command and no network; with a USB row while the USB
-        host setup is not set, it writes the setup file the copybox line checks (state/usb-setup/usb-setup.sh,
-        atomic) only when it is missing or differs."""
+        """The Hardware section — each radio of the hardware list, its daemon on its own socket, the ids of removed
+        radios that left data, the USB sticks a USB radio can be bound to, and the USB setup's copybox. No command and
+        no network; with a USB row while the USB host setup is not set, it writes the setup file the copybox line
+        checks (state/usb-setup/usb-setup.sh, atomic) only when it is missing or differs."""
         from lhpc.core import radio_start
         old_ids, old_why = radio_start.old_data(service)
         return render_template("hardware.html", **_hw_list_ctx(radio_start.hardware_view(service)),

@@ -1745,7 +1745,7 @@ class ControllerService(WebserverOpsMixin, AutoInstallOpsMixin, SelfUpdateOpsMix
 
     def _daemon_needs(self, order, band: str = ""):
         """(radio, tx) that the run order needs of the daemon; `band` overrides the bands of its clients. `tx` is None
-        when no single value applies, both are without the daemon in the order."""
+        when no single value applies, both are None without the daemon in the order."""
         if not any(c.id == self.DAEMON_ID for _, c in order):
             return None, None
         if band in known_bands.ALL:

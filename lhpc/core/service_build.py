@@ -616,7 +616,7 @@ class BuildOpsMixin:
         receipt for the exact inputs consumed: an update of `rns-lora-interface` (or Reticulum
         itself) reads NOT built until the component is rebuilt.
 
-        The non-source `build_inputs` are recorded BESIDE the marker, not inside it — see
+        The non-source `build_inputs` are recorded beside the built artifact, not inside the marker — see
         `build_inputs_path`. Inside the marker they would make the two sides of a
         release impossible to order: an artifact carrying them would read NOT built to a controller
         that does not know about them, and one without them NOT built to one that does.
