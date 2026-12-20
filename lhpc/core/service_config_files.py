@@ -1,6 +1,4 @@
-"""Mixin of ControllerService: the generation of each component's own config file.
-
-Adapters import lhpc.core.services only. Split from service_params.py unchanged."""
+"""Mixin of ControllerService: the generation of each component's own config file."""
 from __future__ import annotations
 
 import os
@@ -45,27 +43,21 @@ class ConfigFilesMixin:
                            overrides: dict | None = None,
                            position: dict | None = None, inst=None, _render_only: bool = False,
                            _panel: dict | None = None) -> list[ConfigWrite]:
-        """(Re)generate every file-config component's config file from the stored
-        (per-band) values. Returns a STRUCTURED result per component (written /
-        no-base / failed) so an auto-start can block on a generation
-        failure rather than silently launching with stale or absent configuration.
+        """(Re)generate the config file of each file-config component of `target` from its stored values. The results
+        (written / no-base / failed / member-skipped) let a start block on a failure instead of launching with a stale
+        or absent file.
 
-        `overrides` ({param_name: value}, this launch only, never persisted) is the inherited
-        identity overlay from `_materialize_inherited_identity` — the only launch-time value
-        that is not saved configuration.
-
-        `position` is MeshCore's STATIC position ({"lat": …, "lon": …}) from
-        `meshcore_position`, set only for a `fixed` source. Absent or empty means "no static
-        position" — a live source is fed by the meshcore-gps bridge instead — and the
-        coordinate keys are then omitted, which also strips a stale pair from an earlier start. Without an instance (a
-        band caller until K6) the files are its band's instance's (K4b: written where that instance reads them)."""
+        `overrides` ({param_name: value}) win over the stored values and are not saved here: a start's inherited
+        identity (`_materialize_inherited_identity`) or a save's values while they are checked.
+        `position` ({"lat": …, "lon": …} from `meshcore_position`): MeshCore's static position, for a `fixed` source;
+        empty omits the coordinate keys, which also removes a stale pair.
+        `inst`: the instance whose files these are; without one, the instance of `band` (`instances.copy_of`)."""
         inst = inst if commands.own_rid(inst) else _instances.copy_of(self, self.stack_of(target) or target, band=band)[0] or inst
         cfg = self.config()
         op = cfg.operator
         runtime = str(self._paths.runtime_root)
-        # Secrets are a SEPARATE trust layer from local.toml — read only here, and
-        # only if a parameter actually declares one: an unsafe or unreadable
-        # secrets.toml must not break generation for a stack that has no secrets.
+        # Secrets are a separate trust layer: read only when a parameter declares one, so an unreadable secrets.toml
+        # does not break generation for a stack without secrets.
         _secrets_box = {}
 
         def secrets():
@@ -73,30 +65,19 @@ class ConfigFilesMixin:
                 _secrets_box["v"] = load_secrets(self._paths)
             return _secrets_box["v"]
         cfg_band = self._config_band(target, band)
-        # INJECTION guard only (not identity policy — enforcement already refused a start
-        # that needs a callsign this box does not have): a corrupted local.toml value that no
-        # callsign shape accepts must never reach a generated config file. Empty stays empty —
-        # a licensed identity param then renders its own explicit local value or nothing,
-        # never a hidden placeholder.
+        # Injection guard, not identity policy: a corrupted callsign from local.toml must not reach a config file.
+        # Empty stays empty: an identity param then renders its own value or nothing, never a placeholder.
         call = str(op.callsign or "").strip()
         if call and not re.fullmatch(r"[A-Za-z0-9/-]{1,11}", call):
             call = ""
 
-        # The radio hardware setup is a GLOBAL controller setting, not a per-stack
-        # parameter: an operator picks the board with `lhpc hardware`, and the stack's
-        # pins/chip follow from it. Injecting it here keeps it out of reach of saved or
-        # ephemeral user values.
+        # The radio hardware setup is a controller setting (`[radio].hardware`), not a stack parameter.
         hardware = str(getattr(getattr(cfg, "radio", None), "hardware", "") or "")
 
-        # The GPS device a consumer should read, derived from the ONE resolved plan — the same
-        # object lifecycle planning and the resource claims use, so a rendered config can never
-        # describe a source the lifecycle did not plan for. Empty when GPS is off or when the
-        # consumer needs no device (`fixed` uses the app's own fixed-position support), and the
-        # param is `omit_if_empty`, so the key then vanishes rather than being written blank.
-        tokens = {**self._gps_config_values(target, inst),            # K7: its instance's feed; M2d: rN's own MAC
+        # The GPS device comes from the resolved GPS plan, like the lifecycle's. It is empty when GPS is off or the
+        # consumer needs no device, and its `omit_if_empty` key is then left out.
+        tokens = {**self._gps_config_values(target, inst),
                   "{instance_mac}": _instances.instance_mac(self, commands.own_rid(inst))}
-
-        # W3-13, K8d: a client's socket keys name its instance's radio; without one the token stays and the launch refuses
 
         def subst(text: str) -> str:
             out = (text.replace("{callsign}", call)
@@ -124,17 +105,13 @@ class ConfigFilesMixin:
                     try:
                         loaded = secrets()
                     except ConfigError as exc:
-                        # A refused secrets file is a config-generation FAILURE, not an
-                        # exception escaping to the caller: the start boundary catches
-                        # OSError/PathContainmentError only, so it is caught HERE as a blocked,
-                        # typed result (never a traceback / web 500).
+                        # A refused secrets file is reported as a failed generation, not raised.
                         secret_error = str(exc)
                         break
                     val = (loaded.get(table) or {}).get(key)
                     if not isinstance(val, str) or not val.strip():
-                        # NEVER fall back to an empty value — that would silently ship an
-                        # unauthenticated interface that looks configured. Either omit the
-                        # key entirely (opt-in feature left off) or block the write.
+                        # An empty secret would ship an unauthenticated interface that looks configured: leave the
+                        # key out (the opt-in feature stays off) or block the write.
                         if getattr(p, "omit_if_empty", False):
                             values[p.name] = ""
                             continue
@@ -144,25 +121,17 @@ class ConfigFilesMixin:
                     values[p.name] = val
                     continue
                 if p.hidden and p.name in _POSITION_PARAMS and c.id == MESHCORE_COMPONENT:
-                    # CONTROLLER-OWNED: only the start's snapshot may set these. Reading
-                    # `over`/`stored` here would let a per-start override or a hand-edited
-                    # stack config put a position on the air that the global plan never
-                    # authorised. Empty -> `omit_if_empty` drops the key (and any stale one).
+                    # Controller-owned: not read from `over` or `stored`, so a per-start override or a hand-edited
+                    # stack config cannot put a position on the air that the GPS plan did not give.
                     values[p.name] = str((position or {}).get(p.name, "") or "")
                     continue
                 if c.id == MESHCORE_COMPONENT and (_oh := _openhop_store.rendered(self, p.name, target, inst)) is not None:
-                    values[p.name] = _oh                # issue #5: one-store rows, derived use_gps
+                    values[p.name] = _oh                # openHop's rows: blank where its own file holds the value
                     continue
                 if getattr(p, "secret_file", ""):
-                    # CONTROLLER-managed secret (vs secret_ref's operator-authored
-                    # secrets.toml). Same trust rule: never `over`, never `stored`, never a
-                    # default. The MeshCore node identity must EXIST by generation time — this
-                    # is the one call site allowed to mint it. Each secret is resolved only when
-                    # the rendered mode runs the node that owns it: the REPEATER's key and
-                    # password only in the repeater modes, the CHAT identity only when the
-                    # Companion runs. A mode with no use for a secret neither mints it nor can be
-                    # blocked by a fault in its file — the same rule as the chat name, GPS and
-                    # the clients: what does not run does not gate the start.
+                    # Controller-managed secret (`secret_ref` is the operator's own): never from `over`, `stored` or a
+                    # default; a missing one is created here. It is resolved only when the rendered mode runs the node
+                    # that owns it, so a fault in an unused one does not block the start.
                     if c.id == MESHCORE_COMPONENT and (
                             (p.secret_file in _REPEATER_SECRETS
                              and not _meshcore_mode.repeater_on(rendered_mode))
@@ -177,11 +146,10 @@ class ConfigFilesMixin:
                         break
                     continue
                 if getattr(p, "from_panel", "") and self._panel_owned(target, inst):
-                    # reti B2: a daemon radio's value is its panel's (one source, plan §1b R7); on spi the ordinary
-                    # value (a hidden one's is blank: left out)
+                    # On the daemon backend the value is the daemon panel's.
                     sid = self._owner_stack_id(target)
                     if panel is None and (commands.own_rid(inst)) in (_panel or {}):
-                        panel = _panel[inst.rid]        # B2b: a panel Save's would-be section (render only, its check)
+                        panel = _panel[inst.rid]        # the section a panel Save is checking, not saved yet
                     if panel is None:
                         panel, secret_error = _radio_start.panel_section(self, sid, commands.own_rid(inst), raw=fc.fmt == "env")
                         if secret_error:
@@ -193,58 +161,50 @@ class ConfigFilesMixin:
                         values[p.name] = ""             # not saved on the card: the preset decides, also one picked for this start
                     continue
                 if (bv := _instances.backend_value(self, self._owner_stack_id(target), c, p, inst)) is not None:
-                    values[p.name] = bv                 # B1 from_backend / only_backend: the instance's backend decides
+                    values[p.name] = bv                 # the instance's backend decides
                     continue
                 if p.name == _rflog.MESHTASTIC_TRACE_PARAM and c.id == _rflog.entry("meshtastic").writer:
-                    # DERIVED, controller-owned: the public band-less `rf_log` switch decides
-                    # whether meshtasticd gets a `Logging.TraceFile` path (off -> the key is
-                    # omitted). Never `over`, never `stored`: the switch is the only input.
-                    values[p.name], secret_error = _radio_start.meshtastic_trace(   # K7: own switch, file and dir
+                    # Derived from the `rf_log` switch alone, never from `over` or `stored`: it decides whether
+                    # meshtasticd gets a `Logging.TraceFile` path (off: the key is left out).
+                    values[p.name], secret_error = _radio_start.meshtastic_trace(
                         self, runtime, _rflog.is_on(self._resolved_param_value(
                             target, "run", c.id, _rflog.RF_LOG_PARAM, band, inst=inst)), commands.own_rid(inst))
                     continue
                 default = inst.subst(p.default_template) if inst is not None and inst.rid and p.default_template else p.default
                 raw = over.get(p.name, stored.get(p.name, p.default))
-                raw = default if raw == p.default else raw        # 7d: a listed instance's own controller paths
+                raw = default if raw == p.default else raw        # an instance's own controller paths
                 raw, default = (v.replace("{rid}", commands.own_rid(inst) or "{rid}") if isinstance(v, str) else v for v in (raw, default))   # the default too: the fallback below
-                if c.id == _web_client.DAEMON and p.key == "RootPath":     # Track F C3
+                if c.id == _web_client.DAEMON and p.key == "RootPath":
                     raw = _web_client.current_root(raw, runtime, p.default)
                 try:
                     values[p.name] = validators.validate_param(p, raw)
                 except validators.ValidationError:
                     values[p.name] = default
             if not secret_error and c.id == _reticulum_interfaces.NODE_ID and owner:
-                # CROSS-FIELD rules, checked where the passphrase is resolved and BEFORE the
-                # file is written: an enabled Internet interface whose endpoint or IFAC is half
-                # configured must block the start with a typed message, not hand RNS a config
-                # it fails to construct (or, worse, an IFAC built from one half that silently
-                # passes nothing). `lhpc config` refuses the endpoint half at save time too;
-                # this is the authoritative check, and the only one that can see the secret.
+                # Cross-field rules, checked here, where the passphrase is known: a half configured
+                # Internet interface or IFAC blocks the start with a message instead of giving RNS a config it
+                # cannot construct, or an IFAC that silently passes nothing.
                 secret_error = _reticulum_interfaces.problem(values)
             return values, secret_error
 
         for c in self._file_config_components(target):
             fc = c.config_file
-            # Every stored value is validated against its FileParam; an invalid one reverts to the (instance's) default, never
-            # written raw. The inherited-identity overlay (`overrides`) takes precedence for THIS launch only.
-            # The MeshCore mode this render describes — the SAVED mode (there is no per-launch
-            # value of it), decided ONCE before the rows because
-            # the identity row precedes the mode row in manifest order.
+            # The saved MeshCore mode, read before the rows because the identity row precedes the mode row.
             rendered_mode = ""
             if c.id == MESHCORE_COMPONENT:
                 rendered_mode = _meshcore_mode.normalize(
                     stored.get("mode", _meshcore_mode.DEFAULT_MODE))
             values, secret_error = _values(c, fc, inst, stored, rendered_mode)
-            members = []                    # B3: the node's other interfaces, each from its own store and band
+            members = []                    # the node's other interfaces, each from its own store and band
             if not secret_error and c.id == _reticulum_interfaces.NODE_ID and inst is not None and inst.rid:
-                secret_error = _radio_start.ensure_rf_dir(self, inst.rid)   # each interface writes logs/<rid>/ (B3b)
+                secret_error = _radio_start.ensure_rf_dir(self, inst.rid)   # each interface writes logs/<rid>/
                 for m in _instances.node_members(self, self._owner_stack_id(target), inst.rid):
                     if m_why := _radio_start.ensure_rf_dir(self, m.rid):
                         written.append(ConfigWrite(c.id, m.rid, "member-skipped", m_why))
                         continue
                     m_values, m_why = _values(c, fc, m, self.file_config_values(target, m.band, m), rendered_mode,
                                               owner=False)
-                    if m_why:                       # B5 (a25 B3 N1): that member is left out, never the owner's failure
+                    if m_why:                       # that member is left out, never the owner's failure
                         written.append(ConfigWrite(c.id, m.rid, "member-skipped", m_why))
                         continue
                     # `{band}` is the one token the renderer's `subst` fills from the OWNER's band: a member's own here
@@ -254,7 +214,6 @@ class ConfigFilesMixin:
                 # The message names the LOCATION of the secret, never its value.
                 written.append(ConfigWrite(c.id, str(fc.path), "failed", secret_error))
                 continue
-            # THREE explicit destination policies (P1 generated-config containment):
             dest = self._resolve_config_dest(c, inst.subst(fc.path_template) if inst is not None and inst.rid and fc.path_template else fc.path)
             if dest.status != "ok":
                 written.append(ConfigWrite(c.id, dest.detail_path, dest.status, dest.detail))
@@ -289,20 +248,18 @@ class ConfigFilesMixin:
                 text = render_keyval(fc.params, values, subst, sep="=", comment=False)
             else:
                 text = render_keyval(fc.params, values, subst)
-            if _render_only:                                # B5: the text as it would be written (one member's block)
+            if _render_only:                                # the text as it would be written
                 written.append(ConfigWrite(c.id, str(out_path), "rendered", text))
                 continue
             try:
                 if dest.policy == "runtime":
                     runtime_fs.atomic_write(self._paths, out_path, text, fc.mode)
                 else:
-                    # Pass the RELATIVE path so containment is proven component-by-
-                    # component before any directory is created (P1.1).
+                    # The relative path, so containment is proven before any directory is created.
                     self._write_source_config(c, dest.detail_path, text)
                 written.append(ConfigWrite(c.id, str(out_path), "written"))
             except (OSError, PathContainmentError) as exc:
-                # NEVER silently continue — a config we could not write must be visible
-                # so an auto-start can block rather than launch with stale/absent config.
+                # Reported, so a start can block instead of launching with a stale or absent config.
                 written.append(ConfigWrite(c.id, str(out_path), "failed", str(exc)))
         return written
 
@@ -316,10 +273,8 @@ class ConfigFilesMixin:
         `.policy`, `.path`, `.detail`, `.detail_path`."""
         from types import SimpleNamespace
         if raw == "{asset}" or raw.startswith("{asset}/"):
-            # A packaged base needs no clone and no seeding: it is read from lhpc's own data
-            # at GENERATION time, so it can never go stale against the installed version (a
-            # bootstrap-seeded copy would, since seeding preserves an existing file). Only a
-            # BASE may be an asset — package data is read-only, never a generated destination.
+            # A packaged base is read from lhpc's own data at generation time, so it always matches the installed
+            # version. Package data is read-only: never a generated destination.
             rel = raw[len("{asset}"):].lstrip("/")
             parts = [p for p in rel.split("/") if p]
             if not for_base:
@@ -352,11 +307,8 @@ class ConfigFilesMixin:
                                detail="", detail_path=raw)
 
     def _read_contained(self, c, dest) -> str:
-        """Read a config base safely: a packaged base via importlib.resources (zip-safe, and
-        outside the runtime root by construction — no traversal to guard); a runtime base via
-        runtime_fs (no-follow); a managed source base via the SAME descriptor-anchored,
-        O_NOFOLLOW traversal as the writer (no check-then-open — a base file or parent
-        swapped to a symlink after a check cannot be followed)."""
+        """Read a config base: a packaged one through importlib.resources, a runtime one through runtime_fs (no-follow),
+        a source one through the no-follow walk of `_open_source_parent`."""
         if dest.policy == "asset":
             from .assets import asset_text
             return asset_text(str(dest.path))
@@ -367,23 +319,16 @@ class ConfigFilesMixin:
 
     @contextmanager
     def _open_source_parent(self, c, rel_path: str):
-        """Descriptor-anchored descent under the managed source root, immune to a symlink-
-        swap race: each path component is opened RELATIVE TO ITS PARENT fd with
-        `O_DIRECTORY|O_NOFOLLOW` (a component that is — or was just swapped to — a symlink
-        or non-directory is refused at the syscall. Yields (parent_fd, leaf_name)."""
-        # Walk EVERY component from the runtime root — including the source path's own
-        # parts (`src`, `<comp>`) — each opened O_NOFOLLOW relative to its parent fd, so a
-        # symlink swapped in at an INTERMEDIATE dir (e.g. `src` -> /elsewhere) is refused
-        # at the syscall. Opening the pre-resolved source root in one os.open would guard
-        # only its final component and follow such an intermediate symlink (P1 escape).
+        """Yield (parent_fd, leaf_name) under the managed source root. Each component is opened relative to its parent's
+        fd with `O_DIRECTORY|O_NOFOLLOW`, so a symlink or non-directory is refused, also one swapped in meanwhile."""
+        # The walk starts at the runtime root: opening the resolved source root in one os.open would guard its last
+        # component only and follow a symlink swapped in above it (e.g. `src` -> /elsewhere).
         src_parts = [p for p in Path(c.source.path).parts if p not in ("", ".")]
         leaf_parts = [p for p in Path(rel_path).parts if p not in ("", ".")]
         parts = src_parts + leaf_parts
         if not leaf_parts or any(p in ("..", "/") for p in parts):
             raise PathContainmentError(f"unsafe source config path: {rel_path!r}")
-        # The runtime ROOT is the trusted anchor — it may itself legitimately be a symlink
-        # in the operator's setup (mirror runtime_fs._walk_parent), so it is NOT opened
-        # O_NOFOLLOW; every component UNDER it (incl. `src`) is.
+        # The runtime root itself may be a symlink in the operator's setup (as in runtime_fs._walk_parent).
         fds = [os.open(str(self._paths.runtime_root), os.O_RDONLY | os.O_DIRECTORY)]
         try:
             for comp in parts[:-1]:
@@ -411,11 +356,8 @@ class ConfigFilesMixin:
                 return fh.read().decode("utf-8")
 
     def _write_source_config(self, c, rel_path: str, text: str) -> None:
-        """Atomically write a generated config into the managed SOURCE tree via the shared
-        `runtime_fs.atomic_write`: a full parent NO-FOLLOW walk from the runtime root (a
-        symlink swapped in at ANY component, incl. `src`, is refused at the syscall), a
-        UNIQUE `O_EXCL`+random-nonce temp, mode-set, atomic rename, and a parent fsync for
-        durability . Linked external sources fail the no-follow walk and are refused."""
+        """Write a generated config into the managed source tree through `runtime_fs.atomic_write`, whose no-follow walk
+        from the runtime root refuses a symlink at any component, a linked external source included."""
         from . import runtime_fs
         leaf_parts = [p for p in Path(rel_path).parts if p not in ("", ".")]
         if not leaf_parts or any(p in ("..", "/") for p in leaf_parts):

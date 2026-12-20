@@ -1,10 +1,4 @@
-"""Core data model shared by every adapter.
-
-These dataclasses describe stacks, components, resource claims, probe targets,
-observed status and source profiles: per-band daemons,
-provider/consumer/cooperative resource semantics, structured probe targets and
-evidence-backed status.
-"""
+"""Core data model shared by every adapter: stacks, components, resource claims, probe targets and observed status."""
 
 from __future__ import annotations
 
@@ -77,7 +71,7 @@ class ResourceKind(str, Enum):
     TCP_PORT = "tcp-port"                # tcp.port.<n>
     UNIX_SOCKET = "unix-socket"
     SERIAL = "serial"                    # serial.<device>
-    INTERACTIVE_UI = "interactive-ui"    # voice.ui-<rid>: one instance's GTK app or terminal variant (DEC-W351)
+    INTERACTIVE_UI = "interactive-ui"    # voice.ui-<rid>: one instance's GTK app or terminal variant
     GPSD = "gpsd"                        # gpsd.local
     SPI_BUS = "spi-bus"                  # /dev/spidev0.0 + <runtime>/state/loraham/spi0.lock
     GPIO = "gpio"                        # /dev/gpiochip0
@@ -128,8 +122,7 @@ class ResourceClaim:
     # node's single Companion slot to a running meshcore-cli via a lock), so admission must not
     # refuse the start. Non-advisory EXCLUSIVE claims (SPI, TCP ports, …) still block.
     advisory: bool = False
-    # "" = made on any transport; "spi" | "usb": made only when the radio's transport is that one
-    # (A §2.3; the daemon's `spi.bus.0` is "spi"). Until L5 every radio is SPI (manifest.py).
+    # "" = made on any transport; "spi" | "usb": made only when the radio's transport is that one.
     claims_if: str = ""
     # The manifest's key when it carries instance tokens ({port:…}); `key` is its template value (no radio). "" = none.
     key_template: str = ""
@@ -275,7 +268,7 @@ class EndpointSpec:
     # A web UI's short name, as its proxy entry names it ("Proxy · Graywolf UI · r1"); "" = none (not a web UI).
     proxy_name: str = ""
     # The component of the SAME stack whose Home card row shows this client interface instead of the endpoint's own
-    # row (F25: meshtasticd's web GUI on the "Meshtastic web client" row); "" = its own row.
+    # row (meshtasticd's web GUI on the "Meshtastic web client" row); "" = its own row.
     card_component: str = ""
 
 
@@ -310,7 +303,7 @@ class RunParam:
                                  # own titled block (e.g. "Network exposure") in the config panel
     # The manifest's default when it carries instance tokens; `default` is its template value (no radio). "" = none.
     default_template: str = ""
-    card_ident: int = 0           # F30: >0 = shown in the Home card's Running on line (order), e.g. a node name or call
+    card_ident: int = 0           # >0 = shown in the Home card's Running on line (order), e.g. a node name or call
     spi_radio_default: str = ""   # a `backend` param: what an UNSAVED instance on an SPI-model radio reads (a choice)
 
 
@@ -372,9 +365,9 @@ class FileParam:
     # The manifest's default when it carries instance tokens; `default` is its template value (no radio). "" = none.
     default_template: str = ""
     radio_power: bool = False    # a TX power: its default is at most the instance radio's model default (USB 14, SPI 17)
-    card_ident: int = 0          # F30: >0 = shown in the Home card's Running on line (order), e.g. a node name
+    card_ident: int = 0          # >0 = shown in the Home card's Running on line (order), e.g. a node name
     from_backend: tuple = ()     # hidden, derived: ((backend, value), …) — the value for the instance's `backend` param
-    # reti B2: a daemon-panel PARAM (FREQ…): on the daemon backend the value is that panel row's (radio_start.
+    # A daemon-panel PARAM (FREQ…): on the daemon backend the value is that panel row's (radio_start.
     # panel_section; the stacks in daemon_params.OWN_KEYS store the panel's value under this row); on spi a shown one is
     # the Config page's own, a hidden one is left out.
     from_panel: str = ""
@@ -547,25 +540,15 @@ class Component:
                                  # build step succeeds; when set, `is_built` gates on IT (not `bin`),
                                  # so a build killed mid-way (e.g. a half-populated venv whose
                                  # interpreter already exists) can never read "built"
-    # Non-source build inputs recorded in the build-input sidecar BESIDE the completion marker
-    # (keeping them out of the marker itself leaves the artifact readable by older controllers):
-    # (name, value) pairs that are
-    # not a git pin but still decide what the build produces — a fetched release version, a pinned
-    # pip version. `is_built` recomputes them, so changing one here reads NOT built until the
-    # component is rebuilt (or, on the binary channel, its artifact reinstalled). Without this a
-    # pin that is only a literal in a build step moved in the manifest while every already-built
-    # box kept the old thing and still reported "built". The manifest entry also declares the argv
-    # TOKEN the value fills; the loader binds the two by exact equality, so only the (name, value)
-    # the sidecar records survives into here.
+    # Non-source build inputs (a fetched release version, a pinned pip version), recorded in the sidecar beside the
+    # completion marker as (name, value). `is_built` compares them, so a changed one reads NOT built until the component
+    # is rebuilt (or, on the binary channel, its artifact reinstalled). The manifest entry also declares the argv token
+    # the value fills; the loader binds the two by exact equality.
     build_inputs: tuple[tuple[str, str], ...] = ()
-    # Packaged assets (`{asset}/<rel>` tokens) the build steps CONSUME — implicit build inputs the
-    # loader derives from the recipe, recorded in the same sidecar as `asset <rel> <sha256>` with
-    # the asset's CONTENT digest. A build step bakes the asset into the built tree (a pip install
-    # of package data, a patch, a fetch script), so an lhpc update that changes the asset leaves
-    # the built tree stale while the component's own source has not moved; nothing else would
-    # notice. `is_built` recomputes the digest, so the component reads NOT built until rebuilt
-    # (or, on the binary channel, its artifact reinstalled). Build steps only: a `config_file.base`
-    # or a `run` line resolves the asset fresh every time and is not a build input.
+    # Packaged assets (`{asset}/<rel>` tokens) the build steps consume, derived from the recipe by the loader and
+    # recorded in the same sidecar with their content digest: an lhpc update that changes one leaves the built tree
+    # stale while the component's source has not moved. A `config_file.base` or a `run` line resolves the asset fresh,
+    # so it is not a build input.
     asset_inputs: tuple[str, ...] = ()
     requires: tuple[Requirement, ...] = ()   # external commands needed to run
     optional: bool = False       # an optional dependency component within a stack
@@ -578,9 +561,8 @@ class Component:
     # this: a headless/Lite box keeps the stack through the terminal variant, a desktop
     # starts the GUI.
     gui_optional: bool = False
-    # A TEST FACILITY, not an operator choice: never offered as an optional start, never
-    # auto-installed. `optional` alone could not express this — it made the meshcom GPS relay
-    # (which replays a synthetic NMEA file) sit on the Settings card beside the real feed.
+    # A test facility, not an operator choice (the meshcom GPS relay replays a synthetic NMEA file): never offered as an
+    # optional start.
     test_fixture: bool = False
     # This component READS a position (device/gpsd/plugin) when GPS is on. Declared where the
     # reading happens, because the `use_gps` param cannot say: reticulum declares `use_gps` on
@@ -613,7 +595,7 @@ class Stack:
     main: str = ""               # id of the primary component (the app itself)
     binary: BinarySpec | None = None   # optional prebuilt-binary channel declaration
     radio_access: str = "daemon"  # "spi": drives its radio itself, starts on SPI radios only; "daemon": any radio
-    license: str = ""             # F32: "ham" (amateur licence required) | "free" | "" (no mark: daemon, kiss)
+    license: str = ""             # "ham" (amateur licence required) | "free" | "" (no mark: daemon, kiss)
 
     def component(self, component_id: str) -> Component | None:
         for c in self.components:
@@ -622,7 +604,7 @@ class Stack:
         return None
 
     def skippable(self, component_id: str) -> bool:
-        """Q11b: whether a stack start may skip this component when it may not start (warn, start the rest): it is
+        """Whether a stack start may skip this component when it may not start (warn, start the rest): it is
         optional and no component of the stack is built from it (a build provider's blocker stays a refusal)."""
         c = self.component(component_id)
         return bool(c and c.optional) and not any(component_id in (x.build_requires or ()) for x in self.components)
@@ -637,8 +619,8 @@ class Stack:
 class WebPage:
     """ONE proxied web page: a component's client http/https endpoint as the stack web-UI proxy
     sees it. `page_id` keys the operator's `[stackweb]` policy, the nginx block and the panels: the
-    stack's FIRST web component keeps the STACK id , any further one is `<stack_id>-<component_id>`. Derived, never declared — the complete
-    set is collision-checked once at manifest load (`manifest._validate_graph`)."""
+    stack's FIRST web component keeps the STACK id, any further one is `<stack_id>-<component_id>`. Derived, never
+    declared; the complete set is collision-checked once at manifest load (`manifest._validate_graph`)."""
 
     page_id: str
     stack_id: str
@@ -649,12 +631,11 @@ class WebPage:
     scheme: str                  # upstream "http" | "https"
     deny_paths: tuple = ()
     deny_notice: bool = False
-    heading: str = ""            # its menu entry and panel heading: "Proxy · <web UI> · rN" (WEBSERVER-RENAME)
+    heading: str = ""            # its menu entry and panel heading: "Proxy · <web UI> · rN"
 
     @property
     def primary(self) -> bool:
-        """The stack's first page of its instance: keyed by the stack id, `<stack>@<rid>` (K4b: every page is an
-        instance's)."""
+        """The stack's first page of its instance: keyed by the stack id (`<stack>@<rid>`)."""
         return self.page_id.partition("@")[0] == self.stack_id
 
     @property
@@ -666,7 +647,7 @@ class WebPage:
 def web_pages(stack: Stack, instances=None, paths=None) -> tuple:
     """The stack's proxied web pages — one per component that declares a client http/https
     endpoint (its first such endpoint), for each of the stack's `instances` (commands.Instance;
-    None = `commands.stack_instances`, one per radio of the stack, K4b). Empty for a stack
+    None = `commands.stack_instances`, one per radio of the stack). Empty for a stack
     without a web UI.
 
     ORDER decides which page keeps the stack id: the components in manifest order, except that
@@ -675,7 +656,7 @@ def web_pages(stack: Stack, instances=None, paths=None) -> tuple:
 
     `label` is the ONE spelling every stack-external list uses: the stack name for the first
     page, `<stack> · <component>` for any further one (inside the stack's own panel the
-    component name alone suffices — `name`). An instance's page is `<page>@<rid>` (A §2.6), its upstream the
+    component name alone suffices — `name`). An instance's page is `<page>@<rid>`, its upstream the
     instance's own port, its deny list and deny answer the component's; the template's (no radio) keeps `<page>`."""
     from . import commands
     out: list = []
@@ -784,7 +765,7 @@ class ResourceConflict:
 
 def band_default(p, band: str, preset: str = "", power_default: int | None = None) -> str:
     """A run/file param's default on `band`: its radio's preset first (`preset_defaults`: a pin follows the
-    board, e.g. Uputronics CE0/CE1; K6: the instance's radio row's model variant), then `band_defaults`, then
+    board, e.g. Uputronics CE0/CE1; the instance's radio row's model variant), then `band_defaults`, then
     `default`. Only a file param (a pin in an app's config file) has `preset_defaults`; a run param with one
     fails to load. A `radio_power` param's default is at most `power_default` (its radio's model default)."""
     v = dict(getattr(p, "preset_defaults", ())).get(preset) or dict(p.band_defaults).get(band, p.default)
