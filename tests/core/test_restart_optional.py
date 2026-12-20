@@ -26,7 +26,7 @@ def _isolate(monkeypatch, svc, optional_up):
     """Driven through the public, locked `svc.restart` with the real preflights. Stubbed, and why:
     the two legs (`stop`/`start`) would spawn and kill real processes, and the running-optional
     probe stands in for a box where the optional is up before the stop and not after the start
-    (the real probe is proven against a snapshot in the last test). Only the choreography and the
+    (the real probe is tested separately against a snapshot). Only the choreography and the
     optional re-raise are under test."""
     T = type(svc)
     # first call (before the stop leg) = what was up; second call (after the stack start) = what
@@ -183,7 +183,10 @@ def test_a_restart_on_one_radio_stops_at_an_app_that_no_radio_claims(tmp_path, m
     update_stack_config(paths, "reticulum", {"autostart_meshchat": "off"}, inst=r2)
     fake = FakeSystem(cmdlines_data={4000: ["python", "meshchat.py", "--headless"]})
     svc = ControllerService(system=fake.system, paths=paths)
-    assert svc.restart("reticulum", apply=False, inst=r2).data.get("optional_restarted") == ["meshchat"]
+    plan = svc.restart("reticulum", apply=False, inst=r2)
+    assert plan.ok and plan.data.get("optional_restarted") == ["meshchat"], plan.summary
     monkeypatch.setattr(type(svc), "start", lambda self, t, **k: pytest.fail(f"started {t}"))
     res = svc.restart("reticulum", apply=True, inst=r2)
-    assert not res.ok and [d.strip() for d in res.details if "kill 4000" in d and "[manual_required] meshchat" in d], res.details
+    assert not res.ok, res.summary
+    assert [d[d.index("kill "):].strip() for d in res.details
+            if "[manual_required] meshchat" in d and "kill " in d] == ["kill 4000"], res.details

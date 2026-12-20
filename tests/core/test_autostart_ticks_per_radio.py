@@ -153,7 +153,9 @@ def test_a_restart_brings_back_by_name_only_what_its_radio_does_not_tick(box, tm
     monkeypatch.setattr(svc._system.procfs, "cmdlines", lambda: rows)
 
     def restarted(rid):
-        return svc.run_action("restart", "kiss", inst=_inst(svc, f"kiss@{rid}"), apply=False).data.get("optional_restarted")
+        res = svc.run_action("restart", "kiss", inst=_inst(svc, f"kiss@{rid}"), apply=False)
+        assert res.ok, res.summary
+        return res.data.get("optional_restarted")
     assert (restarted("r1"), restarted("r2")) == ([], [SERIAL])
 
 

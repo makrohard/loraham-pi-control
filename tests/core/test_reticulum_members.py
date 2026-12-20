@@ -503,7 +503,7 @@ def test_a_live_members_save_leaves_the_node_alone_while_a_start_or_stop_runs(bo
         assert res.ok and "[member] r1: saved, not reloaded (the node is busy)" in "\n".join(res.details)
         assert config.stat().st_ino == before and not [c for c in box.node.calls[calls:] if c[0] == "reload_interface"]
     res = box.svc.save_config("reticulum", {"file_frequency": "434100000"}, inst=r1)
-    assert res.ok and "[member] r1: reloaded live" in "\n".join(res.details)
+    assert res.ok and ("reload_interface", "LoRa r1") in box.node.calls[calls:], res.details
 
 
 def _section_left(box):
@@ -528,12 +528,11 @@ def test_a_connect_refused_as_busy_never_writes_the_nodes_config(box, monkeypatc
 
 
 @pytest.mark.parametrize("step, joined", [("connect", True), ("stop", False), ("node restart", False)])
-def test_a_section_left_in_the_nodes_config_joins_or_goes_with_the_next_step(box, monkeypatch, step, joined):
+def test_a_section_left_in_the_nodes_config_joins_or_goes_with_the_next_step(box, step, joined):
     _section_left(box)
     if step == "connect":
         assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
     else:
-        monkeypatch.setattr("lhpc.core.service_stop.time.sleep", lambda s: None)
         act, rid = (box.svc.stop, "r1") if step == "stop" else (box.svc.restart, "r2")
         res = act("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", rid)[0])
         assert res.ok, res.summary + "\n".join(res.details)

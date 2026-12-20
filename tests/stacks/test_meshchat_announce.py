@@ -144,8 +144,8 @@ def alarm_kept():
 
 def _script(api, timeout=_after_settle(5), env=None):
     """The script as the runner runs it: its own process, here under a 30 s subprocess timeout (a
-    regression of the bound fails the test instead of holding the run). -> (rc, output). No test times it:
-    the interpreter's start-up, which grows with the machine's load, is not the script's."""
+    regression of the bound fails the test instead of holding the run). -> (rc, output). No test puts an
+    upper limit on its time: the interpreter's start-up, which grows with the machine's load, is not the script's."""
     p = subprocess.run([sys.executable, str(_SCRIPT), "--api", api, "--timeout", timeout],
                        capture_output=True, text=True, timeout=30, env=env)
     return p.returncode, p.stdout + p.stderr
@@ -427,6 +427,7 @@ def test_an_alarm_at_the_arm_is_the_named_failure(monkeypatch, capsys, alarm_kep
         real(which, 0)                                                   # never a real timer here
         if seconds == 5:                                                 # the run's arm (--timeout 5), not the report's
             signal.raise_signal(signal.SIGALRM)                          # the alarm lands at the arm
+    monkeypatch.setattr(mod, "announce", lambda api: pytest.fail("the arm raised nothing"))
     monkeypatch.setattr(mod.signal, "setitimer", setitimer)
     assert mod.main(["--api", "127.0.0.1:1", "--timeout", "5"]) == 1
     assert "not announced — announce timed out" in capsys.readouterr().err

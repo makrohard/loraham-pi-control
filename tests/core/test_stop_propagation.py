@@ -286,7 +286,8 @@ def _chats(tmp_path, pids):
     ("r1", {4001: "r1", 4003: "r3"}, [4001]), ("r3", {4001: "r1", 4003: "r3"}, [4003]),   # both radios are on 433
     ("", {4001: "r1", 4003: "r3"}, [4001, 4003]),
     ("r1", {4003: "r3", 4009: ""}, [4009]),                                              # it may use r1's daemon
-], ids=["r1", "r3", "the whole daemon", "on an unknown radio"])
+    ("r1", {4001: "r1", 4002: "r1"}, [4001, 4002]), ("r1", {4008: "", 4009: ""}, [4008, 4009]),
+], ids=["r1", "r3", "the whole daemon", "on an unknown radio", "two on r1", "two on an unknown radio"])
 def test_a_daemon_stop_blocked_by_an_interactive_client_names_the_process_to_end(tmp_path, rid, pids, named):
     # LHPC never signals a process it does not own: "a dependent is still running" alone leaves nothing to act on
     res = _chats(tmp_path, pids).stop("daemon", apply=True, band="433" if rid else "",

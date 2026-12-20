@@ -4,10 +4,10 @@ One node per box, owned by the radio it was started on; each further radio is a 
 durable intent), its `[[LoRa <rid>]]` section in the node's config (B3), attached live through the node's own RPC
 (`node_rpc`: attach / detach / reload) and verified in the node's interface list, then its ownership record on the
 owner's process (`member_of` in the record, written before the attach; never signalled, lifecycle.py). Every way out of
-the node — a Stop, a failed attach, a twice-refused reload, a failed Connect — is `teardown`, which removes the block
-and the record only once the node no longer lists the interface (or the node is gone). Every write of a section
-here, and every attach, detach and reload, runs under the node lock (NODE_LOCK, the key every start and stop of the stack
-holds), so one member's block never interleaves with an owner start's whole-file render.
+the node — a Stop, a failed attach, a twice-refused reload, a failed Connect when the node lock is free — is `teardown`,
+which removes the block and the record only once the node no longer lists the interface (or the node is gone). Every
+write of a section here, and every attach, detach and reload, runs under the node lock (NODE_LOCK, the key every start
+and stop of the stack holds), so one member's block never interleaves with an owner start's whole-file render.
 """
 from __future__ import annotations
 
@@ -221,10 +221,11 @@ def reconcile(svc, owner: str, deadline: float) -> list[tuple[str, str]]:
 
 def teardown(svc, rid: str, clear_intent: bool = True) -> str:
     """THE one way a member leaves the node (plan v24 §9.1): a Stop, Disconnect or Remove, a failed attach, a twice-refused
-    reload, a failed Connect. While the node runs, an interface it lists — or one it does not answer about — is detached,
-    and the block and record go only once its interface list answers without it; the node is not asked when it is not
-    running, nor for a radio with neither a record nor a block (a saved intent alone: the node cannot hold it). A
-    restart's stop and an attach keep the intent (`clear_intent` False). "" = gone, else why (nothing changed)."""
+    reload, a failed Connect when the node lock is free. While the node runs, an interface it lists — or one it does not
+    answer about — is detached, and the block and record go only once its interface list answers without it; the node is
+    not asked when it is not running, nor for a radio with neither a record nor a block (a saved intent alone: the node
+    cannot hold it). A restart's stop and an attach keep the intent (`clear_intent` False). "" = gone, else why (nothing
+    changed)."""
     recs = _member_records(svc, rid)
     if (recs or _has_block(svc, rid)) and owner_record(svc) is not None:
         name = reticulum_node.name(rid)

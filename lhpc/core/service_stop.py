@@ -754,9 +754,8 @@ class StopOpsMixin:
         ok, details, results = res.ok, [*stopped.details, *res.details], list(res.results)
         _reraised, _lost = [], []
         if ok and optional_up:
-            # Start ONLY what the stack start did not bring back itself (an optional component
-            # that is also in the run order — a GPS feed, a web UI — is up again already; a
-            # second start() would answer "already healthy" and the report would lie).
+            # Start only captured optional components that are still down after the stack start.
+            # A second start would report an already-running component as restarted.
             _still_up = set(self._running_optional_components(target, inst))
             for cid in [c for c in optional_up if c not in _still_up]:
                 r2 = self.start(cid, apply=True, band=band, inst=inst)
@@ -807,8 +806,8 @@ class StopOpsMixin:
         return []
 
     def _still_running_hints(self, deps) -> list[str]:
-        """`kill <pid> to stop <component>` for each component of `deps` still up: `<stack>@<rid>` names that radio's
-        own processes, a bare `<stack>` those no radio's instance claims (one with no known pid: without a kill line).
+        """`kill <pid> to stop <component>` for each process of `deps` still up: `<stack>@<rid>` names that radio's
+        own processes, a bare `<stack>` those no radio's instance claims (a component up with no known pid: no kill line).
         A process several radios share (the Reticulum node) gets no line: its end would end them all.
 
         `deps`: interactive clients, which a stop leaves to the operator, or dependents whose stop did not verify."""
@@ -825,8 +824,7 @@ class StopOpsMixin:
                 known = [p for p in (getattr(st, "pids", None) or []) if p]
                 pids = [p for s, _, c, p in procs if (s, c) == (sid, cid) and users[p] == {rid}] if rid else \
                     [p for p in known if p not in users]
-                if pids:
-                    out.append(f"kill {pids[0]} to stop {cid}")
-                elif not rid and not known and st.run_state in UP_STATES:
+                out.extend(f"kill {pid} to stop {cid}" for pid in pids)
+                if not rid and not known and st.run_state in UP_STATES:
                     out.append(f"{cid} is still running — stop it yourself")
         return out
