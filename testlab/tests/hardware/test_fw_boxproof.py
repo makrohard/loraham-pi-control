@@ -318,7 +318,7 @@ BOTH = "meshtastic@r2\\nmeshtastic@r4\\n"
     ({}, True), ({"fw": "Firewall: Transition cleanup pending\\n"}, True), ({"runset": "meshtastic@r2\\n"}, False),
     ({"fw": "Firewall: Changes pending\\n"}, False), ({"fw": "Firewall: Live rules missing or mismatched\\n"}, False),
     ({"start": "1"}, False)], ids=["runs", "transition", "not-running", "pending", "live-rules-missing", "refused"])
-def test_the_changed_radios_start_passes_only_when_it_runs_and_nothing_is_pending(tmp_path, kw, passed):
+def test_the_changed_radios_start_passes_only_when_it_runs_and_the_firewall_is_applied(tmp_path, kw, passed):
     """A refused start is a FAIL of the row, not a STOP; r4 is stopped again in every case."""
     p, evd = canned(tmp_path, **{"body": "r4runs; echo STARTED=${STARTED[*]}", "runset": BOTH, "mp": "14", **kw})
     assert "RC=0" in p.stdout and "STARTED=\n" in p.stdout and (evd / "F6-r4-stop.txt").exists(), p.stdout + p.stderr
@@ -337,6 +337,19 @@ def test_the_exposed_page_passes_only_when_it_answers_and_the_firewall_is_applie
     assert ("FAIL: FW9" in p.stdout and "| FAIL" in p.stdout) is not passed
 
 
+@pytest.mark.parametrize("code, ws, fw, passed", [
+    ("200", "Remote listener active", APPLIED, True),
+    ("200", "Remote listener active", "Firewall: Transition cleanup pending\\n", True),
+    ("000", "Remote listener active", APPLIED, False), ("200", "", APPLIED, False),
+    ("200", "Remote listener active", "Firewall: Live rules missing or mismatched\\n", False),
+    ("200", "Remote listener active", "Firewall: Changes pending\\n", False)],
+    ids=["applied", "transition", "no-console", "not-remote", "live-rules-missing", "pending"])
+def test_the_reboot_row_passes_only_with_a_remote_console_and_the_firewall_applied(tmp_path, code, ws, fw, passed):
+    p, _ = proof(tmp_path, f'LANCODE={code}; echo "{ws}" > "$EVD/F7-ws.txt"; printf "{fw}" > "$EVD/F7-fw.txt"; bootrow; echo AFTER')
+    assert "AFTER" in p.stdout and ("| PASS" in p.stdout) is passed, p.stdout + p.stderr
+    assert ("FAIL: FW7" in p.stdout and "| FAIL" in p.stdout) is not passed
+
+
 @pytest.mark.parametrize("mode, want", [(None, "local"), ("local", "local"), ("lan", "lan"), ("public", "public")])
 def test_fw0_stops_when_the_page_fe_sets_to_local_is_exposed(tmp_path, mode, want):
     m = re.search(r"^PAGE_PY='(.*)'$", PROOF.read_text(), re.MULTILINE)
@@ -348,9 +361,9 @@ def test_fw0_stops_when_the_page_fe_sets_to_local_is_exposed(tmp_path, mode, wan
     run = subprocess.run([sys.executable, "-c", m.group(1)], capture_output=True, text=True, cwd=tmp_path, check=False, timeout=120,
                          env={**os.environ, "LHPC_RUNTIME_ROOT": str(tmp_path / "rt"), "TMPDIR": str(tmp_path)}, stdin=subprocess.DEVNULL)
     assert run.stdout == f"PAGE {want}\n", run.stderr
-    p, _ = proof(tmp_path, f'X() {{ XRC=0; echo "PAGE {want}" > "$EVD/$1"; }}; pagelocal; echo AFTER')
+    p, _ = proof(tmp_path, f'X() {{ XRC=0; echo "PAGE {want}" > "$EVD/$1"; }}; pagelocal F0-page.txt "FW0: exposed"; echo AFTER')
     assert ("AFTER" in p.stdout) is (want == "local"), p.stdout + p.stderr
-    assert ("STOP: FW0: meshtastic@r2's page is exposed already" in p.stdout) is (want != "local")
+    assert ("STOP: FW0: exposed" in p.stdout) is (want != "local")
 
 
 def test_the_changed_radio_started_above_17_dbm_stops_the_proof(tmp_path):
@@ -503,12 +516,14 @@ def test_a_dry_run_reads_the_running_set_at_fw0_and_rechecks_the_row_radios_afte
     lines = p.stdout.splitlines()
     at = {key: next((i for i, x in enumerate(lines) if key in x), None)
           for key in ("> F0-runset.txt", "> F0-r4-mtid.txt", "> F0-page.txt", "> F3-", "> F5-name.txt", "> F6-r4-start.txt",
-                      "> F7-pre-bootset.txt", "> F7-reboot.txt", "> F7-runset.txt", "== FW8", "== FE undo")}
+                      "> F7-pre-bootset.txt", "> F7-reboot.txt", "> F7-runset.txt", "> F7-fw.txt", "REPORT | 1c |", "== FW8",
+                      "== FE undo")}
     assert None not in at.values() and "STOP:" not in p.stdout and "DONE (dry)" in p.stdout, (at, p.stdout + p.stderr)
     assert at["> F0-runset.txt"] < at["> F3-"] and at["> F7-reboot.txt"] < at["> F7-runset.txt"] < at["== FW8"] < at["== FE undo"]
     # r4's identity: read before the first change (its undo empties it), set before r4's start
     assert at["> F0-r4-mtid.txt"] < at["> F3-"] and at["> F5-name.txt"] < at["> F6-r4-start.txt"]
     assert at["> F0-page.txt"] < at["> F3-"]
+    assert at["> F7-fw.txt"] < at["REPORT | 1c |"] < at["== FW8"]   # judged before the apply by hand
     assert at["> F7-pre-bootset.txt"] < at["> F7-reboot.txt"]   # G2-HWKITC-E B1: bootcheck before the reboot
     boot = re.search(r"^BOOTSET_PY='(.*)'$", PROOF.read_text(), re.MULTILINE)   # SR M1: bootcheck reads the boot set, not another set
     assert boot and f"-c '{boot.group(1)}'" in lines[at["> F7-pre-bootset.txt"]], lines[at["> F7-pre-bootset.txt"]]
@@ -612,16 +627,17 @@ def test_the_boot_set_read_is_boot_restores_own_classification(tmp_path, intents
 FE_EMPTY = r"$'  node_name * = (empty)\n  node_short * = (empty)\n'"
 DCFG = "POWER 10\\nHP False\\n"   # DCFG_PY: the POWER a stopped daemon starts with, its high-power grant
 FE = """X() {{ local f=$1; shift; XRC=0; case $f in FE-{bad}-mtid.txt) printf '%s' "$MTID";; FE-*-mtid.txt) printf '%s' {empty};; FE-runset.txt) printf {feset};;
+  FE-page.txt) echo 'PAGE {page}';; FE-fw.txt) printf '{fw}';;
   *-radios.txt) printf '{radios}';; *-caps.txt) printf '{caps}';; *-maxpower.txt) printf '  max_power = 10\\n';;
   *-status.txt) printf '{status}';; *-dcfg.txt) printf '{dcfg}';; *) printf 'ok\\n';; esac > "$EVD/$f"; }}; lan() {{ LANCODE={code}; }}
 MTID={mtid}; printf {f0set} > "$EVD/F0-runset.txt"; KEYS={touch}; TOUCH={touch}; P0[daemon@r4]={p0}; fe; {after}"""
 
 
 def fe_run(tmp_path, mtid=FE_EMPTY, bad="r2", f0set="'meshtastic@r2\\n'", feset="'meshtastic@r2\\n'", code="200", touch="'meshtastic@r2 '",
-           status="POWER=10 HIGHPOWER=0\\n", after="echo FE-DONE", dcfg=DCFG, p0="10"):
+           status="POWER=10 HIGHPOWER=0\\n", after="echo FE-DONE", dcfg=DCFG, p0="10", page="local", fw=APPLIED):
     return replay(tmp_path, body=FE.format(mtid=mtid, bad=bad, empty=FE_EMPTY,
                                            f0set=f0set, feset=feset, code=code, touch=touch, status=status,
-                                           radios=RADIOS, caps=CAPS, after=after, dcfg=dcfg, p0=p0))
+                                           radios=RADIOS, caps=CAPS, after=after, dcfg=dcfg, p0=p0, page=page, fw=fw))
 
 
 @pytest.mark.parametrize("kw,why", [({"mtid": r"$'  node_name * = LabH2\n  node_short * = (empty)\n'"}, "identity is not empty"),
@@ -630,7 +646,10 @@ def fe_run(tmp_path, mtid=FE_EMPTY, bad="r2", f0set="'meshtastic@r2\\n'", feset=
                                     ({"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'"},
                                      "the running set on the row radios differs from FW0"),
                                     ({"feset": "'meshtastic@r2\\ndaemon@r2\\n'"}, "the running set on the row radios differs from FW0"),
-                                    ({"code": "000"}, "the console is not reachable from the LAN")])
+                                    ({"code": "000"}, "the console is not reachable from the LAN"),
+                                    ({"page": "lan"}, "meshtastic@r2's page is not local after the undo"),
+                                    ({"fw": "Firewall: Still off\\n"}, "the firewall is not applied after the undo"),
+                                    ({"fw": "Firewall: Changes pending\\n"}, "the firewall is not applied after the undo")])
 def test_a_failed_fe_restore_check_stops_and_replays_the_journal(tmp_path, kw, why):
     # red-before (3ea308da): a failed FE check was a FAIL, then `undone` cleared the journal: the exit replayed nothing and
     # the box stayed changed (here: the undo answered 0 but the lab identity is still there)
@@ -679,7 +698,8 @@ def test_fe_releases_the_units_it_restored_so_a_clean_end_stops_none(tmp_path):
     # rowcheck registered daemon@r4 after the reboot (a STOP safety-stops it); FE restores it, so the exit leaves it running
     kw = {"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'", "feset": "'meshtastic@r2\\ndaemon@r4\\n'"}
     body = FE.format(mtid=FE_EMPTY, bad="r2", empty=FE_EMPTY,
-                     code="200", status="POWER=10 HIGHPOWER=0\\n", radios=RADIOS, caps=CAPS, after="echo FE-DONE", dcfg=DCFG, p0="10", **kw)
+                     code="200", status="POWER=10 HIGHPOWER=0\\n", radios=RADIOS, caps=CAPS, after="echo FE-DONE", dcfg=DCFG, p0="10",
+                     page="local", fw=APPLIED, **kw)
     p, evd, ran = replay(tmp_path, body="started daemon@r4; " + body)
     assert "FE-DONE" in p.stdout and ran == [] and not list(evd.glob("SAFESTOP-*")), p.stdout + p.stderr
 

@@ -30,7 +30,7 @@
 #  applies (root, /etc/lhpc + nft; not undone: the state at FWSHA; a return to FWFROM's rules = reset the checkout, then the
 #  same apply sequence); one planned reboot (FW7). Any live exit before FE's end (a STOP, a signal) replays the journalled
 #  undos last first, after the safety stop (each checked; signals held off); one that fails is named UNRESOLVED in STOP.txt.
-#  FE's own restore is checked (identity, running set, console); a check that does not hold is a STOP, so the replay runs.
+#  FE's own restore is checked (page, identity, running set, firewall, console); a check that does not hold is a STOP, so the replay runs.
 #  Limit: each recovery command has ssh's 10 s connect timeout but no overall deadline (a remote command that hangs holds
 #  the recovery; the operator's kill -9 ends it and STOP.txt then lacks its UNRESOLVED line).
 # Exit: 0 done, 1 a FAIL row, 2 a STOP, 130 a signal, 3 any of them when the safety stop of a started stack failed (it may
@@ -226,8 +226,8 @@ bootcheck() {   # bootcheck <tag>: BEFORE FW7 schedules the reboot (G2-HWKITC-E 
 fw7reboot() {   # FW7's reboot, scheduled only after bootcheck held
   bootcheck F7-pre
   [ "$MODE" = dry ] || echo "$(date -u +%FT%TZ) none: a planned reboot" >> "$EVD/UNDO.txt"; XIN F7-reboot.txt "$PW" "sudo -S -p '' systemd-run --on-active=3 systemctl reboot"; [ "$XRC" = 0 ] || stop "FW7: the reboot was not scheduled (rc $XRC)"; say "reboot scheduled (3 s)"; }
-pagelocal() {   # FW0: FE sets meshtastic@r2's page to local, so it must be local now
-  must F0-page.txt "$PY -c '$PAGE_PY'"; [ "$MODE" = dry ] || grep -qx 'PAGE local' "$EVD/F0-page.txt" || stop "FW0: meshtastic@r2's page is exposed already (the undo would set it to local)"; }
+pagelocal() {   # pagelocal <file> <stop text>: meshtastic@r2's page is local, else STOP
+  must "$1" "$PY -c '$PAGE_PY'"; [ "$MODE" = dry ] || grep -qx 'PAGE local' "$EVD/$1" || stop "$2"; }
 noid() {   # noid <file> <rid> <stop text>: meshtastic@<rid> has no node identity, else STOP
   must "$1" "$LH config meshtastic@$2 list"; [ "$MODE" = dry ] || { grep -qE 'node_name \* = \(empty\)' "$EVD/$1" && grep -qE 'node_short \* = \(empty\)' "$EVD/$1"; } || stop "$3"; }
 idclear() { echo "$LH config meshtastic@$1 node_name '' < /dev/null && $LH config meshtastic@$1 node_short '' < /dev/null"; }   # <rid>: only these two; --reset would also drop a stored max_power
@@ -238,13 +238,15 @@ labid() {   # labid <tag> <rid>: the lab identity for meshtastic@<rid> (it start
 fe() {   # FE: this run's changes undone, each restore checked; one that did not hold is a STOP, so the exit replays the journal
   # (every undo idempotent); the list clears (undone) only after every check held
   must FE-proxy.txt "$LH webserver proxy meshtastic@r2 --mode local < /dev/null && $LH webserver apply < /dev/null"
+  pagelocal FE-page.txt "FE: meshtastic@r2's page is not local after the undo"
   must FE-stop.txt "$(gstop meshtastic@r2)"; stopped meshtastic@r2
   local k; for k in r2 r4; do must "FE-$k-idclear.txt" "$(idclear "$k")"
     noid "FE-$k-mtid.txt" "$k" "FE: meshtastic@$k's identity is not empty after the undo"; done
   for k in $TOUCH; do pstart "FE-$k" "$k" || stop "FE-$k: $WHY: not restarted"; done
   must FE-runset.txt "$RUNSET"; [ "$(rowset FE-runset.txt)" = "$(rowset F0-runset.txt)" ] || stop "FE: the running set on the row radios differs from FW0"
   [ "$MODE" = dry ] || [ "$(body FE-runset.txt | sort | tr '\n' ' ')" = "$(body F0-runset.txt | sort | tr '\n' ' ')" ] || say "note: FE's running set differs from FW0 off the row radios (units this proof never touched; the reboot's resting state)"
-  fwstate FE-fw.txt; must FE-ws.txt "$LH webserver status"; lan FE-lan.txt 8443; page_ok "$LANCODE" || stop "FE: the console is not reachable from the LAN after the undo (code $LANCODE)"
+  fwstate FE-fw.txt; fwapplied FE-fw.txt || stop "FE: the firewall is not applied after the undo (FE-fw.txt)"
+  must FE-ws.txt "$LH webserver status"; lan FE-lan.txt 8443; page_ok "$LANCODE" || stop "FE: the console is not reachable from the LAN after the undo (code $LANCODE)"
   for k in $TOUCH; do stopped "$k"; done; ok "FE: the row radios' units as at FW0, console LAN code $LANCODE"; undone; }
 mtstart() {   # mtstart <file-tag> <rid>: meshtastic@<rid> with the power guards (RF: normal power, <= 17): mtpre before, Final Tx
   # power after; a start that is refused or fails: rc 1 and WHY (its caller decides), any power check that fails: STOP
@@ -271,6 +273,11 @@ r4runs() {   # FW6 (claim 1b): meshtastic@r4 (the changed radio) starts with r2'
     else fail "FW6: meshtastic@r4 does not run, or the firewall is not applied (F6-r4-fw.txt)"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
   else fail "FW6: meshtastic@r4: $WHY"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
   must F6-r4-stop.txt "$(gstop meshtastic@r4)"; stopped meshtastic@r4; }
+
+bootrow() {   # FW7 (claim 1c): PASS when the console is remote after the reboot and the firewall has the saved changes (read before FW8's apply)
+  if page_ok "$LANCODE" && has F7-ws.txt "Remote listener active" && fwapplied F7-fw.txt; then
+    report "1c | the console stays remote over a reboot (LAN code $LANCODE), saved firewall changes applied | PASS"
+  else fail "FW7: the console is not remote after the reboot (LAN $LANCODE), or the firewall is not applied (F7-fw.txt)"; report "1c | console remote over a reboot | FAIL"; fi; }
 
 pagerow() {   # FW9 (claim 3): PASS when the page answers on the LAN and the firewall has the saved changes
   if page_ok "$LANCODE" && fwapplied F9-fw.txt; then report "3 | meshtastic@r2's page exposed, LAN code $LANCODE on :$PORT, no sudo; saved firewall changes applied | PASS"
@@ -311,7 +318,7 @@ must F0-ws.txt "$LH webserver status"; has F0-ws.txt "Remote listener active" ||
 runset0
 must F0-r4.txt "$PY -c '$ROWR4_PY'"; [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 True' "$EVD/F0-r4.txt" || stop "FW0: r4 is not the enabled pinedio 868 row"
 for k in r2 r4; do noid "F0-$k-mtid.txt" "$k" "FW0: meshtastic@$k already has a node identity (the undo would clear it)"; done
-pagelocal
+pagelocal F0-page.txt "FW0: meshtastic@r2's page is exposed already (the undo would set it to local)"
 must F0-etc.txt "sha256sum /etc/lhpc/firewall.snapshot.json /etc/lhpc/firewall.candidate.json"
 lan F0-lan.txt 8443; page_ok "$LANCODE" || stop "FW0: the console is not reachable from the LAN (code $LANCODE)"; ok "FW0: console remote, LAN code $LANCODE, running [$KEYS]"
 
@@ -332,7 +339,7 @@ if has F4-fw.txt "Firewall: Active" && ! { [ "$MODE" = live ] && grep -qF "re-ap
 
 echo "== FW5 the radio change without the sudo command: r4 enabled, with the lab node identity"
 must F5-r4on.txt "$PY -c '$ENABLE_PY' r4 on"; must F5-r4.txt "$PY -c '$ROWR4_PY'"; [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 True' "$EVD/F5-r4.txt" || stop "FW5: r4 not enabled"
-labid F5 r4; fwstate F5-fw.txt
+labid F5 r4; fwstate F5-fw.txt   # evidence only: LHPC may still apply the change by itself; FW6 judges it
 
 echo "== FW6 (claim 1) without the sudo command: the unchanged radio's Meshtastic starts, and the changed radio's"
 r2start F6-r2; report "1a | meshtastic@r2 (unchanged radio) starts after the radio change, without the sudo command | PASS"
@@ -346,7 +353,7 @@ must F7-state.txt "echo boot \$(cat /proc/sys/kernel/random/boot_id)"; BOOT1=$(b
 if [ "$MODE" = live ]; then [ -n "$BOOT1" ] && [ "$BOOT1" != "$BOOT0" ] || stop "FW7: no new boot id after the reboot"; fi
 must F7-ws.txt "for i in \$(seq 1 60); do $LH webserver status 2>&1 | grep -qF 'Remote listener active' && { $LH webserver status; exit 0; }; sleep 5; done; $LH webserver status; exit 1"
 rowcheck F7; lan F7-lan.txt 8443; fwstate F7-fw.txt
-if page_ok "$LANCODE" && has F7-ws.txt "Remote listener active"; then report "1c | the console stays remote over a reboot (LAN code $LANCODE) | PASS"; else fail "FW7: the console is not remote after the reboot (LAN $LANCODE)"; report "1c | console remote over a reboot | FAIL"; fi
+bootrow
 
 echo "== FW8 (claim 2) one apply by hand"
 fwapply F8; fwstate F8-fw.txt
