@@ -1757,7 +1757,7 @@ def _run(argv: list[str] | None = None) -> int:
         # POLICY settings first: the same fields the console's firewall panel writes, with the
         # SAME semantics — an omitted flag leaves the value alone, a given list REPLACES it, and
         # an empty string clears it (the panel's blank field). `firewall_configure` validates,
-        # re-renders the scripts and persists under one lock; it never runs anything privileged.
+        # re-renders the scripts and persists under one lock, then asks the root helper to apply.
         _fw_set = {k: getattr(args, k, None) for k in
                    ("mode", "ap", "ap_interface", "ap_cidr", "allow_endpoints")}
         if args.fw_cmd:

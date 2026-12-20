@@ -3,8 +3,8 @@
 Turns the operator's saved lhpc configuration into the unprivileged CANDIDATE (the intent
 half of the two-hash model), reads the root-written receipt into the three honest status
 dimensions (declared / persistent / live-enforced), and renders the operator apply/reset
-scripts. It never runs a privileged command and never probes on a GET beyond a bounded
-receipt read — every real firewall mutation is the operator's sudo action.
+scripts. It runs no privileged command itself. The root helper changes the rules: run by the operator
+with sudo, asked by LHPC over its socket (firewall_auto.py), or loading the applied rules at boot.
 """
 
 from __future__ import annotations
@@ -1229,7 +1229,7 @@ class FirewallOpsMixin:
         """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
         applies the safe preset: switched on, secure-default, no direct-access exceptions, AP off — the
         one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
-        the rows; closing the last SSH row needs `confirm_close_ssh`. Never runs a privileged command."""
+        the rows; closing the last SSH row needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
         from . import config as _cfg
         if recommended:
             mode, enabled, allow_endpoints, ap_enabled = "secure-default", True, [], False
