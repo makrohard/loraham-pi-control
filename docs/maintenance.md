@@ -373,7 +373,7 @@ build step and its `build_marker` name, plus a new sha256 in the fetch script's 
 
 **openHop moves** (the meshcore core and repeater): the node's stop relies on upstream's plugin-manager SIGTERM
 handler ending the loop, running `stop_all()` and returning 0 (`meshcore_host/plugin_manager.py`, `SELF_EXIT_S`).
-After a move, `lhpc stack restart meshcore@<rid>` on a box must log "Plugin manager stopped" (exit 0, marker cleared);
+After a move, `lhpc stack restart meshcore@<rid>` on a box must log "Plugin manager stopped" (marker cleared);
 "Plugin manager exited (code -15)" means the handler changed, and plugins stay blocked until a reboot.
 
 **Two pins are not commits**, and the bot moves both: the Meshtastic web client (meshtastic/web

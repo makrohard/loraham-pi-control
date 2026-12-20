@@ -26,7 +26,9 @@ The marker protocol (fail-closed; the controller reads the same file through
     marker write fails         -> do not spawn (a manager never runs without its crash guard)
     manager rc == 0            -> clear the marker (upstream's SIGTERM path returns 0 after
                                   `stop_all()`); a failed unlink keeps it, conservatively
-    manager rc != 0 / signal   -> keep the marker
+    killed by OUR SIGTERM      -> clear the marker: no handler of upstream's was set, so either no
+                                  plugin was started yet or `stop_all()` is done (`stop`)
+    any other rc / signal      -> keep the marker
 """
 from __future__ import annotations
 
@@ -180,6 +182,7 @@ class PluginManagerChild:
         self._boot_id = boot_id_fn
         self.proc: subprocess.Popen | None = None
         self._reaped = False
+        self._termed = False                  # stop() sent its own SIGTERM
 
     # ---- start ---------------------------------------------------------------------------
     def start(self) -> bool:
@@ -221,7 +224,7 @@ class PluginManagerChild:
         if self._reaped:
             return
         self._reaped = True
-        if rc == 0:
+        if rc == 0 or (self._termed and rc == -signal.SIGTERM):
             # upstream's SIGTERM/SIGINT path: stop flag -> server.stop() -> stop_all() -> return 0
             logger.info("Plugin manager stopped")
             clear_marker(self.marker)
@@ -245,10 +248,11 @@ class PluginManagerChild:
         design; bounded by construction.
 
         The stack stop signals the whole group, so the manager usually has its SIGTERM already and
-        exits by itself well within SELF_EXIT_S. A second SIGTERM sent at once could land after
-        upstream's main() returned, when the interpreter has restored SIGTERM's default action: the
-        manager would then die with -15 after a clean shutdown, and keep the marker (seen on a Pi
-        Zero 2 W). Only a manager still running after SELF_EXIT_S gets our own SIGTERM."""
+        exits by itself well within SELF_EXIT_S. Only a manager still running then gets our own SIGTERM.
+        On a slow box that one can land after upstream's main() returned, when the interpreter has
+        restored SIGTERM's default action: the manager dies with -15 after a clean shutdown (seen on a
+        Pi Zero 2 W). So -15 after our own SIGTERM is clean. Upstream sets its handler before it starts
+        a plugin, so a -15 before that leaves none behind either. A -15 we did not cause stays unclean."""
         proc = self.proc
         if proc is None:
             return
@@ -258,6 +262,7 @@ class PluginManagerChild:
             except subprocess.TimeoutExpired:
                 pass
         if proc.poll() is None:
+            self._termed = True
             try:
                 proc.terminate()
             except OSError:

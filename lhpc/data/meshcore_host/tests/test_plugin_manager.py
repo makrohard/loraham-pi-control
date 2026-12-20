@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -237,14 +238,56 @@ def test_a_manager_the_stack_stop_already_signalled_exits_by_itself_without_our_
     assert proc.signals == [] and proc.waits == [pm.SELF_EXIT_S] and not child.marker.exists()
 
 
-def test_an_exit_by_sigterm_keeps_the_marker_even_during_our_stop(tmp_path, monkeypatch, caplog):
-    # No new trust: an exit by a signal is unclean whoever sent it (upstream may have run without its
-    # handler, and then without stop_all()).
-    proc = FakeProc(rc=-15)
+def test_an_exit_by_a_sigterm_we_did_not_send_keeps_the_marker(tmp_path, monkeypatch, caplog):
+    # The stack stop's own SIGTERM ended it at once: upstream ran without its handler, and then without stop_all().
+    proc = FakeProc(self_exit_rc=-15)
     child, _, _ = _child(tmp_path, monkeypatch, proc=proc)
     assert child.start()
     child.stop()
-    assert proc.signals == ["TERM"] and child.marker.exists() and "code -15" in caplog.text
+    assert proc.signals == [] and child.marker.exists() and "code -15" in caplog.text
+
+
+# A real manager process, stopped the way upstream's is: its handler ends the main program with 0. LATE holds it in the
+# interpreter's own shutdown, where SIGTERM has its default action again; STUCK never gets past stopping its plugins.
+LATE = """
+class Late:
+    def __del__(self, write=os.write, pause=signal.pause):
+        write(1, b"plugins stopped\\n")
+        pause()
+late = Late()
+def term(*_):
+    sys.exit(0)
+"""
+STUCK = """
+def term(*_):
+    os.write(1, b"stopping plugins\\n")
+    while True:
+        signal.pause()
+"""
+
+
+@pytest.mark.parametrize("end, says, rc, kept", [(LATE, "plugins stopped", -15, False),
+                                                 (STUCK, "stopping plugins", -9, True)], ids=["late", "stuck"])
+def test_only_a_manager_past_its_plugins_is_clean_when_our_sigterm_comes_second(tmp_path, monkeypatch, end, says, rc, kept):
+    # red-before: a Pi Zero 2 W whose manager was still in the interpreter's shutdown after SELF_EXIT_S kept the marker,
+    # and MeshCore's update and build asked for a reboot after a clean stop
+    child, _, _ = _child(tmp_path, monkeypatch,
+                         popen=lambda argv, **kw: subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, **kw))
+    child.argv = [sys.executable, "-c", f"import os, signal, sys\nsignal.alarm(30)\n{end}\n"
+                                        "signal.signal(signal.SIGTERM, term)\nprint('ready', flush=True)\nsignal.pause()\n"]
+    assert child.start()
+    with child.proc as proc:
+        try:
+            assert proc.stdout.readline() == "ready\n"
+            proc.terminate()                                   # the stack stop's SIGTERM to the whole group
+            assert proc.stdout.readline() == says + "\n"
+            monkeypatch.setattr(pm, "SELF_EXIT_S", 0.01)       # it does not leave by itself
+            if kept:
+                monkeypatch.setattr(pm, "TERM_GRACE_S", 0.01)
+            child.stop()
+        finally:
+            proc.kill()
+    assert proc.returncode == rc and child.marker.exists() is kept
 
 
 def test_an_exit_the_watcher_sees_applies_the_same_rule(tmp_path, monkeypatch, caplog):
