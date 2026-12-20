@@ -1455,7 +1455,7 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
                         lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
     dr = svc.network_ap_now(apply=False)
-    assert any(d.startswith("  [warn] AP profile lhpc-ap present") for d in dr.details)    # rule-10: a sentence's opening; the result carries no typed field
+    assert any(d.startswith("  [warn] ") and "only if they are live" in d for d in dr.details)    # rule-10: a sentence's end; the result carries no typed field
     res = svc.network_ap_now(apply=True)
     assert not res.ok and res.summary.startswith("Cannot switch to AP: ")    # rule-10: a sentence's opening; the result carries no typed field
     assert "saved, not applied (wlan0, 10.42.0.0/24)" in res.summary
@@ -1620,6 +1620,35 @@ def test_both_checks_before_the_switch_to_the_ap_decide_alike(tmp_path, monkeypa
     assert r.ok or r.next_commands == svc._fw_apply_lines()
 
 
+@pytest.mark.parametrize("profile", ["wlan0\nshared\n\n", "wlan0\nmanual\n10.42.0.1/24\n",
+                                     "wlan0\nshared\n192.168.4.1/24\n"], ids=["shared", "manual", "on the old subnet"])
+@pytest.mark.parametrize("firewall, live, saved, off, says", [
+    ("absent", False, "", False, ""), ("present", True, "10.42.0.0/24", False, ""),
+    ("present", False, "10.42.0.0/24", False, "refusal"), ("partial", True, "10.42.0.0/24", False, "refusal"),
+    ("present", True, "10.43.0.0/24", False, "refusal"), ("present", True, "", False, ""),
+    ("present", False, "", False, "depends"), ("present", False, "", True, "depends")],
+    ids=["no firewall", "rules live", "rules not live", "unfinished change", "another subnet saved",
+         "live rules the gate saves", "rules never saved", "off, rules never saved"])
+def test_the_question_before_the_switch_says_what_the_gate_will_decide(tmp_path, monkeypatch, firewall, live, saved,
+                                                                       off, says, profile):
+    """Silent where the switch goes on, else the gate's own refusal, whatever the AP profile's method and old subnet.
+    Where the gate saves the AP rules first, their apply decides, and the question says so."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall=firewall, live=live, profile=profile)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {"off": off})
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
+    if saved:
+        assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr=saved).ok
+    leaves, *warned = [line.strip() for line in svc.network_ap_now().details if "[warn]" in line]
+    assert "leaves the Wi-Fi" in leaves
+    if says == "depends":
+        assert len(warned) == 1 and "only if they are live" in warned[0]
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: svc.config().firewall.ap_cidr == cidr)   # applied
+        assert svc.network_ap_now(apply=True).ok
+        return
+    r = svc.network_ap_now(apply=True)
+    assert r.ok is (says == "") and warned == ([] if r.ok else [f"[warn] {r.summary}"])
+
+
 @pytest.mark.parametrize("applied", [None, {"off": True}])
 def test_an_unfinished_firewall_change_is_named_where_the_ap_rules_are(tmp_path, monkeypatch, applied):
     """Doctor, the Network panel and the question before the switch. What was applied before proves nothing."""
@@ -1627,8 +1656,9 @@ def test_an_unfinished_firewall_change_is_named_where_the_ap_rules_are(tmp_path,
     monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: applied)
     gap = svc.network_view()["ap_firewall"]
     assert (gap["saved"], gap["live"], gap["commands"]) == (False, False, svc._fw_apply_lines())
-    for shown in (gap["line"], *(" ".join(r.details) for r in (svc.doctor(), svc.network_ap_now()))):
+    for shown in (gap["line"], " ".join(svc.doctor().details)):
         assert "AP profile lhpc-ap" in shown and "not finished" in shown
+    assert "not finished" in " ".join(svc.network_ap_now().details)
 
 
 def _accepted(svc, ap):

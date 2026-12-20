@@ -908,9 +908,8 @@ class NetworkOpsMixin:
             if self._net_preferred().get("uuid"):
                 details.append("  [note] the preferred-network flag is CLEARED — the box "
                                "stays on its AP until you join a network again")
-            if (gap := self.ap_firewall_gap()) is not None and not gap["live"]:
-                details.append(f"  [warn] {gap['line']} — the switch goes on only with the "
-                               "firewall's AP rules live")
+            if ap is not None and (warning := ap_network.question_warning(self)):
+                details.append(f"  [warn] {warning}")
             return ActionResult(True, "Switch back to AP mode?", details=details)
         if not (self.network_supported() and self._network_authorized()):
             return ActionResult(False, "network controls are not available on this box")

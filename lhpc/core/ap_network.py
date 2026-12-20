@@ -157,6 +157,27 @@ def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
 
 
+def _saves_rules_first(svc, iface: str, cand: str) -> bool:
+    """The gate saves the AP rules before it decides. Off lets the AP's clients in without rules; switching on again
+    would cut them off, so they are saved then too."""
+    saved = svc.config().firewall.ap_cidr
+    return bool(svc._fw_integration_present() and iface and (not saved or (
+        saved == cand and ((svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand)))))
+
+
+def question_warning(svc) -> str:
+    """What the question before the switch to AP warns of: the refusal the gate would give, "" when it lets the switch go
+    on. Where the gate saves the AP rules first, only their apply decides, so the question says what it depends on."""
+    refusal = firewall_refusal(svc)
+    if refusal is None:
+        return ""
+    iface, cand = _ap_interface(svc), str(ap_subnet.validate(effective(svc)))
+    if not _saves_rules_first(svc, iface, cand):
+        return refusal.summary
+    return "" if svc._fw_ap_live(iface, cand) else ("the firewall's AP rules are not live: the switch saves them and "
+                                                    "goes on only if they are live then")
+
+
 def firewall_refusal(svc) -> ActionResult | None:
     """None when the firewall lets a switch to AP on the set subnet go on, else the refusal. The one decision for both
     checks, the start gate and the last look before the switch; the AP profile's method does not matter."""
@@ -200,12 +221,9 @@ def ap_start_gate(svc) -> ActionResult | None:
                                    "is unknown", data={"reason": "config-unreadable"})
     net = ap_subnet.validate(cfg.network.ap_cidr)
     cand = str(net)
-    if svc._fw_integration_present() and (iface := _ap_interface(svc)):
-        # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
-        off = (svc._fw_applied_candidate() or {}).get("off")
-        if ((not cfg.firewall.ap_cidr or (cfg.firewall.ap_cidr == cand and (off or svc._fw_ap_live(iface, cand))))
-                and (refused := save_ap_rules(svc, iface, cand)) is not None):
-            return refused
+    iface = _ap_interface(svc)
+    if _saves_rules_first(svc, iface, cand) and (refused := save_ap_rules(svc, iface, cand)) is not None:
+        return refused
     if (refused := firewall_refusal(svc)) is not None:
         return refused
     rc, _out, err = svc._nmcli(["connection", "modify", svc.AP_PROFILE, "ipv4.addresses", ap_subnet.ap_address(net)])
