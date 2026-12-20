@@ -11,7 +11,7 @@ import socket
 import time
 
 from . import firewall as _fw
-from . import runtime_fs
+from . import open_ports, runtime_fs
 from .paths import PathContainmentError
 
 _ANSWER_WAIT_S = 15.0      # the helper waits up to 10 s for its lock; nginx gives a web request 60 s
@@ -135,10 +135,11 @@ def _locked(svc, background, end) -> None:
 
 def _kept_ports_in_use(svc, record) -> bool:
     """A port the transition keeps open or blocked still has a listener others can reach, or that cannot be told
-    (a UDP port, an unreadable record or socket table)."""
+    (a UDP port, an unreadable record or socket table). A blocked SSH port does not count: the block would stay for sshd."""
     try:
         live = svc._system.procfs.tcp_listeners()
-        kept = record["old_allow"] + record["old_drop"]
+        ssh = open_ports.ssh_ports(svc.config().firewall, svc._system.etc_root)
+        kept = record["old_allow"] + [e for e in record["old_drop"] if e["proto"] != "tcp" or e["port"] not in ssh]
         return not live or any(                    # an unreadable table answers [] too
             e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc) for sc in svc.listener_scopes(e["port"], live))
             for e in kept)

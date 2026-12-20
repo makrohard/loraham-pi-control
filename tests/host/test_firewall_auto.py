@@ -839,7 +839,7 @@ def _kiss_on(box, port):
 
 
 def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_without_the_command(box, monkeypatch, capsys):
-    """Case 3. Root's helper takes the settings; when the stack leaves the port again, the port stays blocked."""
+    """Case 3. Root's helper takes the settings; when the stack leaves the port again, it is blocked for one pass."""
     monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
     box.listen(2222)
     ssh = {"name": "SSH 2222", "port": "2222", "proto": "tcp", "from": "anywhere", "on": True}
@@ -855,8 +855,10 @@ def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_witho
     assert _applied(box) and box.refusal() == "" and _kiss_on(box, 2222) and 2222 not in box.blocked()
     assert cli.main([*port, "8001"]) == 0
     box.go(background=True)
-    box.go(background=True)                                                    # sshd still listens there: kept
-    assert _applied(box) and 2222 in box.blocked()
+    assert 2222 in box.blocked()                                               # kept for one pass
+    box.go(background=True)                                                    # though sshd still listens there
+    assert _applied(box) and 2222 not in box.blocked() and not box.snapshot()["transitional"]
+    assert box.refusal() == "" and {e["port"] for e in box.snapshot()["candidate"]["extra_allow"]} == {22, 2222}
 
 
 # --- the end of a transition ----------------------------------------------------------------------------------
