@@ -224,6 +224,7 @@ def test_a_late_report_does_not_give_gpsd_another_five_seconds(tmp_path, monkeyp
 
         def recv(self, size):
             if len(waits) > 1:
+                now[0] += waits[-1]
                 raise TimeoutError
             now[0] += 4
             return b'{"class":"TPV"}\n'
