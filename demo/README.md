@@ -31,7 +31,7 @@ wheel or image and does not import `testlab/`; it only loads the lhpc wheel into
 ## How it works
 
 - Pyodide loads the lhpc wheel and its dependencies (Flask, Jinja, cryptography). The
-  demo installs `fcntl` and `grp` shims (`lhpc_demo/shims.py`) before importing lhpc.
+  demo installs shims for `fcntl`, `grp` and IPv6 addresses in `socket` (`lhpc_demo/shims.py`) before importing lhpc.
 - `lhpc_demo.DemoService(ControllerService)` overrides the state predicates
   (`is_installed`/`is_built`/`stack_running`) to read an in-memory model and the lifecycle
   actions to flip it, so the real dashboard/apps render logic shows simulated state without

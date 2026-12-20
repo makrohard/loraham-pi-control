@@ -35,7 +35,16 @@ def install() -> None:
     # firewall settings. On a Python with IPv6 the real functions stay.
     if not socket.has_ipv6:
         pton, ntop = socket.inet_pton, socket.inet_ntop
-        socket.inet_pton = lambda family, text: (
-            ipaddress.IPv6Address(text).packed if family == socket.AF_INET6 else pton(family, text))
+
+        def _inet_pton(family, text):
+            if family != socket.AF_INET6:
+                return pton(family, text)
+            try:
+                if "%" not in text:                  # a zone (fe80::1%wlan0) is no address for the real function
+                    return ipaddress.IPv6Address(text).packed
+            except ipaddress.AddressValueError:
+                pass
+            raise OSError("illegal IP address string passed to inet_pton")
+        socket.inet_pton = _inet_pton
         socket.inet_ntop = lambda family, packed: (
             str(ipaddress.IPv6Address(packed)) if family == socket.AF_INET6 else ntop(family, packed))

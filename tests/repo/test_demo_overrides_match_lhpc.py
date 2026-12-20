@@ -2,7 +2,7 @@
 that lacks it breaks the demo at run time only (a TypeError in the browser), never at import. Test 1 is the generic
 guard: every method of a demo class that overrides an `lhpc.*` method takes all of the parent's parameter names (or
 **kwargs). Test 2 runs the real public caller, `install_dep_gate`, for every demo stack; test 3 opens every demo stack's
-System dependencies menu page and Install › Dependencies through the demo app; the last one reads Home's port rows.
+System dependencies menu page and Install › Dependencies through the demo app; then Home's port rows, the IPv6 shim.
 
 Importing the demo sets LHPC_FW_PATH_PREFIX and installs its shims at import (demo/lhpc_demo/app.py), so all demo
 imports run in ONE child interpreter per module, with its own runtime root, HOME and TMPDIR: this test process changes
@@ -154,3 +154,28 @@ def test_the_demo_dependency_folds_count_their_rows_and_none_is_urgent(scan):
 def test_a_running_demo_stacks_port_is_its_own(scan):
     assert "kiss" in [sid for sid, _unknown, _foreign in scan["ports"]]
     assert [p for p in scan["ports"] if p[1] or p[2]] == []
+
+
+_SHIM_CHILD = r'''
+import socket, sys
+real = socket.inet_pton
+socket.has_ipv6 = False                          # as in the browser's Python
+from lhpc_demo import shims
+shims.install()
+assert socket.inet_pton is not real
+for text in sys.argv[1:]:
+    answers = []
+    for pton in (real, socket.inet_pton):
+        try:
+            answers.append(pton(socket.AF_INET6, text))
+        except OSError:
+            answers.append("refused")
+    assert answers[0] == answers[1], (text, answers)
+assert socket.inet_pton(socket.AF_INET, "192.0.2.1") == real(socket.AF_INET, "192.0.2.1")
+'''
+
+
+def test_the_browsers_ipv6_shim_reads_and_refuses_what_the_real_function_does():
+    r = subprocess.run([sys.executable, "-B", "-c", _SHIM_CHILD, "::", "2001:db8::1", "::xyz", "fe80::1%wlan0", ""],
+                       capture_output=True, text=True, timeout=60, cwd=REPO / "demo")
+    assert r.returncode == 0, r.stderr

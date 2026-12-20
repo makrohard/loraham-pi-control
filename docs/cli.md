@@ -311,7 +311,7 @@ row's **Firewall** panel on the Apps page.
 ```
 lhpc firewall                 # status: mode + Config/Boot/Live dimensions, who applies changes, foreign-table note
 lhpc firewall on|off          # off: LHPC no longer filters incoming connections; the settings are kept
-lhpc firewall --script        # print the apply script (run it yourself with sudo)
+lhpc firewall --script        # write and print the apply script (run it yourself with sudo)
 lhpc firewall --reset-script  # print the reset script (removes only lhpc-owned artifacts)
 
 # policy (omitted flag = unchanged)

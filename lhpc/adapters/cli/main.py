@@ -939,7 +939,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw = sub.add_parser("firewall",
                           help="Managed firewall status, policy settings + the apply/reset scripts")
     p_fw.add_argument("--script", action="store_true",
-                      help="Print the apply script to stdout (run it yourself with sudo)")
+                      help="Write the apply script and print it to stdout (run it yourself with sudo)")
     p_fw.add_argument("--reset-script", action="store_true",
                       help="Print the reset script to stdout")
     # POLICY settings — the same fields the console's firewall panel writes, so a headless box is

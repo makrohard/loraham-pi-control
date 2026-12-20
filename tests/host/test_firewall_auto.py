@@ -398,6 +398,21 @@ def test_the_line_names_the_apply_command_only_while_its_script_holds_the_settin
     assert _line(box) == "Not applied automatically: the live rules are not verified. Run the apply command."
 
 
+def test_every_state_says_so_while_the_script_is_old(quiet):
+    """The page shows the apply command in every state, so the warning stands beside "applied" and "not applied yet" too."""
+    with quiet.serving():
+        assert _line(quiet) == f"LHPC applies changes itself. {auto.OLD_SCRIPT}"                # no script yet
+        quiet.go(background=True)
+        assert _line(quiet) == "LHPC applies changes itself."
+    with quiet.serving(lambda conn: conn.makefile("rb").read()):                                # a helper that answers nothing
+        quiet.radios((R1, R2, R3))
+        assert _line(quiet) == f"Not applied yet: LHPC asks for it in its next maintenance pass. {auto.OLD_SCRIPT}"
+        quiet.go(background=True)
+        assert _line(quiet) == "Not applied yet: LHPC asks for it in its next maintenance pass."
+        quiet.radios((R1, R2))                                                  # the applied settings again, its script is not
+        assert _line(quiet) == f"LHPC applies changes itself. {auto.OLD_SCRIPT}"
+
+
 def _moved(box, *listening):
     box.console(9443)
     box.go()
@@ -620,6 +635,7 @@ def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
 
 
 def test_a_drift_with_nothing_saved_asks_for_nothing(box):
+    box.go(background=True)                                                     # it writes the script
     assert _line(box) == "LHPC applies changes itself."
     box.nft.loaded = None
     box.check()
@@ -645,7 +661,8 @@ def test_settings_the_firewall_cannot_be_built_from_are_not_asked_for(box, monke
     monkeypatch.setattr(ControllerService, "firewall_candidate", broken)
     box.go()
     assert box.asked == [] and box.refusal() == ""
-    assert _line(box).endswith("saved settings: no such mode. Fix that first; until then LHPC applies no change.")
+    assert _line(box).endswith("saved settings: no such mode. Fix that first; until then LHPC applies no change. "
+                               "Do not run the apply command.")
 
 
 @pytest.mark.parametrize("name", ["firewall-auto.json", "locks/firewall-auto.lock"])
@@ -892,6 +909,8 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
     assert auto.refusal_note(box.svc(), box.status()) == ""                       # no start waits for a cleanup
     assert _line(box) == (f"Old openings are not removed automatically: {box.refusal()}. Run the cleanup command on "
                           "the Firewall page.")                                   # the apply command would keep them
+    (box.root / "config/files/firewall/firewall-apply.sh").unlink()
+    assert _line(box).endswith(f"Run the cleanup command on the Firewall page. {auto.OLD_SCRIPT}")
     box.nft.sshd = SSHD_22
     box.go()
     assert not box.snapshot()["transitional"] and box.refusal() == ""
@@ -915,7 +934,7 @@ def test_the_page_says_who_applies_a_change(quiet):
     with quiet.serving(lambda conn: conn.makefile("rb").read()):                # no answer is no refusal
         quiet.radios((R1, R2, R3))
         quiet.go()
-        # the saved script may be an older one until that pass (a radio was saved): no word of the apply command
+        # that pass wrote the script: no word of the apply command
         assert _line(quiet) == "Not applied yet: LHPC asks for it in its next maintenance pass."
 
 

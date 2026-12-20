@@ -52,9 +52,9 @@ them by default, and the web UI's sanctioned path is its mTLS-gated
 ## The managed firewall: one command
 
 On the **Apps** page, open the controller row's **Firewall** panel (the Home page's Firewall
-line links there; CLI: `lhpc firewall`). Pick a mode, tick any direct-access exceptions, then run
-the two shown commands once — the root script, then the Webserver Apply that activates the listeners
-the firewall was gating:
+line links there; CLI: `lhpc firewall`). Pick a mode and tick any direct-access exceptions. Unless the
+panel or `lhpc firewall` says not to run the apply command, run the two shown commands once — the root
+script, then the Webserver Apply that activates the listeners the firewall was gating:
 
 ```bash
 sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh

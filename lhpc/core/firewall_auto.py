@@ -166,7 +166,7 @@ def line(svc, st) -> str:
     """Who applies a change, for the Firewall page and `lhpc firewall`."""
     if error := st.get("settings_error"):
         return (f"LHPC cannot build the rules from the saved settings: {error}. Fix that first; until then LHPC "
-                "applies no change.")
+                "applies no change. Do not run the apply command.")
     text = _fw.render_apply_script(json.dumps(st.get("candidate"), sort_keys=True))
     held = script_holds(svc, svc._fw_script_paths()["firewall-apply.sh"], text)
     if not ready(svc):
@@ -175,12 +175,14 @@ def line(svc, st) -> str:
     if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
         why = "the live rules are not verified"
     if why and st.get("config_ok") and st.get("live_ok"):              # only the cleanup is left
-        return f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
-    if why:
-        return f"Not applied automatically: {why}. " + ("Run the apply command." if held else OLD_SCRIPT)
-    if not st.get("config_ok"):
-        return "Not applied yet: LHPC asks for it in its next maintenance pass."
-    return "LHPC applies changes itself."
+        text = f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
+    elif why:
+        text = f"Not applied automatically: {why}." + (" Run the apply command." if held else "")
+    elif not st.get("config_ok"):
+        text = "Not applied yet: LHPC asks for it in its next maintenance pass."
+    else:
+        text = "LHPC applies changes itself."
+    return text if held else f"{text} {OLD_SCRIPT}"          # the page shows the command in every state
 
 
 def refusal_note(svc, st) -> str:
