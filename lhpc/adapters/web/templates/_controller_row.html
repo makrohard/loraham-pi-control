@@ -41,7 +41,7 @@
           {% endif %}
           {% if ws_mon %}
           <div class="stackrow-wrap">
-            {% with mon = ws_mon, certs = ws_certs, modes = ws_modes, loopback = ws_loopback %}
+            {% with mon = ws_mon, certs = ws_certs, modes = ws_modes, p12_ok = ws_p12_allowed %}
               {% include "_webserver.html" %}
             {% endwith %}
           {{ page_actions('controller', 'webserver-row') }}

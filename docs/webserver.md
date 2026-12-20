@@ -106,10 +106,10 @@ Flags: [CLI](cli.md#webserver).
    lhpc webserver cert issue lhpc-laptop-<hostname>       # prints a ONE-TIME passphrase; record it
    lhpc webserver cert export lhpc-laptop-<hostname> ~/lhpc-laptop-<hostname>.p12   # encrypted, 0600
    ```
-   The label is what the device's certificate chooser shows; prefix it with `lhpc-` and end it with
-   the box's name, so a browser that knows two boxes tells their certificates apart. The console's
-   **Webserver and mTLS proxy → Certificates** panel offers **Download .p12** on a loopback
-   session only.
+   The label is what the device's certificate chooser shows; prefix it with `lhpc-` and end it
+   with the box's name, so a browser that knows two boxes tells their certificates apart. The
+   console's **Webserver and mTLS proxy → Certificates** panel offers **Download .p12** in a
+   browser on the box, and in a remote one that has a valid device certificate already.
 4. **Copy the bundle and the server CA to the remote machine**, one file per `scp` (the panel
    shows equivalent commands with the box's current address, fetching the `.p12` straight from
    `config/tls/exports/`; `ca.crt` is also a plain download there,
@@ -227,9 +227,16 @@ does not replace it, `tls-renew` then `apply` under a verified clock does. End d
 
 **Renew** stands in each active row of the client certificate table; *Reissue* on the web Doctor
 page opens the same page. It asks for a confirmation, then the answer shows the new passphrase
-once. From a loopback client the same answer holds the `.p12`: the old certificate may stop working
-immediately, so save both before you leave the page. If the answer never arrives (the Wi-Fi drops),
-run `lhpc webserver cert reissue <label>` in a shell on the box.
+once. Where this browser may download it, the same answer holds the `.p12`: the old certificate
+may stop working immediately, so save both before you leave the page. If the answer never arrives (the
+Wi-Fi drops), run `lhpc webserver cert reissue <label>` in a shell on the box.
+
+**Who can download a `.p12` in the console:** a browser on the box, and a remote one whose device
+certificate nginx has verified. In `no-auth` mode no remote browser can; it still sees the
+passphrase of a certificate it issues or renews. So a browser with a valid device certificate can
+issue certificates and download their bundles: whoever controls it can take away a key that works
+until you revoke it. After an incident revoke that browser's certificate and every other one you
+did not issue or renew yourself, also under a name you know.
 
 ### The clock gate
 

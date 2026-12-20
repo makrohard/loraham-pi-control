@@ -2,7 +2,7 @@
 {# Controller-owned Webserver console, rendered INLINE in the /stacks controller row. Same shape as the
    per-stack panels: status pills in the summary, a Settings section (one "Apply" that saves + validates +
    reloads; remote exposure is just bind=0.0.0.0 + CIDRs + the typed confirmation), a Monitor section, and
-   the controller-only Certificates section. Requires: mon, modes, certs, loopback. GET is read-only. #}
+   the controller-only Certificates section. Requires: mon, modes, certs, p12_ok. GET is read-only. #}
 {% from "_macros.html" import webserver_pills %}
 <details class="advcfg ws-comp" id="webserver-row">
   <summary>Webserver and mTLS proxy

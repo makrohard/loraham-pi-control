@@ -107,7 +107,7 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
 
 
 def peer_is_loopback() -> bool:
-    """Loopback-vs-remote decision for loopback-only actions (e.g. a new `.p12` download).
+    """Whether this request comes from the box itself (the loopback half of `p12_allowed`, and local addresses).
 
     Behind nginx, trusts ONLY the nginx-set `X-LHPC-Peer` header — nginx strips any
     client-supplied copy and sets it from the real `$remote_addr`. When the header is absent the
@@ -117,6 +117,15 @@ def peer_is_loopback() -> bool:
     from flask import request
     hdr = request.headers.get("X-LHPC-Peer", "")
     return hdr == "loopback" if hdr else request.remote_addr in _LOOPBACK_HOSTS
+
+
+def p12_allowed() -> bool:
+    """Whether this browser may download a client certificate's bundle (it holds a private key): on the box itself, or
+    remote with a client certificate nginx verified. nginx sets both headers and drops a client's own; remote clients
+    reach the app through it only. Without authentication, and over plain HTTP, a remote browser never may."""
+    from flask import request
+    return peer_is_loopback() or (request.headers.get("X-LHPC-Peer") == "remote"
+                                  and request.headers.get("X-LHPC-Client-Verify") == "SUCCESS")
 
 
 def served_via_nginx() -> bool:
@@ -1571,7 +1580,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             "observed_conflicts": service.observed_conflicts(snapshot),   # band-aware
             "controller": service.controller_status(),
             "ws_mon": _ws, "ws_certs": (_ws or {}).get("pki", {}).get("clients", []),
-            "ws_modes": list(_WS_MODES), "ws_loopback": peer_is_loopback(),
+            "ws_modes": list(_WS_MODES), "ws_p12_allowed": p12_allowed(),
             "firewall_view": _firewall_view_safe(service, fw_status),
             "st": service.self_update_status(), "jobs": service.active_jobs(),
             "updater": service.updater_integration(),
@@ -1584,7 +1593,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # fallback when the box cannot name its address (e.g. a browser reaching it by
             # hostname would otherwise put that hostname into an scp command that only works
             # where the name resolves). Linux-PC-host assumption by design; the .p12 command
-            # is the sanctioned REMOTE path (the browser download stays loopback-only). These
+            # is the remote path for a browser that may not download (p12_allowed). These
             # are operator conveniences (SSH user + paths for a box the operator already owns),
             # not secret material, so they render in every serving mode — the scp still needs
             # the operator's own SSH credentials to run, and only ACTIVE certs are listed.
@@ -3803,10 +3812,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 # The passphrase never enters the (readable) session cookie: a one-shot slot, the
                 # redirect carries only its nonce, the next page shows it once.
                 flash(f"{r.summary}. The one-time passphrase is shown below; record it now.", "ok")
-                if peer_is_loopback():
-                    flash("Bundle ready — download it now from this loopback session.", "info")
+                if p12_allowed():
+                    flash("Bundle ready: download it now.", "info")
                 else:
-                    flash("Bundle created; it can be downloaded only from a loopback session.", "warn")
+                    flash("Bundle created. This browser showed no valid device certificate, so it cannot download it: "
+                          "use the fetch command, or a browser on the box.", "warn")
                 return redirect(url_for("stacks_overview", pw=_passphrases.put(pw)) + "#webserver-row")
             flash(r.summary, "err")
         elif op == "reissue":
@@ -3836,7 +3846,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             pw = _secrets.token_urlsafe(18)         # one-time; only in this answer, never persisted/logged
             res = service.webserver_cert_reissue(label, pw, _accept_unverified_clock(), old_serial=serial)
             if res.data.get("bundle_created"):      # also with a failed proxy reload: the new certificate exists
-                allowed = peer_is_loopback()
+                allowed = p12_allowed()
                 blob = service.webserver_cert_export_bytes(label) if allowed else None
                 mine = blob and _hashlib.sha256(blob).hexdigest() == res.data["export_sha256"]
                 return render_template("cert_renew.html", label=label, res=res, pw=pw, allowed=allowed,
@@ -3850,9 +3860,9 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.route("/webserver/ca.crt")
     def webserver_ca_download():
-        # The server CA CERTIFICATE is public material (no key), so no loopback gate — the
+        # The server CA CERTIFICATE is public material (no key), so everybody may load it — the
         # risk profile is trust-on-first-use, same as the scp path. This is also the import
-        # path a phone can use. The .p12 below stays loopback-only: that one holds a key.
+        # path a phone can use. The .p12 below holds a key: p12_allowed.
         blob = service.webserver_server_ca_bytes()
         if not blob:
             abort(404)
@@ -3863,8 +3873,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.route("/webserver/cert/<label>/download")
     def webserver_cert_download(label):
-        # LOOPBACK-ONLY: a remotely-authenticated browser must never pull a new private key.
-        if not peer_is_loopback():
+        # A private key: the box itself, or a browser with a verified client certificate.
+        if not p12_allowed():
             abort(403)
         try:
             blob = service.webserver_cert_export_bytes(label)

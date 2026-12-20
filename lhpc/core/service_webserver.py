@@ -1685,7 +1685,7 @@ class WebserverOpsMixin:
             return None
 
     def webserver_cert_export_bytes(self, label) -> bytes | None:
-        """The `.p12` bytes of an active label, or None. A web route must allow only a loopback peer."""
+        """The `.p12` bytes of an active label, or None. A web route asks `p12_allowed` first."""
         return _pki.read_export(self._paths, label)
 
     @staticmethod

@@ -1699,38 +1699,6 @@ def test_expose_requires_confirmation(tmp_path, web, csrf):
     assert svc.config().webserver.remote_exposed is False
 
 
-@pytest.mark.contract
-@pytest.mark.safety("exposure-fail-closed")
-def test_p12_download_is_loopback_only(tmp_path, web, csrf):
-    c, svc = _app_svc(web, tmp_path)
-    tok = csrf(c)
-    assert svc.webserver_init().ok
-    c.post("/webserver/cert", data={"_csrf": tok, "op": "issue", "label": "laptop"})
-    # remote peer (nginx-set header) -> refused
-    assert c.get("/webserver/cert/laptop/download",
-                 headers={"X-LHPC-Peer": "remote"}).status_code == 403
-    # loopback (no nginx header) -> served as a pkcs12 attachment
-    r = c.get("/webserver/cert/laptop/download")
-    assert r.status_code == 200 and r.mimetype == "application/x-pkcs12"
-    assert r.headers["Content-Disposition"].endswith('laptop.p12"')
-
-
-@pytest.mark.contract
-@pytest.mark.safety("exposure-fail-closed")
-def test_without_the_nginx_header_only_a_loopback_socket_peer_is_loopback(tmp_path, web, csrf):
-    # Bare TCP mode (no nginx, no X-LHPC-Peer): the socket's own peer address decides, never
-    # the header's absence alone.
-    c, svc = _app_svc(web, tmp_path)
-    tok = csrf(c)
-    assert svc.webserver_init().ok
-    c.post("/webserver/cert", data={"_csrf": tok, "op": "issue", "label": "laptop"})
-    far = c.get("/webserver/cert/laptop/download", environ_base={"REMOTE_ADDR": "203.0.113.5"})
-    assert far.status_code == 403
-    for near in ("127.0.0.1", "::1"):
-        assert c.get("/webserver/cert/laptop/download",
-                     environ_base={"REMOTE_ADDR": near}).status_code == 200
-
-
 # ---- Renew: the confirm page, and one answer with the password and the file --------------------
 @pytest.fixture
 def renew(tmp_path, web, csrf, monkeypatch):
@@ -1749,8 +1717,8 @@ class _Renew:
     def states(self):
         return [(c["serial"], c["state"]) for c in self.svc.webserver_cert_list().data["certs"]]
 
-    def post(self, headers=None, **form):
-        r = self.client.post("/webserver/cert", headers=headers or {}, data={
+    def post(self, headers=None, environ=None, **form):
+        r = self.client.post("/webserver/cert", headers=headers or {}, environ_base=environ or {}, data={
             "_csrf": self.csrf(self.client), "op": "reissue", "label": "laptop", **form})
         assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
         self.html = r.get_data(as_text=True)
@@ -1785,6 +1753,59 @@ def _file_links(doc):
 
 def _says(doc):
     return doc.by_id("renew-result").text
+
+
+_FAR = {"REMOTE_ADDR": "203.0.113.5"}
+
+
+@pytest.mark.contract
+@pytest.mark.safety("exposure-fail-closed")
+@pytest.mark.parametrize("headers, environ, allowed", [
+    ({"X-LHPC-Peer": "remote", "X-LHPC-Client-Verify": "SUCCESS"}, {}, True),
+    ({"X-LHPC-Peer": "remote", "X-LHPC-Client-Verify": "NONE"}, {}, False),
+    ({"X-LHPC-Peer": "remote", "X-LHPC-Client-Verify": "FAILED:certificate has expired"}, {}, False),
+    ({"X-LHPC-Peer": "remote", "X-LHPC-Client-Verify": ""}, {}, False),                # plain HTTP
+    ({"X-LHPC-Peer": "remote"}, {}, False),
+    ({"X-LHPC-Client-Verify": "SUCCESS"}, _FAR, False),                                # not through nginx
+    ({"X-LHPC-Peer": "loopback", "X-LHPC-Client-Verify": "NONE"}, {}, True),
+    ({}, {}, True),
+], ids=["remote-verified", "remote-no-certificate", "remote-refused-certificate", "remote-plain-http",
+        "remote-no-verdict", "far-socket-claims-it", "on-the-box", "on-the-box-without-nginx"])
+def test_a_p12_goes_to_the_box_itself_and_to_a_browser_with_a_verified_certificate(renew, headers, environ, allowed):
+    """One rule in every place that offers the file: the download, the table, the issue's text and the renewal."""
+    def get(path):
+        return renew.client.get(path, headers=headers, environ_base=environ)
+    r = get("/webserver/cert/laptop/download")
+    assert r.status_code == (200 if allowed else 403)
+    if allowed:
+        assert r.mimetype == "application/x-pkcs12" and r.headers["Cache-Control"] == "no-store"
+        assert r.headers["Content-Disposition"].endswith('laptop.p12"')
+    doc = parse(get("/stacks").get_data(as_text=True))
+    assert bool(doc.find("a", href="/webserver/cert/laptop/download")) is allowed
+    assert doc.by_id("ws-issue-label") and ("showed no valid device certificate" in doc.text) is not allowed
+    r = renew.client.post("/webserver/cert", headers=headers, environ_base=environ, data={
+        "_csrf": renew.csrf(renew.client), "op": "issue", "label": "phone", "accept_unverified_clock": "1"})
+    issued = parse(get(r.headers["Location"]).get_data(as_text=True))
+    assert issued.by_id("one-time-passphrase") and ("Bundle ready: download it now." in issued.text) is allowed
+    assert ("Bundle created. This browser showed no valid" in issued.text) is not allowed
+    doc = renew.confirm(headers=headers, environ=environ)
+    assert _password(doc) and bool(_file_links(doc)) is allowed
+
+
+@pytest.mark.contract
+@pytest.mark.safety("exposure-fail-closed")
+def test_without_the_nginx_header_only_a_loopback_socket_peer_is_loopback(tmp_path, web, csrf):
+    # Bare TCP mode (no nginx, no X-LHPC-Peer): the socket's own peer address decides, never
+    # the header's absence alone.
+    c, svc = _app_svc(web, tmp_path)
+    tok = csrf(c)
+    assert svc.webserver_init().ok
+    c.post("/webserver/cert", data={"_csrf": tok, "op": "issue", "label": "laptop"})
+    far = c.get("/webserver/cert/laptop/download", environ_base={"REMOTE_ADDR": "203.0.113.5"})
+    assert far.status_code == 403
+    for near in ("127.0.0.1", "::1"):
+        assert c.get("/webserver/cert/laptop/download",
+                     environ_base={"REMOTE_ADDR": near}).status_code == 200
 
 
 def test_only_an_active_certificates_row_offers_renew(renew):
@@ -2281,7 +2302,7 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     import types
     seen = []
     fake = types.ModuleType("waitress")
-    fake.serve = lambda app, **kw: seen.append((tempfile.gettempdir(), kw["unix_socket"]))
+    fake.serve = lambda app, **kw: seen.append((tempfile.gettempdir(), kw))
     monkeypatch.setitem(sys.modules, "waitress", fake)
     monkeypatch.setattr(tempfile, "tempdir", None)            # restored after the test
     monkeypatch.setattr(threading.Thread, "start", lambda self: None)   # no watch loops
@@ -2290,7 +2311,10 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     (tmp_path / "config").mkdir()
     (tmp_path / "state" / "locks").mkdir(parents=True)
     assert run_server(socket=True) == 0
-    assert seen == [(str(tmp_path / "state"), str(tmp_path / "state" / "run" / "lhpc-web.sock"))]
+    ((tempdir, kw),) = seen
+    assert (tempdir, kw["unix_socket"]) == (str(tmp_path / "state"), str(tmp_path / "state" / "run" / "lhpc-web.sock"))
+    # Only LHPC's user reaches the app, nginx for everybody else: the app trusts the headers nginx sets
+    assert kw["unix_socket_perms"] == "600" and not {"host", "port", "listen"} & set(kw)
 
 
 def _svc_webserver_service(tmp_path: Path, fake: FakeSystem | None = None) -> ControllerService:
@@ -2903,7 +2927,7 @@ def test_certificates_section_renders_the_fetch_boxes(tmp_path, monkeypatch, web
     (tmp_path / "config" / "tls" / "exports" / "handy.p12").unlink()
     bare = web(service_factory=lambda: svc).get(
         "/stacks", headers={"X-LHPC-Peer": "remote"}).get_data(as_text=True)
-    assert "No stored" in bare and "reissue" in bare
+    assert "No stored" in bare and "Renew" in bare
 
 
 def test_fetch_commands_render_in_every_serving_mode(tmp_path, monkeypatch, web):
@@ -2951,8 +2975,8 @@ def test_fetch_commands_render_in_every_serving_mode(tmp_path, monkeypatch, web)
 
 
 def test_server_ca_download_is_public_and_keyless(tmp_path, web):
-    """The CA certificate download: public material, so no loopback gate (unlike the .p12,
-    which holds a private key and stays loopback-only); 404 when no PKI exists; the served
+    """The CA certificate download: public material, so for everybody (unlike the .p12,
+    which holds a private key); 404 when no PKI exists; the served
     bytes are exactly the PEM on disk and carry a download disposition."""
     from lhpc.core.paths import Paths
     from lhpc.core.probes.backends import FakeSystem

@@ -15,7 +15,8 @@
 - Apps › LoRaHAM Pi Control › Time shows what sets the clock, switches NTP/GPS on or off and sets the time by hand.
   On an installed box, run once the command the page shows to get the buttons.
 - GPS: LHPC's feed no longer stays stale after the clock has gone back.
-- The web console clears a stuck update and renews a client certificate (**Renew** in the certificate table).
+- The web console clears a stuck update and renews a client certificate (**Renew** in the certificate table), and a
+  remote browser with a valid client certificate can download the `.p12` files.
 - The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
 
 ## 0.16.15

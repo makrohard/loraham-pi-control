@@ -25,8 +25,8 @@
       <p class="depnote depnote-bad">The file is not available here: renew again, or run
         <code>lhpc webserver cert reissue {{ label }}</code> on the box.</p>
       {% else %}
-      <p class="depnote depnote-warn">This browser cannot download the file: use the fetch command in the client
-        certificate table, or a browser on the box.</p>
+      <p class="depnote depnote-warn">This browser showed no valid device certificate, so it cannot download the
+        file: use the fetch command in the client certificate table, or a browser on the box.</p>
       {% endif %}
       <p><a class="btnlink" href="{{ back }}">Back to the certificates</a></p>
       {% elif again %}

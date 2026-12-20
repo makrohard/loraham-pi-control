@@ -191,7 +191,7 @@ def controller_menus(ctx: dict) -> list[Submenu]:
         add("controller-network", "controller-row", "Network", "_network.html")
     if ctx.get("ws_mon"):
         ws = {"mon": ctx["ws_mon"], "certs": ctx["ws_certs"], "modes": ctx["ws_modes"],
-              "loopback": ctx["ws_loopback"]}
+              "p12_ok": ctx["ws_p12_allowed"]}
         add("webserver-row", "controller-row", "Webserver and mTLS proxy", "_webserver.html", **ws)
         add("webserver-row--lhpc-webgui", "webserver-row", "LHPC Webserver", "_ws_console.html", **ws)
         add("ws-stackwebs", "webserver-row", "Web Proxies All Stacks", "_ws_stackwebs.html", **ws)
