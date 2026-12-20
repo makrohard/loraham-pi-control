@@ -4,6 +4,12 @@
 (reticulum-rnode-test-2026-09-24): the start leg raises the run order only. The restart now
 captures the optional components that are up BEFORE its stop leg and starts them again by name.
 """
+import pytest
+import radios_fixture
+
+from lhpc.core import instances, radios
+from lhpc.core.commands import Instance
+from lhpc.core.config import update_stack_config
 from lhpc.core.service_base import ActionResult
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -27,7 +33,7 @@ def _isolate(monkeypatch, svc, optional_up):
     # the stack start brought back on its own — nothing, so every captured optional is re-raised
     seq = [list(optional_up), []]
     monkeypatch.setattr(T, "_running_optional_components",
-                        lambda self, t: seq.pop(0) if seq else [])
+                        lambda self, t, inst=None: seq.pop(0) if seq else [])
     calls = []
     monkeypatch.setattr(T, "stop", lambda self, t, **k: (calls.append(("stop", t)),
                                                           ActionResult(True, "stopped"))[1])
@@ -74,7 +80,7 @@ def test_restart_reraises_only_what_the_stack_start_did_not_bring_back(tmp_path,
     calls = _isolate(monkeypatch, svc, ["meshchat", "sideband"])
     seq = [["meshchat", "sideband"], ["meshchat"]]       # before the stop / after the stack start
     monkeypatch.setattr(type(svc), "_running_optional_components",
-                        lambda self, t: seq.pop(0) if seq else [])
+                        lambda self, t, inst=None: seq.pop(0) if seq else [])
     res = svc.restart("reticulum", apply=True)
     assert res.ok, res.summary
     assert calls == [("stop", "reticulum"), ("start", "reticulum", ""),          # one band (868): none carried
@@ -99,7 +105,7 @@ def test_stack_start_already_brought_it_back_means_no_second_start(tmp_path, mon
     calls = _isolate(monkeypatch, svc, ["meshcore-webui"])
     T = type(svc)
     monkeypatch.setattr(T, "_running_optional_components",
-                        lambda self, t: ["meshcore-webui"])       # up before AND up after
+                        lambda self, t, inst=None: ["meshcore-webui"])       # up before AND up after
     res = svc.restart("meshcore", apply=True)
     assert res.ok
     assert [c[:2] for c in calls] == [("stop", "meshcore"), ("start", "meshcore")]
@@ -134,3 +140,49 @@ def test_the_real_helper_filters_planned_interactive_and_non_optional(tmp_path, 
     assert "meshchat" in got
     assert "nomadnet" not in got and "rns" not in got
     assert all(stack.component(c).optional and not stack.component(c).interactive for c in got)
+
+
+def _restart(svc, monkeypatch, sid, inst, ends):
+    """The applied restart of `sid` on `inst`, its stop leg ending what `ends` ends: the starts it made, [(target, rid)]."""
+    T, started = type(svc), []
+    monkeypatch.setattr(T, "stop", lambda self, t, **k: (ends(), ActionResult(True, "stopped"))[1])
+    monkeypatch.setattr(T, "start", lambda self, t, **k: (started.append((t, k["inst"].rid)), ActionResult(True, f"started {t}"))[1])
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    res = svc.restart(sid, apply=True, inst=inst)
+    assert res.ok, res.summary
+    return started
+
+
+@pytest.mark.parametrize("up_on, back", [(["r2"], True), (["r4"], False), (["r2", "r4"], True)],
+                         ids=["on its radio", "on another radio", "on both"])
+def test_a_restart_on_one_radio_brings_back_the_web_ui_of_that_radio(tmp_path, monkeypatch, up_on, back):
+    """MeshCore's web UI, started by name on 868 radios as real process rows: the restart of r2 plans, and starts again on r2,
+    the one that runs there; the one on r4 is none of its business."""
+    radios_fixture.write(tmp_path, (radios.Radio("r2", "high", "loraham", "868"),
+                                    radios.Radio("r4", "pine", "pinedio-usb-1262", "868", usb_port="1-1")))
+    paths, fake = Paths(runtime_root=tmp_path), FakeSystem()
+    for inst in (None, Instance("r2"), Instance("r4")):       # not ticked anywhere: a stack start alone never raises it
+        update_stack_config(paths, "meshcore", {"file_node_name": "TestNode", "autostart_meshcore-webui": "off"}, inst=inst)
+    svc = ControllerService(system=fake.system, paths=paths)
+    web = svc.stack("meshcore").component("meshcore-webui")
+    fake.cmdlines_data.update({4000 + n: [web.process.exec_path, "-m", "uvicorn", "app.main:app", "--port",
+                                          instances._token(svc, web, Instance(rid, band="868"), "868")[1]]
+                               for n, rid in enumerate(up_on)})
+    r2 = Instance("r2", band="868")
+    plan = svc.restart("meshcore", apply=False, inst=r2)
+    assert plan.ok and plan.data.get("optional_restarted", []) == ["meshcore-webui"] * back, plan.summary
+    started = _restart(svc, monkeypatch, "meshcore", r2, ends=lambda: back and fake.cmdlines_data.pop(4000))   # r4's stays
+    assert started == [("meshcore", "r2")] + [("meshcore-webui", "r2")] * back
+
+
+def test_a_restart_on_one_radio_brings_back_an_app_that_no_radio_claims(tmp_path, monkeypatch):
+    """MeshChat runs once per box: one started by hand carries no radio, and the node's restart brings it back too."""
+    radios_fixture.write(tmp_path, (radios.Radio("r2", "high", "loraham", "868"),))
+    seed_framing_driver(tmp_path)
+    r2, paths = Instance("r2", band="868"), Paths(runtime_root=tmp_path)
+    update_stack_config(paths, "reticulum", {"autostart_meshchat": "off"}, inst=r2)
+    fake = FakeSystem(cmdlines_data={4000: ["python", "meshchat.py", "--headless"]})
+    svc = ControllerService(system=fake.system, paths=paths)
+    assert svc.restart("reticulum", apply=False, inst=r2).data.get("optional_restarted") == ["meshchat"]
+    started = _restart(svc, monkeypatch, "reticulum", r2, ends=lambda: fake.cmdlines_data.pop(4000))
+    assert started == [("reticulum", "r2"), ("meshchat", "r2")]

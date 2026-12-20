@@ -29,6 +29,8 @@ Main features
 - Remove radio deletes all its data (settings, identities, logs) after a warning; its id is free again.
 - LoRaHAM daemon: its *Daemon radio parameters* page shows the values the radio reports, else the saved ones; *Apply*
   sends changes to the radio and saves nothing. The menu *Live radio settings* is gone.
+- Restarting a stack on one radio brings back the optional apps you started there by name; a daemon stop that a
+  running chat blocks names the process to end.
 
 ## 0.16.14
 

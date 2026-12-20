@@ -12,7 +12,6 @@ import radios_fixture
 from lhpc.core import config as cfgmod
 from lhpc.core import gps as gpsmod
 from lhpc.core import instances, radio_start, radios, reslock
-from lhpc.core.model import RunState
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -146,14 +145,12 @@ def test_a_start_claims_the_receiver_and_locks_the_sources_of_its_own_radios_tic
     assert claim not in r1 and source not in r1, r1
 
 
-def test_a_restart_brings_back_by_name_only_what_its_radio_does_not_tick(box, monkeypatch):
+def test_a_restart_brings_back_by_name_only_what_its_radio_does_not_tick(box, tmp_path, monkeypatch):
     svc = box()
     _tick(svc, "kiss", "r1", SERIAL)
-    snap = svc.build_snapshot()
-    for ss in snap.stacks:
-        for cid, st in ss.components.items():
-            st.run_state = RunState.RUNNING if cid in ("loraham-kiss-tnc", SERIAL) else RunState.STOPPED
-    monkeypatch.setattr(svc, "build_snapshot", lambda fresh=False: snap)
+    rows = {4000 + n: ["socat", "-d", "-d", f"PTY,link={tmp_path}/state/{rid}/loraham_kiss,raw,echo=0,waitslave,mode=666",
+                       f"TCP:127.0.0.1:{8000 + n}"] for n, rid in ((1, "r1"), (2, "r2"))}
+    monkeypatch.setattr(svc._system.procfs, "cmdlines", lambda: rows)
 
     def restarted(rid):
         return svc.run_action("restart", "kiss", inst=_inst(svc, f"kiss@{rid}"), apply=False).data.get("optional_restarted")

@@ -349,10 +349,7 @@ class StopOpsMixin:
                 results.append(cr)
                 own_results.append(cr)
                 details.append(f"  [blocked] {comp.id}: a dependent is still running — daemon left up")
-                # NAME what is still up, and how to end it. An interactive client (meshcore-cli,
-                # chat) is the operator's OWN process — LHPC never signals one it does not own —
-                # so "a dependent is still running" alone leaves nothing to act on. The stop
-                # BUTTON already reports this well; make the daemon-stop path just as readable.
+                # Name what is still up and how to end it: the line above alone leaves nothing to act on.
                 for hint in self._still_running_hints(blocked_deps):
                     details.append(f"    {hint}")
                 continue
@@ -653,10 +650,9 @@ class StopOpsMixin:
             return self._restart_preview(target, band, cascade, inst)
         # OPTIONAL components that are UP inside the stack (MeshChat beside rns, an optional
         # client started by name) come back after the restart: a stack start raises only the
-        # run order, so before 0.9.2 `lhpc stack restart reticulum` left a running MeshChat
-        # stopped (F-R3, reticulum-rnode-test-2026-09-24). Captured BEFORE the stop leg — after
-        # it nothing is running — and re-raised by name after the stack is back.
-        _optional_up = self._running_optional_components(target) if self.stack(target) else []
+        # run order. Captured BEFORE the stop leg, which ends them, and started again by name
+        # after the stack is back.
+        _optional_up = self._running_optional_components(target, inst) if self.stack(target) else []
         stopped = self.stop(target, apply=True, cascade=cascade, band=band, _operator=False, inst=inst, _node_rides=True)
         if not stopped.ok:
             # Strict transition: never start after an unverified/failed stop. Preserve
@@ -669,7 +665,7 @@ class StopOpsMixin:
         time.sleep(1.0)  # let sockets/locks release before re-starting
         res = self.start(target, apply=True, stop_owners=stop_owners, band=band,
                          position=position, position_note=position_note, _ensured=True, inst=inst)
-        return self._restore_optional(target, band, stopped, res, _optional_up)
+        return self._restore_optional(target, band, stopped, res, _optional_up, inst)
 
     def _restart_preflight(self, target: str, band: str, stop_owners: bool, cascade: bool,
                            apply: bool, inst=None):
@@ -750,10 +746,10 @@ class StopOpsMixin:
                             next_commands=[f"lhpc stack restart {instances.named(self, target, inst)} --yes"])
 
     def _restore_optional(self, target: str, band: str, stopped: ActionResult,
-                          res: ActionResult, optional_up: list[str]) -> ActionResult:
+                          res: ActionResult, optional_up: list[str], inst=None) -> ActionResult:
         """RESTORE, the restart's last leg: after a successful start, the OPTIONAL components
         that were up before the stop (`optional_up`) and that the start did not bring back
-        itself are started again by name; one that does not come back fails the restart. The
+        itself are started again by name, on `inst`'s radio; one that does not come back fails the restart. The
         result is the stop's details and rows followed by the start's (and the re-raised)."""
         ok, details, results = res.ok, [*stopped.details, *res.details], list(res.results)
         _reraised, _lost = [], []
@@ -761,9 +757,9 @@ class StopOpsMixin:
             # Start ONLY what the stack start did not bring back itself (an optional component
             # that is also in the run order — a GPS feed, a web UI — is up again already; a
             # second start() would answer "already healthy" and the report would lie).
-            _still_up = set(self._running_optional_components(target))
+            _still_up = set(self._running_optional_components(target, inst))
             for cid in [c for c in optional_up if c not in _still_up]:
-                r2 = self.start(cid, apply=True, band=band)
+                r2 = self.start(cid, apply=True, band=band, inst=inst)
                 (_reraised if r2.ok else _lost).append(cid)
                 details += [f"  [optional] {cid}: was running — "
                             + ("started again" if r2.ok else f"NOT back: {r2.summary}"),
@@ -791,8 +787,8 @@ class StopOpsMixin:
         return cascade or _daemon
 
     def _running_optional_components(self, target: str, inst=None) -> list[str]:
-        """Ids of the stack's OPTIONAL service components currently running/degraded that a stack
-        start does NOT raise on its own — so a restart must bring them back by name.
+        """Ids of the stack's OPTIONAL service components currently running/degraded (as `inst`, when given) that a
+        stack start does NOT raise on its own — so a restart must bring them back by name.
 
         Excluded on purpose: components in the stack's own run order (the start leg raises
         them); interactive components (an operator's terminal session — a start() by the
@@ -806,27 +802,31 @@ class StopOpsMixin:
                 return [c.id for c in s.components
                         if c.optional and c.run_argv and not c.interactive
                         and c.kind == ComponentKind.SERVICE and c.id not in planned
-                        and (st := ss.components.get(c.id)) is not None and st.run_state in UP_STATES]
+                        and (st := ss.components.get(c.id)) is not None and st.run_state in UP_STATES
+                        and instances.start_state(self, s.id, c, inst, getattr(inst, "band", ""), st.run_state) in UP_STATES]
         return []
 
-    def _still_running_hints(self, stack_ids) -> list[str]:
-        """`kill <pid> to stop <component>` for each component of `stack_ids` still up.
+    def _still_running_hints(self, deps) -> list[str]:
+        """`kill <pid> to stop <component>` for each component of `deps` still up: `<stack>@<rid>` names that radio's
+        own processes, a bare `<stack>` those no radio's instance claims. A process several radios share (the
+        Reticulum node) gets no line: its end would end them all. A component with no known pid is named without one.
 
-        These are the processes LHPC will not signal itself — an interactive client is started by
-        the operator in their own terminal and is not LHPC-owned, so the only honest advice is the
-        pid. Best-effort: a component whose pid is unknown is still named, without a kill line."""
+        LHPC never signals these itself: an interactive client runs in the operator's own terminal."""
         out: list[str] = []
         try:
-            snap = self.build_snapshot()
+            snap = {ss.stack.id: ss for ss in self.build_snapshot().stacks}
+            procs = instances.instance_processes(self, self._system.procfs.cmdlines())
         except Exception:
             return out
-        for ss in snap.stacks:
-            if ss.stack.id not in (stack_ids or ()):
-                continue
-            for cid, st in ss.components.items():
-                if st.run_state not in UP_STATES:
-                    continue
-                pids = [p for p in (getattr(st, "pids", None) or []) if p]
-                out.append(f"kill {pids[0]} to stop {cid}" if pids
-                           else f"{cid} is still running — stop it yourself")
+        users = {p: {r for _, r, _, q in procs if q == p} for *_, p in procs}
+        for dep in deps:
+            sid, _, rid = dep.partition("@")
+            for cid, st in snap[sid].components.items():
+                known = [p for p in (getattr(st, "pids", None) or []) if p]
+                pids = [p for s, _, c, p in procs if (s, c) == (sid, cid) and users[p] == {rid}] if rid else \
+                    [p for p in known if p not in users]
+                if pids:
+                    out.append(f"kill {pids[0]} to stop {cid}")
+                elif not rid and not known and st.run_state in UP_STATES:
+                    out.append(f"{cid} is still running — stop it yourself")
         return out

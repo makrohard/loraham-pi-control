@@ -1093,6 +1093,20 @@ def test_a_member_teardown_that_fails_leaves_the_daemon_up(box):
     res = _daemon_stop(box, "r4", apply=True)
     assert not res.ok and "  [blocked] loraham-daemon: a dependent is still running — daemon left up" in res.details
     assert len(_member(box, "r4")) == 1 and _intent(box, "r4") == "r2"
+    assert not any("kill" in d for d in res.details), res.details               # the node's process is r2's too
+
+
+@pytest.mark.parametrize("joined", [True, False])
+def test_a_node_stop_that_fails_names_its_process_only_when_no_other_radio_uses_it(box, monkeypatch, joined):
+    from lhpc.core.service_base import ActionResult
+    owner = _owner_on_daemon(box) if joined else _owner_up(box)
+    radios_fixture.reticulum_backend(box.root, ["r2"], "daemon")
+    real = ControllerService.stop
+    monkeypatch.setattr(ControllerService, "stop", lambda self, target, **k: real(self, target, **k)
+                        if target == "daemon" else ActionResult(False, "not verified stopped"))
+    res = _daemon_stop(box, "r2", apply=True)
+    assert not res.ok and _deps(res) == ["reticulum@r2"]
+    assert [d.strip() for d in res.details if "kill " in d] == ([] if joined else [f"kill {owner.pid} to stop rns"])
 
 
 def test_the_web_stop_of_a_members_daemon_names_the_member_and_what_it_does(box, web, csrf):

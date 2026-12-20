@@ -4,7 +4,9 @@ stop; restart/owner-stop/cascade propagate failures."""
 
 import pytest
 import launch_band_fixture
+import radios_fixture
 
+from lhpc.core import radio_start
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.services import ControllerService
 from lhpc.core.outcomes import CompResult, Outcome
@@ -273,31 +275,35 @@ def test_daemon_band_stop_orphans_only_that_bands_dependents(tmp_path, monkeypat
     assert set(svc.stop_dependents("daemon")) == {"kiss", "meshcore"}
 
 
-def test_blocked_daemon_stop_names_the_interactive_dependent_and_its_pid(tmp_path, monkeypatch):
-    # An interactive dependent (chat, meshcore-cli) is the operator's OWN process — LHPC never
-    # signals one it does not own — so "a dependent is still running" alone leaves nothing to act
-    # on. The hint existed but its input list was only populated on the AUTOMATIC-stop path, so it
-    # was empty for exactly the interactive case it was added for.
-    from lhpc.core.services import ControllerService
-    from lhpc.core.paths import Paths
-    from lhpc.core.model import RunState
-    svc = ControllerService(paths=Paths(runtime_root=tmp_path))
+def _chats(tmp_path, pids):
+    """A controller on box H's radios and chat processes as an operator starts them: {pid: rid}, "" = on no radio LHPC knows."""
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    rows = {pid: ["loraham_chat", *(["--data-socket", f"{tmp_path}/state/loraham/lora-{rid}.sock"] if rid else [])] for pid, rid in pids.items()}
+    return ControllerService(system=FakeSystem(cmdlines_data=rows).system, paths=Paths(runtime_root=tmp_path))
+
+
+@pytest.mark.parametrize("rid, pids, named", [
+    ("r1", {4001: "r1", 4003: "r3"}, [4001]), ("r3", {4001: "r1", 4003: "r3"}, [4003]),   # both radios are on 433
+    ("", {4001: "r1", 4003: "r3"}, [4001, 4003]),
+    ("r1", {4003: "r3", 4009: ""}, [4009]),                                              # it may use r1's daemon
+], ids=["r1", "r3", "the whole daemon", "on an unknown radio"])
+def test_a_daemon_stop_blocked_by_an_interactive_client_names_the_process_to_end(tmp_path, rid, pids, named):
+    # LHPC never signals a process it does not own: "a dependent is still running" alone leaves nothing to act on
+    res = _chats(tmp_path, pids).stop("daemon", apply=True, band="433" if rid else "",
+                                      inst=radio_start.daemon_inst(rid) if rid else None)
+    assert not res.ok and "  [blocked] loraham-daemon: a dependent is still running — daemon left up" in res.details
+    assert [d.strip() for d in res.details if "kill " in d] == [f"kill {pid} to stop loraham-chat" for pid in named]
+
+
+def test_a_running_client_with_no_known_pid_is_named_without_a_kill_command(tmp_path, monkeypatch):
+    svc = _chats(tmp_path, {4009: ""})
     snap = svc.build_snapshot()
-    for ss in snap.stacks:
-        for cid, st in ss.components.items():
-            st.run_state = RunState.RUNNING if cid == "loraham-chat" else RunState.STOPPED
-            if cid == "loraham-chat":
-                st.pids = [12334]
-    svc.build_snapshot = lambda fresh=False: snap
-    hints = svc._still_running_hints(["chat"])
-    assert any("kill 12334" in h and "loraham-chat" in h for h in hints), hints
-    # a component with no known pid is still NAMED, without inventing a kill line
-    for ss in snap.stacks:
-        for cid, st in ss.components.items():
-            if cid == "loraham-chat":
-                st.pids = []
-    hints = svc._still_running_hints(["chat"])
-    assert hints and "kill" not in hints[0] and "loraham-chat" in hints[0]
+    next(ss for ss in snap.stacks if ss.stack.id == "chat").components["loraham-chat"].pids = []
+    monkeypatch.setattr(svc, "build_snapshot", lambda fresh=False: snap)
+    assert svc._still_running_hints(["chat"]) == ["loraham-chat is still running — stop it yourself"]
+    # a radio's client is named by the line above its hints; a stack that is down, or runs on named radios only, has nothing to name
+    assert svc._still_running_hints(["chat@r1", "kiss"]) == []
+    assert _chats(tmp_path, {4003: "r3"})._still_running_hints(["chat"]) == []
 
 
 # ---- K7: an internal stop names the instance it means ---------------------------------------------------------
@@ -316,7 +322,6 @@ def _spy_stop(monkeypatch, outer=""):
 
 def test_k7_stop_owners_stops_the_holder_instance_on_the_starts_radio(tmp_path, monkeypatch):
     # before: the bare holder stack, a band caller, which may reach the holder's instance on another radio
-    import radios_fixture
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
     svc = _svc(tmp_path)
     monkeypatch.setattr(type(svc), "run_blockers", lambda self, t, b="", radio="", inst=None: [
@@ -328,7 +333,6 @@ def test_k7_stop_owners_stops_the_holder_instance_on_the_starts_radio(tmp_path, 
 
 def test_k7_a_stopped_instance_releases_its_dependency_on_the_same_radio(tmp_path, monkeypatch):
     # graywolf@r2 stopped -> kiss@r2 (its TNC) is released; before: a bare kiss stop (the band caller's instance)
-    import radios_fixture
     radios_fixture.write(tmp_path, radios_fixture.RADIOS)
     svc = _svc(tmp_path)
     _patch_life(monkeypatch, svc, Outcome.STOPPED)
