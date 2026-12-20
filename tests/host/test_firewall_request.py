@@ -7,6 +7,7 @@ than the live rules do). The kernel's table is simulated; the helper's own read-
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -61,14 +62,12 @@ class _Box:
         self._capsys.readouterr()
         return rc
 
-    def send(self, raw, uid=None, leave=False):
+    def send(self, raw, uid=None):
         """(exit code, answer lines) of one request with these bytes."""
         ours, theirs = socket.socketpair()
         with ours, theirs:
             ours.sendall(raw)
             ours.shutdown(socket.SHUT_WR)
-            if leave:
-                ours.close()
             rc = fh.op_request(self.nft, theirs, os.getuid() if uid is None else uid, **self.dirs)
         return rc, self._capsys.readouterr().out.splitlines()
 
@@ -211,6 +210,8 @@ def test_the_ports_are_the_ones_sshd_names_and_22(box):
     assert box.sudo(_rules(extra_allow=both)) == fh.EXIT_OK
     _refused(box, "port 2222", box.ask, _rules())
     _refused(box, "port 22)", box.ask, _rules(extra_allow=both[2:]))
+    box.nft.sshd = (0, "listenaddress 0.0.0.0:22\nlistenaddress [::]:2222\n", "")
+    _refused(box, "port 2222", box.ask, _rules())
 
 
 def test_a_kept_drop_rule_on_an_ssh_port_is_refused(box):
@@ -313,7 +314,8 @@ class _Sent:
         return next(self._pieces)
 
 
-@pytest.mark.parametrize("takes", [60.0, 1.0, 0.005], ids=["silent", "a byte a second", "a byte every 5 ms"])
+@pytest.mark.parametrize("takes", [60.0, 3.0, 1.0, 0.005],
+                         ids=["silent", "a byte, then too slow", "a byte a second", "a byte every 5 ms"])
 def test_the_read_ends_five_seconds_after_it_began(fake_clock, monkeypatch, takes):
     monkeypatch.setattr(fh, "time", fake_clock)
     begun = fake_clock.now
@@ -355,6 +357,7 @@ def test_rules_somebody_else_changed_are_not_overwritten(box, change):
         text = fh.render_nft_text({**copy.deepcopy(box.model()), "rules": []})
         box.nft.loaded = text
     _refused(box, "not the ones applied last", box.ask, saved)
+    _refused(box, "not the ones applied last", box.ask_cleanup)
     assert box.sudo(saved) == fh.EXIT_OK
     box.live()
 
@@ -385,8 +388,14 @@ def test_a_deadline_that_passes_during_the_checks_counts(box, monkeypatch, what)
 
 def test_a_client_that_leaves_before_the_answer_leaves_a_finished_apply(box):
     assert box.sudo(_rules()) == fh.EXIT_OK
-    raw = json.dumps({"candidate": _rules(off=True), "until": box.nft.clock + 10}).encode()
-    assert box.send(raw, leave=True)[0] == fh.EXIT_OK
+    ours, theirs = socket.socketpair()
+    ours.sendall(json.dumps({"candidate": _rules(off=True), "until": box.nft.clock + 10}).encode())
+    ours.close()
+    answer = theirs.makefile("w")                           # the answer goes into the socket, as in the unit
+    with theirs, contextlib.redirect_stdout(answer):
+        assert fh.op_request(box.nft, theirs, os.getuid(), **box.dirs) == fh.EXIT_OK
+    with pytest.raises(BrokenPipeError):
+        answer.close()
     assert box.live()[0] == "accept"
     assert not [n for n in box.files()[0] if "journal" in n or "staging" in n]
 

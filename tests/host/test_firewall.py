@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import errno
 import os
+import re
 
 import pytest
 
@@ -972,14 +973,13 @@ def test_the_scripts_install_and_remove_every_unit_the_request_socket_first(tmp_
     for name, body in (("id", "echo 0"), ("nft", "exit 0"), ("systemctl", f'echo "systemctl $*" >> {calls}')):
         (tools / name).write_text(f"#!/bin/bash\n{body}\n")
         (tools / name).chmod(0o755)
-    monkeypatch.setattr(fwm, "helper_source", lambda: f'#!/bin/bash\necho "helper $1" >> {calls}\n')
+    monkeypatch.setattr(fwm, "helper_source", lambda: '#!/bin/bash\necho "helper $1" >> "$CALLS"\n')
 
     def run(script):
         calls.write_text("")
-        text = script.replace("/etc/", f"{tmp_path}/etc/").replace("/run/", f"{tmp_path}/run/").replace(
-            "mkdir -p /etc/lhpc", f"mkdir -p {tmp_path}/etc/lhpc").replace("rmdir /etc/lhpc", f"rmdir {tmp_path}/etc/lhpc")
-        r = subprocess.run(["bash", "-c", text], env={"PATH": f"{tools}:/usr/bin:/bin"}, capture_output=True,
-                           text=True, timeout=60, check=False)
+        text = re.sub(r"/(etc|run)/", rf"{tmp_path}/\1/", script)
+        r = subprocess.run(["bash", "-c", text], env={"PATH": f"{tools}:/usr/bin:/bin", "CALLS": str(calls)},
+                           capture_output=True, text=True, timeout=60, check=False)
         assert r.returncode == 0, r.stderr
         return calls.read_text().splitlines()
 

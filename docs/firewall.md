@@ -61,7 +61,7 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 lhpc webserver apply
 ```
 
-The script (rendered by `lhpc`, run by you) installs a root-owned helper and three systemd
+The script (rendered by `lhpc`, run by you) installs a root-owned helper and five systemd
 units, applies the ruleset and runs a live check. **Until you run it, nothing is filtered**, and
 `lhpc firewall` and the Home page say *setup required*.
 
