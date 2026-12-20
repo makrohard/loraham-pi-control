@@ -11,6 +11,7 @@ import os
 import pytest
 
 from lhpc.core import deps as deps_mod
+from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
@@ -1396,10 +1397,47 @@ def test_an_ap_without_the_firewall_ap_rules_is_named_by_doctor_and_the_panel(tm
     gap = svc.network_view()["ap_firewall"]
     assert gap["line"] == line and gap["saved"] is False
     assert gap["commands"][0] == "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24"
-    assert f"sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}" in gap["commands"]
+    assert f"lhpc firewall --script > /dev/null && sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}" in gap["commands"]
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
-    saved = svc.ap_firewall_gap()                      # the script may be old: the first command writes it again
-    assert saved["saved"] is True and saved["commands"] == ["lhpc firewall --script > /dev/null", *gap["commands"][1:]]
+    saved = svc.ap_firewall_gap()
+    assert saved["saved"] is True and saved["commands"] == gap["commands"][1:] == svc._fw_apply_lines()
+
+
+def _cli_status(svc, monkeypatch, capsys):
+    from lhpc.adapters.cli import main as cli
+    monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+    assert cli.main(["firewall"]) == 0
+    return [line.strip() for line in capsys.readouterr().out.split("Apply:\n")[1].splitlines()]
+
+
+def _kept_outcome(svc, monkeypatch):
+    from lhpc.core.service_base import ActionResult
+    monkeypatch.setattr(svc, "webserver_apply", lambda: ActionResult(False, "gated", next_commands=svc._fw_apply_lines()))
+    return [svc._network_extend_console("192.168.178.0/24")[1]]
+
+
+@pytest.mark.parametrize("shown", [
+    lambda svc, mp, cap: [svc.firewall_settings_view()["apply_cmd"]],
+    lambda svc, mp, cap: [firewall_auto.advice(svc, svc.firewall_status())[1]],
+    _cli_status,
+    lambda svc, mp, cap: svc.firewall_reapply_notice({"helper_stale": True})["commands"],
+    lambda svc, mp, cap: svc.ap_firewall_gap()["commands"],
+    lambda svc, mp, cap: svc.network_ap_now(apply=True).next_commands,
+    lambda svc, mp, cap: svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).next_commands,
+    lambda svc, mp, cap: _kept_outcome(svc, mp),
+    lambda svc, mp, cap: svc.firewall_gate_stack_start("kiss", render=False)[2],
+], ids=["Firewall page", "Home", "lhpc firewall", "after an update", "AP rules not live", "Back to AP", "AP subnet",
+        "a joined network's result", "a start's plan"])
+def test_the_apply_command_is_shown_with_the_write_of_its_script_before_it(tmp_path, monkeypatch, capsys, shown):
+    """The settings were saved some time ago: the script on disk may be of older ones by now."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    status = {"config_ok": False, "live_ok": False, "boot_ok": False, "installed": True, "line": "x", "foreign": []}
+    monkeypatch.setattr(svc, "firewall_status", lambda: status)
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+    commands = shown(svc, monkeypatch, capsys)
+    script = tmp_path / "config/files/firewall/firewall-apply.sh"
+    assert list(dict.fromkeys(c for c in commands if "firewall-apply.sh" in c)) == [f"lhpc firewall --script > /dev/null && sudo bash {script}"]
 
 
 def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path, monkeypatch):
@@ -1417,7 +1455,7 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     assert "saved, not applied (wlan0, 10.42.0.0/24)" in res.summary
     fw = svc.config().firewall
     assert (fw.ap_enabled, fw.ap_interface, fw.ap_cidr) == (True, "wlan0", "10.42.0.0/24")
-    assert f"sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}" in res.next_commands
+    assert f"lhpc firewall --script > /dev/null && sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}" in res.next_commands
     assert spawned == [] and not svc._net_pending_path().exists()
 
 
@@ -1591,6 +1629,5 @@ def test_the_network_panel_shows_the_unusable_ap_banner(web, tmp_path):
          patch.object(ControllerService, "network_supported", lambda self: True):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'id="network-ap-firewall"' in body and "AP not usable:" in body
-        assert "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24" in body
         with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)):
             assert 'id="network-ap-firewall"' not in c.get("/stacks").get_data(as_text=True)

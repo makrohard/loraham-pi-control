@@ -919,8 +919,7 @@ class SelfUpdateOpsMixin:
                 data_fw = True
                 fw_notes.append(
                     "The installed firewall helper is not this version's — re-apply the firewall "
-                    "before you reboot: " + "; ".join(["lhpc firewall --script > /dev/null",
-                                           *self._fw_apply_lines()]) + "."
+                    "before you reboot: " + "; ".join(self._fw_apply_lines()) + "."
                     + (" Until then a reboot starts the console LOOPBACK-ONLY (remote access "
                        "off)." if self._fw_remote_web_exposed() else ""))
 

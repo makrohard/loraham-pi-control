@@ -472,9 +472,9 @@ def test_band_owner(entry):
 
 def test_firewall_gate(entry, monkeypatch):
     """intended: the firewall gate refuses on every path with the same class. The CLI and the
-    web refuse at their read-only plan (render=False): the script on disk is stale, so their
-    commands re-render it before the apply lines; the job runner and boot-restore refuse at the
-    apply, which re-renders it itself (config/files/firewall/firewall-apply.sh)."""
+    web refuse at their read-only plan (render=False), which leaves the stale script on disk; the job
+    runner and boot-restore refuse at the apply, which re-renders it (config/files/firewall/firewall-apply.sh).
+    All four name the same command, which writes the script before it runs it."""
     firewall_pending_host(monkeypatch)
     res = _all(entry, "start", "kiss", _firewall_pending)
     applied = {"started": False, "live": [], "refusal": "firewall_gate",
@@ -490,9 +490,7 @@ def test_firewall_gate(entry, monkeypatch):
     exposed = '"id": "loraham-kiss-tnc-r1.tcp-8001", "port": 9001'                # K4b: kiss@r1's row
     for path in PATHS:
         script = res[path]["root"] / "config" / "files" / "firewall" / "firewall-apply.sh"
-        assert f"sudo bash {script}" in res[path]["next_commands"]
-        rerender = res[path]["next_commands"][0] == "lhpc firewall --script > /dev/null"
-        assert rerender is (path in ("cli", "web")), path
+        assert res[path]["next_commands"][0] == f"lhpc firewall --script > /dev/null && sudo bash {script}"
         assert (exposed in script.read_text()) is (path in ("job", "boot")), path
 
 

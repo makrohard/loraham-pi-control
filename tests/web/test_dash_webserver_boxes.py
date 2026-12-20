@@ -5,8 +5,6 @@ import pytest
 
 from htmlq import parse
 from lhpc.core import firewall_auto
-from lhpc.core.paths import Paths
-from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
 
 
@@ -27,22 +25,18 @@ def test_one_box_per_webserver_entry(web):
     assert all(body.index < g.index <= body.end for g in groups)
 
 
-@pytest.mark.parametrize("asks_itself, script, says, command", [
-    (True, True, "LHPC asks for it in its next maintenance pass", False),
-    (False, True, "Run the apply command once", True),
-    (False, False, "Do not run the apply command yet", False),
-], ids=["LHPC applies it", "the command is needed", "its script is old"])
+@pytest.mark.parametrize("asks_itself, says, command", [
+    (True, "LHPC asks for it in its next maintenance pass", False),
+    (False, "Run the apply command once", True),
+], ids=["LHPC applies it", "the command is needed"])
 def test_home_says_what_the_firewall_panel_says_and_shows_the_command_only_when_it_is_needed(
-        web, tmp_path, monkeypatch, asks_itself, script, says, command):
+        web, monkeypatch, asks_itself, says, command):
     """An installed firewall whose rules are not verified: a change is saved and not applied."""
     real = ControllerService.firewall_status
     monkeypatch.setattr(ControllerService, "firewall_status",
                         lambda self: {**real(self), "installed": True, "config_ok": False, "live_ok": False})
     monkeypatch.setattr(firewall_auto, "ready", lambda svc: asks_itself)
     client = web()
-    if script:
-        svc = ControllerService(system=FakeSystem().system, paths=Paths(runtime_root=tmp_path))
-        assert svc.firewall_render().ok
     doc = parse(client.get("/").get_data(as_text=True))
     box = doc.within(doc.by_id("wsbox"))
     home = box.within(box.find("div", class_="wsgroup")[0])

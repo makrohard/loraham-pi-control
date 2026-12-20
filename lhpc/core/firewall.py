@@ -378,7 +378,7 @@ def render_reset_script() -> str:
         f'\t{HELPER_DEST} reset',
         'else',
         '\techo "refusing: the trusted firewall-helper is missing or untrusted —" >&2',
-        '\techo "reinstall the current helper (run firewall-apply.sh), then run this reset" >&2',
+        '\techo "reinstall the current helper (run lhpc firewall --script, then firewall-apply.sh), then run this reset" >&2',
         '\texit 13',
         'fi',
         # Disable+remove ONLY units whose files exist; a genuine disable failure is surfaced

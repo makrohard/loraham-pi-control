@@ -1811,8 +1811,9 @@ def _run(argv: list[str] | None = None) -> int:
                                                               sort_keys=True)), end="")
             else:
                 print(_fw_mod.render_reset_script(), end="")
-            if not _r.ok:
-                print(f"WARN {_r.summary}", file=sys.stderr)
+            if not _r.ok:                          # the next command would run the old script
+                print(f"ERR {_r.summary}", file=sys.stderr)
+                return 1
             return 0
         st = svc.firewall_status()
         print(f"OK    {st['line']}")
@@ -1836,7 +1837,7 @@ def _run(argv: list[str] | None = None) -> int:
             note = svc.firewall_reapply_notice(st)
             if note:
                 print(f"\n{note['text']}")
-            print("\nApply:\n  " + "\n  ".join(note["commands"] if note else svc._fw_apply_lines()))
+            print("\nApply:\n  " + "\n  ".join(svc._fw_apply_lines()))
         if svc.webserver_apply_pending():
             # The Webserver Apply the firewall gate deferred (the console's Firewall panel shows the
             # same box). Only the RUNNING console's watchdog completes it, so say so — and keep

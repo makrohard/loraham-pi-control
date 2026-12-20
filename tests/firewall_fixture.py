@@ -280,8 +280,8 @@ NOT_COVERED = "The saved listener is not covered by the applied firewall — app
 
 
 def _apply_cmds(lab):
-    """The commands a start refusal names once the firewall scripts were rendered (the rendered text)."""
-    return [f"sudo bash {lab.root}/config/files/firewall/firewall-apply.sh",
+    """The commands a start refusal names (the rendered text)."""
+    return [f"lhpc firewall --script > /dev/null && sudo bash {lab.root}/config/files/firewall/firewall-apply.sh",
             "sudo systemctl start lhpc-firewall-check.service", "lhpc webserver apply"]
 
 

@@ -3,7 +3,7 @@
 <details class="advcfg" id="firewall-apply"{% if request.args.get('fw') == 'apply' %} open data-force-open="1"{% endif %}>
         <summary>Apply &amp; commands</summary>
         <section class="cfgsec">
-          <p class="muted">Run this command as root once: it installs the firewall and checks it. Run it
+          <p class="muted">Run this command once: it installs the firewall and checks it. Run it
             again after an LHPC update that asks for it, or when LHPC could not apply a change itself:</p>
           {{ cmdbox('fw-apply-cmd', firewall_view.apply_cmd) }}
           <p class="muted">Then apply the webserver (a deferred Apply also completes on its own;

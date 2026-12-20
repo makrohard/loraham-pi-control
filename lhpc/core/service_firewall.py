@@ -700,9 +700,7 @@ class FirewallOpsMixin:
           some other stack's proxy keeps the prospective set non-empty. When allowed this way the
           message may still carry a WARNING (allowed=True with a non-empty message).
 
-        INVARIANT: no result names `firewall-apply.sh` unless `firewall_render()` SUCCEEDED in this
-        same call. Naming a script that is stale — or was never written — sends the operator to
-        apply the wrong intent, or to a file that does not exist.
+        After a failed `firewall_render()` no result names `firewall-apply.sh`, only the step that writes it.
         """
         if prospective_ports:
             self.firewall_auto_pass()          # first: an automatic apply at work reads as "partial"
@@ -762,19 +760,19 @@ class FirewallOpsMixin:
                 f"({rendered.summary}) — re-render them before applying the firewall.")
 
     def _fw_apply_commands(self, rendered) -> list:
-        """The operator commands for a refused activation. Names the apply script ONLY when this
-        operation actually (re)wrote it; otherwise offers the regeneration step instead."""
-        if not rendered.ok:
+        """The operator commands for a refused activation. `rendered`: this operation's own write of the
+        scripts, None when it wrote none. After a failed write only the regeneration step is named."""
+        if rendered is not None and not rendered.ok:
             return ["lhpc firewall --script"]
         return self._fw_apply_lines()
 
     def _fw_apply_lines(self) -> list:
         """The operator's apply sequence: the root script, the live check, then the Webserver
         Apply that activates the listeners the firewall was gating (a gate-deferred Apply also
-        completes on its own; running it again is harmless)."""
-        base = self._paths.under("config/files/firewall/firewall-apply.sh")
-        return [f"sudo bash {base}", "sudo systemctl start lhpc-firewall-check.service",
-                "lhpc webserver apply"]
+        completes on its own; running it again is harmless). The script on disk may be old or missing when the
+        command is run, so the first command writes it from the saved settings and runs it only then."""
+        return [f"lhpc firewall --script > /dev/null && sudo bash {self._fw_script_paths()['firewall-apply.sh']}",
+                "sudo systemctl start lhpc-firewall-check.service", "lhpc webserver apply"]
 
     def firewall_reapply_notice(self, st=None):
         """The one "re-apply the firewall before you reboot" notice, or None. It applies exactly
@@ -792,11 +790,7 @@ class FirewallOpsMixin:
         text = (f"{why[0].upper()}{why[1:]} — re-apply the firewall before you reboot"
                 + ("; until then a reboot starts the console LOOPBACK-ONLY (remote access off)."
                    if remote else "."))
-        # The apply script on disk may still embed the OLD helper (no reconcile yet, a failed one,
-        # or code changed outside the updater) — re-render it with this code first, or the
-        # re-apply changes nothing. Rendering is idempotent, so it is always listed.
-        cmds = ["lhpc firewall --script > /dev/null", *self._fw_apply_lines()]
-        return {"why": why, "text": text, "remote": remote, "commands": cmds}
+        return {"why": why, "text": text, "remote": remote, "commands": self._fw_apply_lines()}
 
     def _narrowing_is_console_removal_only(self) -> bool:
         """True only when the ONE firewall-relevant change is REMOVING the console's remote
@@ -1116,11 +1110,10 @@ class FirewallOpsMixin:
         Partial -> refuse. No non-loopback scope -> allow. Otherwise
         `_fw_gate_decision` over the launch scopes: a wrong-band remote scope or a listener the
         applied firewall has no row for is refused, so a listener never binds non-loopback
-        without a verified drop/allow. Returns (allowed, message, commands); a refusal's commands
-        name the apply script only when this call re-rendered it (`_fw_apply_commands`).
+        without a verified drop/allow. Returns (allowed, message, commands); the commands of a refusal
+        whose re-render failed do not name the apply script (`_fw_apply_commands`).
 
-        `render=False` is the PLAN's call: same decision, no apply-script write — so its commands
-        re-render the script first (the one on disk may predate the saved listener). `op="restart"`
+        `render=False` is the PLAN's call: same decision, no apply-script write. `op="restart"`
         only changes the sentence: the refusal comes before the restart's stop, so it says the
         running stack was left up."""
         if render:
@@ -1128,7 +1121,6 @@ class FirewallOpsMixin:
         state = self._fw_integration_state()
         if state == "absent":
             return True, "", []
-        rerender = [] if render else ["lhpc firewall --script > /dev/null"]
 
         def _msg(reason, start_tail, remedy):
             if op == "start":
@@ -1140,8 +1132,7 @@ class FirewallOpsMixin:
                     _msg("Firewall integration is partially installed",
                          "refusing to start a non-loopback listener until it is repaired.",
                          f"Repair it first, then restart '{target}'."),
-                    self._fw_apply_commands(self.firewall_render()) if render
-                    else [*rerender, *self._fw_apply_lines()])
+                    self._fw_apply_commands(self.firewall_render() if render else None))
         scopes = self._fw_prospective_stack_scopes(target, band, inst)
         if not scopes:
             return True, "", []                            # nothing non-loopback -> nothing to gate
@@ -1156,8 +1147,7 @@ class FirewallOpsMixin:
                     else None)
         if not why:
             return True, "", []
-        cmds = (self._fw_apply_commands(rendered) if rendered is not None
-                else [*rerender, *self._fw_apply_lines()])
+        cmds = self._fw_apply_commands(rendered)
         if why == "pending":
             return (False,
                     _msg("Firewall changes pending",
@@ -1206,7 +1196,7 @@ class FirewallOpsMixin:
             "ap": cand["ap"],
             "status": st,
             "recommend_compatibility": bool(st.get("foreign")),
-            "apply_cmd": f"sudo bash {scripts['firewall-apply.sh']}",
+            "apply_cmd": self._fw_apply_lines()[0],
             "reset_cmd": f"sudo bash {scripts['firewall-reset.sh']}",
             "check_cmd": "sudo systemctl start lhpc-firewall-check.service",
             # Surfaced only while a transition is pending — completes a listener migration by

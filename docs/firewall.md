@@ -53,11 +53,11 @@ them by default, and the web UI's sanctioned path is its mTLS-gated
 
 On the **Apps** page, open the controller row's **Firewall** panel (the Home page's Firewall
 line links there; CLI: `lhpc firewall`). Pick a mode and tick any direct-access exceptions. Unless the
-panel or `lhpc firewall` says not to run the apply command, run the two shown commands once — the root
-script, then the Webserver Apply that activates the listeners the firewall was gating:
+panel or `lhpc firewall` says not to run the apply command, run the two shown commands once — the first writes
+the root script and runs it, the Webserver Apply then activates the listeners the firewall was gating:
 
 ```bash
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+lhpc firewall --script > /dev/null && sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
 lhpc webserver apply
 ```
 
@@ -68,8 +68,7 @@ units, applies the ruleset and runs a live check. **Until you run it, nothing is
 **After that LHPC applies its own changes**: it sends the saved settings to the root helper when you save the
 firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
-`lhpc firewall` say whether LHPC applies changes itself or why it did not, and not to run the command yet while its
-script is missing or out of date. While the live rules are not verified, the Home page says the same, and shows the
+`lhpc firewall` say whether LHPC applies changes itself or why it did not. While the live rules are not verified, the Home page says the same, and shows the
 command only when it is needed. You need the command again:
 
 - after an LHPC update that changed the firewall helper;
@@ -239,7 +238,7 @@ sudo bash ~/loraham-pi-control/config/files/firewall/firewall-reset.sh
 Removes **only** lhpc-owned artifacts (the `table inet lhpc`, the five units, the named files
 under `/etc/lhpc/`, then `rmdir /etc/lhpc`, which keeps any unexpected file). The checks run in
 the installed root helper: if it is missing, a symlink, not root-owned or not executable, the
-reset **refuses** (exit 13) until you re-run `firewall-apply.sh`. Controller uninstall refuses
+reset **refuses** (exit 13) until you run the apply command above again. Controller uninstall refuses
 while any firewall residual (helper, candidate, metadata, snapshot, journal, transition record
 or unit) remains and points here.
 

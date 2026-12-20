@@ -2154,14 +2154,14 @@ def test_reapply_notice_only_for_a_stale_helper(tmp_path, monkeypatch, remote):
     assert "before you reboot" in note["text"]
     assert ("LOOPBACK-ONLY" in note["text"]) is remote
     apply_sh = svc._paths.under("config/files/firewall/firewall-apply.sh")
-    assert note["commands"][:2] == ["lhpc firewall --script > /dev/null", f"sudo bash {apply_sh}"]
+    assert note["commands"][0] == f"lhpc firewall --script > /dev/null && sudo bash {apply_sh}"
     assert note["commands"][-1] == "lhpc webserver apply"
     # Before the restarted console reconciled, the script on disk embeds the OLD helper: re-render
     # it with the new code first.
     _os.makedirs(svc._paths.under("state"), exist_ok=True)
     svc._fw_mark_post_update()
     note = svc.firewall_reapply_notice()
-    assert note["commands"][:2] == ["lhpc firewall --script > /dev/null", f"sudo bash {apply_sh}"]
+    assert note["commands"][0] == f"lhpc firewall --script > /dev/null && sudo bash {apply_sh}"
 
 
 def test_reapply_notice_rerenders_first_without_the_post_update_marker(tmp_path, monkeypatch):
@@ -2173,7 +2173,7 @@ def test_reapply_notice_rerenders_first_without_the_post_update_marker(tmp_path,
     assert not svc._marker_present("state/firewall-postupdate.pending")
     note = svc.firewall_reapply_notice()
     apply_sh = svc._paths.under("config/files/firewall/firewall-apply.sh")
-    assert note["commands"][:2] == ["lhpc firewall --script > /dev/null", f"sudo bash {apply_sh}"]
+    assert note["commands"][0] == f"lhpc firewall --script > /dev/null && sudo bash {apply_sh}"
 
 
 def test_no_reapply_notice_when_the_helper_is_current(tmp_path, monkeypatch):
@@ -2200,7 +2200,7 @@ def test_boot_gate_fallback_names_the_helper_update(tmp_path, monkeypatch):
     assert r.ok and "LOOPBACK-ONLY" in r.summary and promoted["bind"] == "127.0.0.1"
     assert "firewall helper changed" in r.summary
     apply_sh = svc._paths.under("config/files/firewall/firewall-apply.sh")
-    assert f"sudo bash {apply_sh}" in r.next_commands
+    assert f"lhpc firewall --script > /dev/null && sudo bash {apply_sh}" in r.next_commands
     assert r.next_commands[-1] == "lhpc webserver apply"
 
 
@@ -3519,7 +3519,7 @@ def test_every_apply_sequence_ends_with_the_webserver_apply(tmp_path):
     assert svc._fw_apply_commands(ActionResult(True, "rendered"))[-1] == "lhpc webserver apply"
     assert svc.firewall_settings_view()["webserver_apply_cmd"] == "lhpc webserver apply"
     lines = svc._fw_apply_lines()
-    assert lines == [f"sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}",
+    assert lines == [f"lhpc firewall --script > /dev/null && sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}",
                      "sudo systemctl start lhpc-firewall-check.service", "lhpc webserver apply"]
 
 

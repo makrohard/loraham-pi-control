@@ -469,8 +469,8 @@
       {% if not firewall.live_ok %}
         {% if firewall.installed %}
           <div class="wsline"><span class="muted">{{ firewall.advice }}</span></div>
-          {% if firewall.run_apply %}
-          {{ cmdbox('fw-apply', 'sudo bash ' ~ runtime_root ~ '/config/files/firewall/firewall-apply.sh') }}
+          {% if firewall.apply_cmd %}
+          {{ cmdbox('fw-apply', firewall.apply_cmd) }}
           {{ cmdbox('ws-apply', 'lhpc webserver apply') }}
           {% endif %}
         {% else %}

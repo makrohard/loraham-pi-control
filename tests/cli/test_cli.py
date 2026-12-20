@@ -1192,13 +1192,31 @@ def test_firewall_cli_status_prints_the_reapply_notice(tmp_path, monkeypatch, ca
     assert main(["bootstrap", "--yes"]) == 0
     capsys.readouterr()
     note = {"why": "w", "text": "Re-apply the firewall before you reboot.", "remote": True,
-            "commands": ["lhpc firewall --script > /dev/null", "sudo bash x/firewall-apply.sh",
-                         "lhpc webserver apply"]}
+            "commands": ["not printed: they are the sequence below Apply"]}
     monkeypatch.setattr(ControllerService, "firewall_reapply_notice", lambda self, st=None: note)
     assert main(["firewall"]) == 0
     out = capsys.readouterr().out
     assert note["text"] in out
-    assert out.split("Apply:\n", 1)[1].split("\n")[:3] == [f"  {c}" for c in note["commands"]]
+    script = tmp_path / "config/files/firewall/firewall-apply.sh"
+    assert out.split("Apply:\n", 1)[1].split("\n")[0] == f"  lhpc firewall --script > /dev/null && sudo bash {script}"
+
+
+def test_a_failed_write_of_the_apply_script_ends_the_chain_before_the_old_one_runs(tmp_path, monkeypatch, capsys):
+    """`lhpc firewall --script > /dev/null && sudo bash ...`: the script on disk is of older settings."""
+    from lhpc.core import service_firewall
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    script = tmp_path / "config/files/firewall/firewall-apply.sh"
+    script.write_text("# older settings\n")
+    capsys.readouterr()
+
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    with monkeypatch.context() as disk:
+        disk.setattr(service_firewall, "_atomic_write_script", full)
+        assert main(["firewall", "--script"]) == 1
+    assert "no space left" in capsys.readouterr().err and script.read_text() == "# older settings\n"
+    assert main(["firewall", "--script"]) == 0 and script.read_text() == capsys.readouterr().out
 
 
 def test_a_missing_stack_action_is_a_usage_error(capsys):

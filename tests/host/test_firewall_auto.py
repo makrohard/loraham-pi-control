@@ -210,7 +210,7 @@ def test_without_the_socket_the_start_is_refused_with_the_command(quiet):
     quiet.radios((R1, R2, R3))
     for render in (False, True):
         ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r3", render=render)
-        assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
+        assert not ok and f"lhpc firewall --script > /dev/null && sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert not (quiet.root / "state" / "locks" / "firewall-auto.lock").exists()       # no pass, no file of one
 
 
@@ -307,7 +307,7 @@ def test_a_refused_change_is_saved_but_not_applied_and_the_reason_is_said(box):
     assert WHY in r.details[0] and "firewall-apply.sh" in r.details[1]
     for render in (False, True):
         ok, msg, cmds = _gate(box.svc(), "meshtastic", "r2", render=render)
-        assert not ok and WHY in msg and f"sudo bash {box.root}/config/files/firewall/firewall-apply.sh" in cmds
+        assert not ok and WHY in msg and f"lhpc firewall --script > /dev/null && sudo bash {box.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert len(box.asked) == 2                                                  # the save and the start, not its plan
     box.nft.refused = None
     box.command()
@@ -402,18 +402,18 @@ def test_without_the_socket_a_pass_still_writes_the_script(quiet):
     assert quiet.svc().firewall_render().ok
     script = quiet.root / "config/files/firewall/firewall-apply.sh"
     script.write_text(script.read_text().replace(fw.REQUEST_SOCKET_UNIT, "other.unit"))   # an older version's script
-    assert _script(quiet) == quiet.svc().firewall_candidate() and _line(quiet) == auto.OLD_SCRIPT
+    assert _script(quiet) == quiet.svc().firewall_candidate()
     quiet.go(background=True)
+    assert fw.REQUEST_SOCKET_UNIT in script.read_text()
     assert _line(quiet) == "Run the apply command once, then LHPC applies changes itself."
     for radios in ((R1, R2, R3), (R1, R2)):
         quiet.radios(radios)
-        assert _line(quiet) == auto.OLD_SCRIPT
+        assert _script(quiet) != quiet.svc().firewall_candidate()
         quiet.go(background=True)
         assert _script(quiet) == quiet.svc().firewall_candidate()
-        assert _line(quiet) == "Run the apply command once, then LHPC applies changes itself."
 
 
-def test_the_line_names_the_apply_command_only_while_its_script_holds_the_settings(box, monkeypatch):
+def test_a_pass_whose_write_failed_writes_the_script_next_time(box, monkeypatch):
     _asked_and_refused(box)
     box.save(open_ports=_ssh("anywhere"))                                       # the applied settings again
 
@@ -424,24 +424,9 @@ def test_the_line_names_the_apply_command_only_while_its_script_holds_the_settin
         disk.setattr(sf, "_atomic_write_script", full)
         box.go(background=True)
     assert _script(box) != box.svc().firewall_candidate()
-    assert _line(box) == f"Not applied automatically: the live rules are not verified. {auto.OLD_SCRIPT}"
-    box.go(background=True)
     assert _line(box) == "Not applied automatically: the live rules are not verified. Run the apply command."
-
-
-def test_every_state_says_so_while_the_script_is_old(quiet):
-    """The page shows the apply command in every state, so the warning stands beside "applied" and "not applied yet" too."""
-    with quiet.serving():
-        assert _line(quiet) == f"LHPC applies changes itself. {auto.OLD_SCRIPT}"                # no script yet
-        quiet.go(background=True)
-        assert _line(quiet) == "LHPC applies changes itself."
-    with quiet.serving(lambda conn: conn.makefile("rb").read()):                                # a helper that answers nothing
-        quiet.radios((R1, R2, R3))
-        assert _line(quiet) == f"Not applied yet: LHPC asks for it in its next maintenance pass. {auto.OLD_SCRIPT}"
-        quiet.go(background=True)
-        assert _line(quiet) == "Not applied yet: LHPC asks for it in its next maintenance pass."
-        quiet.radios((R1, R2))                                                  # the applied settings again, its script is not
-        assert _line(quiet) == f"LHPC applies changes itself. {auto.OLD_SCRIPT}"
+    box.go(background=True)
+    assert _script(box) == box.svc().firewall_candidate()
 
 
 def _moved(box, *listening):
@@ -991,8 +976,6 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
     assert auto.refusal_note(box.svc(), box.status()) == ""                       # no start waits for a cleanup
     assert _line(box) == (f"Old openings are not removed automatically: {box.refusal()}. Run the cleanup command on "
                           "the Firewall page.")                                   # the apply command would keep them
-    (box.root / "config/files/firewall/firewall-apply.sh").unlink()
-    assert _line(box).endswith(f"Run the cleanup command on the Firewall page. {auto.OLD_SCRIPT}")
     box.nft.refused = None
     box.go()
     assert not box.snapshot()["transitional"] and box.refusal() == ""
@@ -1002,8 +985,8 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
 
 def _line(box):
     """The sentence; Home shows the command beside it exactly when the sentence asks for it."""
-    said, run = auto.advice(box.svc(), box.status())
-    assert run == ("Run the apply command" in said) and said == box.svc().firewall_settings_view()["auto_line"]
+    said, command = auto.advice(box.svc(), box.status())
+    assert command == (box.svc()._fw_apply_lines()[0] if "Run the apply command" in said else "") and said == box.svc().firewall_settings_view()["auto_line"]
     return said
 
 
@@ -1035,7 +1018,7 @@ def test_a_box_that_did_not_run_the_command_since_the_update_works_as_before(qui
     assert _gate(svc, "meshtastic", "r2")[0] and _boot(monkeypatch, svc)[1] is None        # the remote console stays
     quiet.radios((R1, R2, R3))
     ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r3", render=True)
-    assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
+    assert not ok and f"lhpc firewall --script > /dev/null && sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert _gate(quiet.svc(), "meshtastic", "r2", render=True)[0]               # its rows are applied
 
 
@@ -1175,7 +1158,7 @@ def test_back_to_ap_while_off_needs_no_save_when_its_rules_are_saved(box, monkey
 def test_off_waits_for_its_apply_like_any_change(quiet):
     quiet.save(enabled=False)
     ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r2")
-    assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
+    assert not ok and f"lhpc firewall --script > /dev/null && sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert quiet.status()["reason"] == "changes-pending" and "off" not in quiet.status()["line"].lower()
 
 

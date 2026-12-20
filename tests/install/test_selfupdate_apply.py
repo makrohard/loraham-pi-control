@@ -150,8 +150,8 @@ def test_an_update_leaving_the_installed_helper_stale_says_reapply_before_reboot
     assert bool(notes) is changed
     if changed:
         apply_sh = svc._paths.under("config/files/firewall/firewall-apply.sh")
-        assert "before you reboot" in notes[0] and f"sudo bash {apply_sh}" in notes[0]
-        assert "lhpc firewall --script" in notes[0] and "lhpc webserver apply" in notes[0]
+        assert f"before you reboot: lhpc firewall --script > /dev/null && sudo bash {apply_sh}; " in notes[0]
+        assert "lhpc webserver apply" in notes[0]
         assert ("LOOPBACK-ONLY" in notes[0]) is remote
 
 

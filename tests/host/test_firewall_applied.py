@@ -41,7 +41,7 @@ def test_a_configured_radios_stack_starts_after_another_radio_is_added(tmp_path,
         assert (res.data or {}).get("firewall_gate") != "pending", res.summary
     ok, msg, cmds = _gate(svc, "meshtastic", "r3")                        # r3 waits for its own apply
     assert not ok and msg == NOT_COVERED, msg
-    assert cmds[0] == "lhpc firewall --script > /dev/null"               # the dry run wrote no script
+    assert cmds == _apply_cmds(lab)
     assert lab.apply() == fh.EXIT_OK                                      # r3's apply: one per hardware
     assert _gate(lab.svc(), "meshtastic", "r3")[0]
 
@@ -999,8 +999,8 @@ def test_the_partial_install_start_refusal_names_the_script_only_when_it_was_ren
                         lambda self: ActionResult(False, "could not render firewall scripts: EACCES"))
     ok, msg, cmds = _gate(svc, "meshtastic", "r1", render=True)
     assert not ok and "partially installed" in msg and cmds == ["lhpc firewall --script"], cmds
-    ok, _msg, cmds = _gate(svc, "meshtastic", "r1", render=False)        # the dry run: re-render first
-    assert not ok and cmds[0] == "lhpc firewall --script > /dev/null", cmds
+    ok, _msg, cmds = _gate(svc, "meshtastic", "r1", render=False)        # the dry run writes none
+    assert not ok and cmds == _apply_cmds(lab), cmds
     monkeypatch.setattr(type(svc), "firewall_render", lambda self: ActionResult(True, "regenerated"))
     ok, _msg, cmds = _gate(svc, "meshtastic", "r1", render=True)
     assert not ok and cmds == _apply_cmds(lab), cmds
