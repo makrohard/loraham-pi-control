@@ -156,11 +156,10 @@ def verify_identity(paths: Paths, system, config, comp, dest: Path,
     The caller must leave the source alone on None. The check an update or a delete relies on runs under the source
     lock, held until the change is done.
 
-    A valid record is not enough: `dest` must be a directory (not a symlink), its origin must match the recorded remote
-    and its HEAD the recorded commit, each where the record has it. With neither a remote nor a commit to compare,
-    nothing is proven.
+    A valid record is not enough: `dest` must be a directory, not a symlink.
+    Each applicable identity check must pass, and at least one must prove ownership.
 
-    `accept_head`: the HEAD the user confirmed for this update.
+    `accept_head`: when a commit is recorded, compare HEAD with this value if supplied, else the recorded commit.
     `handle` (a `source_fs.SourceLeafHandle`): check the captured directory, by its pinned path, so a directory swapped
     in after the capture is not the one that was verified."""
     from . import source_fs
