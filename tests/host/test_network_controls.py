@@ -1397,6 +1397,9 @@ def test_an_ap_without_the_firewall_ap_rules_is_named_by_doctor_and_the_panel(tm
     assert gap["line"] == line and gap["saved"] is False
     assert gap["commands"][0] == "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24"
     assert f"sudo bash {svc._paths.under('config/files/firewall/firewall-apply.sh')}" in gap["commands"]
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    saved = svc.ap_firewall_gap()                      # the script may be old: the first command writes it again
+    assert saved["saved"] is True and saved["commands"] == ["lhpc firewall --script > /dev/null", *gap["commands"][1:]]
 
 
 def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path, monkeypatch):

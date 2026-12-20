@@ -229,7 +229,7 @@ class NetworkOpsMixin:
             line = (f"AP profile {self.AP_PROFILE} present but the firewall's AP rules are "
                     f"{'saved, not applied' if saved else 'off'} ({iface}, {cidr}): AP clients "
                     "get no DHCP/DNS")
-            cmds = ([] if saved else
+            cmds = (["lhpc firewall --script > /dev/null"] if saved else          # either writes the script run next
                     [f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
             cmds += self._fw_apply_lines()
         return {"interface": iface, "cidr": cidr, "saved": saved, "live": live, "line": line,
