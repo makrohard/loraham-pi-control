@@ -111,9 +111,15 @@ class SelfUpdateOpsMixin:
 
     def self_update_status(self) -> dict:
         """Cached, NETWORK-FREE self-update view for the footer/pages (reads the state marker only —
-        never git, never network, safe for GET)."""
+        never git, never network, safe for GET). A one-click run that could only not refresh the units shows
+        its own failure while a state is recorded, and its outcome without that failure once none is: only a
+        successful repair clears `units-stale`."""
         from . import selfupdate
-        return selfupdate.status_view(self._paths)
+        view = selfupdate.status_view(self._paths)
+        last = view["last_apply"]
+        if last and last.get("after_units") and not self.self_update_incomplete()[0]:
+            view["last_apply"] = {**last, **last["after_units"]}
+        return view
 
     def controller_status(self) -> dict | None:
         """Cached-only presentation of the controller (its OWN checkout) as a distinct
@@ -602,6 +608,9 @@ class SelfUpdateOpsMixin:
             # VISIBLE, not buried in data: a successful-looking update that left stale
             # units disables boot restore, and the operator has no reason to suspect it.
             summary, nxt, extra = self._units_stale_outcome(res, unit_detail)
+            if extra.get("state"):                        # recorded: what the one-click run shows once repaired
+                extra["after_units"] = {"ok": bool(res.ok), "summary": (
+                    self._ONECLICK_CLEANUP_SUMMARY if res.data.get("cleanup_failed") else res.summary)}
             res = _dc.replace(
                 res, ok=False, data={**res.data, "reason": "units-refresh-failed", **extra},
                 next_commands=nxt,
@@ -1261,23 +1270,30 @@ class SelfUpdateOpsMixin:
             if "pip_sync_s" in res.data:  # the slow-target budget's L4 quantity (docs/test-matrix.md#slow-target-baseline)
                 print(f"[selfupdate] pip sync {res.data['pip_sync_s']:.1f} s", file=sys.stderr, flush=True)
             res = self._oneclick_outcome(res)
-            if res.data.get("stack_updates"):                # the record keeps the summary only
-                res = _dc.replace(res, summary=f"{res.summary} {res.data['stack_updates']}")
         except _StopRun:
             pass
-        # The record keeps the summary only, and the console shows that after the restart: the
-        # re-apply warning (details carry the commands) must ride in it, on every branch above.
+        # The record keeps the summary only, and the console shows that after the restart: the stacks with an
+        # update and the re-apply warning (details carry the commands) must ride in it, on every branch above.
+        more = f" {res.data['stack_updates']}" if res.data.get("stack_updates") else ""
         if res.data.get("firewall_reapply_required"):
-            res = _dc.replace(res, summary=res.summary + " Re-apply the firewall before you reboot: "
-                              "the installed firewall helper is not this version's.")
+            more += " Re-apply the firewall before you reboot: the installed firewall helper is not this version's."
+        res = _dc.replace(res, summary=res.summary + more)
+        after = res.data.get("after_units")
+        if after:
+            after = {**after, "summary": after["summary"] + more}
         # Record the outcome DURABLY, then release the in-flight record. If the STRICT record does
         # not persist, retain in-flight and report incomplete (one-click blocked until recovery) —
         # never delete the evidence on an unrecorded outcome.
-        if not selfupdate.record_last_apply_strict(self._paths, ok=bool(res.ok), summary=res.summary):
+        if not selfupdate.record_last_apply_strict(self._paths, ok=bool(res.ok), summary=res.summary,
+                                                   after_units=after):
             return ActionResult(False, "Update outcome could not be recorded durably — recovery "
                                 "required (`lhpc self-update --recover-request`).",
                                 data={**dict(res.data), "record_failed": True},
                                 next_commands=["lhpc self-update --recover-request"])
+        # This run's state could not be recorded and an older `units-stale` stands: that one must not start a repair
+        # for an outcome it does not name. The in-flight record stays, and the repair refuses on it.
+        if res.data.get("state_record_error") and self.units_stale():
+            return res
         try:
             runtime_fs.unlink(self._paths, inflight)
         except Exception as exc:

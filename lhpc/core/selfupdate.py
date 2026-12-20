@@ -569,19 +569,21 @@ def refresh_cache(system: System, paths: Paths, branch: str = "",
 
 
 def record_last_apply_strict(paths: Paths, *, ok: bool, summary: str,
-                             now: int | None = None) -> bool:
+                             now: int | None = None, after_units: dict | None = None) -> bool:
     """Merge the outcome of a service-mediated apply into the existing envelope (single atomic
     rewrite; every other field kept as-is) and REQUIRE the write to be durable. Returns True
     only when the envelope was persisted (atomic write + fsync via write_marker), False on any
     write/containment error. The self-update helper uses this so it never deletes the in-flight
     marker on an unrecorded outcome (a silently-lost `write_cache` would hide an incomplete
-    update)."""
+    update). `after_units` `{ok, summary}`: the outcome once the units this run could not refresh are repaired."""
     env = read_cache(paths)
     if not env:
         env = {"schema_version": CACHE_SCHEMA_VERSION}
     env["schema_version"] = CACHE_SCHEMA_VERSION
     env["last_apply"] = {"ok": bool(ok), "summary": str(summary)[:_STR_MAX],
                          "finished_at": int(time.time()) if now is None else int(now)}
+    if after_units:
+        env["last_apply"]["after_units"] = after_units
     try:
         runtime_fs.write_marker(paths, paths.under(*_MARKER), json.dumps(env), 0o600)
         return True
@@ -680,13 +682,18 @@ def _identity_view(raw):
 
 def _last_apply_view(raw):
     """Bounded, shape-safe last-apply outcome from the cached envelope:
-    `{ok:bool, summary:str, finished_at:int}` or None (no service-mediated apply yet)."""
+    `{ok:bool, summary:str, finished_at:int}` or None (no service-mediated apply yet), plus
+    `after_units` `{ok, summary}` where the run recorded one; a malformed one is left out alone."""
     if not isinstance(raw, dict) or not isinstance(raw.get("ok"), bool):
         return None
     summary = raw.get("summary")
-    return {"ok": raw["ok"],
+    view = {"ok": raw["ok"],
             "summary": str(summary)[:_STR_MAX] if isinstance(summary, str) else "",
             "finished_at": _cint(raw.get("finished_at"))}
+    after = raw.get("after_units")
+    if isinstance(after, dict) and isinstance(after.get("ok"), bool) and isinstance(after.get("summary"), str):
+        view["after_units"] = {"ok": after["ok"], "summary": after["summary"][:_STR_MAX]}
+    return view
 
 
 # ---- apply + restart guidance -----------------------------------------------------------------

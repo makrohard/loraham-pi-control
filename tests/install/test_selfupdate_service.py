@@ -1039,6 +1039,187 @@ def test_without_a_record_the_shell_starts_no_repair(updated_box, monkeypatch):
     assert "No space left on device" in res.summary and res.next_commands == [_REPAIR]
 
 
+# --- the line "Last update run" after a button run that could not refresh the units ------------
+
+def _line(svc):
+    """What the console shows under "Last update run", "" for nothing: only a run that is not ok has a line."""
+    last = svc.self_update_status()["last_apply"]
+    return "" if last is None or last["ok"] else last["summary"]
+
+
+def _cache(svc):
+    return svc._paths.under("state", "selfupdate.json").read_bytes()
+
+
+@pytest.fixture
+def after_the_button(updated_box, units_repair):
+    """`after_the_button(**updated_box arguments) -> (svc, fake, unit_dir)`: the button's helper ran and ended."""
+    def build(**kw):
+        svc, fake, ud, update, _repairs = updated_box("button", **kw)
+        assert not update().ok and svc.units_stale() and _REPAIR in _line(svc)
+        return svc, fake, ud
+    return build
+
+
+def test_the_line_goes_with_the_repair_which_never_writes_the_status_file(after_the_button, units_repair):
+    svc, _fake, _ud = after_the_button()
+    before, at = _cache(svc), svc.self_update_status()["last_apply"]["finished_at"]
+    assert units_repair(svc)[0] == 0
+    assert _line(svc) == "" and _cache(svc) == before
+    assert svc.self_update_status()["last_apply"]["finished_at"] == at
+
+
+def test_the_line_stays_while_the_repair_fails_and_goes_with_the_shells_update(after_the_button, units_repair,
+                                                                               monkeypatch):
+    """Whoever repairs: here the next update from a shell."""
+    svc, fake, _ud = after_the_button(over={_RELOAD: _FAILED})
+    assert units_repair(svc)[0] == 1 and _REPAIR in _line(svc)
+    fake.commands[_RELOAD] = CommandResult(0, "", "")
+    monkeypatch.delenv("INVOCATION_ID")
+    assert svc.self_update_apply_operator().ok
+    assert _line(svc) == "" and svc.self_update_incomplete() == ("", "")
+
+
+def test_the_line_and_the_state_outlast_a_unit_of_someone_else(after_the_button, monkeypatch):
+    """An update that leaves such a unit alone repaired nothing."""
+    svc, _fake, ud = after_the_button()
+    updater_units.write_set(ud, str(svc._paths.runtime_root))
+    _foreign(ud, updater_units.NGINX_UNIT)
+    monkeypatch.delenv("INVOCATION_ID")
+    assert svc.self_update_apply_operator().ok
+    assert svc.units_stale() and _REPAIR in _line(svc)
+    (ud / updater_units.NGINX_UNIT).unlink()
+    assert svc.self_update_repair_integration(restart=False).ok
+    assert _line(svc) == "" and svc.self_update_incomplete() == ("", "")
+
+
+def test_an_own_override_after_the_repair_does_not_bring_the_line_back(after_the_button, units_repair):
+    svc, _fake, ud = after_the_button()
+    assert units_repair(svc)[0] == 0
+    _overridden(ud, updater_units.WEB_UNIT)
+    assert _line(svc) == ""
+
+
+def test_a_sync_that_failed_in_between_does_not_hide_the_missing_reload(after_the_button, monkeypatch):
+    """Files right, never loaded; then an update whose venv sync fails takes the record's place. The next one
+    still reloads."""
+    svc, fake, ud = after_the_button()
+    updater_units.write_set(ud, str(svc._paths.runtime_root))
+    monkeypatch.delenv("INVOCATION_ID")
+    with monkeypatch.context() as m:
+        m.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(1, "", "no network"))
+        assert svc.self_update_apply_operator().data.get("state") == "venv-unsynced"
+    assert _REPAIR in _line(svc)
+    del fake.calls[:]
+    assert svc.self_update_apply_operator().ok
+    assert fake.calls.count(list(_RELOAD)) == 1 and _line(svc) == "" and svc.self_update_incomplete() == ("", "")
+
+
+@pytest.mark.parametrize("record", ['{"state": "venv-unsynced", "detail": "x"}', "{cut off"], ids=["venv", "unreadable"])
+def test_the_line_stays_while_another_state_is_recorded(after_the_button, record):
+    svc, _fake, _ud = after_the_button()
+    svc._incomplete_path().write_text(record)
+    assert _REPAIR in _line(svc)
+
+
+def test_a_console_check_that_overlaps_the_repair_does_not_bring_the_line_back(after_the_button, units_repair,
+                                                                               monkeypatch):
+    """The check read the status file before the repair and writes it back after it."""
+    from lhpc.core.probes.backends import FakeSystem
+    svc, _fake, _ud = after_the_button()
+    real = selfupdate.write_cache
+
+    def held(paths, data):
+        assert units_repair(svc)[0] == 0
+        real(paths, data)
+    monkeypatch.setattr(selfupdate, "write_cache", held)
+    selfupdate.refresh_cache(FakeSystem().system, svc._paths)
+    assert svc.self_update_incomplete() == ("", "") and _line(svc) == ""
+
+
+@pytest.mark.parametrize("data, left", [
+    ({"cleanup_failed": True}, "untracked files could NOT be removed"), ({"firewall_reapply_required": True}, "")],
+    ids=["clean-up failed", "firewall"])
+def test_what_else_the_run_has_to_say_outlasts_the_repair(updated_box, units_repair, monkeypatch, data, left):
+    """A clean-up that failed is still a failure then; the firewall sentence rides in both outcomes."""
+    from lhpc.core.service_base import ActionResult
+    from lhpc.core.services import ControllerService
+    svc, _fake, _ud, update, _repairs = updated_box("button")
+    monkeypatch.setattr(ControllerService, "self_update_apply", lambda self, *, force=False, stop_console=None:
+                        ActionResult(not data.get("cleanup_failed"), "Update applied.", data={"already": False, **data}))
+    update()
+    warning = "Re-apply the firewall" if "firewall_reapply_required" in data else ""
+    assert _REPAIR in _line(svc) and warning in _line(svc)
+    assert units_repair(svc)[0] == 0
+    assert (left in _line(svc)) if left else _line(svc) == ""
+    assert _REPAIR not in _line(svc) and warning in svc.self_update_status()["last_apply"]["summary"]
+
+
+@pytest.mark.parametrize("field", [None, "x", {"ok": "yes", "summary": "x"}, {"ok": True}, {"ok": True, "summary": 7}])
+def test_a_run_without_a_sound_second_outcome_shows_as_it_is(tmp_path, op_svc, field):
+    import json
+    svc, _fake = op_svc()
+    (tmp_path / "state").mkdir()
+    run = {"ok": False, "summary": "It failed.", "finished_at": 7, **({} if field is None else {"after_units": field})}
+    svc._paths.under("state", "selfupdate.json").write_text(json.dumps({"schema_version": 1, "last_apply": run}))
+    assert svc.self_update_status()["last_apply"] == {"ok": False, "summary": "It failed.", "finished_at": 7}
+
+
+# --- from the button's helper to the repair ----------------------------------------------------
+
+def _refusing(monkeypatch, *refused):
+    """Every durable write of state/<name> in `refused` fails: the disk is full."""
+    from lhpc.core import runtime_fs
+    real = runtime_fs.write_marker
+
+    def write(paths, path, *a, **k):
+        if path.name in refused:
+            raise OSError(28, "No space left on device")
+        return real(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "write_marker", write)
+
+
+def _records(svc):
+    return {name: p.read_bytes() if (p := svc._paths.under("state", name)).exists() else None
+            for name in ("selfupdate.incomplete", "selfupdate.inflight")}
+
+
+@pytest.mark.parametrize("refused, older", [("selfupdate.json", ""), ("selfupdate.incomplete", "an older reason")],
+                         ids=["its outcome", "its state, beside an older one"])
+def test_no_repair_runs_for_a_run_that_could_not_record_itself(updated_box, units_repair, monkeypatch, refused, older):
+    """The helper's in-flight record stays and the repair refuses on it: no unit and no record changes."""
+    svc, _fake, ud, update, _repairs = updated_box("button")
+    if older:
+        assert svc._incomplete_mark("units-stale", older) == ""
+    with monkeypatch.context() as m:
+        _refusing(m, refused)
+        assert not update().ok
+    before = _records(svc)
+    assert before["selfupdate.inflight"] and svc.units_stale()
+    code, out = units_repair(svc)
+    assert code == 1 and "--recover-request" in out[0], out
+    assert _records(svc) == before and not list(ud.glob("lhpc-*"))
+    assert "after_units" not in (svc.self_update_status()["last_apply"] or {})
+
+
+def test_a_run_that_could_not_record_its_state_ends_as_before_when_no_older_one_stands(updated_box, units_repair,
+                                                                                         monkeypatch):
+    """Nothing is recorded that a repair could act on, so the in-flight record goes and the line keeps the command."""
+    svc, _fake, ud, update, _repairs = updated_box("button")
+    with monkeypatch.context() as m:
+        _refusing(m, "selfupdate.incomplete")
+        assert not update().ok
+    assert _records(svc) == {"selfupdate.incomplete": None, "selfupdate.inflight": None}
+    assert units_repair(svc)[0] == 0 and not list(ud.glob("lhpc-*"))
+    assert _REPAIR in _line(svc)
+
+
+def test_the_repair_takes_over_from_a_helper_that_recorded_everything(after_the_button, units_repair):
+    svc, _fake, _ud = after_the_button()
+    assert _records(svc)["selfupdate.inflight"] is None
+    assert units_repair(svc)[0] == 0 and _verdicts(svc) == {"ok"}
+
+
 # --- console self-repair-and-update (legacy same-root migration) ------------------------------
 
 def _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, *, seed_show=True):

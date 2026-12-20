@@ -20,6 +20,7 @@ from selfupdate_fakes import WEB_INACTIVE
 from interrupts import FAILURES, durable_writes, run_interrupted
 from lhpc.core import config as cfgmod
 from lhpc.core import selfupdate
+from lhpc.core import updater_units as U
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import RealSystem
 from lhpc.core.services import ControllerService
@@ -276,3 +277,39 @@ def test_an_interrupted_restart_is_recovered_and_the_next_restart_runs(restart_b
     assert res.ok and res.data.get("restart"), res
     assert svc.classify_request() == "absent"
     assert (rt / "state" / "selfupdate.json").read_bytes() == record
+
+
+# --- the repair of the units (`lhpc _units-repair`) ---------------------------------------------
+
+UNIT_WRITES = [(U, "os.replace")]
+# Its durable writes, in order: the log folder (best effort), the unit files, the runtime root's marker, the state's end.
+REPAIR_POINTS = [("mkdir", "logs"), *(("os.replace", f".{kind}") for kind in U.ALL_UNITS),
+                 ("write_marker", ".lhpc-root"), ("unlink", "selfupdate.incomplete")]
+
+
+def _button_run(svc):
+    """What a one-click helper leaves that could not refresh the units (`unit_box` recorded the state)."""
+    assert selfupdate.record_last_apply_strict(svc._paths, ok=False, summary="units-stale",
+                                               after_units={"ok": True, "summary": "Update applied."})
+
+
+def test_the_repairs_durable_writes(unit_box):
+    svc, _fake, ud = unit_box()
+    with durable_writes(ud.parents[2], raw=UNIT_WRITES) as log:
+        assert svc.self_update_repair_integration(restart=False).ok
+    leaf = [(op, name.rsplit("/", 1)[-1]) for op, name in log]                  # a staged unit: .<unit>.<random>.tmp
+    assert [(op, name.rsplit(".", 2)[0] if op == "os.replace" else name) for op, name in leaf] == REPAIR_POINTS, log
+
+
+@pytest.mark.parametrize("failure", sorted(FAILURES))
+@pytest.mark.parametrize("point", range(1, len(REPAIR_POINTS)), ids=[name for _op, name in REPAIR_POINTS[1:]])
+def test_a_repair_cut_at_any_write_stays_recorded_and_the_next_one_finishes(unit_box, point, failure):
+    """The state goes last, and the console's line about that run goes with it."""
+    svc, _fake, ud = unit_box()
+    _button_run(svc)
+    run_interrupted(ud.parents[2], lambda: svc.self_update_repair_integration(restart=False), fail_at=point,
+                    exc=FAILURES[failure], raw=UNIT_WRITES)
+    assert svc.units_stale() and svc.self_update_status()["last_apply"]["ok"] is False
+    assert svc.self_update_repair_integration(restart=False).ok
+    assert svc.self_update_incomplete() == ("", "") and svc.self_update_status()["last_apply"]["ok"] is True
+    assert set(svc.updater_integration()["per_unit"].values()) == {"ok"}
