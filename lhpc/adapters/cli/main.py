@@ -800,7 +800,6 @@ def build_parser() -> argparse.ArgumentParser:
     # calls it, so its name and its arguments stay as they are.
     p_ur = sub.add_parser("_units-repair")
     p_ur.add_argument("--root", required=True, help=argparse.SUPPRESS)
-    p_ur.add_argument("--admitted", action="store_true", help=argparse.SUPPRESS)   # the shell update's own child
 
     p_help = sub.add_parser("help", help="Detailed help on a topic")
     p_help.add_argument("topic", nargs="?", help="safety | resources | profiles")
@@ -1335,16 +1334,21 @@ def _run(argv: list[str] | None = None) -> int:
 
         from lhpc.core.paths import Paths as _Paths
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
-        if args.admitted:                                    # its parent, the shell update, holds task admission
-            return _units_repair(svc)
         from lhpc.core import reslock
         from lhpc.core.service_base import AdmissionRefused
         try:
             with svc._admission_guard("unit-repair"):       # from the record check through its clear
                 return _units_repair(svc)
         except (AdmissionRefused, reslock.ResourceBusy) as exc:
+            if (isinstance(exc, reslock.ResourceBusy) and exc.key == svc.ADMISSION_KEY
+                    and exc.holder.get("pid") == os.getppid()
+                    and exc.holder.get("operation") == "self-update-operator"):
+                return _units_repair(svc)                    # the shell update's own child, under its admission
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
-            print(f"unit repair: busy: {' '.join(why.split())}; units-stale stays")
+            print(f"unit repair: busy: {' '.join(why.split())}")
+            return 1
+        except OSError as exc:                               # the lock or its owner record on a full disk
+            print(f"unit repair: not finished: {' '.join(str(exc).split())}")
             return 1
     if args.command == "bootstrap":
         return _apply_flow(lambda apply: svc.bootstrap(apply=apply), yes=args.yes)

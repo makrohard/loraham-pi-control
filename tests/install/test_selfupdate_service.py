@@ -831,7 +831,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     assert main(["self-update", "--apply", "--yes"]) == 0, capsys.readouterr().out
     assert {kind: (units / kind).read_text() for kind in U.ALL_UNITS} == new
     assert [a for a in started if "_units-repair" in a] == [
-        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root, "--admitted"]]   # under the update's admission
+        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root]]
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
     calls = log.read_text().splitlines()
@@ -1159,15 +1159,24 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
     assert svc.self_update_incomplete() == ("", "")
 
 
-def test_the_repair_after_the_button_waits_for_no_other_task(after_the_button, units_repair, monkeypatch):
-    """Another task holds admission: the repair does nothing and says so; the state and the units stay for later."""
+@pytest.mark.parametrize("operation, parent, runs", [
+    ("other-task", False, False), ("self-update-operator", False, False),
+    ("other-task", True, False), ("self-update-operator", True, True)],
+    ids=["another task", "another update", "its parent's other task", "its parent's update"])
+def test_the_repair_runs_beside_no_task_but_the_update_that_started_it(after_the_button, units_repair, monkeypatch,
+                                                                       operation, parent, runs):
+    """Another task holds admission: the repair does nothing and says so; the state and the units stay for later. The
+    one exception is its parent process holding admission as a shell update (the update's own repair)."""
+    import os
     import threading
     svc, fake, ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    if parent:                                            # in one process, the holding thread stands for the parent
+        monkeypatch.setattr(os, "getppid", os.getpid)
     held, done = threading.Event(), threading.Event()
 
     def other_task():
-        with svc._admission_guard("other-task"):
+        with svc._admission_guard(operation):
             held.set()
             done.wait(30)
     other = threading.Thread(target=other_task)
@@ -1180,7 +1189,54 @@ def test_the_repair_after_the_button_waits_for_no_other_task(after_the_button, u
     finally:
         done.set()
         other.join(30)
-    assert code == 1 and len(out) == 1 and "busy" in out[0], out
+    if runs:
+        assert code == 0 and _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", ""), out
+    else:
+        assert code == 1 and len(out) == 1 and "busy" in out[0], out
+        assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+
+
+@pytest.mark.parametrize("flag", ["--admitted", "--adm"])
+def test_the_repair_takes_no_flag_that_skips_admission(tmp_path, monkeypatch, flag):
+    from lhpc.adapters.cli import main as cli
+
+    def never(*_a, **_k):
+        raise AssertionError("the command ran")
+    monkeypatch.setattr(cli, "ControllerService", never)
+    assert cli.main(["_units-repair", "--root", str(tmp_path), flag]) != 0       # refused before it runs
+
+
+def test_a_busy_lock_that_is_not_admission_lets_no_repair_run(after_the_button, units_repair, monkeypatch):
+    import contextlib
+    import os
+    from lhpc.core import reslock
+    svc, fake, _ud = after_the_button()
+
+    @contextlib.contextmanager
+    def busy(*_a, **_k):
+        raise reslock.ResourceBusy("another-lock", {"pid": os.getppid(), "operation": "self-update-operator"})
+        yield
+    monkeypatch.setattr(svc, "_admission_guard", busy)
+    recorded = svc.self_update_incomplete()
+    del fake.calls[:]
+    code, out = units_repair(svc)
+    assert code == 1 and svc.self_update_incomplete() == recorded and not fake.calls, out
+
+
+def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the_button, units_repair, monkeypatch):
+    from lhpc.core import runtime_fs
+    svc, fake, ud = after_the_button()
+    real = runtime_fs.write_marker
+
+    def full_disk(paths, path, *a, **kw):
+        if path.parent.name == "locks":
+            raise OSError(28, "No space left on device")
+        return real(paths, path, *a, **kw)
+    monkeypatch.setattr(runtime_fs, "write_marker", full_disk)
+    recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+    del fake.calls[:]
+    code, out = units_repair(svc)
+    assert code == 1 and len(out) == 1 and "No space left on device" in out[0], out
     assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
