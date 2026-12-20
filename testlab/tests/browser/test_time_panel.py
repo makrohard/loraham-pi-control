@@ -141,10 +141,12 @@ def test_the_gnss_button_comes_and_goes_with_the_receivers_time(allowed, panel):
     page, api = panel(_gps())
     _wait_state(page, "gnss", "available")
     assert _button(page, "gnss").is_visible() and _button(page, "browser").is_visible()
-    api["/api/gps"] = _gps("no-fix", "no fix")
-    page.clock.run_for(10_000)
-    _wait_state(page, "gnss", "no fix")
-    assert not _button(page, "gnss").is_visible()
+    for answer, state, shown in ((_gps("no-fix", "no fix"), "no fix", False), (_gps(), "available", True),
+                                 (_gps(at=None, dated=True), "no date", False)):
+        api["/api/gps"] = answer
+        page.clock.run_for(10_000)
+        _wait_state(page, "gnss", state)
+        assert _button(page, "gnss").is_visible() is shown
 
 
 def test_the_browsers_time_is_taken_at_each_click(allowed, flask_page):

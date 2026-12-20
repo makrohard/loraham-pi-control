@@ -617,13 +617,13 @@ def _crl_revoked_serials(paths: Paths):
     return {format(r.serial_number, "x") for r in crl}
 
 
-def list_client_certs(paths: Paths) -> list:
+def list_client_certs(paths: Paths, *, strict: bool = False) -> list:
     """The client-cert inventory with a FAIL-SAFE truth source: a certificate whose
     serial the CRL revokes is NEVER shown as ordinary 'active' — it becomes 'revocation-pending'
     even if the inventory still says active and the pending marker is missing/unreadable. The
     CRL is authoritative; the pending marker is secondary evidence (also honoured, and used when
-    the CRL is present-but-unreadable)."""
-    certs = list(_load_index(paths)["certs"])
+    the CRL is present-but-unreadable). A damaged inventory reads as empty, `strict` raises."""
+    certs = list(_load_index(paths, strict=strict)["certs"])
     crl_serials = _crl_revoked_serials(paths)               # set | None (None = CRL unreadable)
     pending = {e.get("serial") for e in _load_pending(paths)}
     for c in certs:
@@ -874,8 +874,7 @@ def clock_window(paths: Paths, now: float):
                        ("server CA", _ca_paths(paths, _SERVER_CA)[1]), ("client CA", _ca_paths(paths, _CLIENT_CA)[1])):
         if cert := _read_cert(paths, path):
             spans.append((cert.not_valid_before_utc.timestamp(), cert.not_valid_after_utc.timestamp(), name))
-    _load_index(paths, strict=True)                           # `list_client_certs` reads a damaged one as empty
-    for c in list_client_certs(paths):
+    for c in list_client_certs(paths, strict=True):
         name = f"client certificate {c['label']}"
         try:
             start, end = (_dt.datetime.fromisoformat(c[k]).timestamp() for k in ("not_before", "not_after"))

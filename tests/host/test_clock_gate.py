@@ -1103,8 +1103,9 @@ def test_a_rotated_client_ca_starts_with_an_empty_crl(tmp_path):
 
 # --- the span in which every certificate in use is valid (the Time page sets no clock outside it) -------------------
 
-def _span_at(p, now=None):
-    return pki.clock_window(p, (now or _dt.datetime.now(_dt.UTC)).timestamp())
+def _span_at(p, at=0.0):
+    """The window as seen at the epoch `at`, which counts for client certificates only."""
+    return pki.clock_window(p, at)
 
 
 def _ca_start(p, which):
@@ -1121,15 +1122,12 @@ def test_the_window_ends_with_the_first_certificate_that_ends(tmp_path):
     pki.issue_server_cert(p, dns_sans=["box"], days=400)
     assert _span_at(p)[1][1] == "server certificate"
     pki.issue_client_cert(p, "phone", days=90, passphrase="pw")
-    (_start, _who), (end, name) = _span_at(p)
-    assert name == "client certificate phone"
     (phone,) = pki.list_client_certs(p)
-    ends = _dt.datetime.fromisoformat(phone["not_after"])
-    assert end == ends.timestamp()
-    later = ends + _dt.timedelta(days=10)
-    assert _span_at(p, later)[1][1] == "server certificate"         # the phone's has ended by then: no bound any more
+    ends = _dt.datetime.fromisoformat(phone["not_after"]).timestamp()
+    assert _span_at(p, ends - 86_400)[1] == (ends, "client certificate phone")
+    assert _span_at(p, ends + 86_400)[1][1] == "server certificate"  # the phone's has ended by then: no bound any more
     pki.revoke_client_cert(p, "phone")
-    assert _span_at(p)[1][1] == "server certificate"
+    assert _span_at(p, ends - 86_400)[1][1] == "server certificate"
 
 
 @pytest.mark.parametrize("kept, name", [("server-ca", "server CA"), ("client-ca", "client CA")])

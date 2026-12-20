@@ -46,9 +46,9 @@ def sync(svc, on: bool) -> ActionResult:
             state = _switch(svc)
     except reslock.ResourceBusy as busy:
         return _busy(busy)
-    if state == ("on" if on else "off"):
-        return ActionResult(True, f"{SWITCH} is {state}.")
-    return ActionResult(False, _switch_text(state) + (f" The system said: {why}." if why else ""))
+    if why:                                   # the state may be as asked all the same, so the text gives it too
+        return ActionResult(False, f"Switching NTP/GPS failed: {why}. {_switch_text(state)}")
+    return ActionResult(state == ("on" if on else "off"), _switch_text(state))
 
 
 def use(svc, row: str, value: str = "", apply: bool = False) -> ActionResult:

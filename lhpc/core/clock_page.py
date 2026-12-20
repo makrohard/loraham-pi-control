@@ -55,7 +55,7 @@ def _ntp_row(now: dict, sync: str) -> dict:
         return {**row, "state": "not known"}
     if now["label"] == "GNSS":                     # chrony took GPS; a server may answer again by now
         return {**row, "state": "not in use"}
-    return {**row, "state": "no answer", "warn": True}
+    return {**row, "state": "no usable time", "warn": True}
 
 
 def _rtc_row(fs, present: bool) -> dict:

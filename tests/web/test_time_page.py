@@ -88,7 +88,7 @@ def test_the_hardware_clock_set_the_clock(page):
 def test_an_offline_box_without_any_source(page):
     doc = page(paths={CHRONY, CHRONY_ON})
     assert _pill(doc) == "Time none"
-    assert _row(doc, "ntp") == ("", "no answer")
+    assert _row(doc, "ntp") == ("", "no usable time")
     assert _row(doc, "rtc") == ("", "none")
     assert _row(doc, "saved") == ("", "none")
 

@@ -30,7 +30,7 @@ class Box:
         self.clock, self.on, self.calls = clock, on, []
         self.ntp_takes, self.chrony_ends_after, self.repairs = 0.0, 0.0, 0
         self.ntp_answers, self.time_answers = [OK], [OK]
-        self.timed_out_set_works = False
+        self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
         self._ended = None if on else 0.0
         self.fake = FakeSystem(files={"/proc/412/comm": "chronyd\n"})
         self.fake.paths.add(CHRONY)
@@ -55,6 +55,8 @@ class Box:
         (self.fake.paths.add if self.on else self.fake.paths.discard)(CHRONY_ON)
 
     def run(self, argv, timeout, cwd=None, env=None):
+        if argv[0] == "chronyc":
+            return CommandResult(0, f"C0A8B201,{self.source},3,1790461010.9,0,0,0.001\n", "")
         if argv[0] != "busctl":
             return CommandResult(127, "", "", not_found=True)
         self.calls.append((argv, timeout))
@@ -258,18 +260,34 @@ def test_the_switch_is_one_call_and_sets_no_time(box, on):
     assert (b.svc._time_state(b.svc._system.fs)["label"] == "manual") is (not on)
 
 
-def test_the_switch_drops_the_source_chrony_had_before(box):
+def test_the_switch_drops_the_source_chrony_had_before(box, monkeypatch):
     b = box()
-    b.svc._sync_source_memo = (b.clock.now, ("NTP", 0.0, True))
+    monkeypatch.setattr(ControllerService, "_kernel_time_state", lambda s: {"synced": True, "maxerror_us": 1000})
+
+    def source():
+        return b.svc.clock_view()["time"]["label"]
+    assert source() == "NTP"
+    b.source = "GPS"
+    assert source() == "NTP"                                             # kept for a minute
     assert b.svc.clock_sync(True).ok
-    assert b.svc._sync_source_memo is None
+    assert source() == "GNSS"
 
 
-def test_a_failed_switch_tells_what_it_reads_and_why(box):
+@pytest.mark.parametrize("on", [True, False])                            # it reads "on" both times: once as asked
+def test_a_failed_switch_tells_what_it_reads_and_why(box, on):
     b = box()
     b.ntp_answers = [REFUSED]
-    res = b.svc.clock_sync(False)
+    res = b.svc.clock_sync(on)
     assert not res.ok and "is on" in res.summary and "Access denied" in res.summary
+
+
+def test_a_switch_off_is_not_called_done_while_the_time_daemon_still_ends(box):
+    b = box()
+    b.chrony_ends_after = 6.0                                            # longer than LHPC waits
+    res = b.svc.clock_sync(False)
+    assert not res.ok and "is on" in res.summary
+    b.pass_time(1)
+    assert b.svc.clock_view()["sync"] == "off"
 
 
 def test_a_box_without_a_sync_service_says_so(box):
