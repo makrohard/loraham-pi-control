@@ -36,8 +36,8 @@ Main features
   running chat blocks names the process to end.
 - Reticulum: saving a joined radio's settings, or a refused Connect, no longer changes the node's config while another
   start or stop is writing it.
-- MeshCore with plugins: after a clean stop on a slow box, update and build no longer ask for a reboot. Takes effect
-  with the next `lhpc build meshcore --yes`.
+- MeshCore with plugins: after a clean stop on a slow box, update and build no longer ask for a reboot. The build for
+  this update may ask once more.
 
 ## 0.16.14
 

@@ -228,9 +228,8 @@ def test_nonzero_exit_keeps_the_marker(tmp_path, monkeypatch, caplog):
 
 
 def test_a_manager_the_stack_stop_already_signalled_exits_by_itself_without_our_sigterm(tmp_path, monkeypatch):
-    # The stack stop signals the whole group: the manager has its SIGTERM and shuts down by itself. A
-    # second SIGTERM from us could land after its main() returned (default action: exit -15, marker kept,
-    # plugins blocked until a reboot; seen on a Pi Zero 2 W), so stop() waits for that exit first.
+    # The stack stop signals the whole group: the manager has its SIGTERM and shuts down by itself. stop() waits
+    # for that exit first, so the manager's own exit code decides; only a slower one gets a second SIGTERM.
     proc = FakeProc(self_exit_rc=0)
     child, _, _ = _child(tmp_path, monkeypatch, proc=proc)
     assert child.start()
@@ -274,7 +273,7 @@ def test_only_a_manager_past_its_plugins_is_clean_when_our_sigterm_comes_second(
     child, _, _ = _child(tmp_path, monkeypatch,
                          popen=lambda argv, **kw: subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, **kw))
     child.argv = [sys.executable, "-c", f"import os, signal, sys\nsignal.alarm(30)\n{end}\n"
-                                        "signal.signal(signal.SIGTERM, term)\nprint('ready', flush=True)\nsignal.pause()\n"]
+                                        "signal.signal(signal.SIGTERM, term)\nprint('ready', flush=True)\nwhile True:\n    pass\n"]
     assert child.start()
     with child.proc as proc:
         try:

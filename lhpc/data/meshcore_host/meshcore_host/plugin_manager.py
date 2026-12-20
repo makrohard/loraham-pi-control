@@ -27,7 +27,7 @@ The marker protocol (fail-closed; the controller reads the same file through
     manager rc == 0            -> clear the marker (upstream's SIGTERM path returns 0 after
                                   `stop_all()`); a failed unlink keeps it, conservatively
     killed by OUR SIGTERM      -> clear the marker: no handler of upstream's was set, so either no
-                                  plugin was started yet or `stop_all()` is done (`stop`)
+                                  plugin was started yet or `stop_all()` is done (one exception: `stop`)
     any other rc / signal      -> keep the marker
 """
 from __future__ import annotations
@@ -248,11 +248,14 @@ class PluginManagerChild:
         design; bounded by construction.
 
         The stack stop signals the whole group, so the manager usually has its SIGTERM already and
-        exits by itself well within SELF_EXIT_S. Only a manager still running then gets our own SIGTERM.
+        exits by itself well within SELF_EXIT_S: its own exit code decides. Only a manager still running
+        then gets our own SIGTERM.
         On a slow box that one can land after upstream's main() returned, when the interpreter has
         restored SIGTERM's default action: the manager dies with -15 after a clean shutdown (seen on a
         Pi Zero 2 W). So -15 after our own SIGTERM is clean. Upstream sets its handler before it starts
-        a plugin, so a -15 before that leaves none behind either. A -15 we did not cause stays unclean."""
+        a plugin, so a -15 before that leaves none behind either. A -15 we did not cause stays unclean.
+        Wrongly taken for clean: a manager whose start failed after its plugins were started (upstream's
+        server.start()) and that is still leaving when our SIGTERM comes."""
         proc = self.proc
         if proc is None:
             return
