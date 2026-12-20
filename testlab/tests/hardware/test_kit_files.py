@@ -78,14 +78,15 @@ BOX_PRODUCER = ('"%%s\\\\n" "$o" ', '\\"\\$o\\" ', "tmux capture-pane ", "$LH we
 
 def quiet_pipes(text):
     return [n for n, line in enumerate(text.splitlines(), 1) for m in QUIET_PIPE.finditer(line)
-            if not any(b in re.split(r"[;{]|&&", line[:m.start()])[-1] for b in BOX_PRODUCER)]
+            if not any(b in re.split(r"[;{]|&&|\|\|", line[:m.start()])[-1] for b in BOX_PRODUCER)]
 
 
 def test_the_quiet_pipe_pattern_finds_a_pipe_on_the_pc_only():
     assert quiet_pipes("printf '%s\\n' \"$t\" | grep -qx 'STATE valid'") == [1] and quiet_pipes("body f | grep -F -vq x") == [1]
     assert quiet_pipes("[ -n \"$x\" ] || grep -qx y f") == [] and quiet_pipes("grep -qx y <<< \"$t\"") == []
     assert quiet_pipes("printf '%s\\n' \"$o\" | grep -q y") == [1]
-    assert quiet_pipes("do tmux capture-pane -p | grep -qF x && body f | grep -q y") == [1]
+    for join in ("&&", "||"):
+        assert quiet_pipes(f"do tmux capture-pane -p | grep -qF x {join} body f | grep -q y") == [1]
 
 
 def test_no_kit_script_pipes_into_a_quiet_grep_on_the_pc():

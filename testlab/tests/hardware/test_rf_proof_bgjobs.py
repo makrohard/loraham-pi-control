@@ -181,7 +181,8 @@ def test_only_an_rnsd_running_the_lab_config_is_the_shared_holder(tmp_path, name
 
 
 @pytest.mark.wallclock("a gpsd that streams in real time; the check gives up after 5 s, the test after 30 s")
-@pytest.mark.parametrize("answers, rc, want", [(False, 3, "GPSD-UNREADABLE"), (True, 0, "HELD {dev} gpsd")])
+@pytest.mark.parametrize("answers, rc, want", [pytest.param(False, 3, "GPSD-UNREADABLE", marks=pytest.mark.slow),
+                                              (True, 0, "HELD {dev} gpsd")])
 def test_the_port_check_ends_on_a_gpsd_that_streams_reports(tmp_path, answers, rc, want):
     # red-before: each report restarted the 3 s wait, so a gpsd that streams and never answers ?DEVICES held R0 for ever
     dev = tmp_path / "ttyGPS"
