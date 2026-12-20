@@ -45,7 +45,7 @@ class ConfigFilesMixin:
                            _panel: dict | None = None) -> list[ConfigWrite]:
         """(Re)generate the config file of each file-config component of `target` from its stored values. The results
         (written / no-base / failed / member-skipped) let a start block on a failure instead of launching with a stale
-        or absent file.
+        or absent file. `_render_only` does not write the config file: its result `rendered` has the text.
 
         `overrides` ({param_name: value}) win over the stored values and are not saved here: a start's inherited
         identity (`_materialize_inherited_identity`) or a save's values while they are checked.
@@ -319,8 +319,8 @@ class ConfigFilesMixin:
 
     @contextmanager
     def _open_source_parent(self, c, rel_path: str):
-        """Yield (parent_fd, leaf_name) under the managed source root. Each component is opened relative to its parent's
-        fd with `O_DIRECTORY|O_NOFOLLOW`, so a symlink or non-directory is refused, also one swapped in meanwhile."""
+        """Yield (parent_fd, leaf_name) in the managed source. Each directory below the runtime root is opened relative
+        to its parent's fd with `O_DIRECTORY|O_NOFOLLOW`: a symlink is refused. The caller guards the leaf."""
         # The walk starts at the runtime root: opening the resolved source root in one os.open would guard its last
         # component only and follow a symlink swapped in above it (e.g. `src` -> /elsewhere).
         src_parts = [p for p in Path(c.source.path).parts if p not in ("", ".")]
