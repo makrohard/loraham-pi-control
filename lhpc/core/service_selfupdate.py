@@ -528,8 +528,9 @@ class SelfUpdateOpsMixin:
         stale = ""
         try:                                              # held to the helper's budget, like every step
             chk = selfupdate.run_within([py, "-m", "lhpc.core.updater_units", "verify-set", root], 60)
-            if chk.returncode != 0:
-                stale = self._UNITS_CHECKED + ((chk.stdout or chk.stderr or "").strip()[:140] or "no answer")
+            if chk.returncode != 0:                       # its verdicts whole (eight units at most): all are judged
+                out = (chk.stdout or chk.stderr or "").strip()
+                stale = self._UNITS_CHECKED + ((out if chk.stdout else out[:140]) or "no answer")
         except (OSError, subprocess.SubprocessError) as exc:
             stale = f"unit verification could not run: {exc}"[:160]
         state, _what = self.self_update_incomplete()

@@ -963,6 +963,17 @@ def test_a_check_without_an_answer_leaves_the_button_units_stale(updated_box, ch
     assert not update().ok and svc.units_stale() and repairs == []
 
 
+def test_boot_restore_is_judged_on_every_verdict_of_the_check(updated_box):
+    """The web unit sorts last in the check's list: with several units wrong it stood past the shown text's cut, and a
+    unit not named counts as ok, so a foreign web unit read "boot restore runs"."""
+    u = updater_units
+    wrong = {k: u.COMPATIBLE for k in u.ALL_UNITS if k not in (u.WEB_UNIT, u.UNIT_REPAIR_UNIT)}
+    line = "; ".join(f"{k}: {v}" for k, v in sorted({**wrong, u.WEB_UNIT: u.FOREIGN}.items()))
+    svc, _fake, _ud, update, _repairs = updated_box("button", check=CommandResult(1, line + "\n", ""))
+    res = update()
+    assert not res.ok and _SKIPPED in res.summary and _RUNS not in res.summary, res.summary
+
+
 @pytest.mark.parametrize("beside", ["alone", "missing", "changed"])
 def test_the_refresh_replaces_another_releases_units(updated_box, beside):
     """They read `compatible`, alone or beside a missing or changed unit of this deployment: ours either way. The
