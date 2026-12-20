@@ -92,7 +92,7 @@ def test_every_post_route_refuses_without_csrf(client, app_rules):
     """
     subst = {"<sid>": "meshcom", "<stack_id>": "meshcore", "<target>": "daemon",
              "<band>": "433", "<rid>": "r1", "<label>": "labx", "<action>": "enable",
-             "<op>": "start", "<kind>": "reboot", "<name>": "x"}
+             "<op>": "start", "<kind>": "reboot", "<name>": "x", "<key>": "TXMODE"}
     failures = []
     skipped = []
     for rule in _post_rules(app_rules):
