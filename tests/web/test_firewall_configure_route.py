@@ -204,7 +204,9 @@ def test_the_switch_saves_only_the_switch_and_the_page_shows_the_saved_one(tmp_p
     assert "Switch off: once that is applied" in _firewall(page).by_id("firewall-row--policy").text
     _configure(client, csrf, switch="on")
     assert _applied(tmp_path) == rules and '"off": true' not in (tmp_path / SCRIPT).read_text()
-    page = client.get("/stacks").get_data(as_text=True)
+    r = client.get("/stacks")
+    assert r.status_code == 200
+    page = r.get_data(as_text=True)
     assert _switch_form(page)[1]["switch"] == "off"
     heads = [th.text for th in _firewall(page).within(_firewall(page).by_id("firewall-row--policy")).find("th")]
     assert "Mode" in heads and "Switch" not in heads
@@ -218,7 +220,8 @@ def test_the_panel_says_the_saved_switch_what_off_means_and_who_applies(web):
     for now, then in (("on", "off"), ("off", "on")):
         form, sent = _switch_form(page)
         assert f"Saved setting: {now} ." in form.text and OFF_NOTE in form.text and sent["switch"] == then
-        assert "Run the apply command once" in _firewall(page).text
+        text = _firewall(page).text
+        assert "Run the apply command once" in text and "LHPC applies changes itself" in text
         assert form["method"] == "post"
         page = client.post(form["action"], follow_redirects=True, data=sent).get_data(as_text=True)
         result, = _firewall(page).find("div", class_="panel-result")

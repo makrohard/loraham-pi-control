@@ -80,10 +80,12 @@ DNS on that interface (the Lite image sets them at first boot):
 
 ```bash
 lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only if `lhpc firewall` asks for it
 ```
 
-Until they are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
+Then run the [managed firewall](firewall.md#the-managed-firewall-one-command)'s command, only if `lhpc firewall`
+asks for it.
+
+Until the AP rules are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
 mode** goes on only with them live. AP rules that are live
 but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
 on …` that keeps them; the switch then goes on and saves them. While the firewall is off, the

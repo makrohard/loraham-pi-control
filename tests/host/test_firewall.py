@@ -3795,7 +3795,7 @@ def test_closing_ssh_unconfirmed_saves_and_renders_nothing(tmp_path):
     assert script.read_bytes() == before
     assert _saved_open_ports(tmp_path) == [_SSH_ROW, _WAEV_ROW]
     r = svc.firewall_configure(open_ports=[])
-    assert not r.ok and "screen and keyboard" in r.summary
+    assert not r.ok and "screen and keyboard" in r.summary and "Nothing else is open" not in r.summary
     assert svc.firewall_configure(open_ports=[], confirm_close_ssh=True).ok
     assert _saved_open_ports(tmp_path) == [] and script.read_bytes() != before
     assert svc.firewall_configure(open_ports=[_WAEV_ROW]).ok     # SSH already off: no confirm again
