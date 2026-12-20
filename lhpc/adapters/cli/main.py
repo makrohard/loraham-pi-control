@@ -1802,11 +1802,11 @@ def _run(argv: list[str] | None = None) -> int:
             return 0
         st = svc.firewall_status()
         print(f"OK    {st['line']}")
-        print(f"  mode: {st['mode']}  installed: {st['installed']}")
+        view = svc.firewall_settings_view(st)
+        print(f"  mode: {view['mode']}  installed: {st['installed']}")
         print(f"  Config {'ok' if st['config_ok'] else 'pending'} · "
               f"Boot {'ok' if st['boot_ok'] else 'off'} · "
               f"Live {'verified' if st['live_ok'] else 'unverified'}")
-        view = svc.firewall_settings_view(st)
         print(f"  {view['auto_line']}")
         for line in view["port_conflicts"]:
             print(f"WARN  {line}")

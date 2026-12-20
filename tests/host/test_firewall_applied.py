@@ -809,6 +809,7 @@ def test_the_firewall_command_names_the_file_the_rules_cannot_be_built_without(t
     from lhpc.adapters.cli.main import main
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
     assert main(["bootstrap", "--yes"]) == 0
+    assert main(["firewall", "--mode", "compatibility"]) == 0
     bad = tmp_path / "config/stacks/kiss@r1.toml"
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_bytes(body)
@@ -817,6 +818,7 @@ def test_the_firewall_command_names_the_file_the_rules_cannot_be_built_without(t
     out = capsys.readouterr().out
     why = rf"cannot build the rules from the saved settings: {re.escape(str(bad))}: {error}\. Fix that first"
     assert re.search(why, out), out
+    assert "mode: compatibility" in out                                       # the saved mode is known all the same
     assert "WARN" not in out                                          # the cause once, not again as a port conflict
     assert main(["firewall", "open-port", "list"]) == 0                        # its rows are in another file
 
