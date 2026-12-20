@@ -993,6 +993,12 @@ def test_the_refresh_replaces_another_releases_units(updated_box, beside):
     assert svc._refresh_units_post_update()[0] and repairs == ["units-stale"] and _verdicts(svc) == {"ok"}
 
 
+def _unit_bytes(ud):
+    """Every entry of the unit folder, drop-ins included: a link by its target, a file by its bytes."""
+    return {str(p.relative_to(ud)): ("link", str(p.readlink())) if p.is_symlink() else "folder" if p.is_dir()
+            else p.read_bytes() for p in ud.rglob("*")}
+
+
 def _foreign(ud, kind):
     (ud / kind).write_text("[Service]\nEnvironment=LHPC_RUNTIME_ROOT=/srv/other\nExecStart=/srv/other/bin/lhpc\n")
 
@@ -1016,21 +1022,23 @@ def test_units_of_someone_else_are_left_alone_and_an_open_repair_stays_recorded(
     (ud / updater_units.NGINX_UNIT).unlink()
     spoil(ud, updater_units.WEB_UNIT)
     assert svc._incomplete_mark("units-stale", "earlier") == ""
-    before = sorted(p.name for p in ud.iterdir())
+    before = _unit_bytes(ud)
     assert update().ok and repairs == []
-    assert sorted(p.name for p in ud.iterdir()) == before
+    assert _unit_bytes(ud) == before and not (ud / updater_units.NGINX_UNIT).exists()
     assert svc.units_stale() == "earlier"
 
 
-def test_a_file_of_someone_else_under_a_name_the_old_release_does_not_know_stops_the_repair(updated_box,
-                                                                                             monkeypatch):
-    """The updating process checks the units it knows; when the new checkout's check gives no answer the repair runs,
-    meets the file under the new unit's name first and writes nothing."""
+@pytest.mark.parametrize("route", ["shell", "button"])
+@pytest.mark.parametrize("spoil", [_foreign, _unsafe])
+def test_a_unit_of_someone_else_under_a_name_the_old_release_does_not_know_stops_the_repair(
+        updated_box, units_repair, monkeypatch, route, spoil):
+    """The updating process checks the units it knows; when the new checkout's check gives no answer the repair runs
+    (from the shell at once; after the button, once the helper has exited), meets the unit under the new unit's name
+    first and writes nothing."""
     U = updater_units
-    svc, _fake, ud, update, repairs = updated_box("shell", check=CommandResult(1, "", "Traceback"))
-    ud.mkdir(parents=True, exist_ok=True)
-    _foreign(ud, U.UNIT_REPAIR_UNIT)
-    before = {p.name: p.read_bytes() for p in ud.iterdir()}
+    svc, _fake, ud, update, repairs = updated_box(route, check=CommandResult(1, "", "Traceback"))
+    spoil(ud, U.UNIT_REPAIR_UNIT)
+    before = _unit_bytes(ud)
     import subprocess
     new_checkout = subprocess.run
     with monkeypatch.context() as m:
@@ -1042,8 +1050,11 @@ def test_a_file_of_someone_else_under_a_name_the_old_release_does_not_know_stops
                 return new_checkout(argv, *a, **k)
         m.setattr(subprocess, "run", run)
         res = update()
-    assert not res.ok and repairs == ["units-stale"] and _REPAIR in res.next_commands, res.summary
-    assert svc.units_stale() and {p.name: p.read_bytes() for p in ud.iterdir()} == before
+    assert not res.ok and _REPAIR in res.next_commands, res.summary
+    assert repairs == (["units-stale"] if route == "shell" else [])
+    if route == "button":                                 # the repair unit starts once the helper has exited
+        assert units_repair(svc)[0] == 1
+    assert svc.units_stale() and _unit_bytes(ud) == before
 
 
 @pytest.mark.parametrize("route", ["shell", "button"])
@@ -1129,10 +1140,17 @@ def test_the_line_stays_while_the_repair_fails_and_goes_with_the_shells_update(a
     assert _line(svc) == "" and svc.self_update_incomplete() == ("", "")
 
 
-def test_the_line_and_the_state_outlast_a_unit_of_someone_else(after_the_button, monkeypatch):
+def _failed_repair(svc, fake, units_repair):
+    """The repair after the button wrote the units but its reload failed: it fails and keeps the state. Then reloads
+    work again."""
+    assert units_repair(svc)[0] == 1 and _verdicts(svc) == {"ok"} and svc.units_stale()
+    fake.commands[_RELOAD] = CommandResult(0, "", "")
+
+
+def test_the_line_and_the_state_outlast_a_unit_of_someone_else(after_the_button, units_repair, monkeypatch):
     """An update that leaves such a unit alone repaired nothing."""
-    svc, _fake, ud = after_the_button()
-    updater_units.write_set(ud, str(svc._paths.runtime_root))
+    svc, fake, ud = after_the_button(over={_RELOAD: _FAILED})
+    _failed_repair(svc, fake, units_repair)
     _foreign(ud, updater_units.NGINX_UNIT)
     monkeypatch.delenv("INVOCATION_ID")
     assert svc.self_update_apply_operator().ok
@@ -1149,11 +1167,12 @@ def test_an_own_override_after_the_repair_does_not_bring_the_line_back(after_the
     assert _line(svc) == ""
 
 
-def test_a_sync_that_failed_in_between_does_not_hide_the_missing_reload(after_the_button, monkeypatch):
+def test_a_sync_that_failed_in_between_does_not_hide_the_missing_reload(after_the_button, units_repair,
+                                                                         monkeypatch):
     """Files right, never loaded; then an update whose venv sync fails takes the record's place. The next one
     still reloads."""
-    svc, fake, ud = after_the_button()
-    updater_units.write_set(ud, str(svc._paths.runtime_root))
+    svc, fake, _ud = after_the_button(over={_RELOAD: _FAILED})
+    _failed_repair(svc, fake, units_repair)
     monkeypatch.delenv("INVOCATION_ID")
     with monkeypatch.context() as m:
         m.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(1, "", "no network"))
@@ -1226,10 +1245,6 @@ def _refusing(monkeypatch, *refused):
             raise OSError(28, "No space left on device")
         return real(paths, path, *a, **k)
     monkeypatch.setattr(runtime_fs, "write_marker", write)
-
-
-def _unit_bytes(ud):
-    return {p.name: p.read_bytes() for p in ud.iterdir()}
 
 
 def _records(svc):
