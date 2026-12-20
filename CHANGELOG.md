@@ -11,12 +11,15 @@ What breaks
 
 How to fix
 
-- Upgrading from 0.16.14: restart each running stack on each of its radios once
-  (`lhpc stack restart <stack>@<radio>`; where Graywolf runs, restart only Graywolf, not KISS), or reboot.
+- Upgrading from 0.16.14: stop daemon, chat, voice, kiss, reticulum and meshcom where installed and run for each
+  `lhpc update <stack> --yes`, then `lhpc build <stack> --yes` (one installed as a binary needs only the update).
+- Where MeshCore is installed, stop it too and run `lhpc build meshcore --yes`.
 - Only if you typed a `/tmp` path into a stack's daemon socket setting: first set it to the default that
   `lhpc config <stack>@<radio>` lists. An empty field is not the default.
+- Then restart every stack you use, a stopped one too, on each of its radios (`lhpc stack restart <stack>@<radio>`;
+  where Graywolf is used, only Graywolf, not KISS). A reboot does not start a stack you stopped.
 - Each stack starts with its *Daemon radio parameters* card, values saved there earlier too (*Reset to defaults*
-  drops them). Run `lhpc build meshcore --yes`, `lhpc update chat --yes`, `lhpc build chat --yes`.
+  drops them).
 
 Main features
 
