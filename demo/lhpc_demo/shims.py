@@ -1,9 +1,11 @@
 """Browser shims installed BEFORE lhpc is imported. Pyodide lacks a few POSIX modules that
-lhpc imports at module load (fcntl, grp); in a single browser tab their real behaviour is meaningless. Its socket
+lhpc imports at module load (fcntl, grp); in a single browser tab their real behaviour is meaningless. It has no
+account database (pwd, geteuid), which the USB setup of the hardware page names an account from. Its socket
 module reads no IPv6 address, which the check of the firewall settings needs."""
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 import sys
 import types
@@ -31,6 +33,16 @@ def install() -> None:
         g.getgrgid = g.getgrnam = _unknown
         g.getgrall = list
         sys.modules["grp"] = g
+    # The account: the demo runs as one, named like its simulated home (system_sim.py). Pyodide has getuid, not geteuid
+    # and no pwd; on CPython the real ones stay.
+    if not hasattr(os, "geteuid"):
+        os.geteuid = os.getuid
+    try:
+        import pwd  # noqa: F401
+    except ImportError:
+        p = types.ModuleType("pwd")
+        p.getpwuid = lambda uid: types.SimpleNamespace(pw_name="loraham", pw_uid=uid, pw_gid=uid)
+        sys.modules["pwd"] = p
     # IPv6 addresses as text: Pyodide is built without IPv6, so its socket refuses them, and with them the default
     # firewall settings. On a Python with IPv6 the real functions stay.
     if not socket.has_ipv6:

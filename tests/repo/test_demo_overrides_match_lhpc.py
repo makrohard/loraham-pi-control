@@ -179,3 +179,21 @@ def test_the_browsers_ipv6_shim_reads_and_refuses_what_the_real_function_does():
     r = subprocess.run([sys.executable, "-B", "-c", _SHIM_CHILD, "::", "2001:db8::1", "::xyz", "fe80::1%wlan0", ""],
                        capture_output=True, text=True, timeout=60, cwd=REPO / "demo")
     assert r.returncode == 0, r.stderr
+
+
+_ACCOUNT_CHILD = r'''
+import os, sys
+sys.modules["pwd"] = None                        # as in the browser's Python: the import fails, and no geteuid
+del os.geteuid
+from lhpc_demo import shims
+shims.install()
+from lhpc.core import radio_start, usb_flow
+assert usb_flow._account_ok(radio_start._account())
+'''
+
+
+def test_the_demo_without_the_account_database_still_names_an_account_for_the_usb_setup():
+    """With a USB radio in the list the hardware and daemon pages offer the USB setup for this account."""
+    r = subprocess.run([sys.executable, "-B", "-c", _ACCOUNT_CHILD], capture_output=True, text=True, timeout=60,
+                       cwd=REPO / "demo", env={**os.environ, "PYTHONPATH": str(REPO)})
+    assert r.returncode == 0, r.stderr
