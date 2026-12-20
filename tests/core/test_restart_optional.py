@@ -175,8 +175,8 @@ def test_a_restart_on_one_radio_brings_back_the_web_ui_of_that_radio(tmp_path, m
     assert started == [("meshcore", "r2")] + [("meshcore-webui", "r2")] * back
 
 
-def test_a_restart_on_one_radio_brings_back_an_app_that_no_radio_claims(tmp_path, monkeypatch):
-    """MeshChat runs once per box: one started by hand carries no radio, and the node's restart brings it back too."""
+def test_a_restart_on_one_radio_stops_at_an_app_that_no_radio_claims(tmp_path, monkeypatch):
+    """A MeshChat started by hand carries no radio: the node's restart counts it, leaves its end to the operator and starts nothing."""
     radios_fixture.write(tmp_path, (radios.Radio("r2", "high", "loraham", "868"),))
     seed_framing_driver(tmp_path)
     r2, paths = Instance("r2", band="868"), Paths(runtime_root=tmp_path)
@@ -184,5 +184,6 @@ def test_a_restart_on_one_radio_brings_back_an_app_that_no_radio_claims(tmp_path
     fake = FakeSystem(cmdlines_data={4000: ["python", "meshchat.py", "--headless"]})
     svc = ControllerService(system=fake.system, paths=paths)
     assert svc.restart("reticulum", apply=False, inst=r2).data.get("optional_restarted") == ["meshchat"]
-    started = _restart(svc, monkeypatch, "reticulum", r2, ends=lambda: fake.cmdlines_data.pop(4000))
-    assert started == [("reticulum", "r2"), ("meshchat", "r2")]
+    monkeypatch.setattr(type(svc), "start", lambda self, t, **k: pytest.fail(f"started {t}"))
+    res = svc.restart("reticulum", apply=True, inst=r2)
+    assert not res.ok and [d.strip() for d in res.details if "kill 4000" in d and "[manual_required] meshchat" in d], res.details

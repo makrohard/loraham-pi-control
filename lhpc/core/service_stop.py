@@ -787,8 +787,8 @@ class StopOpsMixin:
         return cascade or _daemon
 
     def _running_optional_components(self, target: str, inst=None) -> list[str]:
-        """Ids of the stack's OPTIONAL service components currently running/degraded (as `inst`, when given) that a
-        stack start does NOT raise on its own — so a restart must bring them back by name.
+        """Ids of the stack's OPTIONAL service components currently running/degraded (with `inst`: as it, or
+        claimed by no radio) that a stack start does NOT raise on its own — so a restart must bring them back by name.
 
         Excluded on purpose: components in the stack's own run order (the start leg raises
         them); interactive components (an operator's terminal session — a start() by the
@@ -808,10 +808,10 @@ class StopOpsMixin:
 
     def _still_running_hints(self, deps) -> list[str]:
         """`kill <pid> to stop <component>` for each component of `deps` still up: `<stack>@<rid>` names that radio's
-        own processes, a bare `<stack>` those no radio's instance claims. A process several radios share (the
-        Reticulum node) gets no line: its end would end them all. A component with no known pid is named without one.
+        own processes, a bare `<stack>` those no radio's instance claims (one with no known pid: without a kill line).
+        A process several radios share (the Reticulum node) gets no line: its end would end them all.
 
-        LHPC never signals these itself: an interactive client runs in the operator's own terminal."""
+        `deps`: interactive clients, which a stop leaves to the operator, or dependents whose stop did not verify."""
         out: list[str] = []
         try:
             snap = {ss.stack.id: ss for ss in self.build_snapshot().stacks}
