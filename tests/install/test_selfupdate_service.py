@@ -707,7 +707,8 @@ def test_a_repair_cut_at_its_enables_is_not_finished_by_files_that_are_right(uni
     """A watcher was not enabled; the next repair runs where the user's systemd cannot be reached."""
     watcher = ("systemctl", "--user", "enable", "--now", updater_units.PATH_UNIT)
     svc, fake, _ud = unit_box({watcher: _FAILED})
-    assert svc.self_update_repair_integration(restart=False).data.get("path_watcher_failed")
+    res = svc.self_update_repair_integration(restart=False)
+    assert not res.ok and res.data.get("path_watcher_failed")
     fake.commands[_RELOAD] = _FAILED
     assert not svc.self_update_repair_integration(restart=False).ok
     assert _verdicts(svc) == {"ok"} and svc.units_stale()
@@ -746,16 +747,22 @@ def units_repair(unit_box, monkeypatch, capsys):
     return run
 
 
-def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded(unit_box, units_repair):
+@pytest.mark.parametrize("record", ["", '{"state": "venv-unsynced", "detail": "x"}', "{cut off"],
+                         ids=["none", "venv", "unreadable"])
+def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded(unit_box, units_repair, record):
+    """Another record on disk is not units-stale either: the command leaves it and the units as they are."""
     svc, fake, ud = unit_box()
     code, out = units_repair(svc)
     assert code == 0 and len(out) == 1, out
     assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
     assert not any(c[:3] == ["systemctl", "--user", "restart"] for c in fake.calls)
+    if record:
+        svc._incomplete_path().write_text(record)
     (ud / updater_units.HELPER_UNIT).unlink()
+    units, records = _unit_bytes(ud), _records(svc)
     del fake.calls[:]
     assert units_repair(svc)[0] == 0
-    assert not (ud / updater_units.HELPER_UNIT).exists() and not fake.calls
+    assert _unit_bytes(ud) == units and _records(svc) == records and not fake.calls
 
 
 def test_the_hidden_repair_names_a_failed_repair_in_one_line(unit_box, units_repair):
@@ -901,7 +908,8 @@ def test_units_stale_stands_while_the_shells_repair_runs_and_is_gone_after_it(up
         updater_units.write_set(ud, str(svc._paths.runtime_root))
     if before:
         assert svc._incomplete_mark(before, "earlier") == ""
-    assert update().ok
+    res = update()
+    assert res.ok and res.data["units_refreshed"] is True, res.summary
     assert repairs == ([] if right and not before else ["units-stale"])
     assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
 
@@ -1080,7 +1088,7 @@ def test_a_failed_venv_sync_keeps_a_record_nobody_can_read_and_names_both_comman
     res = update()
     assert not res.ok and "recovery-required" in res.summary and "no network" in res.summary
     assert svc._incomplete_path().read_bytes() == b"{cut off"
-    assert len(res.next_commands) == 2 and res.next_commands[1] == _REPAIR
+    assert res.next_commands == [svc._pip_sync_cmd(), _REPAIR], res.next_commands
 
 
 def test_without_a_record_the_shell_starts_no_repair(updated_box, monkeypatch):
@@ -1176,7 +1184,8 @@ def test_a_sync_that_failed_in_between_does_not_hide_the_missing_reload(after_th
     monkeypatch.delenv("INVOCATION_ID")
     with monkeypatch.context() as m:
         m.setattr(selfupdate, "venv_sync", lambda *a, **k: CommandResult(1, "", "no network"))
-        assert svc.self_update_apply_operator().data.get("state") == "venv-unsynced"
+        res = svc.self_update_apply_operator()
+        assert not res.ok and res.data.get("state") == "venv-unsynced"
     assert _REPAIR in _line(svc)
     del fake.calls[:]
     assert svc.self_update_apply_operator().ok
@@ -1195,6 +1204,7 @@ def test_a_console_check_that_overlaps_the_repair_does_not_bring_the_line_back(a
     """The check read the status file before the repair and writes it back after it."""
     from lhpc.core.probes.backends import FakeSystem
     svc, _fake, _ud = after_the_button()
+    at = svc.self_update_status()["last_apply"]["finished_at"]
     real = selfupdate.write_cache
 
     def held(paths, data):
@@ -1202,7 +1212,8 @@ def test_a_console_check_that_overlaps_the_repair_does_not_bring_the_line_back(a
         real(paths, data)
     monkeypatch.setattr(selfupdate, "write_cache", held)
     selfupdate.refresh_cache(FakeSystem().system, svc._paths)
-    assert svc.self_update_incomplete() == ("", "") and _line(svc) == ""
+    last = svc.self_update_status()["last_apply"]
+    assert svc.self_update_incomplete() == ("", "") and last["ok"] is True and last["finished_at"] == at
 
 
 @pytest.mark.parametrize("data, left", [
@@ -1215,7 +1226,7 @@ def test_what_else_the_run_has_to_say_outlasts_the_repair(updated_box, units_rep
     svc, _fake, _ud, update, _repairs = updated_box("button")
     monkeypatch.setattr(ControllerService, "self_update_apply", lambda self, *, force=False, stop_console=None:
                         ActionResult(not data.get("cleanup_failed"), "Update applied.", data={"already": False, **data}))
-    update()
+    assert not update().ok
     warning = "Re-apply the firewall" if "firewall_reapply_required" in data else ""
     assert _REPAIR in _line(svc) and warning in _line(svc)
     assert units_repair(svc)[0] == 0
@@ -1268,7 +1279,11 @@ def test_no_repair_runs_for_a_run_that_could_not_record_itself(updated_box, unit
     code, out = units_repair(svc)
     assert code == 1 and "--recover-request" in out[0], out
     assert _records(svc) == before and _unit_bytes(ud) == units
-    assert "after_units" not in (svc.self_update_status()["last_apply"] or {})
+    last = svc.self_update_status()["last_apply"]
+    if refused == "selfupdate.json":                      # the run's outcome is what could not be written
+        assert last is None
+    else:
+        assert last is not None and last["ok"] is False and "after_units" not in last
 
 
 def test_a_run_that_could_not_record_its_state_ends_as_before_when_no_older_one_stands(updated_box, units_repair,
@@ -1464,7 +1479,8 @@ def test_repair_restart_false_fails_when_watcher_enable_nonzero(tmp_path, op_svc
     fake.commands[("systemctl", "--user", "enable", "--now", watcher)] = \
         CommandResult(returncode=1, stdout="", stderr="boom")
     res = svc.self_update_repair_integration(restart=False)
-    assert not res.ok and res.data.get(failed) and watcher in res.next_commands[0]
+    assert not res.ok and res.data.get(failed)
+    assert res.next_commands == [f"systemctl --user status {watcher}", _REPAIR], res.next_commands
     assert not (tmp_path / ".lhpc-root").exists()           # marker not written
 
 
@@ -1498,7 +1514,8 @@ def test_repair_restart_true_also_verifies_watcher_active(tmp_path, op_svc, syst
     fake.commands[("systemctl", "--user", "is-active", "--quiet", watcher)] = \
         CommandResult(returncode=3, stdout="inactive", stderr="")
     res = svc.self_update_repair_integration(restart=True)
-    assert not res.ok and res.data.get(failed) and watcher in res.next_commands[0]
+    assert not res.ok and res.data.get(failed)
+    assert res.next_commands == [f"systemctl --user status {watcher}", _REPAIR], res.next_commands
     assert not (tmp_path / ".lhpc-root").exists()
 
 
