@@ -18,12 +18,13 @@ import types
 import pytest
 
 from firewall_fixture import (
-    R1, R2, R3, Lab, _boot, _gate, _HostFs, _kiss, _nginx_stubs, _Nft, _remote_console, nft_table,
+    _REAL_OWNER, R1, R2, R3, Lab, _boot, _gate, _HostFs, _kiss, _nginx_stubs, _Nft, _remote_console, nft_table,
 )
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
 from lhpc.core import instances, maintenance
+from lhpc.core import service_firewall as sf
 from lhpc.core import firewall_auto as auto
 from lhpc.core.fw_card import port_blocked
 from lhpc.core.paths import Paths
@@ -64,7 +65,8 @@ class _AutoBox(Lab):
     def __init__(self, tmp_path, sockets, monkeypatch):
         super().__init__(tmp_path, monkeypatch, (R1, R2))
         self.paths, self.asked, self.done = Paths(runtime_root=self.root), [], threading.Semaphore(0)
-        self.listeners, self._said = [], []
+        self._said = []
+        self.listen()
         self.nft = _Kernel(nft_table(monkeypatch).models)
         self.nft.sshd = SSHD_22
         self.dirs = {"etc_dir": self.etc, "run_dir": self.run}
@@ -139,7 +141,8 @@ class _AutoBox(Lab):
                                      allowed_cidrs=["192.168.178.0/24"])
 
     def listen(self, *ports, ip="0.0.0.0"):
-        self.listeners = [Listener("ipv4", ip, port, 1) for port in ports]
+        """What listens on the box, beside its SSH server."""
+        self.listeners = [Listener("ipv4", "0.0.0.0", 22, 1), *(Listener("ipv4", ip, port, 1) for port in ports)]
 
     def status(self):
         return self.svc().firewall_status()
@@ -644,9 +647,7 @@ def test_a_kept_port_that_cannot_be_looked_up_counts_as_in_use(box, record, prob
     svc = box.svc()
     assert auto._kept_ports_in_use(svc, {"old_allow": [], "old_drop": [{"proto": "tcp", "port": 5000}]}) is False
     if probe_fails:
-        def unreadable():
-            raise OSError("no /proc")
-        svc._system = types.SimpleNamespace(procfs=types.SimpleNamespace(tcp_listeners=unreadable))
+        svc._system = types.SimpleNamespace(procfs=types.SimpleNamespace(tcp_listeners=lambda: []))   # what it answers then
     assert auto._kept_ports_in_use(svc, record) is True
 
 
@@ -861,3 +862,18 @@ def test_the_plan_of_a_start_refuses_what_the_saved_settings_do_not_allow(box):
     off = {**st, "candidate": {**st["candidate"], "off": True}}
     assert svc._fw_start_would_apply(off, [{**scope, "port": 1}])               # switched off: needs no row
     assert not svc._fw_start_would_apply({**st, "config_ok": True}, [scope])    # nothing would be asked for
+
+
+def test_the_consoles_own_pass_ends_a_transition(box, monkeypatch):
+    """The console's unit runs in a sandbox that shows root's files as nobody's: its pass reads the record there too."""
+    box.console(9444)
+    box.listen(8443)
+    box.go()
+    box.listen()
+    monkeypatch.setattr(sf, "_owner_is_host_root", _REAL_OWNER)
+    monkeypatch.setattr(sf, "_read_uid_map", lambda: [(os.getuid(), os.getuid(), 1)])
+    monkeypatch.setattr(sf, "_overflow_uid", lambda: os.getuid())
+    monkeypatch.setattr(sf, "_own_cgroup_text", lambda: "0::/user.slice/user@1000.service/app.slice/lhpc-web.service")
+    assert _applied(box)
+    box.go(background=True)
+    assert not box.snapshot()["transitional"] and list(box.asked[-1]) == ["cleanup", "until"]

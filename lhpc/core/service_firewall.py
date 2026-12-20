@@ -426,7 +426,7 @@ class FirewallOpsMixin:
     def _fw_required_artifacts(self):
         """The artifacts that MUST all be present for a healthy 'present' integration: the root
         helper, the accepted candidate, the ownership metadata, the accepted snapshot, and the
-        three systemd units. The transition record is OPTIONAL (present only mid-migration); the
+        three systemd units it needs. The transition record is OPTIONAL (present only mid-migration); the
         journal is normally ABSENT (its presence means an interrupted op — see below)."""
         return (_fw.HELPER_DEST, _fw.CANDIDATE_DEST, _fw.META_DEST, _fw.SNAPSHOT_DEST,
                 *self._fw_unit_paths())
@@ -1449,8 +1449,8 @@ def _owner_is_host_root(st_uid, *, canonical_path):
     unit cannot get a mount namespace without a user namespace — so host root is unmapped and a root
     receipt shows the overflow (nobody) uid. Overflow identifies ANY unmapped owner, not uniquely
     root, so it is accepted ONLY under a positively-proven managed context: the exact single-user
-    same-ID map (host 0 unmapped) AND the canonical receipt or snapshot path AND our cgroup being one of lhpc's
-    own units (`_MANAGED_SANDBOXED_UNITS`: the console, and the nginx front-end whose ExecStartPre
+    same-ID map (host 0 unmapped) AND a canonical path (receipt, snapshot, transition) AND our cgroup being
+    one of lhpc's own units (`_MANAGED_SANDBOXED_UNITS`: the console, and the nginx front-end whose ExecStartPre
     gate decides whether a remote listener may bind). Anything else fails closed.
 
     KNOWN RESIDUAL (accepted, not fixed — deliberate). The uid_map / cgroup / overflow evidence is
@@ -1482,8 +1482,8 @@ def _owner_is_host_root(st_uid, *, canonical_path):
 
 def _read_root_json(path, max_bytes):
     """A JSON object from a root-written lhpc file, or None: a bounded O_NOFOLLOW read of a regular
-    file owned by host root (`_owner_is_host_root`; its sandbox trust only for the canonical receipt
-    and snapshot paths, never a caller's path), with no group/other write, at most `max_bytes` read.
+    file owned by host root (`_owner_is_host_root`; its sandbox trust only for the canonical receipt,
+    snapshot and transition paths, never a caller's path), with no group/other write, at most `max_bytes` read.
     O_NONBLOCK: a FIFO there must never hang a gate in its open (fstat then refuses it)."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -1493,7 +1493,7 @@ def _read_root_json(path, max_bytes):
         stx = os.fstat(fd)
         if not stat.S_ISREG(stx.st_mode):
             return None
-        canonical = path in (_fw.RECEIPT_PATH, _fw.SNAPSHOT_DEST)
+        canonical = path in (_fw.RECEIPT_PATH, _fw.SNAPSHOT_DEST, _fw.TRANSITION_DEST)
         if not _owner_is_host_root(stx.st_uid, canonical_path=canonical):
             return None                                # not host-root-owned -> forgeable -> reject
         if stx.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or stx.st_size > max_bytes:

@@ -129,8 +129,9 @@ def _kept_ports_in_use(svc, record) -> bool:
     try:
         live = svc._system.procfs.tcp_listeners()
         kept = record["old_allow"] + record["old_drop"]
-        return any(e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc)
-                                                  for sc in svc.listener_scopes(e["port"], live)) for e in kept)
+        return not live or any(                    # an unreadable table answers [] too
+            e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc) for sc in svc.listener_scopes(e["port"], live))
+            for e in kept)
     except Exception:
         return True
 
