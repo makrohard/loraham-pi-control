@@ -278,7 +278,7 @@ def test_closing_ssh_is_saved_but_not_applied_and_the_reason_is_said(box):
     assert why in r.details[0] and "firewall-apply.sh" in r.details[1]
     for render in (False, True):
         ok, msg, cmds = _gate(box.svc(), "meshtastic", "r2", render=render)
-        assert not ok and why in msg and any("firewall-apply.sh" in c for c in cmds)
+        assert not ok and why in msg and f"sudo bash {box.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert len(box.asked) == 2                                                  # the save and the start, not its plan
     box.command()
     assert _applied(box) and box.refusal() == "" and _gate(box.svc(), "meshtastic", "r2")[0]
@@ -306,7 +306,7 @@ def _script(box):
 
 
 def test_the_command_applies_a_change_saved_elsewhere_that_was_refused(box):
-    box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"))           # refused: it narrows SSH
+    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok                # saved, then refused
     box.radios((R1, R2, R3))
     box.go(background=True)
     assert len(box.asked) == 2 and box.refusal() and not _applied(box)
@@ -316,12 +316,27 @@ def test_the_command_applies_a_change_saved_elsewhere_that_was_refused(box):
 
 @pytest.mark.parametrize("answer", [None, lambda conn: None], ids=["applied", "no-answer"])
 def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, answer):
-    quiet.svc().firewall_render()
+    assert quiet.svc().firewall_render().ok
     with quiet.serving(answer):
         quiet.radios((R1, R2, R3))
         quiet.go(background=True)
     assert _applied(quiet) is (answer is None)
     assert _script(quiet) == quiet.svc().firewall_candidate()
+
+
+def test_a_refusal_is_not_kept_before_the_script_carries_the_settings(box, monkeypatch):
+    """A kept refusal stops the background from asking again, so a script that could not be written stayed old."""
+    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok
+    box.radios((R1, R2, R3))
+
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    with monkeypatch.context() as disk:
+        disk.setattr(sf, "_atomic_write_script", full)
+        box.go(background=True)
+    assert _script(box) != box.svc().firewall_candidate() and box.refusal() == ""
+    box.go(background=True)
+    assert _script(box) == box.svc().firewall_candidate() and box.refusal()
 
 
 def test_a_refused_webserver_apply_says_why(box, monkeypatch):
@@ -417,7 +432,7 @@ def test_no_answer_or_half_of_one_is_no_refusal(quiet, monkeypatch, part, ends):
             assert over.wait(LONG)
     with monkeypatch.context() as short, quiet.serving(answer):
         if not ends:
-            short.setattr(auto, "_ANSWER_WAIT_S", 0.2)                          # the wait for the answer runs out
+            short.setattr(auto, "ask", lambda request, wait_s: _REAL_ASK(request, wait_s=0.2))     # gives up soon
         quiet.go(background=True)
         over.set()
     assert len(heard) == 1 and not _applied(quiet) and quiet.refusal() == ""
@@ -426,19 +441,45 @@ def test_no_answer_or_half_of_one_is_no_refusal(quiet, monkeypatch, part, ends):
     assert _applied(quiet)
 
 
-def test_an_answer_that_never_ends_is_given_up_in_time(quiet, monkeypatch):
-    """A helper that keeps sending a little does not stretch the wait: every byte counts against the one bound."""
-    ticks = iter(range(10_000))
+def _clock(monkeypatch):
+    """The seconds `firewall_auto` reads, moved by the test."""
+    now = [0.0]
     monkeypatch.setattr(auto, "time", types.SimpleNamespace(
-        monotonic=lambda: float(next(ticks)), clock_gettime=time.clock_gettime, CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+        monotonic=lambda: now[0], clock_gettime=time.clock_gettime, CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+    return now
 
-    def drip(conn):
-        with contextlib.suppress(OSError):
-            while True:
-                conn.sendall(b"x")
-    with quiet.serving(drip):
+
+def test_an_answer_after_the_wait_is_no_answer(quiet, monkeypatch):
+    """The wait for each piece of the answer ends with the one bound, also when the whole answer is there by then."""
+    now = _clock(monkeypatch)
+
+    def late(conn):
+        conn.makefile("rb").read()                                              # the request is sent as a whole
+        now[0] = 16.0
+        with contextlib.suppress(OSError):                                      # its sender may have left
+            conn.sendall(f"refused\n{fw.ANSWER_END}\n".encode())
+    with quiet.serving(late):
         assert auto.ask({"cleanup": ""}, wait_s=15.0) == ""
-    assert next(ticks) <= 17
+
+
+@pytest.mark.parametrize("took,left", [(4.0, 11.0), (16.0, -1.0)], ids=["slow", "too slow"])
+def test_the_look_at_the_settings_counts_against_the_pass(box, monkeypatch, took, left):
+    """A slow read of the status leaves less for the request, and nothing is sent once the time is up."""
+    now, waits, looks, status = _clock(monkeypatch), [], [], ControllerService.firewall_status
+    box.radios((R1, R2, R3))
+
+    def slow(svc):
+        now[0] += 0.0 if looks else took                                        # the first look of the pass
+        looks.append(1)
+        return status(svc)
+
+    def ask(request, wait_s):
+        waits.append(wait_s)
+        return _REAL_ASK(request, wait_s=wait_s)
+    monkeypatch.setattr(ControllerService, "firewall_status", slow)
+    monkeypatch.setattr(auto, "ask", ask)
+    box.go(background=True)
+    assert waits == [left] and len(box.asked) == (left > 0)
 
 
 def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
@@ -602,7 +643,7 @@ def test_an_off_still_at_work_when_its_sender_gives_up(box, monkeypatch, source,
     box.nft.late = -20.0                                                       # in time, however slow this machine is
     box.save(enabled=False)
     with monkeypatch.context() as short:
-        short.setattr(auto, "_ANSWER_WAIT_S", 0.2)                              # the sender's wait runs out
+        short.setattr(auto, "ask", lambda request, wait_s: _REAL_ASK(request, wait_s=0.2))         # gives up soon
         box.go()
     assert at_load.wait(LONG)
     box.save(enabled=True)
@@ -750,6 +791,10 @@ def test_the_page_says_who_applies_a_change(quiet):
         quiet.save(open_ports=[])
         quiet.go()
         assert _line(quiet) == f"Not applied automatically: {quiet.refusal()}. Run the apply command." and quiet.refusal()
+    with quiet.serving(lambda conn: conn.makefile("rb").read()):                # no answer is no refusal
+        quiet.radios((R1, R2, R3))
+        quiet.go()
+        assert _line(quiet).startswith("Not applied yet: LHPC asks for it")
 
 
 # --- the helper of a released LHPC, and any other ---------------------------------------------------------------
@@ -764,7 +809,7 @@ def test_a_box_that_did_not_run_the_command_since_the_update_works_as_before(qui
     assert _gate(svc, "meshtastic", "r2")[0] and _boot(monkeypatch, svc)[1] is None        # the remote console stays
     quiet.radios((R1, R2, R3))
     ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r3", render=True)
-    assert not ok and any("firewall-apply.sh" in c for c in cmds)
+    assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert _gate(quiet.svc(), "meshtastic", "r2", render=True)[0]               # its rows are applied
 
 
@@ -818,7 +863,7 @@ def test_off_blocks_nothing_and_says_so(box):
 def test_off_waits_for_its_apply_like_any_change(quiet):
     quiet.save(enabled=False)
     ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r2")
-    assert not ok and any("firewall-apply.sh" in c for c in cmds)
+    assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert quiet.status()["reason"] == "changes-pending" and "off" not in quiet.status()["line"].lower()
 
 

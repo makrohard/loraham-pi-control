@@ -92,12 +92,12 @@ def run_pass(svc, background=False) -> None:
                         return
                     time.sleep(0.1)
             if ready(svc):        # in its turn: an apply at work has its journal on the disk
-                _locked(svc, background, end - time.monotonic())
+                _locked(svc, background, end)
     except (OSError, PathContainmentError):
         return
 
 
-def _locked(svc, background, wait_s) -> None:
+def _locked(svc, background, end) -> None:
     st = svc.firewall_status()
     if st["candidate"] is None:
         return
@@ -114,15 +114,16 @@ def _locked(svc, background, wait_s) -> None:
     why = refusal(svc, st) if background else ""
     if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
         return
-    answer = " ".join(ask(request, wait_s=wait_s).split())[:500]
+    answer = " ".join(ask(request, wait_s=end - time.monotonic()).split())[:500]
+    # A radio or a port can be saved without writing the apply script. A kept refusal names that command and stops
+    # the background from asking again, so it is kept only once the script carries these settings.
+    rendered = svc.firewall_render()
     after = svc.firewall_status()
     if after["config_ok"] and after["live_ok"] and not ("cleanup" in request and after["transitional"]):
         runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
-    elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
+    elif rendered.ok and answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
         runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
                                 json.dumps({"for": key, "why": answer}), 0o600)
-    # A radio or a port can be saved without writing the apply script: the command the page names has to carry it too.
-    svc.firewall_render()
 
 
 def _kept_ports_in_use(svc, record) -> bool:
@@ -147,7 +148,11 @@ def line(svc, st) -> str:
         why = "the live rules are not verified"
     if why and st.get("config_ok") and st.get("live_ok"):              # only the cleanup is left
         return f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
-    return f"Not applied automatically: {why}. Run the apply command." if why else "LHPC applies changes itself."
+    if why:
+        return f"Not applied automatically: {why}. Run the apply command."
+    if not st.get("config_ok"):
+        return "Not applied yet: LHPC asks for it in its next maintenance pass. Or run the apply command."
+    return "LHPC applies changes itself."
 
 
 def refusal_note(svc, st) -> str:

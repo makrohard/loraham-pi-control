@@ -245,15 +245,15 @@ class FirewallOpsMixin:
         st["foreign"] = receipt.get("foreign_tables") or []
         st["transitional"] = bool(receipt.get("transitional"))
         fresh = self._fw_receipt_fresh(receipt)
-        # The INSTALLED helper stamps its own source revision into the receipt; a mismatch with
-        # the packaged helper means an lhpc update replaced the helper but the operator has not
+        # The INSTALLED helper stamps its own source revision into the receipt; one that does
+        # not count (`rev_ok`) means an lhpc update replaced the helper but the operator has not
         # re-applied — the old helper's "verified" must NOT read as green (setup/update required).
         rev_ok = _fw.rev_ok(receipt.get("integration_rev"))
         st["config_ok"] = bool(intent) and receipt.get("intent_hash") == intent
         st["boot_ok"] = installed and self._fw_units_enabled()
         # The live rules themselves are verified when a fresh receipt reports 'verified' for the
-        # current intent — INDEPENDENT of the helper revision. `live_ok` additionally requires the
-        # revision to match; when only the revision is stale we report 'update required' (the rules
+        # current intent — INDEPENDENT of the helper revision. `live_ok` additionally requires a
+        # revision that counts; when only the revision is stale we report 'update required' (the rules
         # are fine, the installed helper is a different build) rather than a false rule-mismatch.
         rules_verified = (fresh and receipt.get("verdict") == "verified"
                           and receipt.get("intent_hash") == intent)
@@ -331,8 +331,8 @@ class FirewallOpsMixin:
         """The applied evidence E of the gates (`_fw_gate_decision`): the candidate of the root-written
         snapshot the live firewall was applied with and is verified against this boot, or None.
         Trusted only when the snapshot reads like the receipt (`_read_root_json`), its intent and
-        model hashes recompute to its own and the receipt's, protocol and helper revision are the
-        packaged ones, and the receipt — fresh, verified, read again after the snapshot — is
+        model hashes recompute to its own and the receipt's, the protocol matches, the helper
+        revision counts and is the receipt's, and the receipt — fresh, verified, read again after the snapshot — is
         unchanged. A transitional snapshot counts; its rows come from its candidate only, never
         from the model's preserved old rules."""
         receipt = self._fw_read_receipt()
@@ -780,7 +780,7 @@ class FirewallOpsMixin:
 
     def firewall_reapply_notice(self, st=None):
         """The one "re-apply the firewall before you reboot" notice, or None. It applies exactly
-        when a fresh verified receipt carries another helper revision (`helper_stale`), whatever the
+        when a fresh verified receipt carries a helper revision that does not count (`helper_stale`), whatever the
         saved intent: an LHPC update replaced the packaged helper and the installed one is still the
         old build, so Live is not green and the next boot's gate starts nginx loopback-only. Read by
         `lhpc doctor`, `lhpc firewall`, the dashboard and the boot gate. `st` reuses a status the
