@@ -1623,12 +1623,16 @@ def test_both_checks_before_the_switch_to_the_ap_decide_alike(tmp_path, monkeypa
 @pytest.mark.parametrize("profile", ["wlan0\nshared\n\n", "wlan0\nmanual\n10.42.0.1/24\n",
                                      "wlan0\nshared\n192.168.4.1/24\n"], ids=["shared", "manual", "on the old subnet"])
 @pytest.mark.parametrize("firewall, live, saved, off, says", [
-    ("absent", False, "", False, ""), ("present", True, "10.42.0.0/24", False, ""),
-    ("present", False, "10.42.0.0/24", False, "refusal"), ("partial", True, "10.42.0.0/24", False, "refusal"),
-    ("present", True, "10.43.0.0/24", False, "refusal"), ("present", True, "", False, ""),
-    ("present", False, "", False, "depends"), ("present", False, "", True, "depends")],
+    ("absent", False, None, False, ""), ("present", True, (True, "10.42.0.0/24"), False, ""),
+    ("present", False, (True, "10.42.0.0/24"), False, "refusal"),
+    ("partial", True, (True, "10.42.0.0/24"), False, "refusal"),
+    ("present", True, (True, "10.43.0.0/24"), False, "refusal"), ("present", True, None, False, ""),
+    ("present", False, None, False, "depends"), ("present", False, None, True, "depends"),
+    ("present", False, (False, "10.42.0.0/24"), True, "depends"),
+    ("present", False, (True, "10.42.0.0/24"), True, "refusal")],
     ids=["no firewall", "rules live", "rules not live", "unfinished change", "another subnet saved",
-         "live rules the gate saves", "rules never saved", "off, rules never saved"])
+         "live rules the gate saves", "rules never saved", "off, rules never saved", "off, AP rules saved as off",
+         "off, saved rules not live"])
 def test_the_question_before_the_switch_says_what_the_gate_will_decide(tmp_path, monkeypatch, firewall, live, saved,
                                                                        off, says, profile):
     """Silent where the switch goes on, else the gate's own refusal, whatever the AP profile's method and old subnet.
@@ -1637,16 +1641,31 @@ def test_the_question_before_the_switch_says_what_the_gate_will_decide(tmp_path,
     monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: {"off": off})
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
     if saved:
-        assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr=saved).ok
+        assert svc.firewall_configure(ap_enabled=saved[0], ap_interface="wlan0", ap_cidr=saved[1]).ok
     leaves, *warned = [line.strip() for line in svc.network_ap_now().details if "[warn]" in line]
     assert "leaves the Wi-Fi" in leaves
     if says == "depends":
         assert len(warned) == 1 and "only if they are live" in warned[0]
-        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: svc.config().firewall.ap_cidr == cidr)   # applied
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: (                        # live once the gate saved
+            svc.config().firewall.ap_enabled, svc.config().firewall.ap_cidr) == (True, cidr))
         assert svc.network_ap_now(apply=True).ok
         return
     r = svc.network_ap_now(apply=True)
     assert r.ok is (says == "") and warned == ([] if r.ok else [f"[warn] {r.summary}"])
+
+
+@pytest.mark.parametrize("firewall", ["absent", "present"])
+def test_an_unreadable_configuration_is_named_before_the_switch_to_the_ap(tmp_path, monkeypatch, firewall):
+    """The AP subnet is unknown then: the question gives the gate's refusal, not the firewall's and not nothing."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall=firewall)
+    local = svc._paths.under("config", "local.toml")
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text("[network\n")
+    svc._invalidate_config()
+    asked = [line.strip() for line in svc.network_ap_now().details if "[warn]" in line]
+    r = svc.network_ap_now(apply=True)
+    assert not r.ok and r.data == {"reason": "config-unreadable"}
+    assert "leaves the Wi-Fi" in asked[0] and asked[1:] == [f"[warn] {r.summary}"]
 
 
 @pytest.mark.parametrize("applied", [None, {"off": True}])

@@ -502,7 +502,8 @@ def test_apply_transition_then_cleanup(tmp_path, capsys):
     receipt = _json.loads((tmp_path / "run" / "check.json").read_text())
     assert receipt["transitional"] is False
     assert not (tmp_path / "etc" / "firewall.transition.json").exists()
-    assert "TRANSITIONAL" not in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "applied and live-verified" in said and "TRANSITIONAL" not in said
 
 # A repeated apply while a transition cleanup is pending: the transition record carries the
 # scopes the last apply preserved, so they stay until --cleanup.

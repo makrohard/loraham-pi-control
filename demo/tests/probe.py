@@ -310,7 +310,9 @@ try:
     def _evid():
         page = c.get("/stacks/daemon/body")
         assert page.status_code == 200, "the daemon page opens, also with a USB radio in the list"
-        return "process.pids" in page.get_data(as_text=True)
+        body = page.get_data(as_text=True)
+        assert 'id="stack-info-daemon"' in body, "the daemon's Info entry, where its process evidence stands"
+        return "process.pids" in body
     assert 'data-stack="daemon@r1"' in _card("r1"), "instances: r1 up -> daemon@r1 on its card"
     assert 'data-stack="kiss@r1"' in _card("r1"), "instances: r1 up -> kiss@r1 on its card"
     assert _evid(), "instances: r1 up -> the daemon's process evidence (process.pids)"
@@ -320,7 +322,8 @@ try:
     assert [r.id for r in _radios.load(svc.paths).radios] == ["r1", "r2", "r3"]
     assert not _re.search(r'data-stack="[a-z-]+@r1"', _card("r1")), "a second 433 radio: no r1 instance"
     assert not _evid(), "a second 433 radio: no process evidence"
-    assert 'id="usb-copybox"' in c.get("/hardware").get_data(as_text=True), "a USB radio: its setup is offered"
+    _hw = c.get("/hardware")
+    assert _hw.status_code == 200 and 'id="usb-copybox"' in _hw.get_data(as_text=True), "a USB radio: its setup is offered"
     for _rid in ("r1", "r3"):
         assert not _dc.read_view(svc._system, _rid).reachable and not svc.daemon_view("433", _rid).reachable \
             and svc.daemon_channel("433", _rid) == {} and svc.daemon_channel_scan("433", _rid) == {} \

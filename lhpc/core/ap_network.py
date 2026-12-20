@@ -158,16 +158,28 @@ def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
 
 
 def _saves_rules_first(svc, iface: str, cand: str) -> bool:
-    """The gate saves the AP rules before it decides. Off lets the AP's clients in without rules; switching on again
-    would cut them off, so they are saved then too."""
-    saved = svc.config().firewall.ap_cidr
-    return bool(svc._fw_integration_present() and iface and (not saved or (
-        saved == cand and ((svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand)))))
+    """The gate saves the AP rules before it decides, unless they are saved. Off lets the AP's clients in without rules;
+    switching on again would cut them off, so they are saved then too."""
+    fw = svc.config().firewall
+    if not (svc._fw_integration_present() and iface) or (fw.ap_enabled, fw.ap_interface, fw.ap_cidr) == (True, iface, cand):
+        return False
+    return not fw.ap_cidr or (fw.ap_cidr == cand and bool(
+        (svc._fw_applied_candidate() or {}).get("off") or svc._fw_ap_live(iface, cand)))
+
+
+def _config_refusal(svc) -> ActionResult | None:
+    """The refusal while the local configuration cannot be read, else None."""
+    if svc.config().network.valid:
+        return None
+    return ActionResult(False, "Cannot switch to AP: the local configuration cannot be read, so the AP subnet is unknown",
+                        data={"reason": "config-unreadable"})
 
 
 def question_warning(svc) -> str:
     """What the question before the switch to AP warns of: the refusal the gate would give, "" when it lets the switch go
     on. Where the gate saves the AP rules first, only their apply decides, so the question says what it depends on."""
+    if (refused := _config_refusal(svc)) is not None:
+        return refused.summary
     refusal = firewall_refusal(svc)
     if refusal is None:
         return ""
@@ -215,11 +227,9 @@ def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
     the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile
     unchanged."""
-    cfg = svc.config()
-    if not cfg.network.valid:
-        return ActionResult(False, "Cannot switch to AP: the local configuration cannot be read, so the AP subnet "
-                                   "is unknown", data={"reason": "config-unreadable"})
-    net = ap_subnet.validate(cfg.network.ap_cidr)
+    if (refused := _config_refusal(svc)) is not None:
+        return refused
+    net = ap_subnet.validate(effective(svc))
     cand = str(net)
     iface = _ap_interface(svc)
     if _saves_rules_first(svc, iface, cand) and (refused := save_ap_rules(svc, iface, cand)) is not None:
