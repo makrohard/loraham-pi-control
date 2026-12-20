@@ -763,6 +763,12 @@ def boot_restore_effect(detail: str) -> str:
     return "boot restore is skipped until this is repaired"
 
 
+def none_installed(per_unit: dict) -> bool:
+    """No unit of the set is on disk: an install without the service (`install.sh --no-service`), which nothing
+    but the operator's repair command gives units."""
+    return set(per_unit.values()) == {MISSING}
+
+
 def update_refusal(integ: dict):
     """Why an operator update may not start from this `integration()` result, or None. Units of
     another release (`compatible`, alone or beside missing / changed ones) are repaired first: a

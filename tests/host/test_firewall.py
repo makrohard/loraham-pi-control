@@ -1992,11 +1992,16 @@ def test_fw_update_after_advance_migrates_owned_unit(tmp_path, monkeypatch):
     assert any("reloaded systemd" in n for n in notes)
     # managed owned-stale -> write, NO daemon-reload, reload/reboot note
     written["n"] = reloads["n"] = 0
-    monkeypatch.setattr(svc, "updater_integration",
-                        lambda: {"per_unit": {uu.NGINX_UNIT: uu.MISSING}, "managed": True})
+    monkeypatch.setattr(svc, "updater_integration", lambda: {
+        "per_unit": {**{k: uu.OK for k in uu.ALL_UNITS}, uu.NGINX_UNIT: uu.MISSING}, "managed": True})
     notes = svc.firewall_update_after_advance()
     assert written["n"] == 1 and reloads["n"] == 0
     assert any("reboot is required" in n for n in notes)
+    # an install without the service (no unit at all) gets none: only the operator's repair adds them
+    written["n"] = reloads["n"] = 0
+    monkeypatch.setattr(svc, "updater_integration",
+                        lambda: {"per_unit": {k: uu.MISSING for k in uu.ALL_UNITS}, "managed": False})
+    assert svc.firewall_update_after_advance() == [] and written["n"] == reloads["n"] == 0
 
 
 def test_configure_runs_under_the_single_config_lock(tmp_path, monkeypatch):

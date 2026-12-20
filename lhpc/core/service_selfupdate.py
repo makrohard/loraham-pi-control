@@ -516,7 +516,7 @@ class SelfUpdateOpsMixin:
             if not all(v in (updater_units.OK, updater_units.COMPATIBLE, updater_units.MISSING,
                              updater_units.MODIFIED_OURS) for v in (integ.get("per_unit") or {}).values()):
                 return True, "units not this deployment's — left untouched"
-            if set((integ.get("per_unit") or {"": ""}).values()) == {updater_units.MISSING}:
+            if updater_units.none_installed(integ.get("per_unit") or {}):
                 return True, "no units installed (an install without the service): none added"
         except Exception as exc:
             return True, f"integration state unavailable ({type(exc).__name__}) — units left untouched"

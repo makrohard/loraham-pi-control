@@ -980,7 +980,8 @@ class FirewallOpsMixin:
         try:
             integ = self.updater_integration()
             verdict = integ.get("per_unit", {}).get(updater_units.NGINX_UNIT)
-            if verdict in (updater_units.OK, updater_units.COMPATIBLE):   # the gate is in both
+            if verdict in (updater_units.OK, updater_units.COMPATIBLE) or updater_units.none_installed(
+                    integ.get("per_unit") or {}):                           # the gate is in both; or no units at all
                 return notes
             if verdict not in (updater_units.MISSING, updater_units.MODIFIED_OURS):
                 notes.append("The nginx unit is not lhpc-owned — the firewall boot gate may be "
