@@ -1,6 +1,4 @@
-"""ControllerService mixin: GPS settings, the GPS monitor, and the GPS plan (who owns and who consumes a position).
-
-Adapters import lhpc.core.services only. Split from service_params.py and services.py unchanged."""
+"""ControllerService mixin: GPS settings, the GPS monitor, and the GPS plan (who owns and who consumes a position)."""
 from __future__ import annotations
 
 import time
@@ -20,38 +18,27 @@ from .snapshot_memo import invalidates_snapshot
 class GpsOpsMixin:
 
     def _gps_config_values(self, target: str, inst) -> dict:
-        """Controller-owned `{gps_*}` values for a stack's generated config.
+        """The `{gps_*}` values for a stack's generated config, from the global plan: a stack does not choose its own
+        source.
 
-        These come from the ONE global plan, which is why the consuming params are `hidden`
-        and non-editable: a stack must not be able to select its own position source. A
-        saved or hand-edited per-stack value can never win, because the value is not read
-        from the stack's config at all — it is substituted here.
-
-        `{gps_device}` differs per consumer by design:
-          * `gpsd` -> Meshtastic gets the bridge PTY (2.7 has no gpsd client; 2.8 prefers `{gpsd_host}`);
-          * `nmea` -> the REAL device, so meshtasticd detects an actual chip instead of
-            sweeping baud rates for ~37 s against a stream nothing can answer;
-          * `fixed`/`off` -> empty, and the param is `omit_if_empty`.
-        Sideband needs no device path for gpsd — its plugin is a native gpsd client.
-        """
+        `{gps_device}`: MeshCore gets the bridge's PTY. Under `nmea` the others get the real device, so that meshtasticd
+        finds a chip and does not sweep baud rates. Under `gpsd` Meshtastic gets the bridge's PTY (2.7 has no gpsd
+        client, 2.8 prefers `{gpsd_host}`). Else it is empty."""
         from .gps import CONSUMER_MESHCORE, CONSUMER_MESHTASTIC, bridge_endpoint_path
-        # TARGET-AWARE: the global source says WHERE, the stack's switch says WHETHER. Using
-        # the bare global plan here rendered a device into a stack whose GPS was off.
+        # The stack's plan, not the global one: with its switch off no device is rendered.
         plan = self.gps_plan(target, inst)
         owner = self.gps_owner_stack(target)
         device = ""
         if plan.enabled:
             if owner == CONSUMER_MESHCORE:
-                # ALWAYS the bridge PTY, never the real receiver: MeshCore reads a device
-                # continuously, so pointing it at the hardware would put two readers on one
-                # receiver. The bridge owns the device (and holds the exclusive claim) and
-                # republishes it. Empty for `fixed`, which needs no feed at all.
+                # Not the receiver itself: the bridge reads that, and a second reader would disturb it. Empty for
+                # `fixed`, which needs no feed.
                 device = (bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHCORE, commands.own_rid(inst))
                           if plan.needs_bridge(CONSUMER_MESHCORE) else "")
             elif plan.source == "nmea":
                 device = plan.device
             elif owner == CONSUMER_MESHTASTIC and plan.needs_bridge(CONSUMER_MESHTASTIC):
-                device = bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHTASTIC, commands.own_rid(inst))  # K7
+                device = bridge_endpoint_path(self._paths.runtime_root, CONSUMER_MESHTASTIC, commands.own_rid(inst))
         # Loopback only: the firmware's gpsd connect blocks the node's main loop, and only there a dead gpsd refuses at once.
         node_gpsd = plan.source == "gpsd" and _is_loopback_host(plan.host)
         return {
@@ -74,23 +61,14 @@ class GpsOpsMixin:
         "fixed_lat", "fixed_lon", "fixed_alt")
 
     def legacy_gps_values(self) -> dict:
-        """Stale per-stack position values still saved on disk -> {stack: [keys]}.
-
-        They take no effect: the params are `hidden` and filled from `[gps]`, so a saved
-        value cannot override the global source. Leaving them silently in place would
-        mislead anyone reading the config, so they are REPORTED (ignored with a clear
-        diagnostic, never silently overriding).
-        """
+        """Old per-stack position values still saved on disk: {stack: [keys]}. `[gps]` decides the position, so they
+        have no effect and are reported. A config that cannot be read is reported too."""
         found = {}
         for sid in ("reticulum",):
             try:
                 cfg = self._stack_config_cached(sid)
             except (ConfigError, OSError) as exc:
-                # `load_stack_config` is FAIL-CLOSED: a malformed/unreadable stack file raises
-                # ConfigError, which is NOT an OSError or ValueError. Catching the wrong types
-                # let it escape into a status GET and the console's settings view as a
-                # traceback/500. Report it as a named diagnostic instead — the operator needs
-                # to know the file is broken, and nothing here may fall back to defaults.
+                # Reported, not raised: the status and the console read this.
                 found[sid] = [f"unreadable stack config: {exc}"]
             else:
                 keys = sorted(k for k in self._LEGACY_GPS_KEYS
@@ -99,30 +77,20 @@ class GpsOpsMixin:
                     found[sid] = keys
         return found
 
-    # A GPS change is blocked by any of these. UNKNOWN is included deliberately: lhpc represents
-    # a probe that could not answer as UNKNOWN, not as an exception, so treating it as "not
-    # running" is precisely the fail-open this guards against.
+    # UNKNOWN blocks a GPS change too: a probe that could not answer reads so.
     _GPS_LIVE_STATES: ClassVar[tuple] = (*UP_STATES, RunState.UNKNOWN)
 
     def gps_liveness_blockers(self, stack_ids, snap=None, require_enabled: bool = False) -> list:
-        """Components that must stop before a GPS setting may change, from ONE snapshot.
-
-        Looks at each owner stack's position CONSUMERS and its FEED — never just the stack's
-        main component. A feed running on its own holds the receiver claim and an endpoint built
-        from the CURRENT settings while its stack's main reads stopped, and a consumer is the
-        thing whose rendered config and claims were derived from them.
-
-        Pass `snap` to evaluate both GPS transactions against the SAME fresh picture; omit it and
-        a fresh one is taken. A snapshot that cannot be built at all is itself a blocker.
-        """
+        """The components that must stop before a GPS setting changes: the position consumers and the feeds of
+        `stack_ids` that run or are unknown, by the caller's `snap` or a fresh snapshot. A feed can run on its own and
+        hold the receiver while its stack reads as stopped. With `require_enabled` a running stack whose switch is off
+        does not count. A snapshot that cannot be built blocks."""
         watch = self._gps_consumer_ids() | self._all_gps_feed_ids()
         if not _meshcore_mode.running_reads_position(self):
             watch = watch - {_meshcore_mode.NODE_ID}     # no running MeshCore instance reads a position
         wanted = {s for s in stack_ids if s}
         if require_enabled:
-            # A stack running with its switch OFF takes no position from the global setting, so
-            # it is not affected by a source change and must not block one. (Its FEED could not
-            # be running in that state anyway — a live feed IS the stack using GPS.)
+            # With its switch off a running stack takes nothing from the global source. An unknown running set counts.
             wanted = {s for s in wanted if (ri := instances.running_insts(self, s)) is None or any(self.gps_enabled_for(s, i) for i in ri)}
         try:
             snap = snap if snap is not None else self.build_snapshot(fresh=True)
@@ -139,34 +107,21 @@ class GpsOpsMixin:
         return sorted(set(live))
 
     def _gps_fresh_snapshot(self):
-        """A forced recompute, or None when it cannot be built (the callers treat that as a
-        blocker rather than as 'nothing is running')."""
+        """A fresh snapshot, or None when it cannot be built."""
         try:
             return self.build_snapshot(fresh=True)
         except Exception:
             return None
 
     def gps_consumers_running(self, snap=None) -> list:
-        """Everything that must stop before the GLOBAL position source may change.
-
-        Changing the source under a running consumer would leave it reading a device or a gpsd
-        that the new plan no longer describes — its claims and its rendered config were both
-        derived from the OLD plan. Refusing is simpler and safer than re-planning a running
-        stack, and it is what the operator would have to do by hand anyway.
-
-        DERIVED from the manifest: this was the third hardcoded GPS stack list,
-        and it drifted like the other two — graywolf was missing, so `lhpc gps --source ...`
-        went through while a GPS-enabled graywolf ran, leaving its live process on the old
-        source while the saved plan (and, with direct NMEA, the receiver claim) described the
-        new one.
-        """
+        """The components that must stop before the global position source changes: their claims and their rendered
+        config come from the current one."""
         return self.gps_liveness_blockers(
             tuple(sorted(self._gps_stacks())), snap=snap,
             require_enabled=True)
 
     def gps_settings(self) -> dict:
-        """The global GPS view for the CLI and the console — ONE source of truth, so the two
-        surfaces can never show different sources."""
+        """The global GPS view for the CLI and the console."""
         from .gps import plan_from_config
         cfg = self.config()
         g = cfg.gps
@@ -176,19 +131,14 @@ class GpsOpsMixin:
                 "fixed_alt": g.fixed_alt, "valid": g.valid, "reason": g.reason,
                 "local_gpsd": g.local_gpsd, "claims_serial": g.claims_local_serial,
                 "device_key": plan.device_key, "plan_reason": plan.reason,
-                # What `auto` actually became right now ("gpsd" or "off"); == source otherwise.
-                # This is the honest display line — the saved setting alone cannot say whether
-                # a box with `auto` is currently reporting position.
+                # What `auto` is right now ("gpsd" or "off"); else the source, or "off" when it does not resolve.
                 "resolved_source": plan.source,
-                # The SECTION can parse cleanly and still not resolve — a `nmea` device that is
-                # missing or is not a character device. That plan is represented as `off`, so
-                # without this the surfaces reported a healthy "source: nmea" for a source no
-                # stack can actually use.
+                # False when the source does not resolve, as with an `nmea` device that is missing or is no character
+                # device: `resolved_source` then reads "off".
                 "plan_valid": plan.valid}
 
     def gps_view(self) -> dict:
-        """Console view of the global position source. Built from `gps_settings()` so the web
-        card and `lhpc gps` can never disagree about what is configured."""
+        """The console's view of the position source: `gps_settings()`, the choices and what uses it now."""
         from .config import GPS_BAUDS, GPS_SOURCES
         labels = {"off": "Off — no position",
                   "auto": "Auto — use gpsd if one runs on this box (default)",
@@ -198,31 +148,26 @@ class GpsOpsMixin:
         v = self.gps_settings()
         v["sources"] = [(s, labels.get(s, s)) for s in GPS_SOURCES]
         v["bauds"] = list(GPS_BAUDS)
-        # Stack display names for the card prose, DERIVED like the set itself — a hand-written
-        # list in the template is the same drifting literal the derived set replaced.
+        # The display names for the card.
         v["consumers"] = [s.name for s in self.stacks() if s.id in self._gps_stacks()]
-        # DISPLAY only — the memoized snapshot, never a forced recompute. A page render calls the
-        # stack helpers ~15×, and making this one reassess turned every render into two full
-        # assessments (re-scanning /proc and re-running git for every source). The authoritative,
-        # forced-fresh check belongs in the two config transactions, not on a GET.
+        # The memoized snapshot is enough for the display: a fresh one per page render costs a second full assessment. A
+        # change of the source takes a fresh one (`set_gps`).
         v["running"] = self.gps_consumers_running(snap=self._snapshot_or_none())
         v["legacy"] = self.legacy_gps_values()
         return v
 
     # ---- GPS Monitor ------------------------------------------------------------------------
-    # The status half of the GPS block (docs/gps.md, "Monitor"). Reads gpsd's own JSON on demand
-    # for gpsd sources, the configured values for `fixed`, and for a direct-NMEA receiver one of
-    # three states: through the owning feed's monitor socket, "held" while something reads the
-    # device, or ONE bounded sample under the lifecycle's own claim when nobody does. It mutates
-    # no configuration or lifecycle state and logs nothing.
+    # docs/gps.md, "Monitor". For a gpsd source gpsd's own JSON, for `fixed` the configured values. For a direct
+    # receiver the owning feed's monitor socket, "held" while something reads the device, else one bounded sample under
+    # the lifecycle's claim.
 
     _MONITOR_HOLD_BUDGET_S = 4.5       # the whole hold must fit under the lifecycle's 5 s wait
     _MONITOR_SAMPLE_S = 2.5
     _MONITOR_FEED_BUDGET_S = 1.0
 
     def gps_monitor(self) -> dict:
-        """The Monitor snapshot for the console and `lhpc gps --monitor`. Fails soft: never an
-        exception into a page. See `gps.gpsd_snapshot` / `gps.NmeaSnapshot` for the shapes."""
+        """The Monitor snapshot for the console and `lhpc gps --monitor`; a failed read is its state `unavailable`. The
+        shapes: `gps.gpsd_snapshot` and `gps.NmeaSnapshot`."""
         from . import gps as _gps
         v = self.gps_settings()
         out = {"source": v["source"], "resolved_source": v["source"], "available": False,
@@ -245,9 +190,7 @@ class GpsOpsMixin:
                         out[k] = None
                 out["alt_kind"] = "msl" if out["alt"] is not None else None
             elif v["source"] == "auto" and not _gps.local_gpsd_listening():
-                # The Monitor's OWN live probe: current availability, not the lifecycle's frozen
-                # verdict; it changes no cached config (refresh_gps_auto() at the request boundary
-                # stays what it is).
+                # Probed now: the verdict in the loaded config stays as it is (`refresh_gps_auto` renews that).
                 out.update(state="auto-off", resolved_source="off")
             elif v["source"] in ("auto", "gpsd"):
                 host, port = ((_gps.AUTO_GPSD_HOST, _gps.AUTO_GPSD_PORT) if v["source"] == "auto"
@@ -269,9 +212,8 @@ class GpsOpsMixin:
         return out
 
     def gps_nmea(self) -> list[str]:
-        """gpsd's NMEA output for a gpsd source, bounded. `[]` for every other source — for a
-        direct receiver the sample's own tail rides in `gps_monitor()`, so this never opens a
-        serial device (one reader, one sample)."""
+        """gpsd's NMEA output for a gpsd source, bounded; [] for another source and on an error. A direct receiver is
+        not opened here: its sample is in `gps_monitor()`."""
         from . import gps as _gps
         v = self.gps_settings()
         try:
@@ -286,20 +228,18 @@ class GpsOpsMixin:
     # -- direct NMEA: holders, the feed socket, the one sample ------------------------------
 
     def _gps_positively_disabled(self, stack_id: str) -> bool:
-        """True ONLY when the stack's `use_gps` is readable and exactly off. An unreadable or
-        malformed config is NOT a disabled stack — `gps_enabled_for()` answers False there, which
-        would drop a native reader that still holds the open device (audit F1)."""
+        """Whether the stack's `use_gps` reads as off. An unreadable config is not off: `gps_enabled_for` answers False
+        there, which would drop a reader that holds the device."""
         try:
-            cfg = self._stack_config_cached(stack_id, "", instances.store_inst(self, stack_id))   # K6: its instance's
+            cfg = self._stack_config_cached(stack_id, "", instances.store_inst(self, stack_id))   # its instance's
         except Exception:
             return False
         return str(cfg.get("use_gps", "")).strip().lower() == "off"
 
     def _gps_monitor_holders(self, snap=None) -> list[dict]:
-        """Everything that may hold the direct receiver right now, DERIVED: every live
-        (RUNNING/DEGRADED/UNKNOWN) GPS consumer or feed from the unfiltered liveness set,
-        minus native consumers with a positively established opt-out. Each entry:
-        {"cid", "stack", "kind": "feed"|"native", "unknown"}."""
+        """What can hold the direct receiver now: the GPS consumers and feeds that run or are unknown, without the
+        running consumers whose switch is off. Each: {"cid", "stack", "kind": "feed"|"native", "unknown",
+        "consumer"}."""
         from .gps import consumer_for_component
         live = self.gps_liveness_blockers(tuple(sorted(self._gps_stacks())), snap=snap,
                                           require_enabled=False)
@@ -317,11 +257,10 @@ class GpsOpsMixin:
         return out
 
     def _gps_runtime_holders(self, deadline: float) -> list[dict] | None:
-        """`_gps_monitor_holders` for the re-check UNDER the receiver claim: the same consumer and
-        feed ids, judged from process and unit evidence alone — no snapshot build, no source or
-        git probe, nothing that can outlive `deadline`. Live = a unit active or the process
-        present; a component whose evidence cannot be read counts as a holder. Returns None when
-        the check itself runs out of time (the caller fails closed: held)."""
+        """`_gps_monitor_holders` for the check under the receiver's claim: the same components, judged by their
+        processes and units and not by a snapshot, whose source probes can outlive `deadline`. A component whose units
+        give no answer counts as a holder. None when the time is over or the check fails: the caller takes that as
+        held."""
         from .gps import consumer_for_component
         from .probes.process import probe_process
         from .probes.systemd import _TIMEOUT_S as _UNIT_PROBE_S
@@ -345,8 +284,7 @@ class GpsOpsMixin:
                     continue
                 states = []
                 for u in comp.units:
-                    # a unit probe may hang for its whole timeout: never start one that could
-                    # end past the deadline — fail closed instead
+                    # A unit probe can take its whole timeout, so none is started that could end past the deadline.
                     if time.monotonic() + _UNIT_PROBE_S > deadline:
                         return None
                     states.append(probe_unit(self._system, u.name, u.scope).state)
@@ -366,8 +304,8 @@ class GpsOpsMixin:
             return None
 
     def _gps_feed_monitor(self, consumer: str, state_dir: str = "") -> dict | None:
-        """The owning feed's monitor snapshot (the feed in `state_dir`, K7: one per instance), or None when its evidence
-        cannot be trusted (stale marker, dead pid, missing or broken socket)."""
+        """The monitor snapshot of the feed in `state_dir` (one per instance), or None without live evidence: a stale
+        marker, a dead pid or no answer on its socket."""
         import json
         import os as _os
         import socket as _socket
@@ -407,7 +345,7 @@ class GpsOpsMixin:
             return None
 
     def _gps_monitor_nmea(self) -> dict:
-        """The three states for a direct receiver (docs/gps.md, "Monitor")."""
+        """The Monitor's fields for a direct receiver (docs/gps.md, "Monitor")."""
         from . import gps as _gps
         cfg = self.config()
         plan = _gps.plan_from_config(cfg)
@@ -440,11 +378,9 @@ class GpsOpsMixin:
         return self._gps_direct_sample(plan)
 
     def _gps_direct_sample(self, plan) -> dict:
-        """ONE bounded read of the idle receiver, in this order and no step skipped: the gpsd
-        ownership gate -> the lifecycle's own `claim.gps.<key>` lock (non-blocking, operation
-        `gps-monitor`) -> a FRESH derived holder re-check while holding it -> open with the pump's
-        identity check -> read -> close -> release. The whole hold carries one absolute deadline
-        under the lifecycle's 5 s wait; exhaustion abandons the sample and releases the claim."""
+        """One bounded read of an idle receiver, in this order: gpsd must not own the device; the lifecycle's own
+        `claim.gps.<key>` lock, without waiting for it; a new check for holders under it; the read. The hold has one
+        deadline, shorter than the lifecycle's wait for the lock."""
         from . import gps as _gps
         from . import reslock
         held = {"state": "held", "device": plan.device, "nmea_ok": False}
@@ -458,10 +394,8 @@ class GpsOpsMixin:
         key = f"claim.gps.{plan.device_key}"
         try:
             with reslock.operation_lock(self._paths, key, self.GPS_MONITOR_OP, "gps"):
-                # the re-check under the claim: a start may have begun between the first check
-                # and the lock. RUNTIME EVIDENCE ONLY — a snapshot build here would run the
-                # source probes (git, 3 s each per checkout) while holding the receiver claim a
-                # starting stack waits on, and the budget would be a number, not a bound.
+                # Again under the claim, as a start can have begun since the first check. Not by a snapshot: its source
+                # probes (git) would run while a starting stack waits for this claim.
                 holders = self._gps_runtime_holders(deadline)
                 if holders is None or time.monotonic() >= deadline:
                     held["note"] = "monitor budget exhausted before the device could be read"
@@ -480,8 +414,8 @@ class GpsOpsMixin:
             return held
 
     def _gps_read_device(self, plan, budget: float) -> dict:
-        """The read itself: the pump's open flags and identity check, no command sent to the
-        receiver, bounded, closed afterwards. Not hardware-inert (a tty is configured)."""
+        """The read itself, with the open flags and the identity check of the pump. It configures the port and sends the
+        receiver no command."""
         import os as _os
         import stat as _stat
 
@@ -535,11 +469,8 @@ class GpsOpsMixin:
 
     @invalidates_snapshot
     def set_gps(self, **fields) -> ActionResult:
-        """Show or set the GLOBAL position source (`[gps]` in local.toml).
-
-        This is THE source for every stack that can use a position; per-stack settings only
-        turn GPS on or off. With no fields it reports the current setting.
-        """
+        """Set the global position source (`[gps]` in local.toml), or show it without fields. A stack only turns GPS on
+        or off."""
         from . import config as _config
         from .gps import local_gpsd_owns
         if not fields:
@@ -557,10 +488,9 @@ class GpsOpsMixin:
             if v["source"] == "fixed":
                 det.append("  fixed position configured")     # never echo coordinates
                 if "graywolf" in self._gps_stacks():
-                    # graywolf has no fixed GPS mode (its API takes
-                    # serial/gpsd/none only), so `fixed` reaches it as GPS OFF while its
-                    # use_gps switch reads on. Not a refusal — a fixed box would then never
-                    # start graywolf with the default switch — but it must be SAID.
+                    # graywolf's API takes serial, gpsd or none, so under `fixed` its GPS is off while its switch reads
+                    # on. That is no refusal, as graywolf would then not start with the default switch, so the note says
+                    # it.
                     det.append("  note: graywolf has no fixed GPS mode — it runs with GPS off "
                                "under this source; a fixed station's coordinates belong to "
                                "its beacons (set them in graywolf's web UI)")
@@ -574,15 +504,12 @@ class GpsOpsMixin:
             det.append("  choose with: lhpc gps --source <" + "|".join(_config.GPS_SOURCES) + ">")
             return ActionResult(True, f"position source: {v['source']}", details=det)
 
-        # The liveness check runs UNDER the config lock, not before it: a start completing in
-        # between would leave a running stack whose claims and generated config were derived
-        # from the source we just replaced.
+        # Checked under the config lock: a start that completes before it would keep claims and a config from the old
+        # source.
         blocked: list = []
 
         def _recheck() -> str:
-            # ONE fresh snapshot, taken here — under the config lock — so a start that completed
-            # between the caller's read and this point is seen, and every component is judged
-            # against the same picture.
+            # One fresh snapshot for every component, taken under the lock.
             blocked[:] = self.gps_consumers_running(snap=self._gps_fresh_snapshot())
             if not blocked:
                 return ""
@@ -605,10 +532,9 @@ class GpsOpsMixin:
         v = self.gps_settings()
         details = [f"  source: {v['source']}"]
         if not v["valid"]:
-            # Saved values validate individually, so this means the SECTION is inconsistent.
+            # The values are valid one by one, so the section as a whole is not.
             return ActionResult(False, f"GPS settings rejected on reload: {v['reason']}")
-        # A direct device that gpsd already owns is the one combination that looks fine and
-        # then fails intermittently — two readers on one receiver. Warn at set time.
+        # Two readers on one receiver fail only now and then, so this is said now.
         if v["source"] == "nmea" and v["device"]:
             owned, detail = local_gpsd_owns(v["device"])
             if owned is True:
@@ -619,31 +545,19 @@ class GpsOpsMixin:
         return ActionResult(True, f"position source set to {v['source']}", details=details)
 
     def gps_plan(self, target: str = "", inst=None):
-        """THE resolved GPS plan. One object, computed from `[gps]` PLUS the target stack's
-        persisted `use_gps` switch, shared by run order, claims, config rendering, post-steps,
-        status, stop and boot restore — so no two of them can act on a different idea of where
-        position comes from, or of whether this stack uses it at all.
-
-        Without `target` the GLOBAL source is reported as-is (what `lhpc gps` shows).
-        """
+        """The resolved GPS plan: `[gps]` and, with `target`, the stack's saved `use_gps` switch. Without `target` the
+        global source as it is."""
         from .gps import plan_from_config
         plan = plan_from_config(self.config())
         if target and plan.enabled and not self.gps_enabled_for(target, inst):
-            # The stack opted out: it opens nothing, claims nothing, renders no device and
-            # pushes "no GPS" to its node. Same shape as a global `off`, scoped to one stack.
+            # The stack opted out: a global `off`, for this stack alone.
             return plan.disabled_for_stack()
         return plan
 
     def refresh_gps_auto(self) -> None:
-        """Request-boundary freshness for the `auto` GPS verdict.
-
-        The verdict is FROZEN into each loaded config (one operation = one decision), which a
-        long-lived console would otherwise hold forever — a gpsd installed later would never
-        be noticed until an unrelated save dropped the cache. Called per web request (like
-        `invalidate_snapshot`): re-probe, and if the verdict changed, drop the cached config
-        so THIS request loads a fresh one. Skips silently while any transition or save holds
-        the config lock — an applied start keeps its frozen verdict to the end.
-        """
+        """Renew the `auto` verdict, per web request. A loaded config holds one verdict, so that an operation has one
+        decision, and the console keeps its config: a gpsd that is installed later would go unnoticed. When the verdict
+        changed, the cached config is dropped, but not while a transition or a save holds the config lock."""
         cfg = self._config
         g = getattr(cfg, "gps", None) if cfg is not None else None
         if g is None or g.source != "auto":
@@ -668,51 +582,26 @@ class GpsOpsMixin:
             fh.close()
 
     def gps_enabled_for(self, target: str, inst) -> bool:
-        """The stack's PERSISTED `use_gps` switch (default = the manifest's, which is "on").
-
-        Stored and read per instance: each radio's own settings hold its switch (K6, DEC-W384k); a
-        box without a hardware list keeps the stack's one file. One instance, one value, one answer.
-
-        `target` may be a component id — it is normalized to its owner stack, so a direct
-        component start is gated exactly like a stack start.
-
-        A saved setting only (as every setting is): a per-launch value would let a launch differ
-        from the saved state that claims and generated config were derived from.
-        """
+        """The stack's saved `use_gps` switch, per instance; unset it is the manifest's default. False for a stack
+        without GPS and for an unreadable config. `target` can be a component."""
         stack_id = self.gps_owner_stack(target)
         if not stack_id:
             return False
         try:
-            cfg = self._stack_config_cached(stack_id, "", instances.store_inst(self, stack_id, "", inst))   # K6: its own
+            cfg = self._stack_config_cached(stack_id, "", instances.store_inst(self, stack_id, "", inst))   # its own
         except (OSError, ValueError, KeyError, ConfigError):
             return False
         raw = str(cfg.get("use_gps", "")).strip().lower()
         if raw in ("on", "off"):
             return raw == "on"
-        # Unset = the MANIFEST default, not a hardcoded "off": the switch defaults to "on"
-        # (position via `auto` when a gpsd exists), and the Settings page already
-        # renders that default — reading unset as off here would make the pages show "on"
-        # while every start behaved as off.
+        # Unset is the manifest's default, which the Settings page shows too.
         from .gps import use_gps_default
         return use_gps_default(self.stacks(), stack_id) == "on"
 
-    # A stack is GPS-capable IFF one of its components declares the GPS switch param
-    # (USE_GPS_PARAM) — see _gps_stacks(); there is deliberately no second list to keep in sync.
-
     def _gps_stacks(self) -> frozenset:
-        """Stacks whose components can consume a position: those declaring the `use_gps` param.
-
-        DERIVED, never hardcoded. A literal list drifted the moment a stack gained the param:
-        graywolf declared `use_gps`, the list did not name it, so `gps_enabled_for` answered
-        False for a box whose saved value was "on" — the start form's honest echo of "on" then
-        looked like a per-start change and EVERY start was refused. The manifest is the only
-        place that knows, so it is the only place that decides.
-
-        Cached for the life of `self._stacks` (memoized; `use_manifest` drops both): this sits under
-        `gps_enabled_for`/`gps_plan`, which run dozens of times per page render and several
-        times per start — a per-call manifest scan turned an O(1) membership test into the
-        hottest loop on a Pi Zero.
-        """
+        """The stacks that can use a position: those with a component that declares the `use_gps` param. Derived from
+        the manifest, as a list kept by hand goes stale. Cached as long as `self._stacks`: a page asks for it many
+        times."""
         if self._gps_stacks_cache is None:
             self._gps_stacks_cache = frozenset(
                 s.id for s in self.stacks()
@@ -721,12 +610,7 @@ class GpsOpsMixin:
         return self._gps_stacks_cache
 
     def gps_owner_stack(self, target: str) -> str:
-        """The GPS-capable stack a target belongs to, or "".
-
-        A start may name a COMPONENT (`sideband`, `meshcom-qemu`, `meshtastic-gps`). Without
-        normalizing, every GPS decision — feed admission, the start gate, the receiver claim —
-        silently did nothing for those targets.
-        """
+        """The GPS-capable stack that `target`, a stack or a component, belongs to, or ""."""
         if not target:
             return ""
         gps_stacks = self._gps_stacks()
@@ -739,15 +623,8 @@ class GpsOpsMixin:
         return owner if owner in gps_stacks else ""
 
     def _gps_components_for(self, target: str, inst) -> set:
-        """GPS feed components this stack must run under the current plan.
-
-        Empty unless the stack has a consumer that needs a device-shaped stream: Meshtastic
-        only for `source = gpsd` (it reads `nmea` straight off the real device and uses its
-        own fixed-position support), MeshCom whenever GPS is on (its pinned relay speaks only
-        to a LOCAL gpsd and cannot serve remote gpsd, direct NMEA, or a fixed position).
-        """
-        # Accepts a stack OR a component id: a direct consumer start resolves the same feed set
-        # as its stack, so both paths describe one plan.
+        """The GPS feed that the stack of `target` runs under the current plan, as a set: empty when the plan has no
+        position or its consumer needs no bridge (`GpsPlan.needs_bridge`)."""
         target = self.gps_owner_stack(target)
         if not target:
             return set()
@@ -759,44 +636,26 @@ class GpsOpsMixin:
         cid = gps.FEED_COMPONENTS.get(target)
         if not cid or not plan.needs_bridge(target):
             return set()
-        # Only admit a component the stack actually declares — a manifest without the feed
-        # must not silently gain one.
+        # A manifest without the feed component does not get one.
         s = self.stack(target)
         return {cid} if s and any(c.id == cid for c in s.components) else set()
 
     def _all_gps_feed_ids(self) -> set:
-        """Every production feed component id — what a direct start must be checked against."""
+        """The ids of the production feed components."""
         return set(gps.FEED_COMPONENTS.values())
 
     def _gps_consumer_ids(self) -> frozenset:
-        """Components that actually READ a position — `reads_position = true` in the manifest.
-
-        A GPS stack contains plenty that does not: `meshcom-bridge` is a TCP relay to the
-        daemon and `meshcom-firmware` is a build artifact. Treating "belongs to a GPS stack"
-        as "consumes position" started a feed — and claimed the receiver — for components that
-        never read one.
-
-        DERIVED, like `_gps_stacks()`, and for the same reason: this was a hardcoded set, and
-        it drifted the same way — graywolf became a consumer and the set did not name it, so
-        `gps_block()` returned early and graywolf started position-blind past the very gate
-        built to refuse that. The flag lives on the component because the `use_gps` param
-        cannot say who reads: reticulum declares it on `rns`, but `sideband` is the reader.
-        """
+        """The components that read a position: `reads_position = true` in the manifest. The flag is on the component
+        because the `use_gps` param does not name the reader: reticulum declares it on `rns`, and `sideband` reads."""
         if self._gps_consumers_cache is None:
             self._gps_consumers_cache = frozenset(
                 c.id for s in self.stacks() for c in s.components if c.reads_position)
         return self._gps_consumers_cache
 
     def _gps_run_order_uses_position(self, target: str, inst=None) -> bool:
-        """Does what this start would ACTUALLY bring up read a position, or feed one?
-
-        The owner stack is the wrong unit. `meshcom-bridge` and `meshcom-firmware` belong to a
-        GPS stack and read nothing; the fixture relay replays a checked-in file; and a Reticulum
-        start whose run order is just `rns` — Sideband not selected — touches no receiver either.
-        Gating and claiming on stack membership refused those starts over settings they never
-        use, and took the receiver away from something that would have used it.
-        """
-        order = self._run_order(target, inst)                # its radio's ticks (Q-09 C)
+        """Whether the run order of this start has a position reader or a feed. The stack is the wrong unit:
+        `meshcom-bridge` belongs to a GPS stack and reads none, and a Reticulum start without Sideband reads none."""
+        order = self._run_order(target, inst)                # its radio's ticks
         if not order:
             return False
         ids = {c.id for _s, c in order}
@@ -806,36 +665,25 @@ class GpsOpsMixin:
         return bool(ids & (consumers | self._all_gps_feed_ids()))
 
     def _meshcore_consumes_position(self, stack_id: str, mode: str | None = None) -> bool:
-        """False only for the MeshCore stack in repeater-only mode (the SAVED mode, which is
-        what a start renders; pass the RUNNING mode for questions about a live process).
-        `reads_position` on the node is static; the mode decides whether anything reads it."""
+        """Whether the MeshCore stack reads a position in `mode`, by default the saved one, which a start uses; True for
+        another stack."""
         if stack_id != _meshcore_mode.STACK_ID:
             return True
         return _meshcore_mode.position_consumed(
             self.meshcore_mode() if mode is None else mode)
 
-    # The MeshCom fixture relay replays a CHECKED-IN synthetic NMEA file. It is a test
-    # facility, never a position source, and it writes to the same UART socket as the
-    # production feed.
+    # The MeshCom fixture relay replays a synthetic NMEA file, for tests. It writes to the UART socket of the production
+    # feed.
     _FIXTURE_FEEDS: ClassVar[dict] = {"meshcom": "meshcom-gps-relay"}
 
     def optional_role(self, c) -> str:
-        """THE single rule for an optional component's place on the operator's surfaces —
-        "hidden" | "listed" | "tickable":
-          * hidden   — nothing an operator runs: a library/firmware (nothing to run), a production
-                       GPS feed (the resolved position plan is its only admitter), a component named by a
-                       `backend_depends` (the instance's backend is its only admitter) or a `test_fixture`
-                       (runs deliberately, by name, never with the stack);
-          * listed   — shown on the Settings card as "run on demand": a one-shot/interactive
-                       CLIENT (the MeshCore CLI, a REPL in the operator's terminal) is run by name,
-                       never "with the stack";
-          * tickable — a SERVICE the operator may auto-start with the stack (`autostart_<id>`;
-                       an INTERACTIVE service such as nomadnet stays a choice: the start plans it
-                       and prints its launch line, MANUAL_REQUIRED, instead of spawning it).
-        A saved `autostart_<id>` flag counts ONLY for a tickable component — the Settings list
-        and the run-order admission both derive it from here (one rule, so a stale FIXTURE tick
-        can never replay a synthetic position and no surface offers a tick another never shows).
-        Non-optional -> "hidden"."""
+        """The place of an optional component on the operator's surfaces: "hidden", "listed" or "tickable".
+          * hidden: nothing to run (a library, a firmware), or admitted by something else: a production GPS feed by the
+            position plan, a component that a `backend_depends` names by the backend, a `test_fixture` by its name;
+          * listed: run on demand, by name: a one-shot or a client in the operator's terminal (the MeshCore CLI);
+          * tickable: a service that can start with the stack (`autostart_<id>`). For an interactive one (nomadnet) the
+            start gives the command and does not spawn it.
+        A saved `autostart_<id>` counts only for a tickable component. One that is not optional is hidden."""
         if (not c.optional or c.kind in (ComponentKind.LIBRARY, ComponentKind.FIRMWARE)
                 or c.test_fixture or c.id in self._all_gps_feed_ids()
                 or any(c.id in deps for st in self.stacks() for o in st.components for _b, deps in o.backend_depends)):
@@ -847,18 +695,9 @@ class GpsOpsMixin:
         return self.optional_role(c) == "tickable" and stored.get(f"autostart_{c.id}", dflt) == "on"
 
     def _gps_components_excluded(self, target: str, inst) -> set:
-        """Feed components that must not run under the current plan.
-
-        The fixture relay runs only when named directly (`lhpc stack start meshcom-gps-relay`)
-        — that explicitness is what makes it "test-only"; it is never an auto-start choice
-        (see `optional_role`). What it must never do is run BESIDE the production
-        feed: both write the same UART socket, so the node would receive a synthetic position
-        interleaved with the real one and there would be no way to tell which it beaconed.
-
-        When the global source is configured, production wins. Kept as a belt even though the
-        fixture can no longer enter `allowed_optional` — the rule is about the UART socket,
-        not about how the fixture got into the order.
-        """
+        """The feed components that must not run under the current plan: the fixture relay, when the plan has the
+        production feed. Both write to the same UART socket, so the node would get a synthetic position between the real
+        ones."""
         target = self.gps_owner_stack(target)                 # stack OR component id
         cid = self._FIXTURE_FEEDS.get(target)
         if not cid:
@@ -866,18 +705,11 @@ class GpsOpsMixin:
         return {cid} if self._gps_components_for(target, inst) else set()
 
     def _gps_device_claim(self, target: str, inst=None, on: bool = False) -> str:
-        """The exclusive resource key for the local receiver this stack would open, or "".
-
-        Empty for every source that opens no local device (off / fixed / remote gpsd) and for
-        stacks with no GPS consumer — claiming a device they never touch would refuse
-        combinations that are perfectly valid.
-        """
+        """The exclusive resource key of the local receiver that this start would open, or "": for a source without a
+        local device, and for a start that reads no position, which must not take the receiver from another one."""
         raw, target = target, self.gps_owner_stack(target)
         if not target:
             return ""
-        # Claim only what this start actually brings up. Stack membership is not enough: a
-        # Reticulum start without Sideband, or a `meshcom-bridge`/`meshcom-firmware`/fixture run,
-        # reads no position and must not take the receiver from something that would.
         if not self._gps_run_order_uses_position(raw, inst):
             return ""
         try:
@@ -889,17 +721,13 @@ class GpsOpsMixin:
         return f"gps.{plan.device_key}"
 
     def gps_feed_state(self, comp, inst=None) -> dict:
-        """The feed's own readiness marker, or {} when absent/unreadable.
-
-        Read from the marker rather than probed: whether a POSITION is flowing is something
-        only the feed knows, and the endpoint path exists from the instant it is created.
-        """
+        """The feed's own readiness marker, or {} without a current one. The endpoint's path tells nothing about a
+        position."""
         from .gps import bridge_state_dir, consumer_for_component
-        # DERIVED from the ONE feed mapping, never a private copy — see gps.FEED_COMPONENTS.
         consumer = consumer_for_component(comp.id)
         if not consumer:
             return {}
-        marker = Path(bridge_state_dir(self._paths.runtime_root, consumer, commands.own_rid(inst))) / "readiness.json"   # K7
+        marker = Path(bridge_state_dir(self._paths.runtime_root, consumer, commands.own_rid(inst))) / "readiness.json"
         try:
             raw = runtime_fs.read_text_regular(self._paths, marker, max_bytes=4096)
             got = runtime_fs.loads_json(raw)
@@ -907,31 +735,22 @@ class GpsOpsMixin:
             return {}
         if not isinstance(got, dict):
             return {}
-        # A marker from a PREVIOUS run must never speak for this one. A persisted
-        # `state=ready` (with `updated` in the past, or from a pid that is gone) would
-        # otherwise approve a start whose feed had not delivered anything at all.
+        # The marker of an earlier run must not approve this start.
         if not self._gps_marker_is_current(got):
             return {}
         return got
 
     def _gps_marker_is_current(self, got: dict) -> bool:
-        """Is this readiness marker written by a live feed, recently? Fresh AND a usable owner
-        pid AND that pid alive (signal 0) — the same three rules status.py applies."""
+        """Whether a live feed wrote this readiness marker lately: it is fresh, and its owner pid is alive."""
         if not gps.marker_is_fresh(got, time.time()):
             return False
         pid = gps.marker_owner_pid(got)
         return pid is not None and procident.pid_exists_signal0(pid)
 
     def _gps_feed_admission(self, comp, inst=None) -> tuple[bool, str]:
-        """The START gate's verdict on a GPS feed: `_gps_feed_ready`, softened for `auto`.
-
-        `auto` promises "no gpsd → run without position, never a refusal". So under `auto` only, a
-        LIVE feed whose upstream is missing is NON-GATING: the stack starts without position and the
-        feed stays up (its pump keeps reconnecting, so a gpsd or receiver appearing later starts
-        delivering without a restart). An EXPLICIT gpsd source that cannot be reached is refused, and
-        a dead feed process or unpublished marker fails too — only the two upstream-missing states
-        are soft.
-        """
+        """The start's verdict on a GPS feed: `_gps_feed_ready`, but under `auto` a live feed without its source passes
+        too. The stack then starts without a position, and the feed keeps trying. An explicit source that cannot be
+        reached, a dead feed and a missing marker fail."""
         ready_ok, ev = self._gps_feed_ready(comp, inst)
         if ready_ok:
             return True, ev
@@ -953,8 +772,7 @@ class GpsOpsMixin:
             if state == "ready":
                 return True, f"position source live ({st.get('sentences', 0)} sentences)"
             if state == "connected":
-                # A receiver that has been off or indoors can need minutes for a first fix;
-                # refusing here would make a cold start look like a broken one.
+                # A receiver can need minutes for its first fix, so this is no failure.
                 last = "source reachable, waiting for a fix"
             elif state:
                 last = f"source not reachable ({st.get('detail') or state})"
@@ -964,38 +782,19 @@ class GpsOpsMixin:
             waited += self.ENDPOINT_VERIFY_POLL_S
 
     def gps_block(self, target: str, inst=None) -> tuple[str, list]:
-        """(reason, next_commands) when this stack must NOT start under the current GPS plan.
-
-        Three refusals, all fail-closed:
-
-        * the `[gps]` section is malformed — position is already disabled, and a stack the
-          operator believes is GPS-enabled would start silently blind;
-        * direct NMEA on a device the local gpsd already owns — two readers on one receiver
-          do not fail cleanly, they lose fixes intermittently;
-        * direct NMEA whose ownership cannot be PROVEN either way — inability to prove it safe
-          is a refusal, never an assumption that it is free.
-
-        Empty for stacks with no GPS consumer, and for `off`/`fixed`/remote gpsd, which open
-        no local device at all.
-        """
+        """(reason, next commands) when the GPS plan refuses this start, else ("", []). Refused are a feed started by
+        name that the plan does not use, an invalid `[gps]` section, a source that does not resolve, and direct NMEA on
+        a device that gpsd owns or may own. Two readers on one receiver lose fixes only now and then, so the device must
+        be proven free."""
         from .gps import local_gpsd_owns
-        # A start may name a COMPONENT (sideband, meshcom-qemu). Normalizing to the owner
-        # stack is what makes a direct component start obey the same gate as its stack.
         raw = target
         target = self.gps_owner_stack(target)
         if not target:
             return "", []
-        # GPS policy applies to what this start ACTUALLY brings up, not to stack membership.
-        # `meshcom-bridge`, `meshcom-firmware` and the fixture relay read no position, and a
-        # Reticulum start without Sideband reads none either — refusing those over GPS settings
-        # they never consult blocks perfectly valid work.
         if not self._gps_run_order_uses_position(raw, inst):
             return "", []
-        # A PRODUCTION FEED started on its own is only meaningful when the stack's plan actually
-        # calls for it. Run outside that plan it publishes an endpoint and claims the receiver
-        # for a consumer that is not coming — and, with the source off, delivers nothing while
-        # looking healthy. The fixture relay is deliberately NOT covered here: it runs when
-        # named directly, which is its whole contract (see `optional_role`).
+        # Outside the plan a feed would claim the receiver for a consumer that is not there. The fixture relay is no
+        # production feed, so it passes.
         if (raw != target and raw in self._all_gps_feed_ids()
                 and raw not in self._gps_components_for(target, inst)):
             return (f"'{raw}' is the GPS feed for '{target}', and the current position plan "
@@ -1008,17 +807,10 @@ class GpsOpsMixin:
         if g is not None and not getattr(g, "valid", True):
             return (f"the global position source is invalid ({g.reason}) and has been disabled — "
                     "fix it or set it to off", ["lhpc gps"])
-        # `use_gps = on` with the source `off` (or `auto` finding nothing) is NOT a refusal:
-        # with the switch defaulting to ON, "on" does not prove the operator asked
-        # for position, so refusing would break every stack on a box with no gpsd — the stack
-        # starts WITHOUT position instead, and the GPS card/`lhpc gps` say why. Fail-closed
-        # protection now lives with EXPLICIT intent: a named source that cannot be used
-        # (malformed section above, unresolvable plan below) still refuses.
+        # The switch on without a source (`off`, or `auto` without a gpsd) is no refusal: "on" is the default, so the
+        # stack starts without a position.
         plan = self.gps_plan(target, inst)
-        # VALIDITY FIRST. An unresolvable plan (a `nmea` device that does not exist, or is not a
-        # character device) is REPRESENTED as `source = off`, so testing `enabled` first returned
-        # success for it: the stack started with no feed, no receiver claim and no warning —
-        # silently position-blind — while `lhpc gps` still reported `source: nmea`.
+        # Before `enabled`: a plan that does not resolve reads as `off` and would pass.
         if not plan.valid:
             return (f"the global position source could not be resolved: {plan.reason}",
                     ["lhpc gps"])
