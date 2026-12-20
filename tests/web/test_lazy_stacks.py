@@ -119,9 +119,12 @@ def test_a_closed_row_builds_no_settings_body(tmp_path, web):
 @pytest.mark.parametrize("how", list(_SCENARIOS))
 def test_the_stacks_page_is_the_same_byte_for_byte(tmp_path, web, monkeypatch, how):
     """The whole response equals the one the page gives when every row builds its body (what it did
-    before), for every way a row renders; one test client, nothing normalised."""
+    before), for every way a row renders; one test client, nothing normalised. The Time panel's view is one
+    reading for both."""
     from lhpc.adapters.web import app as app_mod
     c, svc = _client(web, tmp_path)
+    clock = svc.clock_view()
+    svc.clock_view = lambda: clock
     url = _scenario(c, svc, how)
     lazy = c.get(url).get_data(as_text=True)
     monkeypatch.setattr(app_mod, "_row_needs_body", lambda inline, only_sid: True)
@@ -160,7 +163,8 @@ def test_the_noscript_fallback_link_keeps_the_page_radio(tmp_path, web):
 
 
 @pytest.mark.parametrize("query, target", [("open=gps", "gps-row"), ("open=gps&cfg=gps", "gps-settings"),
-                                           ("open=network", "controller-network"), ("open=firewall", "firewall-row")])
+                                           ("open=network", "controller-network"), ("open=firewall", "firewall-row"),
+                                           ("open=time", "time-row")])
 def test_a_controller_deep_link_opens_the_controller_row_server_side(tmp_path, web, query, target):
     """G2-RELP3a B1: a link to a panel inside the LHPC controller row (the dashboard's GNSS / Net / Firewall links)
     renders that row open too, so the panel is visible without JS; a link to a stack row leaves it closed."""

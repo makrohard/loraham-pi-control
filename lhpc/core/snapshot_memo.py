@@ -105,6 +105,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "build_remedy": "read-only",
     "channel_error": "read-only",
     "classify_request": "read-only",
+    "clock_view": "read-only",
     "config": "read-only",
     "config_param_fields": "read-only",
     "config_param_groups": "read-only",

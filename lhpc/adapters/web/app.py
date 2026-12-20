@@ -1606,7 +1606,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return ctx, groups, snapshot
 
     def _controller_extras(ctx):
-        """The controller row's own two views, added to a Stacks page context `ctx`."""
+        """The controller row's own three views, added to a Stacks page context `ctx`."""
         # GPS is a GLOBAL box setting and belongs to NO stack — it is not a daemon setting and
         # not a per-stack one. Rendered as its own card on this page so it is visible without
         # expanding any row; the per-stack Settings carry only their own `use_gps` switch.
@@ -1620,6 +1620,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             ctx.setdefault("network_view", _nv if _nv.get("supported") else None)
         except (OSError, ValueError, AttributeError, KeyError):
             ctx.setdefault("network_view", None)        # never break the page over a view
+        try:
+            ctx.setdefault("clock_view", service.clock_view())
+        except (OSError, ValueError, AttributeError, KeyError):
+            ctx.setdefault("clock_view", None)          # never break the page over a view
 
     def _render_stacks(**over):
         # The Apps page — also the home of the controller's embedded Update UI. All controller data is

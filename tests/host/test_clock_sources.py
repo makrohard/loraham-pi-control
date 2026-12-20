@@ -1,0 +1,49 @@
+"""The readers behind the Time page: the NTP switch, the hardware clock and the saved time, each from files."""
+import pytest
+
+from lhpc.core import clock_sources
+from lhpc.core.probes.backends import FakeSystem
+
+CHRONY = "/usr/lib/systemd/system/chrony.service"
+CHRONY_ON = "/etc/systemd/system/multi-user.target.wants/chrony.service"
+TIMESYNCD = "/usr/lib/systemd/system/systemd-timesyncd.service"
+TIMESYNCD_ON = "/etc/systemd/system/sysinit.target.wants/systemd-timesyncd.service"
+RTC = "/sys/class/rtc/rtc0/since_epoch"
+
+
+def _fs(*paths, **files):
+    return FakeSystem(paths=set(paths), files=files.get("files", {})).system.fs
+
+
+@pytest.mark.parametrize("why, paths, daemons, expect", [
+    ("chrony runs and is enabled", (CHRONY, CHRONY_ON), ["chrony"], "on"),
+    ("chrony crashed: its link stays", (CHRONY, CHRONY_ON), [], "on"),
+    ("timesyncd enabled, not up yet", (TIMESYNCD, TIMESYNCD_ON), [], "on"),
+    ("a daemon the switch does not know", (), ["ntpd"], "on"),
+    ("chrony switched off", (CHRONY,), [], "off"),
+    ("chrony off, the link of the replaced timesyncd is left", (CHRONY, TIMESYNCD_ON), [], "off"),
+    ("no sync service at all", (), [], ""),
+    ("only a leftover link", (TIMESYNCD_ON,), [], ""),
+])
+def test_the_switch_is_read_from_the_systems_own_files(why, paths, daemons, expect):
+    assert clock_sources.sync_state(_fs(*paths), daemons) == expect, why
+
+
+@pytest.mark.parametrize("text, adjtime, expect", [
+    ("1797000000\n", "", 1797000000.0),
+    ("1797000000\n", "0.0 0 0.0\n0\nUTC\n", 1797000000.0),
+    ("1797000000\n", "0.0 0 0.0\n0\nLOCAL\n", None),
+    ("", "", None), ("soon\n", "", None), ("-5\n", "", None), ("0\n", "", None), ("9" * 30, "", None),
+])
+def test_the_hardware_clock_counts_only_as_a_time_in_utc(text, adjtime, expect):
+    fs = _fs(files={RTC: text, "/etc/adjtime": adjtime})
+    assert clock_sources.rtc_epoch(fs) == expect
+    assert clock_sources.rtc_keeps_local_time(fs) == ("LOCAL" in adjtime)
+
+
+@pytest.mark.parametrize("text, expect", [
+    ("2026-12-20 15:17:01\n", 1797779821.0),
+    ("", None), ("2026-12-20\n", None), ("2026-13-40 15:17:01\n", None), ("1969-12-31 23:00:00\n", None),
+])
+def test_the_saved_time_is_read_as_utc(text, expect):
+    assert clock_sources.saved_epoch(_fs(files={"/etc/fake-hwclock.data": text})) == expect

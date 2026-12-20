@@ -1,0 +1,53 @@
+"""Where the box's clock can get its time from, read from files only (`System.fs`).
+
+Each reader answers None for a source that is absent, unreadable or odd: no time is ever guessed.
+"""
+
+from __future__ import annotations
+
+import calendar
+import time
+
+_MAX_SMALL = 4 * 1024
+_UNIT_DIR = "/usr/lib/systemd/system/"
+# The sync services the system's own NTP switch handles on a Pi and a PC, each with the link that enables it.
+_SYNC_UNITS = {"chrony.service": "multi-user.target.wants", "systemd-timesyncd.service": "sysinit.target.wants"}
+_EPOCH_MAX = 2 ** 32          # past this a reading is garbage, not a time
+
+
+def sync_state(fs, daemons: list) -> str:
+    """The NTP switch as the system holds it: "on", "off", or "" when no sync service is installed.
+
+    On = a time daemon runs, or an installed service is enabled: a crashed chrony stays on. A link whose
+    service is not installed counts for nothing (installing chrony leaves timesyncd's behind)."""
+    if daemons:
+        return "on"
+    installed = [(unit, wants) for unit, wants in _SYNC_UNITS.items() if fs.exists(_UNIT_DIR + unit)]
+    if any(fs.exists(f"/etc/systemd/system/{wants}/{unit}") for unit, wants in installed):
+        return "on"
+    return "off" if installed else ""
+
+
+def rtc_keeps_local_time(fs) -> bool:
+    """The hardware clock holds local time, not UTC (a PC that also runs Windows): third line of /etc/adjtime."""
+    return fs.read_text("/etc/adjtime", _MAX_SMALL).splitlines()[2:3] == ["LOCAL"]
+
+
+def rtc_epoch(fs) -> float | None:
+    """The hardware clock's time now; None also while it keeps local time."""
+    if rtc_keeps_local_time(fs):
+        return None
+    text = fs.read_text("/sys/class/rtc/rtc0/since_epoch", _MAX_SMALL).strip()
+    if not (text.isascii() and text.isdigit()):
+        return None
+    return float(text) if 0 < int(text) < _EPOCH_MAX else None
+
+
+def saved_epoch(fs) -> float | None:
+    """The time fake-hwclock saved last ("YYYY-MM-DD HH:MM:SS", UTC)."""
+    text = fs.read_text("/etc/fake-hwclock.data", _MAX_SMALL).strip()
+    try:
+        epoch = calendar.timegm(time.strptime(text, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
+    return float(epoch) if 0 < epoch < _EPOCH_MAX else None

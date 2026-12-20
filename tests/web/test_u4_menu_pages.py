@@ -186,6 +186,8 @@ def test_each_level_has_one_link_and_its_page_shows_the_same_block(tmp_path, web
     same partials). U3 (K2): a stack's Webserver submenu shows the instance pages of the radio the
     view shows, so the levels are read from the stack's view on each radio (and with none)."""
     c, svc = _client(web, tmp_path, radios, installed=every_stack())
+    clock = svc.clock_view()
+    svc.clock_view = lambda: clock               # the Time level: one reading for every render
     tree = _tree(c)
     # the levels of one radio: a stack's Webserver instance pages; the daemon's per-radio Settings levels (UI-REORG c4:
     # every radio's exist, the page shows the selected radio's)

@@ -83,6 +83,8 @@
   <script src="{{ url_for('static', filename='taskbanner.js') }}" defer></script>
   {# The GPS Monitor pane (polls /api/gps only while open; skyview + NMEA panes). #}
   <script src="{{ url_for('static', filename='gps.js') }}" defer></script>
+  {# The Time panel: its clock ticks and its GNSS row polls /api/gps, both only while it is open. #}
+  <script src="{{ url_for('static', filename='time.js') }}" defer></script>
   {# The daemon's Hardware submenu: its list's daemon badges update live (also once a lazy body arrives). #}
   <script src="{{ url_for('static', filename='dash.js') }}" defer></script>
   {# Install › Install Stacks: wires the level's body once it lands (lhpc:bodyloaded); polls only while it is open. #}

@@ -20,6 +20,7 @@ import re
 import socket
 import time
 
+from . import clock_page
 from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-exported
     CLOCK_OVERRIDE_FLAG,
     GREEN_MAXERROR_US,
@@ -27,6 +28,7 @@ from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-expor
     clock_refusal,
     verdict,
 )
+from .clock_sources import sync_state
 
 # Byte bounds for the procfs/sysfs reads. /proc/stat grows with core count; everything else is
 # tiny. 64 KiB matches the established bounded-read size (RealProcFs.cmdlines).
@@ -403,9 +405,9 @@ class SystemStatsMixin:
         The pill names what holds the clock: green NTP / GNSS (synced to it), yellow the same
         name above tolerance, yellow RTC, yellow lost (synced earlier this boot), red fake (only a
         saved time), red none, red dup (two daemons), red bad (earlier than this box's own
-        files), "…" when the source is not known (also a chronyd restarted mid-boot, not synced
-        since, on a box without an RTC: whether it synced earlier cannot be known). The detail
-        says why, for the tooltip.
+        files), yellow manual (the sync services are switched off), "…" when the source is not known
+        (also a chronyd restarted mid-boot, not synced since, on a box without an RTC: whether it
+        synced earlier cannot be known). The detail says why, for the tooltip.
         """
         now = time.time()
         lt = time.localtime(now)
@@ -499,6 +501,11 @@ class SystemStatsMixin:
                        hint=_HINT_NO_SOURCE, hint_cmd=_HINT_ENABLE_NTP)
             return out
 
+        if sync_state(fs, daemons) == "off":
+            # Before `synced`: the kernel keeps its sync flag for hours after the sync service has stopped.
+            out.update(state="yellow", label="manual", detail="NTP and GPS are switched off")
+            return out
+
         if len(daemons) > 1:
             # Two of them fighting over one clock is a configuration conflict, and the operator
             # cannot see it anywhere else. No command offered: which one to disable is the
@@ -557,6 +564,10 @@ class SystemStatsMixin:
             out.update(state="red", label="none", detail="no time source",
                        hint=_HINT_NO_SOURCE, hint_cmd=_HINT_ENABLE_NTP)
         return out
+
+    def clock_view(self) -> dict:
+        """The Time page's data (`clock_page.view`)."""
+        return clock_page.view(self)
 
     def _kernel_time_state(self) -> dict | None:
         """Seam: the syscall lives at module level so tests can drive every branch (including the

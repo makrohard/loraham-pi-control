@@ -210,6 +210,8 @@ def controller_menus(ctx: dict) -> list[Submenu]:
         add("gps-row", "controller-row", "Position (GPS)", "_gps.html")
         add("gps-monitor", "gps-row", "Monitor", "_gps_monitor.html")
         add("gps-settings", "gps-row", "Settings", "_gps_settings.html")
+    if ctx.get("clock_view"):
+        add("time-row", "controller-row", "Time", "_time.html")
     # Logs: each at the end of its row; the page is the existing log page (OWN_PAGES)
     if ctx.get("ws_mon"):
         add("webserver-row--logs", "webserver-row", "Logs", "_log_panel.html", lp=LOG_PANELS["webserver-row--logs"])

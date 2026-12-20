@@ -67,12 +67,13 @@ def _children(doc, el):
 
 def test_the_controller_order(web):
     # UI-REORG s7 + F1 (his proposal C): Install · Doctor · Global operator callsign · Network · Webserver ·
-    # Firewall · Position (GPS) · Backup · Logs (Backup just before Logs); Install holds LHPC-Update ·
+    # Firewall · Position (GPS) · Time · Backup · Logs (Backup just before Logs); Install holds LHPC-Update ·
     # Install Stacks · Dependencies (B5), on its page and on Apps
     doc = _doc(web(), "/stacks/controller/menu/controller-row")
     top = [i for i in _children(doc, doc.by_id("controller-row")) if i in (
         "controller-install", "controller-doctor", "operator-callsign", "controller-network", "webserver-row",
-        "firewall-row", "gps-row", "controller-backup", "controller-logs")]
+        "firewall-row", "gps-row", "time-row", "controller-backup", "controller-logs")]
+    assert top.index("time-row") == top.index("gps-row") + 1, top
     assert top.index("operator-callsign") < top.index("controller-backup") == len(top) - 2, top
     assert top[-1] == "controller-logs", top
     assert top[:3] == ["controller-install", "controller-doctor", "operator-callsign"], top

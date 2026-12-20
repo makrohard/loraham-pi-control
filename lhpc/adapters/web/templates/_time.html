@@ -1,0 +1,26 @@
+{# Time: what sets the box's clock, and the times it could take (`clock_view`, None = no panel). time.js ticks the
+   times that carry an epoch, and fills the browser's own time and the GNSS row (from /api/gps) while the panel is
+   open. The saved time stands still, as it is stored. #}
+{% if clock_view %}
+  {% set t = clock_view.time %}
+  {% set level = {'green': 'ok', 'yellow': 'warn', 'red': 'bad'}.get(t.state, 'muted') %}
+  <details class="advcfg" id="time-row" data-tz="{{ t.tz }}" data-offset="{{ clock_view.offset_s }}"{% if request.args.get('open') == 'time' %} open data-force-open="1"{% endif %}>
+    <summary>Time <span class="pill pill-{{ level }}">{{ t.label }}</span></summary>
+    <div class="body">
+      <div><span class="clk-t" data-clk="now" data-epoch="{{ t.epoch }}">{{ clock_view.text }}</span> <span class="pill pill-{{ level }}">{{ t.label }}</span></div>
+      <p class="muted clk-s"><span data-clk="utc">{{ clock_view.utc }}</span> UTC · {{ t.tz }}{% if clock_view.zone and clock_view.zone != t.tz %} ({{ clock_view.zone }}){% endif %}</p>
+      <p>{{ {'manual': 'NTP and GPS are switched off. The clock runs on by itself.',
+             'fake': 'Nothing has set this clock since the box started. It runs on from the last saved time, so it is behind.'
+            }.get(t.label) or t.detail[:1]|upper ~ t.detail[1:] ~ '.' }}</p>
+      <table class="paramgrid dptab clk-src">
+        {% for r in clock_view.rows %}
+        <tr data-src="{{ r.id }}"><th scope="row">{{ r.label }}</th>
+          <td data-clk="{{ r.id }}"{% if r.text and r.id != 'saved' %} data-epoch="{{ r.epoch }}"{% endif %}>{{ r.text }}</td>
+          <td>{% if r.in_use %}<span class="pill pill-ok">in use</span>
+            {% elif r.state %}<span class="pill pill-{{ 'warn' if r.warn else 'muted' }}" data-state>{{ r.state }}</span>{% endif %}
+            {% if r.note %}<span class="muted">{{ r.note }}</span>{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </details>
+{% endif %}

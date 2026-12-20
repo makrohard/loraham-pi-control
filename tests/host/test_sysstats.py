@@ -425,6 +425,7 @@ def test_time_yellow_triggers(tmp_path, why, kernel, kw, expect):
 
 
 _FAKE = {"/etc/fake-hwclock.data": _NOW - 3600}
+_SWITCHED_OFF = {"/usr/lib/systemd/system/chrony.service"}        # installed, not enabled, not running
 _CHRONY = {"dirs": {"/proc": ["412"]}, "files": {"/proc/412/comm": "chronyd\n"}}
 
 
@@ -486,6 +487,10 @@ def _chrony_box(started_s=24.4, rms="0.000000000", **extra):
      {"synced": False, "maxerror_us": 800_000}, _chrony_box(), "red", "none"),
     ("nothing at all: red none",
      {"synced": False, "maxerror_us": 2_000_000}, {}, "red", "none"),
+    ("switched off: not a fault, whatever was saved",
+     {"synced": False, "maxerror_us": 2_000_000}, {"mtimes": _FAKE, "paths": _SWITCHED_OFF}, "yellow", "manual"),
+    ("switched off, the kernel still says synced (it does for hours)",
+     {"synced": True, "maxerror_us": 200_000}, {"paths": _SWITCHED_OFF}, "yellow", "manual"),
 ])
 def test_time_pill_every_state_of_the_table(
         tmp_path, why, kernel, kw, state, label):

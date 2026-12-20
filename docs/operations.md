@@ -335,8 +335,8 @@ exposure: [webserver.md](webserver.md).
   (`?radio=rN`).
 - **Controller row** (*Apps › LoRaHAM Pi Control*) — **Install** (**LHPC-Update**, **Install Stacks**,
   **Dependencies**), **Doctor** (the checks of [`lhpc doctor`](cli.md#doctor)), **Global operator callsign**,
-  [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, **Backup**,
-  **Logs**.
+  [**Network**](#network), **Webserver and mTLS proxy**, **Firewall**, **Position (GPS)**, [**Time**](#clock),
+  **Backup**, **Logs**.
   **Doctor** (`/stacks/controller/menu/controller-doctor`) runs the checks when you open it, visit its page or press
   *Run again*; never when the Apps page loads. There a build, install or update fix is a button that starts that task
   (press *Run again* when it has finished), every other command is a copy box, and a fix that needs a settings page
@@ -449,8 +449,11 @@ is accepted, not corroborated. This covers the declarations present when bootstr
 from DHCP (`/run/chrony-dhcp/`) and later additions take part in normal selection without that
 guarantee. To make one authoritative, add `prefer` to it or re-run `bootstrap-deps.sh`.
 
-The System panel's Time row shows only whether the clock is synchronised and its error bound;
-the source in use:
+**Apps › LoRaHAM Pi Control › Time** shows what holds the clock and the time each source has: NTP,
+GNSS, the hardware clock, the saved time (fake-hwclock) and the phone or computer you look with. A
+source without a usable time says why; all times are in the box's zone. *Time* in Home's System
+panel links there and has the same pill. Yellow **manual**: the sync services are switched off and
+the clock runs on by itself. More detail in a shell:
 
 ```
 chronyc sources        # every source, and which one is selected (^*)

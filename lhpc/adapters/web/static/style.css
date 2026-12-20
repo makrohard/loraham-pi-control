@@ -507,6 +507,10 @@ hr.runsep { border: 0; border-top: 1px solid var(--line, #333); margin: .7rem .1
 .dptab th { width: 6.5rem; font-family: ui-monospace, monospace; font-size: .82rem;
             text-align: left; vertical-align: middle; }
 .dptab td { padding: .16rem .6rem; vertical-align: middle; }
+.clk-t { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-right: .4rem; }
+.clk-s { margin: .1rem 0 .6rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.clk-src th { width: 11rem; }
+.clk-src td { padding: .35rem .6rem; font-variant-numeric: tabular-nums; }
 .dpin { width: 6.5rem; }
 .dphelp { font-size: .78rem; }
 .dpset button { padding: .15rem .6rem; }
