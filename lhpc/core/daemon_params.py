@@ -12,6 +12,7 @@ validated by `daemon_control` before any apply.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 # Display groups (ordered, coherent: modulation → channel → framing → power; then TX → CAD).
 # Every name is a valid daemon CONF key (see daemon_control).
@@ -235,7 +236,7 @@ SECTION_KEYS = {"FREQ": "frequency", "BW": "bandwidth", "SF": "spreadingfactor",
 def own_value(stack_id: str, name: str, value: str, store: bool = False) -> str:
     """Panel value <-> the stack's own spelling: MeshCore keeps FREQ in Hz, Voice writes LDRO AUTO as 2."""
     if stack_id == "meshcore" and name == "FREQ" and value:
-        return str(round(float(value) * 1_000_000)) if store else re.sub(r"(\.\d{3}\d*?)0+$", r"\1", f"{int(value) / 1_000_000:.6f}")
+        return f"{(Decimal(value) * 1_000_000).normalize():f}" if store else re.sub(r"(\.\d{3}\d*?)0+$", r"\1", f"{int(value) / 1_000_000:.6f}")
     if stack_id == "voice" and name == "LDRO":
         return {"AUTO": "2"}.get(value, value) if store else {"2": "AUTO"}.get(value, value)
     return value

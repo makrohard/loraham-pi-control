@@ -166,7 +166,7 @@ View or set per-stack settings and the global operator identity; values are vali
 lhpc config <stack> [list]             # list settable params (current value, default, * = identity/callsign)
 lhpc config <stack> <param>            # show one parameter
 lhpc config <stack> <param> <value>    # set + validate one parameter
-lhpc config <stack> --reset [--yes]    # reset this stack's settings to defaults (the daemon panel's values stay)
+lhpc config <stack> --reset [--yes]    # reset this stack's settings to defaults (the daemon panel's stay, except KISS's and Chat's FREQ)
 lhpc config <stack>@<rid> --daemon-param KEY=VALUE   # persist the instance's daemon param (daemon@<rid>: radio rN's row)
 lhpc config <stack>@<rid> --apply-daemon     # apply the instance's saved daemon params to radio rN's running daemon
 lhpc config <stack>@<rid> --reset-daemon     # reset the instance's daemon params

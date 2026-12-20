@@ -424,6 +424,17 @@ def test_every_owner_start_reconciles_its_members_and_a_failed_one_never_fails_i
     assert [r["rid"] for r in _member(box, "r1")] == ["r1"]
 
 
+def test_a_members_own_internet_rows_are_never_judged(box):
+    # only the owner's Internet interface is in the node's config: a member's half one leaves neither its section nor the node out
+    half = 'file_internet_enabled = "yes"\n'
+    (box.root / "config" / "stacks" / "reticulum@r4.toml").write_text('member_of = "r2"\n' + half)
+    r2 = instances.copy_of(box.svc, "reticulum", "r2")[0]
+    assert {w.status for w in box.svc.write_config_files("reticulum", inst=r2)} == {"written"}
+    with (box.root / "config" / "stacks" / "reticulum@r2.toml").open("a") as f:
+        f.write(half)
+    assert "failed" in {w.status for w in box.svc.write_config_files("reticulum", inst=r2)}
+
+
 def test_a_live_daemon_members_settings_the_interface_refuses_are_never_saved_or_reloaded(box):
     # save_refusal on the daemon member r4 (the check is the daemon interface's; the spi member's reload is below)
     from lhpc.core import reticulum_members

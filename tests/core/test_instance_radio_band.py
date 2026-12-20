@@ -87,8 +87,8 @@ def test_k8_the_started_tnc_of_kiss_at_r2_runs_on_r2s_band_and_sockets(tmp_path,
     monkeypatch.setattr(ControllerService, "_lifecycle", life)
     svc.start("kiss", apply=True, band="433", inst=Instance("r2"))      # it does not verify here: no listener
     (log, argv), = [s for s in spawned if s[1][0].endswith("loraham-kiss-tnc")]
-    flags = {f: argv[argv.index(f) + 1] for f in ("--rx-freq", "--data-socket", "--conf-socket")}
-    assert (log, flags) == ("start-loraham-kiss-tnc-868-r2.log", {"--rx-freq": "869.525",
+    flags = {f: argv[argv.index(f) + 1] for f in ("--rx-freq", "--tx-freq", "--data-socket", "--conf-socket")}
+    assert (log, flags) == ("start-loraham-kiss-tnc-868-r2.log", {"--rx-freq": "869.525", "--tx-freq": "869.525",
                             "--data-socket": f"{tmp_path}/state/loraham/loraf-r2.sock", "--conf-socket": f"{tmp_path}/state/loraham/loraconf-r2.sock"})
 
 

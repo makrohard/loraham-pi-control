@@ -62,3 +62,13 @@ def test_nothing_scrolls_sideways_on_a_phone(opened):
     page, _posts, _asked = opened
     page.set_viewport_size({"width": 360, "height": 800})
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 0
+
+
+def test_a_save_leaves_the_apply_buttons_as_they_are(opened):
+    page, _posts, _asked = opened
+    got = page.evaluate("""async () => { const f = document.querySelector('form.dparams-form'); let sent = 0;
+        const b = [...f.querySelectorAll('.actrow button')].find(x => x.textContent.startsWith('Save') && !x.disabled);
+        addEventListener('submit', e => { sent += 1; e.preventDefault(); e.stopImmediatePropagation(); });
+        b.click(); await new Promise(r => setTimeout(r, 50));
+        return [sent, [...f.querySelectorAll('button')].filter(x => x.textContent === 'Applying…').length]; }""")
+    assert got == [1, 0], got

@@ -129,7 +129,8 @@ antenna's PA_BOOST pin, whose RadioLib API admits 2–17 and exactly 20 (no 18/1
 radio's `high_power` permission and its daemon restarted with it. Saved values are validated against
 the radio's board (its model in the hardware list) plus its saved permission; **live** requests against the running
 daemon's `STATUS` (`CHIPFAMILY=`, `HIGHPOWER=`) — a daemon reporting neither gets only 2–17. A saved
-`POWER=20` applies only while the switch is on (off, the stack's default power is used); with the
+`POWER=20` applies only while the switch is on (off, the stack's default power is used, but
+MeshCore and Voice keep the 20 and their start is refused); with the
 switch on but the running daemon lacking the permission, the stack start is refused.
 The start reads `POWER` back: its line says `confirmed by the daemon`, or `sent` when the daemon accepted the SET but its
 read-back could not confirm it (an older daemon, no complete read-back, or the radio not READY).
@@ -150,7 +151,8 @@ Meshtastic's radio rows (`backend = daemon`) are its bridge's: it sets them from
 again after a daemon reconnect), so LHPC sends only `TXMODE` and the LBT rows, once at the start (no *Apply*); its
 `POWER` is the bridge's TX power ceiling, from the bridge's next start.
 A profile is the app's default, not a legal ceiling; the licence-free stacks sit inside the SRD
-limits in [reticulum](reticulum.md#band-limits). Defaults:
+limits in [reticulum](reticulum.md#band-limits). Defaults (17 dBm is 14 on a USB
+stick):
 
 | stack | 433 | 868 | both bands |
 |---|---|---|---|
@@ -177,7 +179,7 @@ daemon, one before 1.5.0, a radio that is not ready) the panel shows the saved o
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes
 only what differs from what the panel shows; a changed value equal to what the stack would get anyway clears. *Reset* gives
 the stack's defaults back, with the `POWER` saved for the radio (MeshCore and Voice: their own default); the reset of the stack's
-Settings leaves the panel's values. A changed radio value, but not a listen-before-talk one, marks a running stack restart required (Reticulum: see above). The CLI:
+Settings leaves the panel's values, except KISS's and Chat's `FREQ`, which the Config page shows too. A changed radio value, but not a listen-before-talk one, marks a running stack restart required (Reticulum: see above). The CLI:
 
 ```
 lhpc config <stack>@<rid> --daemon-param KEY=VALUE [--daemon-param ...]   # persist

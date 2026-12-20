@@ -359,6 +359,10 @@ def test_direct_component_daemon_params_use_owner_stack(tmp_path):
     assert radio_start.instance_dp(svc, "meshcom-qemu", "r1") == {"CADWAIT": "900"}         # read back via comp
     wait = next(r for r in svc.daemon_params_view("meshcom-qemu", rid="r1")["rows"] if r["name"] == "CADWAIT")
     assert wait["value"] == "900"                                                        # panel shows owner value
+    cfgmod.update_stack_config(svc._paths, "meshcom", {"dp_SF": "9"}, inst=commands.Instance("r1"))      # greyed: never read
+    assert radio_start.instance_dp(svc, "meshcom-qemu", "r1") == {"CADWAIT": "900"}
+    cfgmod.update_stack_config(svc._paths, "meshcore", {"file_txpower": "7"}, inst=commands.Instance("r2"))
+    assert radio_start.instance_dp(svc, "meshcore-node", "r2") == {"POWER": "7"}
     assert svc.save_daemon_params("meshcore-node", {"CADWAIT": "1234"}, rid="r2").ok
     assert cfgmod.load_stack_config(svc._paths, "meshcore", inst=commands.Instance("r2")).get("dp_CADWAIT") == "1234"
 

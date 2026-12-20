@@ -873,7 +873,8 @@ def dp_updates(svc, sid: str, band: str, values: dict, chip, high_power, inherit
         if raw and (err := daemon_control.validate_set(name, raw, chip, high_power, pwin[1])):
             return {}, f"{name}: {err}"
         canon = daemon_control.canonical_value(name, raw) if raw else ""
-        same = inherited is not None and canon == inherited.get(name, daemon_params.default_value(sid, band, name, pwin[0]))
+        same = inherited is not None and daemon_control.comparable(canon) == daemon_control.comparable(
+            inherited.get(name, daemon_params.default_value(sid, band, name, pwin[0])))
         out[name] = "" if same else canon
     return out, ""
 
@@ -909,7 +910,8 @@ def instance_dp(svc, sid: str, rid: str) -> dict:
     valid for rid's chip and grant; {} for the daemon (its radio's row is its store)."""
     if svc._is_daemon_target(sid):
         return {}
-    stored = cfgmod.load_stack_config(svc._paths, svc._owner_stack_id(sid), inst=commands.Instance(rid))
+    sid = svc._owner_stack_id(sid)
+    stored = cfgmod.load_stack_config(svc._paths, sid, inst=commands.Instance(rid))
     chip, grant, top = chip_family(svc, rid) or "", effective_high_power(svc, rid), power_window(svc, rid, sid)[1]
     own = {}                # the stack's own keys: what their Config row accepts is never replaced, the daemon refuses it by name
     for name, key in daemon_params.OWN_KEYS.get(sid, {}).items():
@@ -1084,9 +1086,10 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
     if err:
         return ActionResult(False, err)
     own, tx = daemon_params.OWN_KEYS.get(sid, {}), daemon_params.TX_KEY.get(sid)
-    for n in (n for n, v in edits.items() if v and n in own):       # the Config row's own limits, as on the Config page
+    for n in (n for n in own if str(values.get(n, "")).strip()):    # the Config row's own limits, for the value as typed
+        typed = daemon_control.canonical_value(n, str(values[n]))
         try:
-            validators.validate_param(_own_row(svc, sid, own[n])[0], daemon_params.own_value(sid, n, edits[n], store=True))
+            validators.validate_param(_own_row(svc, sid, own[n])[0], daemon_params.own_value(sid, n, typed, store=True))
         except validators.ValidationError as exc:
             return ActionResult(False, f"the daemon settings of {sid}@{rid} not saved: {n}: {exc}")
     # A value as the card shows it is no change: what is stored stays.

@@ -78,7 +78,7 @@ class HostConfig:
     txmaxpower: int = 20
     preamble: int = 16
     syncword: int = 0x12
-    ldro: bool = False
+    ldro: bool | None = False
     crc: bool = True
     enable_tx: bool = True
     rf_log: bool = False

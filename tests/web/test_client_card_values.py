@@ -92,5 +92,6 @@ def test_the_card_says_that_the_installed_program_is_older(box, monkeypatch, pag
         verdicts = stackupdates.verdicts
         monkeypatch.setattr(stackupdates, "verdicts", lambda *a: {
             cid: ("behind" if cid == "meshcore-node" else v[0], *v[1:]) for cid, v in verdicts(*a).items()})
-    text = _card(c, "meshcore", page)[0]
-    assert OLDER in text and "lhpc build meshcore" in text
+    doc = parse(_card(c, "meshcore", page)[0])
+    panel = " ".join(doc.within(doc.by_id("stack-daemon-params-meshcore")).text.split())
+    assert OLDER in panel and "lhpc update meshcore" in panel and "lhpc build meshcore" in panel

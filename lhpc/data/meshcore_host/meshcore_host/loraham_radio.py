@@ -173,7 +173,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
         crc: bool = True,
         preamble: int = 16,
         syncword: int = 0x12,
-        ldro: bool = False,
+        ldro: bool | None = False,
         enable_tx: bool = False,
         apply_config: bool = True,
         connect_timeout: float = 5.0,

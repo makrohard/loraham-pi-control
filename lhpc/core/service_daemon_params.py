@@ -453,6 +453,6 @@ class DaemonParamsMixin:
 
     @invalidates_snapshot
     def reset_daemon_params(self, target: str, *, rid: str) -> ActionResult:
-        """Clear `target`'s daemon params on radio `rid`: the daemon's own row dp_*, or a client instance's set (it then
-        inherits the row and the source defaults)."""
+        """Clear `target`'s daemon params on radio `rid`: the daemon's own row dp_*, or a client instance's set:
+        what radio_start.reset_values names."""
         return self.save_daemon_params(target, radio_start.reset_values(self, target, rid), rid=rid)

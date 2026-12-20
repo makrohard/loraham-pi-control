@@ -1,12 +1,10 @@
 """A stack starts with its card's radio values: what is saved on the daemon panel of KISS, Chat, Voice, MeshCore or MeshCom
 is what its config file holds at the start, a value LHPC finds stored is never replaced or rounded, and a Save changes only
 what differs from what the card shows. Through the public save, view, reset and write calls and the files on disk."""
-import sys
 import tomllib
 
 import pytest
 import radios_fixture
-import repo_paths
 
 from lhpc.core import commands, daemon_params, radio_start, radios
 from lhpc.core import config as cfgmod
@@ -14,9 +12,7 @@ from lhpc.core.manifest import load_manifest
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
-
-sys.path.insert(0, str(repo_paths.REPO / "lhpc" / "data" / "meshcore_host"))
-from meshcore_host.config import RF_PRESETS
+from lhpc.data.meshcore_host.meshcore_host.config import RF_PRESETS
 
 R1 = commands.Instance("r1")
 BAND = {"meshcore": "868"}
@@ -55,6 +51,13 @@ class Box:
     def radio(self, **values):
         assert self.svc.save_daemon_params("daemon", values, rid="r1").ok
 
+    def argv(self, component):
+        """The command line a start of `component` runs with the stored settings."""
+        inst = commands.Instance("r1", band=BAND.get(self.sid, "433"))
+        comp = next(c for s in load_manifest() for c in s.components if c.id == component)
+        return commands.expand_argv(comp.run_argv, comp, self.svc.stack_config(comp.id, inst.band, inst), self.svc.config().operator, str(self.tmp), "/src",
+                                    inst.band, inst=inst)
+
     def file(self, target=""):
         """{key: value} of the config file LHPC writes for a start of the stack, or of its component `target`."""
         written = self.svc.write_config_files(target or self.sid, inst=R1)
@@ -83,7 +86,8 @@ def test_the_file_holds_what_was_saved_on_the_card(box, sid, want):
     assert b.save(SF="9", BW="250.0", LDRO="AUTO", FREQ=freq, POWER="11").ok
     got = b.file()
     if sid == "kiss":                              # its two frequencies are start options
-        got |= {k: b.stored()[k] for k in ("rx_freq", "tx_freq")}
+        argv = b.argv("loraham-kiss-tnc")
+        got |= {k: argv[argv.index(f"--{k[:2]}-freq") + 1] for k in ("rx_freq", "tx_freq")}
     assert {k: got.get(k) for k in want} == want
 
 
@@ -192,7 +196,8 @@ def test_a_stored_value_its_config_row_refuses_gives_the_default(box):
     assert (got["433_power"], got["433_freq"], got["433_sf"]) == ("17", "434.700", "7")
 
 
-@pytest.mark.parametrize("sid, name, value", [("meshcore", "FREQ", "433.775"), ("kiss", "FREQ", "433.1234567"),
+@pytest.mark.parametrize("sid, name, value", [("meshcore", "FREQ", "433.775"), ("meshcore", "FREQ", "869.4625006"),
+                                              ("meshcore", "FREQ", "862.9999999"), ("kiss", "FREQ", "433.1234567"),
                                               ("kiss", "FREQ", "433.7750000"), ("voice", "SYNC", "18")])
 def test_the_card_refuses_what_the_config_row_refuses(box, sid, name, value):
     b = box(sid)
@@ -254,6 +259,23 @@ def test_a_changed_frequency_replaces_the_send_frequency_of_the_component_alone(
     b.put(**{"__r__loraham-kiss-tnc__tx_freq": "433.900"})
     assert b.save_card(FREQ="433.800").ok
     assert b.stored() == {"rx_freq": "433.800", "tx_freq": "433.800"}
+
+
+@pytest.mark.parametrize("typed", ["869.525", "869.5250"])
+def test_a_frequency_equal_to_the_presets_clears_in_any_spelling(box, typed):
+    b = box("meshcore")
+    b.put(file_preset="eu_uk_long", file_frequency="869618000")
+    assert b.save_card(FREQ=typed).ok
+    assert b.stored() == {"file_preset": "eu_uk_long"}
+
+
+@pytest.mark.parametrize("stored", [{"rx_freq": "433.775"}, {"rx_freq": "433.800"}], ids=["stored", "another-one-stored"])
+def test_a_seventh_decimal_is_refused_also_on_the_default_frequency(box, stored):
+    b = box("kiss")
+    b.put(**stored)
+    res = b.save_card(FREQ="433.7750000")
+    assert not res.ok and "FREQ" in res.summary
+    assert b.stored() == stored
 
 
 def test_a_changed_value_equal_to_the_default_clears(box):
@@ -387,7 +409,7 @@ def test_reset_clears_the_split_and_gives_the_stacks_channel_wait(box):
 def test_an_old_panel_power_or_frequency_is_not_used(box, sid, freq):
     b = box(sid)
     card, file = b.card(), b.file()
-    b.put(dp_POWER="20", dp_FREQ=freq)
+    b.put(dp_POWER="9", dp_FREQ=freq)
     assert (b.card(), b.file()) == (card, file)
 
 

@@ -314,24 +314,24 @@ def test_leading_zero_int_canonicalized_and_default_equiv_clears(tmp_path):
 def test_omitted_key_leaves_override_unchanged(tmp_path, target):
     svc = _svc(tmp_path)
     assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": "40"}).ok
-    assert svc.save_daemon_params(target, rid="r1", values={"TXMODE": "DIRECT"}).ok          # CADIDLE omitted -> unchanged
+    assert svc.save_daemon_params(target, rid="r1", values={"SF": "9"}).ok          # CADIDLE omitted -> unchanged
     st = _dp_of(svc, target, "r1")
-    assert st["dp_CADIDLE"] == "40" and st["dp_TXMODE"] == "DIRECT"
+    assert st["dp_CADIDLE"] == "40" and st["dp_SF"] == "9"
 
 
 @pytest.mark.parametrize("target", ["daemon", "kiss"])
 def test_explicit_blank_clears_only_that_key(tmp_path, target):
     svc = _svc(tmp_path)
-    assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": "40", "TXMODE": "DIRECT"}).ok
+    assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": "40", "SF": "9"}).ok
     assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": ""}).ok          # blank clears CADIDLE only
     st = _dp_of(svc, target, "r1")
-    assert "dp_CADIDLE" not in st and st["dp_TXMODE"] == "DIRECT"
+    assert "dp_CADIDLE" not in st and st["dp_SF"] == "9"
 
 
 @pytest.mark.parametrize("target", ["daemon", "kiss"])
 def test_reset_clears_all_profile_keys(tmp_path, target):
     svc = _svc(tmp_path)
-    assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": "40", "TXMODE": "DIRECT", "CADWAIT": "1200"}).ok
+    assert svc.save_daemon_params(target, rid="r1", values={"CADIDLE": "40", "SF": "9", "CADWAIT": "1200"}).ok
     assert svc.reset_daemon_params(target, rid="r1").ok
     assert _dp_of(svc, target, "r1") == {}
 

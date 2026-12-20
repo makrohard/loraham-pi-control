@@ -33,7 +33,8 @@
     {% else %}
     <p class="muted">The stack starts with these values.{% if daemon_params.setter %} {{ daemon_params.setter }} sets the
       <span class="greyed">greyed</span> values.{% endif %} <em>Save</em> stores what you changed; <em>Apply live</em> stores it
-      too and sends the values to the running daemon now (only while the stack runs); <em>Reset</em> restores the stack's
+      too and sends the values to the running daemon now (only while the stack runs), except those that take
+      effect at the next start; <em>Reset</em> restores the stack's
       defaults.</p>
     {% endif %}
     {% if daemon_params.high_power and daemon_params.high_power.warn %}
