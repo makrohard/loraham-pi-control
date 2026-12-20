@@ -728,6 +728,57 @@ def test_a_unit_file_changed_after_the_write_fails_the_repair(unit_box):
     assert svc.units_stale() and not any("enable" in c for c in fake.calls)
 
 
+# --- the hidden command a finished update starts in the new checkout ---------------------------
+
+@pytest.fixture
+def units_repair(unit_box, monkeypatch, capsys):
+    """`units_repair(svc) -> (exit code, output lines)`: `lhpc _units-repair` on that box."""
+    def run(svc):
+        from lhpc.adapters.cli import main as cli
+        root = str(svc._paths.runtime_root)
+
+        def same_box(*, paths):
+            assert str(paths.runtime_root) == root
+            return svc
+        with monkeypatch.context() as m:
+            m.setattr(cli, "ControllerService", lambda *a, **k: same_box(**k) if k else svc)
+            code = cli.main(["_units-repair", "--root", root])
+        return code, capsys.readouterr().out.splitlines()
+    return run
+
+
+def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded(unit_box, units_repair):
+    svc, fake, ud = unit_box()
+    code, out = units_repair(svc)
+    assert code == 0 and len(out) == 1, out
+    assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
+    assert not any(c[:3] == ["systemctl", "--user", "restart"] for c in fake.calls)
+    (ud / updater_units.HELPER_UNIT).unlink()
+    del fake.calls[:]
+    assert units_repair(svc)[0] == 0
+    assert not (ud / updater_units.HELPER_UNIT).exists() and not fake.calls
+
+
+def test_the_hidden_repair_names_a_failed_repair_in_one_line(unit_box, units_repair):
+    svc, _fake, _ud = unit_box({_RELOAD: _FAILED})
+    code, out = units_repair(svc)
+    assert code == 1 and len(out) == 1 and "daemon-reload failed" in out[0], out
+    assert svc.units_stale()
+
+
+def test_the_hidden_repair_names_units_it_cannot_write(unit_box, units_repair, monkeypatch):
+    """A full disk or a read-only unit folder is an OSError the repair itself does not catch."""
+    svc, fake, _ud = unit_box()
+    import tempfile
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(tempfile, "mkstemp", full)
+    code, out = units_repair(svc)
+    assert code == 1 and len(out) == 1 and "No space left on device" in out[0], out
+    assert svc.units_stale() and not fake.calls
+
+
 # --- console self-repair-and-update (legacy same-root migration) ------------------------------
 
 def _legacy_svc(tmp_path, op_svc, systemctl_ok_rows, *, seed_show=True):

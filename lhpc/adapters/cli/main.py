@@ -796,6 +796,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_wr = sub.add_parser("_webserver-rerender")
     p_wr.add_argument("--root", required=True, help=argparse.SUPPRESS)
 
+    # Internal: the NEW checkout's repair of the managed units after a self-update. The release BEFORE this one
+    # calls it, so its name and its arguments stay as they are.
+    p_ur = sub.add_parser("_units-repair")
+    p_ur.add_argument("--root", required=True, help=argparse.SUPPRESS)
+
     p_help = sub.add_parser("help", help="Detailed help on a topic")
     p_help.add_argument("topic", nargs="?", help="safety | resources | profiles")
 
@@ -1310,6 +1315,21 @@ def _run(argv: list[str] | None = None) -> int:
             ControllerService(paths=_Paths(runtime_root=_Path(args.root))))
         print(f"webserver re-render: {detail}")
         return 0 if ok else 1
+    if args.command == "_units-repair":
+        from pathlib import Path as _Path
+
+        from lhpc.core.paths import Paths as _Paths
+        svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
+        if not svc.units_stale():
+            print("unit repair: nothing to do")
+            return 0
+        try:
+            res = svc.self_update_repair_integration(restart=False)
+        except OSError as exc:                               # a full disk, a read-only unit folder
+            print(f"unit repair: not finished: {exc}")
+            return 1
+        print(f"unit repair: {' '.join(res.summary.split())}")
+        return 0 if res.ok else 1
     if args.command == "bootstrap":
         return _apply_flow(lambda apply: svc.bootstrap(apply=apply), yes=args.yes)
     if args.command == "install":
