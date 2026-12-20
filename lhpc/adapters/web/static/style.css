@@ -510,7 +510,7 @@ hr.runsep { border: 0; border-top: 1px solid var(--line, #333); margin: .7rem .1
 .dpin { width: 6.5rem; }
 .dphelp { font-size: .78rem; }
 .dpset button { padding: .15rem .6rem; }
-tr.greyed th, tr.greyed .dpin { color: var(--muted); }   /* looks only, it can still be edited; no opacity: --muted alone keeps 4.5:1 */
+tr.greyed th, tr.greyed .dpin { color: var(--muted); }   /* no opacity: --muted alone keeps 4.5:1 */
 span.greyed { color: var(--muted); }
 .logbox { max-height: 28rem; overflow-y: auto; background: var(--code-bg); color: var(--code-ink);
           border: 1px solid var(--line); padding: .6rem .8rem; border-radius: 8px; font-size: .82rem;
