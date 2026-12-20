@@ -18,6 +18,7 @@ import socket
 import subprocess
 import threading
 import time
+import types
 
 import pytest
 import radios_fixture
@@ -299,7 +300,7 @@ def test_a_stopped_feed_leaves_nothing_that_looks_live(tmp_path):
     assert not os.path.exists(ready.path)
 
 
-@pytest.mark.wallclock("a timestamp 999 s back, data the product ages against its clock")
+@pytest.mark.wallclock("a monotonic stamp 999 s back, data the product ages against its clock")
 def test_readiness_follows_the_source_not_the_endpoint(tmp_path):
     """A PTY exists the moment it is created, long before any position flows; readiness that
     trusted the path would report a healthy GPS for a dead gpsd."""
@@ -309,7 +310,7 @@ def test_readiness_follows_the_source_not_the_endpoint(tmp_path):
     assert ready.state == "starting"
     ready.note_data(3, 3, 3)                     # three sentences, all carrying a position
     assert ready.state == "ready"
-    ready.last_ok = time.time() - 999
+    ready.last_ok = time.monotonic() - 999
     ready.tick()
     assert ready.state == "stale", "a feed with no sentences must stop reading as ready"
     ready.degrade("source-lost", "gpsd unreachable")
@@ -2306,6 +2307,38 @@ def test_a_connected_source_with_no_fix_keeps_its_marker_fresh(tmp_path):
     svc = _svc(tmp_path)
     comp = _feed_comp(svc, "meshtastic", "meshtastic-gps")
     assert svc._gps_feed_ready(comp)[0] is True, "connected-without-fix must not fail a start"
+
+
+def _feed_after_a_step_back(tmp_path, monkeypatch, clock):
+    """A ready feed whose wall clock has just gone back one hour."""
+    from lhpc.core import gps_bridge
+    from lhpc.core.paths import Paths
+    monkeypatch.setattr(gps_bridge, "time", types.SimpleNamespace(monotonic=clock.monotonic, time=clock.time))
+    marker = tmp_path / "readiness.json"
+    ready = gps_bridge.Readiness(str(marker), Paths(runtime_root=tmp_path))
+    ready.note_data(1, 1, 1)
+    assert json.loads(marker.read_text())["state"] == "ready"
+    clock.epoch -= 3600
+    return ready, marker
+
+
+def test_a_feed_stays_fresh_after_the_clock_goes_back(tmp_path, monkeypatch, fake_clock):
+    from lhpc.core.gps_bridge import _READY_REFRESH_S
+    ready, marker = _feed_after_a_step_back(tmp_path, monkeypatch, fake_clock)
+    fake_clock.advance(_READY_REFRESH_S + 1)
+    ready.note_data(1, 1, 1)
+    ready.tick()
+    got = json.loads(marker.read_text())
+    assert got["state"] == "ready"
+    assert gps_mod.marker_is_fresh(got, fake_clock.time()), "the refresh must not wait until the old time has come again"
+
+
+def test_a_silent_feed_goes_stale_after_the_clock_goes_back(tmp_path, monkeypatch, fake_clock):
+    from lhpc.core.gps_bridge import _READY_STALE_S
+    ready, marker = _feed_after_a_step_back(tmp_path, monkeypatch, fake_clock)
+    fake_clock.advance(_READY_STALE_S + 5)
+    ready.tick()
+    assert json.loads(marker.read_text())["state"] == "stale"
 
 
 # ---- strict liveness, and GPS policy that follows the run order ------------------------------

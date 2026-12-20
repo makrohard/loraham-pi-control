@@ -656,7 +656,7 @@ class Readiness:
         emits GSV/GSA and a GGA with fix-quality 0: those mean the source is REACHABLE, a different
         state, never "live".
         """
-        now = time.time()
+        now = time.monotonic()
         self.sentences += count
         self.nav += nav
         if fixes:
@@ -682,12 +682,12 @@ class Readiness:
             self.write()
 
     def tick(self) -> None:
-        if self.state == "ready" and (time.time() - self.last_ok) > _READY_STALE_S:
-            self.degrade("stale", f"no position for {int(time.time() - self.last_ok)}s")
+        if self.state == "ready" and (time.monotonic() - self.last_ok) > _READY_STALE_S:
+            self.degrade("stale", f"no position for {int(time.monotonic() - self.last_ok)}s")
         # HEARTBEAT, regardless of state. `updated` is what proves this feed is still the one
         # running; readers treat an unrefreshed marker as belonging to a previous run. It is refreshed
         # whether or not sentences arrive: a cold receiver with no fix (normal for minutes) is not degraded.
-        elif (time.time() - self._written_at) >= _READY_REFRESH_S:
+        elif (time.monotonic() - self._written_at) >= _READY_REFRESH_S:
             self.write()
 
     def write(self) -> None:
@@ -718,7 +718,7 @@ class Readiness:
         try:
             runtime_fs.atomic_write(self.paths, Path(self.path),
                                     json.dumps(payload), 0o644)
-            self._written_at = time.time()
+            self._written_at = time.monotonic()
         except (OSError, runtime_fs.PathContainmentError):
             pass
 
