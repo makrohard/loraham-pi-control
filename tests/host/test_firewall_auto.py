@@ -34,7 +34,7 @@ from lhpc.core.services import ControllerService
 pytestmark = pytest.mark.safety("firewall-fail-closed")
 
 LONG = 30                      # seconds: bounds a wait for an event that always comes; its end is a failed test
-RELEASED = "b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795"      # the helper of 0.16.12 to 0.16.14
+RELEASED = "b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795"      # the helper of 0.16.12 to 0.16.15
 SSHD_22 = (0, "port 22\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:22\n", "")
 _REAL_ASK = auto.ask
 

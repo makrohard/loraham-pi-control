@@ -56,7 +56,7 @@ from .firewall_helper import (  # noqa: E402,F401
 from .firewall_helper import _overlap as _scopes_overlap  # noqa: E402,F401
 
 # Released helpers whose receipts and snapshots count like those of the helper this LHPC ships (its
-# `integration_rev`): the one of LHPC 0.16.12 to 0.16.14. It has no request socket.
+# `integration_rev`): the one of LHPC 0.16.12 to 0.16.15. It has no request socket.
 COMPATIBLE_HELPER_REVS = ("b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795",)
 
 
