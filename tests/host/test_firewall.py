@@ -469,7 +469,7 @@ def test_apply_happy_path_writes_snapshot_and_verified_receipt(tmp_path):
     assert not (tmp_path / "etc" / "firewall.journal.json").exists()
 
 
-def test_apply_transition_then_cleanup(tmp_path):
+def test_apply_transition_then_cleanup(tmp_path, capsys):
     import json as _json
     from lhpc.core import firewall_helper as fh
     etc, run = str(tmp_path / "etc"), str(tmp_path / "run")
@@ -491,6 +491,9 @@ def test_apply_transition_then_cleanup(tmp_path):
     assert fh.op_apply(sysx, str(p2), etc_dir=etc, run_dir=run) == fh.EXIT_OK
     receipt = _json.loads((tmp_path / "run" / "check.json").read_text())
     assert receipt["transitional"] is True                # old ingress preserved -> amber
+    said = capsys.readouterr().out                        # nothing to run, unless the old rules stay
+    assert "TRANSITIONAL" in said and "LHPC removes them itself" in said
+    assert said.index("If they stay") < said.index("cleanup command")
     assert (tmp_path / "etc" / "firewall.transition.json").exists()
     assert "8443" in ((tmp_path / "etc" / "firewall.snapshot.json").read_text())
 
@@ -499,6 +502,7 @@ def test_apply_transition_then_cleanup(tmp_path):
     receipt = _json.loads((tmp_path / "run" / "check.json").read_text())
     assert receipt["transitional"] is False
     assert not (tmp_path / "etc" / "firewall.transition.json").exists()
+    assert "TRANSITIONAL" not in capsys.readouterr().out
 
 # A repeated apply while a transition cleanup is pending: the transition record carries the
 # scopes the last apply preserved, so they stay until --cleanup.

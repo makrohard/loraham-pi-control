@@ -1512,8 +1512,11 @@ def op_apply(sysx, candidate_path, *, cleanup=False, request=None, etc_dir=ETC_D
                       list_foreign_tables(sysx) or [], transitional=transitional,
                       run_dir=run_dir)
         _retire_journal(p)
-        print("applied and live-verified" + (" (TRANSITIONAL — after the listener move, run the "
-              "firewall cleanup command shown on the Firewall page)" if transitional else ""))
+        print("applied and live-verified" + (
+            " (TRANSITIONAL — old openings and blocks stay for now. LHPC removes them itself when it can "
+            "establish that none of their ports is still in use, normally within 5 minutes. If they stay, see the "
+            "Firewall page for the cleanup command.)"
+            if transitional else ""))
         return EXIT_OK
     return _locked(sysx, p, not asked, _run)
 

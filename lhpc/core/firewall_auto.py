@@ -185,8 +185,8 @@ def advice(svc, st) -> tuple[str, str]:
     if not st.get("config_ok"):
         return "Not applied yet: LHPC asks for it in its next maintenance pass.", ""
     if st.get("transitional"):
-        return ("LHPC removes the old openings and blocks itself, normally within 5 minutes after the last program has "
-                "left their ports."), ""
+        return ("LHPC removes the old openings and blocks itself when it can establish that none of their ports is "
+                "still in use, normally within 5 minutes."), ""
     return "LHPC applies changes itself.", ""
 
 
