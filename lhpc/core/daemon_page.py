@@ -59,24 +59,33 @@ def add_live(svc, rid: str, page: dict) -> dict:
     return page
 
 
-def hand_on(shown: dict, rid: str, applied: dict, reset: bool = False) -> str:
-    """What an action leaves for the page it returns to: the values `applied` on it so far, or that it was a Reset, with the
-    stack and the radio it was for; "" for nothing."""
-    pairs = ["reset"] if reset else [f"{n}:{v.strip()}" for n, v in applied.items()]
+def hand_on(shown: dict, rid: str, applied: dict, reset: str = "") -> str:
+    """What an action leaves for the page it returns to: the values `applied` on it so far, or whose defaults a Reset
+    gave back (`reset`: the daemon or the stack), with the stack and the radio it was for; "" for nothing."""
+    pairs = [f"reset:{reset}"] if reset else [f"{n}:{v.strip()}" for n, v in applied.items()]
     return ",".join([f"{shown['stack']}@{rid}", *pairs]) if pairs else ""
 
 
-def returned(page: dict, left: str) -> dict:
+def _stack_fill(svc, sid: str, rid: str) -> dict:
+    """{PARAM: value} the card of `<sid>@<rid>` shows now, without the rows the stack sets itself."""
+    rows = radio_start.params_view(svc, sid, rid).get("rows", ())
+    return {r["name"]: r["value"] for r in rows if r["value"] and not r["app_owned"]}
+
+
+def returned(svc, page: dict, left: str) -> dict:
     """`page` as an action of its own form returns to it (`left`: what `hand_on` gave). After a Reset the fields hold the
-    defaults. A value applied on it is marked while it is still shown, for the same stack on the same radio."""
+    daemon's defaults, or what the stack starts with (`_stack_fill`). A value applied on it is marked while it is still
+    shown, for the same stack on the same radio."""
     if page.get("is_daemon"):
         where, *pairs = left.split(",")
         pairs = pairs if where == f"{page['running']}@{page['rid']}" else []
-        page["reset"], applied = pairs == ["reset"], dict(p.split(":", 1) for p in pairs if ":" in p)
+        applied = dict(p.split(":", 1) for p in pairs if ":" in p)
+        page["reset"] = whose = applied.pop("reset", "")
+        own = whose and not svc._is_daemon_target(whose)
+        fill = _stack_fill(svc, whose, page["rid"]) if own else {r["name"]: r["default"] for r in page["rows"]} if whose else {}
         for row in page["rows"]:
             row["applied"] = row["name"] in applied and comparable(applied[row["name"]]) == comparable(row["shown"])
-            if page["reset"]:
-                row["value"] = row["default"]
+            row["value"] = fill.get(row["name"], row["value"])
     return page
 
 
@@ -147,12 +156,24 @@ def save(svc, target: str, rid: str, values: dict, shown: dict) -> ActionResult:
 
 
 def reset(svc, target: str, rid: str, shown: dict) -> ActionResult:
-    """Reset on the page: clears the radio's saved values."""
+    """Daemon defaults: clears the radio's saved values. Stack defaults (`target`: the running stack): what the Reset of its
+    own card does, but a joined Reticulum radio is not reloaded, which would send to the radio."""
     if refused := _claimed(svc, target, rid, {}, shown, "reset")[2]:
         return refused
-    res = svc.reset_daemon_params(target, rid=rid)
-    return ActionResult(True, f"Cleared the values saved for {rid}. The fields show the daemon's defaults; nothing was sent to "
-                        "the radio.", data=res.data) if res.ok else res
+    res = svc.save_daemon_params(target, radio_start.reset_values(svc, target, rid), rid=rid, reload=False)
+    if not res.ok:
+        return res
+    if svc._is_daemon_target(target):
+        return ActionResult(True, f"Cleared the values saved for {rid}. The fields show the daemon's defaults; nothing was sent "
+                            "to the radio.", data=res.data)
+    label, rows = daemon_params.LABELS[target], radio_start.params_view(svc, target, rid)["rows"]
+    lines = [f"POWER: {r['value']} dBm, the value saved for {rid}." for r in rows if r["name"] == "POWER" and r["value"] != r["default"]]
+    for left, why in (([r["name"] for r in rows if r["app_owned"]], f"{daemon_params.setter(target)} sets"),
+                      ([r["name"] for r in rows if not (r["app_owned"] or r["value"])], f"{label} has no default for")):
+        if left:
+            lines.append(f"{', '.join(left)}: not changed here, {why} {'them' if left[1:] else 'it'}.")
+    return ActionResult(True, f"{label}'s saved values for {rid} are its defaults again. The fields show what {label} starts with; "
+                        "nothing was sent to the radio.", details=lines, data=res.data)
 
 
 def apply_one(svc, rid: str, name: str, value: str, shown: dict) -> ActionResult:

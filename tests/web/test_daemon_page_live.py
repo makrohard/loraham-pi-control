@@ -72,7 +72,7 @@ def test_without_live_values_apply_is_refused_and_save_too_while_a_stack_runs(bo
     assert "The saved values; the radio does not report its own." in " ".join(box.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True).split())
     assert box.button("Apply live")["title"] == NO_VALUES + own_page and box.button("Apply live").has_attr("disabled")
     assert box.button("Save (global)").has_attr("disabled") is bool(stack)
-    assert not box.button("Reset to defaults").has_attr("disabled")
+    assert not box.button("Daemon defaults").has_attr("disabled")
     assert box.post("/apply", box.form(CADWAIT="1400"))[0] == "Apply live: " + NO_VALUES + own_page
     text, _classes = box.post("", box.form(CADWAIT="1400"))
     assert box.daemon.sets == [] and box.row == (dict(ROW) if stack else {**dict(ROW), "CADWAIT": "1400"}), text

@@ -1435,7 +1435,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     "needs_build_deps": [c for c in service.unbuilt_build_deps(stack.id)
                                          if dict(_sr[0]).get(c, "").startswith("not built")],
                     # In the daemon's Settings the panel follows the Settings switch: ITS radio
-                    "daemon_params": _daemon_page.returned(service.daemon_params_view(stack.id, rid=(
+                    "daemon_params": _daemon_page.returned(service, service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
                         else _dp_rid(stack.id, _live_radios, _view_inst))), _daemon_page_left(stack.id)),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
@@ -2926,12 +2926,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             return None
         return {"stack": request.form.get("shown_stack"), "values": _shown_params(), "applied": _shown_params("applied_")}
 
-    def _daemon_page_back(rid: str, shown: dict, result, sent: dict | None = None):
+    def _daemon_page_back(rid: str, shown: dict, result, sent: dict | None = None, reset: str = ""):
         """Back to the daemon's page. It gets the values applied on it so far (with `sent`, an Apply's) to mark, none once a
-        Save or a Reset is done or the page is out of date; after a Reset it opens with the defaults."""
+        Save or a Reset is done or the page is out of date; after a Reset it opens with the defaults of `reset`, the
+        daemon or the stack."""
         over = result.data.get("reason") == _daemon_page.STALE or (sent is None and result.ok)
         session["_dp_left"] = _daemon_page.hand_on(shown, rid, {} if over else {**shown["applied"], **(sent or {})},
-                                                   reset=request.endpoint == "daemon_params_reset" and result.ok)
+                                                   reset=reset if result.ok else "")
         return _dp_back(service.DAEMON_STACK_ID, rid)
 
     def _daemon_page_left(stack_id: str) -> str:
@@ -3287,8 +3288,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         shown = _daemon_page_form(stack_id)
         result = (_daemon_page.reset(service, stack_id, rid, shown) if shown
                   else service.reset_daemon_params(stack_id, rid=rid))
+        if shown:
+            _flash_lines(result, "ok" if result.ok else "warn")
+            return _daemon_page_back(rid, shown, result, reset=stack_id)
         flash(result.summary, "ok" if result.ok else "warn")
-        return _daemon_page_back(rid, shown, result) if shown else _dp_back(stack_id, rid)
+        return _dp_back(stack_id, rid)
 
     def _meshcore_name_fields() -> str:
         """The Settings form fields of the chat node name and the repeater node name, comma-joined (`?bad=`)."""

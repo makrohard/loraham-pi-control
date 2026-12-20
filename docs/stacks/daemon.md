@@ -173,7 +173,10 @@ panel is per radio (`?radio=rN`) and shows the values the radio uses now; its *A
 `lhpc config daemon@r3 --daemon-param …` does for r3. The button beside it names the stack that runs there (*Save KISS*) and
 stores the shown values as that stack's own, without those the stack sets itself: `POWER` and a value the radio does not
 report only when you changed or applied it, `FREQ` not while the stack has two different frequencies; the result names what
-it left out. *Reset to defaults* clears the radio's saved values, fills in the daemon's defaults and sends nothing. Without live values (no
+it left out. *Daemon defaults* clears the radio's saved values and fills in the daemon's defaults. *Stack defaults* does what
+*Reset to defaults* on the running stack's own panel does, without a reload of a joined Reticulum radio, and fills in what that
+stack starts with; the result names a `POWER` that comes from the radio's saved values, and the values it does not fill in: those
+the stack sets itself and those it has no default for. Both send nothing. Without live values (no
 daemon, one before 1.5.0, a radio that is not ready) the panel shows the saved ones; *Apply live* is then grey, and both
 *Save* buttons too while a stack runs there; the *Apply* beside a value works while the daemon answers. A client stack's panel
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes

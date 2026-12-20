@@ -32,6 +32,8 @@ Main features
 - Remove radio deletes all its data (settings, identities, logs) after a warning; its id is free again.
 - LoRaHAM daemon: its *Daemon radio parameters* page shows the values the radio reports, else the saved ones; *Apply*
   sends changes to the radio and saves nothing. The menu *Live radio settings* is gone.
+- LoRaHAM daemon, same page: *Reset to defaults* is now *Daemon defaults*; the new *Stack defaults* takes the running
+  stack's saved values back to its defaults.
 - Restarting a stack on one radio brings back the optional apps you started there by name; a daemon stop that a
   running chat blocks names the process to end.
 - Reticulum: saving a joined radio's settings, or a refused Connect, no longer changes the node's config while another

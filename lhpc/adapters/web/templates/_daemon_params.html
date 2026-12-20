@@ -20,8 +20,8 @@
       daemon <strong>once</strong>, right after it starts; <code>POWER</code> is the bridge's TX power ceiling. Both take
       effect at the stack's next start. <em>Save</em> stores; <em>Reset</em> restores defaults.</p>
     {% elif daemon_params.is_daemon %}
-    <p class="muted">{% if daemon_params.reset %}The daemon's defaults; nothing was sent to the
-      radio.{% elif daemon_params.live %}The values this radio uses now.
+    <p class="muted">{% if daemon_params.reset %}{% if daemon_params.reset == stack_id %}The daemon's defaults{% else %}What
+      {{ daemon_params.running_label }} starts with{% endif %}; nothing was sent to the radio.{% elif daemon_params.live %}The values this radio uses now.
       {%- set kept = daemon_params.rows|rejectattr('live')|map(attribute='name')|list %}{% if kept %} It reports none for
       {{ kept|join(', ') }}; these show the saved values.{% endif %}{% else %}The saved values; the radio does not
       report its own.{% endif %} <em>Apply</em> (one value) and <em>Apply live</em> (all changes) change the radio at once and
@@ -29,8 +29,9 @@
       message. <em>Save (global)</em>
       stores what you changed or applied on this page for this radio; its stacks take <code>TXMODE</code>, the
       listen-before-talk values and <code>POWER</code> from it unless they have their own. <em>{{ save_stack }}</em> stores the
-      shown values as that stack's own. <em>Reset to defaults</em> clears the values saved for the radio and fills in the
-      defaults.</p>
+      shown values as that stack's own. <em>Daemon defaults</em> clears the values saved for the radio and fills in the
+      daemon's defaults. <em>Stack defaults</em> takes the saved values of the stack that runs here back to its defaults and
+      fills them in. Neither sends anything.</p>
     {# the daemon stopped or started while the page is open: daemoncfg.js #}
     <p class="depnote depnote-warn dstate-down"{% if daemon_params.daemon.reachable %} hidden{% endif %}>Daemon not running</p>
     <p class="depnote depnote-warn dstate-reload" hidden>The daemon runs now. Reload the page for its values.</p>
@@ -137,7 +138,12 @@
                   formaction="{{ url_for('daemon_params_apply', stack_id=stack_id) }}">Apply live</button>
           {% endif %}
           <button type="submit" class="act" name="_slot" value="{{ _dps }}"
-                  formaction="{{ url_for('daemon_params_reset', stack_id=stack_id) }}">Reset to defaults</button>
+                  formaction="{{ url_for('daemon_params_reset', stack_id=stack_id) }}">{{ 'Daemon defaults' if daemon_params.is_daemon else 'Reset to defaults' }}</button>
+          {% if daemon_params.is_daemon %}
+          <button type="submit" class="act" name="_slot" value="{{ _dps }}"
+                  {% if daemon_params.running %}formaction="{{ url_for('daemon_params_reset', stack_id=daemon_params.running) }}"
+                  {%- else %}disabled title="No stack runs on this radio."{% endif %}>Stack defaults</button>
+          {% endif %}
       </div>
       {{ result_slot(_dps) }}
     </form>

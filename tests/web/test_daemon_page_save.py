@@ -1,6 +1,6 @@
 """The daemon's "Daemon radio parameters" page stores what the operator asks for: Save (global) what was changed or applied on
-the page, for the radio; Save <stack> the shown values as the running stack's own; Reset clears the radio's values and fills
-in the defaults. Through the console's routes, against a daemon that keeps its values."""
+the page, for the radio; Save <stack> the shown values as the running stack's own; Daemon defaults clears the radio's values,
+Stack defaults the running stack's, and each fills in the defaults. Through the console's routes, against a daemon that keeps its values."""
 import tomllib
 
 import pytest
@@ -60,6 +60,8 @@ def test_the_second_save_button_is_the_running_stacks(box, stack, rid, label):
         radios_fixture.reticulum_backend(b.root, [rid], "daemon", sid=stack)
     button = b.button(label)
     assert button["formaction"] == f"/stacks/{stack}/daemon-params" and not button.has_attr("disabled")
+    button = b.button("Stack defaults")
+    assert button["formaction"] == f"/stacks/{stack}/daemon-params/reset" and not button.has_attr("disabled")
 
 
 def test_under_graywolf_the_button_is_kiss(web, tmp_path, csrf, monkeypatch):
@@ -73,8 +75,9 @@ def test_under_graywolf_the_button_is_kiss(web, tmp_path, csrf, monkeypatch):
     assert button["formaction"] == "/stacks/kiss/daemon-params"
 
 
-def test_without_a_stack_the_button_is_grey(box):
-    button = box("").button("Save stack")
+@pytest.mark.parametrize("name", ["Save stack", "Stack defaults"])
+def test_without_a_stack_the_button_is_grey(box, name):
+    button = box("").button(name)
     assert button.has_attr("disabled") and button["title"] == "No stack runs on this radio." and not button.has_attr("formaction")
 
 
@@ -462,10 +465,95 @@ def test_reset_forgets_what_was_applied(box):
     assert "applied_CADWAIT" not in b.again()
 
 
+# ---- Stack defaults ----
+
+# per stack: its radio, what is stored as its own (its CADWAIT among it), the rows the result says it does not fill in
+STACKS = [("kiss", "r1", {"dp_CADWAIT": "700", "dp_SF": "7", "rx_freq": "433.800", "tx_freq": "433.900"}, "MODE: not changed here, KISS sets it."),
+          ("chat", "r1", {"dp_CADWAIT": "700", "file_rx_freq": "433.800"},
+           "SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC: not changed here, Chat sets them."),
+          ("voice", "r1", {"dp_CADWAIT": "700", "file_sf": "9"}, ""),
+          ("meshcom", "r1", {"dp_CADWAIT": "700"},
+           "MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC, TXMODE, TXQUEUE: not changed here, MeshCom's node sets them."),
+          ("meshcore", "r5", {"dp_CADWAIT": "700", "dp_SF": "9"}, "MODE, TXMODE: not changed here, MeshCore sets them."),
+          ("meshtastic", "r5", {"dp_CADWAIT": "700"},
+           "MODE, FREQ, SF, BW, CR, CRC, LDRO, PREAMBLE, SYNC: not changed here, Meshtastic's node sets them."),
+          ("reticulum", "r5", {"dp_CADWAIT": "700", "dp_SF": "9"}, "PREAMBLE: not changed here, Reticulum has no default for it.")]
+
+
+@pytest.mark.parametrize("stack, rid, own, left", STACKS, ids=[s[0] for s in STACKS])
+def test_stack_defaults_gives_the_running_stack_its_defaults_back(box, stack, rid, own, left):
+    other, row = "voice" if stack == "kiss" else "kiss", {"CADIDLE": "300"}
+    b = box(stack, rid, row=tuple(row.items()), CADWAIT="600", CADIDLE="400", PREAMBLE="12")
+    if stack in ("meshtastic", "reticulum"):
+        radios_fixture.reticulum_backend(b.root, [rid], "daemon", sid=stack)
+    defaults = b.card(stack)
+    b.put(stack, **own)
+    b.put(other, dp_CADWAIT="800")
+    theirs, live = b.stored(other), dict(b.live)
+    text, classes = b.post("/reset", b.form(), stack)
+    card = b.card(stack)
+    # a value saved for the radio does not stand in for the stack's listen-before-talk default
+    assert card == {**defaults, "CADIDLE": card["CADIDLE"]} and card["CADIDLE"] != "300"
+    assert b.daemon.sets == [] and b.live == live and b.row == row and b.stored(other) == theirs
+    label = b.svc().daemon_params_view("daemon", rid=rid)["running_label"]
+    said = (f"{label}'s saved values for {rid} are its defaults again. The fields show what {label} starts with; "
+            "nothing was sent to the radio.")
+    assert text == " ".join([said, left]).strip() and "depnote-ok" in classes
+    names, fields = left.partition(":")[0].split(", "), b.again()
+    assert {n: fields[f"dp_{n}"] for n in card} == {n: fields[f"shown_{n}"] if n in names else v for n, v in card.items()}
+    assert fields["dp_CADWAIT"] != fields["shown_CADWAIT"] == "600"
+    assert f"What {label} starts with; nothing was sent to the radio." in " ".join(b.text.split())
+
+
+def test_stack_defaults_names_a_power_saved_for_the_radio(box):
+    b = box("kiss", "r1", row=(("POWER", "10"),), FREQ="433.775")
+    b.put("kiss", dp_POWER="5")
+    text = b.post("/reset", b.form(), "kiss")[0]
+    assert "POWER: 10 dBm, the value saved for r1." in text and b.again()["dp_POWER"] == "10" and b.row == {"POWER": "10"}
+
+
+def test_stack_defaults_then_apply_live_sends_them(box):
+    b = box("meshcore", CADWAIT="900", SF="12")
+    b.put("meshcore", dp_SF="12")
+    b.post("/reset", b.form(), "meshcore")
+    b.post("/apply", b.again())
+    assert sorted(b.daemon.sets) == [("r5", "CADWAIT=1500"), ("r5", "SF=8")]
+
+
+def test_stack_defaults_reloads_no_joined_reticulum_radio(box, monkeypatch):
+    b = box("reticulum", FREQ="868.500")
+    radios_fixture.reticulum_backend(b.root, ["r5"], "daemon")
+    b.put("reticulum", dp_SF="9")
+    asked = []
+    monkeypatch.setattr(reticulum_members, "after_save", lambda svc, target, inst: asked.append(inst.rid) or [])
+    b.post("/reset", b.form(), "reticulum")
+    assert asked == [] and b.card("reticulum")["SF"] == "8"
+
+
+def test_stack_defaults_works_while_the_radio_reports_no_values(box):
+    b = box("kiss", "r1")
+    b.daemon.reports = False
+    b.put("kiss", dp_SF="7")
+    b.post("/reset", b.form(), "kiss")
+    assert b.card("kiss")["SF"] == "12" and b.again()["dp_SF"] == "12" and b.button("Apply live").has_attr("disabled")
+
+
+@pytest.mark.parametrize("now, posted", [("", "kiss"), ("voice", "kiss"), ("voice", "voice"), ("kiss", "voice")])
+def test_stack_defaults_is_the_stack_the_page_showed_alone(box, now, posted):
+    b = box("kiss", "r1")
+    b.put("kiss", dp_SF="7")
+    b.put("voice", dp_CADWAIT="700")
+    before, fields = (b.stored("kiss"), b.stored("voice")), b.form()
+    b.on["r1"] = now
+    assert "changed after this page was opened" in b.post("/reset", fields, posted)[0]
+    assert (b.stored("kiss"), b.stored("voice")) == before
+
+
 # ---- back to the page's own address ----
 
 @pytest.mark.parametrize("button, filled", [("Apply live", ("1400", "1400")), ("Save (global)", ("900", None)),
-                                            ("Save MeshCore", ("900", None)), ("Reset to defaults", ("1500", None))])
+                                            ("Save MeshCore", ("900", None)), ("Daemon defaults", ("1500", None)),
+                                            ("Stack defaults", ("1500", None))])
 def test_every_button_returns_to_the_pages_own_address(box, button, filled):
     b = box("meshcore", CADWAIT="900")
     url = "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r5"
