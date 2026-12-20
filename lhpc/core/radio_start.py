@@ -460,7 +460,7 @@ def _access_line(svc, msg: str, no_access: bool) -> tuple:
 
 
 def _account() -> str:
-    import pwd  # noqa: PLC0415 — the Pyodide demo has no pwd
+    import pwd  # noqa: PLC0415 — the browser's Python has no pwd, the demo supplies one
     try:
         return pwd.getpwuid(os.geteuid()).pw_name
     except KeyError:
