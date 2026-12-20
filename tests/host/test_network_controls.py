@@ -1418,6 +1418,24 @@ def test_back_to_ap_saves_the_ap_rules_and_refuses_until_they_are_live(tmp_path,
     assert spawned == [] and not svc._net_pending_path().exists()
 
 
+@pytest.mark.parametrize("ap_enabled, interface, named", [(False, "wlan0", True), (True, "wlan9", True),
+                                                          (True, "wlan0", False)])
+def test_a_refused_switch_names_the_command_that_brings_the_ap_rules(tmp_path, monkeypatch, ap_enabled, interface,
+                                                                     named):
+    """Rules switched off, or saved for another interface, keep their subnet: the refused switch saves nothing, and
+    an apply alone would leave it refused. Rules that are saved need the apply only."""
+    from lhpc.core import config as cfgmod
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
+    cfgmod.save_firewall_config(svc._paths, ap_enabled=ap_enabled, ap_interface=interface, ap_cidr="10.42.0.0/24")
+    svc._invalidate_config()
+    res = svc.network_ap_now(apply=True)
+    command = "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24"
+    assert not res.ok and res.next_commands == [command] * named + svc._fw_apply_lines()
+    assert [d.strip() for d in res.details[1:]] == res.next_commands
+    fw = svc.config().firewall
+    assert (fw.ap_enabled, fw.ap_interface) == (ap_enabled, interface)
+
+
 def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatch):
     from lhpc.core import config as cfgmod
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch, live=True,
@@ -1465,6 +1483,7 @@ def test_an_unreadable_profile_or_one_without_an_interface_refuses_the_switch(tm
     res = svc.network_ap_now(apply=True)
     assert not res.ok and res.summary.startswith("Cannot switch to AP: ")    # rule-10: a sentence's opening; the result carries no typed field
     assert svc.config().firewall.ap_enabled is False                # nothing saved on a guess
+    assert res.next_commands == svc._fw_apply_lines()               # and no command with a guessed interface
     assert spawned == [] and not svc._net_pending_path().exists()
 
 

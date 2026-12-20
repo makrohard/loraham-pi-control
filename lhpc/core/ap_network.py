@@ -146,9 +146,9 @@ def ap_start_gate(svc) -> ActionResult | None:
         if iface and not cfg.firewall.ap_cidr:
             svc.firewall_configure(ap_enabled=True, ap_interface=iface, ap_cidr=cand)
             svc._invalidate_config()
-        saved = svc.config().firewall.ap_cidr
+        fw = svc.config().firewall
+        saved, cmd = fw.ap_cidr, f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
         if iface and saved and saved != cand:
-            cmd = f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
             return ActionResult(False, f"Cannot switch to AP: the firewall's AP subnet is {saved}, the AP subnet "
                                        f"setting is {cand}: align them first",
                                 details=[f"  {cmd}", "  then make the firewall's AP rules live"],
@@ -157,10 +157,12 @@ def ap_start_gate(svc) -> ActionResult | None:
             gap = svc.ap_firewall_gap()          # use the gap message if the profile already has the candidate
             line = (f"{gap['line']} — the box stays on its current network" if gap and gap["cidr"] == cand
                     else f"the firewall's AP rules are not saved and live for {cand}")
+            cmds = svc._fw_apply_lines()
+            if iface and not (fw.ap_enabled and fw.ap_interface == iface):      # an apply alone brings no AP rules
+                cmds.insert(0, cmd)
             return ActionResult(False, f"Cannot switch to AP: {line}",
-                                details=["Make the firewall's AP rules live, then switch:"]
-                                + [f"  {c}" for c in svc._fw_apply_lines()],
-                                next_commands=svc._fw_apply_lines(), data={"reason": "ap-rules-not-live"})
+                                details=["Make the firewall's AP rules live, then switch:"] + [f"  {c}" for c in cmds],
+                                next_commands=cmds, data={"reason": "ap-rules-not-live"})
     rc, _out, err = svc._nmcli(["connection", "modify", svc.AP_PROFILE, "ipv4.addresses", ap_subnet.ap_address(net)])
     if rc != 0:
         return ActionResult(False, f"Cannot switch to AP: the AP profile's address could not be set (nmcli rc {rc}: "
