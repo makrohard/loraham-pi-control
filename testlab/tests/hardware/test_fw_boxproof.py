@@ -598,7 +598,8 @@ def fe_run(tmp_path, mtid=FE_EMPTY, bad="r2", f0set="'meshtastic@r2\\n'", feset=
 @pytest.mark.parametrize("kw,why", [({"mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "identity is not empty"),
                                     ({"bad": "r4", "mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "meshtastic@r4's identity is not empty"),
                                     ({"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'"},
-                                     "daemon@r4 does not run again"),
+                                     "the running set on the row radios differs from FW0"),
+                                    ({"feset": "'meshtastic@r2\\ndaemon@r2\\n'"}, "the running set on the row radios differs from FW0"),
                                     ({"code": "000"}, "the console is not reachable from the LAN")])
 def test_a_failed_fe_restore_check_stops_and_replays_the_journal(tmp_path, kw, why):
     # red-before (3ea308da): a failed FE check was a FAIL, then `undone` cleared the journal: the exit replayed nothing and

@@ -208,6 +208,7 @@ runset0() {   # FW0 (read-only): the running set (KEYS) and, of it, the units on
   local k; must F0-runset.txt "$RUNSET"; KEYS=$(body F0-runset.txt | grep -E '^[a-z0-9_-]+@r[0-9]+$' | tr '\n' ' '); TOUCH=
   for k in $KEYS; do [[ ${k#*@} =~ $ROWRID ]] || continue; TOUCH+="$k "; pwrok "F0-$k" "$k" || stop "F0-$k: $WHY: no change"
     [ "${k%@*}" != daemon ] || P0[$k]=$MP; done; }
+rowset() { body "$1" | grep -E "^[a-z0-9_-]+@${ROWRID#^}" | sort; }   # <runset file>: its units on the row radios
 rowcheck() {   # rowcheck <tag>: after FW7's reboot (FW5 changed r4's config): every unit running on a row radio is power-checked
   # before the next step; each is safety-stopped on any STOP (started), FE's end releases those it restored
   local k; must "$1-runset.txt" "$RUNSET"
@@ -237,7 +238,7 @@ fe() {   # FE: this run's changes undone, each restore checked; one that did not
   local k; for k in r2 r4; do must "FE-$k-idclear.txt" "$(idclear "$k")"
     noid "FE-$k-mtid.txt" "$k" "FE: meshtastic@$k's identity is not empty after the undo"; done
   for k in $TOUCH; do pstart "FE-$k" "$k" || stop "FE-$k: $WHY: not restarted"; done
-  must FE-runset.txt "$RUNSET"; [ "$MODE" = dry ] || for k in $TOUCH; do grep -qxF -- "$k" "$EVD/FE-runset.txt" || stop "FE: $k does not run again (the running set differs from FW0)"; done
+  must FE-runset.txt "$RUNSET"; [ "$(rowset FE-runset.txt)" = "$(rowset F0-runset.txt)" ] || stop "FE: the running set on the row radios differs from FW0"
   [ "$MODE" = dry ] || [ "$(body FE-runset.txt | sort | tr '\n' ' ')" = "$(body F0-runset.txt | sort | tr '\n' ' ')" ] || say "note: FE's running set differs from FW0 off the row radios (units this proof never touched; the reboot's resting state)"
   fwstate FE-fw.txt; must FE-ws.txt "$LH webserver status"; lan FE-lan.txt 8443; page_ok "$LANCODE" || stop "FE: the console is not reachable from the LAN after the undo (code $LANCODE)"
   for k in $TOUCH; do stopped "$k"; done; ok "FE: the row radios' units as at FW0, console LAN code $LANCODE"; undone; }
