@@ -163,9 +163,10 @@ switched-on rows whose name starts with `SSH`. The warning looks at the rows onl
 LHPC opened it for a web page, closing it there gives no warning.
 
 A stack's port and SSH's must differ: the firewall can block the port of a stack others can reach, for open logins too,
-at the latest when the stack leaves it. LHPC removes that block in a maintenance pass, normally the next one.
-If SSH stays blocked, run the cleanup command on the Firewall page. LHPC warns and asks for a confirm when you save such
-a port for a stack, not when the two meet in another way.
+at the latest when the stack leaves it. After you change such a port, restart the stack. Once nothing that runs as
+LHPC's user listens on the old port, LHPC asks for the removal of the block in a maintenance pass, normally the next
+one. If SSH stays blocked, check that the stack has left the port, then run the cleanup command on the Firewall page.
+LHPC warns and asks for a confirm when you save such a port for a stack, not when the two meet in another way.
 
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from

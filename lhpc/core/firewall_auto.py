@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import socket
 import time
 
@@ -135,14 +136,15 @@ def _locked(svc, background, end) -> None:
 
 def _kept_ports_in_use(svc, record) -> bool:
     """A port the transition keeps open or blocked still has a listener others can reach, or that cannot be told
-    (a UDP port, an unreadable record or socket table). A blocked SSH port does not count: the block would stay for sshd."""
+    (a UDP port, an unreadable record or socket table). On a blocked SSH port only sockets of LHPC's own user, whose
+    programs the stacks are, and those whose user was not read count: sshd stays there, so the block would stay too."""
     try:
         live = svc._system.procfs.tcp_listeners()
         ssh = open_ports.ssh_ports(svc.config().firewall, svc._system.etc_root)
-        kept = record["old_allow"] + [e for e in record["old_drop"] if e["proto"] != "tcp" or e["port"] not in ssh]
+        own = [s for s in live if s.port not in ssh or s.uid in (None, os.getuid())]
         return not live or any(                    # an unreadable table answers [] too
-            e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc) for sc in svc.listener_scopes(e["port"], live))
-            for e in kept)
+            e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc) for sc in svc.listener_scopes(e["port"], socks))
+            for kept, socks in ((record["old_allow"], live), (record["old_drop"], own)) for e in kept)
     except Exception:
         return True
 

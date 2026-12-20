@@ -147,9 +147,9 @@ class _AutoBox(Lab):
         cfgmod.save_webserver_config(self.paths, bind="0.0.0.0", port=port, remote_exposed=True,
                                      allowed_cidrs=["192.168.178.0/24"])
 
-    def listen(self, *ports, ip="0.0.0.0"):
-        """What listens on the box, beside its SSH server."""
-        self.listeners = [Listener("ipv4", "0.0.0.0", 22, 1), *(Listener("ipv4", ip, port, 1) for port in ports)]
+    def listen(self, *ports, ip="0.0.0.0", uid=None):
+        """What listens on the box, beside its SSH server (`uid` 0: sshd itself)."""
+        self.listeners = [Listener("ipv4", "0.0.0.0", 22, 1, 0), *(Listener("ipv4", ip, port, 1, uid) for port in ports)]
 
     def status(self):
         return self.svc().firewall_status()
@@ -841,7 +841,7 @@ def _kiss_on(box, port):
 def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_without_the_command(box, monkeypatch, capsys):
     """Case 3. Root's helper takes the settings; when the stack leaves the port again, it is blocked for one pass."""
     monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
-    box.listen(2222)
+    box.listen(2222, uid=0)
     ssh = {"name": "SSH 2222", "port": "2222", "proto": "tcp", "from": "anywhere", "on": True}
     assert box.svc().firewall_configure(open_ports=[*_ssh("anywhere"), ssh]).ok and _applied(box)
     monkeypatch.setattr(cli, "ControllerService", box.svc)
@@ -859,6 +859,26 @@ def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_witho
     box.go(background=True)                                                    # though sshd still listens there
     assert _applied(box) and 2222 not in box.blocked() and not box.snapshot()["transitional"]
     assert box.refusal() == "" and {e["port"] for e in box.snapshot()["candidate"]["extra_allow"]} == {22, 2222}
+
+
+@pytest.mark.parametrize("sshd", [0, 65534, 4_000_000], ids=["root", "root in the web console", "another user"])
+@pytest.mark.parametrize("uid", [os.getuid(), None], ids=["the stack", "user not read"])
+def test_a_block_on_sshs_port_stays_while_lhpcs_user_or_an_unread_one_listens_there(box, monkeypatch, uid, sshd):
+    """Saved away from the port but not restarted: the block is what keeps the stack from the network. Any other user's
+    socket lets it go: the sandboxed web console sees root's as 65534."""
+    monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
+    _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "2222"})
+    assert box.svc().firewall_configure(mode="compatibility").ok
+    box.go()
+    box.listen(2222, uid=uid)
+    box.listeners.append(Listener("ipv6", "::", 2222, 1, sshd))                # sshd, beside it
+    _kiss(box.svc(), {"kiss_port": "8001"})
+    for _ in range(2):
+        box.go(background=True)
+        assert 2222 in box.blocked() and box.snapshot()["transitional"]
+    box.listen(2222, uid=sshd)                                                 # the stack has left, sshd is there
+    box.go(background=True)
+    assert 2222 not in box.blocked() and not box.snapshot()["transitional"]
 
 
 # --- the end of a transition ----------------------------------------------------------------------------------
@@ -880,7 +900,7 @@ def test_a_blocked_port_stays_blocked_while_its_program_still_runs_there(box, ch
     _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "9001"})
     assert box.svc().firewall_configure(mode="compatibility").ok and 9001 in box.blocked()
     _kiss(box.svc(), change)
-    box.listen(9001)
+    box.listen(9001, uid=0)                                                    # root's too: not a port of SSH
     for _ in range(3):
         box.go()
     assert 9001 in box.blocked() and all("candidate" in r for r in box.asked)
