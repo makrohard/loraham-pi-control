@@ -719,7 +719,7 @@ main = "loraham-voice"
     key = "voice.ui{instance_suffix}"
     kind = "interactive-ui"
     mode = "exclusive"
-    note = "This instance's voice UI, exclusive with the instance's GTK app (DEC-W351)."
+    note = "This instance's voice UI, exclusive with the instance's GTK app."
 
 # =====================================================================
 # Stack: kiss — KISS/TCP TNC (+ optional serial PTY)
@@ -1291,8 +1291,8 @@ main = "meshtastic"
   run = "{runtime}/build/tools/meshtasticd/meshtasticd -c {runtime}/config/files/{instance_dir}meshtasticd.yaml -d {runtime}/state/{instance_dir}meshtasticd"
   pre_steps = [ { kind = "mkdir", path = "{runtime}/state/{instance_dir}meshtasticd/ssl" } ]
   readiness = "endpoint"
-  # THREE managed artifacts, all inside the runtime root: the server-only meshtasticd binary, the
-  # browser UI that belongs to the SAME source revision, and the Meshtastic Python CLI.
+  # Two managed artifacts, both inside the runtime root: the server-only meshtasticd binary and the
+  # Meshtastic Python CLI.
   #
   # meshtasticd is built from the pinned source with upstream's own `native` PlatformIO
   # environment. `native-tft` (what the OBS package ships) adds `-lX11 -linput -lxkbcommon` for the
@@ -1322,10 +1322,10 @@ main = "meshtastic"
   ]
   # The server binary IS the primary artifact. The strict completion marker is written only after
   # EVERY step above succeeds — so a source update (which clears the marker) reads "Build required"
-  # until the new revision's binary AND its matching web assets are both in place.
+  # until the new revision's binary and the CLI are both in place.
   bin = "build/tools/meshtasticd/meshtasticd"
   # STRICT SOURCE-LOCAL completion marker: written only after the LAST build step succeeds, so a run
-  # interrupted after the binary is installed but before the web UI is provisioned reads NOT built.
+  # interrupted after the binary is installed but before the CLI is in place reads NOT built.
   # It lives in the source checkout, so replacing that checkout (update / a different selector) takes
   # the marker with it and the stack reads "Build required" until the new revision is rebuilt —
   # which is exactly what must happen when the source moves.
