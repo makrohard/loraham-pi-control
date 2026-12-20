@@ -184,7 +184,7 @@ Wi-Fi can drop under a long compile):
 | 7. auto-install from the web console | Apps › LoRaHAM Pi Control › Install › Install Stacks with All ticked, the other defaults kept (binary where published, else `pinned`; no tests, no TX) | every mandatory stack installed and built; the run's total time; **no GTK / X11 / Wayland package installed** (`dpkg -l` count before and after) |
 | 8. start and stop of every stack | on the fresh install: `lhpc stack start <stack>@<rid> --yes` → verify → `lhpc stack stop <stack>@<rid> --yes`, one stack at a time, then the conflicting pairs, the second start without `--yes` and answered no | every stack starts and stops with the typed outcomes; a radio or TX-mode conflict (meshtastic vs MeshCore on 868, MeshCom vs graywolf on 433) is refused with its reason, the first owner still running, nothing half-started; interactive components (chat, the voice terminal variant where the GTK app cannot run, Meshtastic CLI, MeshCore CLI) are listed with their command and never started by the controller |
 
-Remote exposure with mTLS and the managed firewall needs the operator's printed `sudo` line
+Remote exposure with mTLS and the managed firewall needs the operator's printed `sudo` line once
 ([firewall](firewall.md), [webserver](webserver.md)); it is the last from-zero step when the
 operator enters it, otherwise its contracts rest on the unit tests.
 
