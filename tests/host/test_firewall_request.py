@@ -192,10 +192,21 @@ def test_a_request_changes_who_gets_in_over_ssh_like_the_sudo_command(box, live,
 def test_every_move_between_the_modes_passes_with_ssh_limited(box, ssh):
     assert box.sudo(_rules(extra_allow=ssh)) == fh.EXIT_OK
     limited = box.live()
-    for state, policy in ((OFF, "accept"), (SECURE, "drop"), (COMPAT, "accept"), (SECURE, "drop")):
+    for state, policy in ((OFF, "accept"), (SECURE, "drop"), (COMPAT, "accept"), (OFF, "accept"), (COMPAT, "accept"),
+                          (SECURE, "drop")):
         assert box.ask(_rules(extra_allow=ssh, **state))[0] == fh.EXIT_OK
         assert box.live()[0] == policy
     assert box.live() == limited
+
+
+@pytest.mark.parametrize("state", [{}, {"off": True}], ids=["on", "off"])
+@pytest.mark.parametrize("family, port", [("ipv4", 68), ("ipv6", 546), ("dual", 68)])
+def test_a_request_may_block_the_boxs_dhcp_port_like_the_sudo_command(box, family, port, state):
+    assert box.sudo(_rules()) == fh.EXIT_OK
+    new = _rules(endpoints=[_ep(), _stack(port, proto="udp", family=family)], **state)
+    assert box.ask(new)[0] == fh.EXIT_OK
+    asked = box.live()
+    assert box.sudo(new) == fh.EXIT_OK and box.live() == asked
 
 
 # --- who may ask, when, and in which form ---------------------------------------------------------------------

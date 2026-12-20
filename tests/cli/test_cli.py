@@ -1822,11 +1822,13 @@ def test_lhpc_config_saves_a_port_of_ssh_only_with_the_confirm_phrase(tmp_path, 
     assert main(["bootstrap", "--yes"]) == 0
     assert main(["firewall", "open-port", "add", "SSH 2222", "2222"]) == 0
     capsys.readouterr()
+    assert main(["config", "kiss@r1", "kiss_port"]) == 0
+    before = capsys.readouterr().out
     assert main(["config", "kiss@r1", "kiss_port", "2222"]) == 1
     out = capsys.readouterr().out
     command = out.splitlines()[-1].split()                                    # the next command it names works as it is
     assert "port 2222 is this box's SSH port" in out
     assert command == ["lhpc", "config", "kiss@r1", "kiss_port", "2222", "--confirm-phrase", "close-ssh"]
-    assert main(["config", "kiss@r1", "kiss_port"]) == 0 and "2222" not in capsys.readouterr().out.split("set:")[0]
+    assert main(["config", "kiss@r1", "kiss_port"]) == 0 and capsys.readouterr().out == before
     assert main(command[1:]) == 0
-    assert main(["config", "kiss@r1", "kiss_port"]) == 0 and "value   = 2222" in capsys.readouterr().out
+    assert main(["config", "kiss@r1", "kiss_port"]) == 0 and "  value   = 2222" in capsys.readouterr().out.splitlines()

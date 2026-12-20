@@ -265,11 +265,15 @@ def test_each_form_that_starts_to_limit_ssh_asks_and_takes_the_confirm(tmp_path,
     client, paths = web(), Paths(runtime_root=tmp_path)
     row = {"name": "SSH", "port": "22", "proto": "tcp", "from": "home", "on": True}
     save_firewall_config(paths, open_ports=[row], **saved)
+    before = load_config(paths).firewall
     form, sent = _confirming_form(client.get("/stacks").get_data(as_text=True), button)
     if button.startswith("Save"):
         sent["mode"] = "secure-default"
     for confirm in ({}, {"confirm_close_ssh": "on"}):
         page = client.post(form["action"], data={**sent, **confirm}, follow_redirects=True).get_data(as_text=True)
         now = load_config(paths).firewall
-        assert (now.enabled and now.mode == "secure-default") is bool(confirm)
+        if confirm:
+            assert (now.enabled, now.mode, now.open_ports) == (True, "secure-default", before.open_ports)
+        else:
+            assert now == before
         assert ("this limits SSH" in page and "port 22: home" in page) is not bool(confirm)

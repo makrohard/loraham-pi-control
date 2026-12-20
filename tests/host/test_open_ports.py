@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from lhpc.core import config as cfgmod
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -111,6 +112,9 @@ SSH_2222 = {**SSH, "name": "SSH 2222", "port": "2222"}
     ("", ON, [SSH], {"open_ports": [HOME]}, "port 22: home"),
     ("", ON, [SSH], {"open_ports": [{**SSH, "from": "0.0.0.0/0"}]}, "port 22: 0.0.0.0/0"),       # IPv6 dropped
     ("", ON, [SSH], {"open_ports": [{**SSH, "on": False}]}, "port 22: nobody"),
+    ("", ON, [{**SSH, "from": "10.0.0.0/24"}], {"open_ports": [{**SSH, "from": "10.0.0.0/25"}]}, "port 22: 10.0.0.0/25"),
+    ("", ON, [{**SSH, "from": "10.0.0.0/24"}], {"open_ports": [{**SSH, "from": "10.1.0.0/24"}]}, "port 22: 10.1.0.0/24"),
+    ("", ON, [{**SSH, "from": "10.0.0.0/25"}], {"open_ports": [{**SSH, "from": "10.0.0.0/24"}]}, ""),
     ("", ON, [SSH, SSH_2222], {"open_ports": [SSH]}, "port 2222: nobody"),
     ("", ON, [{**SSH, "name": "door"}], {"recommended": True}, "port 22: nobody"),                # not an SSH row by name
     ("", ON, [SSH], {"open_ports": [HOME, {**SSH, "name": "all", "port": "1-1023"}]}, ""),        # another row covers it
@@ -130,3 +134,21 @@ def test_a_save_that_lets_less_in_over_ssh_is_not_saved_until_confirmed(tmp_path
         assert "this limits SSH" in r.summary and f"{left}." in r.summary and "(close-ssh)" in r.summary
         assert svc.config().firewall == before
         assert svc.firewall_configure(confirm_close_ssh=True, **change).ok and svc.config().firewall != before
+    want = {"enabled": True, "mode": "secure-default"} if "recommended" in change else change
+    got = {k: getattr(svc.config().firewall, k) for k in want}
+    assert got == {k: tuple(v) if k == "open_ports" else v for k, v in want.items()}
+
+
+def test_narrowing_the_ssh_row_on_the_consoles_port_asks_though_the_console_stays_open_to_all(tmp_path):
+    """The question looks at the rows: what LHPC opens on the same port for a web page is no row."""
+    row = {**SSH, "port": "8443", "from": "0.0.0.0/0"}
+    svc = _svc(tmp_path)
+    cfgmod.save_webserver_config(Paths(runtime_root=tmp_path), bind="0.0.0.0", port=8443, remote_exposed=True,
+                                 allowed_cidrs=["0.0.0.0/0"])
+    svc._invalidate_config()
+    assert svc.firewall_configure(open_ports=[row], confirm_close_ssh=True, **ON).ok
+    opened = [e["port"] for e in svc.firewall_candidate()["proxy_ingress"]]
+    before = svc.config().firewall
+    r = svc.firewall_configure(open_ports=[{**row, "from": "home"}])
+    assert 8443 in opened and not r.ok and "port 8443: home." in r.summary, r.summary
+    assert svc.config().firewall == before

@@ -13,6 +13,7 @@ from htmlq import parse
 
 from lhpc.core import config as cfgmod
 from lhpc.core import radios
+from lhpc.core.commands import Instance
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -125,10 +126,13 @@ def test_only_a_stack_with_a_port_setting_has_the_ssh_port_confirm_and_it_goes_w
     own = doc.within(form)
     sent = {el["name"]: el["value"] or "" for el in own.find("input") if el["name"] and el["type"] != "checkbox"}
     assert port in sent
+
+    def saved():
+        return cfgmod.load_stack_config(Paths(runtime_root=tmp), sid, inst=Instance("r1"))
+    before = saved()
     for confirm in ({}, {"confirm_ssh_port": "0"}, {"confirm_ssh_port": "on"}):
         ticked = "on" in confirm.values()
         page = c.post(form["action"], follow_redirects=True, data={
             "_csrf": sent["_csrf"], "radio": "r1", "c_mc_callsign": "DL2XYZ", port: "2222", **confirm}).get_data(as_text=True)
         assert ("port 2222 is this box&#39;s SSH port" in page) is not ticked
-        stacks = Paths(runtime_root=tmp).under("config", "stacks")
-        assert any("2222" in f.read_text() for f in stacks.rglob("*.toml")) is ticked
+        assert saved()[port.removeprefix("c_")] == "2222" if ticked else saved() == before
