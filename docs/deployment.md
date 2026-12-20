@@ -127,8 +127,8 @@ exists:
   failed self-update helper starts it. Going back to 0.16.15 or older leaves this file behind, unused: delete it by hand.
 
 It then runs `daemon-reload`, enables the units, and turns on lingering so the console autostarts
-at boot. `--no-service` skips all of this. The units match the shipped `deploy/`
-templates except for `%h` vs resolved paths; their bytes are frozen
+at boot. `--no-service` skips all of this, and an update does not add the units later:
+`lhpc self-update --repair-integration` does. The units match the shipped `deploy/` templates except for `%h` vs resolved paths; their bytes are frozen
 ([maintenance](maintenance.md), *Changing a unit*).
 
 Four hidden commands the units run (`self-update --run-service`,

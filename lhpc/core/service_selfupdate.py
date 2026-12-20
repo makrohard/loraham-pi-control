@@ -502,10 +502,11 @@ class SelfUpdateOpsMixin:
         running interpreter still holds the PRE-update `updater_units`. Returns (ok, detail).
 
         Units that are not provably this deployment's are someone else's files: left alone, and the update is
-        not blamed for them. Right units with no state recorded: nothing is written. Else an operator's shell
-        records `units-stale` FIRST, so a crash leaves it visible, and starts `lhpc _units-repair`; only its success
-        clears that record. The one-click helper cannot write units: it ends `units-stale`, and
-        `lhpc-unit-repair.service` runs that command next. A record nobody can read is kept, nothing repaired."""
+        not blamed for them. No unit at all (`install.sh --no-service`): none is added. Right units with no state
+        recorded: nothing is written. Else an operator's shell records `units-stale` FIRST, so a crash leaves it
+        visible, and starts `lhpc _units-repair`; only its success clears that record. The one-click helper cannot
+        write units: it ends `units-stale`, and `lhpc-unit-repair.service` runs that command next. A record nobody
+        can read is kept, nothing repaired."""
         import subprocess
         import sys as _sys
 
@@ -515,6 +516,8 @@ class SelfUpdateOpsMixin:
             if not all(v in (updater_units.OK, updater_units.COMPATIBLE, updater_units.MISSING,
                              updater_units.MODIFIED_OURS) for v in (integ.get("per_unit") or {}).values()):
                 return True, "units not this deployment's — left untouched"
+            if set((integ.get("per_unit") or {"": ""}).values()) == {updater_units.MISSING}:
+                return True, "no units installed (an install without the service): none added"
         except Exception as exc:
             return True, f"integration state unavailable ({type(exc).__name__}) — units left untouched"
         root = str(self._paths.runtime_root)

@@ -834,8 +834,8 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
 @pytest.fixture
 def updated_box(unit_box, units_repair, tmp_path, monkeypatch):
     """`updated_box(route, *, over=None, check=None, repair=None) -> (svc, fake, unit_dir, update, repairs)`: a box on
-    which `update()` finds a new release and a synced venv, by `route` ("shell" or "button"). Nothing is recorded, all
-    units are missing. The two processes of the new checkout run here: the check judges the unit folder, the repair is
+    which `update()` finds a new release and a synced venv, by `route` ("shell" or "button"). Nothing is recorded; the
+    nginx unit is missing (the update did not bring it yet), the others are right. The two processes of the new checkout run here: the check judges the unit folder, the repair is
     the hidden command; `check` / `repair` replace one by a result or an exception, and `repairs` gets the recorded
     state at each start of the repair."""
     import subprocess
@@ -846,6 +846,9 @@ def updated_box(unit_box, units_repair, tmp_path, monkeypatch):
     def build(route, *, over=None, check=None, repair=None):
         svc, fake, ud = unit_box({**WEB_INACTIVE, **(over or {})}, invocation=(route == "button"))
         svc._incomplete_path().unlink()
+        root = str(svc._paths.runtime_root)
+        updater_units.write_set(ud, root)
+        (ud / updater_units.NGINX_UNIT).unlink()
         repairs = []
 
         def run(argv, *_a, **_k):
@@ -876,6 +879,17 @@ def updated_box(unit_box, units_repair, tmp_path, monkeypatch):
 
 
 _REPAIR = "lhpc self-update --repair-integration"
+
+
+def test_an_install_without_the_service_gets_no_units_from_an_update(updated_box):
+    """`install.sh --no-service` leaves the units to the operator's own command: an update refreshes units, it does not
+    add them, nor enable the console."""
+    svc, fake, ud, update, repairs = updated_box("shell")
+    for unit in ud.iterdir():
+        unit.unlink()
+    res = update()
+    assert res.ok and repairs == [] and not list(ud.iterdir()), res.summary
+    assert not [c for c in fake.calls if "enable" in c] and svc.self_update_incomplete() == ("", "")
 
 
 @pytest.mark.parametrize("before", ["", "units-stale", "venv-unsynced"])
@@ -1059,7 +1073,7 @@ def test_without_a_record_the_shell_starts_no_repair(updated_box, monkeypatch):
         return real(paths, path, *a, **k)
     monkeypatch.setattr(runtime_fs, "write_marker", refused)
     res = update()
-    assert not res.ok and repairs == [] and _verdicts(svc) == {"missing"}
+    assert not res.ok and repairs == [] and _verdicts(svc) == {"ok", "missing"}
     assert "No space left on device" in res.summary and res.next_commands == [_REPAIR]
 
 
@@ -1203,6 +1217,10 @@ def _refusing(monkeypatch, *refused):
     monkeypatch.setattr(runtime_fs, "write_marker", write)
 
 
+def _unit_bytes(ud):
+    return {p.name: p.read_bytes() for p in ud.iterdir()}
+
+
 def _records(svc):
     return {name: p.read_bytes() if (p := svc._paths.under("state", name)).exists() else None
             for name in ("selfupdate.incomplete", "selfupdate.inflight")}
@@ -1215,6 +1233,7 @@ def test_no_repair_runs_for_a_run_that_could_not_record_itself(updated_box, unit
     svc, _fake, ud, update, _repairs = updated_box("button")
     if older:
         assert svc._incomplete_mark("units-stale", older) == ""
+    units = _unit_bytes(ud)
     with monkeypatch.context() as m:
         _refusing(m, refused)
         assert not update().ok
@@ -1222,7 +1241,7 @@ def test_no_repair_runs_for_a_run_that_could_not_record_itself(updated_box, unit
     assert before["selfupdate.inflight"] and svc.units_stale()
     code, out = units_repair(svc)
     assert code == 1 and "--recover-request" in out[0], out
-    assert _records(svc) == before and not list(ud.glob("lhpc-*"))
+    assert _records(svc) == before and _unit_bytes(ud) == units
     assert "after_units" not in (svc.self_update_status()["last_apply"] or {})
 
 
@@ -1230,11 +1249,12 @@ def test_a_run_that_could_not_record_its_state_ends_as_before_when_no_older_one_
                                                                                          monkeypatch):
     """Nothing is recorded that a repair could act on, so the in-flight record goes and the line keeps the command."""
     svc, _fake, ud, update, _repairs = updated_box("button")
+    units = _unit_bytes(ud)
     with monkeypatch.context() as m:
         _refusing(m, "selfupdate.incomplete")
         assert not update().ok
     assert _records(svc) == {"selfupdate.incomplete": None, "selfupdate.inflight": None}
-    assert units_repair(svc)[0] == 0 and not list(ud.glob("lhpc-*"))
+    assert units_repair(svc)[0] == 0 and _unit_bytes(ud) == units
     assert _REPAIR in _line(svc)
 
 
