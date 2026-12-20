@@ -14,8 +14,8 @@ from lhpc_testlab.testing import LabServer
 pytestmark = pytest.mark.lab_serial         # resets labs (testlab/tests/conftest.py)
 
 
-def _fakes_of(root: Path) -> list:
-    """The live fake processes (`lhpc_testlab _gpsd`, the APRS-IS sink) whose lab root is `root`."""
+def _fakes_with(entry: str) -> list:
+    """The live fake processes (`lhpc_testlab _gpsd`, the APRS-IS sink) whose environment holds `entry` (`KEY=value`)."""
     out = []
     for p in os.listdir("/proc"):
         if not p.isdigit():
@@ -27,9 +27,14 @@ def _fakes_of(root: Path) -> list:
                 env = fh.read().split(b"\0")
         except OSError:
             continue
-        if (b"lhpc_testlab _gpsd" in cmd or b"aprs_sink.py" in cmd) and f"LHPC_RUNTIME_ROOT={root}".encode() in env:
+        if (b"lhpc_testlab _gpsd" in cmd or b"aprs_sink.py" in cmd) and entry.encode() in env:
             out.append(int(p))
     return out
+
+
+def _fakes_of(root: Path) -> list:
+    """The live fake processes whose lab root is `root`."""
+    return _fakes_with(f"LHPC_RUNTIME_ROOT={root}")
 
 
 def test_a_fake_that_ignores_term_is_killed_with_its_whole_group(tmp_path):
@@ -179,21 +184,25 @@ def test_a_lab_reset_clears_nothing_while_a_daemon_it_did_not_start_runs(tmp_pat
         stop_lab_fakes(tmp_path)
 
 
-def test_a_lab_test_that_reboots_leaves_no_fake_behind(tmp_path):
+@pytest.mark.parametrize("case", ["test_power_reboot_does_not_tombstone",
+                                  "test_simulated_reboot_kills_owned_groups_and_runs_boot_restore[free]"],
+                         ids=["root-under-tmp_path", "root-under-short_tmp_path"])
+def test_a_lab_test_that_reboots_leaves_no_fake_behind(tmp_path, case):
     """The suite's own teardown: a lab test that simulates a reboot (the boot respawns the fake gpsd) and builds no
-    LabServer, run as the suite runs it, leaves no fake of its lab root."""
+    LabServer, run as the suite runs it, leaves no fake of its run, wherever its lab root lies."""
     import subprocess
     import sys
-    bt = tmp_path / "bt"
     target = Path(__file__).with_name("test_testlab.py")
+    run = f"LHPC_TEST_REBOOT_RUN={tmp_path}"            # every process of this run inherits it: a short root's name is random
+    key, _, value = run.partition("=")
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider",
-                            f"{target}::test_power_reboot_does_not_tombstone", f"--basetemp={bt}"],
+                            f"{target}::{case}", f"--basetemp={tmp_path / 'bt'}"], env=dict(os.environ, **{key: value}),
                            capture_output=True, text=True, timeout=120, check=False)
-        assert r.returncode == 0, r.stdout[-2000:]
-        assert _fakes_of(bt / "test_power_reboot_does_not_tom0") == [], "the reboot's fake gpsd outlived the test"
+        assert r.returncode == 0 and "1 passed" in r.stdout, r.stdout[-2000:]
+        assert _fakes_with(run) == [], "the reboot's fake gpsd outlived the test"
     finally:
-        for pid in _fakes_of(bt / "test_power_reboot_does_not_tom0"):
+        for pid in _fakes_with(run):
             try:
                 os.killpg(pid, signal.SIGKILL)
             except OSError:

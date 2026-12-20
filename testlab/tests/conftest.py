@@ -46,16 +46,16 @@ def _lab_provider(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _lab_fakes_stop_with_the_test(request):
-    """W389: whatever lab root a test built under its tmp_path (the root itself or one or two levels down), the fakes
-    its init/reset/reboot spawned (the fake gpsd, the APRS-IS sink, detached) stop when the test ends; a simulated
-    reboot respawns the fake gpsd, so a test without a LabServer to stop left one behind on every run."""
-    tmp = request.getfixturevalue("tmp_path") if "tmp_path" in request.fixturenames else None
+    """Whatever lab root a test built under its tmp_path or short_tmp_path (the root itself or one or two levels down),
+    the fakes its init/reset/reboot spawned (the fake gpsd, the APRS-IS sink, detached) stop when the test ends; a
+    simulated reboot respawns the fake gpsd, so a test without a LabServer to stop left one behind on every run. Both are
+    requested here, before the yield, so a short_tmp_path is removed only after its fakes were stopped from it."""
+    folders = [request.getfixturevalue(name) for name in ("tmp_path", "short_tmp_path") if name in request.fixturenames]
     yield
-    if tmp is None:
-        return
     from lhpc_testlab.testing import stop_lab_fakes
-    for marker in (*tmp.glob("state/testlab"), *tmp.glob("*/state/testlab"), *tmp.glob("*/*/state/testlab")):
-        stop_lab_fakes(marker.parent.parent)
+    for tmp in folders:
+        for marker in (*tmp.glob("state/testlab"), *tmp.glob("*/state/testlab"), *tmp.glob("*/*/state/testlab")):
+            stop_lab_fakes(marker.parent.parent)
 
 
 @pytest.fixture(scope="session")
