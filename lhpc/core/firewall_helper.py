@@ -721,7 +721,6 @@ MAX_CANDIDATE_BYTES = 1024 * 1024
 # controller reads the snapshot with the same bound (lhpc.core.firewall.MAX_SNAPSHOT_BYTES, drift-tested).
 MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 LOCK_WAIT_S = 10.0
-SSHD = "/usr/sbin/sshd"
 REQUEST_READ_S = 5.0
 NOT_NOW = ("not applied now: ", "request not read: ")   # answers about this moment, not about the settings
 ANSWER_END = "-- end"                                    # the last line of every whole answer
@@ -1294,48 +1293,6 @@ def _transition_record_ok(record):
     return not errors
 
 
-def ssh_ports(sysx):
-    """The ports this box's sshd listens on, as sshd itself reads its configuration (OpenSSH 9.3 and newer):
-    empty without an sshd, None when it cannot say."""
-    rc, out, _err = sysx.run([SSHD, "-G"])
-    if rc == 127:
-        return set()
-    ports = {int(p) for p in re.findall(r"^listenaddress \S+:(\d+)", out, re.MULTILINE)} if rc == 0 else ()
-    return ports or None
-
-
-def _let_in(model, port):
-    """The (address, source) pairs the accept rules let in on TCP `port`; everyone under policy accept."""
-    every = {"ipv4": ["0.0.0.0/0"], "ipv6": ["::/0"], "dual": ["0.0.0.0/0", "::/0"]}
-    if model["chain"]["policy"] == "accept":
-        return [("*", c) for c in every["dual"]]
-    return [(r["addr"], c) for r in model["rules"]
-            if r["action"] == "accept" and r.get("proto") == "tcp" and "port" in r
-            and _ports(r)[0] <= port <= _ports(r)[1]
-            for c in ([r["saddr"]] if "saddr" in r else every[r["family"]])]
-
-
-def request_refusal(live, model, endpoints, ports):
-    """Why an automatic request may not be applied ("" = it may): on an SSH port it never lets in less than the
-    live rules do, whatever rule lets it in, and no stack listener may name the port (22 always counts). Nor may one
-    name a port of the box's DHCP client: if not these rules, the next ones could close it (a kept drop)."""
-    if ports is None:
-        return "the SSH port of this box could not be read"
-    listeners = endpoints + [r for r in model["rules"] if r["action"] == "drop"]      # closed now or by a later apply
-    for port in sorted(ports | {22}):
-        if any(e.get("proto") == "tcp" and e.get("port") == port for e in listeners):
-            return f"it could close SSH (port {port}): a stack listener is, or was until now, set to that port"
-        new = [(addr, ipaddress.ip_network(c)) for addr, c in _let_in(model, port)]
-        for addr, c in _let_in(live, port):
-            net = ipaddress.ip_network(c)
-            if not any(a in ("*", addr) and n.version == net.version and net.subnet_of(n) for a, n in new):
-                return f"it would close SSH (port {port}) for {c}"
-    for port in (68, 546):                     # the drops stand before the rules that let the answers in
-        if any(e.get("proto") == "udp" and e.get("port") == port for e in listeners):
-            return f"it could block the DHCP answers this box gets its address from (UDP port {port})"
-    return ""
-
-
 def record_hash(record):
     """Names one transition record: a cleanup is asked for exactly the kept rules LHPC looked at."""
     return _sha256_text(json.dumps(record, sort_keys=True))
@@ -1477,12 +1434,9 @@ def op_apply(sysx, candidate_path, *, cleanup=False, request=None, etc_dir=ETC_D
         transitional = bool(t_allow or t_drop)
         model = resolve_model(cand, ownership_id=meta["ownership_id"],
                               transition_allow=t_allow, transition_drop=t_drop)
-        if asked:
-            why = ("the live rules are not the ones applied last" if _verify_snapshot_live(sysx, old_snap)[0] != "verified"
-                   else request_refusal(old_snap["model"], model, cand["endpoints"], ssh_ports(sysx)))
-            if why:
-                print(why)
-                return EXIT_CANDIDATE
+        if asked and _verify_snapshot_live(sysx, old_snap)[0] != "verified":
+            print("the live rules are not the ones applied last")
+            return EXIT_CANDIDATE
         nft_text = render_nft_text(model)
         rc, _out, err = sysx.run(["nft", "-c", "-f", "-"], stdin_text=nft_text)
         if rc != 0:

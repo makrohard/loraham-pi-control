@@ -23,7 +23,8 @@ from firewall_fixture import (
 from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
-from lhpc.core import ap_network, instances, maintenance
+from lhpc.adapters.cli import main as cli
+from lhpc.core import ap_network, instances, maintenance, open_ports
 from lhpc.core import service_firewall as sf
 from lhpc.core import firewall_auto as auto
 from lhpc.core.fw_card import port_blocked
@@ -35,7 +36,6 @@ pytestmark = pytest.mark.safety("firewall-fail-closed")
 
 LONG = 30                      # seconds: bounds a wait for an event that always comes; its end is a failed test
 RELEASED = "b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795"      # the helper of 0.16.12 to 0.16.15
-SSHD_22 = (0, "port 22\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:22\n", "")
 _REAL_ASK = auto.ask
 
 
@@ -43,12 +43,20 @@ def _ssh(source):
     return [{"name": "SSH", "port": "22", "proto": "tcp", "from": source, "on": True}]
 
 
+WHY = "nft refused the candidate transaction: not supported"
+# Settings the simulated kernel refuses, for its `refused` names their port.
+REFUSED = [*_ssh("anywhere"), {"name": "Refused", "port": "4999", "proto": "tcp", "from": "anywhere", "on": True}]
+
+
 class _Kernel(_Nft):
     """The simulated table with this boot's id and clock, so the controller finds the receipt fresh."""
     before = staticmethod(lambda argv: None)      # what a test does at one of the helper's commands
     late = 0.0                                    # seconds the helper gets to a request after it was sent
+    refused = "dport 4999 "                       # it refuses a rule set with this text in it; None: none
 
     def run(self, argv, timeout=30.0, stdin_text=None):
+        if argv[:2] == ["nft", "-c"] and self.refused and self.refused in stdin_text:
+            return 1, "", "not supported"
         return self.before(argv) or super().run(argv, timeout, stdin_text)
 
     def boot_id(self):
@@ -68,7 +76,6 @@ class _AutoBox(Lab):
         self._said = []
         self.listen()
         self.nft = _Kernel(nft_table(monkeypatch).models)
-        self.nft.sshd = SSHD_22
         self.dirs = {"etc_dir": self.etc, "run_dir": self.run}
         monkeypatch.setattr(fw, "REQUEST_SOCKET", str(sockets / "request.sock"))
         monkeypatch.setattr(ControllerService, "_fw_units_enabled", lambda svc: True)
@@ -235,10 +242,10 @@ def test_the_maintenance_pass_finishes_a_deferred_webserver_apply_at_once(quiet,
 
 
 def test_a_refusal_is_no_failed_maintenance_task(box):
-    box.save(open_ports=[])
+    box.save(open_ports=REFUSED)
     for _ in range(2):
         assert maintenance.run(box.svc())["firewall"][0] is maintenance.Outcome.OK
-    assert len(box.asked) == 1 and "it would close SSH (port 22)" in box.refusal()
+    assert len(box.asked) == 1 and WHY in box.refusal()
 
 
 @pytest.mark.parametrize("ask", [lambda svc: _gate(svc, "meshtastic", "r3", render=True),
@@ -268,33 +275,56 @@ def test_the_gates_wait_for_an_automatic_apply_that_is_at_work(box, monkeypatch,
     assert let_go.is_set() and len(box.asked) == 1
 
 
+# --- a change that limits SSH ---------------------------------------------------------------------------------
+
+def _ssh_from(box):
+    return {e["cidr"] for e in box.snapshot()["candidate"]["extra_allow"] if e["port"] == 22}
+
+
+def test_a_change_that_limits_ssh_is_applied_once_confirmed_and_not_even_asked_for_before(box):
+    box.go(background=True)                                                     # writes the script
+    script, saved = _script(box), box.svc().config().firewall
+    r = box.svc().firewall_configure(open_ports=_ssh("home"))
+    assert not r.ok and "limits SSH" in r.summary
+    assert box.asked == [] and _script(box) == script and box.svc().config().firewall == saved
+    r = box.svc().firewall_configure(open_ports=_ssh("home"), confirm_close_ssh=True)
+    assert r.ok and _applied(box) and _ssh_from(box) == set(open_ports.HOME)
+    assert len(box.asked) == 1 and "firewall-apply.sh" not in "\n".join(r.details)
+
+
+def test_the_background_applies_a_saved_limit_on_ssh_without_a_question(box):
+    box.save(open_ports=[])
+    box.go(background=True)
+    assert _applied(box) and _ssh_from(box) == set() and box.refusal() == ""
+
+
 # --- refusals and failures: kept, said, not asked again by the background --------------------------------------
 
-def test_closing_ssh_is_saved_but_not_applied_and_the_reason_is_said(box):
+def test_a_refused_change_is_saved_but_not_applied_and_the_reason_is_said(box):
     before = box.snapshot()
-    r = box.svc().firewall_configure(open_ports=[], confirm_close_ssh=True)
-    why = "it would close SSH (port 22) for 0.0.0.0/0"
-    assert r.ok and box.snapshot() == before and why in box.refusal()
-    assert why in r.details[0] and "firewall-apply.sh" in r.details[1]
+    r = box.svc().firewall_configure(open_ports=REFUSED)
+    assert r.ok and box.snapshot() == before and WHY in box.refusal()
+    assert WHY in r.details[0] and "firewall-apply.sh" in r.details[1]
     for render in (False, True):
         ok, msg, cmds = _gate(box.svc(), "meshtastic", "r2", render=render)
-        assert not ok and why in msg and f"sudo bash {box.root}/config/files/firewall/firewall-apply.sh" in cmds
+        assert not ok and WHY in msg and f"sudo bash {box.root}/config/files/firewall/firewall-apply.sh" in cmds
     assert len(box.asked) == 2                                                  # the save and the start, not its plan
+    box.nft.refused = None
     box.command()
     assert _applied(box) and box.refusal() == "" and _gate(box.svc(), "meshtastic", "r2")[0]
 
 
 def test_the_background_asks_once_for_refused_settings_and_a_start_asks_again(box):
-    box.save(open_ports=[])
+    box.save(open_ports=REFUSED)
     for _ in range(3):
         box.go(background=True)
     assert len(box.asked) == 1
     box.save(open_ports=_ssh("anywhere"))                                       # the applied settings again
     box.go(background=True)
     assert _applied(box) and box.refusal() == ""
-    box.save(open_ports=[])                                                     # and the refused ones again
+    box.save(open_ports=REFUSED)                                                # and the refused ones again
     box.go(background=True)
-    assert len(box.asked) == 1 and "it would close SSH (port 22)" in box.refusal()
+    assert len(box.asked) == 1 and WHY in box.refusal()
     box.go()
     assert len(box.asked) == 2
     box.save(open_ports=_ssh("anywhere"))
@@ -312,10 +342,11 @@ def _script(box):
 
 
 def test_the_command_applies_a_change_saved_elsewhere_that_was_refused(box):
-    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"), confirm_close_ssh=True).ok    # then refused
+    assert box.svc().firewall_configure(open_ports=REFUSED).ok                  # the helper refuses it
     box.radios((R1, R2, R3))
     box.go(background=True)
     assert len(box.asked) == 2 and box.refusal() and not _applied(box)
+    box.nft.refused = None
     box.command(_script(box))
     assert _applied(box) and box.refusal() == ""
 
@@ -334,7 +365,7 @@ def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, an
 def test_nothing_is_asked_for_before_the_script_carries_the_settings(box, monkeypatch, refused):
     """A candidate request waits until its apply script has been written successfully."""
     if refused:
-        assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"), confirm_close_ssh=True).ok
+        assert box.svc().firewall_configure(open_ports=REFUSED).ok
     asked = len(box.asked)
     box.radios((R1, R2, R3))
 
@@ -425,7 +456,7 @@ def _unverified(box):
 
 
 def _asked_and_refused(box):
-    box.save(open_ports=_ssh("192.168.178.0/24"))
+    box.save(open_ports=REFUSED)
     box.go()
 
 
@@ -433,7 +464,7 @@ def _asked_and_refused(box):
 PASSES = {
     "nothing owed": (lambda box: None, 0),
     "applied": (lambda box: box.radios((R1, R2, R3)), 1),
-    "refused": (lambda box: box.save(open_ports=_ssh("192.168.178.0/24")), 1),
+    "refused": (lambda box: box.save(open_ports=REFUSED), 1),
     "refused before": (_asked_and_refused, 0),
     "live rules not verified": (_unverified, 0),
     "no receipt": (lambda box: os.unlink(fw.RECEIPT_PATH), 0),
@@ -471,12 +502,12 @@ def test_a_cleanup_does_not_need_the_script(box, monkeypatch):
 
 
 def test_a_refused_webserver_apply_says_why(box, monkeypatch):
-    box.save(open_ports=[])
+    box.save(open_ports=REFUSED)
     box.console(9444)
     svc = box.svc()
     _nginx_stubs(monkeypatch, svc)
     r = svc.webserver_apply()
-    assert not r.ok and "it would close SSH (port 22)" in r.summary and svc.webserver_apply_pending()
+    assert not r.ok and WHY in r.summary and svc.webserver_apply_pending()
 
 
 @pytest.mark.parametrize("at, answer, why", [
@@ -668,7 +699,7 @@ def test_settings_the_firewall_cannot_be_built_from_are_not_asked_for(box, monke
 @pytest.mark.parametrize("name", ["firewall-auto.json", "locks/firewall-auto.lock"])
 def test_a_file_of_its_own_that_cannot_be_written_breaks_no_save(box, name):
     (box.root / "state" / name).mkdir(parents=True)
-    assert box.svc().firewall_configure(open_ports=[], confirm_close_ssh=True).ok
+    assert box.svc().firewall_configure(open_ports=REFUSED).ok
     assert not _applied(box)
 
 
@@ -765,10 +796,11 @@ def test_an_off_nobody_waits_for_any_longer_changes_nothing(box):
     assert _applied(box) and not box.off()                                     # still on, no command needed
 
 
-@pytest.mark.parametrize("source, still_off", [("home", True), ("anywhere", False)])
-def test_an_off_still_at_work_when_its_sender_gives_up(box, monkeypatch, source, still_off):
-    """"Off" began in time and is held at its load; its sender's wait ends, "On" is saved, then the load goes on."""
-    box.save(open_ports=_ssh(source))
+@pytest.mark.parametrize("kernel_refuses", [False, True])
+def test_an_off_still_at_work_when_its_sender_gives_up(box, monkeypatch, kernel_refuses):
+    """SSH only from home. "Off" began in time and is held at its load; its sender's wait ends, "On" is saved and
+    confirmed, then the load goes on. The next pass switches on again, unless the kernel refuses the rules."""
+    box.save(open_ports=_ssh("home"))
     box.command()
     at_load, let_go = threading.Event(), threading.Event()
 
@@ -783,19 +815,48 @@ def test_an_off_still_at_work_when_its_sender_gives_up(box, monkeypatch, source,
         short.setattr(auto, "ask", lambda request, wait_s: _REAL_ASK(request, wait_s=0.2))         # gives up soon
         box.go()
     assert at_load.wait(LONG)
-    box.save(enabled=True)
-    box.go()
+    assert "limits SSH" in box.svc().firewall_configure(enabled=True).summary
+    assert box.svc().firewall_configure(enabled=True, confirm_close_ssh=True).ok
     assert len(box.asked) == 1 and not _applied(box)                           # the helper is at work: nothing is asked
     box.nft.late = 0.0
     let_go.set()
     assert box.done.acquire(timeout=LONG) and box.off()
     st = box.status()
     assert (st["reason"], "Still off" in st["line"]) == ("changes-pending", True)
+    if kernel_refuses:
+        box.nft.refused = "table"
     box.go(background=True)
-    if still_off:
-        assert box.off() and "Still off" in box.status()["line"] and "it would close SSH (port 22)" in box.refusal()
+    if kernel_refuses:
+        assert box.off() and "Still off" in box.status()["line"] and WHY in box.refusal()
+        box.nft.refused = None
         box.command()
     assert _applied(box) and not box.off() and box.refusal() == ""
+    assert {e["cidr"] for e in box.snapshot()["candidate"]["extra_allow"]} == set(open_ports.HOME)
+
+
+def _kiss_on(box, port):
+    return any(e["port"] == port and "kiss" in e["id"] for e in box.snapshot()["candidate"]["endpoints"])
+
+
+def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_without_the_command(box, monkeypatch, capsys):
+    """Case 3. Root's helper takes the settings; when the stack leaves the port again, the port stays blocked."""
+    monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
+    box.listen(2222)
+    ssh = {"name": "SSH 2222", "port": "2222", "proto": "tcp", "from": "anywhere", "on": True}
+    assert box.svc().firewall_configure(open_ports=[*_ssh("anywhere"), ssh]).ok and _applied(box)
+    monkeypatch.setattr(cli, "ControllerService", box.svc)
+    assert cli.main(["config", "kiss@r1", "kiss_bind", "192.168.178.0/24"]) == 0
+    port = ["config", "kiss@r1", "kiss_port"]
+    assert cli.main([*port, "2222"]) == 1 and "this box's SSH port" in capsys.readouterr().out
+    box.go(background=True)
+    assert _applied(box) and not _kiss_on(box, 2222)
+    assert cli.main([*port, "2222", "--confirm-phrase", "close-ssh"]) == 0
+    box.go(background=True)
+    assert _applied(box) and box.refusal() == "" and _kiss_on(box, 2222) and 2222 not in box.blocked()
+    assert cli.main([*port, "8001"]) == 0
+    box.go(background=True)
+    box.go(background=True)                                                    # sshd still listens there: kept
+    assert _applied(box) and 2222 in box.blocked()
 
 
 # --- the end of a transition ----------------------------------------------------------------------------------
@@ -896,22 +957,21 @@ def test_while_off_a_cleanup_is_only_for_the_record_it_was_asked_for(box):
 
 
 def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
-    """The old console port was also the port SSH listens on now: the kept rule lets SSH in."""
     box.console(9444)
     box.listen(8443)
     box.go()
     box.listen()
-    box.nft.sshd = (0, "port 8443\nlistenaddress 0.0.0.0:8443\n", "")
+    box.nft.refused = "table"                                                   # every rule set from here on
     for _ in range(3):
         box.go(background=True)
-    assert len(box.asked) == 2 and "it would close SSH (port 8443)" in box.refusal()
+    assert len(box.asked) == 2 and WHY in box.refusal()
     assert _applied(box) and _gate(box.svc(), "meshtastic", "r2")[0]            # the settings are applied
     assert auto.refusal_note(box.svc(), box.status()) == ""                       # no start waits for a cleanup
     assert _line(box) == (f"Old openings are not removed automatically: {box.refusal()}. Run the cleanup command on "
                           "the Firewall page.")                                   # the apply command would keep them
     (box.root / "config/files/firewall/firewall-apply.sh").unlink()
     assert _line(box).endswith(f"Run the cleanup command on the Firewall page. {auto.OLD_SCRIPT}")
-    box.nft.sshd = SSHD_22
+    box.nft.refused = None
     box.go()
     assert not box.snapshot()["transitional"] and box.refusal() == ""
 
@@ -928,7 +988,7 @@ def test_the_page_says_who_applies_a_change(quiet):
     assert _line(quiet).startswith("Run the apply command once")  # rule-10: the three cases differ in their first words
     with quiet.serving():
         assert _line(quiet) == "LHPC applies changes itself."
-        quiet.save(open_ports=[])
+        quiet.save(open_ports=REFUSED)
         quiet.go()
         assert _line(quiet) == f"Not applied automatically: {quiet.refusal()}. Run the apply command." and quiet.refusal()
     with quiet.serving(lambda conn: conn.makefile("rb").read()):                # no answer is no refusal

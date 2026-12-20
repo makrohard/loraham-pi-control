@@ -133,7 +133,6 @@ class _Nft:
         self.models = models            # rendered nft text -> the model it came from
         self.loaded = None
         self.clock = 1234.5             # seconds since boot
-        self.sshd = (127, "", "")       # what `sshd -G` answers: rc, stdout, stderr (no sshd here)
 
     def run(self, argv, timeout=30.0, stdin_text=None):
         if argv[:3] == ["nft", "-c", "-f"]:
@@ -155,8 +154,6 @@ class _Nft:
         if argv[:2] == ["nft", "destroy"]:
             self.loaded = None
             return 0, "", ""
-        if argv == [fh.SSHD, "-G"]:
-            return self.sshd
         return 0, "", ""
 
     def boot_id(self):

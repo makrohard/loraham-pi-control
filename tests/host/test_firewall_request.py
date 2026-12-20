@@ -1,9 +1,9 @@
 """One automatic firewall apply, asked for over the request socket (`firewall_helper.op_request`).
 
 The helper gets one request from a real connected socket and applies it with the same code as the sudo
-command. Proven here is what it refuses on top: who may ask, the form and the time of a request, a first
-apply, rules somebody else changed, and the SSH rule (on an SSH port an automatic change never lets in less
-than the live rules do). The kernel's table is simulated; the helper's own read-back decides.
+command, also when it lets less in over SSH. Proven here is what it refuses on top: who may ask, the form and
+the time of a request, a first apply, and rules somebody else changed. The kernel's table is simulated; the
+helper's own read-back decides.
 """
 from __future__ import annotations
 
@@ -40,7 +40,6 @@ def _stack(port, **over):
 
 
 ANY = [_row("0.0.0.0/0"), _row("::/0")]
-SSHD_2222 = (0, "port 2222\nlistenaddress 0.0.0.0:2222\nlistenaddress [::]:2222\n", "")
 
 
 def _rules(**over):
@@ -160,35 +159,10 @@ def test_a_port_kept_blocked_by_a_transition_is_blocked_again_after_off_and_on(b
     assert blocked() == {9001, 9002}
 
 
-# --- the SSH rule ---------------------------------------------------------------------------------------------
+# --- SSH ------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("live,new,word", [
-    ({}, {"extra_allow": []}, "port 22"),
-    ({}, {"extra_allow": ANY[:1]}, "for ::/0"),
-    ({}, {"extra_allow": ANY[1:]}, "for 0.0.0.0/0"),
-    ({}, {"extra_allow": [_row(HOME), ANY[1]]}, "for 0.0.0.0/0"),
-    ({"extra_allow": [_row(HOME)]}, {"extra_allow": [_row("192.168.178.0/25")]}, f"for {HOME}"),
-    ({"extra_allow": [_row(HOME)]}, {"extra_allow": [_row(LAN)]}, f"for {HOME}"),
-    ({"extra_allow": [_row(HOME, addr="10.1.1.1")]}, {"extra_allow": []}, f"for {HOME}"),
-    ({"extra_allow": [_row(HOME)]}, {"extra_allow": [_row(HOME, addr="10.1.1.1")]}, f"for {HOME}"),
-    ({"extra_allow": [], "proxy_ingress": [_page(22, [HOME])]}, {"extra_allow": []}, f"for {HOME}"),
-    ({"extra_allow": [_row("0.0.0.0/0", 20, 30)]}, {"extra_allow": [_row("0.0.0.0/0", 23, 30)]}, "port 22"),
-    ({"extra_allow": [_row("0.0.0.0/0")]}, {"extra_allow": [_row("0.0.0.0/0", proto="udp")]}, "port 22"),
-    ({}, {"endpoints": [_stack(22, selected=True, deny_default=False)]},
-     "could close SSH (port 22): a stack listener"),
-    ({"mode": "compatibility"}, {"mode": "compatibility", "endpoints": [_stack(22, deny_default=False)]},
-     "could close SSH (port 22): a stack listener"),
-], ids=["row gone", "ipv6 gone", "ipv4 gone", "narrowed to home", "narrowed by half", "another network",
-        "one-address row gone", "all addresses to one", "page port on 22 moved", "range moved off 22",
-        "tcp to udp", "open listener on 22", "blocked listener on 22"])
-def test_a_request_never_lets_less_into_ssh(box, live, new, word):
-    assert box.sudo(_rules(**live)) == fh.EXIT_OK
-    moved = {"endpoints": [_ep()], "proxy_ingress": [_page(8443)], **new}
-    if "proxy_ingress" in live:         # the moved page port is kept open by the transition; a cleanup drops it
-        assert box.ask(_rules(**moved))[0] == fh.EXIT_OK
-        _refused(box, word, box.ask_cleanup)
-        return
-    _refused(box, word, box.ask, _rules(**moved))
+def _ssh_rules(box):
+    return [r for r in box.live()[1] if r["action"] == "accept" and r.get("port") == 22]
 
 
 @pytest.mark.parametrize("live,new", [
@@ -199,67 +173,29 @@ def test_a_request_never_lets_less_into_ssh(box, live, new, word):
     (ANY, [_row("0.0.0.0/0", 20, 30), _row("::/0", 20, 30)]),
     ([], [_row(HOME)]),
     ([], []),
+    (ANY, []),
+    (ANY, ANY[:1]),
+    (ANY, [_row(HOME)]),
+    ([_row(HOME)], [_row(LAN)]),
 ], ids=["home to anywhere", "half to home", "one address to all", "one more network", "a range around it",
-        "closed to home", "stays closed"])
-def test_a_request_may_widen_ssh_or_leave_it(box, live, new):
+        "closed to home", "stays closed", "closed", "ipv6 gone", "narrowed to home", "another network"])
+def test_a_request_changes_who_gets_in_over_ssh_like_the_sudo_command(box, live, new):
     assert box.sudo(_rules(extra_allow=live)) == fh.EXIT_OK
-    assert box.ask(_rules(extra_allow=new, proxy_ingress=[_page(9443)]))[0] == fh.EXIT_OK
+    assert box.ask(_rules(extra_allow=new))[0] == fh.EXIT_OK
+    asked = box.live()
+    assert bool(_ssh_rules(box)) == bool(new and new[0]["port"] == 22)
+    assert box.sudo(_rules(extra_allow=new)) == fh.EXIT_OK
+    assert box.live() == asked
 
 
-def test_the_ports_are_the_ones_sshd_names_and_22(box):
-    box.nft.sshd = SSHD_2222
-    both = [*ANY, _row("0.0.0.0/0", 2222), _row("::/0", 2222)]
-    assert box.sudo(_rules(extra_allow=both)) == fh.EXIT_OK
-    _refused(box, "port 2222", box.ask, _rules())
-    _refused(box, "port 22)", box.ask, _rules(extra_allow=both[2:]))
-    box.nft.sshd = (0, "listenaddress 0.0.0.0:22\nlistenaddress [::]:2222\n", "")
-    _refused(box, "port 2222", box.ask, _rules())
-
-
-def test_a_kept_drop_rule_on_an_ssh_port_is_refused(box):
-    # a stack's port was set to sshd's by mistake and applied with sudo; put right, its old port stays blocked
-    box.nft.sshd = SSHD_2222
-    both = [*ANY, _row("0.0.0.0/0", 2222), _row("::/0", 2222)]
-    compat = {"mode": "compatibility", "extra_allow": both}
-    assert box.sudo(_rules(endpoints=[_stack(2222, deny_default=False)], **compat)) == fh.EXIT_OK
-    _refused(box, "port 2222", box.ask, _rules(endpoints=[_stack(9001, deny_default=False)], **compat))
-
-
-@pytest.mark.parametrize("sshd", [(255, "", "bad configuration option"), (0, "port 22\n", ""), (124, "", "timeout")],
-                         ids=["does not read", "no listen line", "hangs"])
-def test_an_sshd_that_does_not_say_its_ports_refuses_every_request(box, sshd):
-    assert box.sudo(_rules()) == fh.EXIT_OK
-    box.nft.sshd = sshd
-    _refused(box, "could not be read", box.ask, _rules(proxy_ingress=[]))
-    assert box.sudo(_rules(proxy_ingress=[])) == fh.EXIT_OK                   # the sudo command does not ask sshd
-
-
-@pytest.mark.parametrize("ssh,word", [([_row(HOME)], "0.0.0.0/0"), (ANY[:1], "::/0"), ([], "0.0.0.0/0")],
-                         ids=["home only", "ipv4 only", "no row"])
-def test_switching_on_again_with_ssh_not_open_to_anywhere_needs_sudo(box, ssh, word):
-    on = _rules(extra_allow=ssh)
-    assert box.sudo(on) == fh.EXIT_OK
-    assert box.ask(_rules(extra_allow=ssh, proxy_ingress=[_page(9443)]))[0] == fh.EXIT_OK     # other changes pass
-    assert box.ask({**on, "off": True})[0] == fh.EXIT_OK                                      # and so does off
-    _refused(box, word, box.ask, on)
-    assert box.sudo(on) == fh.EXIT_OK
-    assert box.live()[0] == "drop"
-
-
-@pytest.mark.parametrize("family,port", [("ipv4", 68), ("ipv6", 546), ("dual", 68)])
-def test_a_request_does_not_block_the_boxs_own_dhcp(box, family, port):
-    assert box.sudo(_rules()) == fh.EXIT_OK
-    _refused(box, f"it could block the DHCP answers this box gets its address from (UDP port {port})", box.ask,
-             _rules(endpoints=[_ep(), _stack(port, proto="udp", family=family)]))
-    assert box.ask(_rules(endpoints=[_ep(), _stack(port, family=family)]))[0] == fh.EXIT_OK       # TCP is no DHCP
-
-
-@pytest.mark.parametrize("state", [{"off": True}, {}], ids=["off", "on"])
-@pytest.mark.parametrize("port", [68, 546])
-def test_a_request_does_not_save_a_dhcp_port_the_next_apply_would_block(box, port, state):
-    assert box.sudo(_rules()) == fh.EXIT_OK
-    stack = _stack(port, proto="udp", family="dual", deny_default=False)    # no drop in these rules, one in the next
-    _refused(box, "it could block the DHCP answers", box.ask, _rules(endpoints=[_ep(), stack], **state))
+@pytest.mark.parametrize("ssh", [[_row(HOME)], ANY[:1], []], ids=["home only", "ipv4 only", "no row"])
+def test_every_move_between_the_modes_passes_with_ssh_limited(box, ssh):
+    assert box.sudo(_rules(extra_allow=ssh)) == fh.EXIT_OK
+    limited = box.live()
+    for state, policy in ((OFF, "accept"), (SECURE, "drop"), (COMPAT, "accept"), (SECURE, "drop")):
+        assert box.ask(_rules(extra_allow=ssh, **state))[0] == fh.EXIT_OK
+        assert box.live()[0] == policy
+    assert box.live() == limited
 
 
 # --- who may ask, when, and in which form ---------------------------------------------------------------------

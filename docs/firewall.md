@@ -72,13 +72,7 @@ console's [maintenance pass](operations.md). The helper checks them as it does f
 script is missing or out of date. You need the command again:
 
 - after an LHPC update that changed the firewall helper;
-- when the live rules are not the ones applied last;
-- for a change that would let less in on an SSH port than the live rules do, or that sets a stack listener to such a
-  port. The SSH ports are the ones sshd names, and always 22. This includes switching the firewall on again, and the
-  step from compatibility mode to the recommended settings, while the SSH row is narrower than `anywhere`. With sshd
-  moved to 2222, switching on again needs the command unless both 2222 and 22 are open from `anywhere`;
-- for a stack listener on UDP port 68 or 546, where this box gets its own address (DHCP);
-- when sshd cannot name its ports (OpenSSH before 9.3).
+- when the live rules are not the ones applied last.
 
 **Switch it off and on** on the panel or with `lhpc firewall off` and `lhpc firewall on`. Off: LHPC no longer
 filters incoming connections; other firewalls and network restrictions may still apply. Your settings are kept.
@@ -119,6 +113,10 @@ Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's
 - its own `lhpc-firewall.service` loader, ordered **after** any `nftables.service` (whose
   `flush ruleset` therefore runs first), which it never enables or modifies.
 
+**Through that socket** LHPC, and every program that runs as its user, can change the firewall without sudo. It can open
+ports and switch the firewall off. It can also close SSH, end SSH logins that are open, and block the answers the box
+gets its network address from. The sure way back is the box's screen and keyboard.
+
 **Any base chain's `drop` beats another table's `accept`.** In secure-default mode the lhpc input
 chain has `policy drop`, so an accept in *your* table cannot open a port lhpc does not allow;
 with a custom firewall prefer compatibility mode. The apply records the foreign tables it
@@ -155,15 +153,13 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 | CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
 
 **SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the rules follow the row, not
-sshd: after you move sshd to another port, change the row. Before a change LHPC applies itself, the helper asks sshd
-for its ports ([when the command is needed](#the-managed-firewall-one-command)).
+sshd: after you move sshd to another port, change the row.
 
 A change after which the rows let less in over SSH than before is not saved until you confirm it: a row,
 switching on, the mode or the recommended settings. Off and compatibility mode count as everyone let in. LHPC looks
 at the ports sshd's configuration names (22 when it names none) and at those of the switched-on rows whose name starts
 with `SSH`. The warning looks at the rows only: if SSH's port is open only because LHPC opened it for a web page,
-closing it there gives no warning. LHPC does not close an SSH port it can see by itself: that takes the command, with
-the firewall on.
+closing it there gives no warning.
 
 A stack's port and SSH's must differ: the firewall can block the stack's port, for open logins too, and keeps it blocked
 after the stack has left it, until the cleanup command. LHPC warns and asks for a confirm when you save such a port for
@@ -324,7 +320,7 @@ Out of scope:
   box, and the SSH rule follows its row, not sshd's `Port` or `ListenAddress`.
 - **SSH ports LHPC cannot see**: one given only on sshd's command line or in a systemd socket, the port sshd still
   listens on after its configuration names another, until sshd is restarted, and an SSH server other than OpenSSH on
-  another port than 22. An automatic change can close such a port.
+  another port than 22. A change that limits such a port gives no warning.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface unless an earlier stack rule blocks them.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"

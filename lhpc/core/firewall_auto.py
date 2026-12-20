@@ -1,6 +1,7 @@
 """The firewall changes LHPC applies itself: one request to the root helper's socket, which the apply command
-installs. The helper checks everything again and refuses what would close SSH. Whether a request worked is read
-from the receipt, as after the command; without the socket, or after a refusal, the command is the way."""
+installs. The helper checks everything again; that a change limits SSH, LHPC asks before it saves it, not the helper.
+Whether a request worked is read from the receipt, as after the command; without the socket, or after a refusal, the
+command is the way."""
 
 from __future__ import annotations
 
