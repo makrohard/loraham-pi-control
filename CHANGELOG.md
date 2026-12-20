@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+Breaking release!
+
+What breaks
+
+- LHPC's systemd units change: each box needs the first step under "Upgrading from 0.16.15" once.
+
+How to fix
+
+Upgrading from 0.16.15:
+
+- Every box, once after the update: `lhpc self-update --repair-integration`; later updates do this themselves where
+  the user's systemd runs. The console may show "units-stale" until its next update; `lhpc status` is right.
+
+Main features
+
 - Self-update: an update that changes LHPC's systemd units installs them itself, from the shell and from the console.
   If that fails, `lhpc status` names the command.
 - The update may warn that a reboot starts the console loopback-only. If you last applied the firewall with LHPC 0.16.12
