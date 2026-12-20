@@ -10,6 +10,7 @@ import json
 import os
 import pytest
 
+from lhpc.core import ap_network
 from lhpc.core import deps as deps_mod
 from lhpc.core import firewall_auto
 from lhpc.core import lifecycle as lcmod
@@ -1582,6 +1583,38 @@ def test_the_switch_to_the_ap_waits_while_a_firewall_change_is_unfinished(tmp_pa
         assert r.data == {"reason": "firewall-partial"} and r.next_commands == svc._fw_apply_lines()
 
 
+UNFINISHED = ("AP profile lhpc-ap present but the firewall is only partly installed or a change to it is not finished: "
+              "AP clients may get no DHCP/DNS")
+
+
+def test_a_firewall_change_that_starts_behind_the_gate_stops_the_switch_too(tmp_path, monkeypatch):
+    """The AP rules were saved and live for the gate; the last check before the switch finds a change at work."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, live=True)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    spawned, gate = [], ap_network.ap_start_gate
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
+                        lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
+
+    def passed(svc):
+        answer = gate(svc)
+        monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+        return answer
+    monkeypatch.setattr(ap_network, "ap_start_gate", passed)
+    r = svc.network_ap_now(apply=True)
+    assert not r.ok and UNFINISHED in r.summary and r.next_commands == svc._fw_apply_lines()
+    assert spawned == [] and not svc._net_pending_path().exists()
+
+
+@pytest.mark.parametrize("applied", [None, {"off": True}])
+def test_an_unfinished_firewall_change_is_named_where_the_ap_rules_are(tmp_path, monkeypatch, applied):
+    """Doctor, the Network panel and the question before the switch. What was applied before proves nothing."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall="partial", live=True)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: applied)
+    assert f"  ! {UNFINISHED}" in svc.doctor().details
+    assert svc.network_view()["ap_firewall"]["line"] == UNFINISHED
+    assert any(UNFINISHED in line for line in svc.network_ap_now().details)
+
+
 def _accepted(svc, ap):
     from lhpc.core import firewall as fw
     from lhpc.core.config import FirewallConfig
@@ -1612,7 +1645,8 @@ def test_the_ap_rules_are_live_only_by_the_accepted_candidate_and_a_fresh_verifi
 
 
 @pytest.mark.parametrize("firewall, profile", [("absent", "wlan0\nshared\n\n"),
-                                               ("present", "wlan0\nmanual\n10.0.0.1/24\n")])
+                                               ("present", "wlan0\nmanual\n10.0.0.1/24\n"),
+                                               ("partial", "wlan0\nmanual\n10.0.0.1/24\n")])
 def test_no_managed_firewall_or_no_shared_ap_means_no_flag(tmp_path, monkeypatch, firewall, profile):
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall=firewall, profile=profile)
     assert svc.ap_firewall_gap() is None

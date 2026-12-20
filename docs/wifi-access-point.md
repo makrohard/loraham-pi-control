@@ -85,9 +85,10 @@ lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
 Then run the [managed firewall](firewall.md#the-managed-firewall-one-command)'s command, only if `lhpc firewall`
 asks for it.
 
-While the firewall is on, `lhpc doctor`, `lhpc firewall` and the Network panel say when the AP rules are not live. They
-also name AP rules that are live but not saved (the next firewall apply would drop them), with the `lhpc firewall --ap
-on …` that keeps them.
+While the firewall is on, `lhpc doctor`, `lhpc firewall` and the Network panel say when the AP rules are not live. On
+or off, they also say when an unfinished firewall change or a partly installed firewall leaves that open. They also name
+AP rules that are live but not saved (the next firewall apply would drop them), with the `lhpc firewall --ap on …` that
+keeps them.
 
 With the managed firewall installed, **Back to AP mode** goes on only with the AP rules live, also while the firewall
 is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall

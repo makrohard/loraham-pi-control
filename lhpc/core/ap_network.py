@@ -132,6 +132,13 @@ def _ap_interface(svc) -> str:
     return (out.splitlines() or [""])[0].strip() if rc == 0 else ""
 
 
+def partial_gap(svc) -> dict:
+    """The `ap_firewall_gap` of a firewall that is only partly installed or has an unfinished change."""
+    return {"interface": "", "cidr": "", "saved": False, "live": False, "commands": svc._fw_apply_lines(),
+            "line": f"AP profile {svc.AP_PROFILE} present but the firewall is only partly installed or a change to it "
+                    "is not finished: AP clients may get no DHCP/DNS"}
+
+
 def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
     """Save the firewall's AP rules for a switch to AP. None when they are saved, else the refusal: live rules that
     are not saved are dropped by the next apply, which cuts the AP's clients off."""

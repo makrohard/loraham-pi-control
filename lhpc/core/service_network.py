@@ -181,17 +181,15 @@ class NetworkOpsMixin:
         return ok
 
     def ap_firewall_gap(self) -> dict | None:
-        """The AP profile is served by NM (`ipv4.method shared`: DHCP + DNS on the box) but
-        the managed firewall's AP rules do not cover it, so secure-default drops its clients'
-        DHCP/DNS — a visible AP nobody can join. None when there is no managed firewall or it is off, no
-        lhpc-ap profile, a non-shared profile, or AP rules for exactly this interface + subnet
-        that are both saved and live. Else {interface, cidr, saved, live, line, commands}; an
-        interface or subnet the profile does not name stays "" (no guessed wlan0), and a profile
-        whose details cannot be read is a gap too (fail closed: nothing proves the rules); nmcli's
-        "no such connection" (exit 10) means it was deleted since the listing: no profile."""
-        if not self._fw_integration_present() or not self.network_supported():
+        """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:
+        an AP nobody can join. None without a managed firewall or with it off, without a shared lhpc-ap profile, or
+        with AP rules for exactly this interface + subnet saved and live. Else {interface, cidr, saved, live, line,
+        commands}; what the profile does not name stays "". What proves nothing is a gap too: a firewall only partly
+        installed or with an unfinished change, a profile whose details cannot be read."""
+        state = self._fw_integration_state()
+        if state == "absent" or not self.network_supported():
             return None
-        if (self._fw_applied_candidate() or {}).get("off"):
+        if state == "present" and (self._fw_applied_candidate() or {}).get("off"):
             return None                             # switched off: nothing is dropped
         rc, out, _err = self._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
                                      "connection", "show", self.AP_PROFILE])
@@ -204,6 +202,8 @@ class NetworkOpsMixin:
         iface, method, addrs = [*out.splitlines(), "", "", ""][:3]
         if method.strip() != "shared":
             return None
+        if state == "partial":
+            return ap_network.partial_gap(self)
         try:
             first = addrs.replace("\\", "").split(",")[0].strip()
             cidr = (str(ipaddress.ip_interface(first).network) if first
