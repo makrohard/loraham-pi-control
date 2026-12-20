@@ -1,13 +1,14 @@
-"""Radios joined to the running Reticulum node, restart-free (plan reti v21 §1c-§1d, B5 design note v2).
+"""Radios joined to the running Reticulum node without a restart.
 
-One node per box, owned by the radio it was started on; each further radio is a member: its saved `member_of` (the one
-durable intent), its `[[LoRa <rid>]]` section in the node's config (B3), attached live through the node's own RPC
-(`node_rpc`: attach / detach / reload) and verified in the node's interface list, then its ownership record on the
-owner's process (`member_of` in the record, written before the attach; never signalled, lifecycle.py). Every way out of
-the node — a Stop, a failed attach, a twice-refused reload, a failed Connect when the node lock is free — is `teardown`,
-which removes the block and the record only once the node no longer lists the interface (or the node is gone). Every
-write of a section here, and every attach, detach and reload, runs under the node lock (NODE_LOCK, the key every start
-and stop of the stack holds), so one member's block never interleaves with an owner start's whole-file render.
+There is one node per box, owned by the radio it was started on. A radio joined to it is a member, with:
+- a saved intent: `member_of` in its own settings, which names the owner;
+- a `[[LoRa <rid>]]` section in the node's config, attached live through the node's RPC (`node_rpc`) and then looked
+  up in the node's interface list;
+- a member record on the owner's process, written before the attach. A stop never signals through it (lifecycle.py).
+`teardown` takes a member off a running node: section and record go only once the node no longer lists the interface.
+
+Every write of a section here, and every attach, detach and reload, runs under the node lock (NODE_LOCK, the key every
+start and stop of the stack holds), so one member's block never interleaves with an owner start's whole-file render.
 """
 from __future__ import annotations
 
@@ -22,10 +23,10 @@ from .config import ConfigError, ConfigLockBusy, config_lock, update_stack_confi
 from .reticulum_interfaces import NODE_ID, STACK_ID
 
 NODE_LOCK = f"lifecycle.{STACK_ID}"      # held by every start, stop and restart of the stack, on any radio
-TIMEOUT_S = 20.0                      # one node RPC round (attach / detach / reload / interface list)
-VIEW_TIMEOUT_S = 3.0                  # a page's one interface list (a hung RPC never holds a render)
-RPC_RETRY_S = 2.0                     # the node's RPC after an owner start: retried until the start deadline
-RPC_DEADLINE_S = 60.0                 # = rns's readiness_timeout: the bound of that wait (plan §1c, a25 N2)
+TIMEOUT_S = 20.0                      # one node RPC call, or one section check
+VIEW_TIMEOUT_S = 3.0                  # a page's interface list: short, as the page waits for it
+RPC_RETRY_S = 2.0                     # the pause between two tries to reach the node's RPC after an owner start
+RPC_DEADLINE_S = 60.0                 # how long those tries go on (rns's readiness_timeout in the manifest)
 _LISTED = re.compile(rf"\[LoRa ({commands.RID_PATTERN})\]$")
 
 
@@ -60,9 +61,8 @@ def listed(svc, timeout: float = TIMEOUT_S):
 
 
 def check(svc, rid: str, block: str) -> str:
-    """Why the interface would refuse `block` ("" = it accepts it): the interface's own check of one section (the same
-    code its constructor runs), from the node's venv, before the block is written or attached. The check is the DAEMON
-    interface's (it refuses any other type): an spi radio's block is checked by its own constructor at attach."""
+    """Why the interface would refuse `block` ("" = it accepts it): the daemon interface's own check program, run from
+    the node's venv before the block is written or attached. A radio on another backend is not checked ("")."""
     if instances.backend_of(svc, STACK_ID, _comp(svc), rid) != "daemon":
         return ""
     src = svc._lifecycle().source_dir(_comp(svc))
@@ -80,14 +80,14 @@ def check(svc, rid: str, block: str) -> str:
 
 
 def owner_record(svc):
-    """The running node's owner launch record (`node_owner`, B4), or None."""
+    """The running node's owner launch record (`node_owner`), or None."""
     life = svc._lifecycle()
     return next((r for r in life.owned_records(NODE_ID, role=None)
                  if r.get(instances.NODE_OWNER) is True and life.verify_owned(r)[0]), None)
 
 
 def member_record(svc, rid: str):
-    """`rid`'s member record on the running node, or None."""
+    """`rid`'s member record, or None. It can be left from a node that is gone."""
     life = svc._lifecycle()
     return next((r for r in life.owned_records(NODE_ID, role=None, rid=rid) if r.get(instances.MEMBER_OF)), None)
 
@@ -111,8 +111,8 @@ def joining(svc, inst) -> str:
 
 
 def _block(svc, owner, rid: str, overrides=None, panel=None) -> tuple[str, str]:
-    """(rid's block as the node file renders it, why not): the node's file rendered in memory (B3's renderer);
-    `overrides` ({file param: value}) and `panel` ({rid: section values}): a save's values not committed yet."""
+    """(rid's block as the node file renders it, why not), rendered in memory. `overrides` ({file param: value}) and
+    `panel` ({rid: section values}) are a save's values that are not committed yet."""
     inst = instances.copy_of(svc, STACK_ID, owner)[0]
     writes = svc.write_config_files(NODE_ID, getattr(inst, "band", ""), inst=inst, overrides=overrides,
                                     _render_only=True, _panel=panel)
@@ -143,10 +143,10 @@ def _save_intent(svc, rid: str, owner: str) -> None:
 
 
 def attach(svc, owner: str, rid: str) -> str:
-    """Bring `rid` up as a member of the running node on `owner` (its intent already saved): render its block, check it,
-    write it, its member record, attach, verify in the node's interface list. "" = connected, else why — the block and
-    the record go through `teardown` (kept, the card "Not connected", while the node cannot confirm the interface is
-    gone)."""
+    """Bring `rid` up as a member of the running node on `owner`, its intent already saved: render its block, check it,
+    write it and its member record, attach it and look for it in the node's interface list. "" = connected, else why. A
+    failure after the block is written goes through `teardown`, which keeps block and record while the node cannot
+    confirm that the interface is gone."""
     own = owner_record(svc)
     if own is None or own.get("rid") != owner:
         return f"the Reticulum node on {owner} is not running"
@@ -175,8 +175,8 @@ def attach(svc, owner: str, rid: str) -> str:
 
 
 def _one_record(svc, own, owner: str, rid: str) -> bool:
-    """`rid`'s one member record on the running owner's process (plan v25 §9.2): one of that process (pid + starttime) is
-    kept, one of any other process removed first, one written only when none is left. False = it could not be written."""
+    """Leave `rid` with a member record on the running owner's process (pid + starttime): one that is there is kept,
+    those of other processes are removed, and one is written when there is none. False = it could not be written."""
     life = svc._lifecycle()
     mine = False
     for rec in _member_records(svc, rid):
@@ -194,22 +194,22 @@ def _one_record(svc, own, owner: str, rid: str) -> bool:
 
 
 def _left(why: str, kept: str) -> str:
-    """A failure's text, with why its block and record stay (`teardown`'s refusal) when they do."""
+    """A failure's text, with `teardown`'s refusal when there is one."""
     return f"{why}; {kept} — it may still be live and stays tracked" if kept else why
 
 
 def failed_state(svc, rid: str) -> str:
-    """How a failed attach of `rid` left it: "not connected" (the teardown confirmed it gone), or "not verified" (its
-    record stays: the node could not confirm the interface is gone)."""
+    """How a failed attach of `rid` left it: "not verified" while it has a member record (`teardown` keeps it when the
+    node cannot confirm that the interface is gone), else "not connected"."""
     return "not verified" if member_record(svc, rid) is not None else "not connected"
 
 
 def reconcile(svc, owner: str, deadline: float) -> list[tuple[str, str]]:
-    """THE node reconcile, after every owner start (manual and boot): wait for the node's RPC until `deadline`
-    (time.monotonic), then attach each intended member not live yet. [(rid, "" | why)]; the owner stands either way."""
+    """After an owner's start: wait for the node's RPC until `deadline` (time.monotonic), then attach each intended
+    member without a record on this node's process. [(rid, "" | why)]."""
     out, own = [], owner_record(svc)
     members = [m.rid for m in instances.node_members(svc, STACK_ID, owner)              # a crashed node's records do
-               if not any(_same_process(r, own) for r in _member_records(svc, m.rid))]  # not count (plan v25 §9.2)
+               if not any(_same_process(r, own) for r in _member_records(svc, m.rid))]  # not count
     if not members:
         return out
     while listed(svc) is None and time.monotonic() < deadline:
@@ -220,12 +220,10 @@ def reconcile(svc, owner: str, deadline: float) -> list[tuple[str, str]]:
 
 
 def teardown(svc, rid: str, clear_intent: bool = True) -> str:
-    """THE one way a member leaves the node (plan v24 §9.1): a Stop, Disconnect or Remove, a failed attach, a twice-refused
-    reload, a failed Connect when the node lock is free. While the node runs, an interface it lists — or one it does not
-    answer about — is detached, and the block and record go only once its interface list answers without it; the node is
-    not asked when it is not running, nor for a radio with neither a record nor a block (a saved intent alone: the node
-    cannot hold it). A restart's stop and an attach keep the intent (`clear_intent` False). "" = gone, else why (nothing
-    changed)."""
+    """Take member `rid` off the node. While the node runs, an interface that it lists, or does not answer about, is
+    detached; block and records go only once its interface list answers without it. The node is not asked for a radio
+    with neither a record nor a block. `clear_intent` False keeps the saved intent. "" = gone, else why: then block,
+    records and intent are as before."""
     recs = _member_records(svc, rid)
     if (recs or _has_block(svc, rid)) and owner_record(svc) is not None:
         name = reticulum_node.name(rid)
@@ -237,7 +235,7 @@ def teardown(svc, rid: str, clear_intent: bool = True) -> str:
                         + (" (the node does not answer)" if now is None else ""))
     if _node_file(svc).exists():
         _write_block(svc, rid, "")
-    for rec in recs:                                       # every one, however many there are (a25 F218 N1)
+    for rec in recs:
         svc._lifecycle()._remove_record(rec)
     if clear_intent:
         update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=commands.Instance(rid))
@@ -246,15 +244,14 @@ def teardown(svc, rid: str, clear_intent: bool = True) -> str:
 
 
 def end_node(svc, owner: str, intents: bool = True) -> None:
-    """After the owner's verified stop: every member record of the node removed (the process is gone); an operator's
-    Stop also clears every intent naming it (it ends the memberships, plan §1d), a restart keeps them (`intents`
-    False: its start reconciles them, once per node)."""
+    """After the owner's stop: remove the member records that name it. `intents` also clears the saved intents that
+    name it (an operator's Stop). A restart passes False: the `reconcile` after its start needs them."""
     life = svc._lifecycle()
     for rec in [r for r in life.owned_records(NODE_ID, role=None) if r.get(instances.MEMBER_OF) == owner]:
         life._remove_record(rec)
     if not intents:
         return
-    for r in instances.radios.load(svc._paths).radios:          # every radio, not only the ones eligible now (G2 F3)
+    for r in instances.radios.load(svc._paths).radios:          # every radio, not only the ones eligible now
         if r.id != owner and instances.member_of(svc, STACK_ID, r.id) == owner:
             update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=commands.Instance(r.id))
     svc._invalidate_config()
@@ -268,8 +265,9 @@ def _file_values(merged: dict) -> dict:
 
 
 def save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> str:
-    """Why a save of a node member's settings is refused ("" = fine): while its node runs, its would-be section must pass
-    the interface's own check BEFORE the save commits (plan §1c (b)); a node that does not run checks at its start."""
+    """Why a save of a node member's settings is refused ("" = fine). While its node runs, the section that changed
+    file values give must render and pass `check` before the save commits. With the node stopped, `attach` checks it
+    later."""
     rid = commands.own_rid(inst)
     owner = str(merged.get(instances.MEMBER_OF, "") or "") if sid == STACK_ID and rid else ""
     own = owner_record(svc) if owner and _file_values(merged) != _file_values(current) else None
@@ -281,9 +279,9 @@ def save_refusal(svc, sid: str, current: dict, merged: dict, inst) -> str:
 
 
 def panel_refusal(svc, rid: str, section: dict) -> tuple[str, bool]:
-    """A daemon panel Save of `rid` (plan v22 §8.3 B2b): (why the interface would refuse its would-be `section` — the
-    interface's own check BEFORE the save commits, "" = it accepts it; `rid` owns the running node). ("", False) when
-    `rid` is neither the running node's owner nor a radio joined to it: its next start or connect renders and checks."""
+    """A daemon panel save of `rid`, before it commits: (why the interface would refuse the `section` it gives, "" = it
+    accepts it; whether `rid` owns the running node). ("", False) when `rid` is neither the running node's owner nor
+    saved as its member."""
     own = owner_record(svc)
     owner = str(own.get("rid", "")) if own is not None else ""
     if not owner or (rid != owner and instances.member_of(svc, STACK_ID, rid) != owner):
@@ -294,11 +292,9 @@ def panel_refusal(svc, rid: str, section: dict) -> tuple[str, bool]:
 
 
 def reload(svc, rid: str) -> str:
-    """After a member's saved settings: its section re-rendered and reloaded (verified in the node's interface list);
-    not confirmed (refused, not listed, or the list unanswered: each named as such) -> the previous section back and
-    reloaded; that is not confirmed either -> `teardown` (not connected; "not verified" with block and record kept
-    while the node cannot confirm the interface is gone). "" = reloaded, else what happened (the saved settings stand:
-    they passed the check, a failure here is the node's)."""
+    """Bring a member's saved settings to the running node: render its section again, reload it and look for it in the
+    node's interface list. When that is not confirmed, the previous section goes back and is reloaded; when that is not
+    confirmed either, `teardown`. "" = reloaded, else what happened. The saved settings stay saved."""
     owner = instances.member_of(svc, STACK_ID, rid)
     old = reticulum_node.section_text(_node_file(svc).read_text(), rid)
     new, why = _block(svc, owner, rid)
@@ -357,9 +353,10 @@ def save_join(svc, sid: str, inst) -> tuple[bool, str]:
 
 
 def drop_join(svc, inst) -> None:
-    """Clean up after a Connect: a radio without a member record goes through `teardown`, a joined one stays as it is (a
-    restore's failure keeps the intent: `reconcile` never calls this). While another operation holds the node lock only
-    the intent goes, under the config lock; with that lock busy too, it stays and the next start of the node uses it."""
+    """After a Connect: a radio without a member record goes through `teardown`, its saved intent included; one with a
+    record stays as it is. While another operation holds the node lock only the intent goes, under the config lock; with
+    that lock busy too, it stays and the next start of the node uses it. `reconcile` does not call this, so a member that
+    fails there keeps its intent."""
     from .reslock import ResourceBusy
     try:
         with svc._keys_guard("disconnect", STACK_ID, [NODE_LOCK]):
@@ -373,14 +370,13 @@ def drop_join(svc, inst) -> None:
 
 
 def listed_cached(svc):
-    """`listed` once per request (a page's cards share it), with the view's short timeout (a25 B5 N1)."""
+    """`listed` with a page's short timeout, memoized for the request: the cards of a page share one answer."""
     return svc._request_memo(("reticulum-listed",), lambda: listed(svc, timeout=VIEW_TIMEOUT_S))
 
 
 def member_entries(svc, band: str) -> list[dict]:
-    """Home's entries for the member radios of `band` (B6 note C1): a radio with a member record or a saved intent, keyed
-    by its rid (one card per radio); `member` = {node, live, why}. The node's interface list only when such a radio
-    exists."""
+    """Home's entries for the member radios of `band`: the radios with a member record or a saved intent, one card each;
+    `member` = {node, live, why}."""
     from . import daemon_control
     stack = svc.stack(STACK_ID)
     if stack is None:
@@ -391,7 +387,7 @@ def member_entries(svc, band: str) -> list[dict]:
         if rec is not None or intent:
             cand.append((r.id, rec, rec[instances.MEMBER_OF] if rec is not None else intent))
     if not cand:
-        return []                                       # a member-less box never asks the node (a25 B6 C1)
+        return []                                       # no such radio on the band: the node is not asked
     own = owner_record(svc)
     lst = listed_cached(svc) if own is not None else None
     out = []
@@ -415,15 +411,15 @@ def member_entries(svc, band: str) -> list[dict]:
 
 
 def members_signature(svc) -> str:
-    """The dashboard signature's part for the members (a25 B6 C2): each radio's saved intent and member record, from the
-    config and the records alone — never the node's RPC."""
+    """The dashboard signature's part for the members: each radio's saved intent and whether it has a member record. The
+    node's RPC is not asked."""
     facts = [(r.id, instances.member_of(svc, STACK_ID, r.id), member_record(svc, r.id) is not None)
-             for r in instances.radios.load(svc._paths).radios]                  # one read of each (a25 B6 nit)
+             for r in instances.radios.load(svc._paths).radios]
     return ",".join(f"{rid}>{intent}{'+' if rec else ''}" for rid, intent, rec in facts if intent or rec)
 
 
 def owner_members(svc, rid: str) -> list[str]:
-    """The live members an owner's Stop disconnects (its confirm names them, B6 note C4)."""
+    """The radios that a Stop of the running node's owner `rid` disconnects; [] when `rid` does not own it."""
     own = owner_record(svc)
     if own is None or own.get("rid") != rid:
         return []
