@@ -210,6 +210,32 @@ def test_the_port_check_ends_on_a_gpsd_that_streams_reports(tmp_path, answers, r
     assert r.stdout.splitlines() == [want.format(dev=dev), f"RC={rc}"], r.stdout + r.stderr
 
 
+def test_a_late_report_does_not_give_gpsd_another_five_seconds(tmp_path, monkeypatch, capsys):
+    code, _ = source_only(tmp_path, 'printf "%s" "$PORTS_PY"')
+    now, waits = [100.0], []
+
+    class Gpsd:
+        """Sends one report 4 s after the question, then nothing."""
+        def sendall(self, data):
+            pass
+
+        def settimeout(self, seconds):
+            waits.append(seconds)
+
+        def recv(self, size):
+            if len(waits) > 1:
+                raise TimeoutError
+            now[0] += 4
+            return b'{"class":"TPV"}\n'
+
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(socket, "create_connection", lambda *a: Gpsd())
+    monkeypatch.setattr(sys, "argv", ["-c", str(tmp_path / "ttyGPS")])
+    with pytest.raises(SystemExit) as end:
+        exec(code.stdout, {})                        # noqa: S102  the kit's own script text
+    assert (waits, end.value.code, capsys.readouterr().out) == ([5, 1], 3, "GPSD-UNREADABLE\n")
+
+
 @pytest.mark.parametrize("held, rdevs, stops", [
     ("HELD /dev/serial/by-id/rn rnsd-shared", " /dev/serial/by-id/rn ", ""),
     ("HELD /dev/serial/by-id/rn rnsd", " /dev/serial/by-id/rn ", "HELD /dev/serial/by-id/rn rnsd"),                # name only
