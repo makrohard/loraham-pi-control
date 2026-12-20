@@ -278,10 +278,10 @@ channel. It decides on the **applied** firewall (the helper's snapshot, vouched 
 receipt of this boot). A start passes when its listener has an applied row with the same protocol,
 address family, bind address, port and band; a Webserver Apply (and the boot gate) when the console
 and every exposed page have one. Source CIDRs and the direct-access tick follow the applied firewall:
-a narrowing, widening, tick or untick takes effect with the next apply, and the Home page says
-*Changes pending* until then. Narrowing to other networks also blocks further traffic on connections
-already open from the removed networks (unless an open-port row, a proxy page or another row on the
-same port allows them); narrowing to the box only takes full effect when the stack restarts.
+a narrowing, widening, tick or untick takes effect once it is applied, normally by LHPC itself, and the
+Home page says *Changes pending* until then. Narrowing to other networks also blocks further traffic on
+connections already open from the removed networks (unless an open-port row, a proxy page or another row on
+the same port allows them); narrowing to the box only takes full effect when the stack restarts.
 While the firewall is off and applied, it refuses nothing. Refused when LHPC could not apply the saved settings itself:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
@@ -290,7 +290,7 @@ While the firewall is off and applied, it refuses nothing. Refused when LHPC cou
   loopback listener bound to the network): *"The saved listener is not covered by the applied
   firewall — apply the firewall, then start."*
 
-A radio removed without an apply keeps its rows until the next apply.
+A removed radio keeps its rows until the next apply, normally LHPC's own.
 
 **Pages.** While the console is remote, the firewall pre-opens every page's port (the port its
 Settings suggest) to the console's networks, so after a radio's apply, exposing any of its pages
@@ -310,11 +310,9 @@ shows the same refusal.
 A non-loopback TCP listener with no firewall metadata is treated as exposed and gated.
 
 **Across updates.** After an update replaces the firewall helper, LHPC applies no changes itself until you run
-the command. The helper of LHPC 0.16.12 to 0.16.15 still counts as verified; with any other the Home page shows
-*Update required* until you re-apply, and the next boot starts the console loopback-only: re-apply **before you reboot**
-(`lhpc doctor` and `lhpc firewall` say so with the commands). The update from LHPC 0.16.15 or older says this also for
-the helper of LHPC 0.16.12 to 0.16.15; with that one a reboot does not make the console loopback-only. A self-update that
-would let remote web come up ungated (a foreign nginx unit while remote access is configured)
+the command. When the Home page, `lhpc doctor` or `lhpc firewall` says to re-apply the firewall, do it **before you
+reboot**, with the commands shown there: until then a reboot starts an exposed console loopback-only.
+A self-update that would let remote web come up ungated (a foreign nginx unit while remote access is configured)
 stops first and directs you to `lhpc self-update --repair-integration`.
 
 Out of scope:
