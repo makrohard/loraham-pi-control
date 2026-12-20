@@ -4,7 +4,6 @@ Known gaps reviewed and left for a later change.
 
 ## Contents
 
-- [Two-stage unit-template migration](#two-stage-unit-template-migration)
 - [SX1262 on 868 — not run on hardware](#sx1262-on-868--not-run-on-hardware)
 - [On-air coverage](#on-air-coverage)
 - [Independent review](#independent-review)
@@ -12,22 +11,6 @@ Known gaps reviewed and left for a later change.
 - [Safety invariant IDs](#safety-invariant-ids)
 - [No `--live` interface](#no---live-interface)
 - [Gates that still fetch at test time](#gates-that-still-fetch-at-test-time)
-
-## Two-stage unit-template migration
-
-The procedure exists ([maintenance](maintenance.md), *Changing a unit*;
-`tests/host/test_unit_templates_frozen.py`).
-
-**Deferred:** an update from the console cannot write new units itself: its systemd helper has
-`ProtectHome=read-only`, and its writable paths are the runtime root and `/tmp`. So an update from the
-console that brings new unit bytes ends with the units `compatible`, and the operator runs
-`lhpc self-update --repair-integration` once. What holds the line: boot restore runs on `compatible`
-units, status and doctor name the repair, and `lhpc self-update --apply` refuses to start the next
-update until it ran.
-
-**Workaround for new writable paths:** redirect the state into the runtime root with an
-environment variable instead of granting a HOME path (Sideband:
-`KIVY_HOME={runtime}/state/sideband/kivy`).
 
 ## SX1262 on 868 — not run on hardware
 

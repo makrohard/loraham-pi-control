@@ -59,7 +59,7 @@ lhpc/
     firewall.py          # nftables ruleset model + rendering
     firewall_auto.py     # the firewall changes LHPC applies itself, over the root helper's request socket
     boot_restore.py      # what to restart after a reboot
-    updater_units.py     # the seven canonical systemd units (frozen bytes) + verification
+    updater_units.py     # the eight canonical systemd units (frozen bytes) + verification
     services.py            # ControllerService facade; composes the service_* mixins below
     service_admission.py   # task admission and the resource locks: keys, guards, the lock order
     service_base.py        # shared types: ActionResult, ConfigWrite, typed exceptions

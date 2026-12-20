@@ -31,6 +31,7 @@ def _install(tmp_path, **units) -> Path:
     (U.RESTART_UNIT, "lhpc-nginx-restart.service"),
     (U.RESTART_PATH_UNIT, "lhpc-nginx-restart.path"),
     (U.BOOT_RESTORE_UNIT, "lhpc-boot-restore.service"),
+    (U.UNIT_REPAIR_UNIT, "lhpc-unit-repair.service"),
 ])
 def test_deploy_templates_are_exact_renders(kind, fname):
     r = "%h/loraham-pi-control"
@@ -104,8 +105,8 @@ def test_web_and_helper_carry_the_bus_block_and_sandbox():
     assert "MemoryDenyWriteExecute=true" in helper
     assert "RefuseManualStart=yes" in helper
     for d in ("Conflicts=lhpc-web.service", "After=lhpc-web.service",
-              "OnSuccess=lhpc-web.service", "OnFailure=lhpc-web.service"):
-        assert d in helper
+              "OnSuccess=lhpc-web.service", "OnFailure=lhpc-unit-repair.service lhpc-web.service"):
+        assert d in helper.splitlines()
     for t in (web, helper):        # no systemctl in ANY active directive (comments may mention it)
         assert not any("systemctl" in ln for ln in t.splitlines() if not ln.lstrip().startswith("#"))    # rule-10: skips comment lines; no value is compared
     # web: pulls the watcher up + refuses restart mid-uninstall; keeps QEMU W+X (no MDWE)
@@ -337,9 +338,11 @@ def _pct_units(tail="loraham-pi-control"):
                     f"Unit=lhpc-nginx-restart.service\n")
     boot = (f"[Service]\nEnvironment=LHPC_RUNTIME_ROOT=%h/{tail}\n"
             f"ExecStart=%h/{tail}/venv/lhpc/bin/lhpc autostart --run-service\n")
+    repair = (f"[Service]\nEnvironment=LHPC_RUNTIME_ROOT=%h/{tail}\n"
+              f"ExecStart=%h/{tail}/venv/lhpc/bin/lhpc _units-repair --root %h/{tail}\n")
     return {U.WEB_UNIT: web, U.HELPER_UNIT: helper, U.PATH_UNIT: path, U.NGINX_UNIT: nginx,
             U.RESTART_UNIT: restart, U.RESTART_PATH_UNIT: restart_path,
-            U.BOOT_RESTORE_UNIT: boot}
+            U.BOOT_RESTORE_UNIT: boot, U.UNIT_REPAIR_UNIT: repair}
 
 
 def test_verify_pct_h_same_root_is_modified_ours(tmp_path):
@@ -347,7 +350,7 @@ def test_verify_pct_h_same_root_is_modified_ours(tmp_path):
     home = os.path.expanduser("~"); root = f"{home}/loraham-pi-control"
     _, co, venv = U.deployment_paths(root)
     ud = _install(tmp_path, **_pct_units())
-    assert len(U.ALL_UNITS) == 7                                      # the seven canonical units
+    assert len(U.ALL_UNITS) == 8                                      # the canonical units
     for k in U.ALL_UNITS:
         assert U.verify(ud, k, root, co, venv) == U.MODIFIED_OURS, k
 
@@ -485,8 +488,63 @@ _PCG = "ProtectControlGroups=true\n"
 def _with_pkm(root):
     """The unit set as 0.13.0..0.14.6 installed it: each unit's public render with
     `ProtectKernelModules=true` back after `ProtectControlGroups=true` (0.14.7 dropped it:
-    Ubuntu 26.04 refuses it in a user unit)."""
-    return {k: U.render(k, *U.deployment_paths(root)).replace(_PCG, _PCG + _PKM) for k in U.ALL_UNITS}
+    Ubuntu 26.04 refuses it in a user unit), the helper starting only the console. The unit refresh
+    came later: this version's."""
+    units = {k: U.render(k, *U.deployment_paths(root)) for k in U.ALL_UNITS}
+    units[U.HELPER_UNIT] = _helper_up_to_0_16_15(root)
+    return {k: text if k == U.UNIT_REPAIR_UNIT else text.replace(_PCG, _PCG + _PKM) for k, text in units.items()}
+
+
+def _helper_up_to_0_16_15(root):
+    """Its failure line and the two comment lines above that are the whole difference."""
+    lines = U.render(U.HELPER_UNIT, *U.deployment_paths(root)).splitlines(keepends=True)
+    at = lines.index("OnFailure=lhpc-unit-repair.service lhpc-web.service\n")
+    return "".join(lines[:at - 2] + ["OnFailure=lhpc-web.service\n"] + lines[at + 1:])
+
+
+def test_a_box_updated_from_0_16_15_restores_at_boot_and_needs_the_repair_once(tmp_path):
+    """Its helper reads as another release's and the unit refresh is missing; the web unit and boot restore's own
+    are unchanged, so a reboot before the repair brings the stacks back."""
+    units = {k: U.render(k, ROOT, CO, VENV) for k in U.ALL_UNITS if k != U.UNIT_REPAIR_UNIT}
+    units[U.HELPER_UNIT] = _helper_up_to_0_16_15(ROOT)
+    ud = _install(tmp_path, **units)
+    integ = U.integration(ud, ROOT)
+    assert {k: v for k, v in integ["per_unit"].items() if v != U.OK} == {
+        U.HELPER_UNIT: U.COMPATIBLE, U.UNIT_REPAIR_UNIT: U.MISSING}
+    assert U.boot_restore_runs(integ["per_unit"][U.WEB_UNIT])
+    assert "lhpc self-update --repair-integration" in U.update_refusal(integ)
+    U.write_set(ud, ROOT)
+    assert U.integration(ud, ROOT)["status"] == "ok"
+
+
+def _directives(kind):
+    return [ln for ln in U.render(kind, ROOT, CO, VENV).splitlines() if ln and ln[0] not in "#["]
+
+
+def test_the_unit_refresh_is_the_helpers_sandbox_with_the_unit_folder_and_the_bus():
+    """Started for a failed helper only, before the console, while the update's record is there, for 120 s at most."""
+    assert _directives(U.UNIT_REPAIR_UNIT) == [
+        "Description=LoRaHAM Pi Control unit refresh after a self-update",
+        f"Documentation=file://{CO}/docs/deployment.md",
+        "RefuseManualStart=yes", "Before=lhpc-web.service",
+        f"ConditionPathExists={ROOT}/state/selfupdate.incomplete",
+        "Type=oneshot", f"Environment=LHPC_RUNTIME_ROOT={ROOT}", f"WorkingDirectory={CO}",
+        f"ExecStart={VENV}/bin/lhpc _units-repair --root {ROOT}", "TimeoutStartSec=120", "TimeoutStopSec=10",
+        f"StandardOutput=append:{ROOT}/logs/lhpc-selfupdate.log",
+        f"StandardError=append:{ROOT}/logs/lhpc-selfupdate.log", "SyslogIdentifier=lhpc-unit-repair",
+        "NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=read-only",
+        f"ReadWritePaths={ROOT} /tmp %h/.config/systemd/user", "PrivateTmp=false", "ProtectControlGroups=true",
+        "ProtectKernelTunables=true", "RestrictAddressFamilies=AF_UNIX", "RestrictNamespaces=true",
+        "LockPersonality=true", "MemoryDenyWriteExecute=true", "SystemCallArchitectures=native"]
+    helper = _directives(U.HELPER_UNIT)
+    assert [ln for ln in helper if "lhpc-unit-repair" in ln] == ["OnFailure=lhpc-unit-repair.service lhpc-web.service"]
+
+
+def test_only_the_unit_refresh_and_nginx_reach_the_user_bus():
+    """docs/deployment.md names these two as the ways out of the console's sandbox."""
+    services = [k for k in U.ALL_UNITS if k.endswith(".service")]
+    blocked = [k for k in services if "InaccessiblePaths=%t/bus %t/systemd/private" in _directives(k)]
+    assert set(services) - set(blocked) == {U.UNIT_REPAIR_UNIT, U.NGINX_UNIT}
 
 
 @pytest.mark.parametrize("root", [ROOT, "/srv/lhpc", "/tmp"])

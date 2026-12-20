@@ -1,16 +1,15 @@
 """The systemd unit templates LHPC installs are frozen: their rendered bytes match the checked-in
 hashes in `tests/data/unit-templates.sha256`.
 
-The seven user units (`updater_units.ALL_UNITS`) are verified byte for byte on the box: a unit
+The eight user units (`updater_units.ALL_UNITS`) are verified byte for byte on the box: a unit
 whose installed bytes differ from the render is not canonical, so boot restore refuses and the box
-comes back from a power cycle with nothing running. An update from a shell installs the new bytes; the
-one-click helper cannot write units (`ProtectHome=read-only`), and a repair can fail. A changed COMMENT is enough: an audit fix once reverted a directive but
+comes back from a power cycle with nothing running. An update installs the new bytes,
+but that can fail or be cut off. A changed COMMENT is enough: an audit fix once reverted a directive but
 kept a reworded comment beside it, and `lhpc-web.service`'s bytes still changed. The five firewall
 units are installed by the operator's sudo apply script, which nothing re-runs on an update. So no
 release may change any of them silently: keep the bytes (redirect new state into `{root}` with an
-environment variable, as `KIVY_HOME` does), or change them together with the staged unit
-migration ([backlog](../../docs/backlog.md#two-stage-unit-template-migration)) and update the
-hashes in the same change.
+environment variable, as `KIVY_HOME` does), or change them as docs/maintenance.md, *Changing a unit*, says
+and update the hashes in the same change.
 
 The user units are hashed as rendered for the shipped `deploy/` copies (`%h` root), so the file is
 also `sha256sum deploy/<unit>`; `tests/host/test_updater_units.py` proves those copies are the

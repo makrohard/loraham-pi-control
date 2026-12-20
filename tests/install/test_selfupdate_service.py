@@ -997,6 +997,30 @@ def test_units_of_someone_else_are_left_alone_and_an_open_repair_stays_recorded(
     assert svc.units_stale() == "earlier"
 
 
+def test_a_file_of_someone_else_under_a_name_the_old_release_does_not_know_stops_the_repair(updated_box,
+                                                                                             monkeypatch):
+    """The updating process checks the units it knows; when the new checkout's check gives no answer the repair runs,
+    meets the file under the new unit's name first and writes nothing."""
+    U = updater_units
+    svc, _fake, ud, update, repairs = updated_box("shell", check=CommandResult(1, "", "Traceback"))
+    ud.mkdir(parents=True, exist_ok=True)
+    _foreign(ud, U.UNIT_REPAIR_UNIT)
+    before = {p.name: p.read_bytes() for p in ud.iterdir()}
+    import subprocess
+    new_checkout = subprocess.run
+    with monkeypatch.context() as m:
+        m.setattr(U, "ALL_UNITS", tuple(k for k in U.ALL_UNITS if k != U.UNIT_REPAIR_UNIT))
+
+        def run(argv, *a, **k):
+            with monkeypatch.context() as now:
+                now.setattr(U, "ALL_UNITS", U.ALL_UNITS + (U.UNIT_REPAIR_UNIT,))
+                return new_checkout(argv, *a, **k)
+        m.setattr(subprocess, "run", run)
+        res = update()
+    assert not res.ok and repairs == ["units-stale"] and _REPAIR in res.next_commands, res.summary
+    assert svc.units_stale() and {p.name: p.read_bytes() for p in ud.iterdir()} == before
+
+
 @pytest.mark.parametrize("route", ["shell", "button"])
 @pytest.mark.parametrize("right", [False, True], ids=["files old", "files right"])
 def test_a_record_nobody_can_read_is_never_replaced(updated_box, route, right):

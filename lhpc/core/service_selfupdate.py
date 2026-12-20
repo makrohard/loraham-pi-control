@@ -76,7 +76,7 @@ class SelfUpdateOpsMixin:
     # InaccessiblePaths=%t/bus %t/systemd/private). So the web writes an in-root request marker
     # under EXCLUSIVE admission; a static lhpc-selfupdate.path unit starts the sandboxed helper;
     # web stop/restart is declarative (Conflicts/After/OnSuccess/OnFailure). NOTHING here calls
-    # systemctl except the OPERATOR-shell repair/recover ops. See lhpc/core/updater_units.py.
+    # systemctl except the OPERATOR-shell ops and the unit repair (also lhpc-unit-repair.service). See updater_units.py.
     # ============================================================================================
     _PIP_SYNC_TIMEOUT_S = 600.0
     _LOCK_WAIT_S = 30.0
@@ -503,9 +503,9 @@ class SelfUpdateOpsMixin:
 
         Units that are not provably this deployment's are someone else's files: left alone, and the update is
         not blamed for them. Right units with no state recorded: nothing is written. Else an operator's shell
-        records `units-stale` FIRST, so a crash leaves it visible, and starts `lhpc _units-repair`; its exit
-        code decides, and only its success clears that record. The one-click helper cannot write units
-        (`ProtectHome=read-only`): it ends `units-stale`. A record nobody can read is kept, and nothing is repaired."""
+        records `units-stale` FIRST, so a crash leaves it visible, and starts `lhpc _units-repair`; only its success
+        clears that record. The one-click helper cannot write units: it ends `units-stale`, and
+        `lhpc-unit-repair.service` runs that command next. A record nobody can read is kept, nothing repaired."""
         import subprocess
         import sys as _sys
 

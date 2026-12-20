@@ -1,0 +1,37 @@
+# LoRaHAM Pi Control unit refresh — CANONICAL managed unit (generated; do not hand-edit).
+# Started ONLY by a one-click update that did not succeed. While that update's record is there it installs the
+# new version's units, which the sandboxed helper cannot write.
+[Unit]
+Description=LoRaHAM Pi Control unit refresh after a self-update
+Documentation=file://%h/loraham-pi-control/src/loraham-pi-control/docs/deployment.md
+RefuseManualStart=yes
+# Ordering only: the console waits for this and starts from the new unit file; it also starts when this
+# fails, runs out of time or is missing.
+Before=lhpc-web.service
+ConditionPathExists=%h/loraham-pi-control/state/selfupdate.incomplete
+
+[Service]
+Type=oneshot
+Environment=LHPC_RUNTIME_ROOT=%h/loraham-pi-control
+WorkingDirectory=%h/loraham-pi-control/src/loraham-pi-control
+ExecStart=%h/loraham-pi-control/venv/lhpc/bin/lhpc _units-repair --root %h/loraham-pi-control
+TimeoutStartSec=120
+# A refresh that ignores SIGTERM would hold the console for systemd's default stop time.
+TimeoutStopSec=10
+StandardOutput=append:%h/loraham-pi-control/logs/lhpc-selfupdate.log
+StandardError=append:%h/loraham-pi-control/logs/lhpc-selfupdate.log
+SyslogIdentifier=lhpc-unit-repair
+# The helper's sandbox with three differences: the unit folder is writable, the user bus is reachable
+# (daemon-reload, enable), and the process opens no network connection.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/loraham-pi-control /tmp %h/.config/systemd/user
+PrivateTmp=false
+ProtectControlGroups=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native

@@ -39,7 +39,7 @@ gotchas on a Pi. Open work: [backlog.md](backlog.md); the release-matrix procedu
 - `guards`, on Python 3.13, names the two suite guards that also run inside `test`:
   - a fake that `monkeypatch.setattr` puts over an LHPC function or method is checked at every call
     against the real signature (`tests/conftest.py`, `tests/repo/test_fake_signatures.py`);
-  - the twelve systemd unit templates render to the hashes in `tests/data/unit-templates.sha256`; every
+  - the thirteen systemd unit templates render to the hashes in `tests/data/unit-templates.sha256`; every
     current digest is in the append-only history `tests/data/unit-templates-released.sha256`, and the
     other releases' units (`updater_units._COMPATIBLE_EDITS`, each variant marked `released` or `staged`)
     render to `tests/data/unit-templates-compatible.sha256`, which always holds the 0.12.0/0.12.1 units
@@ -261,12 +261,15 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
       remedy; `lhpc stack stop daemon` took a band selector.
     - 0.14.7, the maintainer's decision: accepted and shipped the five service units without
       `ProtectKernelModules=` in one release.
+    - 0.17.0, the maintainer's decision: changed the helper's unit and added `lhpc-unit-repair.service` in one
+      release; the web unit and boot restore's own did not change.
   - **Changing a unit** takes two releases, so a box restores at boot after an update and after a
     downgrade between them. First a release that only ACCEPTS the new bytes: a `staged` variant in
     `_COMPATIBLE_EDITS` (`lhpc/core/updater_units.py`), pinned in `unit-templates-compatible.sha256`;
     `verify` reads an installed unit equal to its render as `compatible`, and boot restore runs on
-    it. Then the release that ships them, by data only: the staged bytes become the templates and
-    their digests are appended to the released history, the `staged` variants and their pin lines go,
+    it. The update installs the new bytes ([self-update](deployment.md#self-update)); accepting the old ones is for a
+    refresh that failed or was cut off, and for a downgrade. Then the release that ships them, by data only: the
+    staged bytes become the templates and their digests are appended to the released history, the `staged` variants and their pin lines go,
     and the previous bytes become a `released` variant that reads `compatible`. Two rules bind every
     release: the operator `lhpc self-update --apply` refuses while any unit reads `compatible`, naming
     `lhpc self-update --repair-integration` (one-click already needs `ok` units), and the byte
@@ -280,13 +283,16 @@ The standing rules for the docs and `CHANGELOG.md`; they bind every contributor,
     own units.
   - **Variants:** `_COMPATIBLE_EDITS` maps a unit to marked variants, each a set of edits:
     `released` (bytes a release shipped, so a box can carry them; today 0.12.0/0.12.1's and
-    0.13.0..0.14.6's, which hold `ProtectKernelModules=`, refused by Ubuntu 26.04 in a user unit) or
+    0.13.0..0.14.6's, which hold `ProtectKernelModules=`, refused by Ubuntu 26.04 in a user unit, and
+    0.14.7..0.16.15's helper) or
     `staged` (the bytes the next release will ship, never shipped yet; none today); `verify` accepts
     any variant's render.
     `unit-templates-compatible.sha256` pins one line per variant with its mark. Every variant renders
     to its pin and differs from the current unit; the released-history check applies to `released`
     lines only; and the families above are checked against current-or-any-`released` variant, so the
     guard fails on a change that would lose one, naming it.
+  - **A new writable path** needs no unit change: redirect the state into the runtime root with an environment
+    variable instead of granting a HOME path (Sideband: `KIVY_HOME={runtime}/state/sideband/kivy`).
   - **The proof a patch needs** is what its change calls for. A pin move: the binary builder's
     smoke and clean-runtime test plus the
     [release-verification lane](testlab.md#running-the-verification-lanes), no box. That lane

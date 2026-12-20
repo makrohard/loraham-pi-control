@@ -13,7 +13,9 @@ RefuseManualStart=yes
 Conflicts=lhpc-web.service
 After=lhpc-web.service
 OnSuccess=lhpc-web.service
-OnFailure=lhpc-web.service
+# A failure also starts the unit refresh, which runs before the console, and only when this update
+# left its unfinished record: this sandbox cannot write units.
+OnFailure=lhpc-unit-repair.service lhpc-web.service
 # Belt-and-braces: never run without a request present.
 ConditionPathExists=%h/loraham-pi-control/state/selfupdate.request
 

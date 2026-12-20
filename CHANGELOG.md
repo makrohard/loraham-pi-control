@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Self-update: an update that changes LHPC's systemd units installs them itself, from the shell and from the console.
+  If that fails, `lhpc status` names the command.
 - The update may warn that a reboot starts the console loopback-only. If you last applied the firewall with LHPC 0.16.12
   to 0.16.15, that can be wrong: before you reboot, do what `lhpc firewall` says.
 - Firewall: LHPC applies its own changes, and there is an on/off switch (Firewall page, `lhpc firewall on|off`). To get

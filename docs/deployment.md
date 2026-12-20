@@ -61,7 +61,7 @@ naming the official repo when it is another one.
   `lhpc-selfupdate.service`, which claims it (rename to `state/selfupdate.inflight` with process
   identity), applies (exclusive lock, live identity check, dirty refusal), syncs the venv, and
   records the outcome. Console stop/restart is declarative (`Conflicts`/`After` +
-  `OnSuccess`/`OnFailure=lhpc-web.service`). The "Restarting" page does not reload itself; its
+  `OnSuccess`/`OnFailure=`). The "Restarting" page does not reload itself; its
   button returns to the console. A `restart` request (Home's **Restart console**) is claimed and released at once:
   nothing is applied and no outcome is recorded; the console stops and starts by the same unit settings.
 - **Canonical units are the contract.** One-click is offered only when the console is the managed
@@ -79,8 +79,9 @@ naming the official repo when it is another one.
   unit): if the console is running it stops `lhpc-web`, applies, syncs the venv, then starts the
   console again.
 - **Dirty checkout** blocks apply unless you choose `--overwrite`.
-- **Venv sync and unit refresh** run after a real advance on both paths. From a shell the refresh installs the new
-  version's units; the console's helper cannot write them and only checks. If one fails, the
+- **Venv sync and unit refresh** run after a real advance on both paths. The refresh installs the new version's
+  units. The console's helper cannot write them: it records *units-stale*, and `lhpc-unit-repair.service` installs them
+  before the console starts again. If one fails, the
   checkout has moved and the update ends in a named state on the controller row or, where it cannot
   record one, *recovery-required*: [what happens when an update fails](operations.md#what-happens-when-an-update-fails).
 - **Stack proxies re-rendered.** Before the checkout moves the update records
@@ -112,7 +113,7 @@ naming the official repo when it is another one.
 
 ## Run it under systemd
 
-`install.sh` writes all **seven canonical user units**, refusing if any of them, or a drop-in folder for one, already
+`install.sh` writes all **eight canonical user units**, refusing if any of them, or a drop-in folder for one, already
 exists:
 
 - `lhpc-web.service` — the console;
@@ -121,14 +122,16 @@ exists:
   `lhpc webserver start-service` has generated its config;
 - `lhpc-nginx-restart.service` / `.path` — its restart helper and watcher;
 - `lhpc-boot-restore.service` — a oneshot, enabled but not started at install (it runs at the
-  next boot).
+  next boot);
+- `lhpc-unit-repair.service` — installs a new version's units after an update from the console; never enabled, only a
+  failed self-update helper starts it. Going back to 0.16.15 or older leaves this file behind, unused: delete it by hand.
 
 It then runs `daemon-reload`, enables the units, and turns on lingering so the console autostarts
 at boot. `--no-service` skips all of this. The units match the shipped `deploy/`
 templates except for `%h` vs resolved paths; their bytes are frozen
-([backlog](backlog.md#two-stage-unit-template-migration)).
+([maintenance](maintenance.md), *Changing a unit*).
 
-The four hidden commands the units run (`self-update --run-service`,
+Four hidden commands the units run (`self-update --run-service`,
 `webserver --run-restart-service`, `webserver --firewall-boot-gate`, `autostart --run-service`)
 refuse when the systemd marker `INVOCATION_ID` is absent (e.g. run by hand), naming the command
 to use instead.
@@ -157,10 +160,20 @@ loginctl enable-linger "$USER"     # keep running after logout
 | `StandardOutput=append:` / `StandardError=append:` → `logs/lhpc-web.log`, `SyslogIdentifier=lhpc-web` | the file carries the app output; the journal only systemd's unit messages |
 | `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=read-only`, `RestrictNamespaces`, `ProtectKernelTunables`, `ProtectControlGroups`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_BLUETOOTH` | least privilege; writable only `ReadWritePaths=%h/loraham-pi-control /tmp` |
 | `InaccessiblePaths=%t/bus %t/systemd/private` | the console cannot reach the user bus, so it cannot run `systemctl --user` |
+| no such line in `lhpc-nginx.service` and `lhpc-unit-repair.service`; the latter also has `%h/.config/systemd/user` in `ReadWritePaths=` and `RestrictAddressFamilies=AF_UNIX` | both run LHPC's program and reach the user bus ([what that means](#what-the-sandbox-does-not-stop)) |
 | `KillMode=process` on `lhpc-web.service` and `lhpc-boot-restore.service` | the stacks and jobs LHPC starts live in the unit's control group; the default `control-group` would kill them whenever the unit stops or restarts |
 | `PLATFORMIO_CORE_DIR`, `IDF_TOOLS_PATH`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` → `build/tool-cache/` | toolchain caches stay under the runtime root (install the ESP QEMU/toolchain into `IDF_TOOLS_PATH`); a `PLATFORMIO_BUILD_CACHE_DIR` set for LHPC reaches every build |
 | `MemoryDenyWriteExecute` omitted | QEMU's TCG JIT (the meshcom emulator) needs writable-executable memory |
 | `PrivateTmp=false` | the console must see the display's socket in `/tmp/.X11-unix` (the Voice and Sideband windows) |
+
+### What the sandbox does not stop
+
+The console can write LHPC's own program files. Two units run that program with the user bus in reach, and the console
+can cause both to start: `lhpc-nginx.service` (the console can ask for an nginx restart) and `lhpc-unit-repair.service`
+(after an update that did not finish). So someone who has taken over the console can get all rights of LHPC's user, and
+root where its `sudo` asks for no password. On a box where the nginx service is not set up or its restart does not work,
+the unit repair is the first such way. Its record condition and its missing network access guard against accidents, not
+against an intruder.
 
 ## Controller status & updates on the web console
 

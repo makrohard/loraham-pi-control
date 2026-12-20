@@ -11,7 +11,8 @@ The trigger has NO user-systemd bus path: the web writes an in-root request mark
 `.path` unit starts the sandboxed helper, and web stop/restart is declarative
 (`Conflicts=/After=/OnSuccess=/OnFailure=`). Neither the web nor the helper calls `systemctl`;
 `InaccessiblePaths=%t/bus %t/systemd/private` makes the user bus unreachable to both (verified:
-`systemctl --user`, `systemd-run --user`, and `--machine=@.host` all fail).
+`systemctl --user`, `systemd-run --user`, and `--machine=@.host` all fail). New unit files are installed
+outside that sandbox, by `lhpc-unit-repair.service`, after a one-click update that could not refresh them.
 """
 
 from __future__ import annotations
@@ -24,13 +25,14 @@ from pathlib import Path
 # --- unit names (fixed canonical set: web console, self-update helper+watcher, nginx front-end) ---
 WEB_UNIT = "lhpc-web.service"
 HELPER_UNIT = "lhpc-selfupdate.service"
+UNIT_REPAIR_UNIT = "lhpc-unit-repair.service"
 PATH_UNIT = "lhpc-selfupdate.path"
 NGINX_UNIT = "lhpc-nginx.service"
 RESTART_UNIT = "lhpc-nginx-restart.service"
 RESTART_PATH_UNIT = "lhpc-nginx-restart.path"
 BOOT_RESTORE_UNIT = "lhpc-boot-restore.service"
 ALL_UNITS = (WEB_UNIT, HELPER_UNIT, PATH_UNIT, NGINX_UNIT, RESTART_UNIT, RESTART_PATH_UNIT,
-             BOOT_RESTORE_UNIT)
+             BOOT_RESTORE_UNIT, UNIT_REPAIR_UNIT)
 
 # On-disk log files the controller units append to (StandardOutput/StandardError below). These are
 # the controller's OWN process logs — read by the GUI controller-logs page (the box's user journal
@@ -66,9 +68,9 @@ _MAX_UNIT_BYTES = 64 * 1024
 #
 # These strings ARE the unit files. `verify()` compares byte-for-byte, and an installed unit that
 # no longer matches is not canonical, which makes boot restore REFUSE: the box comes back from a
-# power cycle with nothing running. An update from a shell installs the new bytes: it starts
-# `lhpc _units-repair` in the new checkout. The one-click helper cannot write units
-# (ProtectHome=read-only), and a repair can fail or be cut off: those boxes keep the old units.
+# power cycle with nothing running. An update installs the new bytes with the new
+# checkout's `lhpc _units-repair`: from a shell itself, after the one-click helper by `_UNIT_REPAIR`.
+# But that can fail or be cut off, and then the box keeps the old units.
 #
 # A changed unit ships in two releases (docs/maintenance.md, *Changing a unit*): first the release
 # that ACCEPTS the new bytes, then the release that ships them and accepts the previous ones
@@ -155,7 +157,9 @@ RefuseManualStart=yes
 Conflicts=lhpc-web.service
 After=lhpc-web.service
 OnSuccess=lhpc-web.service
-OnFailure=lhpc-web.service
+# A failure also starts the unit refresh, which runs before the console, and only when this update
+# left its unfinished record: this sandbox cannot write units.
+OnFailure=lhpc-unit-repair.service lhpc-web.service
 # Belt-and-braces: never run without a request present.
 ConditionPathExists={root}/state/selfupdate.request
 
@@ -390,15 +394,55 @@ WantedBy=default.target
 """
 
 
+_UNIT_REPAIR = """\
+# LoRaHAM Pi Control unit refresh — CANONICAL managed unit (generated; do not hand-edit).
+# Started ONLY by a one-click update that did not succeed. While that update's record is there it installs the
+# new version's units, which the sandboxed helper cannot write.
+[Unit]
+Description=LoRaHAM Pi Control unit refresh after a self-update
+Documentation=file://{checkout}/docs/deployment.md
+RefuseManualStart=yes
+# Ordering only: the console waits for this and starts from the new unit file; it also starts when this
+# fails, runs out of time or is missing.
+Before=lhpc-web.service
+ConditionPathExists={root}/state/selfupdate.incomplete
+
+[Service]
+Type=oneshot
+Environment=LHPC_RUNTIME_ROOT={root}
+WorkingDirectory={checkout}
+ExecStart={venv}/bin/lhpc _units-repair --root {root}
+TimeoutStartSec=120
+# A refresh that ignores SIGTERM would hold the console for systemd's default stop time.
+TimeoutStopSec=10
+StandardOutput=append:{root}/logs/lhpc-selfupdate.log
+StandardError=append:{root}/logs/lhpc-selfupdate.log
+SyslogIdentifier=lhpc-unit-repair
+# The helper's sandbox with three differences: the unit folder is writable, the user bus is reachable
+# (daemon-reload, enable), and the process opens no network connection.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={root} /tmp %h/.config/systemd/user
+PrivateTmp=false
+ProtectControlGroups=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+"""
+
 _TEMPLATES = {WEB_UNIT: _WEB, HELPER_UNIT: _HELPER, PATH_UNIT: _PATH, NGINX_UNIT: _NGINX,
               RESTART_UNIT: _NGINX_RESTART, RESTART_PATH_UNIT: _NGINX_RESTART_PATH,
-              BOOT_RESTORE_UNIT: _BOOT_RESTORE}
+              BOOT_RESTORE_UNIT: _BOOT_RESTORE, UNIT_REPAIR_UNIT: _UNIT_REPAIR}
 
 # --------------------------------------------------------------------------- other releases' units
 # The units of the releases on the other side of a unit migration, as marked variants of exact edits
 # of the templates above (old, new). RELEASED: a variant a release shipped, so a box can carry it
-# (here 0.12.0/0.12.1's units and 0.13.0..0.14.6's, which hold ProtectKernelModules=; Ubuntu 26.04
-# refuses it in a user unit). STAGED: a variant the next release will ship, never shipped yet (none
+# (here 0.12.0/0.12.1's units, 0.13.0..0.14.6's, which hold ProtectKernelModules=; Ubuntu 26.04
+# refuses it in a user unit; and 0.14.7..0.16.15's helper, which starts no unit refresh). STAGED: a variant the next release will ship, never shipped yet (none
 # today).
 # An installed unit equal to any variant's render for this deployment reads `compatible`: boot restore
 # runs on it, so a box updated from or to that release restores before `lhpc self-update
@@ -410,6 +454,11 @@ RELEASED = "released"
 STAGED = "staged"
 # 0.13.0..0.14.6's service units: today's plus the ProtectKernelModules= line 0.14.7 dropped.
 _WITH_PKM = (("ProtectControlGroups=true\n", "ProtectControlGroups=true\nProtectKernelModules=true\n"),)
+# The helper up to 0.16.15 starts only the console.
+_WITHOUT_REFRESH = ((
+    "# A failure also starts the unit refresh, which runs before the console, and only when this update\n"
+    "# left its unfinished record: this sandbox cannot write units.\n"
+    "OnFailure=lhpc-unit-repair.service lhpc-web.service\n", "OnFailure=lhpc-web.service\n"),)
 _COMPATIBLE_EDITS = {
     WEB_UNIT: ((RELEASED, (
         ("# runtime root + /tmp for lhpc itself.\n",
@@ -417,7 +466,7 @@ _COMPATIBLE_EDITS = {
          "this\n# unit (meshcore-nodegui) keeps its sessions/settings/favourites there. %h expanded "
          "by systemd.\n"),
         (" /tmp\n", " -%h/.meshcore_nm /tmp\n"), *_WITH_PKM)), (RELEASED, _WITH_PKM)),
-    HELPER_UNIT: ((RELEASED, _WITH_PKM),),
+    HELPER_UNIT: ((RELEASED, _WITHOUT_REFRESH), (RELEASED, (*_WITHOUT_REFRESH, *_WITH_PKM))),
     NGINX_UNIT: ((RELEASED, (
         ("# firewall is absent or nothing remote is desired. Exits non-zero (nginx then does not\n"
          "# start) only when that loopback-only config cannot be established.\n",

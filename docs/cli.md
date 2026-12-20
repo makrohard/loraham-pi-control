@@ -527,7 +527,7 @@ restores just the two CAs. A file with a password asks for it once (or takes the
 `lhpc self-update [--apply] [--overwrite] [--repair-integration] [--recover-request] [--yes]` —
 check for, or apply, lhpc's own update ([deployment → self-update](deployment.md#self-update)).
 
-- `--apply` — fast-forward and restart the console.
+- `--apply` — fast-forward, reinstall units the new version changed, and restart the console.
 - `--overwrite` — reset a diverged or dirty checkout to upstream.
 - `--repair-integration` — reinstall the managed console and updater units.
 - `--recover-request` — clear a stuck one-click request/in-flight record

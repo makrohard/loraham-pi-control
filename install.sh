@@ -106,6 +106,7 @@ readonly NGINX_UNIT="${UNIT_DIR}/lhpc-nginx.service"
 readonly RESTART_UNIT="${UNIT_DIR}/lhpc-nginx-restart.service"
 readonly RESTART_PATH_UNIT="${UNIT_DIR}/lhpc-nginx-restart.path"
 readonly BOOT_RESTORE_UNIT="${UNIT_DIR}/lhpc-boot-restore.service"
+readonly UNIT_REPAIR_UNIT="${UNIT_DIR}/lhpc-unit-repair.service"
 
 # --------------------------------------------------------------------------- target safety
 step "Target safety"
@@ -153,9 +154,9 @@ if [ -e "$LOCAL_BIN_LINK" ] || [ -L "$LOCAL_BIN_LINK" ]; then
 fi
 if [ "$WITH_SERVICE" -eq 1 ] && [ -e "$UNIT_DIR" ]; then
 	no_symlink "$UNIT_DIR" "$UNIT_DIR"
-	# ALL seven canonical units — a fresh install never overwrites ANY of them (this loop once
+	# ALL canonical units — a fresh install never overwrites ANY of them (this loop once
 	# omitted the nginx-restart pair; the boot-restore addition closed that hole too).
-	for _u in "$WEB_UNIT" "$HELPER_UNIT" "$PATH_UNIT" "$NGINX_UNIT" "$RESTART_UNIT" "$RESTART_PATH_UNIT" "$BOOT_RESTORE_UNIT"; do
+	for _u in "$WEB_UNIT" "$HELPER_UNIT" "$PATH_UNIT" "$NGINX_UNIT" "$RESTART_UNIT" "$RESTART_PATH_UNIT" "$BOOT_RESTORE_UNIT" "$UNIT_REPAIR_UNIT"; do
 		if [ -e "$_u" ] || [ -L "$_u" ]; then
 			die "$_u already exists — a fresh install never overwrites systemd units. Remove it, or pass --no-service and later run: ${LHPC} self-update --repair-integration"
 		fi
@@ -304,6 +305,7 @@ if [ "$WITH_SERVICE" -eq 1 ]; then
 		render_unit lhpc-nginx-restart.service "$RESTART_UNIT"
 		render_unit lhpc-nginx-restart.path    "$RESTART_PATH_UNIT"
 		render_unit lhpc-boot-restore.service  "$BOOT_RESTORE_UNIT"
+		render_unit lhpc-unit-repair.service   "$UNIT_REPAIR_UNIT"
 		systemctl --user daemon-reload 2>/dev/null || true
 		# Enable the request watchers + the console (the .paths are also pulled up by the web unit's
 		# Wants=, but enabling them makes them survive a manual `systemctl stop lhpc-web`).

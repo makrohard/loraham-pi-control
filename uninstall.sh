@@ -87,6 +87,7 @@ readonly NGINX_UNIT="${UNIT_DIR}/lhpc-nginx.service"
 readonly RESTART_UNIT="${UNIT_DIR}/lhpc-nginx-restart.service"
 readonly RESTART_PATH_UNIT="${UNIT_DIR}/lhpc-nginx-restart.path"
 readonly BOOT_RESTORE_UNIT="${UNIT_DIR}/lhpc-boot-restore.service"
+readonly UNIT_REPAIR_UNIT="${UNIT_DIR}/lhpc-unit-repair.service"
 GUARD="${TARGET_DIR}/.lhpc-uninstalling"
 
 # --------------------------------------------------------------------------- identity proof
@@ -276,6 +277,7 @@ UNIT_SPECS=(
 	"lhpc-nginx-restart.service:${RESTART_UNIT}"
 	"lhpc-nginx.service:${NGINX_UNIT}"
 	"lhpc-selfupdate.path:${PATH_UNIT}"
+	"lhpc-unit-repair.service:${UNIT_REPAIR_UNIT}"
 	"lhpc-selfupdate.service:${HELPER_UNIT}"
 	"lhpc-web.service:${WEB_UNIT}"
 )

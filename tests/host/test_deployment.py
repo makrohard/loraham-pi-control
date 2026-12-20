@@ -146,7 +146,7 @@ def test_helper_unit_is_sandboxed_declarative_no_systemctl():
     assert "Type=oneshot" in active and "TimeoutStartSec=900" in active
     assert "ExecStart=%h/loraham-pi-control/venv/lhpc/bin/lhpc self-update --run-service" in active
     for d in ("RefuseManualStart=yes", "Conflicts=lhpc-web.service", "After=lhpc-web.service",
-              "OnSuccess=lhpc-web.service", "OnFailure=lhpc-web.service",
+              "OnSuccess=lhpc-web.service", "OnFailure=lhpc-unit-repair.service lhpc-web.service",
               "ProtectSystem=strict", "ProtectHome=read-only", "MemoryDenyWriteExecute=true",
               "InaccessiblePaths=%t/bus %t/systemd/private"):
         assert d in active, d

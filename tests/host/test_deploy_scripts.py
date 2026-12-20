@@ -516,7 +516,7 @@ def test_install_refuses_foreign_existing_unit(tmp_path, unit, dropin):
     Parametrized over the product's OWN unit registry, so a newly added unit that the installer
     forgets to preflight fails here. The predecessor read `install.sh` and matched four variable
     names inside a `for _u in ...; do` line: it pinned the loop's shape and had already gone
-    stale — the script iterates seven units, and the test still claimed four.
+    stale — the script iterated seven units, and the test still claimed four.
     """
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
@@ -573,14 +573,12 @@ def test_install_full_creates_usable_layout_and_identity_ok(tmp_path):
     for p in (root, root / "src", root / "src" / "loraham-pi-control", root / "venv" / "lhpc"):
         assert (p.stat().st_mode & 0o022) == 0
     # The generated units are EXACTLY the canonical renders for THIS target (byte-exact — the
-    # single source of truth the one-click proof relies on), and all three are installed.
+    # single source of truth the one-click proof relies on), and every one is installed.
     from lhpc.core import updater_units as U
     ud = home / ".config" / "systemd" / "user"
     r_, co_, venv_ = U.deployment_paths(str(root))
-    for kind, fname in ((U.WEB_UNIT, "lhpc-web.service"),
-                        (U.HELPER_UNIT, "lhpc-selfupdate.service"),
-                        (U.PATH_UNIT, "lhpc-selfupdate.path")):
-        assert (ud / fname).read_text() == U.render(kind, r_, co_, venv_), fname
+    for kind in U.ALL_UNITS:
+        assert (ud / kind).read_text() == U.render(kind, r_, co_, venv_), kind
     assert not (ud / "lhpc-selfupdate-overwrite.service").exists()
     web = (ud / "lhpc-web.service").read_text()
     assert "InaccessiblePaths=%t/bus %t/systemd/private" in web        # bus escape closed
@@ -874,8 +872,10 @@ def test_install_boot_enable_failure_is_unmistakable(tmp_path):
 def test_uninstall_removes_canonical_units_leaves_foreign(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     root = home / "loraham-pi-control"
-    _deployment(root, unit_home=home)                        # canonical web+helper+path for this root
+    _deployment(root, unit_home=home)
     ud = home / ".config" / "systemd" / "user"
+    for u in _updater_units.ALL_UNITS:                       # the whole canonical set for this root
+        (ud / u).write_text(_updater_units.render(u, *_updater_units.deployment_paths(str(root))))
     # a helper belonging to ANOTHER runtime root must survive untouched
     (ud / "lhpc-selfupdate-other.service").write_text(
         "[Service]\nEnvironment=LHPC_RUNTIME_ROOT=/elsewhere\n"
@@ -883,9 +883,7 @@ def test_uninstall_removes_canonical_units_leaves_foreign(tmp_path):
     fb = _fake_bin(tmp_path)
     r = _run(UNINSTALL, ["--target", str(root), "--yes"], home, fb)
     assert r.returncode == 0, r.stdout + r.stderr
-    for u in ("lhpc-web.service", "lhpc-selfupdate.service", "lhpc-selfupdate.path",
-              "lhpc-boot-restore.service"):
-        assert not (ud / u).exists(), u
+    assert not [u for u in _updater_units.ALL_UNITS if (ud / u).exists()]
     assert (ud / "lhpc-selfupdate-other.service").exists()    # foreign left alone
     # teardown order: the boot-restore STARTER is stopped/disabled before any other unit, so a
     # crash mid-teardown cannot leave a reboot re-launching half-removed stacks
