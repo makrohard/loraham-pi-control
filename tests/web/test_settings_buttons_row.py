@@ -125,9 +125,10 @@ def test_only_a_stack_with_a_port_setting_has_the_ssh_port_confirm_and_it_goes_w
     own = doc.within(form)
     sent = {el["name"]: el["value"] or "" for el in own.find("input") if el["name"] and el["type"] != "checkbox"}
     assert port in sent
-    for confirm in ({}, {"confirm_ssh_port": "on"}):
+    for confirm in ({}, {"confirm_ssh_port": "0"}, {"confirm_ssh_port": "on"}):
+        ticked = "on" in confirm.values()
         page = c.post(form["action"], follow_redirects=True, data={
             "_csrf": sent["_csrf"], "radio": "r1", "c_mc_callsign": "DL2XYZ", port: "2222", **confirm}).get_data(as_text=True)
-        assert ("port 2222 is this box&#39;s SSH port" in page) is not bool(confirm)
+        assert ("port 2222 is this box&#39;s SSH port" in page) is not ticked
         stacks = Paths(runtime_root=tmp).under("config", "stacks")
-        assert any("2222" in f.read_text() for f in stacks.rglob("*.toml")) is bool(confirm)
+        assert any("2222" in f.read_text() for f in stacks.rglob("*.toml")) is ticked

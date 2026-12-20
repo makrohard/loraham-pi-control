@@ -2859,7 +2859,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         # here carries the problem note, and the next Start sends the operator back to this row.
         result = service.save_config_bundle(
             stack_id, values=values, inst=inst,                # the instance names its band
-            confirm_ssh_port=bool(request.form.get("confirm_ssh_port")))
+            confirm_ssh_port=request.form.get("confirm_ssh_port") in ("on", "yes", "1"))
         # Addressed to its own button row (under Save configuration), never the Settings level the node's other
         # rows share
         flash(result.summary + (" " + "; ".join(result.details) if result.details else ""),
