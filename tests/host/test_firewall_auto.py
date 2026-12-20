@@ -887,6 +887,24 @@ def test_after_a_radio_is_removed_one_pass_ends_the_transition_unless_its_page_s
     assert box.status()["reason"] == "active" and box.record() is None
 
 
+def test_the_cleanup_of_the_same_pass_gets_only_the_time_the_change_left(box, monkeypatch, fake_clock):
+    """One limit for both requests: a web request or a start waits for the whole pass."""
+    monkeypatch.setattr(auto, "time", types.SimpleNamespace(
+        monotonic=fake_clock.monotonic, sleep=fake_clock.sleep, clock_gettime=time.clock_gettime,
+        CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+    waits = []
+
+    def slow(request, wait_s):
+        waits.append((list(request)[0], wait_s))
+        answer = _REAL_ASK(request, wait_s=wait_s)
+        fake_clock.sleep(5.0)
+        return answer
+    box.console(9443)
+    monkeypatch.setattr(auto, "ask", slow)
+    box.go()
+    assert waits == [("candidate", 15.0), ("cleanup", 10.0)] and box.status()["reason"] == "active"
+
+
 def test_a_moved_console_port_stays_open_until_nothing_listens_there(box):
     box.console(9444)
     box.listen(8443)
