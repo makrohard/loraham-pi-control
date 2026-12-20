@@ -979,8 +979,8 @@ class WebserverOpsMixin:
            start-time one until it restarts; it colours an endpoint without a live listener.
         4. Whose socket: `listeners.port_holder`. A row on another process's socket is `foreign` and reads as
            `listeners.held_by_other` says. `security_pill` skips a port row without `in_summary`."""
-        # `inst` (None = the running set is not known) at its own ports, bind host and processes; its base ports are the
-        # caller's: the saved ones, or the ones a listener was seen on.
+        # With an `inst`: its own ports, bind host and processes. Its base ports are the caller's: the saved ones, or the
+        # ones a listener was seen on.
         ep = instances.endpoints_for([ep], inst)[0] if inst is not None else ep
         level, label, has_bind = self._bind_exposure(stk.id, comp, inst)
         static = ep.address.rsplit(":", 1)[-1] if ":" in ep.address else ep.address
@@ -1440,10 +1440,10 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def webserver_reset_defaults(self) -> ActionResult:
-        """Reset to the safe defaults (127.0.0.1:8443, https, remote off, no CIDRs, every stack proxy disabled) and
-        prove that nothing is exposed any more. The loopback-only config is validated and promoted, and a running nginx
-        reloads it. It succeeds only when the live listeners then show no remote one; else it says that this is not
-        proven. It deletes no key, certificate, CRL or export."""
+        """Reset to the safe defaults (127.0.0.1:8443, https, access mode local-open-remote-auth, remote off, no CIDRs,
+        every stack proxy disabled) and prove that nothing is exposed any more. The loopback-only config is validated
+        and promoted, and a running nginx reloads it. It succeeds only when the live listeners then show no remote one;
+        else it says that this is not proven. It deletes no key, certificate, CRL or export."""
         # The scheme goes into the same save as the access mode: a saved http with a certificate mode is refused, so a
         # console on http could not be reset.
         _config.save_webserver_config(self._paths, bind="127.0.0.1", port=8443, scheme="https",
@@ -1817,8 +1817,8 @@ class WebserverOpsMixin:
                                 "the production webserver", details=[_ws.NGINX_INSTALL_CMD],
                                 next_commands=[_ws.NGINX_INSTALL_CMD])
         cfg = self.config().webserver
-        # A new or wider listener beyond loopback waits until the firewall protects it. The config is saved already:
-        # only the activation is gated.
+        # With the managed firewall installed, a new or wider listener beyond loopback waits until it is protected. The
+        # config is saved already: only the activation is gated.
         allowed, gate_msg, gate_cmds = self.firewall_gate_activation(
             self._prospective_nginx_ports())
         if not allowed:
