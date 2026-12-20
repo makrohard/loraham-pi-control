@@ -150,7 +150,7 @@ def ssh_warning(after, remote_console: bool) -> str:
     text = ("This leaves no SSH row on: with the firewall on, new SSH logins may then be refused (a login already open "
             "stays up). LHPC leaves that to the apply command where it can tell the SSH port.")
     if not remote_console and not any(r["on"] for r in after):
-        text += (" Nothing else is open: you may then need the box's screen and keyboard.")
+        text += (" You may then need the box's screen and keyboard.")
     return text + f" Confirm to save it anyway ({SSH_CLOSE_CONFIRM})."
 
 

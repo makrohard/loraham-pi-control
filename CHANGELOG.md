@@ -6,8 +6,7 @@
   it, run the apply command on the Firewall page once; until then the firewall works as before.
 - Access point: a refused **Back to AP mode** names the command that switches the firewall's AP rules on when they are
   off.
-- The Firewall page and `lhpc firewall` name a settings file that does not read, where the page's section was missing
-  and the command ended in an error.
+- The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
 
 ## 0.16.15
 

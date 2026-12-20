@@ -85,9 +85,12 @@ def test_a_refused_submission_leaves_the_applied_ruleset_as_it_was(tmp_path, web
 def test_the_page_names_the_settings_file_the_rules_cannot_be_built_without(tmp_path, web):
     # red before: the whole Firewall section was missing
     def page():
-        return parse(web().get("/stacks/controller/menu/firewall-row").get_data(as_text=True))
+        r = web().get("/stacks/controller/menu/firewall-row")
+        assert r.status_code == 200
+        return parse(r.get_data(as_text=True))
+    parts = ("firewall-row--policy", "firewall-row--configure")
     whole = page()
-    assert whole.by_id("firewall-row--policy") and whole.by_id("firewall-row--configure")
+    assert all(whole.by_id(p) and whole.find("a", href=f"/stacks/controller/menu/{p}") for p in parts)
     bad = tmp_path / "config/stacks/kiss@r1.toml"
     bad.parent.mkdir(parents=True, exist_ok=True)
     bad.write_text("kiss_port = \n")
@@ -95,8 +98,8 @@ def test_the_page_names_the_settings_file_the_rules_cannot_be_built_without(tmp_
     assert f"cannot build the rules from the saved settings: {bad}: " in doc.text
     assert doc.by_id("firewall-apply") and doc.by_id("firewall-row--log")
     # no rows are known: no "no listener is opened", and no form whose empty ticks a save would store
-    assert not doc.by_id("firewall-row--policy") and not doc.by_id("firewall-row--configure")
-    assert web().get("/stacks/controller/menu/firewall-row--configure").status_code == 404     # so no link goes there
+    assert not any(doc.by_id(p) or doc.find("a", href=f"/stacks/controller/menu/{p}") for p in parts)
+    assert web().get("/stacks/controller/menu/firewall-row--configure").status_code == 404
 
 
 # --- Open ports table: the posted rows are the saved rows; closing the last SSH row needs the confirm box -----------
@@ -172,11 +175,17 @@ def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path,
     assert doc.find("input", type="checkbox", name="confirm_close_ssh")
 
 
+def _firewall(body):
+    doc = parse(body)
+    return doc.within(doc.by_id("firewall-row"))
+
+
 def _switch_form(body):
     """The on/off form of a page and what its button sends."""
     doc = parse(body)
     form, = (f for f in doc.find("form") if doc.within(f).find("input", name="switch"))
     own = doc.within(form)
+    assert len(own.find("input", name="switch")) == 1
     return form, {el["name"]: el["value"] for el in own.find("input") + own.find("button")}
 
 
@@ -191,11 +200,14 @@ def test_the_switch_saves_only_the_switch_and_the_page_shows_the_saved_one(tmp_p
     assert '"off": true' in (tmp_path / SCRIPT).read_text()
     page = client.get("/stacks").get_data(as_text=True)
     assert _switch_form(page)[1]["switch"] == "on"
-    assert "<th>Switch</th><td>off: once that is applied" in page  # the policy table lists rules that do not count now
+    # the policy table lists rules that do not count now
+    assert "Switch off: once that is applied" in _firewall(page).by_id("firewall-row--policy").text
     _configure(client, csrf, switch="on")
     assert _applied(tmp_path) == rules and '"off": true' not in (tmp_path / SCRIPT).read_text()
     page = client.get("/stacks").get_data(as_text=True)
-    assert _switch_form(page)[1]["switch"] == "off" and "<tr><th>Mode</th>" in page and "<th>Switch</th>" not in page
+    assert _switch_form(page)[1]["switch"] == "off"
+    heads = [th.text for th in _firewall(page).within(_firewall(page).by_id("firewall-row--policy")).find("th")]
+    assert "Mode" in heads and "Switch" not in heads
 
 
 def test_the_panel_says_the_saved_switch_what_off_means_and_who_applies(web):
@@ -206,11 +218,11 @@ def test_the_panel_says_the_saved_switch_what_off_means_and_who_applies(web):
     for now, then in (("on", "off"), ("off", "on")):
         form, sent = _switch_form(page)
         assert f"Saved setting: {now} ." in form.text and OFF_NOTE in form.text and sent["switch"] == then
-        assert "Run the apply command once, then LHPC applies changes itself." in page.split('value="slot-fw-switch"')[1]
+        assert "Run the apply command once" in _firewall(page).text
         assert form["method"] == "post"
         page = client.post(form["action"], follow_redirects=True, data=sent).get_data(as_text=True)
-        after = page.split('value="slot-fw-switch"')[1].split("Run the apply command once")[0]
-        assert "firewall settings saved" in after
+        result, = _firewall(page).find("div", class_="panel-result")
+        assert "firewall settings saved" in result.text
     assert _switch_form(page)[1]["switch"] == "off"                             # on again
 
 

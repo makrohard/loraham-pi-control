@@ -158,8 +158,8 @@ sshd: after you move sshd to another port, change the row. Before a change LHPC 
 for its ports ([when the command is needed](#the-managed-firewall-one-command)).
 
 A secure-default save that switches off (or removes) the last switched-on row whose name starts
-with `SSH` is not saved until you confirm it; when nothing else is open the warning says that you
-may need the box's screen and keyboard. LHPC does not close an SSH port it
+with `SSH` is not saved until you confirm it; when no other row is on and LHPC serves no page to
+the network, the warning adds that you may need the box's screen and keyboard. LHPC does not close an SSH port it
 can see by itself: that takes the command, with the firewall on.
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
@@ -317,7 +317,7 @@ Out of scope:
   listens on after its configuration names another, until sshd is restarted, and an SSH server other than OpenSSH on
   another port than 22. An automatic change can close such a port.
 - **Hostname binds** are treated as wildcard.
-- **DHCP client replies** are accepted on any interface.
+- **DHCP client replies** are accepted on any interface unless an earlier stack rule blocks them.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"
   hint appears only after the first apply.
 
