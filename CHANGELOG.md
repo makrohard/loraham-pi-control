@@ -6,20 +6,22 @@ Breaking release!
 
 What breaks
 
-- LHPC's systemd units change: each box needs the first step under "Upgrading from 0.16.15" once.
+- LHPC's managed systemd units change. Installs that use them need the first step under "Upgrading from 0.16.15" once.
 
 How to fix
 
 Upgrading from 0.16.15:
 
-- Every box, once after the update: `lhpc self-update --repair-integration`; later updates do this themselves where
-  the user's systemd runs. The console may show "units-stale" until its next update; `lhpc status` is right.
+- If you use LHPC's managed services, run `lhpc self-update --repair-integration` once after upgrading. The console may
+  show `units-stale` until its next update; `lhpc status` is authoritative.
+- Installed with `--no-service`: an update to 0.17.0 from the shell still runs 0.16.15's updater, which adds LHPC's
+  systemd units and enables them.
 
 Main features
 
 - Self-update: an update that changes LHPC's systemd units installs them itself, from the shell and from the console.
   If that fails, `lhpc status` names the command.
-- Self-update: on an install made with `--no-service` an update no longer adds and enables LHPC's systemd units.
+- Self-update: from 0.17.0 an update leaves an empty LHPC unit set empty (an install made with `--no-service`).
 - The update may warn that a reboot starts the console loopback-only. If you last applied the firewall with LHPC 0.16.12
   to 0.16.15, that can be wrong: before you reboot, do what `lhpc firewall` says.
 - Firewall: LHPC applies its own changes, and there is an on/off switch (Firewall page, `lhpc firewall on|off`). To get
