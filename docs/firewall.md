@@ -310,7 +310,8 @@ A non-loopback TCP listener with no firewall metadata is treated as exposed and 
 **Across updates.** After an update replaces the firewall helper, LHPC applies no changes itself until you run
 the command. The helper of LHPC 0.16.12 to 0.16.15 still counts as verified; with any other the Home page shows
 *Update required* until you re-apply, and the next boot starts the console loopback-only: re-apply **before you reboot**
-(`lhpc doctor` and `lhpc firewall` say so with the commands). A self-update that
+(`lhpc doctor` and `lhpc firewall` say so with the commands). The update from LHPC 0.16.15 or older says this also for
+the helper of LHPC 0.16.12 to 0.16.15; with that one a reboot does not make the console loopback-only. A self-update that
 would let remote web come up ungated (a foreign nginx unit while remote access is configured)
 stops first and directs you to `lhpc self-update --repair-integration`.
 
