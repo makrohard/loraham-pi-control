@@ -1,13 +1,13 @@
 #!/bin/bash
 # fw-boxproof.sh dry|live: the firewall box proof on box H. It starts from box H on clean main at FWSHA (the update itself
 #  is done before it) and proves the claims below, each change journalled with its undo first.
-# Claims: (1) a radio change without an apply: the console stays remote over a reboot; an unchanged radio's Meshtastic starts;
-#  the changed radio's is refused naming the apply; (2) one apply; (3) a page exposed from the console is reachable from the
+# Claims: (1) a radio change without the sudo command: the console stays remote over a reboot; an unchanged radio's Meshtastic
+#  starts, and so does the changed radio's, with no change left pending; (2) one apply by hand; (3) a page exposed from the console is reachable from the
 #  LAN with no sudo; (4b) one apply clears the re-apply notice. An apply that ends TRANSITIONAL is the designed two-phase
 #  (firewall_helper.py _transition_sets): the transition record /etc/lhpc/firewall.transition.json is read; an old_allow row on
 #  a page's SAVED port is a STOP; else the product's cleanup runs and the state must read Active.
-# Row order: FW0 read -> FW3 r4 disabled -> FW3a a lab node identity -> FW4 apply (4b) -> FW5 r4 enabled (the radio change, no
-#  apply) -> FW6 starts (1) -> FW7 reboot (1) -> FW8 apply (2) -> FW9 page (3) -> FE undo -> RE.
+# Row order: FW0 read -> FW3 r4 disabled -> FW3a a lab node identity (r2) -> FW4 apply (4b) -> FW5 r4 enabled (the radio change,
+#  no sudo command), its lab identity -> FW6 starts (1) -> FW7 reboot (1) -> FW8 apply (2) -> FW9 page (3) -> FE undo -> RE.
 # Lab values: testlab/hardware/lab.local.env (git-ignored; dry reads lab.example.env): BOX_H_HOST, BOX_H_USER (default lhpc),
 #  BOX_H_RUNTIME (default ~/loraham-pi-control), EVD_ROOT. Box H's password: live reads it from stdin, line 1; sudo -S with it.
 #  A password EXACTLY equal to the login name (a lab box) is not masked; REPORT.md and run.log open with a NOTE that says so.
@@ -15,7 +15,7 @@
 #  the update; FWSHA must contain it), FWCI (a green CI run of FWSHA), LANCIDR (the console's allowed CIDR, read at FW0 when
 #  empty), LABNAME/LABSHORT (the lab node identity; never a callsign: one equal to OPERATOR_CALL, any case, any SSID, STOPs
 #  before any box contact). OPERATOR_CALL (lab file or env) is required, a callsign without an SSID.
-# RF: FW6 and FW9 start meshtastic@r2, FW6 tries meshtastic@r4 (normal power), FE and the undo replay start FW0's running
+# RF: FW6 and FW9 start meshtastic@r2, FW6 also meshtastic@r4 (normal power), FE and the undo replay start FW0's running
 #  units on the row radios (r2, r4) again: FW0 power-checks each before any change (pwrok: a Meshtastic max_power in 1..17,
 #  so 0 = the firmware maximum STOPs; a daemon's STATUS POWER and HIGHPOWER=0; both <= min(17, the model cap); any other
 #  stack there STOPs), and so does every restart (FE, the replay's PSTART) and, after FW7's reboot, every unit running on a
@@ -23,10 +23,10 @@
 #  operator stop intent, running or not) is power-checked too, else STOP: no reboot (a daemon there that is not running has
 #  no STATUS to read, so it STOPs). Units on other radios are never stopped or started (they stay as they are). BEFORE any start (mtpre): the radio's row (one,
 #  no high-power grant), its model's power_default_dbm, and the stack's max_power (meshtasticd's cap before its first frame) <=
-#  min(17, that cap), else STOP; after a start, its "Final Tx power" <= 17 (corroboration), else STOP. r4's expected refusal
-#  counts only when a read of the running set shows it is not running.
+#  min(17, that cap), else STOP; after a start, its "Final Tx power" <= 17 (corroboration), else STOP. A start of r4
+#  that is refused is a FAIL of its row, not a STOP.
 # Box writes, each with its undo journalled BEFORE it: r4 enabled off/on (undo: on); the row radios' running units stopped
-#  (undo: PSTART, a start after its power check); the lab identity (undo: --reset); the proxy of meshtastic@r2 (undo: --mode local + webserver apply); the firewall
+#  (undo: PSTART, a start after its power check); the lab identity of r2 and r4 (undo: both names empty); the proxy of meshtastic@r2 (undo: --mode local + webserver apply); the firewall
 #  applies (root, /etc/lhpc + nft; not undone: the state at FWSHA; a return to FWFROM's rules = reset the checkout, then the
 #  same apply sequence); one planned reboot (FW7). Any live exit before FE's end (a STOP, a signal) replays the journalled
 #  undos last first, after the safety stop (each checked; signals held off); one that fails is named UNRESOLVED in STOP.txt.
@@ -84,8 +84,8 @@ ROWR4_PY='from lhpc.core import paths, radios; [print("ROW", r.id, r.model, r.ba
 # the apply: the root steps read the password ONCE (sudo -S -v on the only stdin line), then sudo -n; lhpc reads no stdin
 APPLY="cd $RTB && ./venv/lhpc/bin/lhpc firewall --script > /dev/null && sudo -S -p '' -v && sudo -n bash $RTB/config/files/firewall/firewall-apply.sh < /dev/null && sudo -n systemctl start lhpc-firewall-check.service < /dev/null && ./venv/lhpc/bin/lhpc webserver apply < /dev/null"
 PORT_PY='from lhpc.core.services import ControllerService; print("PORT", ControllerService()._page_ports().get("meshtastic@r2", 0))'
-FTX="if test -e $RTB/logs/start-meshtastic-868-r2.log; then grep -ac 'Final Tx power' $RTB/logs/start-meshtastic-868-r2.log; [ \$? -le 1 ]; else echo 0; fi"   # no log yet (a first start): 0; grep rc 2 (unreadable): no number, rc 1 (STOP)
-FSZ="if test -e $RTB/logs/start-meshtastic-868-r2.log; then stat -c %s $RTB/logs/start-meshtastic-868-r2.log; else echo 0; fi"   # the start log's size: a shrink = the product capped it
+ftx() { local l=$RTB/logs/start-meshtastic-868-$1.log; echo "if test -e $l; then grep -ac 'Final Tx power' $l; [ \$? -le 1 ]; else echo 0; fi"; }   # <rid>; no log yet (a first start): 0; grep rc 2 (unreadable): no number, rc 1 (STOP)
+fsz() { local l=$RTB/logs/start-meshtastic-868-$1.log; echo "if test -e $l; then stat -c %s $l; else echo 0; fi"; }   # <rid>: the start log's size: a shrink = the product capped it
 # fwapply <tag>: the apply; a TRANSITIONAL result -> the transition judge, then the product's cleanup (designed two-phase)
 TRANS_PY='import json
 from lhpc.core.services import ControllerService
@@ -118,7 +118,7 @@ stop() { say "STOP: $*"; [ "$MODE" = live ] && echo "STOP: $*" >> "$EVD/STOP.txt
 #  makes the exit 3: the stack may still be running and its TX power is unverified.
 #  Then the undo replay: every journalled undo (UNDOS, the commands of UNDO.txt) last first, each through the redactor and
 #  checked; FE's end clears the list (it ran them itself). Every undo is idempotent (a start/stop of the running set, r4 on,
-#  the identity reset, the proxy local), so one whose change never happened is harmless. One that fails: UNRESOLVED.
+#  the two names emptied, the proxy local), so one whose change never happened is harmless. One that fails: UNRESOLVED.
 STARTED=() UNDOS=()
 started() { STARTED+=("$1"); }
 stopped() { local k keep=(); for k in "${STARTED[@]}"; do [ "$k" = "$1" ] || keep+=("$k"); done; STARTED=("${keep[@]}"); }
@@ -161,7 +161,7 @@ lan() { local cert=(); [ -z "${LANCERT:-}" ] || cert=(--cert "$LANCERT")   # the
   if [ "$MODE" = dry ]; then echo "  [dry] PC > $1: curl -sk ${cert[*]:+${cert[*]} }https://$HOSTIP:$2/"; LANCODE=200; return 0; fi
   LANCODE=$(curl -sk "${cert[@]}" --max-time 10 -o /dev/null -w '%{http_code}' "https://$HOSTIP:$2/" 2>/dev/null); echo "$LANCODE" > "$EVD/$1"; }   # 000 = not reachable
 fwstate() { X "$1" "$LH firewall"; }
-ROWRID='^r[24]$'   # the radios this proof's rows use: r2 (meshtastic@r2 starts) and r4 (FW3 off, FW5 on, FW6's try)
+ROWRID='^r[24]$'   # the radios this proof's rows use: r2 (meshtastic@r2 starts) and r4 (FW3 off, FW5 on, FW6's start)
 pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17, its radio model's cap) and its radio has one row with no
   # high-power grant; else WHY = the reason. Reads only and never STOPs (the recovery uses it too). The cap table is CAPS_PY's
   # (radio_models power_default_dbm), the one mtpre always read. Meshtastic on spi: max_power (meshtasticd's cap before its first frame) in
@@ -223,39 +223,49 @@ bootcheck() {   # bootcheck <tag>: BEFORE FW7 schedules the reboot (G2-HWKITC-E 
 fw7reboot() {   # FW7's reboot, scheduled only after bootcheck held
   bootcheck F7-pre
   [ "$MODE" = dry ] || echo "$(date -u +%FT%TZ) none: a planned reboot" >> "$EVD/UNDO.txt"; XIN F7-reboot.txt "$PW" "sudo -S -p '' systemd-run --on-active=3 systemctl reboot"; [ "$XRC" = 0 ] || stop "FW7: the reboot was not scheduled (rc $XRC)"; say "reboot scheduled (3 s)"; }
+noid() {   # noid <file> <rid> <stop text>: meshtastic@<rid> has no node identity, else STOP
+  must "$1" "$LH config meshtastic@$2 list"; [ "$MODE" = dry ] || { grep -qE 'node_name \* = \(empty\)' "$EVD/$1" && grep -qE 'node_short \* = \(empty\)' "$EVD/$1"; } || stop "$3"; }
+idclear() { echo "$LH config meshtastic@$1 node_name '' < /dev/null && $LH config meshtastic@$1 node_short '' < /dev/null"; }   # <rid>: only these two; --reset would also drop a stored max_power
+labid() {   # labid <tag> <rid>: the lab identity for meshtastic@<rid> (it starts only with one), read back
+  undo "$(idclear "$2")"
+  must "$1-name.txt" "$LH config meshtastic@$2 node_name $(shq "$LABNAME") < /dev/null"; must "$1-short.txt" "$LH config meshtastic@$2 node_short $(shq "$LABSHORT") < /dev/null"
+  must "$1-list.txt" "$LH config meshtastic@$2 list"; [ "$MODE" = dry ] || { grep -qE "node_name \* = $LABNAME( |\$)" "$EVD/$1-list.txt" && grep -qE "node_short \* = $LABSHORT( |\$)" "$EVD/$1-list.txt"; } || stop "$1: the identity of meshtastic@$2 does not read back"; }
 fe() {   # FE: this run's changes undone, each restore checked; one that did not hold is a STOP, so the exit replays the journal
   # (every undo idempotent); the list clears (undone) only after every check held
   must FE-proxy.txt "$LH webserver proxy meshtastic@r2 --mode local < /dev/null && $LH webserver apply < /dev/null"
   must FE-stop.txt "$(gstop meshtastic@r2)"; stopped meshtastic@r2
-  must FE-reset.txt "$LH config meshtastic@r2 --reset --yes < /dev/null"; must FE-mtid.txt "$LH config meshtastic@r2 list"
-  [ "$MODE" = dry ] || { grep -qE 'node_name \* = \(empty\)' "$EVD/FE-mtid.txt" && grep -qE 'node_short \* = \(empty\)' "$EVD/FE-mtid.txt"; } || stop "FE: meshtastic@r2's identity is not empty after the reset"
-  local k; for k in $TOUCH; do pstart "FE-$k" "$k" || stop "FE-$k: $WHY: not restarted"; done
+  local k; for k in r2 r4; do must "FE-$k-idclear.txt" "$(idclear "$k")"
+    noid "FE-$k-mtid.txt" "$k" "FE: meshtastic@$k's identity is not empty after the undo"; done
+  for k in $TOUCH; do pstart "FE-$k" "$k" || stop "FE-$k: $WHY: not restarted"; done
   must FE-runset.txt "$RUNSET"; [ "$MODE" = dry ] || for k in $TOUCH; do grep -qxF -- "$k" "$EVD/FE-runset.txt" || stop "FE: $k does not run again (the running set differs from FW0)"; done
   [ "$MODE" = dry ] || [ "$(body FE-runset.txt | sort | tr '\n' ' ')" = "$(body F0-runset.txt | sort | tr '\n' ' ')" ] || say "note: FE's running set differs from FW0 off the row radios (units this proof never touched; the reboot's resting state)"
   fwstate FE-fw.txt; must FE-ws.txt "$LH webserver status"; lan FE-lan.txt 8443; page_ok "$LANCODE" || stop "FE: the console is not reachable from the LAN after the undo (code $LANCODE)"
   for k in $TOUCH; do stopped "$k"; done; ok "FE: the row radios' units as at FW0, console LAN code $LANCODE"; undone; }
-mtstart() {   # mtstart <file-tag>: meshtastic@r2 with the power guards (RF: normal power, <= 17): mtpre before, Final Tx power after
-  mtpre "$1" r2; local mp=$MP
-  must "$1-ftx0.txt" "echo SIZE \$($FSZ); $FTX"; local n0 n1 s0 s1 b; n0=$(body "$1-ftx0.txt" | tail -n 1); s0=$(body "$1-ftx0.txt" | sed -n 's/^SIZE //p')
+mtstart() {   # mtstart <file-tag> <rid>: meshtastic@<rid> with the power guards (RF: normal power, <= 17): mtpre before, Final Tx
+  # power after; a start that is refused or fails: rc 1 and WHY (its caller decides), any power check that fails: STOP
+  mtpre "$1" "$2"; local mp=$MP
+  must "$1-ftx0.txt" "echo SIZE \$($(fsz "$2")); $(ftx "$2")"; local n0 n1 s0 s1 b; n0=$(body "$1-ftx0.txt" | tail -n 1); s0=$(body "$1-ftx0.txt" | sed -n 's/^SIZE //p')
   [ "$MODE" = dry ] || { [[ "$n0" =~ ^[0-9]+$ ]] && [[ "$s0" =~ ^[0-9]+$ ]]; } || stop "$1: no count or size of the start log before the start"
-  undo "$(gstop meshtastic@r2)"; started meshtastic@r2; must "$1-start.txt" "$(gstart meshtastic@r2)"
+  undo "$(gstop "meshtastic@$2")"; started "meshtastic@$2"; X "$1-start.txt" "$(gstart "meshtastic@$2")"
+  [ "$XRC" = 0 ] || { WHY="start rc $XRC ($1-start.txt)"; return 1; }
   # the start may cap its log (lifecycle -> runtime_fs.cap_start_log: over 8 MiB it is truncated): a log smaller than before
   # the start is all this start's, so its lines count from 0
-  must "$1-txpower.txt" "s=\$($FSZ); b=${n0:-0}; [ \"\$s\" -lt ${s0:-0} ] && b=0; echo SIZE \$s; for i in \$(seq 1 30); do [ \"\$($FTX)\" -gt \$b ] && break; sleep 2; done; echo COUNT \$($FTX); grep -a 'Final Tx power' $RTB/logs/start-meshtastic-868-r2.log | tail -n 1"
+  must "$1-txpower.txt" "s=\$($(fsz "$2")); b=${n0:-0}; [ \"\$s\" -lt ${s0:-0} ] && b=0; echo SIZE \$s; for i in \$(seq 1 30); do [ \"\$($(ftx "$2"))\" -gt \$b ] && break; sleep 2; done; echo COUNT \$($(ftx "$2")); grep -a 'Final Tx power' $RTB/logs/start-meshtastic-868-$2.log | tail -n 1"
   s1=$(body "$1-txpower.txt" | sed -n 's/^SIZE //p'); b=${n0:-0}; [[ "$s1" =~ ^[0-9]+$ ]] && [ "$s1" -lt "${s0:-0}" ] && b=0
   n1=$(body "$1-txpower.txt" | sed -n 's/^COUNT //p')   # this start wrote a new line, or the last one is an older start's
   [ "$MODE" = dry ] || { [[ "$n1" =~ ^[0-9]+$ ]] && [ "$n1" -gt "$b" ]; } || stop "$1: no Final Tx power line of this start (count ${n1:-none}, ${b} before it)"
   local fp; fp=$(body "$1-txpower.txt" | sed -nE 's/.*Final Tx power: (-?[0-9]+) dBm.*/\1/p'); [ "$MODE" = dry ] || { case "$fp" in ''|*[!0-9-]*) stop "$1: no power value in this start's Final Tx power line";; esac; [ "$fp" -le 17 ] || stop "$1: Final Tx power $fp above 17"; }
-  ok "$1: meshtastic@r2 runs, Final Tx power ${fp:-dry} dBm (max_power ${mp:-dry})"; }
+  ok "$1: meshtastic@$2 runs, Final Tx power ${fp:-dry} dBm (max_power ${mp:-dry})"; }
 
-r4refused() {   # FW6 (claim 1b): meshtastic@r4's start (the changed radio) is refused naming the apply: its power checked first
-  # (mtpre), and the refusal counts only when a read of the running set shows it is not running (a start that half-ran is none)
-  local r4rc; mtpre F6-r4 r4; started meshtastic@r4; X F6-r4.txt "$(gstart meshtastic@r4)"; r4rc=$XRC
-  must F6-r4-runset.txt "$RUNSET"
-  if [ "$MODE" = dry ] || { [ "$r4rc" != 0 ] && grep -qF "firewall-apply.sh" "$EVD/F6-r4.txt" && ! grep -qxF meshtastic@r4 "$EVD/F6-r4-runset.txt"; }; then
-    report "1b | meshtastic@r4 (changed radio) refused, naming the apply, not running | PASS"; stopped meshtastic@r4
-  else fail "FW6: meshtastic@r4 rc $r4rc: not refused naming firewall-apply.sh, or it runs"; report "1b | meshtastic@r4 refused naming the apply | FAIL"
-    X F6-r4-stop.txt "$(gstop meshtastic@r4)"; [ "$XRC" != 0 ] || stopped meshtastic@r4; fi; }
+r2start() { mtstart "$1" r2 || stop "$1: $WHY"; }   # r2start <file-tag>: the rows that need meshtastic@r2
+r4runs() {   # FW6 (claim 1b): meshtastic@r4 (the changed radio) starts with r2's guards, and the applied firewall has its rows:
+  # PASS when a read of the running set shows it and no change is pending; it is stopped again either way
+  if mtstart F6-r4 r4; then must F6-r4-runset.txt "$RUNSET"; fwstate F6-r4-fw.txt
+    if [ "$MODE" = dry ] || { grep -qxF meshtastic@r4 "$EVD/F6-r4-runset.txt" && grep -qE "Firewall: (Active|Transition cleanup pending)" "$EVD/F6-r4-fw.txt"; }; then
+      report "1b | meshtastic@r4 (changed radio) starts without the sudo command, no change pending | PASS"
+    else fail "FW6: meshtastic@r4 does not run, or the firewall is not applied (F6-r4-fw.txt)"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
+  else fail "FW6: meshtastic@r4: $WHY"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
+  must F6-r4-stop.txt "$(gstop meshtastic@r4)"; stopped meshtastic@r4; }
 
 endscan() {   # RE: the captures are redacted, so any occurrence of the password in the evidence is a leak
   pweq H && { ok "RE: box H password equals its login name (lab box): not scanned"; return 0; }
@@ -291,7 +301,7 @@ must F0-ws.txt "$LH webserver status"; has F0-ws.txt "Remote listener active" ||
 [[ "$LANCIDR" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] || stop "FW0: no single LAN CIDR (got '$LANCIDR')"
 runset0
 must F0-r4.txt "$PY -c '$ROWR4_PY'"; [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 True' "$EVD/F0-r4.txt" || stop "FW0: r4 is not the enabled pinedio 868 row"
-must F0-mtid.txt "$LH config meshtastic@r2 list"; [ "$MODE" = dry ] || { grep -qE 'node_name \* = \(empty\)' "$EVD/F0-mtid.txt" && grep -qE 'node_short \* = \(empty\)' "$EVD/F0-mtid.txt"; } || stop "FW0: meshtastic@r2 already has a node identity (the --reset undo would remove it)"
+for k in r2 r4; do noid "F0-$k-mtid.txt" "$k" "FW0: meshtastic@$k already has a node identity (the undo would clear it)"; done
 must F0-etc.txt "sha256sum /etc/lhpc/firewall.snapshot.json /etc/lhpc/firewall.candidate.json"
 lan F0-lan.txt 8443; page_ok "$LANCODE" || stop "FW0: the console is not reachable from the LAN (code $LANCODE)"; ok "FW0: console remote, LAN code $LANCODE, running [$KEYS]"
 
@@ -303,22 +313,20 @@ undo "$PY -c '$ENABLE_PY' r4 on"; must F3-r4off.txt "$PY -c '$ENABLE_PY' r4 off"
 [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 False' "$EVD/F3-r4.txt" || stop "FW3: r4 not disabled"
 
 echo "== FW3a a lab node identity for meshtastic@r2 (a local node name, never a callsign)"
-undo "$LH config meshtastic@r2 --reset --yes"
-must F3a-name.txt "$LH config meshtastic@r2 node_name $(shq "$LABNAME") < /dev/null"; must F3a-short.txt "$LH config meshtastic@r2 node_short $(shq "$LABSHORT") < /dev/null"
-must F3a-list.txt "$LH config meshtastic@r2 list"; [ "$MODE" = dry ] || { grep -qE "node_name \* = $LABNAME( |\$)" "$EVD/F3a-list.txt" && grep -qE "node_short \* = $LABSHORT( |\$)" "$EVD/F3a-list.txt"; } || stop "FW3a: the identity does not read back"
+labid F3a r2
 
 echo "== FW4 (claim 4b) one apply clears the notice"
 fwapply F4
 fwstate F4-fw.txt
 if has F4-fw.txt "Firewall: Active" && ! { [ "$MODE" = live ] && grep -qF "re-apply the firewall before you reboot" "$EVD/F4-fw.txt"; }; then report "4b | one apply clears the notice (two-phase cleanup when transitional; Active) | PASS"; else fail "FW4: after the apply: not Active or the notice still shows"; report "4b | one apply clears the notice | FAIL"; fi
 
-echo "== FW5 the radio change without an apply: r4 enabled"
+echo "== FW5 the radio change without the sudo command: r4 enabled, with the lab node identity"
 must F5-r4on.txt "$PY -c '$ENABLE_PY' r4 on"; must F5-r4.txt "$PY -c '$ROWR4_PY'"; [ "$MODE" = dry ] || grep -qx 'ROW r4 pinedio-usb-1262 868 True' "$EVD/F5-r4.txt" || stop "FW5: r4 not enabled"
-fwstate F5-fw.txt
+labid F5 r4; fwstate F5-fw.txt
 
-echo "== FW6 (claim 1) the unchanged radio's Meshtastic starts; the changed radio's is refused naming the apply"
-mtstart F6-r2; report "1a | meshtastic@r2 (unchanged radio) starts after the radio change, no apply | PASS"
-r4refused
+echo "== FW6 (claim 1) without the sudo command: the unchanged radio's Meshtastic starts, and the changed radio's"
+r2start F6-r2; report "1a | meshtastic@r2 (unchanged radio) starts after the radio change, without the sudo command | PASS"
+r4runs
 must F6-stop.txt "$(gstop meshtastic@r2)"; stopped meshtastic@r2
 
 echo "== FW7 (claim 1) the console stays remote over a reboot (planned)"
@@ -330,12 +338,12 @@ must F7-ws.txt "for i in \$(seq 1 60); do $LH webserver status 2>&1 | grep -qF '
 rowcheck F7; lan F7-lan.txt 8443; fwstate F7-fw.txt
 if page_ok "$LANCODE" && has F7-ws.txt "Remote listener active"; then report "1c | the console stays remote over a reboot (LAN code $LANCODE) | PASS"; else fail "FW7: the console is not remote after the reboot (LAN $LANCODE)"; report "1c | console remote over a reboot | FAIL"; fi
 
-echo "== FW8 (claim 2) one apply"
+echo "== FW8 (claim 2) one apply by hand"
 fwapply F8; fwstate F8-fw.txt
 if has F8-fw.txt "Firewall: Active"; then report "2 | one apply (Active) | PASS"; else fail "FW8: not Active after the apply"; report "2 | one apply | FAIL"; fi
 
 echo "== FW9 (claim 3) a page exposed from the console, reachable from the LAN, no sudo"
-mtstart F9-r2
+r2start F9-r2
 undo "$LH webserver proxy meshtastic@r2 --mode local < /dev/null && $LH webserver apply < /dev/null"
 must F9-port.txt "$PY -c '$PORT_PY'"; PORT=$(body F9-port.txt | sed -n 's/^PORT //p'); [ "$MODE" = dry ] && PORT=8450
 [[ "$PORT" =~ ^[0-9]{4,5}$ ]] && [ "$PORT" != 0 ] || stop "FW9: no allocated page port for meshtastic@r2 (the one the firewall pre-opened)"

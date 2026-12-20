@@ -78,7 +78,7 @@ CANNED = """X() {{ local f=$1; shift; XRC=0; case $f in
   *-txpower.txt) printf 'SIZE {size1}\\nCOUNT {count}\\n... Final Tx power: {power} dBm\\n'; XRC={read};;
   *-radios.txt) printf '{radios}';; *-caps.txt) printf '{caps}';; *-runset.txt) printf '{runset}';;
   *-status.txt) printf '{status}'; XRC={statusrc};; *-bootset.txt) printf '{bootset}';; *-dcfg.txt) printf '{dcfg}';;
-  F6-r4.txt) printf 'refused: re-apply with firewall-apply.sh\\n'; XRC={r4rc};;
+  F6-r4-fw.txt) printf '{fw}';;
   *) printf 'ok\\n';; esac > "$EVD/$f"; [ "$XRC" != 255 ] || stop "$f: ssh transport rc 255"; }}
 sshx() {{ local n r; n=$(( $(cat "$EVD/../stops" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$EVD/../stops"   # a file: capture runs it in a pipe
   r={stop1}; [ "$n" = 1 ] || r={stop2}; echo "stop rc $r"; return "$r"; }}
@@ -90,12 +90,15 @@ RADIOS = "ROW r2 loraham 868 True serial= port=1-1 hp=None\\nROW r4 pinedio-usb-
 CAPS = "CAP loraham 17\\nCAP pinedio-usb-1262 14\\nCAP meshstick-1262 22\\n"
 
 
-def canned(tmp_path, count="4", power="10", start="0", read="0", stop1="0", stop2="0", body="mtstart F6-r2", mp="10",
-           size0="500", size1="600", radios=RADIOS, caps=CAPS, runset="meshtastic@r2\\n", r4rc="1",
+APPLIED = "Firewall: Active — Secure default\\n"
+
+
+def canned(tmp_path, count="4", power="10", start="0", read="0", stop1="0", stop2="0", body="r2start F6-r2", mp="10",
+           size0="500", size1="600", radios=RADIOS, caps=CAPS, runset="meshtastic@r2\\n", fw=APPLIED,
            status="POWER=10 HIGHPOWER=0\\n", statusrc="0", bootset="", dcfg="POWER 10\\nHP False\\n"):
     return proof(tmp_path, CANNED.format(count=count, power=power, start=start, read=read, stop1=stop1, stop2=stop2,
                                          body=body, mp=mp, size0=size0, size1=size1, radios=radios, caps=caps,
-                                         runset=runset, r4rc=r4rc, status=status, statusrc=statusrc, bootset=bootset,
+                                         runset=runset, fw=fw, status=status, statusrc=statusrc, bootset=bootset,
                                          dcfg=dcfg))
 
 
@@ -236,7 +239,7 @@ def test_a_ref_that_is_an_option_stops_before_any_box_call(tmp_path, ref):
 
 
 def test_the_runtime_path_enters_each_box_command_as_one_word(tmp_path):
-    p, _ = proof(tmp_path, 'printf "%s\\n" "$LH" "$PY" "$FTX"')
+    p, _ = proof(tmp_path, 'printf "%s\\n" "$LH" "$PY" "$(ftx r2)"')
     lh, py, ftx = p.stdout.splitlines()
     assert (lh, py) == RT_FORMS and f" {RT}/logs/" in ftx, p.stderr
 
@@ -308,18 +311,39 @@ def test_a_max_power_within_its_models_cap_starts(tmp_path):
     assert "RC=0" in p.stdout and (evd / "F6-r2-start.txt").exists(), p.stdout + p.stderr
 
 
-@pytest.mark.parametrize("runset,r4rc,passed", [("meshtastic@r2\\n", "1", True), ("meshtastic@r2\\nmeshtastic@r4\\n", "1", False),
-                                                ("meshtastic@r2\\n", "0", False)])
-def test_r4s_refusal_counts_only_when_r4_does_not_run(tmp_path, runset, r4rc, passed):
-    # red-before (44b611ca): a start that returned non-zero naming firewall-apply.sh was a PASS and r4 left the safety stop's
-    # list, although a read of the running set showed meshtastic@r4 running
-    p, evd = canned(tmp_path, body="r4refused; echo STARTED=${STARTED[*]}", runset=runset, r4rc=r4rc)
-    assert "RC=0" in p.stdout and (evd / "F6-r4-runset.txt").exists(), p.stdout + p.stderr
-    if passed:
-        assert "1b | meshtastic@r4 (changed radio) refused, naming the apply, not running | PASS" in p.stdout
-        assert "STARTED=\n" in p.stdout and not (evd / "F6-r4-stop.txt").exists()
-    else:
-        assert "FAIL: FW6: meshtastic@r4" in p.stdout and (evd / "F6-r4-stop.txt").exists()
+BOTH = "meshtastic@r2\\nmeshtastic@r4\\n"
+
+
+@pytest.mark.parametrize("kw, passed", [
+    ({}, True), ({"fw": "Firewall: Transition cleanup pending\\n"}, True), ({"runset": "meshtastic@r2\\n"}, False),
+    ({"fw": "Firewall: Changes pending\\n"}, False), ({"fw": "Firewall: Live rules missing or mismatched\\n"}, False),
+    ({"start": "1"}, False)], ids=["runs", "transition", "not-running", "pending", "live-rules-missing", "refused"])
+def test_the_changed_radios_start_passes_only_when_it_runs_and_nothing_is_pending(tmp_path, kw, passed):
+    """A refused start is a FAIL of the row, not a STOP; r4 is stopped again in every case."""
+    p, evd = canned(tmp_path, **{"body": "r4runs; echo STARTED=${STARTED[*]}", "runset": BOTH, "mp": "14", **kw})
+    assert "RC=0" in p.stdout and "STARTED=\n" in p.stdout and (evd / "F6-r4-stop.txt").exists(), p.stdout + p.stderr
+    assert ("1b | " in p.stdout and "| PASS" in p.stdout) is passed
+    assert ("FAIL: FW6: meshtastic@r4" in p.stdout and "| FAIL" in p.stdout) is not passed
+
+
+def test_the_changed_radio_started_above_17_dbm_stops_the_proof(tmp_path):
+    p, evd = canned(tmp_path, body="r4runs", runset=BOTH, power="18")
+    assert p.returncode == 2 and "STOP: F6-r4: Final Tx power 18 above 17" in p.stdout, p.stdout + p.stderr
+    assert (evd / "SAFESTOP-meshtastic@r4-1.txt").exists()
+
+
+def test_the_lab_identitys_undo_touches_only_the_two_names(tmp_path):
+    """A reset of all settings would also drop a stored max_power, and the next start would take the default."""
+    p, _ = proof(tmp_path, 'X() { XRC=0; printf "  node_name * = $LABNAME\\n  node_short * = $LABSHORT\\n" > "$EVD/$1"; }; '
+                           'labid F5 r4; printf "%s\\n" "${UNDOS[@]}"')
+    undo = p.stdout.splitlines()[-1]
+    assert "meshtastic@r4 node_name ''" in undo and "meshtastic@r4 node_short ''" in undo and "--reset" not in undo, p.stdout + p.stderr
+
+
+def test_each_radios_start_log_is_its_own(tmp_path):
+    p, _ = proof(tmp_path, 'for r in r2 r4; do ftx $r; fsz $r; done')
+    lines = p.stdout.splitlines()
+    assert [("868-r2.log" in ln, "868-r4.log" in ln) for ln in lines] == [(True, False)] * 2 + [(False, True)] * 2, p.stderr
 
 
 @pytest.mark.parametrize("backend, status, want", [
@@ -350,9 +374,9 @@ def test_a_meshtastic_on_the_daemon_backend_restarts_with_its_daemons_start_powe
 
 def test_r4_is_never_started_above_its_models_cap(tmp_path):
     # red-before (44b611ca): meshtastic@r4 went to gstart with no power read at all; the PineDio tops out at 14 dBm
-    p, evd = canned(tmp_path, body="r4refused", mp="15")
+    p, evd = canned(tmp_path, body="r4runs", mp="15")
     assert p.returncode == 2 and "F6-r4: max_power 15 above 14 dBm" in p.stdout, p.stdout + p.stderr
-    assert not (evd / "F6-r4.txt").exists() and not list(evd.glob("SAFESTOP-*.txt"))
+    assert not (evd / "F6-r4-start.txt").exists() and not list(evd.glob("SAFESTOP-*.txt"))
 
 
 
@@ -427,23 +451,25 @@ def test_a_dry_run_reads_the_running_set_at_fw0_and_rechecks_the_row_radios_afte
                        stdin=subprocess.DEVNULL, check=False, timeout=120)
     lines = p.stdout.splitlines()
     at = {key: next((i for i, x in enumerate(lines) if key in x), None)
-          for key in ("> F0-runset.txt", "> F3-", "> F7-pre-bootset.txt", "> F7-reboot.txt", "> F7-runset.txt", "== FW8",
-                      "== FE undo")}
+          for key in ("> F0-runset.txt", "> F0-r4-mtid.txt", "> F3-", "> F5-name.txt", "> F6-r4-start.txt",
+                      "> F7-pre-bootset.txt", "> F7-reboot.txt", "> F7-runset.txt", "== FW8", "== FE undo")}
     assert None not in at.values() and "STOP:" not in p.stdout and "DONE (dry)" in p.stdout, (at, p.stdout + p.stderr)
     assert at["> F0-runset.txt"] < at["> F3-"] and at["> F7-reboot.txt"] < at["> F7-runset.txt"] < at["== FW8"] < at["== FE undo"]
+    # r4's identity: read before the first change (its undo empties it), set before r4's start
+    assert at["> F0-r4-mtid.txt"] < at["> F3-"] and at["> F5-name.txt"] < at["> F6-r4-start.txt"]
     assert at["> F7-pre-bootset.txt"] < at["> F7-reboot.txt"]   # G2-HWKITC-E B1: bootcheck before the reboot
     boot = re.search(r"^BOOTSET_PY='(.*)'$", PROOF.read_text(), re.MULTILINE)   # SR M1: bootcheck reads the boot set, not another set
     assert boot and f"-c '{boot.group(1)}'" in lines[at["> F7-pre-bootset.txt"]], lines[at["> F7-pre-bootset.txt"]]
 
 # ---- G2-HWKITC-D B1: max_power 0 is Meshtastic's "the maximum", never a cap: no start at FW0, FW6, FW9 or r4's try ----------
 
-@pytest.mark.parametrize("body,tag", [("runset0", "F0-meshtastic@r2"), ("mtstart F6-r2", "F6-r2"), ("mtstart F9-r2", "F9-r2"),
-                                      ("r4refused", "F6-r4")])
+@pytest.mark.parametrize("body,tag", [("runset0", "F0-meshtastic@r2"), ("r2start F6-r2", "F6-r2"), ("r2start F9-r2", "F9-r2"),
+                                      ("r4runs", "F6-r4")])
 def test_a_max_power_of_0_stops_before_any_start(tmp_path, body, tag):
     # red-before (3ea308da): 0 passed both upper bounds (<= 17, <= the model cap) and the stack started
     p, evd = canned(tmp_path, body=f"{body}; echo AFTER", mp="0")
     assert p.returncode == 2 and f"STOP: {tag}: max_power 0 is outside 1..17" in p.stdout, p.stdout + p.stderr
-    assert "AFTER" not in p.stdout and not list(evd.glob("*-start.txt")) and not (evd / "F6-r4.txt").exists()
+    assert "AFTER" not in p.stdout and not list(evd.glob("*-start.txt"))
 
 
 # ---- after FW7's reboot (FW5 changed r4's config) every unit running on a row radio is power-checked -------------------------
@@ -533,25 +559,27 @@ def test_the_boot_set_read_is_boot_restores_own_classification(tmp_path, intents
 
 FE_EMPTY = r"$'  node_name * = (empty)\n  node_short * = (empty)\n'"
 DCFG = "POWER 10\\nHP False\\n"   # DCFG_PY: the POWER a stopped daemon starts with, its high-power grant
-FE = """X() {{ local f=$1; shift; XRC=0; case $f in FE-mtid.txt) printf '%s' "$MTID";; FE-runset.txt) printf {feset};;
+FE = """X() {{ local f=$1; shift; XRC=0; case $f in FE-{bad}-mtid.txt) printf '%s' "$MTID";; FE-*-mtid.txt) printf '%s' {empty};; FE-runset.txt) printf {feset};;
   *-radios.txt) printf '{radios}';; *-caps.txt) printf '{caps}';; *-maxpower.txt) printf '  max_power = 10\\n';;
   *-status.txt) printf '{status}';; *-dcfg.txt) printf '{dcfg}';; *) printf 'ok\\n';; esac > "$EVD/$f"; }}; lan() {{ LANCODE={code}; }}
 MTID={mtid}; printf {f0set} > "$EVD/F0-runset.txt"; KEYS={touch}; TOUCH={touch}; P0[daemon@r4]={p0}; fe; {after}"""
 
 
-def fe_run(tmp_path, mtid=FE_EMPTY, f0set="'meshtastic@r2\\n'", feset="'meshtastic@r2\\n'", code="200", touch="'meshtastic@r2 '",
+def fe_run(tmp_path, mtid=FE_EMPTY, bad="r2", f0set="'meshtastic@r2\\n'", feset="'meshtastic@r2\\n'", code="200", touch="'meshtastic@r2 '",
            status="POWER=10 HIGHPOWER=0\\n", after="echo FE-DONE", dcfg=DCFG, p0="10"):
-    return replay(tmp_path, body=FE.format(mtid=mtid, f0set=f0set, feset=feset, code=code, touch=touch, status=status,
+    return replay(tmp_path, body=FE.format(mtid=mtid, bad=bad, empty=FE_EMPTY,
+                                           f0set=f0set, feset=feset, code=code, touch=touch, status=status,
                                            radios=RADIOS, caps=CAPS, after=after, dcfg=dcfg, p0=p0))
 
 
 @pytest.mark.parametrize("kw,why", [({"mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "identity is not empty"),
+                                    ({"bad": "r4", "mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "meshtastic@r4's identity is not empty"),
                                     ({"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'"},
                                      "daemon@r4 does not run again"),
                                     ({"code": "000"}, "the console is not reachable from the LAN")])
 def test_a_failed_fe_restore_check_stops_and_replays_the_journal(tmp_path, kw, why):
     # red-before (3ea308da): a failed FE check was a FAIL, then `undone` cleared the journal: the exit replayed nothing and
-    # the box stayed changed (here: --reset answered 0 but the lab identity is still there)
+    # the box stayed changed (here: the undo answered 0 but the lab identity is still there)
     p, _, ran = fe_run(tmp_path, **kw)
     assert p.returncode == 2 and "STOP: FE" in p.stdout and why in p.stdout, p.stdout + p.stderr
     assert "FE-DONE" not in p.stdout and ran == ["echo U2", "echo U1"]
@@ -596,7 +624,8 @@ def test_a_restarted_daemon_whose_status_is_above_its_cap_is_stopped_again(tmp_p
 def test_fe_releases_the_units_it_restored_so_a_clean_end_stops_none(tmp_path):
     # rowcheck registered daemon@r4 after the reboot (a STOP safety-stops it); FE restores it, so the exit leaves it running
     kw = {"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'", "feset": "'meshtastic@r2\\ndaemon@r4\\n'"}
-    body = FE.format(mtid=FE_EMPTY, code="200", status="POWER=10 HIGHPOWER=0\\n", radios=RADIOS, caps=CAPS, after="echo FE-DONE", dcfg=DCFG, p0="10", **kw)
+    body = FE.format(mtid=FE_EMPTY, bad="r2", empty=FE_EMPTY,
+                     code="200", status="POWER=10 HIGHPOWER=0\\n", radios=RADIOS, caps=CAPS, after="echo FE-DONE", dcfg=DCFG, p0="10", **kw)
     p, evd, ran = replay(tmp_path, body="started daemon@r4; " + body)
     assert "FE-DONE" in p.stdout and ran == [] and not list(evd.glob("SAFESTOP-*")), p.stdout + p.stderr
 
@@ -725,12 +754,12 @@ def test_the_evidence_manifest_holds_after_the_runs_last_line(tmp_path, failed):
 @pytest.mark.parametrize("log, count, size", [(None, "0", "0"), ("other line\n", "0", "11"),
                                               ("Final Tx power: 10 dBm\nFinal Tx power: 10 dBm\n", "2", "46")])
 def test_the_start_log_count_and_size_before_a_first_start(tmp_path, log, count, size):
-    # red-before (13c5b1be): with no start log FTX printed nothing (grep ... || true), so mtstart STOPped a first start
+    # red-before (13c5b1be): with no start log the count printed nothing (grep ... || true), so mtstart STOPped a first start
     rtb = tmp_path / "rt"
     (rtb / "logs").mkdir(parents=True)
     if log is not None:
         (rtb / "logs" / "start-meshtastic-868-r2.log").write_text(log)
-    p, _ = proof(tmp_path, f'RTB="{rtb}"; . <(grep -E "^(FTX|FSZ)=" "{PROOF}"); bash -c "echo SIZE \\$($FSZ); $FTX"; echo "RC=$?"')
+    p, _ = proof(tmp_path, f'RTB="{rtb}"; . <(grep -E "^(ftx|fsz)[(]" "{PROOF}"); bash -c "echo SIZE \\$($(fsz r2)); $(ftx r2)"; echo "RC=$?"')
     assert p.stdout.splitlines() == [f"SIZE {size}", count, "RC=0"], p.stdout + p.stderr
 
 
@@ -741,7 +770,7 @@ def test_an_unreadable_start_log_gives_no_count(tmp_path):
     f.write_text("Final Tx power: 10 dBm\n")
     f.chmod(0)
     try:
-        p, _ = proof(tmp_path, f'RTB="{rtb}"; . <(grep -E "^FTX=" "{PROOF}"); bash -c "$FTX" 2>/dev/null; echo "RC=$?"')
+        p, _ = proof(tmp_path, f'RTB="{rtb}"; . <(grep -E "^ftx[(]" "{PROOF}"); bash -c "$(ftx r2)" 2>/dev/null; echo "RC=$?"')
     finally:
         f.chmod(0o644)
     assert p.stdout.splitlines() == ["RC=1"], p.stdout + p.stderr       # no number: mtstart's check STOPs

@@ -247,8 +247,8 @@ evidence is the run's record.
 ## Bench setup and reflash (manual, outside every lane)
 
 Box H (a Pi 5) carries the LoRaHAM board (433 and 868) and three USB sticks: the CH341 + RFM98PW 433 build, a PineDio
-(on port 1-1, its serial not unique) and a Meshstick; a stick added later needs one firewall apply before the console
-stops showing "Changes pending". The Zero (a Pi Zero 2 W) carries the LoRaHAM board. The PC peers hang on two unpowered
+(on port 1-1, its serial not unique) and a Meshstick; LHPC applies the firewall itself for a stick added later; where it
+cannot, the console shows "Changes pending" until the apply command ran. The Zero (a Pi Zero 2 W) carries the LoRaHAM board. The PC peers hang on two unpowered
 hubs (the T-Deck and the Heltec on one, the tracker and the Station G2 on the other).
 
 Finding them on the PC:
