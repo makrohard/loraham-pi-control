@@ -15,6 +15,7 @@ import os
 import stat
 
 from . import firewall as _fw
+from . import firewall_auto
 from . import listeners as _listener_inv
 from . import open_ports as _op
 from .service_base import ActionResult
@@ -135,8 +136,9 @@ class FirewallOpsMixin:
               "interface": fwcfg.ap_interface or "",
               "cidr": fwcfg.ap_cidr or ""}
         extra = _op.to_extra_allow(_op.rows_of(fwcfg, self._system.etc_root))
-        return {"schema": _fw.CANDIDATE_SCHEMA, "mode": mode, "endpoints": endpoints,
+        cand = {"schema": _fw.CANDIDATE_SCHEMA, "mode": mode, "endpoints": endpoints,
                 "proxy_ingress": proxy, "ap": ap, "extra_allow": extra}
+        return cand if fwcfg.enabled else {**cand, "off": True}
 
     def _fw_proxy_ingress(self, cfg, ap_managed: bool = False, preopen: bool = True):
         """External nginx ingress the firewall must ALLOW: the console when remote-exposed,
@@ -246,7 +248,7 @@ class FirewallOpsMixin:
         # The INSTALLED helper stamps its own source revision into the receipt; a mismatch with
         # the packaged helper means an lhpc update replaced the helper but the operator has not
         # re-applied — the old helper's "verified" must NOT read as green (setup/update required).
-        rev_ok = receipt.get("integration_rev") == _fw.integration_rev()
+        rev_ok = _fw.rev_ok(receipt.get("integration_rev"))
         st["config_ok"] = bool(intent) and receipt.get("intent_hash") == intent
         st["boot_ok"] = installed and self._fw_units_enabled()
         # The live rules themselves are verified when a fresh receipt reports 'verified' for the
@@ -260,7 +262,9 @@ class FirewallOpsMixin:
         # re-apply notice keys on this, not on the pill's reason (`firewall_reapply_notice`).
         st["helper_stale"] = fresh and receipt.get("verdict") == "verified" and not rev_ok
 
-        if st["live_ok"] and st["transitional"]:
+        if st["config_ok"] and st["boot_ok"] and st["live_ok"] and candidate.get("off"):
+            st.update(level="warn", reason="off", line="Firewall: Off — LHPC blocks nothing")
+        elif st["live_ok"] and st["transitional"]:
             st.update(level="warn", reason="transition",
                       line=f"Firewall: Transition cleanup pending · {_mode_label(mode)}")
         elif st["config_ok"] and st["boot_ok"] and st["live_ok"]:
@@ -284,6 +288,8 @@ class FirewallOpsMixin:
             st.update(level="warn", reason="changes-pending",
                       line="Firewall: Changes pending · Config ✗ · "
                            f"Boot {'✓' if st['boot_ok'] else '✗'} · Live ?")
+            if candidate and not candidate.get("off") and (self._fw_applied_candidate() or {}).get("off"):
+                st["line"] = "Firewall: Still off — LHPC blocks nothing; switching on is not applied yet"
         elif st["config_ok"] and st["boot_ok"] and rules_verified and not rev_ok:
             # Rules match the current intent, but the INSTALLED helper is a different revision (a
             # stale helper after an lhpc update) — re-apply, don't chase a phantom rule mismatch.
@@ -331,18 +337,41 @@ class FirewallOpsMixin:
         from the model's preserved old rules."""
         receipt = self._fw_read_receipt()
         if not (receipt and self._fw_receipt_fresh(receipt) and receipt["verdict"] == "verified"
-                and receipt["integration_rev"] == _fw.integration_rev()):
+                and _fw.rev_ok(receipt["integration_rev"])):
             return None
         snap = _read_root_json(_fw.SNAPSHOT_DEST, _fw.MAX_SNAPSHOT_BYTES)
         try:
             cand = snap["candidate"]
             ok = (snap["protocol"] == _fw.PROTOCOL_VERSION
-                  and snap["integration_rev"] == _fw.integration_rev()
+                  and snap["integration_rev"] == receipt["integration_rev"]
                   and _fw.intent_hash(cand) == snap["intent_hash"] == receipt["intent_hash"]
                   and _fw.model_hash(snap["model"]) == snap["model_hash"] == receipt["model_hash"])
         except (TypeError, KeyError, ValueError):   # no snapshot, a key missing, an invalid candidate
             return None
         return cand if ok and self._fw_read_receipt() == receipt else None
+
+    def _fw_transition(self):
+        return _read_root_json(_fw.TRANSITION_DEST, _fw.MAX_SNAPSHOT_BYTES)
+
+    # ---- the changes LHPC applies itself (firewall_auto.py) --------------------------------
+
+    def firewall_auto_ready(self) -> bool:
+        return firewall_auto.ready(self)
+
+    def firewall_auto_refusal(self, st=None) -> str:
+        return firewall_auto.refusal(self, st)
+
+    @invalidates_snapshot
+    def firewall_auto_pass(self, background=False) -> None:
+        firewall_auto.run_pass(self, background)
+
+    def _fw_start_would_apply(self, st, listeners) -> bool:
+        """For the dry run of a start: the start itself would ask for the saved settings, the helper has not refused
+        them, and they cover what the start binds."""
+        cand = st.get("candidate")
+        return (cand is not None and not st.get("config_ok") and self.firewall_auto_ready()
+                and not self.firewall_auto_refusal(st)
+                and (cand.get("off") or all(_fw_has_row(sc, cand, cand) for sc in listeners)))
 
     def firewall_log_tail(self, lines=300):
         """(path, tail_lines) of the firewall check log — the GET-safe diagnostic the root
@@ -635,7 +664,9 @@ class FirewallOpsMixin:
             modeled = st.get("candidate") or self.firewall_candidate()
             return "" if all(self._fw_scope_modeled(sc, modeled) for sc in listeners) else "uncovered"
         saved = st.get("candidate")                   # None: the saved candidate is invalid
-        if not saved or saved["mode"] != applied["mode"] or \
+        if saved and saved.get("off") and applied.get("off"):
+            return ""                                 # switched off and applied: nothing is blocked
+        if not saved or saved["mode"] != applied["mode"] or saved.get("off") != applied.get("off") or \
                 _canon_rows(saved["extra_allow"]) != _canon_rows(applied["extra_allow"]):
             return "pending"
         if not all(_fw_has_row(sc, applied, saved) for sc in listeners):
@@ -673,6 +704,8 @@ class FirewallOpsMixin:
         same call. Naming a script that is stale — or was never written — sends the operator to
         apply the wrong intent, or to a file that does not exist.
         """
+        if prospective_ports:
+            self.firewall_auto_pass()          # first: an automatic apply at work reads as "partial"
         state = self._fw_integration_state()
         if state == "absent":
             return True, "", []
@@ -719,7 +752,7 @@ class FirewallOpsMixin:
                 "re-render them before applying the firewall.", ["lhpc firewall --script"])
         return (False,
                 "Firewall changes pending — the remote listener was NOT activated. Apply the "
-                f"firewall first, then {action_hint}."
+                f"firewall first, then {action_hint}." + firewall_auto.refusal_note(self, st)
                 + ("" if rendered.ok else f" The apply script could NOT be regenerated "
                                           f"({rendered.summary}) — do not run the stale one."),
                 self._fw_apply_commands(rendered))
@@ -790,7 +823,7 @@ class FirewallOpsMixin:
             return False                       # no receipt, wrong boot, or too old
         if receipt.get("verdict") != "verified":
             return False
-        if receipt.get("integration_rev") != _fw.integration_rev():
+        if not _fw.rev_ok(receipt.get("integration_rev")):
             return False
         # `transitional` is deliberately NOT disqualifying: firewall_status() treats a transitional
         # receipt as live-verified (with a warning), so demanding otherwise would block an exposure
@@ -1092,6 +1125,8 @@ class FirewallOpsMixin:
         re-render the script first (the one on disk may predate the saved listener). `op="restart"`
         only changes the sentence: the refusal comes before the restart's stop, so it says the
         running stack was left up."""
+        if render:
+            self.firewall_auto_pass()          # first: an automatic apply at work reads as "partial"
         state = self._fw_integration_state()
         if state == "absent":
             return True, "", []
@@ -1114,6 +1149,8 @@ class FirewallOpsMixin:
             return True, "", []                            # nothing non-loopback -> nothing to gate
         st = self.firewall_status()
         why = self._fw_gate_decision(listeners=scopes, st=st)
+        if why and not render and self._fw_start_would_apply(st, scopes):
+            return True, "", []
         # Keep the apply script current (mutation path) on a refusal and on a pass while the saved
         # intent differs from the applied one; the plan's dry run writes nothing.
         rendered = (self.firewall_render() if render and (why or not (st.get("config_ok")
@@ -1128,11 +1165,13 @@ class FirewallOpsMixin:
                     _msg("Firewall changes pending",
                          f"the listener was NOT started. Apply the firewall first, then start "
                          f"'{target}' again.",
-                         f"Apply the firewall first, then restart '{target}'."), cmds)
+                         f"Apply the firewall first, then restart '{target}'.")
+                    + firewall_auto.refusal_note(self, st), cmds)
         return (False,
                 _msg("The saved listener is not covered by the applied firewall",
                      "apply the firewall, then start.",
-                     f"Apply the firewall first, then restart '{target}'."), cmds)
+                     f"Apply the firewall first, then restart '{target}'.")
+                + firewall_auto.refusal_note(self, st), cmds)
 
     # ---- settings view + configure --------------------------------------------------------
 
@@ -1181,16 +1220,16 @@ class FirewallOpsMixin:
         }
 
     @invalidates_snapshot
-    def firewall_configure(self, *, mode=None, allow_endpoints=None, open_ports=None,
+    def firewall_configure(self, *, mode=None, enabled=None, allow_endpoints=None, open_ports=None,
                            ap_enabled=None, ap_interface=None, ap_cidr=None,
                            recommended=False, confirm_close_ssh=False) -> ActionResult:
         """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
-        applies the safe preset: secure-default, no direct-access exceptions, AP off — the
+        applies the safe preset: switched on, secure-default, no direct-access exceptions, AP off — the
         one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
         the rows; closing the last SSH row needs `confirm_close_ssh`. Never runs a privileged command."""
         from . import config as _cfg
         if recommended:
-            mode, allow_endpoints, ap_enabled = "secure-default", [], False
+            mode, enabled, allow_endpoints, ap_enabled = "secure-default", True, [], False
         # FAIL CLOSED BEFORE saving: a checked AP without an explicit interface AND CIDR is
         # REJECTED (never silently downgraded to disabled). Validate inputs before any write.
         if ap_enabled and (not (ap_interface or "").strip() or not (ap_cidr or "").strip()):
@@ -1221,6 +1260,7 @@ class FirewallOpsMixin:
                     return ActionResult(False, f"firewall settings invalid (not saved): {exc}")
                 prospective = FirewallConfig(
                     mode=mode if mode is not None else cur.mode,
+                    enabled=bool(enabled) if enabled is not None else cur.enabled,
                     allow_endpoints=(tuple(dict.fromkeys(str(e).strip() for e in allow_endpoints
                                                          if str(e).strip()))
                                      if allow_endpoints is not None else cur.allow_endpoints),
@@ -1244,7 +1284,7 @@ class FirewallOpsMixin:
                                         next_commands=["lhpc firewall --script"])
                 try:
                     _cfg.save_firewall_config(
-                        self._paths, mode=mode, allow_endpoints=allow_endpoints,
+                        self._paths, mode=mode, enabled=enabled, allow_endpoints=allow_endpoints,
                         open_ports=rows, ap_enabled=ap_enabled, ap_interface=ap_interface,
                         ap_cidr=ap_cidr, hold_lock=False)
                 except (_cfg.ConfigError, OSError) as exc:
@@ -1261,9 +1301,11 @@ class FirewallOpsMixin:
         except _cfg.ConfigLockBusy as exc:
             return ActionResult(False, f"firewall settings not saved — {exc}")
         self._invalidate_config()
+        self.firewall_auto_pass()
         details = []
-        if not self.firewall_status().get("live_ok"):
-            details = ["Apply the firewall to activate the change:",
+        st = self.firewall_status()
+        if not st.get("live_ok"):
+            details = ["Apply the firewall to activate the change:" + firewall_auto.refusal_note(self, st),
                        f"  {self.firewall_settings_view()['apply_cmd']}"]
         return ActionResult(True, "firewall settings saved", details=details)
 

@@ -25,6 +25,11 @@ class Outcome(str, Enum):
     FAILED = "failed"
 
 
+def _firewall(svc):
+    svc.firewall_auto_pass(background=True)     # a refusal shows on the Firewall page; it is no failed task
+    return Outcome.OK, "checked"
+
+
 def _apply(svc):
     r = svc.webserver_apply_complete_pending()
     if r is None:
@@ -66,6 +71,7 @@ def _attention(svc):
 
 # The pass, in its order: (task name, the call). The names are the record's keys.
 TASKS = (
+    ("firewall", _firewall),                  # first: a deferred Apply that waits for it finishes in this pass
     ("deferred-apply", _apply),
     ("crl-refresh", _crl),
     ("clock-normalise", _clock),

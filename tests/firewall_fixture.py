@@ -1,13 +1,23 @@
 """Shared firewall test helpers (a plain helper module, not a test module): the candidate builders, the helper's
-programmable system seam, a simulated kernel table, the ownership metadata seed and the expected live listing of a
-model."""
+programmable system seam, a simulated kernel table, the ownership metadata seed, the expected live listing of a
+model, and a box (`Lab`) whose firewall files the real helper writes and the real controller reads."""
 
 from __future__ import annotations
 
 import json
+import os
+import time
 
+import radios_fixture
+from lhpc.core import config as cfgmod
 from lhpc.core import firewall as fw
 from lhpc.core import firewall_helper as fh
+from lhpc.core import instances, radios
+from lhpc.core import service_firewall as sf
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import FakeSystem
+from lhpc.core.service_base import ActionResult
+from lhpc.core.services import ControllerService
 
 
 def _ep(**over):
@@ -169,3 +179,158 @@ def nft_table(monkeypatch):
         return text
     monkeypatch.setattr(fh, "render_nft_text", render)
     return _Nft(models)
+
+
+# --- a box after its hardware's apply ----------------------------------------------------------------------
+
+R1, R2 = radios_fixture.RADIOS
+R3 = radios.Radio("r3", "ch341", "ch341-rfm98pw-433", "433", usb_serial="CHE1W433")
+_REAL_OWNER = sf._owner_is_host_root
+_HOST = {n: getattr(fw, n) for n in ("HELPER_DEST", "CANDIDATE_DEST", "META_DEST", "SNAPSHOT_DEST", "TRANSITION_DEST",
+                                     "JOURNAL_DEST", "LOCK_DEST")} | {"RECEIPT_PATH": fw._PFX + "/run/lhpc-firewall/check.json"}
+_DESTS = ("HELPER_DEST", "CANDIDATE_DEST", "META_DEST", "SNAPSHOT_DEST", "TRANSITION_DEST", "JOURNAL_DEST",
+          "LOCK_DEST", "RECEIPT_PATH")
+
+
+class _Sys(_FakeSys):
+    """The helper's system seam with THIS boot's id and clock, so its receipt is fresh for the controller."""
+
+    def boot_id(self):
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+
+    def boottime(self):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+class _HostFs(FakeSystem):
+    """Existence of the firewall artifacts from the real files under the prefix; the systemd units are present."""
+
+    def __init__(self, host):
+        super().__init__(paths=set(f"/etc/systemd/system/{u}" for u in (fw.LOADER_UNIT, fw.CHECKER_UNIT,
+                                                                           fw.CHECKER_TIMER)))
+        self._host = str(host)
+
+    def exists(self, path):
+        return os.path.exists(path) if path.startswith(self._host) else super().exists(path)
+
+
+class Lab:
+    """One box: its runtime root, the firewall files under the prefix, and the helper that applies them."""
+
+    def __init__(self, tmp_path, monkeypatch, rows):
+        self.host = tmp_path / "host"
+        for name in _DESTS:                         # the LHPC_FW_PATH_PREFIX layout, as the testlab sets it
+            monkeypatch.setattr(fw, name, str(self.host) + _HOST[name])
+        # The real integration readers (conftest's isolation answers "absent" for every service).
+        monkeypatch.setattr(ControllerService, "_fw_integration_state", sf.FirewallOpsMixin._fw_integration_state)
+        monkeypatch.setattr(ControllerService, "_fw_units_enabled", sf.FirewallOpsMixin._fw_units_enabled)
+        self.etc, self.run = os.path.dirname(fw.SNAPSHOT_DEST), os.path.dirname(fw.RECEIPT_PATH)
+        # The helper writes as root on a box; here the test user owns the files: read them as host root.
+        monkeypatch.setattr(sf, "_read_uid_map", lambda: [(0, 0, 4294967295)])
+        monkeypatch.setattr(sf, "_owner_is_host_root", lambda uid, *, canonical_path: _REAL_OWNER(
+            0 if uid == os.getuid() else uid, canonical_path=canonical_path))
+        self.root = tmp_path / "root"
+        radios_fixture.write(self.root, rows)
+        self.applied = None
+
+    def svc(self):
+        return ControllerService(system=_HostFs(self.host).system, paths=Paths(runtime_root=self.root))
+
+    def radios(self, rows):
+        radios_fixture.write(self.root, rows)
+
+    def apply(self, sysx=None, cand=None):
+        """The operator's `sudo bash firewall-apply.sh`: the helper applies `cand` (default: the saved candidate).
+        Returns its rc."""
+        cand = self.svc().firewall_candidate() if cand is None else cand
+        if not os.path.exists(fw.META_DEST):
+            _seed_meta(self.etc)
+        for dest, text in ((fw.HELPER_DEST, fw.helper_source()), (fw.CANDIDATE_DEST, json.dumps(cand))):
+            with open(dest, "w") as f:
+                f.write(text)
+        old = self.applied
+        carried = {}     # the helper carries the transition record while the last apply was transitional
+        if old is not None and self.snapshot().get("transitional") and os.path.exists(fw.TRANSITION_DEST):
+            with open(fw.TRANSITION_DEST) as f:
+                carried = json.load(f)
+        t_allow, t_drop = fh._transition_sets(old, cand, carried)
+        sysx = sysx or _Sys()
+        sysx.preexisting = old is not None
+        sysx.listing = _expected_live_json(cand, transition_allow=t_allow, transition_drop=t_drop)
+        rc = fh.op_apply(sysx, fw.CANDIDATE_DEST, etc_dir=self.etc, run_dir=self.run)
+        if rc == fh.EXIT_OK:
+            self.applied = cand
+        return rc
+
+    def snapshot(self):
+        with open(fw.SNAPSHOT_DEST) as f:
+            return json.load(f)
+
+    def write(self, path, obj, mode=0o644):
+        with open(path, "w") as f:
+            f.write(obj if isinstance(obj, str) else json.dumps(obj, sort_keys=True))
+        os.chmod(path, mode)
+
+
+def _remote_console(lab, bind="0.0.0.0"):
+    cfgmod.save_webserver_config(Paths(runtime_root=lab.root), bind=bind, port=8443, remote_exposed=True,
+                                 allowed_cidrs=["192.168.178.0/24"])
+
+
+# The rendered refusals (FW-HR: exact compares, rule 10)
+NOT_COVERED = "The saved listener is not covered by the applied firewall — apply the firewall, then start."
+
+
+def _apply_cmds(lab):
+    """The commands a start refusal names once the firewall scripts were rendered (the rendered text)."""
+    return [f"sudo bash {lab.root}/config/files/firewall/firewall-apply.sh",
+            "sudo systemctl start lhpc-firewall-check.service", "lhpc webserver apply"]
+
+
+def _box(tmp_path, monkeypatch, rows=(R1, R2), console=True):
+    """r1 + r2 configured (and the console remote), the firewall applied: the box after its hardware's apply."""
+    lab = Lab(tmp_path, monkeypatch, rows)
+    if console:
+        _remote_console(lab)
+    assert lab.apply() == fh.EXIT_OK
+    assert lab.svc()._fw_integration_state() == "present"                 # anchor: every gate below really decides
+    return lab
+
+
+def _start(svc, sid, rid, apply=False):
+    inst, why = instances.copy_of(svc, sid, rid)
+    assert inst is not None, why
+    return svc.start(sid, inst=inst, apply=apply)
+
+
+def _gate(svc, sid, rid, render=False):
+    inst, why = instances.copy_of(svc, sid, rid)
+    assert inst is not None, why
+    return svc.firewall_gate_stack_start(sid, inst=inst, render=render)
+
+
+def _kiss(svc, values, rid="r1"):
+    inst, _why = instances.copy_of(svc, "kiss", rid)
+    cfgmod.update_stack_config(svc._paths, "kiss", values, inst=inst)
+    svc._invalidate_config()
+
+
+def _nginx_stubs(monkeypatch, svc):
+    applied = []
+    monkeypatch.setattr("lhpc.core.webserver.nginx_installed", lambda system: True)
+    monkeypatch.setattr(svc, "_webserver_apply_after_gate",
+                        lambda cfg: (applied.append(1), ActionResult(True, "applied"))[1])
+    return applied
+
+
+def _boot(monkeypatch, svc):
+    """The nginx boot gate with no wait: its summary, and the bind it promoted (None = it kept the remote config)."""
+    promoted = {}
+    monkeypatch.setattr(fw, "BOOT_GATE_WAIT_S", 0)
+    monkeypatch.setattr("lhpc.core.webserver.stage_and_validate",
+                        lambda system, paths, cfg, proxies: (promoted.__setitem__("bind", cfg.bind) or (True, "", "s")))
+    monkeypatch.setattr("lhpc.core.webserver.promote_config", lambda paths: None)
+    r = svc.firewall_boot_gate()
+    assert r.ok, r.summary
+    return r.summary, promoted.get("bind")

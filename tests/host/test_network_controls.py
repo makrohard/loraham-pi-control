@@ -1478,6 +1478,16 @@ def test_a_profile_deleted_since_the_listing_is_no_profile(tmp_path, monkeypatch
     assert not any("AP profile" in d for d in svc.doctor().details)
 
 
+@pytest.mark.parametrize("applied, named", [({"off": True}, False), ({}, True), (None, True)])
+def test_an_ap_is_flagged_only_while_the_applied_firewall_blocks(tmp_path, monkeypatch, applied, named):
+    """Switched off and applied, the firewall drops nothing, so the AP's clients get their address. Switched on
+    again, or with nothing proven to be applied, the missing AP rules are named."""
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch)
+    monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: applied)
+    assert (svc.ap_firewall_gap() is not None) is named
+    assert any("AP profile" in d for d in svc.doctor().details) is named
+
+
 def test_live_ap_rules_not_yet_saved_let_the_switch_go_on_and_get_saved(tmp_path, monkeypatch):
     """round 1 F2: the AP rules are live (the accepted candidate) while the saved intent and the
     whole-firewall status disagree; the AP is usable, so the switch goes on, and the rules are
@@ -1509,7 +1519,6 @@ def test_the_ap_rules_are_live_only_by_the_accepted_candidate_and_a_fresh_verifi
     """round 1 F2: what makes the AP rules live is the candidate the root helper accepted (its
     AP pair) under a fresh, verified receipt for exactly that candidate — not the whole
     firewall's saved-vs-applied state."""
-    import json as _json
     from lhpc.core import firewall as fw
     svc = _svc(tmp_path)
     ap = {"other-cidr": ("wlan0", "192.168.4.0/24"), "ap-off": None}.get(case, ("wlan0", "10.42.0.0/24"))
@@ -1518,9 +1527,8 @@ def test_the_ap_rules_are_live_only_by_the_accepted_candidate_and_a_fresh_verifi
                "intent_hash": "0" * 64 if case == "hash-mismatch" else h}
     monkeypatch.setattr(svc, "_fw_read_receipt", lambda: receipt)
     monkeypatch.setattr(svc, "_fw_receipt_fresh", lambda r: case != "stale")
-    files = {} if case == "unreadable" else {fw.CANDIDATE_DEST: _json.dumps(cand)}
-    monkeypatch.setattr(svc._system.fs, "read_text",
-                        lambda path, n=None: files[path] if path in files else (_ for _ in ()).throw(OSError(path)))
+    files = {} if case == "unreadable" else {fw.SNAPSHOT_DEST: {"candidate": cand}}
+    monkeypatch.setattr("lhpc.core.service_firewall._read_root_json", lambda path, max_bytes: files.get(path))
     assert svc._fw_ap_live("wlan0", "10.42.0.0/24") is live
 
 

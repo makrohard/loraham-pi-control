@@ -36,21 +36,28 @@ BOOT_GATE_WAIT_S = 20
 # trusting it. A controller/helper protocol mismatch is surfaced as "setup/update required" and fails
 # closed.
 from .firewall_helper import (  # noqa: E402,F401
+    ANSWER_END,
     CANDIDATE_SCHEMA,
     MAX_CIDRS,
     MAX_ENDPOINTS,
     MAX_EXTRA_ALLOW,
     MAX_PROXY_INGRESS,
     MAX_SNAPSHOT_BYTES,
+    NOT_NOW,
     PROTOCOL_VERSION,
     _is_int,
     _ports,
     canonical_intent,
     intent_hash,
     model_hash,
+    record_hash,
     validate_candidate,
 )
 from .firewall_helper import _overlap as _scopes_overlap  # noqa: E402,F401
+
+# Released helpers whose receipts and snapshots count like those of the helper this LHPC ships (its
+# `integration_rev`): the one of LHPC 0.16.12 to 0.16.14. It has no request socket.
+COMPATIBLE_HELPER_REVS = ("b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795",)
 
 
 def scope_covers(protector: dict, listener: dict) -> bool:
@@ -92,8 +99,9 @@ def scope_covers(protector: dict, listener: dict) -> bool:
 def firewall_verified(status) -> bool:
     """True when a firewall status (`firewall_status()`) shows the integration installed, the applied
     intent equal to the saved one and the live ruleset verified. Absent, setup required, no receipt,
-    changes pending, live missing and update required are all False, and so is no status at all."""
-    return bool(status and status.get("installed") and status.get("config_ok") and status.get("live_ok"))
+    changes pending, live missing, update required and switched off are all False, and so is no status at all."""
+    return bool(status and status.get("installed") and status.get("config_ok") and status.get("live_ok")
+                and not (status.get("candidate") or {}).get("off"))
 
 
 # --- root artifact renderers (FW-3) ----------------------------------------------------------
@@ -152,13 +160,18 @@ def helper_source() -> str:
 
 def integration_rev() -> str:
     """Full SHA-256 of the packaged helper source — the EXPECTED installed-helper revision. The
-    installed helper stamps its OWN source hash into every receipt/snapshot; the controller requires
-    an exact match before Live can be green, so a stale helper left by an lhpc update reads
+    installed helper stamps its OWN source hash into every receipt/snapshot; Live is green only for
+    this one and the released ones `rev_ok` names, so any other helper left by an lhpc update reads
     'setup/update required' until re-applied. TRAILING newlines are stripped before hashing: the
     apply-script heredoc that installs the helper appends a newline, so the on-disk file differs
     from `helper_source()` by one trailing byte — normalising makes the two sides match while still
     detecting any semantic change to the helper."""
     return hashlib.sha256(helper_source().rstrip("\n").encode("utf-8")).hexdigest()
+
+
+def rev_ok(rev) -> bool:
+    """A receipt or snapshot of the helper this LHPC ships, or of a released one that counts like it."""
+    return rev == integration_rev() or rev in COMPATIBLE_HELPER_REVS
 
 
 def render_loader_unit() -> str:

@@ -27,17 +27,16 @@ def fw_ap_live(svc, iface: str, cidr: str) -> bool:
     is for the candidate it accepted, and that candidate enables exactly this AP. Unrelated
     firewall changes (a saved intent not yet applied, a stale helper revision) do not count
     against the AP, and every unreadable or mismatched piece reads as not live."""
-    import json as _json
-
     from . import firewall as _fw
+    from .service_firewall import _read_root_json
     receipt = svc._fw_read_receipt()
     if not receipt or receipt.get("verdict") != "verified" or not svc._fw_receipt_fresh(receipt):
         return False
     try:
-        accepted = _json.loads(svc._system.fs.read_text(_fw.CANDIDATE_DEST, 256 * 1024) or "")
+        accepted = _read_root_json(_fw.SNAPSHOT_DEST, _fw.MAX_SNAPSHOT_BYTES)["candidate"]
         if _fw.intent_hash(accepted) != receipt.get("intent_hash"):
             return False
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (KeyError, ValueError, TypeError, AttributeError):
         return False
     return accepted.get("ap") == {"enabled": True, "interface": iface, "cidr": cidr}
 

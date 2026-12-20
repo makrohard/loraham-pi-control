@@ -16,6 +16,8 @@ def port_blocked(svc, port) -> bool:
     if want is None:
         return False
     cand = svc._request_memo(("fw-applied-candidate",), svc._fw_applied_candidate)
+    if (cand or {}).get("off"):
+        return False
     rows = [e for e in ((cand or {}).get("endpoints") or ()) if e.get("proto") == "tcp" and _port(e.get("port")) == want]
     return bool(rows) and all(e.get("deny_default") is True and not e.get("selected") and not e.get("allow_cidrs")
                               for e in rows)

@@ -1,0 +1,845 @@
+"""The firewall changes LHPC applies itself (`firewall_auto`): a pass asks the root helper over its socket.
+
+The real controller and the real helper (`op_request`) are joined by a real socket; only the kernel's table, the box's
+TCP listeners and `nginx` are simulated. What the helper refuses by itself is in test_firewall_request.py; here is what
+LHPC asks for and when, what the gates then decide, and what is said when it did not work.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import socket
+import threading
+import time
+import types
+
+import pytest
+
+from firewall_fixture import (
+    R1, R2, R3, Lab, _boot, _gate, _HostFs, _kiss, _nginx_stubs, _Nft, _remote_console, nft_table,
+)
+from lhpc.core import config as cfgmod
+from lhpc.core import firewall as fw
+from lhpc.core import firewall_helper as fh
+from lhpc.core import instances, maintenance
+from lhpc.core import firewall_auto as auto
+from lhpc.core.fw_card import port_blocked
+from lhpc.core.paths import Paths
+from lhpc.core.probes.backends import Listener
+from lhpc.core.services import ControllerService
+
+pytestmark = pytest.mark.safety("firewall-fail-closed")
+
+LONG = 30                      # seconds: bounds a wait for an event that always comes; its end is a failed test
+RELEASED = "b6cc40704d2f330870d503a2ad15985ec341edb6bc39b6a6ed103be27a4b4795"      # the helper of 0.16.12 to 0.16.14
+SSHD_22 = (0, "port 22\nlistenaddress 0.0.0.0:22\nlistenaddress [::]:22\n", "")
+_REAL_ASK = auto.ask
+
+
+def _ssh(source):
+    return [{"name": "SSH", "port": "22", "proto": "tcp", "from": source, "on": True}]
+
+
+class _Kernel(_Nft):
+    """The simulated table with this boot's id and clock, so the controller finds the receipt fresh."""
+    before = staticmethod(lambda argv: None)      # what a test does at one of the helper's commands
+    late = 0.0                                    # seconds the helper gets to a request after it was sent
+
+    def run(self, argv, timeout=30.0, stdin_text=None):
+        return self.before(argv) or super().run(argv, timeout, stdin_text)
+
+    def boot_id(self):
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+
+    def boottime(self):
+        return time.clock_gettime(time.CLOCK_BOOTTIME) + self.late
+
+
+class _AutoBox(Lab):
+    """A box whose apply command ran once, with r1 + r2 and a remote console: the request socket is served."""
+
+    def __init__(self, tmp_path, sockets, monkeypatch):
+        super().__init__(tmp_path, monkeypatch, (R1, R2))
+        self.paths, self.asked, self.done = Paths(runtime_root=self.root), [], threading.Semaphore(0)
+        self.listeners, self._said = [], []
+        self.nft = _Kernel(nft_table(monkeypatch).models)
+        self.nft.sshd = SSHD_22
+        self.dirs = {"etc_dir": self.etc, "run_dir": self.run}
+        monkeypatch.setattr(fw, "REQUEST_SOCKET", str(sockets / "request.sock"))
+        monkeypatch.setattr(ControllerService, "_fw_units_enabled", lambda svc: True)
+        monkeypatch.setattr(fh, "print", self._said.append, raising=False)       # what the unit sends back
+        read = fh.read_request
+
+        def noted(conn, uid):
+            req, why = read(conn, uid)
+            self.asked.append(req)
+            return req, why
+        monkeypatch.setattr(fh, "read_request", noted)
+
+    def svc(self):
+        host = _HostFs(self.host)
+        host.listeners = list(self.listeners)
+        host.paths |= {fw.REQUEST_SOCKET} if os.path.exists(fw.REQUEST_SOCKET) else set()
+        return ControllerService(system=host.system, paths=self.paths)
+
+    def command(self, cand=None):
+        """The apply command: `sudo bash firewall-apply.sh`."""
+        os.makedirs(self.etc, exist_ok=True)
+        cand = self.svc().firewall_candidate() if cand is None else cand
+        for dest, text in ((fw.HELPER_DEST, fw.helper_source()), (fw.CANDIDATE_DEST, json.dumps(cand))):
+            with open(dest, "w") as f:
+                f.write(text)
+        assert fh.op_apply(self.nft, fw.CANDIDATE_DEST, **self.dirs) == fh.EXIT_OK
+
+    def check(self):
+        """The check the box's timer runs every minute."""
+        return fh.op_check(self.nft, **self.dirs)
+
+    @contextlib.contextmanager
+    def serving(self, answer=None):
+        """The socket unit: one `op_request` per connection; or `answer(conn)` in its place."""
+        srv = socket.socket(socket.AF_UNIX)
+        srv.bind(fw.REQUEST_SOCKET)
+        srv.listen()
+
+        def loop():
+            while True:
+                try:
+                    conn, _peer = srv.accept()
+                except OSError:                       # the test is over
+                    return
+                with conn:
+                    if answer:
+                        answer(conn)
+                    else:
+                        self._said.clear()
+                        fh.op_request(self.nft, conn, os.getuid(), **self.dirs)
+                        with contextlib.suppress(OSError):          # its sender may have left
+                            conn.sendall("".join(f"{line}\n" for line in self._said).encode())
+                self.done.release()
+        thread = threading.Thread(target=loop)
+        thread.start()
+        try:
+            yield
+        finally:
+            srv.shutdown(socket.SHUT_RDWR)
+            srv.close()
+            thread.join(LONG)
+            os.unlink(fw.REQUEST_SOCKET)
+
+    def save(self, **firewall):
+        """Saved by somebody else: nothing is asked for by the save itself."""
+        cfgmod.save_firewall_config(self.paths, **firewall)
+
+    def console(self, port):
+        cfgmod.save_webserver_config(self.paths, bind="0.0.0.0", port=port, remote_exposed=True,
+                                     allowed_cidrs=["192.168.178.0/24"])
+
+    def listen(self, *ports, ip="0.0.0.0"):
+        self.listeners = [Listener("ipv4", ip, port, 1) for port in ports]
+
+    def status(self):
+        return self.svc().firewall_status()
+
+    def refusal(self):
+        return self.svc().firewall_auto_refusal()
+
+    def go(self, background=False):
+        self.svc().firewall_auto_pass(background=background)
+
+    def record(self):
+        return json.loads(open(fw.TRANSITION_DEST).read()) if os.path.exists(fw.TRANSITION_DEST) else None
+
+    def off(self):
+        return self.snapshot()["candidate"].get("off", False)
+
+    def blocked(self):
+        return {r["port"] for r in self.snapshot()["model"]["rules"] if r["action"] == "drop" and "port" in r}
+
+
+@pytest.fixture
+def quiet(tmp_path, short_tmp_path, monkeypatch):
+    """The box with nobody at the request socket (a test serves it itself)."""
+    box = _AutoBox(tmp_path, short_tmp_path, monkeypatch)
+    _remote_console(box)
+    box.command()
+    return box
+
+
+@pytest.fixture
+def box(quiet):
+    with quiet.serving():
+        yield quiet
+
+
+def _scopes(svc, rid):
+    """What Meshtastic's start on this radio binds for others to reach."""
+    return svc._fw_prospective_stack_scopes("meshtastic", inst=instances.copy_of(svc, "meshtastic", rid)[0])
+
+
+def _applied(box):
+    st = box.status()
+    return st["config_ok"] and st["live_ok"]
+
+
+# --- the callers' gates ask first ---------------------------------------------------------------------------
+
+def test_a_start_of_a_new_radios_stack_applies_the_firewall_itself(box):
+    box.radios((R1, R2, R3))
+    assert _gate(box.svc(), "meshtastic", "r3") == (True, "", [])                # the plan says it will start
+    assert box.asked == [] and not _applied(box)                                # and asks for nothing
+    assert _gate(box.svc(), "meshtastic", "r3", render=True) == (True, "", [])
+    assert len(box.asked) == 1 and _applied(box)
+    assert _gate(box.svc(), "meshtastic", "r3", render=True)[0] and len(box.asked) == 1       # nothing is owed now
+
+
+def test_without_the_socket_the_start_is_refused_with_the_command(quiet):
+    quiet.radios((R1, R2, R3))
+    for render in (False, True):
+        ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r3", render=render)
+        assert not ok and f"sudo bash {quiet.root}/config/files/firewall/firewall-apply.sh" in cmds
+    assert not (quiet.root / "state" / "locks" / "firewall-auto.lock").exists()       # no pass, no file of one
+
+
+def test_a_webserver_apply_applies_the_firewall_first(box, monkeypatch):
+    box.console(9444)
+    svc = box.svc()
+    applied = _nginx_stubs(monkeypatch, svc)
+    assert svc.webserver_apply().ok and applied == [1]
+    assert _applied(box) and not svc.webserver_apply_pending()
+
+
+def test_a_webserver_apply_for_this_box_only_waits_for_no_helper(box):
+    box.radios((R1, R2, R3))
+    assert box.svc().firewall_gate_activation([])[0] and box.asked == []
+
+
+def test_the_maintenance_pass_finishes_a_deferred_webserver_apply_at_once(quiet, monkeypatch):
+    """Its first task brings the firewall up to date, so the Apply that waited for it goes through in the same pass."""
+    quiet.console(9444)
+    svc = quiet.svc()
+    applied = _nginx_stubs(monkeypatch, svc)
+    assert not svc.webserver_apply().ok and svc.webserver_apply_pending()
+    with quiet.serving():
+        svc = quiet.svc()
+        applied = _nginx_stubs(monkeypatch, svc)
+        out = maintenance.run(svc)
+    assert _applied(quiet) and applied == [1] and not svc.webserver_apply_pending()
+    assert out["firewall"][0] is maintenance.Outcome.OK
+
+
+def test_a_refusal_is_no_failed_maintenance_task(box):
+    box.save(open_ports=[])
+    for _ in range(2):
+        assert maintenance.run(box.svc())["firewall"][0] is maintenance.Outcome.OK
+    assert len(box.asked) == 1 and "it would close SSH (port 22)" in box.refusal()
+
+
+@pytest.mark.parametrize("ask", [lambda svc: _gate(svc, "meshtastic", "r3", render=True),
+                                 lambda svc: svc.firewall_gate_activation([8443])], ids=["start", "webserver apply"])
+def test_the_gates_wait_for_an_automatic_apply_that_is_at_work(box, monkeypatch, ask):
+    """The background applies a new radio; a start of its stack or a webserver apply comes while the helper's journal
+    is on the disk, which alone reads as a half-installed firewall."""
+    box.radios((R1, R2, R3))
+    at_load, let_go = threading.Event(), threading.Event()
+
+    def hold(argv):
+        if argv[:2] == ["nft", "-f"]:
+            at_load.set()
+            assert let_go.wait(LONG)
+    box.nft.before = hold
+    background = threading.Thread(target=box.go, kwargs={"background": True})
+    background.start()
+    assert at_load.wait(LONG)
+    assert box.svc()._fw_integration_state() == "partial"
+
+    def its_turn(_seconds):                                                     # the gate found the pass at work
+        let_go.set()
+        background.join(LONG)
+    monkeypatch.setattr(auto, "time", types.SimpleNamespace(
+        monotonic=lambda: 1000.0, sleep=its_turn, clock_gettime=time.clock_gettime, CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+    assert ask(box.svc()) == (True, "", [])
+    assert let_go.is_set() and len(box.asked) == 1
+
+
+# --- refusals and failures: kept, said, not asked again by the background --------------------------------------
+
+def test_closing_ssh_is_saved_but_not_applied_and_the_reason_is_said(box):
+    before = box.snapshot()
+    r = box.svc().firewall_configure(open_ports=[], confirm_close_ssh=True)
+    why = "it would close SSH (port 22) for 0.0.0.0/0"
+    assert r.ok and box.snapshot() == before and why in box.refusal()
+    assert why in r.details[0] and "firewall-apply.sh" in r.details[1]
+    for render in (False, True):
+        ok, msg, cmds = _gate(box.svc(), "meshtastic", "r2", render=render)
+        assert not ok and why in msg and any("firewall-apply.sh" in c for c in cmds)
+    assert len(box.asked) == 2                                                  # the save and the start, not its plan
+    box.command()
+    assert _applied(box) and box.refusal() == "" and _gate(box.svc(), "meshtastic", "r2")[0]
+
+
+def test_the_background_asks_once_for_refused_settings_and_a_start_asks_again(box):
+    box.save(open_ports=[])
+    for _ in range(3):
+        box.go(background=True)
+    assert len(box.asked) == 1
+    box.go()
+    assert len(box.asked) == 2
+    box.save(open_ports=_ssh("anywhere"))
+    box.radios((R1, R2, R3))                                                    # other settings: a new question
+    box.go(background=True)
+    assert len(box.asked) == 3 and _applied(box)
+    assert not (box.root / "state" / "firewall-auto.json").exists()             # an old reason holds back no later ask
+
+
+def test_a_refused_webserver_apply_says_why(box, monkeypatch):
+    box.save(open_ports=[])
+    box.console(9444)
+    svc = box.svc()
+    _nginx_stubs(monkeypatch, svc)
+    r = svc.webserver_apply()
+    assert not r.ok and "it would close SSH (port 22)" in r.summary and svc.webserver_apply_pending()
+
+
+@pytest.mark.parametrize("at, answer, why", [
+    (["nft", "-c", "-f"], (1, "", "kernel says no"), "kernel says no"),
+    (["nft", "-f"], (1, "", "no memory"), "apply failed at")], ids=["rules refused", "load rolled back"])
+def test_a_failed_apply_is_kept_like_a_refusal(box, at, answer, why):
+    before = box.snapshot()
+    box.radios((R1, R2, R3))
+    failed = []
+
+    def fail(argv):                               # the first load only: the way back to the old rules works
+        if argv[:len(at)] == at and not failed:
+            failed.append(1)
+            return answer
+    box.nft.before = fail
+    for _ in range(3):
+        box.go(background=True)
+    assert len(box.asked) == 1 and why in box.refusal()
+    assert box.check() == fh.EXIT_OK and box.snapshot() == before and not box.status()["config_ok"]
+    box.go(background=True)                                                    # the minute's check is no new question
+    assert len(box.asked) == 1 and why in box.refusal()
+    box.go()
+    assert _applied(box) and box.refusal() == ""
+
+
+def test_a_late_helper_is_no_refusal(box):
+    box.radios((R1, R2, R3))
+    box.nft.late = 20.0
+    box.go(background=True)
+    assert len(box.asked) == 1 and not _applied(box) and box.refusal() == ""
+    box.nft.late = 0.0
+    box.go(background=True)
+    assert len(box.asked) == 2 and _applied(box)
+
+
+@pytest.mark.parametrize("about_now", fh.NOT_NOW)
+def test_an_answer_about_this_moment_is_no_refusal(quiet, about_now):
+    """The helper is busy, or could not read the request: the same settings are asked for again."""
+    quiet.radios((R1, R2, R3))
+
+    def answer(conn):
+        conn.makefile("rb").read()
+        conn.sendall(f"{about_now}another firewall operation is running\n{fh.ANSWER_END}\n".encode())
+    with quiet.serving(answer):
+        quiet.go(background=True)
+    assert not _applied(quiet) and quiet.refusal() == ""
+    with quiet.serving():
+        quiet.go(background=True)
+    assert _applied(quiet)
+
+
+def test_a_start_is_refused_when_the_helper_does_not_answer(quiet):
+    """The dry run could only say that the start would ask; the start itself goes by what is applied."""
+    quiet.radios((R1, R2, R3))
+    with quiet.serving(lambda conn: conn.makefile("rb").read()):
+        assert _gate(quiet.svc(), "meshtastic", "r3")[0]
+        assert not _gate(quiet.svc(), "meshtastic", "r3", render=True)[0]
+
+
+def test_a_very_long_answer_is_kept_in_part_and_silence_does_not_replace_it(quiet):
+    quiet.radios((R1, R2, R3))
+
+    def answer(conn):
+        conn.makefile("rb").read()
+        conn.sendall(b"too wide " * 2000 + f"\n{fw.ANSWER_END}\n".encode())
+    with quiet.serving(answer):
+        quiet.go()
+    assert quiet.refusal() == ("too wide " * 2000)[:500]
+    with quiet.serving(lambda conn: conn.makefile("rb").read()):
+        quiet.go()
+    assert quiet.refusal() == ("too wide " * 2000)[:500]
+
+
+@pytest.mark.parametrize("ends", [False, True], ids=["falls silent", "hangs up"])
+@pytest.mark.parametrize("part", [b"", b"it would", b"candidate rejected:\n"])
+def test_no_answer_or_half_of_one_is_no_refusal(quiet, monkeypatch, part, ends):
+    quiet.radios((R1, R2, R3))
+    over, heard = threading.Event(), []
+
+    def answer(conn):
+        heard.append(conn.makefile("rb").read())                                # else the end is a reset, not an end
+        conn.sendall(part)
+        if not ends:
+            assert over.wait(LONG)
+    with monkeypatch.context() as short, quiet.serving(answer):
+        if not ends:
+            short.setattr(auto, "_ANSWER_WAIT_S", 0.2)                          # the wait for the answer runs out
+        quiet.go(background=True)
+        over.set()
+    assert len(heard) == 1 and not _applied(quiet) and quiet.refusal() == ""
+    with quiet.serving():
+        quiet.go(background=True)
+    assert _applied(quiet)
+
+
+def test_an_answer_that_never_ends_is_given_up_in_time(quiet, monkeypatch):
+    """A helper that keeps sending a little does not stretch the wait: every byte counts against the one bound."""
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(auto, "time", types.SimpleNamespace(
+        monotonic=lambda: float(next(ticks)), clock_gettime=time.clock_gettime, CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+
+    def drip(conn):
+        with contextlib.suppress(OSError):
+            while True:
+                conn.sendall(b"x")
+    with quiet.serving(drip):
+        assert auto.ask({"cleanup": ""}, wait_s=15.0) == ""
+    assert next(ticks) <= 17
+
+
+def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
+    before, loaded = box.snapshot(), box.nft.loaded
+    box.radios((R1, R2, R3))
+    box.nft.loaded = None                                                       # somebody removed the table
+    for _ in range(2):
+        box.go()
+    assert box.snapshot() == before and box.nft.loaded is None
+    assert "the live rules are not the ones applied last" in box.refusal()
+    box.check()
+    asked = len(box.asked)
+    box.go(background=True)                                                    # the check says so too: not asked again
+    assert len(box.asked) == asked
+    box.nft.loaded = loaded                                                    # the applied rules are back
+    box.check()
+    box.go(background=True)
+    assert _applied(box) and box.refusal() == ""
+
+
+def test_a_drift_with_nothing_saved_asks_for_nothing(box):
+    box.nft.loaded = None
+    box.check()
+    box.go()
+    assert box.asked == [] and box.status()["reason"] == "unverified"
+
+
+def test_a_drift_with_kept_rules_left_asks_for_no_cleanup(box):
+    """Nothing listens on the old port any more, but the rules are not proven live: the check or the command first."""
+    box.console(9443)
+    box.go()
+    assert box.status()["transitional"]
+    box.nft.loaded = None
+    box.check()
+    box.go()
+    assert len(box.asked) == 1 and box.record() and box.status()["reason"] == "unverified"
+
+
+def test_settings_the_firewall_cannot_be_built_from_are_not_asked_for(box, monkeypatch):
+    def broken(svc, **kw):
+        raise ValueError("no such mode")
+    monkeypatch.setattr(ControllerService, "firewall_candidate", broken)
+    box.go()
+    assert box.asked == [] and box.refusal() == ""
+
+
+@pytest.mark.parametrize("name", ["firewall-auto.json", "locks/firewall-auto.lock"])
+def test_a_file_of_its_own_that_cannot_be_written_breaks_no_save(box, name):
+    (box.root / "state" / name).mkdir(parents=True)
+    assert box.svc().firewall_configure(open_ports=[], confirm_close_ssh=True).ok
+    assert not _applied(box)
+
+
+# --- one pass at a time, and what comes too late ----------------------------------------------------------------
+
+def test_a_pass_that_read_older_settings_never_undoes_a_later_save(box, monkeypatch):
+    """The first pass has read "off" and is about to ask; "on" is saved and wants its own pass meanwhile."""
+    at_ask, let_go = threading.Event(), threading.Event()
+
+    def ask(request, **kw):
+        if request["candidate"].get("off"):
+            at_ask.set()
+            assert let_go.wait(LONG)
+        return _REAL_ASK(request, **kw)
+    monkeypatch.setattr(auto, "ask", ask)
+    box.save(enabled=False)
+    first = threading.Thread(target=box.go)
+    first.start()
+    assert at_ask.wait(LONG)
+    box.save(enabled=True, open_ports=_ssh("anywhere"))
+
+    def its_turn(_seconds):
+        let_go.set()
+        first.join(LONG)
+    monkeypatch.setattr(auto, "time", types.SimpleNamespace(
+        monotonic=lambda: 1000.0, sleep=its_turn, clock_gettime=time.clock_gettime, CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+    box.go()
+    assert [r["candidate"].get("off", False) for r in box.asked] == [True, False]
+    assert _applied(box) and not box.off()
+
+
+def test_a_pass_reads_settings_saved_since_its_program_last_did(box):
+    svc = box.svc()
+    assert svc.config().firewall.enabled
+    box.save(enabled=False)
+    svc.firewall_auto_pass()
+    assert box.off()
+
+
+def test_a_pass_gives_up_its_turn_while_there_is_still_time_for_a_request(box, monkeypatch, fake_clock):
+    box.radios((R1, R2, R3))
+    monkeypatch.setattr(auto, "time", types.SimpleNamespace(
+        monotonic=fake_clock.monotonic, sleep=fake_clock.sleep, clock_gettime=time.clock_gettime,
+        CLOCK_BOOTTIME=time.CLOCK_BOOTTIME))
+    lock, began = box.root / "state" / "locks" / "firewall-auto.lock", fake_clock.now
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        box.go()
+    assert box.asked == [] and fake_clock.now - began == pytest.approx(9.0, abs=0.2)        # 6 of the 15 s are left
+    box.go()
+    assert len(box.asked) == 1 and _applied(box)
+
+
+def test_time_spent_waiting_for_its_turn_is_taken_from_the_requests(box, monkeypatch, fake_clock):
+    """The whole pass ends in 15 s: after 5 s in the queue the helper gets 10."""
+    waits = []
+    monkeypatch.setattr(auto, "ask", lambda request, wait_s: waits.append(wait_s) or "")
+    box.radios((R1, R2, R3))
+    began, lock = fake_clock.now, box.root / "state" / "locks" / "firewall-auto.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+
+        def sleep(seconds):
+            fake_clock.sleep(seconds)
+            if fake_clock.now - began >= 5.0:
+                fcntl.flock(held, fcntl.LOCK_UN)
+        monkeypatch.setattr(auto, "time", types.SimpleNamespace(monotonic=fake_clock.monotonic, sleep=sleep))
+        box.go()
+    assert waits == [pytest.approx(10.0, abs=0.2)]
+
+
+def test_a_request_leaves_the_helper_time_for_its_work(box):
+    box.radios((R1, R2, R3))
+    began = time.clock_gettime(time.CLOCK_BOOTTIME)
+    box.go()
+    ended = time.clock_gettime(time.CLOCK_BOOTTIME)
+    assert 12.0 - (ended - began) <= box.asked[0]["until"] - began <= 12.0 + (ended - began)     # 3 s before 15
+
+
+def test_an_off_nobody_waits_for_any_longer_changes_nothing(box):
+    """SSH only from home: "Off" reaches the helper after its sender gave up and "On" was saved again."""
+    assert box.svc().firewall_configure(open_ports=_ssh("home")).ok
+    box.command()
+    before = box.snapshot()
+    box.save(enabled=False)
+    box.nft.late = 20.0
+    box.go()
+    assert box.asked[-1]["candidate"]["off"] is True and box.snapshot() == before
+    box.save(enabled=True)
+    box.nft.late = 0.0
+    box.go(background=True)
+    assert _applied(box) and not box.off()                                     # still on, no command needed
+
+
+@pytest.mark.parametrize("source, still_off", [("home", True), ("anywhere", False)])
+def test_an_off_still_at_work_when_its_sender_gives_up(box, monkeypatch, source, still_off):
+    """"Off" began in time and is held at its load; its sender's wait ends, "On" is saved, then the load goes on."""
+    box.save(open_ports=_ssh(source))
+    box.command()
+    at_load, let_go = threading.Event(), threading.Event()
+
+    def hold(argv):
+        if argv[:2] == ["nft", "-f"] and not at_load.is_set():
+            at_load.set()
+            assert let_go.wait(LONG)
+    box.nft.before = hold
+    box.nft.late = -20.0                                                       # in time, however slow this machine is
+    box.save(enabled=False)
+    with monkeypatch.context() as short:
+        short.setattr(auto, "_ANSWER_WAIT_S", 0.2)                              # the sender's wait runs out
+        box.go()
+    assert at_load.wait(LONG)
+    box.save(enabled=True)
+    box.go()
+    assert len(box.asked) == 1 and not _applied(box)                           # the helper is at work: nothing is asked
+    box.nft.late = 0.0
+    let_go.set()
+    assert box.done.acquire(timeout=LONG) and box.off()
+    st = box.status()
+    assert (st["reason"], "Still off" in st["line"]) == ("changes-pending", True)
+    box.go(background=True)
+    if still_off:
+        assert box.off() and "Still off" in box.status()["line"] and "it would close SSH (port 22)" in box.refusal()
+        box.command()
+    assert _applied(box) and not box.off() and box.refusal() == ""
+
+
+# --- the end of a transition ----------------------------------------------------------------------------------
+
+def test_a_moved_console_port_stays_open_until_nothing_listens_there(box):
+    box.console(9444)
+    box.listen(8443)
+    for _ in range(2):
+        box.go(background=True)
+    assert box.snapshot()["transitional"] and len(box.asked) == 1
+    box.listen()
+    box.go(background=True)
+    assert not box.snapshot()["transitional"] and list(box.asked[-1]) == ["cleanup", "until"]
+
+
+@pytest.mark.parametrize("change", [{"kiss_port": "9002"}, {"kiss_host": "127.0.0.1"}])
+def test_a_blocked_port_stays_blocked_while_its_program_still_runs_there(box, change):
+    """Compatibility mode: the kept drop rule is all that protects a program on its old address."""
+    _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "9001"})
+    assert box.svc().firewall_configure(mode="compatibility").ok and 9001 in box.blocked()
+    _kiss(box.svc(), change)
+    box.listen(9001)
+    for _ in range(3):
+        box.go()
+    assert 9001 in box.blocked() and all("candidate" in r for r in box.asked)
+    box.listen(9001, ip="127.0.0.1")                                           # nobody else reaches that one
+    box.go()
+    assert 9001 not in box.blocked() and not box.snapshot()["transitional"]
+
+
+def test_off_and_on_again_keeps_a_port_blocked_while_its_program_still_runs_there(box):
+    _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "9001"})
+    assert box.svc().firewall_configure(mode="compatibility").ok
+    box.listen(9001)
+    _kiss(box.svc(), {"kiss_port": "9002"})
+    assert box.svc().firewall_configure(enabled=False).ok
+    box.go()
+    st = box.status()
+    assert not box.blocked() and (st["reason"], st["transitional"]) == ("off", True)
+    assert box.svc().firewall_configure(enabled=True).ok
+    box.go()
+    assert 9001 in box.blocked()
+    box.listen()
+    box.go()
+    assert 9001 not in box.blocked()
+
+
+@pytest.mark.parametrize("record, probe_fails", [
+    ({"old_allow": [], "old_drop": [{"proto": "udp", "port": 5000}]}, False),
+    ({"old_allow": [], "old_drop": [{"proto": "tcp", "port": 5000}]}, True),
+    ({"old_allow": []}, False), (None, False)], ids=["udp", "no socket table", "half a record", "no record"])
+def test_a_kept_port_that_cannot_be_looked_up_counts_as_in_use(box, record, probe_fails):
+    svc = box.svc()
+    assert auto._kept_ports_in_use(svc, {"old_allow": [], "old_drop": [{"proto": "tcp", "port": 5000}]}) is False
+    if probe_fails:
+        def unreadable():
+            raise OSError("no /proc")
+        svc._system = types.SimpleNamespace(procfs=types.SimpleNamespace(tcp_listeners=unreadable))
+    assert auto._kept_ports_in_use(svc, record) is True
+
+
+def test_a_cleanup_never_ends_a_transition_it_did_not_look_at(box, monkeypatch):
+    """The command applies again between the read of the record and the look at its ports."""
+    box.console(9444)
+    box.listen(8443)
+    box.go()
+    first = box.record()
+    look = auto._kept_ports_in_use
+
+    def meanwhile(svc, record):
+        if record == first:
+            box.console(9555)
+            box.command()
+        return look(svc, record)
+    monkeypatch.setattr(auto, "_kept_ports_in_use", meanwhile)
+    box.listen()
+    box.go()
+    assert list(box.asked[-1]) == ["cleanup", "until"] and box.snapshot()["transitional"]
+    assert box.record() not in (None, first) and box.refusal() == ""           # the next look is for the new record
+    box.go()
+    assert not box.snapshot()["transitional"]
+
+
+def test_while_off_a_cleanup_is_only_for_the_record_it_was_asked_for(box):
+    """Two transitions with the same live rules: the hash of the rules would not tell them apart."""
+    _kiss(box.svc(), {"kiss_host": "0.0.0.0", "kiss_port": "9001"})
+    assert box.svc().firewall_configure(mode="compatibility").ok
+    box.listen(9001, 9002)
+    assert box.svc().firewall_configure(enabled=False).ok
+    _kiss(box.svc(), {"kiss_port": "9002"})
+    box.go()
+    first, first_rules = box.record(), box.snapshot()["model_hash"]
+    _kiss(box.svc(), {"kiss_port": "9003"})
+    box.go()
+    second = box.record()
+    assert first != second and box.snapshot()["model_hash"] == first_rules
+    assert auto.ask({"cleanup": fw.record_hash(first)}).startswith(fw.NOT_NOW[0])  # rule-10: the fixed text both sides tell a "not now" answer by
+    assert box.record() == second
+    assert auto.ask({"cleanup": fw.record_hash(second)}).split()[0] == "applied" and box.record() is None
+
+
+def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
+    """The old console port was also the port SSH listens on now: the kept rule lets SSH in."""
+    box.console(9444)
+    box.listen(8443)
+    box.go()
+    box.listen()
+    box.nft.sshd = (0, "port 8443\nlistenaddress 0.0.0.0:8443\n", "")
+    for _ in range(3):
+        box.go(background=True)
+    assert len(box.asked) == 2 and "it would close SSH (port 8443)" in box.refusal()
+    assert _applied(box) and _gate(box.svc(), "meshtastic", "r2")[0]            # the settings are applied
+    assert auto.refusal_note(box.svc(), box.status()) == ""                       # no start waits for a cleanup
+    box.nft.sshd = SSHD_22
+    box.go()
+    assert not box.snapshot()["transitional"] and box.refusal() == ""
+
+
+# --- the helper of a released LHPC, and any other ---------------------------------------------------------------
+
+def test_a_box_that_did_not_run_the_command_since_the_update_works_as_before(quiet, monkeypatch):
+    monkeypatch.setattr(fh, "integration_rev", lambda: RELEASED)
+    quiet.command()
+    svc = quiet.svc()
+    st = svc.firewall_status()
+    assert (st["reason"], st["live_ok"], st["helper_stale"]) == ("active", True, False)
+    assert svc.firewall_reapply_notice(st) is None and not svc.firewall_auto_ready()
+    assert _gate(svc, "meshtastic", "r2")[0] and _boot(monkeypatch, svc)[1] is None        # the remote console stays
+    quiet.radios((R1, R2, R3))
+    ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r3", render=True)
+    assert not ok and any("firewall-apply.sh" in c for c in cmds)
+    assert _gate(quiet.svc(), "meshtastic", "r2", render=True)[0]               # its rows are applied
+
+
+def test_an_unknown_helper_is_not_trusted_and_not_asked(box, monkeypatch):
+    with monkeypatch.context() as other:
+        other.setattr(fh, "integration_rev", lambda: "0" * 64)
+        box.command()
+    svc = box.svc()
+    st = svc.firewall_status()
+    assert (st["reason"], st["live_ok"], st["helper_stale"]) == ("update-required", False, True)
+    assert svc.firewall_reapply_notice(st) and _boot(monkeypatch, svc)[1] == "127.0.0.1"
+    assert not _gate(box.svc(), "meshtastic", "r2", render=True)[0]
+    box.radios((R1, R2, R3))
+    box.go()
+    assert box.asked == [] and not box.svc().firewall_auto_ready()
+
+
+@pytest.mark.parametrize("gone", ["HELPER_DEST", "JOURNAL_DEST", "RECEIPT_PATH"])
+def test_an_incomplete_install_or_one_without_a_receipt_is_not_asked(box, gone):
+    """A file the command installed is missing, an apply was interrupted (its journal is there) or no receipt of this
+    boot exists: that is the command's to repair, the socket is left alone and nothing raises."""
+    if gone == "JOURNAL_DEST":
+        box.write(fw.JOURNAL_DEST, {})
+    else:
+        os.unlink(getattr(fw, gone))
+    box.radios((R1, R2, R3))
+    box.go()
+    assert box.asked == [] and not box.svc().firewall_auto_ready()
+
+
+# --- off ----------------------------------------------------------------------------------------------------
+
+def test_off_blocks_nothing_and_says_so(box):
+    svc = box.svc()
+    dropped = next(e for e in svc.firewall_candidate()["endpoints"] if e["deny_default"])
+    port = {"proto": "tcp", "family": "ipv4", "addr": "*", "port": dropped["port"]}
+    assert svc.firewall_containment([port]) == "denied" and port_blocked(svc, port["port"])
+    assert svc.firewall_configure(enabled=False).ok
+    svc = box.svc()
+    st = svc.firewall_status()
+    assert (st["reason"], st["level"], st["config_ok"], st["live_ok"]) == ("off", "warn", True, True)
+    assert box.snapshot()["model"]["chain"]["policy"] == "accept"
+    assert svc.firewall_containment([port], st) == "unknown" and not fw.firewall_verified(st)
+    assert not port_blocked(svc, port["port"])
+    asked = len(box.asked)
+    box.radios((R1, R2, R3))                                                   # off: a new port waits for nothing
+    scopes = _scopes(box.svc(), "r3")
+    assert scopes and box.svc()._fw_gate_decision(listeners=scopes) == "" and len(box.asked) == asked
+
+
+def test_off_waits_for_its_apply_like_any_change(quiet):
+    quiet.save(enabled=False)
+    ok, _msg, cmds = _gate(quiet.svc(), "meshtastic", "r2")
+    assert not ok and any("firewall-apply.sh" in c for c in cmds)
+    assert quiet.status()["reason"] == "changes-pending" and "off" not in quiet.status()["line"].lower()
+
+
+def test_the_command_of_a_save_applies_the_switch_it_saved(quiet):
+    """Nobody at the socket: the printed script carries the settings, so it has to hold the new switch."""
+    script = quiet.root / "config/files/firewall/firewall-apply.sh"
+    for enabled in (False, True):
+        for change in ({"enabled": enabled}, {"mode": "compatibility"}):        # another setting keeps the switch
+            assert quiet.svc().firewall_configure(**change).ok
+            assert ('"off":true' in script.read_text().replace(" ", "")) is not enabled
+
+
+def test_switching_on_again_is_applied_before_a_start_goes_on(quiet):
+    """Off is applied and "on" is saved: what the firewall lets in while off does not count for a start."""
+    quiet.save(enabled=False)
+    quiet.command()
+    assert _gate(quiet.svc(), "meshtastic", "r2")[0]
+    quiet.save(enabled=True)
+    assert not _gate(quiet.svc(), "meshtastic", "r2")[0]
+
+
+def test_still_off_is_said_only_while_the_check_confirms_it(box):
+    box.save(enabled=False)
+    box.go()
+    box.save(enabled=True)
+    assert "Still off" in box.status()["line"]
+    box.nft.loaded = None
+    box.check()
+    assert box.status()["reason"] == "changes-pending" and "Still off" not in box.status()["line"]
+
+
+def test_other_settings_saved_while_off_do_not_switch_it_on(box):
+    assert box.svc().firewall_configure(enabled=False).ok and box.off()
+    assert box.svc().firewall_configure(mode="compatibility").ok
+    assert box.off() and box.svc().config().firewall.enabled is False
+    assert box.svc().firewall_configure(recommended=True).ok
+    assert _applied(box) and not box.off() and box.svc().config().firewall.enabled is True
+
+
+@pytest.mark.parametrize("text, enabled, said", [
+    ("", True, 0), ("enabled = false\n", False, 0), ("enabled = true\n", True, 0), ('enabled = "false"\n', True, 1),
+    ("enabled = 0\n", True, 1)])
+def test_only_a_real_false_switches_off(quiet, text, enabled, said):
+    (quiet.root / "config" / "local.toml").write_text("[firewall]\n" + text)
+    cfg = quiet.svc().config()
+    assert cfg.firewall.enabled is enabled and sum("enabled" in d for d in cfg.diagnostics) == said
+
+
+def test_the_access_points_rules_count_as_live_after_an_automatic_apply(box):
+    """The helper's accepted settings say so: the candidate file is the command's, and stays as it was."""
+    with open(fw.CANDIDATE_DEST) as f:
+        before = f.read()
+    assert box.svc().firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    assert box.svc()._fw_ap_live("wlan0", "10.42.0.0/24")
+    with open(fw.CANDIDATE_DEST) as f:
+        assert f.read() == before
+
+
+# --- the plan of a start promises only what the start will do -----------------------------------------------------
+
+def test_the_plan_of_a_start_refuses_what_the_saved_settings_do_not_allow(box):
+    box.radios((R1, R2, R3))
+    svc = box.svc()
+    st = svc.firewall_status()
+    scope = _scopes(svc, "r3")[0]
+    assert svc._fw_start_would_apply(st, [scope])
+    assert not svc._fw_start_would_apply(st, [{**scope, "port": 1}])            # no row for it, before and after
+    assert not svc._fw_start_would_apply({**st, "candidate": None, "intent_hash": ""}, [scope])     # no settings to ask
+    off = {**st, "candidate": {**st["candidate"], "off": True}}
+    assert svc._fw_start_would_apply(off, [{**scope, "port": 1}])               # switched off: needs no row
+    assert not svc._fw_start_would_apply({**st, "config_ok": True}, [scope])    # nothing would be asked for

@@ -3176,6 +3176,16 @@ def test_narrowing_refused_on_stale_or_foreign_receipt(tmp_path, monkeypatch):
         assert not svc.firewall_gate_activation({8445})[0]
 
 
+def test_narrowing_allowed_under_a_released_helper(tmp_path, monkeypatch):
+    """After an update the box still runs the released helper: its receipt proves the applied rules as well."""
+    from lhpc.core import firewall as fw
+    svc, applied = _narrowing_env(tmp_path, monkeypatch)
+    _listeners(monkeypatch, ["0.0.0.0"])
+    receipt = {"verdict": "verified", "integration_rev": fw.COMPATIBLE_HELPER_REVS[0], "intent_hash": applied}
+    monkeypatch.setattr(type(svc), "_fw_read_receipt", lambda self, path=None: receipt)
+    assert svc.firewall_gate_activation({8445})[0]
+
+
 def test_narrowing_refused_when_the_previous_bind_is_unknown_or_ambiguous(tmp_path, monkeypatch):
     """The previous console bind comes from the LIVE listener, because the saved bind is already
     loopback. No listener, or more than one, means it cannot be reconstructed — refuse."""

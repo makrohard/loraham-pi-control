@@ -34,6 +34,7 @@ runtime root: present (<tmp>/rt)
   configured sources: 2 present
   dependencies: all declared system/build prerequisites satisfied
   (not executed by LHPC — run it yourself)
+  maintenance firewall: ok at 2026-12-01T10:00:00Z
   maintenance deferred-apply: ok at 2026-12-01T10:00:00Z
   maintenance crl-refresh: ok at 2026-12-01T10:00:00Z
   maintenance clock-normalise: ok at 2026-12-01T10:00:00Z
@@ -88,6 +89,7 @@ runtime root: present (<tmp>/rt)
     | run yourself: lhpc install alpha --yes
   meshtastic: installed, unproven since the daemon changed (re-pair it)
  !maintenance crl-refresh: FAILED at 2026-12-01T10:00:00Z — disk full
+  maintenance firewall: ok at 2026-12-01T10:00:00Z
   maintenance deferred-apply: ok at 2026-12-01T10:00:00Z
   maintenance clock-normalise: ok at 2026-12-01T10:00:00Z
   maintenance start-logs: ok at 2026-12-01T10:00:00Z

@@ -183,7 +183,7 @@ class NetworkOpsMixin:
     def ap_firewall_gap(self) -> dict | None:
         """The AP profile is served by NM (`ipv4.method shared`: DHCP + DNS on the box) but
         the managed firewall's AP rules do not cover it, so secure-default drops its clients'
-        DHCP/DNS — a visible AP nobody can join. None when there is no managed firewall, no
+        DHCP/DNS — a visible AP nobody can join. None when there is no managed firewall or it is off, no
         lhpc-ap profile, a non-shared profile, or AP rules for exactly this interface + subnet
         that are both saved and live. Else {interface, cidr, saved, live, line, commands}; an
         interface or subnet the profile does not name stays "" (no guessed wlan0), and a profile
@@ -191,6 +191,8 @@ class NetworkOpsMixin:
         "no such connection" (exit 10) means it was deleted since the listing: no profile."""
         if not self._fw_integration_present() or not self.network_supported():
             return None
+        if (self._fw_applied_candidate() or {}).get("off"):
+            return None                             # switched off: nothing is dropped
         rc, out, _err = self._nmcli(["-g", "connection.interface-name,ipv4.method,ipv4.addresses",
                                      "connection", "show", self.AP_PROFILE])
         if rc == 10:                                # nmcli: no such connection — the profile is gone

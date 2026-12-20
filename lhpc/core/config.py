@@ -569,6 +569,7 @@ class FirewallConfig:
     them once. Persisted as flat scalars (comma-joined lists, JSON rows) like the other sections."""
 
     mode: str = "secure-default"
+    enabled: bool = True             # False: LHPC's table lets everything in
     allow_endpoints: tuple = ()
     ssh_ports: tuple = ()
     ap_enabled: bool = False
@@ -796,6 +797,12 @@ def _parse_firewall(merged: dict, diagnostics: list) -> FirewallConfig:
             diagnostics.append(f"invalid [firewall] mode {mode!r}; using secure-default")
         mode = "secure-default"
 
+    # Only a real `false` switches off: a mistyped value must not take the protection away.
+    enabled = raw.get("enabled", True)
+    if not isinstance(enabled, bool):
+        diagnostics.append(f"ignored non-boolean [firewall] enabled {enabled!r}; the firewall stays on")
+        enabled = True
+
     def _csv(key):
         v = raw.get(key, "")
         if isinstance(v, (list, tuple)):
@@ -848,7 +855,7 @@ def _parse_firewall(merged: dict, diagnostics: list) -> FirewallConfig:
                 names.add(n["name"].lower())
                 rows.append(n)
         rows = tuple(rows)
-    return FirewallConfig(mode=mode, allow_endpoints=_csv("allow_endpoints"),
+    return FirewallConfig(mode=mode, enabled=enabled, allow_endpoints=_csv("allow_endpoints"),
                           ssh_ports=tuple(ssh), ap_enabled=ap_en,
                           ap_interface=str(raw.get("ap_interface", "")),
                           ap_cidr=str(raw.get("ap_cidr", "")), extra_allow=extra, open_ports=rows)
@@ -1635,7 +1642,7 @@ def save_webserver_config(paths: Paths, *, bind=None, port=None, access_mode=Non
         return _write()
 
 
-def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, open_ports=None,
+def save_firewall_config(paths: Paths, *, mode=None, enabled=None, allow_endpoints=None, open_ports=None,
                          ap_enabled=None, ap_interface=None, ap_cidr=None, hold_lock=True) -> Path:
     """Persist `[firewall]` intent to local.toml (flat scalars; lists comma-joined). AP is
     only meaningfully enabled when interface + cidr are both present (the parser re-checks).
@@ -1647,6 +1654,8 @@ def save_firewall_config(paths: Paths, *, mode=None, allow_endpoints=None, open_
         if mode not in FIREWALL_MODES:
             raise ConfigError(f"invalid firewall mode {mode!r}")
         patch["mode"] = mode
+    if enabled is not None:
+        patch["enabled"] = bool(enabled)
     if allow_endpoints is not None:
         patch["allow_endpoints"] = ",".join(dict.fromkeys(
             str(e).strip() for e in allow_endpoints if str(e).strip()))

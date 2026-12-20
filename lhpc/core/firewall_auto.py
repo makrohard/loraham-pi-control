@@ -1,0 +1,139 @@
+"""The firewall changes LHPC applies itself: one request to the root helper's socket, which the apply command
+installs. The helper checks everything again and refuses what would close SSH. Whether a request worked is read
+from the receipt, as after the command; without the socket, or after a refusal, the command is the way."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import socket
+import time
+
+from . import firewall as _fw
+from . import runtime_fs
+from .paths import PathContainmentError
+
+_ANSWER_WAIT_S = 15.0      # the helper waits up to 10 s for its lock; nginx gives a web request 60 s
+_WORK_S = 3.0              # the part of it kept for the helper's work after its last look at the clock
+_REFUSED = ("state", "firewall-auto.json")
+_DRIFT = "the live rules are not the ones applied last"          # the helper's answer to rules somebody changed
+
+
+def ask(request, path=None, wait_s=_ANSWER_WAIT_S) -> str:
+    """Send one request, {"candidate": ...} or {"cleanup": <hash of the transition record it is for>}; the
+    helper's answer, "" when there was none or only a part. After `until` the helper does not begin to apply it."""
+    end, out = time.monotonic() + wait_s, b""
+
+    def left():
+        rest = end - time.monotonic()
+        if rest <= 0:                              # also for a helper that keeps sending a little
+            raise TimeoutError
+        return rest
+    request = {**request, "until": time.clock_gettime(time.CLOCK_BOOTTIME) + wait_s - _WORK_S}
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(left())
+            s.connect(path or _fw.REQUEST_SOCKET)
+            s.settimeout(left())
+            s.sendall(json.dumps(request).encode("utf-8"))
+            s.shutdown(socket.SHUT_WR)
+            while len(out) < 65536:
+                s.settimeout(left())
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                out += chunk
+    except OSError:
+        return ""
+    text, whole, _rest = out.decode("utf-8", "replace").rpartition(_fw.ANSWER_END)
+    return text.strip() if whole else ""
+
+
+def ready(svc) -> bool:
+    """LHPC can ask: the request socket is there, the integration complete, its helper the one LHPC ships."""
+    receipt = svc._fw_read_receipt()
+    return (svc._system.fs.exists(_fw.REQUEST_SOCKET) and svc._fw_integration_present()
+            and receipt is not None and receipt["integration_rev"] == _fw.integration_rev())
+
+
+def refusal(svc, st=None) -> str:
+    """Why the helper did not do what the status `st` still needs, "" when it needs nothing or no answer is kept.
+    `st` reuses a status the caller already read."""
+    st = svc.firewall_status() if st is None else st
+    if st.get("config_ok") and st.get("live_ok"):
+        key = _fw.record_hash(svc._fw_transition())
+    else:
+        key = st.get("intent_hash")
+    try:
+        rec = json.loads(runtime_fs.read_text_regular(svc._paths, svc._paths.under(*_REFUSED), max_bytes=8192))
+        return rec["why"] if key and rec["for"] == key else ""
+    except (OSError, PathContainmentError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def run_pass(svc, background=False) -> None:
+    """Bring the applied firewall to the saved settings where that is owed and LHPC can ask for it. One pass at
+    a time on this box (console, start jobs, commands): the settings are read in its turn, so what it asks for is
+    never older than what the pass before it asked for. A `background` pass does not ask again for what the
+    helper refused. It never raises over its own files: the caller's gate decides on the receipt."""
+    if not svc._system.fs.exists(_fw.REQUEST_SOCKET):
+        return
+    end = time.monotonic() + _ANSWER_WAIT_S
+    try:
+        with runtime_fs.open_lock(svc._paths, svc._paths.under("state", "locks", "firewall-auto.lock")) as lock:
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= end - 2 * _WORK_S:      # too little left for a request of its own
+                        return
+                    time.sleep(0.1)
+            if ready(svc):        # in its turn: an apply at work has its journal on the disk
+                _locked(svc, background, end - time.monotonic())
+    except (OSError, PathContainmentError):
+        return
+
+
+def _locked(svc, background, wait_s) -> None:
+    st = svc.firewall_status()
+    if st["candidate"] is None:
+        return
+    if not st["config_ok"]:
+        key, request = st["intent_hash"], {"candidate": st["candidate"]}
+    elif st["live_ok"] and st["transitional"]:
+        record = svc._fw_transition()
+        if _kept_ports_in_use(svc, record):
+            return
+        key = _fw.record_hash(record)
+        request = {"cleanup": key}
+    else:
+        return
+    why = refusal(svc, st) if background else ""
+    if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
+        return
+    answer = " ".join(ask(request, wait_s=wait_s).split())[:500]
+    after = svc.firewall_status()
+    if after["config_ok"] and after["live_ok"] and not ("cleanup" in request and after["transitional"]):
+        runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
+    elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
+        runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
+                                json.dumps({"for": key, "why": answer}), 0o600)
+
+
+def _kept_ports_in_use(svc, record) -> bool:
+    """A port the transition keeps open or blocked still has a listener others can reach, or that cannot be told
+    (a UDP port, an unreadable record or socket table)."""
+    try:
+        live = svc._system.procfs.tcp_listeners()
+        kept = record["old_allow"] + record["old_drop"]
+        return any(e["proto"] != "tcp" or not all(svc.scope_is_loopback(sc)
+                                                  for sc in svc.listener_scopes(e["port"], live)) for e in kept)
+    except Exception:
+        return True
+
+
+def refusal_note(svc, st) -> str:
+    """The sentence a refused start or webserver apply adds when LHPC asked and was refused."""
+    why = "" if st.get("config_ok") and st.get("live_ok") else refusal(svc, st)
+    return f" LHPC did not apply it itself: {why}." if why else ""

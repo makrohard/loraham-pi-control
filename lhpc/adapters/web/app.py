@@ -644,6 +644,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             response.headers["Cache-Control"] = _STATIC_IMMUTABLE if sent and sent == current else "no-cache"
         return response
 
+    @app.after_request
+    def _wake_watch(response):
+        if request.method == "POST":
+            _POSTED.set()
+        return response
+
     @app.before_request
     def _fresh_snapshot():
         # The status snapshot is memoized WITHIN a request (a page render assesses it ~15×). Drop it
@@ -3890,6 +3896,26 @@ def network_watch_pass(svc) -> float:
     return interval_s
 
 
+# Set after each web POST: it may have saved what the firewall follows (a port, a radio, the firewall itself).
+_POSTED = threading.Event()
+
+
+def network_watch_wait(interval_s, new_service) -> None:
+    """Wait out the interval after one watch pass, in slices of at most 30 s. A web POST ends a slice at once, for
+    the firewall pass only; with an interval over 60 s a fresh deferred Apply ends the whole wait."""
+    deadline = time.monotonic() + interval_s
+    while (left := deadline - time.monotonic()) > 0:
+        posted = _POSTED.wait(min(30.0, max(0.1, left)))
+        try:
+            if posted:
+                _POSTED.clear()
+                new_service().firewall_auto_pass(background=True)
+            if interval_s > 60.0 and new_service().webserver_apply_pending():
+                return
+        except Exception:
+            pass
+
+
 def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) -> int:
     """Run the console. Two serving modes:
 
@@ -4006,14 +4032,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8770, socket: bool = False) 
                     interval_s = network_watch_pass(ControllerService())
                 except Exception:
                     pass
-                deadline = time.monotonic() + interval_s
-                while time.monotonic() < deadline:
-                    time.sleep(min(30.0, max(0.1, deadline - time.monotonic())))
-                    try:                        # a fresh deferred Apply: do not wait out 300 s
-                        if interval_s > 60.0 and ControllerService().webserver_apply_pending():
-                            break
-                    except Exception:
-                        pass
+                network_watch_wait(interval_s, ControllerService)
 
         threading.Thread(target=_network_watch_loop, name="lhpc-network-watch",
                          daemon=True).start()
