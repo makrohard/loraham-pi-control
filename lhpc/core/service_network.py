@@ -182,10 +182,10 @@ class NetworkOpsMixin:
 
     def ap_firewall_gap(self) -> dict | None:
         """NM serves the AP profile (`ipv4.method shared`: DHCP + DNS on the box), but the managed firewall drops both:
-        an AP nobody can join. None without a managed firewall or with it off, without a shared lhpc-ap profile, or
-        with AP rules for exactly this interface + subnet saved and live. Else {interface, cidr, saved, live, line,
-        commands}; what the profile does not name stays "". What proves nothing is a gap too: a firewall only partly
-        installed or with an unfinished change, a profile whose details cannot be read."""
+        an AP nobody can join. None without a managed firewall or with a complete one that is off, without a shared
+        lhpc-ap profile, or with AP rules for exactly this interface + subnet saved and live. Else {interface, cidr,
+        saved, live, line, commands}; what the profile does not name stays "". What proves nothing is a gap too: a
+        firewall only partly installed or with an unfinished change, a profile whose details cannot be read."""
         state = self._fw_integration_state()
         if state == "absent" or not self.network_supported():
             return None
@@ -918,15 +918,9 @@ class NetworkOpsMixin:
             return ActionResult(False, "no AP profile found on this box")
         if (refusal := ap_network.ap_start_gate(self)) is not None:     # the candidate subnet first
             return refusal
-        # An AP its clients cannot join strands the operator: refuse until its firewall rules are live,
-        # which takes an apply (by LHPC or the command).
-        gap = self.ap_firewall_gap()
-        if gap is not None and not gap["live"]:
-            return ActionResult(False, f"Cannot switch to AP: {gap['line']} — the box stays on "
-                                       "its current network",
-                                details=["Make the firewall's AP rules live, then switch:"]
-                                + [f"  {c}" for c in gap["commands"]],
-                                next_commands=gap["commands"])
+        # An AP its clients cannot join strands the operator: a firewall change may have begun since the gate.
+        if (refusal := ap_network.firewall_refusal(self)) is not None:
+            return refusal
         from .lifecycle import current_boot_id
         boot_id = current_boot_id()
         if not boot_id:

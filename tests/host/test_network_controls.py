@@ -1503,15 +1503,18 @@ def test_live_ap_rules_for_the_profile_let_the_switch_go_on(tmp_path, monkeypatc
 def test_rules_for_another_interface_or_subnet_do_not_cover_the_profile(tmp_path, monkeypatch,
                                                                         profile, iface, cidr):
     """round 1 N1: saved AND live AP rules for wlan0 / 10.42.0.0/24 leave a profile on another
-    interface or subnet without DHCP/DNS: a gap for the profile's own pair, the switch refused."""
+    interface or subnet without DHCP/DNS: a gap for the profile's own pair. The switch is refused for another
+    interface; a profile on another subnet is moved to the set one, which the rules cover."""
     from lhpc.core import config as cfgmod
-    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, live=True, profile=profile)
+    svc, calls = _ap_fw_svc(tmp_path, monkeypatch, live=True, profile=profile)
     cfgmod.save_firewall_config(svc._paths, ap_enabled=True, ap_interface="wlan0",
                                 ap_cidr="10.42.0.0/24")
     svc._invalidate_config()
     gap = svc.ap_firewall_gap()
     assert (gap["interface"], gap["cidr"], gap["live"]) == (iface, cidr, False)
-    assert not svc.network_ap_now(apply=True).ok
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn", lambda self, argv, log, cwd=None, env=None: 4242)
+    assert svc.network_ap_now(apply=True).ok is (iface == "wlan0")
+    assert any(argv[-2:] == ["ipv4.addresses", "10.42.0.1/24"] for argv in calls) is (iface == "wlan0")
 
 
 @pytest.mark.parametrize("profile", [None, "\nshared\n\n"])
@@ -1584,26 +1587,37 @@ def test_the_switch_to_the_ap_waits_while_a_firewall_change_is_unfinished(tmp_pa
         assert r.data == {"reason": "firewall-partial"} and r.next_commands == svc._fw_apply_lines()
 
 
-UNFINISHED = ("AP profile lhpc-ap present but the firewall is only partly installed or a change to it is not finished: "
-              "AP clients may get no DHCP/DNS")
-
-
-def test_a_firewall_change_that_starts_behind_the_gate_stops_the_switch_too(tmp_path, monkeypatch):
-    """The AP rules were saved and live for the gate; the last check before the switch finds a change at work."""
-    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, live=True)
+@pytest.mark.parametrize("profile", ["wlan0\nshared\n\n", "wlan0\nmanual\n10.42.0.1/24\n"], ids=["shared", "manual"])
+@pytest.mark.parametrize("behind", [False, True], ids=["at the gate", "behind the gate"])
+@pytest.mark.parametrize("firewall, live, reason", [
+    ("absent", False, None), ("present", True, None), ("present", False, "ap-rules-not-live"),
+    ("partial", True, "firewall-partial")], ids=["no firewall", "rules live", "rules not live", "unfinished change"])
+def test_both_checks_before_the_switch_to_the_ap_decide_alike(tmp_path, monkeypatch, firewall, live, reason, behind,
+                                                              profile):
+    """The firewall can change between the gate and the last look before the switch: what the gate refuses is refused
+    there too, whatever the AP profile's method."""
+    svc, calls = _ap_fw_svc(tmp_path, monkeypatch, live=True, profile=profile)
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     spawned, gate = [], ap_network.ap_start_gate
     monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
                         lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
 
+    def change():
+        monkeypatch.setattr(svc, "_fw_integration_state", lambda: firewall)
+        monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: live)
+
     def passed(svc):
-        answer = gate(svc)
-        monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
-        return answer
-    monkeypatch.setattr(ap_network, "ap_start_gate", passed)
+        assert gate(svc) is None
+        change()
+    if behind:
+        monkeypatch.setattr(ap_network, "ap_start_gate", passed)
+    else:
+        change()
     r = svc.network_ap_now(apply=True)
-    assert not r.ok and UNFINISHED in r.summary and r.next_commands == svc._fw_apply_lines()
-    assert spawned == [] and not svc._net_pending_path().exists()
+    assert r.ok is (reason is None) and r.data.get("reason") == reason, r.summary
+    assert bool(spawned) is r.ok and svc._net_pending_path().exists() is r.ok
+    assert any("modify" in argv for argv in calls) is (behind or r.ok)
+    assert r.ok or r.next_commands == svc._fw_apply_lines()
 
 
 @pytest.mark.parametrize("applied", [None, {"off": True}])
@@ -1611,9 +1625,10 @@ def test_an_unfinished_firewall_change_is_named_where_the_ap_rules_are(tmp_path,
     """Doctor, the Network panel and the question before the switch. What was applied before proves nothing."""
     svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall="partial", live=True)
     monkeypatch.setattr(svc, "_fw_applied_candidate", lambda: applied)
-    assert f"  ! {UNFINISHED}" in svc.doctor().details
-    assert svc.network_view()["ap_firewall"]["line"] == UNFINISHED
-    assert any(UNFINISHED in line for line in svc.network_ap_now().details)
+    gap = svc.network_view()["ap_firewall"]
+    assert (gap["saved"], gap["live"], gap["commands"]) == (False, False, svc._fw_apply_lines())
+    for shown in (gap["line"], *(" ".join(r.details) for r in (svc.doctor(), svc.network_ap_now()))):
+        assert "AP profile lhpc-ap" in shown and "not finished" in shown
 
 
 def _accepted(svc, ap):

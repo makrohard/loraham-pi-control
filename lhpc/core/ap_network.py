@@ -157,6 +157,39 @@ def save_ap_rules(svc, iface: str, cidr: str) -> ActionResult | None:
                         next_commands=[f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cidr}"])
 
 
+def firewall_refusal(svc) -> ActionResult | None:
+    """None when the firewall lets a switch to AP on the set subnet go on, else the refusal. The one decision for both
+    checks, the start gate and the last look before the switch; the AP profile's method does not matter."""
+    state = svc._fw_integration_state()
+    if state == "absent":
+        return None
+    if state == "partial":                 # not repaired by a pass here: it would apply before the AP rules are saved
+        cmds = svc._fw_apply_lines()
+        return ActionResult(False, "Cannot switch to AP: the firewall is only partly installed or a change to it is not "
+                                   "finished, so LHPC cannot tell whether it lets the AP's clients in. Try again in a "
+                                   "minute",
+                            details=["If it stays so, apply the firewall, then switch:"] + [f"  {c}" for c in cmds],
+                            next_commands=cmds, data={"reason": "firewall-partial"})
+    cand, iface, fw = str(ap_subnet.validate(effective(svc))), _ap_interface(svc), svc.config().firewall
+    saved, cmd = fw.ap_cidr, f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
+    if iface and saved and saved != cand:
+        return ActionResult(False, f"Cannot switch to AP: the firewall's AP subnet is {saved}, the AP subnet "
+                                   f"setting is {cand}: align them first",
+                            details=[f"  {cmd}", "  then make the firewall's AP rules live"],
+                            next_commands=[cmd, *svc._fw_apply_lines()], data={"reason": REASON_DIFFERS})
+    if iface and saved == cand and svc._fw_ap_live(iface, cand):
+        return None
+    gap = svc.ap_firewall_gap()            # use the gap message if the profile already has the candidate
+    line = (f"{gap['line']} — the box stays on its current network" if gap and gap["cidr"] == cand
+            else f"the firewall's AP rules are not saved and live for {cand}")
+    cmds = svc._fw_apply_lines()
+    if iface and not (fw.ap_enabled and fw.ap_interface == iface):      # an apply alone brings no AP rules
+        cmds.insert(0, cmd)
+    return ActionResult(False, f"Cannot switch to AP: {line}",
+                        details=["Make the firewall's AP rules live, then switch:"] + [f"  {c}" for c in cmds],
+                        next_commands=cmds, data={"reason": "ap-rules-not-live"})
+
+
 def ap_start_gate(svc) -> ActionResult | None:
     """The AP start's gate: the firewall step for the candidate, the gate, then the profile modify. None when
     the switch may go on (the profile now carries the candidate), else the refusal, which leaves the AP profile
@@ -167,39 +200,14 @@ def ap_start_gate(svc) -> ActionResult | None:
                                    "is unknown", data={"reason": "config-unreadable"})
     net = ap_subnet.validate(cfg.network.ap_cidr)
     cand = str(net)
-    firewall = svc._fw_integration_state()
-    if firewall == "partial":              # not repaired by a pass here: it would apply before the AP rules are saved
-        cmds = svc._fw_apply_lines()
-        return ActionResult(False, "Cannot switch to AP: the firewall is only partly installed or a change to it is not "
-                                   "finished, so LHPC cannot tell whether it lets the AP's clients in. Try again in a "
-                                   "minute",
-                            details=["If it stays so, apply the firewall, then switch:"] + [f"  {c}" for c in cmds],
-                            next_commands=cmds, data={"reason": "firewall-partial"})
-    if firewall == "present":
-        iface = _ap_interface(svc)
+    if svc._fw_integration_present() and (iface := _ap_interface(svc)):
         # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
         off = (svc._fw_applied_candidate() or {}).get("off")
-        if (iface and (not cfg.firewall.ap_cidr
-                       or (cfg.firewall.ap_cidr == cand and (off or svc._fw_ap_live(iface, cand))))
+        if ((not cfg.firewall.ap_cidr or (cfg.firewall.ap_cidr == cand and (off or svc._fw_ap_live(iface, cand))))
                 and (refused := save_ap_rules(svc, iface, cand)) is not None):
             return refused
-        fw = svc.config().firewall
-        saved, cmd = fw.ap_cidr, f"lhpc firewall --ap on --ap-interface {iface} --ap-cidr {cand}"
-        if iface and saved and saved != cand:
-            return ActionResult(False, f"Cannot switch to AP: the firewall's AP subnet is {saved}, the AP subnet "
-                                       f"setting is {cand}: align them first",
-                                details=[f"  {cmd}", "  then make the firewall's AP rules live"],
-                                next_commands=[cmd, *svc._fw_apply_lines()], data={"reason": REASON_DIFFERS})
-        if not iface or saved != cand or not svc._fw_ap_live(iface, cand):
-            gap = svc.ap_firewall_gap()          # use the gap message if the profile already has the candidate
-            line = (f"{gap['line']} — the box stays on its current network" if gap and gap["cidr"] == cand
-                    else f"the firewall's AP rules are not saved and live for {cand}")
-            cmds = svc._fw_apply_lines()
-            if iface and not (fw.ap_enabled and fw.ap_interface == iface):      # an apply alone brings no AP rules
-                cmds.insert(0, cmd)
-            return ActionResult(False, f"Cannot switch to AP: {line}",
-                                details=["Make the firewall's AP rules live, then switch:"] + [f"  {c}" for c in cmds],
-                                next_commands=cmds, data={"reason": "ap-rules-not-live"})
+    if (refused := firewall_refusal(svc)) is not None:
+        return refused
     rc, _out, err = svc._nmcli(["connection", "modify", svc.AP_PROFILE, "ipv4.addresses", ap_subnet.ap_address(net)])
     if rc != 0:
         return ActionResult(False, f"Cannot switch to AP: the AP profile's address could not be set (nmcli rc {rc}: "
