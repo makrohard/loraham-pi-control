@@ -6,7 +6,7 @@
   to 0.16.15, that can be wrong: before you reboot, do what `lhpc firewall` says.
 - Firewall: LHPC applies its own changes, and there is an on/off switch (Firewall page, `lhpc firewall on|off`). To get
   it, run the apply command on the Firewall page once; until then the firewall works as before.
-- Firewall: a change that lets less in over SSH, and saving a stack port that is SSH's, warn and ask for one confirm.
+- Firewall: narrowing SSH access in the open-port settings, or saving a stack port that is SSH's, asks for one confirm.
   Root does not check it: a program that runs as LHPC's user can change the firewall without sudo, SSH included.
 - Firewall: the apply command LHPC shows writes its script anew before it runs it; `lhpc firewall --script` fails when
   it cannot write the script.

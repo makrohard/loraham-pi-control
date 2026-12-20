@@ -162,10 +162,12 @@ at the `Port` lines of `sshd_config` and `sshd_config.d/*.conf` (22 when there i
 switched-on rows whose name starts with `SSH`. The warning looks at the rows only: if SSH's port is open only because
 LHPC opened it for a web page, closing it there gives no warning.
 
-A stack's port and SSH's must differ: the firewall can block the port of a stack others can reach, for open logins too,
-at the latest when the stack leaves it. After you change such a port, restart the stack. Once nothing that runs as
-LHPC's user listens on the old port, LHPC asks for the removal of the block in a maintenance pass, normally the next
-one. If SSH stays blocked, check that the stack has left the port, then run the cleanup command on the Firewall page.
+A stack's port and SSH's must differ: the firewall can block the port of a stack others can reach, for open logins
+too, at the latest when the stack leaves it. After you change such a port, restart the stack. LHPC keeps the block
+while a program of its own user, or one whose user it cannot read, still listens there for others, and while another
+old port of the same change is or may be in use. After that it asks for the removal in a maintenance pass, normally
+the next one. If SSH stays blocked, check that the stack has left the port, then run the cleanup command on the
+Firewall page.
 
 LHPC warns and asks for a confirm when you save such a port for a stack. It does not when you edit the settings by hand
 or reset them, add an SSH row on a stack's port, or move sshd there. Root does not refuse it either.
