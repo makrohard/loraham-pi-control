@@ -326,6 +326,17 @@ def test_the_changed_radios_start_passes_only_when_it_runs_and_nothing_is_pendin
     assert ("FAIL: FW6: meshtastic@r4" in p.stdout and "| FAIL" in p.stdout) is not passed
 
 
+@pytest.mark.parametrize("code, fw, passed", [
+    ("200", APPLIED, True), ("200", "Firewall: Transition cleanup pending\\n", True), ("000", APPLIED, False), ("200", "", False),
+    ("200", "Firewall: Changes pending\\n", False), ("200", "Firewall: Still off\\n", False), ("200", "Firewall: Off\\n", False),
+    ("200", "Firewall: Live rules missing or mismatched\\n", False)],
+    ids=["applied", "transition", "no-page", "no-status", "pending", "still-off", "off", "live-rules-missing"])
+def test_the_exposed_page_passes_only_when_it_answers_and_the_firewall_is_applied(tmp_path, code, fw, passed):
+    p, _ = proof(tmp_path, f'LANCODE={code}; PORT=8450; printf "{fw}" > "$EVD/F9-fw.txt"; pagerow; echo AFTER')
+    assert "AFTER" in p.stdout and ("| PASS" in p.stdout) is passed, p.stdout + p.stderr
+    assert ("FAIL: FW9" in p.stdout and "| FAIL" in p.stdout) is not passed
+
+
 def test_the_changed_radio_started_above_17_dbm_stops_the_proof(tmp_path):
     p, evd = canned(tmp_path, body="r4runs", runset=BOTH, power="18")
     assert p.returncode == 2 and "STOP: F6-r4: Final Tx power 18 above 17" in p.stdout, p.stdout + p.stderr

@@ -161,6 +161,7 @@ lan() { local cert=(); [ -z "${LANCERT:-}" ] || cert=(--cert "$LANCERT")   # the
   if [ "$MODE" = dry ]; then echo "  [dry] PC > $1: curl -sk ${cert[*]:+${cert[*]} }https://$HOSTIP:$2/"; LANCODE=200; return 0; fi
   LANCODE=$(curl -sk "${cert[@]}" --max-time 10 -o /dev/null -w '%{http_code}' "https://$HOSTIP:$2/" 2>/dev/null); echo "$LANCODE" > "$EVD/$1"; }   # 000 = not reachable
 fwstate() { must "$1" "$LH firewall"; }
+fwapplied() { [ "$MODE" = dry ] || grep -qE "Firewall: (Active|Transition cleanup pending)" "$EVD/$1"; }   # <fwstate file>: the saved changes are applied
 ROWRID='^r[24]$'   # the radios this proof's rows use: r2 (meshtastic@r2 starts) and r4 (FW3 off, FW5 on, FW6's start)
 pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17, its radio model's cap) and its radio has one row with no
   # high-power grant; else WHY = the reason. Reads only and never STOPs (the recovery uses it too). The cap table is CAPS_PY's
@@ -260,13 +261,17 @@ mtstart() {   # mtstart <file-tag> <rid>: meshtastic@<rid> with the power guards
 
 r2start() { mtstart "$1" r2 || stop "$1: $WHY"; }   # r2start <file-tag>: the rows that need meshtastic@r2
 r4runs() {   # FW6 (claim 1b): meshtastic@r4 (the changed radio) starts with r2's guards, and the applied firewall has its rows:
-  # PASS when a read of the running set shows it and no change is pending; it is stopped again either way
+  # PASS when a read of the running set shows it and the saved changes are applied; it is stopped again either way
   if mtstart F6-r4 r4; then must F6-r4-runset.txt "$RUNSET"; fwstate F6-r4-fw.txt
-    if [ "$MODE" = dry ] || { grep -qxF meshtastic@r4 "$EVD/F6-r4-runset.txt" && grep -qE "Firewall: (Active|Transition cleanup pending)" "$EVD/F6-r4-fw.txt"; }; then
-      report "1b | meshtastic@r4 (changed radio) starts without the sudo command, no change pending | PASS"
+    if { [ "$MODE" = dry ] || grep -qxF meshtastic@r4 "$EVD/F6-r4-runset.txt"; } && fwapplied F6-r4-fw.txt; then
+      report "1b | meshtastic@r4 (changed radio) starts without the sudo command; saved firewall changes applied | PASS"
     else fail "FW6: meshtastic@r4 does not run, or the firewall is not applied (F6-r4-fw.txt)"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
   else fail "FW6: meshtastic@r4: $WHY"; report "1b | meshtastic@r4 starts without the sudo command | FAIL"; fi
   must F6-r4-stop.txt "$(gstop meshtastic@r4)"; stopped meshtastic@r4; }
+
+pagerow() {   # FW9 (claim 3): PASS when the page answers on the LAN and the firewall has the saved changes
+  if page_ok "$LANCODE" && fwapplied F9-fw.txt; then report "3 | meshtastic@r2's page exposed, LAN code $LANCODE on :$PORT, no sudo; saved firewall changes applied | PASS"
+  else fail "FW9: the page on :$PORT gives LAN code $LANCODE, or the firewall is not applied (F9-fw.txt)"; report "3 | exposed page reachable from the LAN | FAIL"; fi; }
 
 endscan() {   # RE: the captures are redacted, so any occurrence of the password in the evidence is a leak
   pweq H && { ok "RE: box H password equals its login name (lab box): not scanned"; return 0; }
@@ -351,8 +356,7 @@ must F9-port.txt "$PY -c '$PORT_PY'"; PORT=$(body F9-port.txt | sed -n 's/^PORT 
 must F9-proxy.txt "$LH webserver proxy meshtastic@r2 --mode lan --port $(shq "$PORT") --cidr $(shq "$LANCIDR") --confirm-phrase enable-remote < /dev/null"
 must F9-wsapply.txt "$LH webserver apply < /dev/null"; must F9-ws.txt "$LH webserver status"
 lan F9-lan.txt "$PORT"; fwstate F9-fw.txt
-if page_ok "$LANCODE" && ! { [ "$MODE" = live ] && grep -qF "Firewall: Changes pending" "$EVD/F9-fw.txt"; }; then report "3 | meshtastic@r2's page exposed, LAN code $LANCODE on :$PORT, no sudo, no change pending | PASS"
-else fail "FW9: the page on :$PORT gives LAN code $LANCODE (or a change is pending)"; report "3 | exposed page reachable from the LAN | FAIL"; fi
+pagerow
 
 echo "== FE undo (this run's changes; the firewall stays at FWSHA's apply, the checkout at FWSHA)"
 fe
