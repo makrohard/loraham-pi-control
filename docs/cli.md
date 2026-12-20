@@ -243,7 +243,8 @@ for later, disable it instead. For a copy, run `lhpc backup` before you remove i
   console log in its source folder stays until its next start writes a new one.
 - nginx keeps a web page it has of the radio until `lhpc webserver apply`, and LHPC's firewall keeps its open
   ports until LHPC applies the change itself or you apply `lhpc firewall --script`. The result names the first while
-  nginx may still have a page, the second when a radio of the list had firewall ticks and the apply is yours to run.
+  nginx may still have a page, the second when a radio of the list had firewall ticks and the firewall now has changes
+  to apply, unless LHPC applies its changes itself; what it then cannot apply, the Firewall page names.
 - A path that cannot be deleted is named, and the command fails; the radio is out of the list by then.
 - The id is free again: a new radio gets the lowest id that is not in the list and has no old data. An id whose web
   page nginx may still have is skipped until `lhpc webserver apply`. `retired` in an older list is ignored.

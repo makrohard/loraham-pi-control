@@ -429,7 +429,7 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
                      "Until then a new radio may get another id.")
         commands_.append("lhpc webserver apply")
     if (listed and data.ticks and svc.firewall_status()["reason"] == "changes-pending"
-            and not svc.firewall_auto_ready()):                        # else LHPC takes its rules out itself
+            and not svc.firewall_auto_ready()):                        # else LHPC asks for that itself
         notes.append(f"The firewall keeps the rules of {rid} until you apply it again: lhpc firewall --script")
         commands_.append("lhpc firewall --script")
     done = (f"{rid} is out of the hardware list, but not all of its data could be deleted: {'; '.join(failed)}."

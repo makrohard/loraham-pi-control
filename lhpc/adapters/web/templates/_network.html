@@ -24,8 +24,8 @@
     {% if nv.ap_firewall %}
       <div class="depnote depnote-warn" id="network-ap-firewall">
         {% if nv.ap_firewall.live %}<strong>AP rules not saved:</strong> {{ nv.ap_firewall.line }}{% else %}
-        <strong>AP not usable:</strong> {{ nv.ap_firewall.line }}. Switching to the AP is refused
-        until the firewall's AP rules are live{% endif %}{% if nv.ap_firewall.commands %} — run these on the box
+        <strong>AP not usable:</strong> {{ nv.ap_firewall.line }}. Switching to the AP goes on
+        only with the firewall's AP rules live{% endif %}{% if nv.ap_firewall.commands %} — run these on the box
         (any privileged step over SSH):
         {{ cmdbox('network-ap-firewall', nv.ap_firewall.commands|join('\n')) }}{% else %}.{% endif %}
       </div>
