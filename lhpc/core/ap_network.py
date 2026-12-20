@@ -160,7 +160,15 @@ def ap_start_gate(svc) -> ActionResult | None:
                                    "is unknown", data={"reason": "config-unreadable"})
     net = ap_subnet.validate(cfg.network.ap_cidr)
     cand = str(net)
-    if svc._fw_integration_present():
+    firewall = svc._fw_integration_state()
+    if firewall == "partial":              # not repaired by a pass here: it would apply before the AP rules are saved
+        cmds = svc._fw_apply_lines()
+        return ActionResult(False, "Cannot switch to AP: the firewall is only partly installed or a change to it is not "
+                                   "finished, so LHPC cannot tell whether it lets the AP's clients in. Try again in a "
+                                   "minute",
+                            details=["If it stays so, apply the firewall, then switch:"] + [f"  {c}" for c in cmds],
+                            next_commands=cmds, data={"reason": "firewall-partial"})
+    if firewall == "present":
         iface = _ap_interface(svc)
         # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
         off = (svc._fw_applied_candidate() or {}).get("off")

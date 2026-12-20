@@ -1368,9 +1368,9 @@ def test_the_network_view_lists_the_active_connections_once(tmp_path):
 AP_PROFILE_Q = "connection.interface-name,ipv4.method,ipv4.addresses connection show lhpc-ap"
 
 
-def _ap_fw_svc(tmp_path, monkeypatch, *, installed=True, live=False, profile="wlan0\nshared\n\n",
+def _ap_fw_svc(tmp_path, monkeypatch, *, firewall="present", live=False, profile="wlan0\nshared\n\n",
                active="CL-UUID-2:HomeNet:802-11-wireless:wlan0\n"):
-    """An AP-managed box with the managed firewall installed (or not); `live` = the root helper's
+    """An AP-managed box with the managed firewall "present", "partial" or "absent"; `live` = the root helper's
     verified receipt is for an accepted candidate whose AP rules are (wlan0, 10.42.0.0/24) — the
     AP-specific check itself is tested on its own below. The AP profile reads back
     interface/method/addresses (`profile` None = that read fails)."""
@@ -1378,7 +1378,7 @@ def _ap_fw_svc(tmp_path, monkeypatch, *, installed=True, live=False, profile="wl
     detail = (0, profile, "") if profile is not None else (1, "", "Error: could not read")
     calls = _fake_nmcli(svc, {AP_PROFILE_Q: detail,
                               **_std_replies(active=active), "connection modify": (0, "", "")})
-    monkeypatch.setattr(svc, "_fw_integration_present", lambda: installed)
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: firewall)
     monkeypatch.setattr(svc, "firewall_status", lambda: {"config_ok": False, "live_ok": False})
     monkeypatch.setattr(svc, "_fw_ap_live",
                         lambda iface, cidr: live and (iface, cidr) == ("wlan0", "10.42.0.0/24"))
@@ -1416,6 +1416,11 @@ def _kept_outcome(svc, monkeypatch):
     return [svc._network_extend_console("192.168.178.0/24")[1]]
 
 
+def _start_plan(svc, monkeypatch, capsys):
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
+    return svc.firewall_gate_stack_start("kiss", render=False)[2]
+
+
 @pytest.mark.parametrize("shown", [
     lambda svc, mp, cap: [svc.firewall_settings_view()["apply_cmd"]],
     lambda svc, mp, cap: [firewall_auto.advice(svc, svc.firewall_status())[1]],
@@ -1425,7 +1430,7 @@ def _kept_outcome(svc, monkeypatch):
     lambda svc, mp, cap: svc.network_ap_now(apply=True).next_commands,
     lambda svc, mp, cap: svc.network_set_ap_cidr("10.43.0.0/24", svc.AP_CIDR_CONFIRM).next_commands,
     lambda svc, mp, cap: _kept_outcome(svc, mp),
-    lambda svc, mp, cap: svc.firewall_gate_stack_start("kiss", render=False)[2],
+    _start_plan,
 ], ids=["Firewall page", "Home", "lhpc firewall", "after an update", "AP rules not live", "Back to AP", "AP subnet",
         "a joined network's result", "a start's plan"])
 def test_the_apply_command_is_shown_with_the_write_of_its_script_before_it(tmp_path, monkeypatch, capsys, shown):
@@ -1434,7 +1439,6 @@ def test_the_apply_command_is_shown_with_the_write_of_its_script_before_it(tmp_p
     assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
     status = {"config_ok": False, "live_ok": False, "boot_ok": False, "installed": True, "line": "x", "foreign": []}
     monkeypatch.setattr(svc, "firewall_status", lambda: status)
-    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "partial")
     commands = shown(svc, monkeypatch, capsys)
     script = tmp_path / "config/files/firewall/firewall-apply.sh"
     assert list(dict.fromkeys(c for c in commands if "firewall-apply.sh" in c)) == [f"lhpc firewall --script > /dev/null && sudo bash {script}"]
@@ -1563,6 +1567,21 @@ def test_live_ap_rules_not_yet_saved_let_the_switch_go_on_and_get_saved(tmp_path
     assert svc.ap_firewall_gap() is None
 
 
+@pytest.mark.parametrize("firewall, goes_on", [("partial", False), ("absent", True)])
+def test_the_switch_to_the_ap_waits_while_a_firewall_change_is_unfinished(tmp_path, monkeypatch, firewall, goes_on):
+    """Each change leaves a journal on the disk for a moment, a broken one until it is repaired: nothing then proves
+    that the AP's clients get an address. Without a firewall there is nothing to wait for."""
+    svc, calls = _ap_fw_svc(tmp_path, monkeypatch, firewall=firewall)
+    spawned, before = [], svc.config().firewall
+    monkeypatch.setattr(lcmod.Lifecycle, "_real_spawn",
+                        lambda self, argv, log, cwd=None, env=None: spawned.append(argv) or 4242)
+    r = svc.network_ap_now(apply=True)
+    assert r.ok is goes_on and bool(spawned) is goes_on and svc._net_pending_path().exists() is goes_on, r.summary
+    assert any("modify" in argv for argv in calls) is goes_on and svc.config().firewall == before
+    if not goes_on:
+        assert r.data == {"reason": "firewall-partial"} and r.next_commands == svc._fw_apply_lines()
+
+
 def _accepted(svc, ap):
     from lhpc.core import firewall as fw
     from lhpc.core.config import FirewallConfig
@@ -1592,10 +1611,10 @@ def test_the_ap_rules_are_live_only_by_the_accepted_candidate_and_a_fresh_verifi
     assert svc._fw_ap_live("wlan0", "10.42.0.0/24") is live
 
 
-@pytest.mark.parametrize("installed, profile", [(False, "wlan0\nshared\n\n"),
-                                                (True, "wlan0\nmanual\n10.0.0.1/24\n")])
-def test_no_managed_firewall_or_no_shared_ap_means_no_flag(tmp_path, monkeypatch, installed, profile):
-    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, installed=installed, profile=profile)
+@pytest.mark.parametrize("firewall, profile", [("absent", "wlan0\nshared\n\n"),
+                                               ("present", "wlan0\nmanual\n10.0.0.1/24\n")])
+def test_no_managed_firewall_or_no_shared_ap_means_no_flag(tmp_path, monkeypatch, firewall, profile):
+    svc, _ = _ap_fw_svc(tmp_path, monkeypatch, firewall=firewall, profile=profile)
     assert svc.ap_firewall_gap() is None
     assert not any("AP profile lhpc-ap" in d for d in svc.doctor().details)
 

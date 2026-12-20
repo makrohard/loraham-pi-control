@@ -92,7 +92,9 @@ on …` that keeps them.
 With the managed firewall installed, **Back to AP mode** goes on only with the AP rules live, also while the firewall
 is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall
 is off, it also switches the AP rules for its subnet on and saves them, so that the AP's clients still get an address
-and DNS when you switch the firewall on again. If a necessary save fails, the switch stops.
+and DNS when you switch the firewall on again. If a necessary save fails, the switch stops. It also stops while a
+firewall change is unfinished or the firewall is only partly installed: try again in a minute, then run the commands
+it names.
 What the AP rules open: [firewall scenarios](firewall.md#scenarios).
 
 ## Reaching the console over the AP

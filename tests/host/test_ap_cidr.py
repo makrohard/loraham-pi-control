@@ -552,7 +552,7 @@ def _ap_box(tmp_path, monkeypatch, *, local=None, profile_addr="", live_for):
                             paths=Paths(runtime_root=tmp_path))
     nm = _with_fake_nm(svc._system, _FakeNm(profile_addr))
     # collaborators of the root firewall helper (its receipt), stubbed as in tests/host
-    monkeypatch.setattr(svc, "_fw_integration_present", lambda: True)
+    monkeypatch.setattr(svc, "_fw_integration_state", lambda: "present")
     monkeypatch.setattr(svc, "firewall_status", lambda: {"config_ok": False, "live_ok": False})
     monkeypatch.setattr(svc, "_fw_ap_live", lambda iface, cidr: (iface, cidr) == ("wlan0", live_for))
     monkeypatch.setattr(lcmod, "current_boot_id", lambda: "boot-1")

@@ -9,8 +9,8 @@
 - Firewall: a change that lets less in over SSH, and a stack port that is SSH's, warn and ask for one confirm.
 - Firewall: the apply command LHPC shows writes its script anew before it runs it; `lhpc firewall --script` fails when
   it cannot write the script.
-- Access point: a refused **Back to AP mode** names the command that switches the firewall's AP rules on when they are
-  off.
+- Access point: **Back to AP mode** is refused while a firewall change is unfinished, and it names the command that
+  switches the firewall's AP rules on when they are off.
 - The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
 
 ## 0.16.15
