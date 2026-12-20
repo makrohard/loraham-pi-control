@@ -355,8 +355,7 @@ def save_join(svc, sid: str, inst) -> tuple[bool, str]:
 def drop_join(svc, inst) -> None:
     """After a Connect: a radio without a member record goes through `teardown`, its saved intent included; one with a
     record stays as it is. While another operation holds the node lock only the intent goes, under the config lock; with
-    that lock busy too, it stays and the next start of the node uses it. `reconcile` does not call this, so a member that
-    fails there keeps its intent."""
+    that lock busy too, it stays. `reconcile` does not call this, so a member that fails there keeps its intent."""
     from .reslock import ResourceBusy
     try:
         with svc._keys_guard("disconnect", STACK_ID, [NODE_LOCK]):
