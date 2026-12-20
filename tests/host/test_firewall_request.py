@@ -122,9 +122,9 @@ def test_a_request_applies_like_the_sudo_command(box):
     new = _rules(endpoints=[_ep(), _stack(8001, selected=True, deny_default=False)])
     rc, lines = box.ask(new)
     assert (rc, lines[-1]) == (fh.EXIT_OK, fh.ANSWER_END)
-    assert any(r["action"] == "accept" and r.get("port") == 8001 for r in box.live()[1])
-    receipt = json.loads((box.run / "check.json").read_text())
+    receipt = json.loads((box.run / "check.json").read_text())               # before `live()`, which checks again
     assert (receipt["verdict"], receipt["intent_hash"]) == ("verified", fw.intent_hash(new))
+    assert any(r["action"] == "accept" and r.get("port") == 8001 for r in box.live()[1])
 
 
 SECURE, COMPAT, OFF = {}, {"mode": "compatibility"}, {"off": True}
@@ -174,8 +174,10 @@ def test_a_port_kept_blocked_by_a_transition_is_blocked_again_after_off_and_on(b
     ({"extra_allow": [], "proxy_ingress": [_page(22, [HOME])]}, {"extra_allow": []}, f"for {HOME}"),
     ({"extra_allow": [_row("0.0.0.0/0", 20, 30)]}, {"extra_allow": [_row("0.0.0.0/0", 23, 30)]}, "port 22"),
     ({"extra_allow": [_row("0.0.0.0/0")]}, {"extra_allow": [_row("0.0.0.0/0", proto="udp")]}, "port 22"),
-    ({}, {"endpoints": [_stack(22, selected=True, deny_default=False)]}, "a stack listener"),
-    ({"mode": "compatibility"}, {"mode": "compatibility", "endpoints": [_stack(22, deny_default=False)]}, "a stack listener"),
+    ({}, {"endpoints": [_stack(22, selected=True, deny_default=False)]},
+     "could close SSH (port 22): a stack listener"),
+    ({"mode": "compatibility"}, {"mode": "compatibility", "endpoints": [_stack(22, deny_default=False)]},
+     "could close SSH (port 22): a stack listener"),
 ], ids=["row gone", "ipv6 gone", "ipv4 gone", "narrowed to home", "narrowed by half", "another network",
         "one-address row gone", "all addresses to one", "page port on 22 moved", "range moved off 22",
         "tcp to udp", "open listener on 22", "blocked listener on 22"])
@@ -244,8 +246,17 @@ def test_switching_on_again_with_ssh_not_open_to_anywhere_needs_sudo(box, ssh, w
     assert box.live()[0] == "drop"
 
 
+@pytest.mark.parametrize("family,port", [("ipv4", 68), ("ipv6", 546), ("dual", 68)])
+def test_a_request_does_not_block_the_boxs_own_dhcp(box, family, port):
+    assert box.sudo(_rules()) == fh.EXIT_OK
+    _refused(box, f"it would block the DHCP answers this box gets its address from (UDP port {port})", box.ask,
+             _rules(endpoints=[_ep(), _stack(port, proto="udp", family=family)]))
+    assert box.ask(_rules(endpoints=[_ep(), _stack(port, family=family)]))[0] == fh.EXIT_OK       # TCP is no DHCP
+
+
 # --- who may ask, when, and in which form ---------------------------------------------------------------------
 
+@pytest.mark.needs_nonroot
 def test_another_user_is_refused_by_the_helper_itself(box):
     assert box.sudo(_rules()) == fh.EXIT_OK
     raw = json.dumps({"candidate": _rules(proxy_ingress=[]), "until": box.nft.clock + 10}).encode()
@@ -284,6 +295,50 @@ def test_an_unknown_key_in_the_candidate_is_refused(box):
     _refused(box, "unknown field 'table'", box.ask, {**_rules(), "table": "x"})
     _refused(box, "off must be true", box.ask, {**_rules(), "off": False})
     _refused(box, "off must be true", box.ask, {**_rules(), "off": 1})
+
+
+def _texts(node, path=()):
+    """The path to every text of a candidate that goes into the rules (a band does not)."""
+    for key, value in node.items() if isinstance(node, dict) else enumerate(node):
+        if isinstance(value, str) and key != "band":
+            yield (*path, key)
+        elif isinstance(value, (dict, list)):
+            yield from _texts(value, (*path, key))
+
+
+def _with(cand, path, text):
+    cand = copy.deepcopy(cand)
+    node = cand
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = text(node[path[-1]])
+    return cand
+
+
+EVERY_TEXT = _rules(
+    endpoints=[_stack(8001, selected=True, deny_default=False, allow_cidrs=[HOME]),
+               {**_stack(8002, family="ipv6"), "addr": "fe80::1"}],
+    proxy_ingress=[_page(8443, ["fd00::/8"], family="ipv6"), _page(8444, ["192.168.178.7"])],
+    ap={"enabled": True, "interface": "wlan0", "cidr": "10.42.0.0/24"})
+
+
+@pytest.mark.parametrize("tail", ["\n", "%", "%x", '%\ninclude "shadow"\n', '"', " accept", ";"])
+def test_no_text_with_a_tail_gets_into_the_rules_root_loads(box, tail):
+    """nft reads the rules as root: an `include` in them makes it read a file, and its error text is the answer."""
+    assert box.sudo(EVERY_TEXT) == fh.EXIT_OK
+    paths = list(_texts(EVERY_TEXT))
+    assert {p[0] for p in paths} == {"mode", "endpoints", "proxy_ingress", "ap", "extra_allow"}
+    for path in paths:
+        _refused(box, path[0], box.ask, _with(EVERY_TEXT, path, lambda text: text + tail))
+
+
+@pytest.mark.parametrize("net", ["192.168.178.0/255.255.255.0", "192.168.178.0/024", "10.0.0.0/08", "FD00::/8",
+                                 "0:0:0:0:0:0:0:1", "::ffff:a00:1", "1:2:3:4:5:6:1.2.3.4"])
+def test_a_network_nft_spells_another_way_is_refused_also_while_off(box, net):
+    """Off puts no port into the rules, so nft would meet it first at the next On, the sudo command's too."""
+    assert box.sudo(_rules()) == fh.EXIT_OK
+    page = _page(8443, [net], family="ipv6" if ":" in net else "ipv4")
+    _refused(box, "invalid CIDR", box.ask, _rules(off=True, proxy_ingress=[page]))
 
 
 def test_a_request_over_the_size_limit_is_refused(box, monkeypatch):

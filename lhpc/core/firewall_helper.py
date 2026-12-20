@@ -23,6 +23,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import socket
 
 # Version of the persisted receipt/snapshot contract (integration_rev, the band scope key). A
 # snapshot or receipt of another version is rejected -> forces a fresh apply.
@@ -60,8 +61,8 @@ MAX_EXTRA_ALLOW = 128
 _MODES = ("secure-default", "compatibility")
 _PROTOS = ("tcp", "udp")
 _FAMILIES = ("ipv4", "ipv6", "dual")
-_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
-_IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
+_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+_IFACE_RE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 
 _TOP_KEYS = ("schema", "mode", "endpoints", "proxy_ingress", "ap", "extra_allow")
 # `band` is an OPTIONAL scope-key dimension (default "" = band-agnostic / single-band). It lets two
@@ -92,17 +93,27 @@ def _port_ok(v):
 
 
 def _ip_family(text):
-    try:
-        return "ipv4" if ipaddress.ip_address(text).version == 4 else "ipv6"
-    except ValueError:
-        return None
+    """The family of an address spelled the way nft lists it, None for any other text. The text goes into the rules
+    root loads: nft would read a scope (`%...`) as rule text, and rules it lists in another spelling never verify."""
+    for family, number in (("ipv4", socket.AF_INET), ("ipv6", socket.AF_INET6)):
+        try:
+            if socket.inet_ntop(number, socket.inet_pton(number, text)) == text:
+                return family
+        except (OSError, ValueError):
+            pass
+    return None
 
 
 def _cidr_family(text):
+    """`_ip_family` for a network or a bare address. nft reads a prefix length with a leading 0 as octal."""
+    addr, sep, length = text.partition("/")
+    if sep and not re.fullmatch(r"0|[1-9][0-9]{0,2}", length):
+        return None
     try:
-        return "ipv4" if ipaddress.ip_network(text).version == 4 else "ipv6"
+        ipaddress.ip_network(text)                  # the length fits, no host bits
     except ValueError:
         return None
+    return _ip_family(addr)
 
 
 def _keys(obj, allowed, path, errors):
@@ -200,7 +211,7 @@ def validate_candidate(cand):
             if not _is_str(band):
                 errors.append(f"{path}: band must be a string")
                 band = ""
-            if not _is_str(eid) or not _ID_RE.match(eid or ""):
+            if not _is_str(eid) or not _ID_RE.fullmatch(eid or ""):
                 errors.append(f"{path}: invalid id")
             elif (eid, band) in seen:
                 errors.append(f"{path}: duplicate id '{eid}' (band {band!r})")
@@ -242,7 +253,7 @@ def validate_candidate(cand):
         if not _is_str(ap.get("interface")) or not _is_str(ap.get("cidr")):
             errors.append("ap: interface and cidr must be strings")
         elif ap.get("enabled") is True:
-            if not _IFACE_RE.match(ap["interface"] or ""):
+            if not _IFACE_RE.fullmatch(ap["interface"] or ""):
                 errors.append("ap: enabled requires a valid interface name")
             if _cidr_family(ap["cidr"] or "") != "ipv4":
                 errors.append("ap: enabled requires a valid IPv4 cidr")
@@ -693,7 +704,6 @@ def compare_live(live_json_text, model):
 import errno  # noqa: E402
 import fcntl  # noqa: E402
 import os  # noqa: E402
-import socket  # noqa: E402
 import stat  # noqa: E402
 import struct  # noqa: E402
 import subprocess  # noqa: E402
@@ -1307,18 +1317,21 @@ def _let_in(model, port):
 
 def request_refusal(live, model, endpoints, ports):
     """Why an automatic request may not be applied ("" = it may): on an SSH port it never lets in less than the
-    live rules do, whatever rule lets it in, and no stack listener may name the port. Port 22 always counts."""
+    live rules do, whatever rule lets it in, and no stack listener may name the port (22 always counts); nor does it block the DHCP client's ports."""
     if ports is None:
         return "the SSH port of this box could not be read"
     for port in sorted(ports | {22}):
         if any(e.get("proto") == "tcp" and e.get("port") == port
                for e in endpoints + [r for r in model["rules"] if r["action"] == "drop"]):
-            return f"it would close SSH (port {port}): a stack listener is, or was until now, set to that port"
+            return f"it could close SSH (port {port}): a stack listener is, or was until now, set to that port"
         new = [(addr, ipaddress.ip_network(c)) for addr, c in _let_in(model, port)]
         for addr, c in _let_in(live, port):
             net = ipaddress.ip_network(c)
             if not any(a in ("*", addr) and n.version == net.version and net.subnet_of(n) for a, n in new):
                 return f"it would close SSH (port {port}) for {c}"
+    for port in (68, 546):                     # the drops stand before the rules that let the answers in
+        if any(r["action"] == "drop" and r.get("proto") == "udp" and r["port"] == port for r in model["rules"]):
+            return f"it would block the DHCP answers this box gets its address from (UDP port {port})"
     return ""
 
 
@@ -1367,7 +1380,7 @@ def _transition_sets(old_cand, new_cand, carried):
 
 def op_apply(sysx, candidate_path, *, cleanup=False, request=None, etc_dir=ETC_DIR, run_dir=RUN_DIR):
     """Full apply: validate candidate (data only) -> ownership/collision checks -> resolve
-    resolve model (with transition preservation unless cleanup) -> journaled
+    model (with transition preservation unless cleanup) -> journaled
     snapshot commit -> atomic live transaction -> readback -> receipt. Every durable step is
     fsynced; an interruption at any point is finished or rolled back by `recover()`.
     A cleanup applies the accepted snapshot's settings without their transition. `request` is the

@@ -56,7 +56,7 @@ def _candidate(allow, ingress=()):
             "ap": {"enabled": False, "interface": "", "cidr": ""}, "extra_allow": []}
 
 
-# v2 narrows the endpoint and drops v1's proxy ingress, so the apply is transitional (the ingress
+# v2 moves the endpoint to another network and drops v1's proxy ingress, so the apply is transitional (the ingress
 # stays allowed until the cleanup apply) and writes the transition record too.
 V1 = _candidate("192.168.178.0/24", ingress=(8443,))
 V2 = _candidate("10.0.0.0/8")

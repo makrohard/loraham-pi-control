@@ -76,6 +76,7 @@ console's [maintenance pass](operations.md). The helper checks them as it does f
   port. The SSH ports are the ones sshd names, and always 22. This includes switching the firewall on again, and the
   step from compatibility mode to the recommended settings, while the SSH row is narrower than `anywhere`. With sshd
   moved to 2222, switching on again needs the command unless both 2222 and 22 are open from `anywhere`;
+- for a stack listener on UDP port 68 or 546, where this box gets its own address (DHCP);
 - when sshd cannot name its ports (OpenSSH before 9.3).
 
 **Switch it off and on** on the panel or with `lhpc firewall off` and `lhpc firewall on`. Off: LHPC no longer
@@ -310,8 +311,9 @@ Out of scope:
 
 - **Open ports are not bound to an address**: a row lets its sources in on every address of the
   box, and the SSH rule follows its row, not sshd's `Port` or `ListenAddress`.
-- **SSH ports LHPC cannot see**: one given only on sshd's command line or in a systemd socket, and an SSH server
-  other than OpenSSH on another port than 22. An automatic change can close such a port.
+- **SSH ports LHPC cannot see**: one given only on sshd's command line or in a systemd socket, the port sshd still
+  listens on after its configuration names another, until sshd is restarted, and an SSH server other than OpenSSH on
+  another port than 22. An automatic change can close such a port.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"
