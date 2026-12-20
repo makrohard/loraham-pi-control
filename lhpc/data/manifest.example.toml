@@ -185,8 +185,8 @@ main = "loraham-daemon"
 
     [stack.component.source]
     path = "src/loraham-daemon"
-    pin_commit = "b716af72459193353e1c5d4244b140d6d0abd75c"
-    pin_tag = "v1.7.7"
+    pin_commit = "56605f09a14817f079fa63777ad6dba545843c3c"
+    pin_tag = "v1.8.0"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "loraham-daemon-hardening"
@@ -345,8 +345,8 @@ main = "loraham-chat"
 
     [stack.component.source]
     path = "src/LoRaHAM_Daemon"
-    pin_commit = "b716af72459193353e1c5d4244b140d6d0abd75c"
-    pin_tag = "v1.7.7"
+    pin_commit = "56605f09a14817f079fa63777ad6dba545843c3c"
+    pin_tag = "v1.8.0"
     remote = "https://github.com/makrohard/LoRaHAM_Daemon.git"
     branch = "main"
     local_dir = "LoRaHAM_Daemon"
@@ -498,8 +498,8 @@ main = "loraham-voice"
 
     [stack.component.source]
     path = "src/LoRaHAM_Voice"
-    pin_commit = "96c95f19eb7f1c5b8faf338ed7de2bf24e1e63c1"
-    pin_tag = "96c95f1"
+    pin_commit = "6a5670bbc0590291aac7dc4e64b7edd567dae266"
+    pin_tag = "6a5670b"
     remote = "https://github.com/makrohard/LoRaHAM_Voice.git"
     branch = "main"
     local_dir = "LoRaHAM_Voice"
@@ -701,8 +701,8 @@ main = "loraham-voice"
 
     [stack.component.source]
     path = "src/LoRaHAM_Voice"
-    pin_commit = "96c95f19eb7f1c5b8faf338ed7de2bf24e1e63c1"
-    pin_tag = "96c95f1"
+    pin_commit = "6a5670bbc0590291aac7dc4e64b7edd567dae266"
+    pin_tag = "6a5670b"
     remote = "https://github.com/makrohard/LoRaHAM_Voice.git"
     branch = "main"
     local_dir = "LoRaHAM_Voice"
@@ -891,8 +891,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
-    pin_tag = "v0.6.6"
+    pin_commit = "4ade322c7ab302ae950ef33e178364e9e131e43f"
+    pin_tag = "v0.7.0"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 
@@ -943,8 +943,8 @@ main = "loraham-kiss-tnc"
 
     [stack.component.source]
     path = "src/loraham-kiss-tnc"
-    pin_commit = "2e28da1a21fb29d15e1010a3cccbc0ed4f532a81"
-    pin_tag = "v0.6.6"
+    pin_commit = "4ade322c7ab302ae950ef33e178364e9e131e43f"
+    pin_tag = "v0.7.0"
     remote = "https://github.com/makrohard/loraham-kiss-tnc.git"
     branch = "main"
 
@@ -2087,8 +2087,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-loraham-bridge"
-    pin_commit = "20bec72b5e014b1f44f96d544ccd1c925aee0df0"
-    pin_tag = "v0.3.3"
+    pin_commit = "609fcabca1f26596bc40153845e8751771b0e76b"
+    pin_tag = "v0.4.0"
     remote = "https://github.com/makrohard/meshcom-loraham-bridge.git"
     branch = "main"
 
@@ -2205,8 +2205,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "d3a24de86ff64b2b3a70d811fd424c9dd4e9390f"
-    pin_tag = "pin/32e9daa-12-gd3a24de"
+    pin_commit = "3ac134a60e1db3429490415b16fff18d9ff30a88"
+    pin_tag = "pin/32e9daa-13-g3ac134a"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2497,8 +2497,8 @@ main = "meshcom-qemu"
 
     [stack.component.source]
     path = "src/meshcom-qemu-raspi"
-    pin_commit = "d3a24de86ff64b2b3a70d811fd424c9dd4e9390f"
-    pin_tag = "pin/32e9daa-12-gd3a24de"
+    pin_commit = "3ac134a60e1db3429490415b16fff18d9ff30a88"
+    pin_tag = "pin/32e9daa-13-g3ac134a"
     remote = "https://github.com/makrohard/meshcom-qemu-raspi.git"
     branch = "main"
 
@@ -2560,7 +2560,7 @@ main = "meshcom-qemu"
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
     pin_commit = "507e5999148cbbb58c13f8ed76716a1da5d86aae"
-    pin_tag = "v4.41a.12.19.PA"
+    pin_tag = "v4.41a.12.18-4-g507e5999"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
@@ -3382,8 +3382,8 @@ readiness = "manual"
 path = "src/loraham-rns-interface"
 remote = "https://github.com/makrohard/loraham-rns-interface.git"
 branch = "main"
-pin_commit = "14ecc20895e7efa0277b8d58def6554a451ad48e"
-pin_tag = "v0.4.4"
+pin_commit = "028dc800631ffe0b2bc9e97d9195739276ae7adb"
+pin_tag = "v0.4.5"
 
 [[stack.component]]
 id = "rns"

@@ -130,7 +130,7 @@ def test_the_panel_shows_power_editable_and_kiss_at_the_next_start(web, stack, h
 @pytest.mark.parametrize("power", ["21", "22"])
 def test_kiss_on_the_meshstick_takes_21_and_22_into_its_file(box, tmp_path, monkeypatch, power):
     # G1-RADIO-POWER-CODE B1: LHPC admits the Meshstick's 21..22 for kiss (his P7) and writes it into the TNC's file;
-    # the pinned TNC (v0.6.6) parses power 0..22, so the start is not stopped by its own config load. Daemon 1.5.0:
+    # the pinned TNC parses power 0..22, so the start is not stopped by its own config load. Daemon 1.5.0:
     # 21..22 need the radio's high-power grant and a daemon running with it (the refusals: test_radio_power_defaults,
     # test_high_power's Meshstick start preflight)
     from lhpc.adapters.cli import main as cli

@@ -1,4 +1,4 @@
-// fixture: LoRaHAM_Daemon loraham_daemon/hardware_profile.cpp at b716af72459193353e1c5d4244b140d6d0abd75c (v1.7.7), verbatim below this line; refreshed with every daemon pin move
+// fixture: LoRaHAM_Daemon loraham_daemon/hardware_profile.cpp at 56605f09a14817f079fa63777ad6dba545843c3c (v1.8.0), verbatim below this line; refreshed with every daemon pin move
 #include "hardware_profile.h"
 
 #include <string.h>
@@ -59,7 +59,7 @@ static void profile_claimed_finish(DaemonHardwareProfile *p)
 }
 
 /*
- * Preset table. Sources: the pre-profile hardcoded wiring (loraham), pinout.xyz +
+ * Preset table. Sources: the LoRaHAM board wiring (loraham), pinout.xyz +
  * vendor statements (Uputronics), Waveshare wiki (SX1262 HAT). See
  * docs/hardware.md for the full derivation and the combination matrix.
  */
@@ -81,8 +81,8 @@ static bool profile_fill(const char *preset, int band, DaemonHardwareProfile *p)
     memset(p, 0, sizeof(*p));
 
     if (strcmp(preset, "loraham") == 0) {
-        /* LoRaHAM_Pi dual-module wiring, bit-identical to the pre-profile
-         * hardcoded pins (433: Module(hal,8,25,5,24); 868: (hal,7,16,6,12)). */
+        /* LoRaHAM_Pi dual-module wiring (433: Module(hal,8,25,5,24);
+         * 868: (hal,7,16,6,12)). */
         if (!pi_band(band))
             return false;
         p->name = "loraham";
@@ -128,12 +128,9 @@ static bool profile_fill(const char *preset, int band, DaemonHardwareProfile *p)
         p->txen = DAEMON_HW_PIN_NC;
         p->rxen = DAEMON_HW_PIN_NC;
         p->tcxo_voltage = 0.0f;
-        /* DIO1 is still not routed, but active CAD no longer needs it: the
-         * SX127x driver reads the latched CadDone/CadDetected bits out of
-         * RegIrqFlags. Before that repair the blocking scanChannel() could
-         * never see CadDetected on this board and reported FREE for every
-         * scan, so the flag had to be false and LBT fell back to the RSSI
-         * threshold. */
+        /* DIO1 is not routed, and active CAD does not need it: the SX127x
+         * driver reads the latched CadDone/CadDetected bits out of
+         * RegIrqFlags. */
         p->cad_scan_available = true;
         p->fsk_stream_available = false;
         p->reset_wired = false;
