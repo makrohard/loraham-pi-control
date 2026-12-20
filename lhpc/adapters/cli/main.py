@@ -1555,7 +1555,7 @@ def _run(argv: list[str] | None = None) -> int:
         rc = _render(res)
         ok = res.ok or manual_required_only(res.results)
         if args.join and not ok:
-            reticulum_members.drop_join(svc, inst)                     # a failed Connect leaves nothing behind
+            reticulum_members.drop_join(svc, inst)                     # clean up a failed Connect
         notes = svc.start_notes(res)
         detail = " ".join([res.summary, *notes]).strip()
         jobresult.terminalize(svc.paths, web, aid, "done" if ok else "failed", detail=detail[:400])
@@ -1624,7 +1624,7 @@ def _run(argv: list[str] | None = None) -> int:
                     print(f"ERR   {msg}", file=sys.stderr)
                     return 1
                 rc = _start_flow(_run, args.stack, yes=args.yes)
-                reticulum_members.drop_join(svc, inst)     # a declined or failed Connect leaves nothing behind
+                reticulum_members.drop_join(svc, inst)     # clean up a declined or failed Connect
                 return rc
             if args.stack_action == "start":
                 return _start_flow(_run, args.stack, yes=args.yes,

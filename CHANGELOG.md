@@ -31,6 +31,8 @@ Main features
   sends changes to the radio and saves nothing. The menu *Live radio settings* is gone.
 - Restarting a stack on one radio brings back the optional apps you started there by name; a daemon stop that a
   running chat blocks names the process to end.
+- Reticulum: saving a joined radio's settings, or a refused Connect, no longer changes the node's config while another
+  start or stop is writing it.
 
 ## 0.16.14
 

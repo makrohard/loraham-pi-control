@@ -5,18 +5,21 @@ it and never signals; the owner's Stop ends the memberships; every owner start r
 member's saved settings are checked first and reloaded live. The node's RPC is a fake (`Node`); its processes are real sleeps."""
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import re
 import os
 import subprocess
+import threading
 
 import pytest
 import radios_fixture
 from seams import seed_framing_driver
 
 from lhpc.adapters.cli import main as cli
-from lhpc.core import instances, kill, radios
+from lhpc.core import commands, instances, kill, radios
+from lhpc.core import config as cfgmod
 from lhpc.core import reticulum_members as _rm
 from lhpc.core.assets import asset_path
 from lhpc.core.lifecycle import Lifecycle
@@ -467,6 +470,102 @@ def test_a_live_members_settings_are_checked_first_and_reloaded_live(box):
     # red-before (ea51424b): only the record goes, the refused interface is never detached (plan v25 §9.2)
     assert ("detach_interface", "LoRa r1") in box.node.calls and "LoRa r1 is gone from the node" in text
     assert _member(box, "r1") == [] and _intent(box, "r1") == "r2"
+
+
+@contextlib.contextmanager
+def _another_operation(box, monkeypatch, op, rid):
+    """`op` on reticulum@`rid` holds its locks in another thread; this one waits only briefly for them."""
+    held, done = threading.Event(), threading.Event()
+
+    def hold():
+        with box.svc._lifecycle_guard(op, "reticulum", "", inst=commands.Instance(rid)):
+            held.set()
+            done.wait(60)
+    monkeypatch.setattr(ControllerService, "_SELF_LOCK_WAIT_S", 0.2)
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        assert held.wait(60)
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
+@pytest.mark.parametrize("op, rid", [("stop", "r2"), ("start", "r4")])
+def test_a_live_members_save_leaves_the_node_alone_while_a_start_or_stop_runs(box, monkeypatch, op, rid):
+    _owner_up(box)
+    assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
+    r1, config, calls = instances.copy_of(box.svc, "reticulum", "r1")[0], _rm._node_file(box.svc), len(box.node.calls)
+    before = config.stat().st_ino
+    with _another_operation(box, monkeypatch, op, rid):
+        res = box.svc.save_config("reticulum", {"file_frequency": "434000000"}, inst=r1)
+        assert res.ok and "[member] r1: saved, not reloaded (the node is busy)" in "\n".join(res.details)
+        assert config.stat().st_ino == before and not [c for c in box.node.calls[calls:] if c[0] == "reload_interface"]
+    res = box.svc.save_config("reticulum", {"file_frequency": "434100000"}, inst=r1)
+    assert res.ok and "[member] r1: reloaded live" in "\n".join(res.details)
+
+
+def _section_left(box):
+    """r1's section in the node's config, as an earlier join that failed left it: disabled, no record, no membership."""
+    _owner_up(box)
+    _rm._save_intent(box.svc, "r1", "r2")
+    _rm._write_block(box.svc, "r1", _rm._block(box.svc, "r2", "r1")[0])
+    _rm._save_intent(box.svc, "r1", "")
+    assert (_sections(box), _member(box, "r1")) == (["[[LoRa r2]]", "[[LoRa r1]]"], [])
+
+
+@pytest.mark.parametrize("left", [False, True], ids=["no section", "a section an earlier join left"])
+def test_a_connect_refused_as_busy_never_writes_the_nodes_config(box, monkeypatch, left):
+    _section_left(box) if left else _owner_up(box)
+    sections, config = _sections(box), _rm._node_file(box.svc)
+    before = config.stat().st_ino                      # every write of the file is a new file
+    with _another_operation(box, monkeypatch, "start", "r4"):
+        assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 1
+        assert config.stat().st_ino == before
+    assert (_sections(box), _member(box, "r1"), _intent(box, "r1")) == (sections, [], "")
+    assert "enabled = no" in _rm.reticulum_node.section_text(config.read_text(), "r1") or not left
+
+
+@pytest.mark.parametrize("step, joined", [("connect", True), ("stop", False), ("node restart", False)])
+def test_a_section_left_in_the_nodes_config_joins_or_goes_with_the_next_step(box, monkeypatch, step, joined):
+    _section_left(box)
+    if step == "connect":
+        assert cli.main(["stack", "start", "reticulum@r1", "--join", "--yes"]) == 0
+    else:
+        monkeypatch.setattr("lhpc.core.service_stop.time.sleep", lambda s: None)
+        act, rid = (box.svc.stop, "r1") if step == "stop" else (box.svc.restart, "r2")
+        res = act("reticulum", apply=True, inst=instances.copy_of(box.svc, "reticulum", rid)[0])
+        assert res.ok, res.summary + "\n".join(res.details)
+    assert _sections(box) == ["[[LoRa r2]]"] + ["[[LoRa r1]]"] * joined
+    assert (len(_member(box, "r1")), _intent(box, "r1")) == (joined, "r2" if joined else "")
+
+
+@pytest.mark.parametrize("joins, lock", [(True, "held until the restart ends"), (True, "held for longer"),
+                                         (False, "held for longer")])
+def test_a_connect_refused_while_the_node_restarts_keeps_the_membership(box, monkeypatch, joins, lock):
+    """The restart holds the config lock and joins r4 (or has not yet) from the membership its Connect saved, while that
+    Connect is refused."""
+    _owner_up(box)
+    assert _rm.save_join(box.svc, "reticulum", commands.Instance("r4"))[0]
+    real = cfgmod.config_lock
+
+    @contextlib.contextmanager
+    def config_lock(paths, *args):
+        if joins:
+            assert _rm.attach(box.svc, "r2", "r4") == ""
+        if lock == "held for longer":
+            raise cfgmod.ConfigLockBusy("config is busy")
+        with real(paths):
+            yield
+    for module in (cfgmod, _rm):
+        monkeypatch.setattr(module, "config_lock", config_lock, raising=False)
+    config = _rm._node_file(box.svc)
+    before = config.stat().st_ino
+    with _another_operation(box, monkeypatch, "restart", "r2"):
+        _rm.drop_join(box.svc, commands.Instance("r4"))
+    assert joins or config.stat().st_ino == before
+    assert (len(_member(box, "r4")), _intent(box, "r4")) == (joins, "r2")
 
 
 def test_a_member_record_is_no_boot_restore_item_of_its_own(box):

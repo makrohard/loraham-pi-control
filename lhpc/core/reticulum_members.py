@@ -5,22 +5,23 @@ durable intent), its `[[LoRa <rid>]]` section in the node's config (B3), attache
 (`node_rpc`: attach / detach / reload) and verified in the node's interface list, then its ownership record on the
 owner's process (`member_of` in the record, written before the attach; never signalled, lifecycle.py). Every way out of
 the node — a Stop, a failed attach, a twice-refused reload, a failed Connect — is `teardown`, which removes the block
-and the record only once the node no longer lists the interface (or the node is gone). Every write of the node file and
-every node RPC call runs under the node lock (NODE_LOCK, the key every owner start and stop holds), so one member's
-block never interleaves with an owner start's whole-file render.
+and the record only once the node no longer lists the interface (or the node is gone). Every write of a section
+here, and every attach, detach and reload, runs under the node lock (NODE_LOCK, the key every start and stop of the stack
+holds), so one member's block never interleaves with an owner start's whole-file render.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
 
 from . import commands, instances, procident, reticulum_node, runtime_fs
 from .assets import asset_path
-from .config import ConfigError, update_stack_config
+from .config import ConfigError, ConfigLockBusy, config_lock, update_stack_config
 from .reticulum_interfaces import NODE_ID, STACK_ID
 
-NODE_LOCK = "tcp.port.37428"          # the node's shared-instance port: an exclusive claim of every owner start/stop
+NODE_LOCK = f"lifecycle.{STACK_ID}"      # held by every start, stop and restart of the stack, on any radio
 TIMEOUT_S = 20.0                      # one node RPC round (attach / detach / reload / interface list)
 VIEW_TIMEOUT_S = 3.0                  # a page's one interface list (a hung RPC never holds a render)
 RPC_RETRY_S = 2.0                     # the node's RPC after an owner start: retried until the start deadline
@@ -355,10 +356,19 @@ def save_join(svc, sid: str, inst) -> tuple[bool, str]:
 
 
 def drop_join(svc, inst) -> None:
-    """A failed Connect leaves nothing behind (plan §1c): no block, no record, no intent (a restore's failure keeps the
-    intent instead: `reconcile` never calls this)."""
-    if member_record(svc, inst.rid) is None:
-        teardown(svc, inst.rid)
+    """Clean up after a Connect: a radio without a member record goes through `teardown`, a joined one stays as it is (a
+    restore's failure keeps the intent: `reconcile` never calls this). While another operation holds the node lock only
+    the intent goes, under the config lock; with that lock busy too, it stays and the next start of the node uses it."""
+    from .reslock import ResourceBusy
+    try:
+        with svc._keys_guard("disconnect", STACK_ID, [NODE_LOCK]):
+            if member_record(svc, inst.rid) is None:
+                teardown(svc, inst.rid)
+    except ResourceBusy:
+        with contextlib.suppress(ConfigLockBusy), config_lock(svc._paths):
+            if member_record(svc, inst.rid) is None:
+                update_stack_config(svc._paths, STACK_ID, {instances.MEMBER_OF: ""}, inst=inst, hold_lock=False)
+        svc._invalidate_config()
 
 
 def listed_cached(svc):
