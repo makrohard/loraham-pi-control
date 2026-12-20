@@ -982,7 +982,7 @@ def panel_section(svc, sid: str, rid: str, dp=None, raw: bool = False) -> tuple:
         return {}, (f"{rid}'s POWER {section['txpower']} dBm is below Reticulum's minimum {floor} dBm — set POWER "
                     f"{floor} or more on the radio or on Reticulum's panel")
     lo, hi = daemon_params.RETICULUM_PREAMBLE
-    if section.get("preamble") and not int(lo) <= int(section["preamble"]) <= int(hi):
+    if sid in daemon_params.SAVE_ONLY and section.get("preamble") and not int(lo) <= int(section["preamble"]) <= int(hi):
         return {}, (f"Reticulum's PREAMBLE {section['preamble']} symbols on {rid} is outside {lo}–{hi} — set PREAMBLE "
                     f"{lo}–{hi} on Reticulum's panel")
     return section, ""

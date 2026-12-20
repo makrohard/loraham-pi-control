@@ -91,6 +91,24 @@ def test_the_file_holds_what_was_saved_on_the_card(box, sid, want):
     assert {k: got.get(k) for k in want} == want
 
 
+@pytest.mark.parametrize("sid", ["kiss", "chat", "voice", "meshcore", "meshcom"])
+def test_a_start_takes_every_limit_its_card_shows(box, sid):
+    # no other stack's limit (Reticulum's preamble and lowest POWER); a limit of the stack's own settings row is refused by the save
+    b = box(sid, model="waveshare-sx1262")                                  # POWER from 0
+    for name, row in b.rows().items():
+        for value in (row["num"] or {}).values() if not row["app_owned"] else ():
+            saved = b.save(**{name: value})
+            assert saved.ok or (sid, name) == ("meshcore", "FREQ") and "frequency: " in saved.summary, saved
+            assert [w.status for w in b.svc.write_config_files(sid, inst=R1) if w.status != "written"] == [], (name, value)
+
+
+def test_voice_takes_a_lower_case_auto(box):
+    b = box("voice")
+    b.put(file_ldro="0")
+    assert b.save(LDRO="auto").ok
+    assert b.card()["LDRO"] == "AUTO" and b.file()["433_ldro"] == "2"
+
+
 def test_a_start_of_the_component_alone_writes_the_same_file(box):
     b = box("meshcore")
     assert b.save(SF="9", FREQ="869.525").ok
