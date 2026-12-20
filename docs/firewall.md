@@ -163,8 +163,9 @@ with `SSH`. The warning looks at the rows only: if SSH's port is open only becau
 closing it there gives no warning.
 
 A stack's port and SSH's must differ: the firewall can block the stack's port, for open logins too. After the
-stack has left the port, SSH stays blocked until LHPC's next maintenance pass. LHPC warns and asks for a confirm when
-you save such a port for a stack, not when the two meet in another way.
+stack has left the port, SSH stays blocked until LHPC removes that block in a maintenance pass, normally the next one.
+If it stays blocked, run the cleanup command on the Firewall page. LHPC warns and asks for a confirm when you save such
+a port for a stack, not when the two meet in another way.
 
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from

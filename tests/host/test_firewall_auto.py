@@ -907,14 +907,14 @@ def test_off_and_on_again_keeps_a_port_blocked_while_its_program_still_runs_ther
 
 
 @pytest.mark.parametrize("record, probe_fails", [
-    ({"old_allow": [], "old_drop": [{"proto": "udp", "port": 5000}]}, False),
+    ({"old_allow": [], "old_drop": [{"proto": "udp", "port": 22}]}, False),
     ({"old_allow": [], "old_drop": [{"proto": "tcp", "port": 5000}]}, True),
     ({"old_allow": []}, False), (None, False)], ids=["udp", "no socket table", "half a record", "no record"])
 def test_a_kept_port_that_cannot_be_looked_up_counts_as_in_use(box, record, probe_fails):
     svc = box.svc()
     assert auto._kept_ports_in_use(svc, {"old_allow": [], "old_drop": [{"proto": "tcp", "port": 5000}]}) is False
     if probe_fails:
-        svc._system = types.SimpleNamespace(procfs=types.SimpleNamespace(tcp_listeners=lambda: []))   # what it answers then
+        svc._system = types.SimpleNamespace(etc_root=None, procfs=types.SimpleNamespace(tcp_listeners=lambda: []))   # what it answers then
     assert auto._kept_ports_in_use(svc, record) is True
 
 
