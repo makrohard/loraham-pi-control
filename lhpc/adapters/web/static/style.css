@@ -242,7 +242,7 @@ meter { width: 12rem; height: 1rem; vertical-align: middle; margin-right: .5rem;
 form label { display: inline-block; margin: .2rem .8rem .2rem 0; }
 /* Text-like inputs; checkboxes and radios follow the theme through color-scheme and accent-color. */
 form select, form input[type=text], form input[type=number], form input[type=password],
-form input[type=search] { font: inherit; padding: .2rem .3rem;
+form input[type=search], input[type=date], input[type=time] { font: inherit; padding: .2rem .3rem;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 option { background: var(--surface); color: var(--ink); }   /* the native dropdown list in dark mode */
 input[type=checkbox], input[type=radio] { accent-color: var(--brand); }

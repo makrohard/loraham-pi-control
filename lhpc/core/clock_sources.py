@@ -6,6 +6,7 @@ Each reader answers None for a source that is absent, unreadable or odd: no time
 from __future__ import annotations
 
 import calendar
+import datetime
 import time
 
 _MAX_SMALL = 4 * 1024
@@ -51,3 +52,14 @@ def saved_epoch(fs) -> float | None:
     except ValueError:
         return None
     return float(epoch) if 0 < epoch < _EPOCH_MAX else None
+
+
+def gnss_epoch(gps: dict) -> float | None:
+    """The receiver's time from a GPS Monitor snapshot (`gps_monitor`), only with a 2D or 3D fix and a full date."""
+    if gps.get("state") not in ("2d", "3d") or not gps.get("time_has_date"):
+        return None
+    try:
+        at = datetime.datetime.fromisoformat(str(gps.get("time")).removesuffix("Z"))
+    except ValueError:
+        return None
+    return at.replace(tzinfo=datetime.UTC).timestamp()

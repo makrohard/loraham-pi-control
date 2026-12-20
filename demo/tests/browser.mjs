@@ -177,6 +177,10 @@ try {
     const a = doc().querySelector("#sys-link-row th a"); return a && a.textContent + " " + a.getAttribute("href"); });
   if (netHref !== "Net /stacks?open=network#controller-network") throw new Error("Net link: " + netHref);
   ok("the Net row shows the Wi-Fi signal pill and links to the Network panel");
+  const timeHref = await page.evaluate(() => {
+    const a = doc().querySelector("#sys-time-row th a"); return a && a.textContent + " " + a.getAttribute("href"); });
+  if (timeHref !== "Time /stacks?open=time#time-row") throw new Error("Time link: " + timeHref);
+  ok("the Time row links to the Time page");
   // GPS MONITOR (R1): under Position, the Monitor must leave "loading…" and show the simulated
   // fix; the Skyview button must draw the satellites (the product's gps.js).
   await page.evaluate(() => {

@@ -84,8 +84,8 @@ sudo bash bootstrap-deps.sh --spi-mode soft-cs
   `hardware-cs` (kernel chip selects: LoRaHAM / Uputronics) · `skip`. Which one, and the optional flags: [deps](cli.md#deps).
 - **Beyond apt it** disables the root `nginx.service` ([why](webserver.md#first-time-bootstrap)) ·
   adds a swapfile on small-RAM boards and turns off Wi-Fi power-save during a Wi-Fi install
-  ([Running on a Pi](maintenance.md#running-on-a-pi)) · installs `polkitd` and two polkit rules
-  for the WebGUI's Reboot/Shut down and Network panel · installs `chrony`, `gpsd` and `fake-hwclock`,
+  ([Running on a Pi](maintenance.md#running-on-a-pi)) · installs `polkitd` and three polkit rules
+  for the WebGUI's Reboot/Shut down, Network panel and Time page · installs `chrony`, `gpsd` and `fake-hwclock`,
   replacing `systemd-timesyncd` ([Clock](operations.md#clock)) · disables a packaged
   `meshtasticd.service` · writes the USB radios' udev rule and grants `plugdev`
   ([host access](usb-radios.md#host-access)).
@@ -114,7 +114,7 @@ sudo usermod -aG spi,gpio "$USER"                        # → applied by the re
 ```
 <!-- test:deps-manual:end -->
 
-The polkit rules (Reboot/Shut down, Network panel) and the clock packages are not in this list:
+The polkit rules (Reboot/Shut down, Network panel, Time page) and the clock packages are not in this list:
 `lhpc doctor` (or Apps → LoRaHAM Pi Control → Install → Dependencies) prints their commands while
 they are missing. The USB setup (udev rule, `plugdev`) is not in it either: the console's Hardware
 section gives it as one command.
@@ -198,7 +198,8 @@ lhpc self-update --repair-integration && lhpc webserver init && lhpc webserver s
 **From another machine**, five steps in this order (the certificate first: switching the policy
 before your machine holds one locks you out). With the [access point](wifi-access-point.md),
 include `10.42.0.0/24` and `10.42.0.1` throughout. Set the date first (`timedatectl`; if it is
-wrong: `sudo date -u -s 'YYYY-MM-DD HH:MM' && sudo fake-hwclock save`); while the clock is
+wrong: `sudo date -u -s 'YYYY-MM-DD HH:MM' && sudo fake-hwclock save`, or Apps → LoRaHAM Pi Control →
+Time); while the clock is
 unsynchronised, tick **Accept unverified clock** ([clock gate](webserver.md#the-clock-gate)).
 
 1. **Apps → LoRaHAM Pi Control → Webserver and mTLS proxy → Certificates → Client certificate → Issue client cert**

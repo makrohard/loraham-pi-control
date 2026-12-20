@@ -65,6 +65,7 @@ from lhpc.core import (
     stackupdates,
     web_client,
 )
+from lhpc.core import clock_controls as _clock_controls
 from lhpc.core import config as _config
 from lhpc.core import daemon_page as _daemon_page
 from lhpc.core import firewall_auto as _firewall_auto
@@ -2174,6 +2175,28 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                             if res.details else ""),
               "ok" if res.ok else "warn")
         return redirect(url_for("dashboard"))
+
+    @app.post("/clock/<op>/<what>")
+    def clock_action(op: str, what: str):
+        # The Time page: `sync` on/off at once, `use` a row after the confirm page. POST + CSRF; 404 for anything else and
+        # while the polkit rule is missing (the buttons are hidden then). `shown_value` is the browser's time or what the
+        # confirm page asked about; the hand row posts a date and a time.
+        if not _csrf_ok():
+            abort(400)
+        if not (what in {"sync": ("on", "off"), "use": _clock_controls.ROWS}.get(op, ()) and service.clock_supported()):
+            abort(404)
+        if op == "sync":
+            res = service.clock_sync(what == "on")
+        else:
+            form = request.form
+            value = form.get("shown_value") or f"{form.get('date', '')} {form.get('time', '')}".strip()
+            apply = form.get("confirmed") == "yes"
+            res = service.clock_use(what, value=value, apply=apply)
+            if res.ok and not apply:
+                return render_template("clock_confirm.html", row=what, question=res.summary, details=res.details,
+                                       plan=res.data)
+        flash(res.summary, "ok" if res.ok else "warn")
+        return redirect(url_for("stacks_overview", open="time") + "#time-row")
 
     @app.post("/graywolf/upstream-check/<target>")
     def graywolf_upstream_check(target: str):

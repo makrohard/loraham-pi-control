@@ -259,7 +259,7 @@ class SelfUpdateOpsMixin:
                             "actions stay refused until this is installed)"},
             ]}] if self.network_supported() else []),
             # Time source: the copybox for an existing box. `bootstrap: False` for the same
-            # reason as the two rules below — it has its own (default-on) scaffold in
+            # reason as the rules below — it has its own (default-on) scaffold in
             # bootstrap-deps.sh and must never be folded into the generated script twice.
             # The NMEA refusal lives in `deps.time_source_offer`, not here, so every surface
             # that renders this inherits it; the controller already knows its own GPS source,
@@ -293,6 +293,14 @@ class SelfUpdateOpsMixin:
                  "install": _deps_mod.power_rule_install_cmd(_getpass.getuser()),
                  "purpose": "the dashboard's Reboot / Shut down buttons (logind authorization; "
                             "buttons stay hidden until this is installed)"},
+            ]},
+            {"title": "Clock controls", "deps": [       # as the Power row above: polkit's verdict, cached
+                {"what": "time sync and clock authorization (polkitd + polkit rule)",
+                 "required": False, "bootstrap": False,
+                 "satisfied": self.clock_supported(),
+                 "install": _deps_mod.clock_rule_install_cmd(_getpass.getuser()),
+                 "purpose": "the Time page's buttons: switch NTP/GPS on or off and set the clock "
+                            "(buttons stay hidden until this is installed)"},
             ]},
         ]
 

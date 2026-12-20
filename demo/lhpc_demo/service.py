@@ -7,6 +7,7 @@ everything else (rendering, config, CSRF, routing) is the unmodified lhpc app.""
 from __future__ import annotations
 
 import re
+import time
 
 from lhpc.core import commands, known_bands, utcstamp
 from lhpc.core.service_base import ActionResult
@@ -85,8 +86,10 @@ class _DemoProcfs:
 
 class _DemoFs:
     """The demo's filesystem as the console probes it: a projected process's unix socket exists while it runs (the
-    daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`). Everything else: the
-    stock fake."""
+    daemon's loraconf-<rid>.sock; probes.unixsock.probe_socket reads `exists` then `is_socket`), and the Time page's two
+    stored times read as on a Pi 5: its hardware clock, and fake-hwclock's hourly save. Everything else: the stock fake."""
+
+    _SAVED = "/etc/fake-hwclock.data"
 
     def __init__(self, svc, inner):
         self._svc, self._inner = svc, inner
@@ -96,10 +99,17 @@ class _DemoFs:
         return any(k == "unix" and str(root / a) == path for p in self._svc._projection() for k, a in p[6])
 
     def exists(self, path):
-        return self._sock(path) or self._inner.exists(path)
+        return path == self._SAVED or self._sock(path) or self._inner.exists(path)
 
     def is_socket(self, path):
         return self._sock(path) or self._inner.is_socket(path)
+
+    def read_text(self, path, max_bytes):
+        if path == self._SAVED:
+            return time.strftime("%Y-%m-%d %H:17:01\n", time.gmtime(time.time() - 3600))
+        if path.startswith("/sys/class/rtc/rtc0/"):
+            return {"name": "rpi-rtc\n", "since_epoch": f"{int(time.time())}\n"}.get(path.rsplit("/", 1)[1], "")
+        return self._inner.read_text(path, max_bytes)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -647,6 +657,19 @@ class DemoService(ControllerService):
         word = {"reboot": "reboot", "poweroff": "shut down"}.get(kind, kind)
         return ActionResult(True, (f"{word.capitalize()} requested (simulated) — the demo box keeps running."
                                    if apply else f"{word.capitalize()} the box? (simulated in the demo)"))
+
+    # --- the Time page: offered as on a box with the polkit rule; the questions are the product's, a click on yes and the
+    #     switch are answered as simulated. --------------------------------------------------------------------------------
+    def clock_supported(self) -> bool:                                 # the core asks polkit
+        return True
+
+    def clock_sync(self, on: bool):
+        return ActionResult(True, f"NTP/GPS switched {'on' if on else 'off'} (simulated) — the demo box keeps its clock.")
+
+    def clock_use(self, row: str, value: str = "", apply: bool = False):
+        if not apply:
+            return super().clock_use(row, value)
+        return ActionResult(True, "The clock is set (simulated) — the demo box keeps its clock.")
 
     # --- lifecycle actions: mutate the model, honouring apply (apply=False is a dry run) --
     def install(self, stack_id=None, apply: bool = False, source: str = "pinned", **k):

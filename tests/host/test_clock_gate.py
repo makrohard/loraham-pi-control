@@ -1099,3 +1099,60 @@ def test_a_rotated_client_ca_starts_with_an_empty_crl(tmp_path):
     pki.revoke_client_cert(p, "phone")
     pki.rotate_client_ca(p)
     assert list(_crl_of(p)) == []                                  # old CA's serials not carried
+
+
+# --- the span in which every certificate in use is valid (the Time page sets no clock outside it) -------------------
+
+def _span_at(p, now=None):
+    return pki.clock_window(p, (now or _dt.datetime.now(_dt.UTC)).timestamp())
+
+
+def _ca_start(p, which):
+    pem = p.under("config", "tls", which, "ca.crt").read_bytes()
+    return x509.load_pem_x509_certificate(pem).not_valid_before_utc.timestamp()
+
+
+def test_no_certificate_sets_no_bound(tmp_path):
+    assert _span_at(Paths(runtime_root=tmp_path)) is None
+
+
+def test_the_window_ends_with_the_first_certificate_that_ends(tmp_path):
+    p = _init_pki(tmp_path)
+    pki.issue_server_cert(p, dns_sans=["box"], days=400)
+    assert _span_at(p)[1][1] == "server certificate"
+    pki.issue_client_cert(p, "phone", days=90, passphrase="pw")
+    (_start, _who), (end, name) = _span_at(p)
+    assert name == "client certificate phone"
+    assert end == pytest.approx((_dt.datetime.now(_dt.UTC) + _dt.timedelta(days=90)).timestamp(), abs=86_400)
+    later = _dt.datetime.now(_dt.UTC) + _dt.timedelta(days=100)
+    assert _span_at(p, later)[1][1] == "server certificate"         # the phone's has ended by then: no bound any more
+    pki.revoke_client_cert(p, "phone")
+    assert _span_at(p)[1][1] == "server certificate"
+
+
+@pytest.mark.parametrize("kept, name", [("server-ca", "server CA"), ("client-ca", "client CA")])
+def test_each_ca_bounds_the_start(tmp_path, kept, name):
+    p = _init_pki(tmp_path)
+    pki.issue_server_cert(p, dns_sans=["box"], days=400)            # it starts a day before the CAs do
+    for other in {"server-ca", "client-ca"} - {kept}:
+        p.under("config", "tls", other, "ca.crt").unlink()          # a missing certificate: the others count
+    assert _span_at(p)[0] == (_ca_start(p, kept), name)
+
+
+@pytest.mark.parametrize("path", ["server/server.crt", "server-ca/ca.crt", "client-ca/client-index.json"])
+def test_a_certificate_file_that_does_not_read_raises(tmp_path, path):
+    p = _init_pki(tmp_path)
+    pki.issue_server_cert(p, dns_sans=["box"], days=400)
+    p.under("config", "tls", *path.split("/")).write_text("odd\n")
+    with pytest.raises(pki.PKIError):
+        _span_at(p)
+
+
+def test_a_client_certificate_without_dates_raises(tmp_path):
+    p = _init_pki(tmp_path)
+    pki.issue_client_cert(p, "phone", days=90, passphrase="pw")
+    idx = pki._load_index(p)
+    del idx["certs"][0]["not_after"]
+    pki._save_index(p, idx)
+    with pytest.raises(pki.PKIError, match="phone"):
+        _span_at(p)

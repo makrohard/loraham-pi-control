@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
+{% block title %}Set the clock — LoRaHAM Pi Control{% endblock %}
+{% block content %}
+  {# Dedicated clock confirm (the power_confirm pattern). `value` goes back as it was asked about; for the browser's row
+     time.js puts the browser's time at the click in its place (data-now). The result goes under the row asked from. #}
+  <div class="card">
+    <header><h2>{{ question }}</h2></header>
+    <div class="body">
+      <table class="paramgrid dptab">
+        <tr><th scope="row">Now</th><td>{{ plan.now }}</td></tr>
+        <tr><th scope="row">New</th><td><strong>{{ plan.new }}</strong></td></tr>
+        <tr><th scope="row">Change</th><td>{{ plan.change }}</td></tr>
+      </table>
+      <pre class="next depnote-pre">{% for d in details %}{{ d }}
+{% endfor %}</pre>
+      <form method="post" action="{{ url_for('clock_action', op='use', what=row) }}" class="act"{% if row == 'browser' %} data-now{% endif %}>
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+        <input type="hidden" name="confirmed" value="yes">
+        <input type="hidden" name="shown_value" value="{{ plan.value }}">
+        <button type="submit" class="warnbtn" name="_slot" value="slot-clock-{{ row }}">Yes, set the time</button>
+        <a class="btnlink" href="{{ url_for('stacks_overview', open='time') }}#time-row">Cancel</a>
+      </form>
+    </div>
+  </div>
+  {% if row == 'browser' %}<script src="{{ url_for('static', filename='time.js') }}" defer></script>{% endif %}
+{% endblock %}

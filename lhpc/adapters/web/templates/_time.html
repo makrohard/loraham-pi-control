@@ -1,6 +1,15 @@
 {# Time: what sets the box's clock, and the times it could take (`clock_view`, None = no panel). time.js ticks the
    times that carry an epoch, and fills the browser's own time and the GNSS row (from /api/gps) while the panel is
-   open. The saved time stands still, as it is stored. #}
+   open. The saved time stands still, as it is stored. The "Use this" of the GNSS and the browser row is hidden
+   until time.js has their time; the browser's goes along in `shown_value`. Without the polkit rule no button, but the command for it. #}
+{% from "_macros.html" import cmdbox, result_slot %}
+{% macro clock_form(op, what, label, slot, id='', hidden=False, now=False) %}
+<form method="post" action="{{ url_for('clock_action', op=op, what=what) }}" class="act"{% if id %} id="{{ id }}"{% endif %}{% if hidden %} data-use="{{ what }}" hidden{% endif %}{% if now %} data-now{% endif %}>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+  {% if now %}<input type="hidden" name="shown_value" value="">{% endif %}
+  <button type="submit" name="_slot" value="{{ slot }}">{{ label }}</button></form>
+{% endmacro %}
+{% macro row_result(slot) %}{% set r = result_slot(slot) %}{% if r | trim %}<tr class="rowresult"><td colspan="4">{{ r }}</td></tr>{% endif %}{% endmacro %}
 {% if clock_view %}
   {% set t = clock_view.time %}
   {% set level = {'green': 'ok', 'yellow': 'warn', 'red': 'bad'}.get(t.state, 'muted') %}
@@ -18,9 +27,29 @@
           <td data-clk="{{ r.id }}"{% if r.text and r.id != 'saved' %} data-epoch="{{ r.epoch }}"{% endif %}>{{ r.text }}</td>
           <td>{% if r.in_use %}<span class="pill pill-ok">in use</span>
             {% elif r.state %}<span class="pill pill-{{ 'warn' if r.warn else 'muted' }}" data-state>{{ r.state }}</span>{% endif %}
-            {% if r.note %}<span class="muted">{{ r.note }}</span>{% endif %}</td></tr>
+            {% if r.note %}<span class="muted">{{ r.note }}</span>{% endif %}</td>
+          {% if clock_view.supported %}<td>{% if r.use %}{{ clock_form('sync', 'on', 'Use this', 'slot-clock-ntp') if r.id == 'ntp' else
+             clock_form('use', r.id, 'Use this', 'slot-clock-' ~ r.id, hidden=r.id in ('gnss', 'browser'), now=r.id == 'browser') }}{% endif %}</td>{% endif %}</tr>
+        {{ row_result('slot-clock-' ~ r.id) }}
         {% endfor %}
+        {% if clock_view.supported %}
+        <tr data-src="hand"><th scope="row">By hand</th>
+          <td><input type="date" name="date" form="clk-hand" value="{{ clock_view.date }}" aria-label="Date" required>
+            <input type="time" name="time" form="clk-hand" value="{{ clock_view.minute }}" aria-label="Time" required></td>
+          <td></td><td>{{ clock_form('use', 'hand', 'Use this', 'slot-clock-hand', id='clk-hand') }}</td></tr>
+        {{ row_result('slot-clock-hand') }}
+        {% endif %}
       </table>
+      <div class="cfgsec" id="clk-switch"><div class="actrow"><strong>Use NTP/GPS if available</strong>
+        {% if clock_view.sync %}<span class="pill pill-{{ 'ok' if clock_view.sync == 'on' else 'warn' }}">{{ clock_view.sync }}</span>
+          {% if clock_view.supported %}{{ clock_form('sync', 'off', 'Switch off', 'slot-clock-switch') if clock_view.sync == 'on' else clock_form('sync', 'on', 'Switch on', 'slot-clock-switch') }}{% endif %}
+        {% else %}<span class="muted">No time sync service is installed:
+          <a href="{{ url_for('menu_page', owner='controller', mid='controller-system-deps') }}">Install › Dependencies</a>.</span>{% endif %}</div>
+        {{ result_slot('slot-clock-switch') }}
+        {% if clock_view.back_note %}<p class="muted">Switching on can move the clock. If it goes back, restart the running stacks.</p>{% endif %}
+        {% if not clock_view.supported %}<p class="muted">To switch NTP/GPS or set the clock here, run this once in a shell on the box:</p>
+        {{ cmdbox('clk-rule', clock_view.install) }}{% endif %}
+      </div>
     </div>
   </details>
 {% endif %}

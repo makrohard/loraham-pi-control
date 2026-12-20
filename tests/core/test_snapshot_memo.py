@@ -329,6 +329,7 @@ _TMP = __import__("re").compile(r"\..+\.tmp-\d+-[0-9a-f]+")     # runtime_fs's a
 _READ_ONLY_COMMANDS = (("systemctl", "show"), ("systemctl", "is-system-running"),
                        ("systemctl", "--user", "is-system-running"), ("systemctl", "is-active"),
                        ("systemctl", "is-enabled"),
+                       ("pkcheck", "--action-id"),              # the Time page's right: polkit only answers
                        ("chronyc", "-n", "-c", "sources"),      # item 13: the doctor's GPS-time line reads chrony's sources
                        ("pgrep", "-x", "gpsd"))                 # ... and looks for a gpsd process
 # The tty ioctls that only read a device (its mode, line state, window, queues or settings).

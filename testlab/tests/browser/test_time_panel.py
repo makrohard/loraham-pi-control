@@ -118,3 +118,48 @@ def test_a_closed_panel_asks_nothing_and_an_open_one_every_ten_seconds(panel):
     summary.click()
     page.clock.run_for(25_000)
     assert asks() == 2
+
+
+# --- "Use this" -----------------------------------------------------------------------------------------------------
+
+def _button(page, row):
+    return page.locator(f'#time-row [data-src="{row}"] button')
+
+
+@pytest.fixture
+def allowed(monkeypatch):
+    """The box gives LHPC's user the right to set the clock; nothing sets it here."""
+    from lhpc.core.service_base import ActionResult
+    from lhpc.core.services import ControllerService
+    real = ControllerService.clock_use
+    monkeypatch.setattr(ControllerService, "clock_supported", lambda self: True)
+    monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False:
+                        ActionResult(True, "The clock is set") if apply else real(self, row, value))
+
+
+def test_the_gnss_button_comes_and_goes_with_the_receivers_time(allowed, panel):
+    page, api = panel(_gps())
+    _wait_state(page, "gnss", "available")
+    assert _button(page, "gnss").is_visible() and _button(page, "browser").is_visible()
+    api["/api/gps"] = _gps("no-fix", "no fix")
+    page.clock.run_for(10_000)
+    _wait_state(page, "gnss", "no fix")
+    assert not _button(page, "gnss").is_visible()
+
+
+def test_the_browsers_time_is_taken_at_each_click(allowed, flask_page):
+    from urllib.parse import parse_qs
+    page, posts = flask_page(path=PAGE, api={"/api/gps": _gps()}, files=SAVED, clock="paused", run_posts=True)
+
+    def click(name):
+        now = page.evaluate("() => Date.now()") / 1000
+        page.get_by_role("button", name=name).click()
+        return now
+    first = page.evaluate("() => Date.now()") / 1000
+    _button(page, "browser").click()
+    page.wait_for_url("**/clock/use/browser")
+    page.clock.run_for(20_000)
+    second = click("Yes, set the time")
+    page.wait_for_url("**/stacks/controller/menu/time-row*")
+    sent = [float(parse_qs(body)["shown_value"][0]) for _path, body in posts]
+    assert sent == pytest.approx([first, second], abs=1) and second - first >= 20

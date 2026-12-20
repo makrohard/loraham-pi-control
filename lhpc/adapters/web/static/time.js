@@ -1,8 +1,12 @@
 // The Time panel, while it is shown (shown.js): its clock and every time with an epoch tick once a second, the
 // browser's own time is filled in, and the GNSS row comes from /api/gps every 10 s, one request at a time. An answer
-// without a 2D or 3D fix or without a full date, or a failed request, clears that row's time.
+// without a 2D or 3D fix or without a full date, or a failed request, clears that row's time and hides its "Use this".
+// A form with data-now (here and on the confirm page) takes this browser's time along when it is sent.
 (function () {
   "use strict";
+  document.querySelectorAll("form[data-now]").forEach(function (form) {
+    form.addEventListener("submit", function () { form.elements.shown_value.value = Date.now() / 1000; });
+  });
   var row = document.getElementById("time-row");
   if (!row) return;
   var GPS_EVERY_S = 10;
@@ -35,6 +39,7 @@
 
   function draw() {
     Object.keys(ahead).forEach(function (id) { cell(id).textContent = stamp(Date.now() + ahead[id]); });
+    row.querySelectorAll("[data-use]").forEach(function (form) { form.hidden = !(form.dataset.use in ahead); });
     cell("utc").textContent = new Date(Date.now() + ahead.now).toISOString().slice(11, 19);
   }
 
@@ -44,6 +49,7 @@
     var pill = row.querySelector('[data-src="gnss"] [data-state]');       // none while GNSS is in use
     if (isFinite(ms)) ahead.gnss = ms - Date.now();
     else { delete ahead.gnss; cell("gnss").textContent = ""; }
+    draw();
     if (pill) pill.textContent = isFinite(ms) ? "available" : fix ? "no date" : (d && d.label) || "not known";
   }
 

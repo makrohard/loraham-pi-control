@@ -1,7 +1,10 @@
 """The Time page (Apps > LoRaHAM Pi Control > Time): the clock's state and one row per time source."""
+import os
+
 import pytest
 from htmlq import parse
 
+from lhpc.core import clock_controls
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
 
@@ -13,6 +16,8 @@ NTP = {("chronyc", "-n", "-c", "tracking"): CommandResult(
 GNSS = {key: CommandResult(0, r.stdout.replace("192.0.2.1", "GPS"), "") for key, r in NTP.items()}
 RTC = {"/sys/class/rtc/rtc0/name": "rtc-ds3231\n", "/sys/class/rtc/rtc0/since_epoch": "1797000000\n"}
 SAVED = {"/etc/fake-hwclock.data": "2026-10-08 17:17:01\n"}
+RIGHT = {("pkcheck", "--action-id", a, "--process", str(os.getpid())): CommandResult(0, "", "")
+         for a in clock_controls.ACTIONS}
 CHRONYD = {"dirs": {"/proc": ["412"]}, "files": {"/proc/412/comm": "chronyd\n"}}
 
 
@@ -25,6 +30,7 @@ def page(web, monkeypatch):
 
     def _open(synced=False, *, url=PAGE, **fake):
         files = {**fake.pop("files", {}), **fake.pop("more", {})}
+        fake["paths"] = {"/usr/bin/pkcheck", *fake.pop("paths", ())}
         monkeypatch.setattr(ControllerService, "_kernel_time_state",
                             lambda self: {"synced": synced, "maxerror_us": 1000 if synced else 9_000_000})
         return parse(web(system=FakeSystem(files=files, **fake).system).get(url).get_data(as_text=True))
@@ -33,10 +39,20 @@ def page(web, monkeypatch):
     time.tzset()
 
 
+def _cells(doc, source):
+    (row,) = doc.within(doc.by_id("time-row")).find("tr", **{"data-src": source})
+    return doc.within(row).find("td")
+
+
 def _row(doc, source):
     """(time, state) of one source's row, as text."""
-    (row,) = doc.within(doc.by_id("time-row")).find("tr", **{"data-src": source})
-    return tuple(cell.text for cell in doc.within(row).find("td"))
+    return tuple(cell.text for cell in _cells(doc, source)[:2])
+
+
+def _button(doc, source):
+    """Where the row's "Use this" posts to, "" without one, with " hidden" while time.js has to show it."""
+    forms = doc.within(_cells(doc, source)[-1]).find("form")
+    return forms[0]["action"] + (" hidden" if forms[0].has_attr("hidden") else "") if forms else ""
 
 
 def _pill(doc):
@@ -116,3 +132,131 @@ def test_the_panel_names_the_clock_in_the_boxs_zone_and_in_utc(page, monkeypatch
     assert _row(doc, "ntp")[0] == clock["now"]                  # the row in use shows the clock's own time
     assert "(CET)" in doc.within(doc.by_id("time-row")).find("p")[0].text
     assert doc.by_id("time-row")["data-offset"] == "3600"
+
+
+# --- "Use this" and the switch --------------------------------------------------------------------------------------
+
+def test_each_usable_row_has_a_button_and_the_row_in_use_has_none(page):
+    doc = page(True, commands={**NTP, **RIGHT}, more={**RTC, **SAVED}, **CHRONYD)
+    assert {s: _button(doc, s) for s in ("ntp", "gnss", "rtc", "saved", "browser", "hand")} == {
+        "ntp": "", "gnss": "/clock/use/gnss hidden", "rtc": "/clock/use/rtc", "saved": "/clock/use/saved",
+        "browser": "/clock/use/browser hidden", "hand": "/clock/use/hand"}
+    doc = page(commands=RIGHT, paths={CHRONY, CHRONY_ON})
+    assert [_button(doc, s) for s in ("ntp", "rtc", "saved")] == ["", "", ""]          # no usable time
+    assert _button(page(True, commands={**GNSS, **RIGHT}, **CHRONYD), "gnss") == ""
+
+
+def _switch(doc):
+    box = doc.by_id("clk-switch")
+    return box.text, [f["action"] for f in doc.within(box).find("form")]
+
+
+def test_the_switch_stands_last_and_names_its_other_state(page, monkeypatch):
+    running = []
+    monkeypatch.setattr(ControllerService, "stack_running", lambda self, sid: sid in running)
+    text, posts = _switch(page(True, commands={**NTP, **RIGHT}, paths={CHRONY, CHRONY_ON}, **CHRONYD))
+    assert posts == ["/clock/sync/off"] and "Switching on can move the clock" not in text
+    off = dict(commands=RIGHT, paths={CHRONY})
+    doc = page(**off)
+    text, posts = _switch(doc)
+    assert posts == ["/clock/sync/on"] and "Switching on can move the clock" not in text
+    assert _button(doc, "ntp") == "/clock/sync/on"                     # the Internet row: the same click
+    assert doc.by_id("clk-switch").index > doc.within(doc.by_id("time-row")).find("tr")[-1].end
+    running.append("reticulum")
+    assert "Switching on can move the clock" in _switch(page(**off))[0]
+    on = page(True, commands={**NTP, **RIGHT}, paths={CHRONY, CHRONY_ON}, **CHRONYD)
+    assert "Switching on can move the clock" not in _switch(on)[0]
+
+
+def test_without_a_sync_service_the_switch_links_the_dependencies(page):
+    doc = page(commands=RIGHT)
+    text, posts = _switch(doc)
+    assert posts == [] and "No time sync service is installed" in text
+    assert doc.within(doc.by_id("clk-switch")).find("a")[0]["href"].endswith("/menu/controller-system-deps")
+
+
+@pytest.mark.parametrize("held", [(), clock_controls.ACTIONS[:1], clock_controls.ACTIONS[1:]])
+def test_without_both_rights_the_page_has_the_command_and_no_button(page, web, csrf, held):
+    commands = {key: r for key, r in RIGHT.items() if key[2] in held}
+    doc = page(commands=commands, paths={CHRONY}, more={**RTC, **SAVED})
+    assert doc.within(doc.by_id("time-row")).find("form") == []
+    assert "49-lhpc-clock.rules" in doc.by_id("clk-rule").text
+    assert "49-lhpc-clock.rules" not in str(_switch(page(commands=RIGHT))[0])
+    client = web(system=FakeSystem(commands=commands, paths={"/usr/bin/pkcheck"}).system)
+    for url in ("/clock/sync/on", "/clock/use/hand"):
+        assert client.post(url, data={"_csrf": csrf(client)}).status_code == 404
+
+
+@pytest.fixture
+def clock(web, csrf, monkeypatch):
+    """(post(url, **form), the service calls it caused); the clock is never touched."""
+    from lhpc.core.service_base import ActionResult
+    calls = []
+    real = ControllerService.clock_use
+
+    def _use(self, row, value="", apply=False):
+        calls.append((row, value, apply))
+        return ActionResult(True, "The clock is set") if apply else real(self, row, value)
+    monkeypatch.setattr(ControllerService, "clock_use", _use)
+    monkeypatch.setattr(ControllerService, "clock_sync",
+                        lambda self, on: calls.append(("sync", on)) or ActionResult(True, "switched"))
+    client = web(system=FakeSystem(commands=RIGHT, paths={CHRONY, "/usr/bin/pkcheck"}, files=SAVED).system)
+
+    def post(url, **form):
+        return client.post(url, data={"_csrf": csrf(client), "return": PAGE, **form})
+    post.client = client
+    return post, calls
+
+
+def test_a_row_asks_first_and_then_sets_what_was_asked(clock):
+    post, calls = clock
+    answer = post("/clock/use/hand", date="2026-12-20", time="16:52")
+    doc = parse(answer.get_data(as_text=True))
+    assert calls == [("hand", "2026-12-20 16:52", False)]
+    assert "Sun 20 Dec 2026, 16:52" in doc.text
+    assert "is switched off, so this time stays" in doc.text and "running stacks see the jump" in doc.text
+    form = next(f for f in doc.find("form") if f["action"] == "/clock/use/hand")
+    sent = {i["name"]: i["value"] for i in doc.within(form).find("input") if i["name"] != "_csrf"}
+    assert doc.within(form).find("button")[0]["value"] == "slot-clock-hand"
+    assert sent == {"return": PAGE, "confirmed": "yes", "shown_value": "2026-12-20 16:52"}
+    done = post("/clock/use/hand", **sent)
+    assert calls[1:] == [("hand", "2026-12-20 16:52", True)]
+    assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
+
+
+def test_the_saved_row_sends_back_the_time_it_showed(clock):
+    post, calls = clock
+    doc = parse(post("/clock/use/saved").get_data(as_text=True))
+    value = next(i["value"] for i in doc.find("input") if i["name"] == "shown_value")
+    post("/clock/use/saved", confirmed="yes", shown_value=value)
+    assert calls[-1] == ("saved", "1791479821.0", True)
+
+
+def test_a_refused_time_comes_back_to_the_page_without_a_question(clock):
+    post, calls = clock
+    answer = post("/clock/use/browser", shown_value="soon", _slot="slot-clock-browser")
+    assert answer.status_code == 302 and answer.headers["Location"].endswith("#time-row")
+    assert calls == [("browser", "soon", False)]
+    doc = parse(post.client.get(answer.headers["Location"].split("#")[0]).get_data(as_text=True))
+    (banner,) = doc.find("div", class_="panel-result")
+    rows = doc.within(doc.by_id("time-row")).find("tr")
+    here = next(i for i, r in enumerate(rows) if r["data-src"] == "browser")
+    assert rows[here + 1].index < banner.index <= rows[here + 1].end           # right under the row clicked
+    assert "The clock was not set" in banner.text and banner.has_class("depnote-warn")
+
+
+def test_the_switch_acts_at_once_and_returns_to_the_page(clock):
+    post, calls = clock
+    for word, on in (("on", True), ("off", False)):
+        calls.clear()
+        assert post(f"/clock/sync/{word}").status_code == 302
+        assert calls == [("sync", on)]
+
+
+def test_only_known_rows_with_a_token_are_taken(clock):
+    post, calls = clock
+    for url in ("/clock/use/ntp", "/clock/use/zone", "/clock/sync/maybe", "/clock/zone/on"):
+        assert post(url).status_code == 404, url
+    for url in ("/clock/use/hand", "/clock/sync/off"):
+        assert post.client.post(url).status_code == 400, url
+    assert calls == []

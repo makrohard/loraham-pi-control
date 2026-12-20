@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
+import getpass
 import time
 
-from . import clock_sources
+from . import clock_sources, deps
 
 # The pill that says a source holds the clock -> that source's row. Under any other pill no row is in use.
 _IN_USE = {"NTP": "ntp", "GNSS": "gnss", "RTC": "rtc"}
 
 
-def clock_text(epoch: float) -> str:
+def clock_text(epoch: float, *, seconds: bool = True) -> str:
     """A time as the page shows it, in the box's own zone."""
-    return time.strftime("%a %d %b %Y, %H:%M:%S", time.localtime(epoch))
+    return time.strftime("%a %d %b %Y, %H:%M:%S" if seconds else "%a %d %b %Y, %H:%M", time.localtime(epoch))
 
 
 def view(svc) -> dict:
     """The page's data: the clock's state (`_time_state`), the switch and one row per source.
 
-    Files only, beside the cached `chronyc` read of `_time_state`. The browser fills what only it can
-    know: its own time, and GNSS from /api/gps, so that a page load never waits for a receiver."""
+    Files only, beside two cached reads: the `chronyc` one of `_time_state` and `clock_supported`. The browser
+    fills what only it can know: its own time, and GNSS from /api/gps, so that a page load never waits for a
+    receiver. `use` = the row has a "Use this"; time.js shows those of the two rows it fills."""
     fs = svc._system.fs
     now = svc._time_state(fs)
     sync = clock_sources.sync_state(fs, now.get("daemons") or [])
@@ -27,13 +29,19 @@ def view(svc) -> dict:
     rows = [_ntp_row(now, sync), {"id": "gnss", "label": "GNSS", "state": "…"},
             _rtc_row(fs, now["rtc_present"]), _saved_row(fs),
             {"id": "browser", "label": "This phone or computer"}]
+    supported = svc.clock_supported()
     for row in rows:
         row["in_use"] = row["id"] == in_use
+        usable = sync == "off" if row["id"] == "ntp" else row["id"] in ("gnss", "browser") or row.get("epoch") is not None
+        row["use"] = supported and usable and not row["in_use"]
         row["text"] = clock_text(row["epoch"]) if row.get("epoch") is not None else ""
     lt = time.localtime(now["epoch"])
     return {"time": now, "sync": sync, "rows": rows, "text": clock_text(now["epoch"]),
             "utc": time.strftime("%H:%M:%S", time.gmtime(now["epoch"])),
-            "zone": time.strftime("%Z", lt), "offset_s": lt.tm_gmtoff}
+            "zone": time.strftime("%Z", lt), "offset_s": lt.tm_gmtoff,
+            "date": time.strftime("%Y-%m-%d", lt), "minute": time.strftime("%H:%M", lt),
+            "supported": supported, "install": "" if supported else deps.clock_rule_install_cmd(getpass.getuser()),
+            "back_note": sync == "off" and any(svc.stack_running(s.id) for s in svc.stacks())}
 
 
 def _ntp_row(now: dict, sync: str) -> dict:

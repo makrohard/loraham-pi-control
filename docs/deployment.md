@@ -5,8 +5,9 @@ loopback TCP, never a public address; remote access is the opt-in nginx + mTLS f
 ([webserver.md](webserver.md)). The console process never runs `systemctl` (its unit blocks the
 user bus), and lhpc never runs `sudo`: `install.sh` writes the user units, `bootstrap-deps.sh` the
 polkit rules ([operations.md](operations.md#reboot--shut-down),
-[wifi-access-point.md](wifi-access-point.md)), and the firewall's apply command the socket over which
-lhpc asks for its own firewall changes ([firewall.md](firewall.md#the-managed-firewall-one-command)).
+[wifi-access-point.md](wifi-access-point.md), [Clock](operations.md#clock)), and the firewall's apply
+command the socket over which lhpc asks for its own firewall changes
+([firewall.md](firewall.md#the-managed-firewall-one-command)).
 
 ## Contents
 

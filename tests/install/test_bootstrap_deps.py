@@ -135,8 +135,8 @@ def _fakebin(tmp_path, *, no_sudo=False):
     w("curl", "exit 0\n")
     w("gpg", "cat >/dev/null 2>&1 || true; exit 0\n")
     # install: keyring dirs stay a no-op; the polkit RULE writes (targets under
-    # /etc/polkit-1) are captured PER RULE — args to power.log / network.log, the heredoc
-    # bodies to POWER_RULE_OUT / NETWORK_RULE_OUT — so tests can assert each real runtime
+    # /etc/polkit-1) are captured PER RULE — args to power.log / network.log / clock.log, the heredoc
+    # bodies to POWER_RULE_OUT / NETWORK_RULE_OUT / CLOCK_RULE_OUT — so tests can assert each real runtime
     # write (mode, path, $OP-resolved content) independently.
     pw = tmp_path / "power.log"
     nw = tmp_path / "network.log"
@@ -146,6 +146,9 @@ def _fakebin(tmp_path, *, no_sudo=False):
                  'elif printf "%s" "$*" | grep -q "49-lhpc-network"; then\n'
                  f'  echo "install $*" >> "{nw}"\n'
                  '  cat > "${NETWORK_RULE_OUT:-/dev/null}"\n'
+                 'elif printf "%s" "$*" | grep -q "49-lhpc-clock"; then\n'
+                 f'  echo "install $*" >> "{tmp_path / "clock.log"}"\n'
+                 '  cat > "${CLOCK_RULE_OUT:-/dev/null}"\n'
                  # A real install ONLY when the DESTINATION (the last argument) is inside this test's
                  # tmp tree -- a source under tmp_path with a system destination stays a no-op.
                  # Everything else stays a no-op, because the script also installs to real system
@@ -295,6 +298,7 @@ def _run(tmp_path, args, *, sudo_user=_SUDO_BASH, nonroot=False, no_sudo=False, 
            "LHPC_SWAPFILE": str(swapfile or (tmp_path / "swap.lhpc")),
            "FSTAB": str(fstab or (tmp_path / "fstab")),
            "WIFI_PSAVE_CONF": str(tmp_path / "wifi-nopowersave.conf"),   # redirect the Wi-Fi write to a temp
+           "CLOCK_RULE_OUT": str(tmp_path / "clock-rule.out"),
            "POWER_RULE_OUT": str(tmp_path / "power-rule.out"),   # capture the polkit-rule heredoc bodies
            "NETWORK_RULE_OUT": str(tmp_path / "network-rule.out")}
 
@@ -1540,7 +1544,7 @@ def test_the_user_bus_package_rides_the_merged_apt_transaction(tmp_path):
 
 
 def test_power_controls_installed_by_default(tmp_path):
-    """Default run: polkitd rides the ONE merged apt transaction and both rule files are
+    """Default run: polkitd rides the ONE merged apt transaction and the three rule files are
     written via `install -D -m 0644` with the RUNTIME-resolved operator inside — never a
     baked name."""
     r, _cfg, apt, _um = _run(tmp_path, ["--spi-mode", "skip"])
@@ -1568,18 +1572,21 @@ def test_power_controls_installed_by_default(tmp_path):
     for act in ("NetworkManager.network-control", "NetworkManager.settings.modify.system",
                 "NetworkManager.wifi.share.open", "NetworkManager.wifi.share.protected"):
         assert f"org.freedesktop.{act}" in nbody
+    # the clock rule, same guarantees: the text is the copybox's, for the run's operator
+    from lhpc.core import deps as deps_mod
+    clock_log = (tmp_path / "clock.log").read_text()
+    assert clock_log.count("install") == 1
+    assert "-D -m 0644" in clock_log and "/etc/polkit-1/rules.d/49-lhpc-clock.rules" in clock_log
+    assert (tmp_path / "clock-rule.out").read_text() == deps_mod.clock_rule_text(_USER)
 
 
-def test_polkit_package_matrix_all_four_flag_combinations(tmp_path):
-    """AUDIT: polkitd joins the merged transaction when EITHER feature is enabled — only
-    opting out of BOTH removes it; each rule follows exactly its own flag."""
-    cases = [
-        ([], True, True, True),
-        (["--no-power-controls"], True, False, True),
-        (["--no-network-controls"], True, True, False),
-        (["--no-power-controls", "--no-network-controls"], False, False, False),
-    ]
-    for i, (flags, want_polkitd, want_power, want_net) in enumerate(cases):
+def test_polkit_package_matrix_of_the_three_flags(tmp_path):
+    """AUDIT: polkitd joins the merged transaction when ANY of the three features is enabled — only
+    opting out of ALL removes it; each rule follows exactly its own flag."""
+    power, net, clock = "--no-power-controls", "--no-network-controls", "--no-clock-controls"
+    for i, flags in enumerate(([], [power], [net], [clock], [power, net], [power, clock], [net, clock],
+                               [power, net, clock])):
+        want_polkitd, want_power, want_net = len(flags) < 3, power not in flags, net not in flags
         d = tmp_path / f"c{i}"
         d.mkdir()
         r, _cfg, apt, _um = _run(d, ["--spi-mode", "skip", *flags])
@@ -1589,6 +1596,8 @@ def test_polkit_package_matrix_all_four_flag_combinations(tmp_path):
         assert ("polkitd" in merged[0]) is want_polkitd, flags
         assert (d / "power.log").exists() is want_power, flags
         assert (d / "network.log").exists() is want_net, flags
+        assert (d / "clock.log").exists() is (clock not in flags), flags
+        assert ("clock controls: skipped (--no-clock-controls)" in r.stdout) is (clock in flags), flags
         if not want_power:
             assert "power controls: skipped (--no-power-controls)" in r.stdout
         if not want_net:
@@ -1603,7 +1612,7 @@ def test_polkit_package_matrix_all_four_flag_combinations(tmp_path):
 
 def test_power_dry_run_simulates_the_same_closure(tmp_path):
     """--dry-run resolves the SAME package set a real run installs: polkitd is part of the
-    simulated transaction whenever EITHER feature is enabled, and absent only when BOTH
+    simulated transaction whenever ANY of its three features is enabled, and absent only when ALL
     are opted out (the audit's package matrix, dry-run side)."""
     r, _cfg, apt, _um = _run(tmp_path, ["--dry-run"], nonroot=True)
     assert r.returncode == 0, r.stderr
@@ -1612,11 +1621,11 @@ def test_power_dry_run_simulates_the_same_closure(tmp_path):
     b.mkdir()
     r2, _cfg2, apt2, _um2 = _run(b, ["--dry-run", "--no-power-controls"], nonroot=True)
     assert r2.returncode == 0, r2.stderr
-    assert "polkitd" in apt2                      # network controls still need it
+    assert "polkitd" in apt2                      # the other two still need it
     c = tmp_path / "c"
     c.mkdir()
     r3, _cfg3, apt3, _um3 = _run(c, ["--dry-run", "--no-power-controls",
-                                     "--no-network-controls"], nonroot=True)
+                                     "--no-network-controls", "--no-clock-controls"], nonroot=True)
     assert r3.returncode == 0, r3.stderr
     assert "polkitd" not in apt3
 
@@ -1634,16 +1643,17 @@ def test_power_rule_has_exactly_one_install_site(tmp_path):
 
 def test_power_op_resolution_without_groups_is_gated_on_the_flags():
     """A manifest with NO hardware groups still resolves $OP for the polkit rules and the USB setup's plugdev grant
-    — but only when at least one of power/network controls or the USB setup is enabled, so a box run with every
+    — but only when at least one of power/network/clock controls or the USB setup is enabled, so a box run with every
     opt-out and no grants is never refused for an operator it does not need."""
     from lhpc.core import deps as deps_mod
     text = deps_mod.render_bootstrap_script(["sudo apt install -y git"], "test-rev")
-    guard = text.index('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_USB" ]; then')
+    guard = text.index('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_CLOCK" ] || [ -z "$NO_USB" ]; then')
     op = text.index('OP="$OPERATOR_USER"')
     assert guard < op                                          # resolution inside the gate
     assert [ln.strip() for ln in text.splitlines() if "usermod -aG" in ln] == ['if usermod -aG plugdev "$OP"; then']
     assert "49-lhpc-power.rules <<POWERRULE" in text
     assert "49-lhpc-network.rules <<NETWORKRULE" in text
+    assert "49-lhpc-clock.rules <<CLOCKRULE" in text
 
 
 def test_shipped_script_is_what_the_service_renders_now(tmp_path):

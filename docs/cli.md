@@ -111,8 +111,8 @@ Off a Pi it leaves `config.txt` alone (any `--spi-mode` acts as `skip`), install
 - `--no-time-source` — skip chrony/gpsd/fake-hwclock ([clock](operations.md#clock)).
 - `--no-swapfile` · `--swap-size <MB>` (default 768) · `--keep-wifi-powersave`
   ([running on a Pi](maintenance.md#running-on-a-pi)).
-- `--no-power-controls` · `--no-network-controls` — skip the polkit rule for Reboot/Shut down,
-  for the Network panel.
+- `--no-power-controls` · `--no-network-controls` · `--no-clock-controls` — skip the polkit rule for
+  Reboot/Shut down, for the Network panel, for the Time page.
 - `--no-usb-setup` — skip the USB radios' udev rule and the `plugdev` grant; the console's Hardware
   section then offers the same setup as one command ([host access](usb-radios.md#host-access)).
 

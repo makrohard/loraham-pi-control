@@ -20,7 +20,7 @@ import re
 import socket
 import time
 
-from . import clock_page
+from . import clock_controls, clock_page
 from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-exported
     CLOCK_OVERRIDE_FLAG,
     GREEN_MAXERROR_US,
@@ -29,6 +29,8 @@ from .clock import (  # noqa: F401  CLOCK_OVERRIDE_FLAG, clock_refusal: re-expor
     verdict,
 )
 from .clock_sources import sync_state
+from .service_base import ActionResult
+from .snapshot_memo import invalidates_snapshot
 
 # Byte bounds for the procfs/sysfs reads. /proc/stat grows with core count; everything else is
 # tiny. 64 KiB matches the established bounded-read size (RealProcFs.cmdlines).
@@ -169,8 +171,9 @@ def parse_dt_model(text: str) -> str:
 
 # --- time state ----------------------------------------------------------------------------------
 #
-# The System panel's Time row. LHPC only ever REPORTS the clock: it never sets, steps or
-# disciplines it, never installs or enables a time daemon, and never invokes `timedatectl`.
+# The System panel's Time row. This module only REPORTS the clock: it never sets, steps or
+# disciplines it, never installs or enables a time daemon, and never invokes `timedatectl`. The Time
+# page's buttons do, on the operator's click, through clock_controls.py.
 #
 # One deliberate widening of this module's file-reads-only mechanism: the kernel's synchronisation
 # state is not exposed as a file anywhere, so it is read with the `ntp_adjtime` syscall through
@@ -191,10 +194,10 @@ _HINT_NO_SOURCE = ("nothing is synchronising this clock — enable a time daemon
                    "(systemd-timesyncd), or install chrony")
 _HINT_RESTORED = "the time was restored, not synchronised — enable a time daemon to correct it"
 _HINT_WAITING = "a time daemon is running and has not synced since it started — no action"
-# A chronyd started later than this after boot is treated as restarted (in LHPC only bootstrap-deps.sh
-# restarts it, at install or repair, run by an operator): its RMS offset says nothing about the sync
-# before. At boot it starts ~25 s in (measured on a Zero 2W). Known corner, accepted by the maintainer:
-# a restart within these 300 s, then no time source, reads "fake" until the next sync.
+# A chronyd started later than this after boot is treated as restarted (by bootstrap-deps.sh at install
+# or repair, or by the Time page's switch): its RMS offset says nothing about the sync before. At
+# boot it starts ~25 s in (measured on a Zero 2W). Known corner, accepted by the maintainer: a
+# restart within these 300 s, then no time source, reads "fake" until the next sync.
 _CHRONY_BOOT_START_MAX_S = 300.0
 # With a daemon ALREADY running, "enable/install one" is wrong advice whatever else is off: the
 # useful direction is that daemon's own upstream.
@@ -568,6 +571,20 @@ class SystemStatsMixin:
     def clock_view(self) -> dict:
         """The Time page's data (`clock_page.view`)."""
         return clock_page.view(self)
+
+    def clock_supported(self) -> bool:
+        """Gates the Time page's buttons: LHPC's user may switch the time sync and set the clock."""
+        return clock_controls.supported(self)
+
+    @invalidates_snapshot
+    def clock_sync(self, on: bool) -> ActionResult:
+        """Switch "Use NTP/GPS if available" on or off (`clock_controls.sync`)."""
+        return clock_controls.sync(self, on)
+
+    @invalidates_snapshot
+    def clock_use(self, row: str, value: str = "", apply: bool = False) -> ActionResult:
+        """Set the clock once from one row of the Time page (`clock_controls.use`)."""
+        return clock_controls.use(self, row, value, apply)
 
     def _kernel_time_state(self) -> dict | None:
         """Seam: the syscall lives at module level so tests can drive every branch (including the

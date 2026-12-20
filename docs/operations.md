@@ -453,7 +453,25 @@ guarantee. To make one authoritative, add `prefer` to it or re-run `bootstrap-de
 GNSS, the hardware clock, the saved time (fake-hwclock) and the phone or computer you look with. A
 source without a usable time says why; all times are in the box's zone. *Time* in Home's System
 panel links there and has the same pill. Yellow **manual**: the sync services are switched off and
-the clock runs on by itself. More detail in a shell:
+the clock runs on by itself.
+
+- **Use NTP/GPS if available** switches the sync services on or off; off stays off over a reboot.
+- **Use this** sets the clock once from that row, after a question, and switches NTP/GPS off so the
+  time stays. On the Internet row it switches them on. A time set this way counts as unverified for
+  the [clock gate](webserver.md#the-clock-gate).
+- LHPC refuses a time at which its server certificate, a CA or a client certificate in use is not
+  valid: no browser could log in any more. The refusal names the certificate and the shell command.
+
+After a far jump a login can be refused until LHPC has renewed its revocation list by itself, usually
+within 5 minutes; reload other open pages. While the clock is set back, an expired client certificate
+works again: revoke what must end for good. The time is saved hourly and at shutdown, so a power cut
+before that loses it.
+
+The buttons need `polkitd` and the rule `/etc/polkit-1/rules.d/49-lhpc-clock.rules`: the page,
+Dependencies and `lhpc doctor` show the command while it is missing. With it, every program that runs
+as LHPC's user can switch the sync, set the clock and, on Debian 13, change the time zone.
+
+More detail in a shell:
 
 ```
 chronyc sources        # every source, and which one is selected (^*)
@@ -472,7 +490,9 @@ completed: removed before setup changes anything, written only if everything suc
 Dependencies panel reads it, so after a failed run it keeps offering the repair command
 (paste-lines there, or re-run `bootstrap-deps.sh`).
 
-**Turning it off.** `--no-time-source` only skips future setup. To disable it on a box that has it:
+**Turning it off.** The Time page's switch stops chrony and leaves the setup in place (a later
+`bootstrap-deps.sh` run starts it again until the next reboot). `--no-time-source` only skips future
+setup. To take the GPS part out on a box that has it:
 
 ```
 sudo rm -f /etc/chrony/conf.d/10-lhpc-gps.conf   # the refclock

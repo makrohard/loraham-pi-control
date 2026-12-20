@@ -11,7 +11,7 @@
 # unprivileged on purpose: the pre-flight is read-only and zero-trust, meant to be vetted
 # BEFORE the script is ever granted root. lhpc itself never runs privileged commands.
 #
-#   bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>] [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source] [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-usb-setup]
+#   bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>] [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source] [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-clock-controls] [--no-usb-setup]
 #   bootstrap-deps.sh --dry-run        PRE-FLIGHT: simulate only, change nothing
 #     soft-cs      software CS (/dev/spidev0.0): dtparam=spi=on + dtoverlay=spi0-0cs  (every board; each radio drives its CS as a GPIO, the kernel does not claim CE0/CE1)
 #     hardware-cs  kernel chip selects, no overlay: dtparam=spi=on only  (LoRaHAM / Uputronics: radios on CE0 = GPIO 8 and CE1 = GPIO 7; the kernel serialises every transfer. Not for Waveshare, CS 21)
@@ -25,8 +25,12 @@
 #                        Wi-Fi networks from the console's Network panel (installed by
 #                        default; the rule file is /etc/polkit-1/rules.d/49-lhpc-network.rules; the panel
 #                        itself appears only on AP-managed boxes — desktop images pass
-#                        this flag). polkitd is installed unless BOTH power AND network
-#                        controls are opted out.
+#                        this flag).
+#     --no-clock-controls  do NOT install the polkit rule that lets the operator switch NTP/GPS
+#                        and set the clock on the console's Time page (installed by default; the
+#                        rule file is /etc/polkit-1/rules.d/49-lhpc-clock.rules).
+#                        polkitd is installed unless power, network AND clock controls are all
+#                        opted out.
 #     --no-usb-setup     do NOT write the USB radios' udev rule (/etc/udev/rules.d/90-lhpc-usb-radio.rules) or
 #                        grant plugdev; the console's Hardware section then offers the same
 #                        setup as a copybox. No kernel module is blacklisted either way.
@@ -61,7 +65,7 @@
 set -euo pipefail
 
 usage() {
-	echo "usage: bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>] [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source] [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-usb-setup]" >&2
+	echo "usage: bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>] [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source] [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-clock-controls] [--no-usb-setup]" >&2
 	echo "       bootstrap-deps.sh --dry-run   (simulate the default apt transaction; no changes)" >&2
 }
 
@@ -71,6 +75,7 @@ OPERATOR_USER=""
 NO_SWAPFILE=""
 NO_POWER=""
 NO_NETWORK=""
+NO_CLOCK=""
 NO_USB=""
 LHPC_USB_ROOT="${LHPC_USB_ROOT:-}"            # the USB setup's path prefix (a test seam; empty = /)
 SYSTEMD_RUNDIR="${SYSTEMD_RUNDIR:-/run/systemd/system}"   # a running system: udevadm may run
@@ -88,6 +93,7 @@ while [ $# -gt 0 ]; do
 		--no-swapfile) NO_SWAPFILE=1; shift ;;
 		--no-power-controls) NO_POWER=1; shift ;;
 		--no-network-controls) NO_NETWORK=1; shift ;;
+		--no-clock-controls) NO_CLOCK=1; shift ;;
 		--no-usb-setup) NO_USB=1; shift ;;
 		--with-gui) WITH_GUI=1; shift ;;
 		--with-gps) WITH_GPS=1; shift ;;
@@ -116,12 +122,12 @@ esac
 PI_PKGS="liblgpio-dev"
 [ "$PLATFORM" = pi ] || PI_PKGS=""
 
-# polkitd (authorization daemon for the console's power buttons AND its Network panel —
-# systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run
-# simulation. It is omitted only when BOTH features are opted out — a rule without its
-# daemon would be dead weight, and either rule alone still needs polkitd.
+# polkitd (authorization daemon for the console's power buttons, its Network panel and its
+# Time page — systemd only Suggests it) joins the ONE merged apt transaction below AND its
+# --dry-run simulation. It is omitted only when ALL THREE features are opted out — a rule
+# without its daemon would be dead weight, and each rule alone still needs polkitd.
 POLKIT_PKG="polkitd"
-[ -n "$NO_POWER" ] && [ -n "$NO_NETWORK" ] && POLKIT_PKG=""
+[ -n "$NO_POWER" ] && [ -n "$NO_NETWORK" ] && [ -n "$NO_CLOCK" ] && POLKIT_PKG=""
 
 # The time source (chrony disciplines the clock, gpsd feeds it GPS time). Default ON:
 # a Pi has no battery-backed clock, so an offline box boots with the last time it wrote
@@ -1376,6 +1382,23 @@ polkit.addRule(function(action, subject) {
 });
 NETWORKRULE
 	echo "[bootstrap-deps] network controls: Wi-Fi polkit rule installed for $OP (/etc/polkit-1/rules.d/49-lhpc-network.rules)."
+fi
+
+# --- clock controls: polkit rule for the console's Time page (opt-out) ----------------------
+if [ -n "$NO_CLOCK" ]; then
+	echo "[bootstrap-deps] clock controls: skipped (--no-clock-controls)."
+else
+	install -D -m 0644 /dev/stdin /etc/polkit-1/rules.d/49-lhpc-clock.rules <<CLOCKRULE
+// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation on or off and set the clock.
+polkit.addRule(function(action, subject) {
+    if (subject.user == "$OP" &&
+        (action.id == "org.freedesktop.timedate1.set-ntp" ||
+         action.id == "org.freedesktop.timedate1.set-time")) {
+        return polkit.Result.YES;
+    }
+});
+CLOCKRULE
+	echo "[bootstrap-deps] clock controls: time sync and clock polkit rule installed for $OP (/etc/polkit-1/rules.d/49-lhpc-clock.rules)."
 fi
 
 _DISABLE_FAILED=""

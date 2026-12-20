@@ -12,7 +12,8 @@
   it cannot write the script.
 - Access point: **Back to AP mode** is refused while a firewall change is unfinished, and it names the command that
   switches the firewall's AP rules on when they are off.
-- Apps › LoRaHAM Pi Control › Time shows what sets the clock.
+- Apps › LoRaHAM Pi Control › Time shows what sets the clock, switches NTP/GPS on or off and sets the time by hand.
+  On an installed box, run once the command the page shows to get the buttons.
 - GPS: LHPC's feed no longer reads as stale after the clock has gone back.
 - The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
 

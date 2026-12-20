@@ -48,6 +48,7 @@ lhpc/
     restart_required.py  # the durable restart-required marker
     power.py             # reboot/shutdown controls and their pending marker
     clock.py             # clock policy: when the clock may date certificates (gate, floor, refusal)
+    clock_page.py        # the Time page's data; clock_sources.py its readers, clock_controls.py its two actions
     install.py           # adopt/verify/update sources (git, pinned); source_fs.py the transaction
     runtime_fs.py        # descriptor-anchored path containment, atomic writes
     reslock.py           # named non-blocking operation locks

@@ -864,6 +864,30 @@ def client_certs_with_expiry(paths: Paths) -> list:
     return clients
 
 
+def clock_window(paths: Paths, now: float):
+    """((epoch, name) that starts it, (epoch, name) that ends it): the span in which the server certificate, both CAs and
+    every client certificate that is active and valid at `now` stay valid. None without any certificate.
+
+    A missing certificate is left out; one that does not read raises PKIError."""
+    spans = []
+    for name, path in (("server certificate", _p(paths, _SERVER, "server.crt")),
+                       ("server CA", _ca_paths(paths, _SERVER_CA)[1]), ("client CA", _ca_paths(paths, _CLIENT_CA)[1])):
+        if cert := _read_cert(paths, path):
+            spans.append((cert.not_valid_before_utc.timestamp(), cert.not_valid_after_utc.timestamp(), name))
+    _load_index(paths, strict=True)                           # `list_client_certs` reads a damaged one as empty
+    for c in list_client_certs(paths):
+        name = f"client certificate {c['label']}"
+        try:
+            start, end = (_dt.datetime.fromisoformat(c[k]).timestamp() for k in ("not_before", "not_after"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PKIError(f"{name} has no readable dates") from exc
+        if c["state"] == "active" and start <= now <= end:
+            spans.append((start, end, name))
+    if not spans:
+        return None
+    return max((s, name) for s, _e, name in spans), min((e, name) for _s, e, name in spans)
+
+
 def pki_status(paths: Paths) -> dict:
     """READ-ONLY PKI evidence for cached status (never generates anything). Distinct-purpose
     from `verify` — this just reads what exists on disk."""

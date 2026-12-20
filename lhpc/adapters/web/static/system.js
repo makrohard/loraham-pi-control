@@ -246,7 +246,7 @@
       set("sys-power-val", num(d.power.core_mv)
           ? "core " + (d.power.core_mv / 1000).toFixed(3) + " V" : "");
     }
-    // Time: LHPC only REPORTS the clock — it never sets, steps or disciplines it, and the hint
+    // Time: this row only REPORTS the clock (the Time page's buttons set it), and the hint
     // below is text the operator runs themselves. The pin is the SYNC STATE; no string claims the
     // time is CORRECT, because nothing here can prove that without an external reference.
     // `unknown` is its own state, never folded into bad. Yellow is a legitimate steady state —

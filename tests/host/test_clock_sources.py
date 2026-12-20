@@ -47,3 +47,15 @@ def test_the_hardware_clock_counts_only_as_a_time_in_utc(text, adjtime, expect):
 ])
 def test_the_saved_time_is_read_as_utc(text, expect):
     assert clock_sources.saved_epoch(_fs(files={"/etc/fake-hwclock.data": text})) == expect
+
+
+@pytest.mark.parametrize("gps, expect", [
+    ({"state": "3d", "time": "2026-12-20T15:17:01.000Z", "time_has_date": True}, 1797779821.0),      # gpsd
+    ({"state": "2d", "time": "2026-12-20 15:17:01", "time_has_date": True}, 1797779821.0),           # a direct receiver
+    ({"state": "no-fix", "time": "2026-12-20T15:17:01.000Z", "time_has_date": True}, None),
+    ({"state": "3d", "time": "15:17:01", "time_has_date": False}, None),
+    ({"state": "3d", "time": None, "time_has_date": True}, None),
+    ({}, None),
+])
+def test_the_receivers_time_counts_only_with_a_fix_and_a_date(gps, expect):
+    assert clock_sources.gnss_epoch(gps) == expect

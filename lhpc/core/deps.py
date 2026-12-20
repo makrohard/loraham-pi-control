@@ -341,6 +341,40 @@ def network_rule_install_cmd(user: str) -> str:
     )
 
 
+# --- clock controls (the Time page's switch and "Use this") ------------------------------------
+# systemd's timedate1 asks polkit before it switches the time sync or sets the clock. The system ties
+# the time zone to set-time, so this right covers it too; LHPC never changes the zone. Delivered like
+# the two rules above.
+CLOCK_RULE_PATH = "/etc/polkit-1/rules.d/49-lhpc-clock.rules"
+
+
+def clock_rule_text(user: str) -> str:
+    """The polkit rule that lets `user` (a literal name, or `$OP` in the bootstrap scaffold) switch the
+    time synchronisation and set the clock."""
+    return (
+        "// Installed by LoRaHAM Pi Control — lets the operator user switch time synchronisation "
+        "on or off and set the clock.\n"
+        "polkit.addRule(function(action, subject) {\n"
+        f'    if (subject.user == "{user}" &&\n'
+        '        (action.id == "org.freedesktop.timedate1.set-ntp" ||\n'
+        '         action.id == "org.freedesktop.timedate1.set-time")) {\n'
+        "        return polkit.Result.YES;\n"
+        "    }\n"
+        "});\n"
+    )
+
+
+def clock_rule_install_cmd(user: str) -> str:
+    """Paste-ready command(s) that let `user` use the Time page's buttons: polkitd + the rule file,
+    `install -D -m 0644` (same rationale as the power rule)."""
+    return (
+        "sudo apt install -y polkitd\n"
+        f"sudo install -D -m 0644 /dev/stdin {CLOCK_RULE_PATH} <<'CLOCKRULE'\n"
+        + clock_rule_text(user)
+        + "CLOCKRULE"
+    )
+
+
 # The user D-Bus socket unit dbus-user-session ships (measured on Debian 13, Ubuntu 26.04 and a Pi). Without that
 # package %t/bus never exists and the console's units (InaccessiblePaths=%t/bus) fail 226/NAMESPACE.
 USER_BUS_SOCKET_UNIT = "/usr/lib/systemd/user/dbus.socket"
@@ -367,7 +401,7 @@ def user_bus_installed(fs) -> bool:
 # falseticker test runs first) and it cannot strand an offline box (with no preferred source
 # selectable, selection proceeds normally and the GPS is chosen).
 #
-# Same delivery as the two polkit rules above: bootstrap scaffold with an opt-out, or the
+# Same delivery as the polkit rules above: bootstrap scaffold with an opt-out, or the
 # dependency-panel copybox on an existing box. ONE source of truth: both render from these.
 CHRONY_DROPIN_PATH = "/etc/chrony/conf.d/10-lhpc-gps.conf"
 CHRONY_CONF_PATH = "/etc/chrony/chrony.conf"
@@ -993,7 +1027,8 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#",
         "#   bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>]"
         " [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source]"
-        " [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-usb-setup]",
+        " [--keep-wifi-powersave] [--no-power-controls] [--no-network-controls] [--no-clock-controls]"
+        " [--no-usb-setup]",
         "#   bootstrap-deps.sh --dry-run        PRE-FLIGHT: simulate only, change nothing",
         "#     soft-cs      software CS (/dev/spidev0.0): dtparam=spi=on + dtoverlay="
         + spi_overlay + "  (every board; each radio drives its CS as a GPIO, the kernel does not"
@@ -1011,8 +1046,12 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         "#                        Wi-Fi networks from the console's Network panel (installed by",
         "#                        default; the rule file is " + NETWORK_RULE_PATH + "; the panel",
         "#                        itself appears only on AP-managed boxes — desktop images pass",
-        "#                        this flag). polkitd is installed unless BOTH power AND network",
-        "#                        controls are opted out.",
+        "#                        this flag).",
+        "#     --no-clock-controls  do NOT install the polkit rule that lets the operator switch NTP/GPS",
+        "#                        and set the clock on the console's Time page (installed by default; the",
+        "#                        rule file is " + CLOCK_RULE_PATH + ").",
+        "#                        polkitd is installed unless power, network AND clock controls are all",
+        "#                        opted out.",
         "#     --no-usb-setup     do NOT write the USB radios' udev rule (" + usb_rules_path + ") or",
         "#                        grant plugdev; the console's Hardware section then offers the same",
         "#                        setup as a copybox. No kernel module is blacklisted either way.",
@@ -1064,7 +1103,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\techo "usage: bootstrap-deps.sh --spi-mode <soft-cs|hardware-cs|skip> [--operator-user <name>]'
         ' [--no-swapfile] [--swap-size <MB>] [--with-gui] [--with-gps] [--no-time-source]'
         ' [--keep-wifi-powersave]'
-        ' [--no-power-controls] [--no-network-controls] [--no-usb-setup]" >&2',
+        ' [--no-power-controls] [--no-network-controls] [--no-clock-controls] [--no-usb-setup]" >&2',
         '\techo "       bootstrap-deps.sh --dry-run   (simulate the default apt transaction; no changes)" >&2',
         "}",
         "")
@@ -1075,6 +1114,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         'NO_SWAPFILE=""',
         'NO_POWER=""',
         'NO_NETWORK=""',
+        'NO_CLOCK=""',
         'NO_USB=""',
         'LHPC_USB_ROOT="${LHPC_USB_ROOT:-}"            # the USB setup\'s path prefix (a test seam; empty = /)',
         'SYSTEMD_RUNDIR="${SYSTEMD_RUNDIR:-/run/systemd/system}"   # a running system: udevadm may run',
@@ -1092,6 +1132,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '\t\t--no-swapfile) NO_SWAPFILE=1; shift ;;',
         '\t\t--no-power-controls) NO_POWER=1; shift ;;',
         '\t\t--no-network-controls) NO_NETWORK=1; shift ;;',
+        '\t\t--no-clock-controls) NO_CLOCK=1; shift ;;',
         '\t\t--no-usb-setup) NO_USB=1; shift ;;',
         '\t\t--with-gui) WITH_GUI=1; shift ;;',
         '\t\t--with-gps) WITH_GPS=1; shift ;;',
@@ -1114,12 +1155,12 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
         '[ "$PLATFORM" = pi ] || PI_PKGS=""',
         "")
 
-    out("# polkitd (authorization daemon for the console's power buttons AND its Network panel —",
-        "# systemd only Suggests it) joins the ONE merged apt transaction below AND its --dry-run",
-        "# simulation. It is omitted only when BOTH features are opted out — a rule without its",
-        "# daemon would be dead weight, and either rule alone still needs polkitd.",
+    out("# polkitd (authorization daemon for the console's power buttons, its Network panel and its",
+        "# Time page — systemd only Suggests it) joins the ONE merged apt transaction below AND its",
+        "# --dry-run simulation. It is omitted only when ALL THREE features are opted out — a rule",
+        "# without its daemon would be dead weight, and each rule alone still needs polkitd.",
         'POLKIT_PKG="polkitd"',
-        '[ -n "$NO_POWER" ] && [ -n "$NO_NETWORK" ] && POLKIT_PKG=""',
+        '[ -n "$NO_POWER" ] && [ -n "$NO_NETWORK" ] && [ -n "$NO_CLOCK" ] && POLKIT_PKG=""',
         "",
         "# The time source (chrony disciplines the clock, gpsd feeds it GPS time). Default ON:",
         "# a Pi has no battery-backed clock, so an offline box boots with the last time it wrote",
@@ -1390,7 +1431,7 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     if groups_csv:
         out(*_op_lines, "")
     else:
-        out('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_USB" ]; then')   # the USB grant needs $OP
+        out('if [ -z "$NO_POWER" ] || [ -z "$NO_NETWORK" ] || [ -z "$NO_CLOCK" ] || [ -z "$NO_USB" ]; then')   # the USB grant needs $OP
         out(*("\t" + ln for ln in _op_lines))
         out("fi", "")
 
@@ -1962,6 +2003,19 @@ def render_bootstrap_script(raw_cmds, revision: str = "", gui_cmds=(), gps_cmds=
     out("NETWORKRULE",
         '\techo "[bootstrap-deps] network controls: Wi-Fi polkit rule installed for $OP'
         f' ({NETWORK_RULE_PATH})."',
+        "fi",
+        "")
+
+    out("# --- clock controls: polkit rule for the console's Time page (opt-out) ----------------------",
+        'if [ -n "$NO_CLOCK" ]; then',
+        '\techo "[bootstrap-deps] clock controls: skipped (--no-clock-controls)."',
+        "else",
+        f"\tinstall -D -m 0644 /dev/stdin {CLOCK_RULE_PATH} <<CLOCKRULE")
+    for ln in clock_rule_text("$OP").rstrip("\n").split("\n"):
+        out(ln)
+    out("CLOCKRULE",
+        '\techo "[bootstrap-deps] clock controls: time sync and clock polkit rule installed for $OP'
+        f' ({CLOCK_RULE_PATH})."',
         "fi",
         "")
 
