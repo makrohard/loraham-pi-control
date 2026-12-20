@@ -1648,5 +1648,6 @@ def test_the_network_panel_shows_the_unusable_ap_banner(web, tmp_path):
          patch.object(ControllerService, "network_supported", lambda self: True):
         body = c.get("/stacks").get_data(as_text=True)
         assert 'id="network-ap-firewall"' in body and "AP not usable:" in body
+        assert "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24" in body
         with patch.object(ControllerService, "network_view", lambda self: dict(VIEW)):
             assert 'id="network-ap-firewall"' not in c.get("/stacks").get_data(as_text=True)

@@ -702,7 +702,8 @@ def test_a_firewall_subnet_apart_from_the_setting_is_kept_and_the_ap_start_refus
     assert res.data.get("reason") == "ap-firewall-subnet-differs"
     text = " ".join([res.summary, *res.details, *(res.next_commands or [])])
     assert "10.43.0.0/24" in text and "192.168.4.0/24" in text, text
-    assert "lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.43.0.0/24" in text, text
+    assert res.next_commands == ["lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.43.0.0/24",
+                                 *svc._fw_apply_lines()]
     assert _modified(nm) == [] and nm.addr == "10.42.0.1/24"
     assert spawned == [] and not svc._net_pending_path().exists()
     svc._invalidate_config()

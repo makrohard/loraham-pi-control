@@ -120,6 +120,8 @@ SSH_2222 = {**SSH, "name": "SSH 2222", "port": "2222"}
      "port 2222: nobody"),                                                                        # inside a range
     ("", ON, [{**SSH, "port": "1-1023"}], {"open_ports": []}, "ports 1-1023: nobody"),
     ("", ON, [SSH, SSH_2222], {"open_ports": []}, "port 22: nobody; port 2222: nobody"),
+    ("", ON, [{**SSH, "port": "2221-2222"}], {"open_ports": [{**SSH, "port": "2221", "from": "10.1.0.0/24"}]},
+     "port 2221: 10.1.0.0/24; port 2222: nobody"),                                                # two answers
     ("", ON, [{**SSH, "name": "door"}], {"recommended": True}, "port 22: nobody"),                # not an SSH row by name
     ("", ON, [SSH], {"open_ports": [HOME, {**SSH, "name": "all", "port": "1-1023"}]}, ""),        # another row covers it
     ("", ON, [HOME], {"open_ports": [SSH]}, ""),

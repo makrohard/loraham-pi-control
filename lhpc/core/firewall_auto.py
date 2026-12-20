@@ -118,7 +118,7 @@ def _locked(svc, background, end) -> None:
         request = {"cleanup": key}
     else:
         return
-    if "candidate" in request and not rendered.ok:      # a refusal would name a command that is old
+    if "candidate" in request and not rendered.ok:      # the disk does not take the script: ask for nothing
         return
     why = refusal(svc, st) if background else ""
     if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
