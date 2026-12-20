@@ -59,7 +59,7 @@
     {% endif %}
     {%- set _dps = 'slot-dparams-' ~ stack_id ~ '-' ~ (daemon_params.rid or 'x') %}
     {%- macro apply_one(name) %}
-            <td class="dpset"><button type="submit" class="act dpapply" name="_slot" value="{{ _dps }}" aria-label="Apply {{ name }}" data-busy-label="Applying…"
+            <td class="dpset"><button type="submit" class="act dpapply" formnovalidate name="_slot" value="{{ _dps }}" aria-label="Apply {{ name }}" data-busy-label="Applying…"
                   {% if not daemon_params.daemon.reachable %}disabled title="Daemon not running" {% endif -%}
                   formaction="{{ url_for('radio_set', rid=daemon_params.rid, key=name) }}">Apply</button></td>
     {%- endmacro %}

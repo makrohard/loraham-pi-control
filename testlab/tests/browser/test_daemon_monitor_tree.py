@@ -15,6 +15,8 @@ import re
 
 import pytest
 
+from lhpc.core import daemon_params
+
 RID = "r3"                                           # flask_page's USB radio (its daemon answers: unix_replies)
 _READY = {"/fake/state/loraham/loraconf-r3.sock": b"STATUS RADIO=READY ID=r3 BOUND=- TXMODE=MANAGED\n"}
 MONITOR = f"/stacks/daemon/menu/stack-settings-daemon--monitor?radio={RID}"   # F7: the one Monitor page (STATUS): 3 s
@@ -361,6 +363,7 @@ def test_the_apply_buttons_go_grey_when_the_daemon_stops_and_a_restart_asks_for_
     _seen, _settled, _held = _serve(page, state=state)
     live = _sel("live")
     rows = "l => [...document.querySelectorAll(l + ' .dpset button')].map(b => b.disabled)"
+    assert len(page.evaluate(rows, live)) == len(daemon_params.ALL_PARAMS) + len(daemon_params.LIVE_ONLY)
     before = page.locator(live + ' select[name="dp_TXMODE"]').input_value()
     assert not any(page.evaluate(rows, live)) and not page.locator(live + " .dstate-down").is_visible()
     state["up"] = False
