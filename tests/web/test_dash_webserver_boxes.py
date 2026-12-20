@@ -25,16 +25,18 @@ def test_one_box_per_webserver_entry(web):
     assert all(body.index < g.index <= body.end for g in groups)
 
 
-@pytest.mark.parametrize("asks_itself, says, command", [
-    (True, "LHPC asks for it in its next maintenance pass", False),
-    (False, "Run the apply command once", True),
-], ids=["LHPC applies it", "the command is needed"])
+@pytest.mark.parametrize("applied, asks_itself, says, command", [
+    (False, True, "LHPC asks for it in its next maintenance pass", False),
+    (False, False, "Run the apply command once", True),
+    (True, True, "LHPC removes the old openings and blocks itself", False),
+], ids=["LHPC applies it", "the command is needed", "only the cleanup is left"])
 def test_home_says_what_the_firewall_panel_says_and_shows_the_command_only_when_it_is_needed(
-        web, monkeypatch, asks_itself, says, command):
-    """An installed firewall whose rules are not verified: a change is saved and not applied."""
+        web, monkeypatch, applied, asks_itself, says, command):
+    """An installed firewall: a change is saved and not applied, or applied with old ports kept."""
     real = ControllerService.firewall_status
     monkeypatch.setattr(ControllerService, "firewall_status",
-                        lambda self: {**real(self), "installed": True, "config_ok": False, "live_ok": False})
+                        lambda self: {**real(self), "installed": True, "config_ok": applied, "live_ok": applied,
+                                      "transitional": applied})
     monkeypatch.setattr(firewall_auto, "ready", lambda svc: asks_itself)
     client = web()
     doc = parse(client.get("/").get_data(as_text=True))

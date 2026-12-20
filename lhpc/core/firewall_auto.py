@@ -130,6 +130,8 @@ def _locked(svc, background, end) -> None:
     elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
         runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
                                 json.dumps({"for": key, "why": answer}), 0o600)
+    if "candidate" in request and after["config_ok"] and after["live_ok"] and after["transitional"]:
+        _locked(svc, background, end)      # the same pass removes the old openings and blocks if no old port is in use
 
 
 def _kept_ports_in_use(svc, record) -> bool:
@@ -182,6 +184,9 @@ def advice(svc, st) -> tuple[str, str]:
         return f"Not applied automatically: {why}. Run the apply command.", svc._fw_apply_lines()[0]
     if not st.get("config_ok"):
         return "Not applied yet: LHPC asks for it in its next maintenance pass.", ""
+    if st.get("transitional"):
+        return ("LHPC removes the old openings and blocks itself, normally within 5 minutes after the last program has "
+                "left their ports."), ""
     return "LHPC applies changes itself.", ""
 
 

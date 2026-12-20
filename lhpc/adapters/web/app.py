@@ -829,7 +829,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if firewall is None:
                 raise RuntimeError("firewall status unavailable")
             firewall["has_log"] = service.firewall_has_log()
-            if firewall["installed"] and not firewall["live_ok"]:
+            if firewall["installed"] and (not firewall["live_ok"] or firewall["transitional"]):
                 firewall["advice"], firewall["apply_cmd"] = _firewall_auto.advice(service, firewall)
             security_pill = service.security_pill(webservers)
         except Exception:

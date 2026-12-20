@@ -431,6 +431,7 @@ def test_a_pass_whose_write_failed_writes_the_script_next_time(box, monkeypatch)
 
 def _moved(box, *listening):
     box.console(9443)
+    box.listen(8443)
     box.go()
     box.listen(*listening)
 
@@ -662,8 +663,7 @@ def test_a_drift_with_nothing_saved_asks_for_nothing(box):
 
 def test_a_drift_with_kept_rules_left_asks_for_no_cleanup(box):
     """Nothing listens on the old port any more, but the rules are not proven live: the check or the command first."""
-    box.console(9443)
-    box.go()
+    _moved(box)
     assert box.status()["transitional"]
     box.nft.loaded = None
     box.check()
@@ -824,7 +824,7 @@ def _kiss_on(box, port):
 
 
 def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_without_the_command(box, monkeypatch, capsys):
-    """Case 3. Root's helper takes the settings; when the stack leaves the port again, it is blocked for one pass."""
+    """Case 3. Root's helper takes the settings; when the stack leaves the port again, one pass ends the block."""
     monkeypatch.setattr(open_ports, "sshd_config_ports", lambda etc: {2222})
     box.listen(2222, uid=0)
     ssh = {"name": "SSH 2222", "port": "2222", "proto": "tcp", "from": "anywhere", "on": True}
@@ -839,8 +839,6 @@ def test_a_stack_on_sshs_port_is_confirmed_through_lhpc_config_and_applied_witho
     box.go(background=True)
     assert _applied(box) and box.refusal() == "" and _kiss_on(box, 2222) and 2222 not in box.blocked()
     assert cli.main([*port, "8001"]) == 0
-    box.go(background=True)
-    assert 2222 in box.blocked()                                               # kept for one pass
     box.go(background=True)                                                    # though sshd still listens there
     assert _applied(box) and 2222 not in box.blocked() and not box.snapshot()["transitional"]
     assert box.refusal() == "" and {e["port"] for e in box.snapshot()["candidate"]["extra_allow"]} == {22, 2222}
@@ -868,6 +866,26 @@ def test_a_block_on_sshs_port_stays_while_lhpcs_user_or_an_unread_one_listens_th
 
 
 # --- the end of a transition ----------------------------------------------------------------------------------
+
+def test_after_a_radio_is_removed_one_pass_ends_the_transition_unless_its_page_still_listens(box):
+    box.radios((R1, R2, R3))
+    box.go()
+    page = box.svc()._page_ports()["meshtastic@r3"]
+
+    def removed(*listening):
+        box.listen(*listening)
+        box.radios((R1, R2))
+        box.go(background=True)
+        return box.status()["reason"]
+    assert removed() == "active" and [list(r)[0] for r in box.asked[-2:]] == ["candidate", "cleanup"]
+    box.radios((R1, R2, R3))
+    box.go()
+    assert removed(page) == "transition" and page in {e["port"] for e in box.record()["old_allow"]}
+    assert "LHPC removes the old openings and blocks itself" in _line(box)     # and no command
+    box.listen()                                                               # nginx drops the page after the apply
+    box.go(background=True)
+    assert box.status()["reason"] == "active" and box.record() is None
+
 
 def test_a_moved_console_port_stays_open_until_nothing_listens_there(box):
     box.console(9444)

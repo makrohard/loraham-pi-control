@@ -68,11 +68,16 @@ units, applies the ruleset and runs a live check. **Until you run it, nothing is
 **After that LHPC applies its own changes**: it sends the saved settings to the root helper when you save the
 firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
-`lhpc firewall` say whether LHPC applies changes itself or why it did not. While the live rules are not verified, the Home page says the same, and shows the
-command only when it is needed. You need the command again:
+`lhpc firewall` say whether LHPC applies changes itself or why it did not. While the live rules are not verified or a cleanup is pending, the Home page says the
+same, and shows the command only when it is needed. You need the command again:
 
 - after an LHPC update that changed the firewall helper;
 - when the live rules are not the ones applied last.
+
+**Transition cleanup.** After a change, for example when you removed a radio, an old port that a program still uses
+stays open or blocked as before: *Transition cleanup pending*. LHPC ends that itself, normally within 5 minutes after
+the last program has left the old ports; for a web page that is after a Webserver Apply. Where LHPC does not apply its
+own changes yet, run the cleanup command on the Firewall page instead.
 
 **Switch it off and on** on the panel or with `lhpc firewall off` and `lhpc firewall on`. Off: LHPC no longer
 filters incoming connections; other firewalls and network restrictions may still apply. Your settings are kept.
