@@ -376,7 +376,7 @@ handler ending the loop, running `stop_all()` and returning 0 (`meshcore_host/pl
 and on that handler being set before the first plugin starts and staying set until `stop_all()` is done. The box check
 does not show the second part: read `main()` in upstream's `repeater/plugins/__main__.py`.
 After a move, `lhpc stack restart meshcore@<rid>` on a box must log "Plugin manager stopped" (marker cleared);
-"Plugin manager exited (code -15)" means the handler changed, and plugins stay blocked until a reboot.
+"Plugin manager exited (code -15)" was not a clean stop: check the handler first. Plugins stay blocked until a reboot.
 
 **Two pins are not commits**, and the bot moves both: the Meshtastic web client (meshtastic/web
 release version + sha256 of its `build.tar`) and the Meshtastic CLI (a pip version in a build
