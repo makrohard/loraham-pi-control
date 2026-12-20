@@ -316,7 +316,7 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
       * `exposed`: the applied policy. Without one nothing is known: no authentication, no ranges, so red. An
         Apply records one.
       * `loopback`: local, whatever a policy says; access mode and scheme are the applied ones, else the saved ones.
-      * else (`absent`, unknown): the saved settings, there is no listener to misjudge.
+      * else (`absent`, unknown): the saved settings.
 
     `applied`: one listener's fields from `applied_snapshot_of`. A verified firewall may soften the applied verdict: it
     is evidence about the running socket."""
@@ -624,11 +624,11 @@ def _stack_allow_deny(swc) -> str:
 
 
 def deny_location_regex(path: str) -> str:
-    """The nginx location regex that refuses `path` however a backend may spell it.
+    """The nginx location regex that refuses `path`, its spellings with other punctuation and its sub-paths.
 
     CherryPy (openHop) folds punctuation in a path segment to `_` (`/api/set-mode` reaches `set_mode`) and takes further
-    segments as arguments (`/api/config_export/true`): an exact `location = P` lets both through. So each character
-    that is not a letter or digit matches any punctuation, and a sub-path is refused too. A regex location wins over the
+    segments as arguments (`/api/config_export/true`): an exact `location = P` lets both through. So each character but
+    a letter, a digit or `/` matches any punctuation, and a sub-path is refused too. A regex location wins over the
     `location /` prefix."""
     base = path.rstrip("/") or "/"
     pat = "".join(ch if (ch.isalnum() and ch.isascii()) or ch == "/" else "[^A-Za-z0-9/]"
@@ -907,8 +907,7 @@ def stage_and_validate(system, paths: Paths, cfg: WebserverConfig, stack_webs=()
     return ok, msg, staged
 
 
-# No template, script or style sheet: what serves those may be the upstream that is down. It does not refresh on its
-# own.
+# No external assets: the upstream may be down. The page does not refresh itself.
 _UPDATING_PAGE_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

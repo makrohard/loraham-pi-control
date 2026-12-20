@@ -447,7 +447,7 @@ class WebserverOpsMixin:
         """The console's Settings "Apply": save the fields and activate them. `remote_exposed` follows `bind`. A remote
         bind needs `confirm`, and `confirm_public` too for a public range, no client authentication or http; replacing
         the installed certificate needs that replacement's `replace_digest`. Without them nothing is saved. Else the
-        fields are saved, with the LAN address and the server certificate (`_expose_add_san_and_reissue`), and
+        fields are saved, a remote bind gets its certificate step (`_expose_add_san_and_reissue`), and
         `webserver_apply` runs."""
         cur = self.config().webserver
         e_bind = cur.bind if bind is None else bind
@@ -1638,10 +1638,10 @@ class WebserverOpsMixin:
                             data={"revocation_recorded": True, "reload_ok": False})
 
     def _reload_after_revoke(self) -> tuple[bool, str]:
-        """Reload the running proxy: nginx enforces a revocation once it reads the new CRL. Returns (enforced or no
-        proxy, what happened). A failed reload leaves the marker that `crl_refresh_if_expired` retries; a marker that
-        cannot be written is said in the text, as the revocation is recorded and a second revoke would find no active
-        certificate.
+        """Reload the running proxy: nginx enforces a revocation once it reads the new CRL. Returns (reload signalled or
+        no running proxy, what happened). A failed reload leaves the marker that `crl_refresh_if_expired` retries; a
+        marker that cannot be written is said in the text, as the revocation is recorded and a second revoke would find
+        no active certificate.
 
         `nginx -s reload` returning 0 means that the master took the signal: a connection already open with the old
         certificate may finish."""
@@ -1698,9 +1698,9 @@ class WebserverOpsMixin:
         """Rebuild the client CA's CRL when it is stale, then reload nginx. True when it acted (a rebuild, or a retried
         reload); an error gives False.
 
-        Stale: nextUpdate is near or past, or lastUpdate is in the future (made under a wrong clock). nginx then refuses
-        every client certificate though nothing is revoked, e.g. when a box without NTP joins a WLAN and its clock jumps
-        months ahead.
+        Stale: nextUpdate is past (with a verified clock: less than a week away), or lastUpdate is in the future (made
+        under a wrong clock). With an expired or a future CRL nginx refuses every client certificate though nothing is
+        revoked, e.g. when a box without NTP joins a WLAN and its clock jumps months ahead.
 
         A failed reload leaves a marker for the next pass: the rebuilt file is fresh, so its dates would not ask for
         another reload."""
@@ -1887,7 +1887,7 @@ class WebserverOpsMixin:
             return self._apply_via_restart_watcher(cfg, _listeners_ok)
         rstate, rmsg2 = _ws.restart(self._system, self._paths)
         if rstate != "restarted":
-            # Do not go on to a check that could hide the failed restart: a dead nginx has "absent" listeners.
+            # Evidence for the failed result, no second chance: a dead nginx has "absent" listeners.
             ev = self._ws_verify(cfg, self._stack_web_proxies())
             return ActionResult(False, f"nginx restart failed: {rmsg2}",
                                 next_commands=["systemctl --user restart lhpc-nginx.service",
@@ -1909,10 +1909,10 @@ class WebserverOpsMixin:
                            "lhpc webserver logs"], data=ev)
 
     def _apply_via_restart_watcher(self, cfg, listeners_ok) -> ActionResult:
-        """The console's way to move a listener: leave the restart request, then wait (bounded) until the path unit
-        claimed it and a verify shows that the listeners match. It refuses when the restart units are not the expected
-        ones. A timeout with the request still there means that the watcher does not run; with the request claimed, the
-        problem is in nginx."""
+        """The console's way to move a listener: leave the restart request, then wait (bounded) until the restart
+        service claimed it and a verify shows that the listeners match. It refuses when the restart units are not the
+        expected ones. A timeout with the request still there means that the watcher does not run; with the request
+        claimed, the problem is in nginx."""
 
         root = str(self._paths.runtime_root)
         _, checkout, venv = updater_units.deployment_paths(root)
