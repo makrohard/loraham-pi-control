@@ -1580,7 +1580,7 @@ pcann() {   # pcann <id> <box> <rid>: did the box's radio hear the PC's second a
   # is >= 10 s earlier, outside. PCANN = the verdict words, PCHEARD = 1 when heard. The hash goes to the box's command only,
   # as rt_send's dest does; the evidence ($id-pcann.txt) carries none
   local id=$1 b=$2 r=$3 t d; PCHEARD=0
-  t=$(sed -n 's/^PC-ANNOUNCE again //p' "$OUT/$id-peer.txt" 2>/dev/null | head -n 1)
+  t=$(sed -n 's/^PC-ANNOUNCE again //p' "$OUT/$id-peer.txt" 2>/dev/null | sed -n 1p)
   [[ "$t" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$ ]] || { PCANN="the PC sent no second announce"; return 0; }
   d=$(cat "$SCRATCH/$id-pcdest.txt" 2>/dev/null); [ "$MODE" = live ] || d=00000000000000000000000000000000
   [[ "$d" =~ ^[0-9a-f]{32}$ ]] || stop "row $id: no PC destination hash for the aired check"

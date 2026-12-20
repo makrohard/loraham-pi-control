@@ -185,7 +185,7 @@ pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17,
   elif [ "${3:-}" = cold ]; then X "$1-dcfg.txt" "$PY -c '$DCFG_PY' $r"
   else X "$1-status.txt" "$PY -c '$STATUS_PY' $r"; fi
   [ "$XRC" = 0 ] || { WHY="the power was not read (rc $XRC)"; return 1; }; [ "$MODE" = dry ] && return 0
-  if [ "$st" = meshtastic ]; then w=max_power; MP=$(body "$1-maxpower.txt" | sed -nE 's/^ *max_power *= *([0-9]+).*/\1/p' | head -n 1)
+  if [ "$st" = meshtastic ]; then w=max_power; MP=$(body "$1-maxpower.txt" | sed -nE 's/^ *max_power *= *([0-9]+).*/\1/p' | sed -n 1p)
     case "$MP" in ''|*[!0-9]*) WHY="no max_power value"; return 1;; esac; [ "$MP" -le 17 ] || { WHY="max_power $MP above 17"; return 1; }
     pdom "$MP" mt-power || { WHY="max_power $MP is outside 1..17 (0 = the firmware maximum, no cap)"; return 1; }
   elif [ "${3:-}" = cold ]; then w="start POWER"; MP=$(body "$1-dcfg.txt" | sed -n 's/^POWER //p')
