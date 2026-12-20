@@ -147,8 +147,7 @@ def test_an_applied_value_is_saved_and_only_once(box):
 def test_a_sync_word_the_daemon_spells_another_way_is_the_applied_one(box, fsk):
     b = box("meshcore", row=(("SYNC", "0x2b"),) if fsk else ())
     if not fsk:
-        b.post("/apply", b.form(SYNC="0x2b"))
-        b.live["SYNC"] = "0x2B"
+        b.post("/apply", b.form(SYNC="0x2b"), meanwhile=lambda: b.live.update(SYNC="0x2B"))
         b.post("", b.again())
         assert b.row["SYNC"].lower() == "0x2b"
     else:
