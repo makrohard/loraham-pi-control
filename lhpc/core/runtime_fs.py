@@ -813,12 +813,13 @@ def unlink_link(paths: Paths, path: Path) -> None:
         pass
 
 
-def unlink(paths: Paths, path: Path) -> None:
+def unlink(paths: Paths, path: Path, *, allow_link: bool = False) -> None:
     """Delete a contained runtime leaf safely, descriptor-anchored: never through a symlink
-    leaf (refused), never following a swapped parent. A missing leaf is a no-op."""
+    leaf (refused; with `allow_link` the link itself goes), never following a swapped parent. A
+    missing leaf is a no-op, a folder raises."""
     try:
         with _walk_parent(paths, path, create=False) as (parent_fd, name):
-            if _is_symlink_leaf(parent_fd, name):
+            if not allow_link and _is_symlink_leaf(parent_fd, name):
                 raise PathContainmentError(f"refusing to unlink a symlink: {path}")
             try:
                 os.unlink(name, dir_fd=parent_fd)

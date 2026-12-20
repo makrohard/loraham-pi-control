@@ -111,7 +111,11 @@ def delete(svc, rid: str, data: RadioData) -> list:
         attempt(f"the Reticulum settings of {other}", update_stack_config, svc._paths, reticulum_members.STACK_ID,
                 {instances.MEMBER_OF: ""}, inst=commands.Instance(other), hold_lock=False)
     for rel in data.files:
-        attempt(rel, source_fs.rmtree_at, svc._paths, svc._paths.runtime_root / rel, allow_ipc=True)
+        path = svc._paths.runtime_root / rel
+        if commands.is_rid(path.name):                                                # its own folder (_FOLDERS)
+            attempt(rel, source_fs.rmtree_at, svc._paths, path, allow_ipc=True)
+        else:
+            attempt(rel, runtime_fs.unlink, svc._paths, path, allow_link=True)
     svc._invalidate_config()
     return failed
 

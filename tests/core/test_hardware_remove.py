@@ -16,7 +16,7 @@ import pytest
 import radios_fixture
 import repo_paths
 
-from lhpc.core import boot_restore, commands, instances, radio_daemon, radio_start, radios, source_fs, usb_access
+from lhpc.core import boot_restore, commands, instances, radio_daemon, radio_data, radio_start, radios, source_fs, usb_access
 from lhpc.core.config import update_stack_config
 from lhpc.core.lifecycle import Lifecycle
 from lhpc.core.paths import Paths
@@ -108,7 +108,7 @@ def test_no_such_radio_and_a_removed_one_are_refused(tmp_path, monkeypatch):
 
 # Every kind of file and folder a radio has; {r} is its id. A name that only starts or ends like it is another radio's.
 KINDS = ("config/files/{r}/meshtasticd.yaml", "config/secrets/{r}/key", "logs/{r}/rf.log", "state/{r}/gps/feed",
-         "config/stacks/kiss@{r}.toml", "state/restart-required/daemon@{r}.json",
+         "config/stacks/kiss@{r}.toml", "config/stacks/old-kiss@{r}.toml", "state/restart-required/daemon@{r}.json",
          "state/stop-intent/kiss@{r}.json", "state/interactive/chat@{r}.show", "logs/start-kiss-868-{r}.log",
          "logs/start-daemon-{r}.prev.log", "logs/web-start-kiss-{r}.log",
          "state/jobresults/web-start-kiss-{r}.log.json", "state/daemon-feed-floor-868-{r}")
@@ -138,7 +138,8 @@ def test_every_file_of_the_radio_goes_and_the_others_stay(tmp_path, monkeypatch,
     copies = [tmp_path / rel for rel in (                     # the operator's own, one per place LHPC looks in
         f"config/files/{gone}.bak/x", f"config/stacks/kiss@{gone}.toml.bak", f"state/restart-required/kiss@{gone}.json.old",
         f"state/stop-intent/kiss@{gone}.json.old", f"state/interactive/chat@{gone}.show.bak", f"state/old/{gone}/x",
-        f"config/stacks/Copy of kiss@{gone}.toml", f"logs/start-kiss old-{gone}.log", f"state/interactive/kiss@{gone}.show/x")]
+        f"config/stacks/Copy of kiss@{gone}.toml", f"logs/start-kiss old-{gone}.log", f"state/interactive/kiss@{gone}.show/x",
+        f"state/jobresults/web-start-kiss old-{gone}.log.json", f"state/daemon-feed-floor-868 old-{gone}")]
     for copy in copies:
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_text("mine")
@@ -158,6 +159,22 @@ def test_every_file_of_the_radio_goes_and_the_others_stay(tmp_path, monkeypatch,
     tops = {"/".join(rel.split("/")[:rel.split("/").index(gone) + 1]) if gone in rel.split("/") else rel
             for rel in files[gone]}
     assert {n for n in named if "/" in n and " " not in n} == tops | {str(link.relative_to(tmp_path))}
+
+
+def test_a_folder_that_takes_a_files_place_before_the_delete_stays_and_is_named(tmp_path, monkeypatch):
+    svc = _svc(tmp_path, monkeypatch)
+    _fill(tmp_path, "r3")
+    settings, real = tmp_path / "config" / "stacks" / "kiss@r3.toml", radio_data.delete
+
+    def late(*args):
+        settings.unlink()
+        settings.mkdir()
+        (settings / "keep").write_text("mine")
+        return real(*args)
+    monkeypatch.setattr(radio_data, "delete", late)
+    res = radio_start.remove_radio(svc, "r3", "remove-r3")
+    assert not res.ok and "config/stacks/kiss@r3.toml" in _all(res)
+    assert (settings / "keep").read_text() == "mine" and not (tmp_path / "state" / "r3").exists()
 
 
 def _launched(svc, rid: str) -> None:
