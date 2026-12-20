@@ -1803,31 +1803,21 @@ class SelfUpdateOpsMixin:
                                     "sandbox; remove it, then repair.", data={"dropin": kind},
                                     next_commands=[f"systemctl --user cat {kind}",
                                                    "lhpc self-update --repair-integration"])
-        # Enable both, and START the watcher now so a request marker is caught even before the web
+        # Enable both watchers, and START them now so a request marker is caught even before the web
         # is (re)started under the new unit. Every step's return code is CHECKED and fails the repair
         # truthfully — a partial integration is never reported as success, and the root marker is
-        # written ONLY after all required steps prove they succeeded.
-        en = self._system.runner.run(["systemctl", "--user", "enable", "--now",
-                                      updater_units.PATH_UNIT], timeout=S)
-        if en.returncode != 0:
-            return ActionResult(False, "Installed the units but could not enable/start the request "
-                                "watcher (lhpc-selfupdate.path) — not proceeding. Check "
-                                "`systemctl --user status lhpc-selfupdate.path`.",
-                                data={"path_watcher_failed": True},
-                                next_commands=["systemctl --user status lhpc-selfupdate.path",
-                                               "lhpc self-update --repair-integration"])
-        # Same for the nginx-restart watcher (the web console's bind-change escape hatch). NOTE the
+        # written ONLY after all required steps prove they succeeded. NOTE the nginx-restart watcher's
         # deliberate startup-recovery semantics: `--now` with a stale request present fires ONE
         # restart immediately — marker consumed, fresh nginx (rate-limited; chosen, not accidental).
-        ren = self._system.runner.run(["systemctl", "--user", "enable", "--now",
-                                       updater_units.RESTART_PATH_UNIT], timeout=S)
-        if ren.returncode != 0:
-            return ActionResult(False, "Installed the units but could not enable/start the "
-                                "nginx-restart watcher (lhpc-nginx-restart.path) — not proceeding. "
-                                "Check `systemctl --user status lhpc-nginx-restart.path`.",
-                                data={"restart_watcher_failed": True},
-                                next_commands=["systemctl --user status lhpc-nginx-restart.path",
-                                               "lhpc self-update --repair-integration"])
+        watchers = ((updater_units.PATH_UNIT, "request watcher", "path_watcher_failed"),
+                    (updater_units.RESTART_PATH_UNIT, "nginx-restart watcher", "restart_watcher_failed"))
+        for unit, what, failed in watchers:
+            en = self._system.runner.run(["systemctl", "--user", "enable", "--now", unit], timeout=S)
+            if en.returncode != 0:
+                return ActionResult(False, f"Installed the units but could not enable/start the {what} ({unit}) — "
+                                    f"not proceeding. Check `systemctl --user status {unit}`.", data={failed: True},
+                                    next_commands=[f"systemctl --user status {unit}",
+                                                   "lhpc self-update --repair-integration"])
         web_en = self._system.runner.run(["systemctl", "--user", "enable", updater_units.WEB_UNIT],
                                          timeout=S)
         if web_en.returncode != 0:
@@ -1847,27 +1837,16 @@ class SelfUpdateOpsMixin:
                                 data={"boot_restore_enable_failed": True},
                                 next_commands=["systemctl --user status lhpc-boot-restore.service",
                                                "lhpc self-update --repair-integration"])
-        # The watcher MUST be active now — in BOTH modes (a migration's still-running OLD web does not
-        # pull it up via Wants=, and a CLI repair must not silently leave it down) — otherwise a queued
+        # The watchers MUST be active now — in BOTH modes (a migration's still-running OLD web does not
+        # pull them up via Wants=, and a CLI repair must not silently leave one down) — otherwise a queued
         # request is never consumed. Fail BEFORE writing the root marker / restarting.
-        act = self._system.runner.run(["systemctl", "--user", "is-active", "--quiet",
-                                       updater_units.PATH_UNIT], timeout=S)
-        if act.returncode != 0:
-            return ActionResult(False, "The update path watcher (lhpc-selfupdate.path) is not active "
-                                "after enable --now — not proceeding. Check "
-                                "`systemctl --user status lhpc-selfupdate.path`.",
-                                data={"path_watcher_failed": True},
-                                next_commands=["systemctl --user status lhpc-selfupdate.path",
-                                               "lhpc self-update --repair-integration"])
-        ract = self._system.runner.run(["systemctl", "--user", "is-active", "--quiet",
-                                        updater_units.RESTART_PATH_UNIT], timeout=S)
-        if ract.returncode != 0:
-            return ActionResult(False, "The nginx-restart watcher (lhpc-nginx-restart.path) is not "
-                                "active after enable --now — not proceeding. Check "
-                                "`systemctl --user status lhpc-nginx-restart.path`.",
-                                data={"restart_watcher_failed": True},
-                                next_commands=["systemctl --user status lhpc-nginx-restart.path",
-                                               "lhpc self-update --repair-integration"])
+        for unit, what, failed in watchers:
+            act = self._system.runner.run(["systemctl", "--user", "is-active", "--quiet", unit], timeout=S)
+            if act.returncode != 0:
+                return ActionResult(False, f"The {what} ({unit}) is not active after enable --now — not proceeding. "
+                                    f"Check `systemctl --user status {unit}`.", data={failed: True},
+                                    next_commands=[f"systemctl --user status {unit}",
+                                                   "lhpc self-update --repair-integration"])
         if restart:
             rst = self._system.runner.run(["systemctl", "--user", "restart", updater_units.WEB_UNIT],
                                           timeout=S)

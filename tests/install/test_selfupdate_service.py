@@ -838,13 +838,15 @@ def test_repair_and_trigger_refuses_foreground_no_writes(tmp_path, monkeypatch, 
                    for c in fake.calls)
 
 
-def test_repair_restart_false_fails_when_watcher_enable_nonzero(tmp_path, op_svc, systemctl_ok_rows):
+@pytest.mark.parametrize("watcher, failed", [("lhpc-selfupdate.path", "path_watcher_failed"),
+                                             ("lhpc-nginx-restart.path", "restart_watcher_failed")])
+def test_repair_restart_false_fails_when_watcher_enable_nonzero(tmp_path, op_svc, systemctl_ok_rows, watcher, failed):
     """A nonzero `enable --now .path` fails the migration repair before the root marker."""
     svc, fake = _legacy_svc(tmp_path, op_svc, systemctl_ok_rows)
-    fake.commands[("systemctl", "--user", "enable", "--now", "lhpc-selfupdate.path")] = \
+    fake.commands[("systemctl", "--user", "enable", "--now", watcher)] = \
         CommandResult(returncode=1, stdout="", stderr="boom")
     res = svc.self_update_repair_integration(restart=False)
-    assert not res.ok and res.data.get("path_watcher_failed")
+    assert not res.ok and res.data.get(failed) and watcher in res.next_commands[0]
     assert not (tmp_path / ".lhpc-root").exists()           # marker not written
 
 
@@ -868,15 +870,17 @@ def test_repair_success_proves_path_active_before_marker(tmp_path, op_svc, syste
     assert (tmp_path / "state" / "selfupdate.request").exists()
 
 
-def test_repair_restart_true_also_verifies_watcher_active(tmp_path, op_svc, systemctl_ok_rows):
+@pytest.mark.parametrize("watcher, failed", [("lhpc-selfupdate.path", "path_watcher_failed"),
+                                             ("lhpc-nginx-restart.path", "restart_watcher_failed")])
+def test_repair_restart_true_also_verifies_watcher_active(tmp_path, op_svc, systemctl_ok_rows, watcher, failed):
     """The watcher-active check applies in BOTH modes. restart=True must NOT silently
-    leave the request watcher down — an inactive .path fails the repair and no root marker is written
+    leave a watcher down — an inactive .path fails the repair and no root marker is written
     (a partial integration is never reported as success)."""
     svc, fake = _legacy_svc(tmp_path, op_svc, systemctl_ok_rows)
-    fake.commands[("systemctl", "--user", "is-active", "--quiet", "lhpc-selfupdate.path")] = \
+    fake.commands[("systemctl", "--user", "is-active", "--quiet", watcher)] = \
         CommandResult(returncode=3, stdout="inactive", stderr="")
     res = svc.self_update_repair_integration(restart=True)
-    assert not res.ok and res.data.get("path_watcher_failed")
+    assert not res.ok and res.data.get(failed) and watcher in res.next_commands[0]
     assert not (tmp_path / ".lhpc-root").exists()
 
 
