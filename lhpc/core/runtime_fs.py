@@ -790,7 +790,7 @@ def publish_symlink(paths: Paths, path: Path, target: str) -> None:
 def unlink_link(paths: Paths, path: Path) -> None:
     """Delete a contained runtime leaf that IS expected to be a symlink.
 
-    `unlink()` deliberately refuses a symlink leaf — it protects writes to regular files from
+    `unlink()` deliberately refuses a symlink leaf by default — it protects writes to regular files from
     being redirected. An endpoint we published as a link must still be removable, so this is
     the narrow counterpart: same descriptor-anchored containment, but a symlink leaf is the
     expected case rather than an attack. Anything that is NOT a symlink is refused, so this

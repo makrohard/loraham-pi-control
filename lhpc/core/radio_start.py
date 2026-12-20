@@ -1550,15 +1550,6 @@ def chip_family(svc, rid: str):
     return None if row is None else cfgmod.hw_preset_family(v.preset if v else "")
 
 
-def running_instances_on(svc, rids) -> list:
-    """[(stack, instance)] of each instance on a radio of `rids` with a process (instances.instance_processes, any
-    component): the one instance-ownership answer for Home's cards and a radio's users."""
-    runs = {(sid, rid) for sid, rid, _c, _p in instances.instance_processes(svc, svc._system.procfs.cmdlines())}
-    return [(stk, inst) for stk in svc.stacks() for inst in commands.stack_instances(stk, svc._paths)
-            if inst.rid in rids and (stk.id, inst.rid) in runs]
-
-
-
 def link_kinds(c) -> dict:
     """A component row's link kinds, one rule for the band entries and the instance rows (A23): tunables -> a config
     link; a start log lhpc captures (a non-interactive run) or one it declares -> a log link."""

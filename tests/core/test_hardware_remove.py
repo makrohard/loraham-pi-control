@@ -173,7 +173,7 @@ def test_a_folder_that_takes_a_files_place_before_the_delete_stays_and_is_named(
         return real(*args)
     monkeypatch.setattr(radio_data, "delete", late)
     res = radio_start.remove_radio(svc, "r3", "remove-r3")
-    assert not res.ok and "config/stacks/kiss@r3.toml" in _all(res)
+    assert not res.ok and "config/stacks/kiss@r3.toml" in res.summary
     assert (settings / "keep").read_text() == "mine" and not (tmp_path / "state" / "r3").exists()
 
 

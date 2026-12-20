@@ -857,7 +857,7 @@ def keys(svc, sid: str) -> list:
 def instance_processes(svc, table: dict) -> list:
     """[(sid, rid, component, pid)], sorted, of each process an instance runs: a verified record with its radio, or an
     instance's own argv token in `table` (the caller's one cmdline table; a hand-started one). The one
-    instance-ownership collection (G1-C51): running_keys, running_instances_on and a radio's users read it."""
+    instance-ownership collection: running_keys and a radio's users read it."""
     from .probes.process import matches
     life, out = svc._lifecycle(), set()
     for rec in life.owned_inventory()[0]:
