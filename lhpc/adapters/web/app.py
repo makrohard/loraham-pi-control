@@ -419,8 +419,7 @@ def _open_result_nodes(html: str) -> str:
 
 # U4: the Stacks redirect's query keys that only navigate; any other (`pw=` one-time passphrase, `bad=`
 # marked fields) carries what the Stacks page shows once, so that redirect is kept.
-_DP_KEYS = ("applied", "reset")           # what an action of the daemon's radio page hands to the page it returns to
-_NAV_KEYS = frozenset({"open", "cfg", "dp", "inst", "fw", "comp", "wsg", "radio", *_DP_KEYS})
+_NAV_KEYS = frozenset({"open", "cfg", "dp", "inst", "fw", "comp", "wsg", "radio"})
 
 
 def _row_needs_body(inline: bool, only_sid) -> bool:
@@ -1453,7 +1452,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # UI-REORG s1/s3: in the daemon's Settings the panel follows the Settings switch: ITS radio
                     "daemon_params": _daemon_page.returned(service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
-                        else _dp_rid(stack.id, _live_radios, _view_inst))), request.args, session.get("_dp_applied", "")),
+                        else _dp_rid(stack.id, _live_radios, _view_inst))), _daemon_page_left(stack.id)),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
                     # K5: any instance's marker, with that instance's own button; not twice beside its settings view
@@ -2031,8 +2030,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             menus = _owner_menus(owner)[1]
         if stack_owner is None and not _submenus.chain(menus, dest):
             return ""                                                      # not this owner's action
-        return url_for("menu_page", owner=owner, mid=level_id, radio=radio or want or None,
-                       **{k: action_query[k][0] for k in _DP_KEYS if k in action_query}) + "#" + level_id
+        return url_for("menu_page", owner=owner, mid=level_id, radio=radio or want or None) + "#" + level_id
 
     def _stacks_fallback(query: dict, dest: str) -> str:
         """K4 / ERRATA-UI-v5-1: a POST from a level page that does not return there lands on the Stacks
@@ -2946,23 +2944,29 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         return {"stack": request.form.get("shown_stack"), "values": _shown_params(), "applied": _shown_params("applied_")}
 
     def _daemon_page_back(rid: str, shown: dict, result, sent: dict | None = None):
-        """Back to the daemon's page. The values applied on it (with `sent`, an Apply's) stay marked until a Save or a Reset
-        is done or the page is out of date."""
+        """Back to the daemon's page. It gets the values applied on it so far (with `sent`, an Apply's) to mark, none once a
+        Save or a Reset is done or the page is out of date; after a Reset it opens with the defaults."""
         over = result.data.get("reason") == _daemon_page.STALE or (sent is None and result.ok)
-        session["_dp_applied"] = "" if over else _daemon_page.hand_on(shown, rid, sent or {})   # an older address finds none
-        return _dp_back(service.DAEMON_STACK_ID, rid, applied="1" if session["_dp_applied"] else None,
-                        reset="1" if request.endpoint == "daemon_params_reset" and result.ok else None)
+        session["_dp_left"] = _daemon_page.hand_on(shown, rid, {} if over else {**shown["applied"], **(sent or {})},
+                                                   reset=request.endpoint == "daemon_params_reset" and result.ok)
+        return _dp_back(service.DAEMON_STACK_ID, rid)
+
+    def _daemon_page_left(stack_id: str) -> str:
+        """What the last action of the daemon's page left for the page it returns to. Read once, by the next GET that builds
+        the daemon's card: the address opened again (a reload, the browser's Back) finds nothing."""
+        shows = request.method == "GET" and service._is_daemon_target(stack_id)     # a POST only looks up where it returns to
+        return session.pop("_dp_left", "") if shows else ""
 
     def _flash_lines(result, category: str, prefix: str = ""):
         """One result of several lines: its summary, then a line per detail that says more (the banner's list)."""
         for line in (prefix + result.summary, *(d for d in result.details if d != result.summary)):
             flash(line, category)
 
-    def _dp_back(stack_id: str, rid: str, **page):
+    def _dp_back(stack_id: str, rid: str):
         # TARGET-SPECIFIC: reopen ONLY this stack's row + its daemon-params panel (never every
         # daemon panel on the page). `dp=<stack_id>` opens just the matching per-stack panel; the
         # `open=<stack_id>` forces the row and the anchor scrolls to it.
-        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id, **page)   # W3, K8d: always its radio
+        return redirect(url_for("stacks_overview", radio=rid, open=stack_id, dp=stack_id)   # W3, K8d: always its radio
                         + "#stack-daemon-params-" + stack_id)
 
     @app.get("/api/gps")

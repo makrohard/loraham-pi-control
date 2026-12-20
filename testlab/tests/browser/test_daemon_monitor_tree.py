@@ -363,17 +363,17 @@ def test_the_apply_buttons_go_grey_when_the_daemon_stops_and_a_restart_asks_for_
     _seen, _settled, _held = _serve(page, state=state)
     live = _sel("live")
     rows = "l => [...document.querySelectorAll(l + ' .dpset button')].map(b => b.disabled)"
-    assert len(page.evaluate(rows, live)) == len(daemon_params.ALL_PARAMS) + len(daemon_params.LIVE_ONLY)
+    n = len(daemon_params.ALL_PARAMS) + len(daemon_params.LIVE_ONLY)
     before = page.locator(live + ' select[name="dp_TXMODE"]').input_value()
-    assert not any(page.evaluate(rows, live)) and not page.locator(live + " .dstate-down").is_visible()
+    assert page.evaluate(rows, live) == [False] * n and not page.locator(live + " .dstate-down").is_visible()
     state["up"] = False
     page.clock.run_for(3000)
     page.wait_for_selector(live + " .dstate-down", state="visible", timeout=15000)
-    assert all(page.evaluate(rows, live))
+    assert page.evaluate(rows, live) == [True] * n
     state["up"] = True
     page.clock.run_for(3000)
     page.wait_for_selector(live + " .dstate-reload", state="visible", timeout=15000)
-    assert all(page.evaluate(rows, live)) and not page.locator(live + " .dstate-down").is_visible()
+    assert page.evaluate(rows, live) == [True] * n and not page.locator(live + " .dstate-down").is_visible()
     assert page.locator(live + ' select[name="dp_TXMODE"]').input_value() == before == "MANAGED"       # nothing filled in
 
 

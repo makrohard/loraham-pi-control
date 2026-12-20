@@ -55,13 +55,20 @@ def _fields(live, names):
 
 def page(client, rid, url=""):
     """The page's form on radio `rid` (or at `url`, where an action returned to), as an htmlq scope."""
-    doc = parse(client.get(url or f"/stacks?dp=daemon&radio={rid}").get_data(as_text=True))
+    return page_of(client.get(url or f"/stacks?dp=daemon&radio={rid}").get_data(as_text=True))
+
+
+def page_of(text):
+    doc = parse(text)
     return doc.within(doc.find("form", action=PATH)[0])
 
 
 def form(client, rid, url="", **changed):
     """Every field the form of `rid`'s page posts, with the `dp_<PARAM>` of `changed` typed over them."""
-    doc = page(client, rid, url)
+    return form_of(page(client, rid, url), **changed)
+
+
+def form_of(doc, **changed):
     names = [el["name"] for tag in ("input", "select") for el in doc.find(tag) if el["name"]]
     return {**{n: doc.field_default(n) or "" for n in names}, **{f"dp_{k}": v for k, v in changed.items()}}
 
@@ -93,22 +100,29 @@ class Box:
 
     def again(self, **changed):
         """The form of the page the last action returned to."""
+        return form_of(page_of(self.text), **changed)
+
+    def reload(self, **changed):
+        """The form of the last action's address, opened (again) now."""
         return form(self.c, self.rid, self.url, **changed)
 
-    def post(self, action, fields, stack="daemon"):
+    def post(self, action, fields, stack="daemon", meanwhile=None):
         """Posts the form to `action` ("" = Save) of `stack`; the (text, classes) of the result on the page it returns to: the
-        text of all its lines, the classes of the first."""
-        return self._sent(f"/stacks/{stack}/daemon-params{action}", fields)
+        text of all its lines, the classes of the first. `meanwhile()` happens before that page is opened."""
+        return self._sent(f"/stacks/{stack}/daemon-params{action}", fields, meanwhile)
 
     def apply_one(self, name, fields):
         """Presses the Apply beside `name` with the form `fields`; as `post`."""
         return self._sent(f"/radio/{self.rid}/set/{name}", fields)
 
-    def _sent(self, url, fields):
+    def _sent(self, url, fields, meanwhile=None):
         r = self.c.post(url, data={**fields, "_csrf": self.token})
         assert r.status_code == 302 and "dp=daemon" in r.headers["Location"], r.headers.get("Location")
         self.url = r.headers["Location"]
-        lines = parse(self.c.get(self.url).get_data(as_text=True)).find("p", class_="flash")
+        if meanwhile:
+            meanwhile()
+        self.text = self.c.get(self.url).get_data(as_text=True)
+        lines = parse(self.text).find("p", class_="flash")
         return " ".join(line.text for line in lines), lines[0].classes
 
     def button(self, text):

@@ -59,20 +59,20 @@ def add_live(svc, rid: str, page: dict) -> dict:
     return page
 
 
-def hand_on(shown: dict, rid: str, sent: dict) -> str:
-    """The marks of the page an action returns to: the values applied on it so far and `sent`, with the stack and
-    the radio they were applied for; "" for none."""
-    values = {**shown["applied"], **sent}
-    return ",".join([f"{shown['stack']}@{rid}", *(f"{n}:{v.strip()}" for n, v in values.items())]) if values else ""
+def hand_on(shown: dict, rid: str, applied: dict, reset: bool = False) -> str:
+    """What an action leaves for the page it returns to: the values `applied` on it so far, or that it was a Reset, with the
+    stack and the radio it was for; "" for nothing."""
+    pairs = ["reset"] if reset else [f"{n}:{v.strip()}" for n, v in applied.items()]
+    return ",".join([f"{shown['stack']}@{rid}", *pairs]) if pairs else ""
 
 
-def returned(page: dict, args, marks: str) -> dict:
-    """`page` as an action of its own form returns to it (the query `args`; `marks`: what `hand_on` gave last). After a Reset
-    the fields hold the defaults. A value applied on it is marked while it is still shown, for the same stack on the same radio."""
+def returned(page: dict, left: str) -> dict:
+    """`page` as an action of its own form returns to it (`left`: what `hand_on` gave). After a Reset the fields hold the
+    defaults. A value applied on it is marked while it is still shown, for the same stack on the same radio."""
     if page.get("is_daemon"):
-        page["reset"] = bool(args.get("reset"))
-        where, *pairs = (marks if args.get("applied") else "").split(",")
-        applied = dict(p.split(":", 1) for p in pairs if ":" in p) if where == f"{page['running']}@{page['rid']}" else {}
+        where, *pairs = left.split(",")
+        pairs = pairs if where == f"{page['running']}@{page['rid']}" else []
+        page["reset"], applied = pairs == ["reset"], dict(p.split(":", 1) for p in pairs if ":" in p)
         for row in page["rows"]:
             row["applied"] = row["name"] in applied and comparable(applied[row["name"]]) == comparable(row["shown"])
             if page["reset"]:

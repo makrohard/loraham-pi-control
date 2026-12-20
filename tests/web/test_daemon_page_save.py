@@ -163,18 +163,22 @@ def test_a_new_visit_forgets_what_was_applied(box):
     assert b.post("", b.form())[0] == NOTHING and b.row == {}
 
 
-@pytest.mark.parametrize("action", ["", "/reset"])
-def test_the_address_of_an_apply_marks_nothing_after_a_save_or_a_reset(box, action):
-    # the browser's Back, while the radio still uses the applied value
-    b = box("meshcore")
-    b.post("/apply", b.form(CADWAIT="500"))
-    address = b.url
-    assert b.again()["applied_CADWAIT"] == "500"
-    b.post(action, b.again())
-    saved, b.url = b.row, address
-    assert "applied_CADWAIT" not in b.again()
-    b.post("", b.again(CADRSSI="-80"))
-    assert b.row == {**saved, "CADRSSI": "-80"}
+@pytest.mark.parametrize("action, filled", [("/apply", ("500", "500")), ("/reset", ("1500", None))])
+def test_what_an_action_leaves_is_shown_once(box, action, filled):
+    # its address opened again (a reload, the browser's Back, a bookmark) is the page as on any visit
+    b = box("meshcore", CADWAIT="900")
+    r = b.c.post(PATH + action, data={**b.form(CADWAIT="500"), "_csrf": b.token,
+                                      "_level": "daemon/stack-daemon-params-daemon"})       # from the Apps page: stacks_state.js
+    b.c.get("/stacks/kiss/menu/stack-daemon-params-kiss")             # another stack's card takes nothing
+    b.url = r.headers["Location"]
+    landing, sent = b.reload(), len(b.daemon.sets)
+    assert (landing["dp_CADWAIT"], landing.get("applied_CADWAIT")) == filled
+    again = b.reload(CADRSSI="-80")
+    assert again["dp_CADWAIT"] == b.live["CADWAIT"] and "applied_CADWAIT" not in again
+    b.post("/apply", again)
+    assert b.daemon.sets[sent:] == [("r5", "CADRSSI=-80")]
+    b.post("", b.reload(CADIDLE="300"))
+    assert b.row == {"CADIDLE": "300"}
 
 
 def test_applied_then_edited_stores_the_edited_value(box):
@@ -202,12 +206,11 @@ def test_a_second_apply_keeps_the_first_ones_value(box):
 @pytest.mark.parametrize("then_apply, after", [(False, {}), (True, {"CADRSSI": "-80"})])
 def test_an_applied_value_the_radio_no_longer_has_is_not_saved(box, then_apply, after):
     b = box("meshcore")
-    b.post("/apply", b.form(CADWAIT="500"))
-    b.live["CADWAIT"] = "700"
+    b.post("/apply", b.form(CADWAIT="500"), meanwhile=lambda: b.live.update(CADWAIT="700"))
     fields = b.again()
     if then_apply:
-        b.post("/apply", {**fields, "dp_CADRSSI": "-80"})
-        b.live["CADWAIT"] = "500"                                     # and has it again: still not this page's
+        b.post("/apply", {**fields, "dp_CADRSSI": "-80"},             # and has it again: still not this page's
+               meanwhile=lambda: b.live.update(CADWAIT="500"))
         fields = b.again()
     b.post("", fields)
     assert b.row == after
@@ -215,8 +218,7 @@ def test_an_applied_value_the_radio_no_longer_has_is_not_saved(box, then_apply, 
 
 def test_a_value_applied_under_another_stack_is_not_saved(box):
     b = box("kiss")
-    b.post("/apply", b.form(CADWAIT="500"))
-    b.on["r5"] = "meshcore"
+    b.post("/apply", b.form(CADWAIT="500"), meanwhile=lambda: b.on.update(r5="meshcore"))
     b.post("", b.again(CADRSSI="-80"))
     assert b.row == {"CADRSSI": "-80"}
 
@@ -225,9 +227,8 @@ def test_a_value_applied_on_another_radio_is_not_saved(box):
     b = box("meshcore", CADWAIT="500")
     for where, row in (("r1", {}), ("r5", {"CADWAIT": "500"})):
         with b.c.session_transaction() as session:
-            session["_dp_applied"] = f"meshcore@{where},CADWAIT:500"
-        b.url = "/stacks?dp=daemon&radio=r5&applied=1"
-        b.post("", b.again())
+            session["_dp_left"] = f"meshcore@{where},CADWAIT:500"
+        b.post("", b.form())
         assert b.row == row
 
 
@@ -238,8 +239,7 @@ def test_a_refused_set_is_not_marked_as_applied(box, monkeypatch):
         b"ERR BUSY\n" if payload.startswith(b"SET CADWAIT") else real(self, path, payload, *a)))
     fields = b.form(CADWAIT="500", CADIDLE="300")
     b.live["CADWAIT"] = "1500"
-    assert "PARTIAL" in b.post("/apply", fields)[0]
-    b.live["CADWAIT"] = "500"                                         # set by someone else since
+    assert "PARTIAL" in b.post("/apply", fields, meanwhile=lambda: b.live.update(CADWAIT="500"))[0]      # by someone else
     b.post("", b.again())
     assert b.row == {"CADIDLE": "300"}
 
@@ -437,21 +437,21 @@ def test_after_a_reset_the_page_does_not_call_the_defaults_the_values_in_use(box
     b = box("meshcore")
     live, defaults = "The values this radio uses now.", "The daemon's defaults; nothing was sent to the radio."
 
-    def said(url="/stacks?dp=daemon&radio=r5"):
-        return " ".join(b.c.get(url).get_data(as_text=True).replace("&#39;", "'").split())
+    def said(text):
+        return [line for line in (live, defaults) if line in " ".join(text.replace("&#39;", "'").split())]
 
-    assert live in said() and defaults not in said()
+    assert said(b.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True)) == [live]
     b.post("/reset", b.form())
-    assert defaults in said(b.url) and live not in said(b.url)
+    assert said(b.text) == [defaults]
     b.post("/apply", b.again())
-    assert live in said(b.url) and defaults not in said(b.url)              # sent: what the radio uses
+    assert said(b.text) == [live]                                     # sent: what the radio uses
 
 
 def test_a_refused_reset_keeps_the_live_values_in_the_fields(box):
     b = box("meshcore", row=(("SF", "9"),))
     fields = b.form()
     b.on["r5"] = "kiss"
-    text, _classes = b.post("/reset", fields)
+    text, _classes = b.post("/reset", fields, meanwhile=lambda: b.on.update(r5="meshcore"))      # the stack of the form again
     assert "changed after this page was opened" in text and b.row == {"SF": "9"}
     assert b.again()["dp_SF"] == b.again()["shown_SF"] == "8"
 
@@ -465,17 +465,16 @@ def test_reset_forgets_what_was_applied(box):
 
 # ---- back to the page's own address ----
 
-@pytest.mark.parametrize("button, query", [("Apply live", "applied="), ("Save (global)", ""), ("Save MeshCore", ""),
-                                           ("Reset to defaults", "reset=1")])
-def test_every_button_returns_to_the_pages_own_address(box, button, query):
-    b = box("meshcore")
+@pytest.mark.parametrize("button, filled", [("Apply live", ("1400", "1400")), ("Save (global)", ("900", None)),
+                                            ("Save MeshCore", ("900", None)), ("Reset to defaults", ("1500", None))])
+def test_every_button_returns_to_the_pages_own_address(box, button, filled):
+    b = box("meshcore", CADWAIT="900")
     url = "/stacks/daemon/menu/stack-daemon-params-daemon?radio=r5"
     doc = parse(b.c.get(url).get_data(as_text=True))
     b1 = next(x for x in doc.within(doc.find("form", action=PATH)[0]).find("button") if x.text == button)
     fields = {**b.form(CADWAIT="1400"), "return": url, "_slot": b1["value"], "_csrf": b.token}
     r = b.c.post(b1["formaction"] if b1.has_attr("formaction") else PATH, data=fields)
-    back = r.headers["Location"]
-    assert back.startswith(url) and [q for q in ("applied=", "reset=1") if q in back] == ([query] if query else [])
-    if query:                                                         # and the page there carries it on
-        fields = {n: v for n, v in ((h["name"], h["value"]) for h in parse(b.c.get(back).get_data(as_text=True)).find("input"))}
-        assert fields.get("applied_CADWAIT") == "1400" if query == "applied=" else fields["dp_CADWAIT"] == "1500"
+    assert r.headers["Location"] == url + "#stack-daemon-params-daemon"
+    b.url = r.headers["Location"]
+    fields = b.reload()                                               # and the page there carries on what the button did
+    assert (fields["dp_CADWAIT"], fields.get("applied_CADWAIT")) == filled

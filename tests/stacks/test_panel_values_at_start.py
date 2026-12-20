@@ -76,14 +76,16 @@ def box(tmp_path):
 # ---- what the card says reaches the stack's file ----
 
 @pytest.mark.parametrize("sid, want", [
-    ("kiss", {"sf": "9", "bw": "250.0", "ldro": "AUTO", "rx_freq": "433.900", "tx_freq": "433.900", "power": "11"}),
-    ("voice", {"433_sf": "9", "433_bw": "250.0", "433_ldro": "2", "433_freq": "433.900", "433_power": "11"}),
-    ("meshcore", {"spreading_factor": "9", "bandwidth": "250000", "ldro": "AUTO", "frequency": "869525000", "txpower": "11"})])
+    ("kiss", {"sf": "9", "bw": "250.0", "ldro": "AUTO", "rx_freq": "433.900", "tx_freq": "433.900", "power": "11", "preamble": "65535"}),
+    ("voice", {"433_sf": "9", "433_bw": "250.0", "433_ldro": "2", "433_freq": "433.900", "433_power": "11",
+               "433_preamble": "65535"}),
+    ("meshcore", {"spreading_factor": "9", "bandwidth": "250000", "ldro": "AUTO", "frequency": "869525000", "txpower": "11",
+                  "preamble": "65535"})])
 def test_the_file_holds_what_was_saved_on_the_card(box, sid, want):
     b = box(sid)
     freq = "869.525" if sid == "meshcore" else "433.900"
     b.put(**({"file_ldro": "0"} if sid == "voice" else {"dp_LDRO": "1"}))
-    assert b.save(SF="9", BW="250.0", LDRO="AUTO", FREQ=freq, POWER="11").ok
+    assert b.save(SF="9", BW="250.0", LDRO="AUTO", FREQ=freq, POWER="11", PREAMBLE="65535").ok
     got = b.file()
     if sid == "kiss":                              # its two frequencies are start options
         argv = b.argv("loraham-kiss-tnc")
@@ -99,7 +101,8 @@ def test_a_start_takes_every_limit_its_card_shows(box, sid):
         for value in (row["num"] or {}).values() if not row["app_owned"] else ():
             saved = b.save(**{name: value})
             assert saved.ok or (sid, name) == ("meshcore", "FREQ") and "frequency: " in saved.summary, saved
-            assert [w.status for w in b.svc.write_config_files(sid, inst=R1) if w.status != "written"] == [], (name, value)
+            written = [w.status for w in b.svc.write_config_files(sid, inst=R1)]
+            assert written == ([] if sid == "meshcom" else ["written"]), (name, value)         # MeshCom's go to the daemon alone
 
 
 def test_voice_takes_a_lower_case_auto(box):
