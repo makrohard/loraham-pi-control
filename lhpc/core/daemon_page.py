@@ -60,18 +60,18 @@ def add_live(svc, rid: str, page: dict) -> dict:
 
 
 def hand_on(shown: dict, rid: str, sent: dict) -> str:
-    """The `applied` query of the page an action returns to: the values applied on it so far and `sent`, with the stack and
+    """The marks of the page an action returns to: the values applied on it so far and `sent`, with the stack and
     the radio they were applied for; "" for none."""
     values = {**shown["applied"], **sent}
     return ",".join([f"{shown['stack']}@{rid}", *(f"{n}:{v.strip()}" for n, v in values.items())]) if values else ""
 
 
-def returned(page: dict, args) -> dict:
-    """`page` as an action of its own form returns to it (the query `args`). After a Reset the fields hold the defaults. A
-    value applied on it is marked while it is still shown, for the same stack on the same radio."""
+def returned(page: dict, args, marks: str) -> dict:
+    """`page` as an action of its own form returns to it (the query `args`; `marks`: what `hand_on` gave last). After a Reset
+    the fields hold the defaults. A value applied on it is marked while it is still shown, for the same stack on the same radio."""
     if page.get("is_daemon"):
         page["reset"] = bool(args.get("reset"))
-        where, *pairs = args.get("applied", "").split(",")
+        where, *pairs = (marks if args.get("applied") else "").split(",")
         applied = dict(p.split(":", 1) for p in pairs if ":" in p) if where == f"{page['running']}@{page['rid']}" else {}
         for row in page["rows"]:
             row["applied"] = row["name"] in applied and comparable(applied[row["name"]]) == comparable(row["shown"])
@@ -88,7 +88,8 @@ def changes(svc, target: str, rid: str, values: dict, shown: dict, action: str) 
     page, seen, applied = svc.daemon_params_view(svc.DAEMON_STACK_ID, rid=rid), shown["values"], shown["applied"]
     own = not svc._is_daemon_target(target)                                   # Save <stack>
     if (not page or shown["stack"] != page["running"] or (own and target != page["running"]) or (action not in STACK_ALONE and any(
-            seen.get(r["name"]) is None or comparable(seen[r["name"]]) != comparable(r["shown"]) for r in page["rows"]))):
+            r["name"] not in values or r["name"] not in seen or comparable(seen[r["name"]]) != comparable(r["shown"])
+            for r in page["rows"]))):
         return page, {}, ActionResult(False, f"What runs on {rid}, or its values, changed after this page was opened. Nothing "
                                       "was changed; here are the current values.", data={"reason": STALE})
     if action in STACK_ALONE:

@@ -52,9 +52,13 @@ def box(web, tmp_path, csrf, monkeypatch):
 # ---- the buttons ----
 
 @pytest.mark.parametrize("stack, rid, label", [("kiss", "r1", "Save KISS"), ("chat", "r1", "Save Chat"), ("voice", "r1", "Save Voice"),
-                                               ("meshcom", "r1", "Save MeshCom"), ("meshcore", "r5", "Save MeshCore")])
+                                               ("meshcom", "r1", "Save MeshCom"), ("meshcore", "r5", "Save MeshCore"),
+                                               ("meshtastic", "r5", "Save Meshtastic"), ("reticulum", "r5", "Save Reticulum")])
 def test_the_second_save_button_is_the_running_stacks(box, stack, rid, label):
-    button = box(stack, rid).button(label)
+    b = box(stack, rid)
+    if stack == "meshtastic":                                             # on the daemon only with that backend
+        radios_fixture.reticulum_backend(b.root, [rid], "daemon", sid=stack)
+    button = b.button(label)
     assert button["formaction"] == f"/stacks/{stack}/daemon-params" and not button.has_attr("disabled")
 
 
@@ -65,8 +69,8 @@ def test_under_graywolf_the_button_is_kiss(web, tmp_path, csrf, monkeypatch):
     radios_fixture.launch_record(tmp_path, "graywolf", "graywolf", "r1", "433", 4242)
     radios_fixture.launch_record(tmp_path, "kiss", "loraham-kiss-tnc", "r1", "433", 4243)
     radios_fixture.live_records(monkeypatch, [4242, 4243])
-    names = [b.text for b in page(web(system=daemon.system), "r1").find("button")]
-    assert "Save KISS" in names
+    button, = [b for b in page(web(system=daemon.system), "r1").find("button") if b.text == "Save KISS"]
+    assert button["formaction"] == "/stacks/kiss/daemon-params"
 
 
 def test_without_a_stack_the_button_is_grey(box):
@@ -116,6 +120,13 @@ def test_two_saves_after_each_other_keep_both_values(box):
     assert b.row == {"CADWAIT": "1400", "CADRSSI": "-80"}
 
 
+@pytest.mark.parametrize("action, row, sets", [("", {"MODE": "FSK"}, []), ("/apply", {}, [("r5", "MODE=FSK")])])
+def test_save_global_and_apply_live_take_fsk(box, action, row, sets):
+    b = box("meshcore")
+    b.post(action, b.form(MODE="FSK"))
+    assert b.row == row and b.daemon.sets == sets
+
+
 def test_save_without_a_change_stores_nothing(box):
     b = box("meshcore", row=(("SF", "9"),))
     text, classes = b.post("", b.form())
@@ -150,6 +161,20 @@ def test_a_new_visit_forgets_what_was_applied(box):
     b = box("meshcore")
     b.post("/apply", b.form(CADWAIT="500"))
     assert b.post("", b.form())[0] == NOTHING and b.row == {}
+
+
+@pytest.mark.parametrize("action", ["", "/reset"])
+def test_the_address_of_an_apply_marks_nothing_after_a_save_or_a_reset(box, action):
+    # the browser's Back, while the radio still uses the applied value
+    b = box("meshcore")
+    b.post("/apply", b.form(CADWAIT="500"))
+    address = b.url
+    assert b.again()["applied_CADWAIT"] == "500"
+    b.post(action, b.again())
+    saved, b.url = b.row, address
+    assert "applied_CADWAIT" not in b.again()
+    b.post("", b.again(CADRSSI="-80"))
+    assert b.row == {**saved, "CADRSSI": "-80"}
 
 
 def test_applied_then_edited_stores_the_edited_value(box):
@@ -199,7 +224,9 @@ def test_a_value_applied_under_another_stack_is_not_saved(box):
 def test_a_value_applied_on_another_radio_is_not_saved(box):
     b = box("meshcore", CADWAIT="500")
     for where, row in (("r1", {}), ("r5", {"CADWAIT": "500"})):
-        b.url = f"/stacks?dp=daemon&radio=r5&applied=meshcore@{where},CADWAIT:500"
+        with b.c.session_transaction() as session:
+            session["_dp_applied"] = f"meshcore@{where},CADWAIT:500"
+        b.url = "/stacks?dp=daemon&radio=r5&applied=1"
         b.post("", b.again())
         assert b.row == row
 
@@ -261,10 +288,13 @@ def test_an_applied_power_is_saved_with_the_stack(box):
 
 
 def test_a_power_apply_live_skipped_is_not_saved_as_applied(box):
-    b = box("kiss", "r1", FREQ="433.775")
+    b = box("kiss", "r1", FREQ="433.775")                             # the radio has 17
+    b.put("kiss", dp_POWER="5")
     b.post("/apply", b.form(POWER="10", CADWAIT="1400"))
-    b.save_stack("kiss", b.again())
-    assert b.card("kiss")["POWER"] == "17" and b.card("kiss")["CADWAIT"] == "1400"
+    fields = b.again()
+    assert "applied_CADWAIT" in fields and "applied_POWER" not in fields
+    b.save_stack("kiss", fields)
+    assert b.card("kiss")["POWER"] == "5" and b.card("kiss")["CADWAIT"] == "1400"
 
 
 def test_a_value_the_radio_does_not_report_stays_the_stacks(box):
@@ -364,6 +394,10 @@ def test_save_stack_is_the_running_stacks_alone(box):
 
 # ---- Reset ----
 
+# the daemon's defaults for r5 that differ from what the radio uses (LIVE, with a CADWAIT of 900)
+DEFAULTS = {"FREQ": "869.525", "SF": "12", "BW": "125.0", "CR": "5", "PREAMBLE": "8", "LDRO": "AUTO", "POWER": "17", "CADWAIT": "1500"}
+
+
 def test_reset_fills_in_the_defaults_and_save_kiss_takes_them(box):
     b = box("kiss", "r1", row=(("SF", "9"), ("POWER", "10")), FREQ="433.500", SF="10", POWER="17")
     b.put("kiss", dp_POWER="5", dp_SF="7")
@@ -389,7 +423,14 @@ def test_reset_then_apply_live_sends_the_defaults(box):
     b = box("meshcore", CADWAIT="900")
     b.post("/reset", b.form())
     b.post("/apply", b.again())
-    assert ("r5", "CADWAIT=1500") in b.daemon.sets and ("r5", "SF=12") in b.daemon.sets
+    assert dict(s.split("=") for _rid, s in b.daemon.sets) == DEFAULTS and len(b.daemon.sets) == len(DEFAULTS)
+
+
+def test_reset_then_save_global_stores_the_defaults_the_radio_does_not_use(box):
+    b = box("meshcore", row=(("SF", "9"),), CADWAIT="900")
+    b.post("/reset", b.form())
+    b.post("", b.again())
+    assert b.row == DEFAULTS and b.daemon.sets == []
 
 
 def test_after_a_reset_the_page_does_not_call_the_defaults_the_values_in_use(box):
@@ -434,7 +475,7 @@ def test_every_button_returns_to_the_pages_own_address(box, button, query):
     fields = {**b.form(CADWAIT="1400"), "return": url, "_slot": b1["value"], "_csrf": b.token}
     r = b.c.post(b1["formaction"] if b1.has_attr("formaction") else PATH, data=fields)
     back = r.headers["Location"]
-    assert back.startswith(url) and query in back
+    assert back.startswith(url) and [q for q in ("applied=", "reset=1") if q in back] == ([query] if query else [])
     if query:                                                         # and the page there carries it on
         fields = {n: v for n, v in ((h["name"], h["value"]) for h in parse(b.c.get(back).get_data(as_text=True)).find("input"))}
         assert fields.get("applied_CADWAIT") == "1400" if query == "applied=" else fields["dp_CADWAIT"] == "1500"

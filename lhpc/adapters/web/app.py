@@ -1453,7 +1453,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                     # UI-REORG s1/s3: in the daemon's Settings the panel follows the Settings switch: ITS radio
                     "daemon_params": _daemon_page.returned(service.daemon_params_view(stack.id, rid=(
                         _cv["radios"][0]["rid"] if _submenus.params_in_settings(stack.id) and _cv.get("radios")
-                        else _dp_rid(stack.id, _live_radios, _view_inst))), request.args),
+                        else _dp_rid(stack.id, _live_radios, _view_inst))), request.args, session.get("_dp_applied", "")),
                     # None when HMAC does not apply here (no flag/row); else whether it is ENABLED.
                     "hmac_enabled": service.hmac_status(stack.id),
                     # K5: any instance's marker, with that instance's own button; not twice beside its settings view
@@ -2391,8 +2391,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
 
     @app.post("/radio/<rid>/set/<key>")
     def radio_set(rid: str, key: str):
-        # The Apply beside one row of the daemon's page: the row's value goes to the radio at once (the one action without a
-        # confirm step), nothing is saved. The service checks the key and the value; the SET itself transmits nothing.
+        # The Apply beside one row of the daemon's page: the row's value goes to the radio at once, nothing is
+        # saved. The service checks the key and the value; the SET itself transmits nothing.
         if not _csrf_ok():
             abort(400)
         _api_radio(rid)
@@ -2923,7 +2923,6 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """W3, G1-W3 B1: `radio` names the radio (its band is its row's; unknown or disabled: a 404 by name), and the
         daemon's own panel needs it. A `rid` (form or query), a `band` in the query, beside a radio or for the daemon
         is a 400 by name. K8d (DEC-W384az): every panel is one radio's, a client stack's too (its instance set there)."""
-        from lhpc.core import daemon_params as _dp
         rid = request.form.get("radio", "")
         if "rid" in request.values:
             abort(make_response(jsonify(error="rid is no field here: name the radio (radio=<rid>)"), 400))
@@ -2932,10 +2931,11 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not rid:
             abort(make_response(jsonify(error="the daemon's radio parameters are per radio: name it (radio=<rid>)"), 400))
         _api_radio(rid)                                  # a rid that is no enabled radio: a 404 by name
-        return rid, {name: request.form.get("dp_" + name, "") for name in _dp.ALL_PARAMS}
+        return rid, _shown_params("dp_")
 
     def _shown_params(prefix: str = "shown_") -> dict:
-        """{PARAM: value} the panel showed when its form was made (its hidden `shown_<PARAM>` fields)."""
+        """{PARAM: value} of the form's `<prefix><PARAM>` fields: what the panel showed when it was made, or (`dp_`) what is
+        typed in it. A field the form does not carry is left out; an empty one clears."""
         from lhpc.core import daemon_params as _dp
         return {n: v for n in _dp.ALL_PARAMS if (v := request.form.get(prefix + n)) is not None}
 
@@ -2949,7 +2949,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         """Back to the daemon's page. The values applied on it (with `sent`, an Apply's) stay marked until a Save or a Reset
         is done or the page is out of date."""
         over = result.data.get("reason") == _daemon_page.STALE or (sent is None and result.ok)
-        return _dp_back(service.DAEMON_STACK_ID, rid, applied=None if over else _daemon_page.hand_on(shown, rid, sent or {}) or None,
+        session["_dp_applied"] = "" if over else _daemon_page.hand_on(shown, rid, sent or {})   # an older address finds none
+        return _dp_back(service.DAEMON_STACK_ID, rid, applied="1" if session["_dp_applied"] else None,
                         reset="1" if request.endpoint == "daemon_params_reset" and result.ok else None)
 
     def _flash_lines(result, category: str, prefix: str = ""):

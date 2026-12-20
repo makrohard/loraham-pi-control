@@ -19,7 +19,9 @@
       effect at the stack's next start. <em>Save</em> stores; <em>Reset</em> restores defaults.</p>
     {% elif daemon_params.is_daemon %}
     <p class="muted">{% if daemon_params.reset %}The daemon's defaults; nothing was sent to the
-      radio.{% elif daemon_params.live %}The values this radio uses now.{% else %}The saved values; the radio does not
+      radio.{% elif daemon_params.live %}The values this radio uses now.
+      {%- set kept = daemon_params.rows|rejectattr('live')|map(attribute='name')|list %}{% if kept %} It reports none for
+      {{ kept|join(', ') }}; these show the saved values.{% endif %}{% else %}The saved values; the radio does not
       report its own.{% endif %} <em>Apply</em> (one value) and <em>Apply live</em> (all changes) change the radio at once and
       save nothing; the stack's next start overwrites them; Chat puts <code>FREQ</code> to <code>SYNC</code> back at its next
       message. <em>Save (global)</em>

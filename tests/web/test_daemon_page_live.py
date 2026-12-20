@@ -28,6 +28,7 @@ def box(web, tmp_path, csrf, monkeypatch):
 def test_the_page_shows_the_live_values_and_apply_live_sends_only_the_change(box):
     doc = page(box.c, "r5")
     assert [doc.field_default(f"dp_{n}") for n in ("FREQ", "BW", "SF", "POWER")] == ["869.618", "62.5", "8", "14"]
+    assert not box.button("Apply live").has_attr("disabled")
     text, classes = box.post("/apply", box.form(CADWAIT="1400"))
     assert box.daemon.sets == [("r5", "CADWAIT=1400")]
     assert "applied 1/1" in text and "depnote-ok" in classes and box.row == dict(ROW)
@@ -50,6 +51,14 @@ def test_a_live_value_is_shown_in_the_forms_spelling(box, live, name, shown):
     box.live.update(live)
     assert page(box.c, "r5").field_default(f"dp_{name}") == shown
     assert box.post("/apply", box.form())[0] == "Apply live: Nothing to apply: change a value first."
+
+
+def test_the_page_names_the_rows_that_show_a_saved_value(box):
+    def said():
+        return " ".join(box.c.get("/stacks?dp=daemon&radio=r5").get_data(as_text=True).split())
+    assert "It reports none for" not in said()
+    box.live.update(MODE="FSK", SF="-", CR="?")
+    assert "The values this radio uses now. It reports none for SF, CR; these show the saved values." in said()
 
 
 @pytest.mark.parametrize("broken", [{"reports": False}, {"state": "FAILED"}, {"radio_state": "UNPLUGGED"}],
@@ -103,10 +112,11 @@ def test_a_stack_started_or_stopped_after_the_page_makes_it_stale(box, before, a
     assert box.daemon.sets == [] and box.row == dict(ROW)
 
 
+@pytest.mark.parametrize("missing", ["shown_FREQ", "dp_FREQ"])       # a field left out is not an empty one, which clears
 @pytest.mark.parametrize("action", ["", "/apply"])
-def test_a_form_without_one_of_the_shown_values_is_stale(box, action):
+def test_a_form_without_one_of_its_fields_is_stale(box, action, missing):
     fields = box.form(CADWAIT="1400")
-    del fields["shown_FREQ"]
+    del fields[missing]
     assert STALE in box.post(action, fields)[0] and box.daemon.sets == [] and box.row == dict(ROW)
 
 

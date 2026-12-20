@@ -6,6 +6,7 @@ import tomllib
 
 import pytest
 import radios_fixture
+from daemon_page_fixture import form as daemon_page_form
 from htmlq import parse
 
 from lhpc.core import radios
@@ -100,7 +101,7 @@ def test_the_daemons_panel_saves_the_radio_it_shows(box):
     url = "/stacks?radio=r2&open=daemon&dp=daemon"
     form = _hidden(c, url, "stack-daemon-params-daemon", "/stacks/daemon/daemon-params")
     assert form.get("radio") == "r2" and "band" not in form
-    r = post("/stacks/daemon/daemon-params", **{**form, "dp_FREQ": "433.650"})
+    r = post("/stacks/daemon/daemon-params", **daemon_page_form(c, "r2", url, FREQ="433.650"))
     assert r.status_code == 302 and "radio=r2" in r.headers["Location"] and "band=" not in r.headers["Location"]
     assert (_row_dp(tmp_path, "r2"), _row_dp(tmp_path, "r1")) == ({"FREQ": "433.650"}, {})
     assert parse(c.get(url).get_data(as_text=True)).field_default("dp_FREQ") == "433.650"
@@ -116,7 +117,7 @@ def test_the_daemons_panel_without_a_page_radio_is_its_first_radios_and_chooses_
     settings = doc.within(doc.by_id("stack-settings-daemon"))                    # it follows the Settings switch
     links = [a["href"] for a in settings.within(settings.find("nav", class_="rswitch")[0]).find("a")]
     assert [h.split("?")[1].split("&")[0] for h in links] == ["radio=r1", "radio=r2", "radio=r3"]
-    post("/stacks/daemon/daemon-params", **{**form, "dp_SF": "9"})
+    post("/stacks/daemon/daemon-params", **daemon_page_form(c, "r1", url, SF="9"))
     assert (_row_dp(tmp_path, "r1"), _row_dp(tmp_path, "r2")) == ({"SF": "9"}, {})
 
 
