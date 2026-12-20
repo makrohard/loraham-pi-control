@@ -369,8 +369,9 @@ def test_the_lab_identitys_undo_touches_only_the_two_names(tmp_path):
     assert undo == " && ".join(f"{lhpc} config meshtastic@r4 {name} '' < /dev/null" for name in ("node_name", "node_short")), p.stderr
 
 
-def test_a_lab_identity_that_does_not_read_back_stops(tmp_path):
-    p, _ = proof(tmp_path, 'X() { XRC=0; printf "  node_name * = (empty)\\n  node_short * = (empty)\\n" > "$EVD/$1"; }; labid F5 r4; echo AFTER')
+@pytest.mark.parametrize("name, short", [("$LABNAME", "(empty)"), ("(empty)", "$LABSHORT")])
+def test_a_lab_identity_that_does_not_read_back_stops(tmp_path, name, short):
+    p, _ = proof(tmp_path, f'X() {{ XRC=0; printf "  node_name * = {name}\\n  node_short * = {short}\\n" > "$EVD/$1"; }}; labid F5 r4; echo AFTER')
     assert "STOP: F5: the identity of meshtastic@r4 does not read back" in p.stdout and "AFTER" not in p.stdout, p.stdout + p.stderr
 
 
@@ -606,7 +607,8 @@ def fe_run(tmp_path, mtid=FE_EMPTY, bad="r2", f0set="'meshtastic@r2\\n'", feset=
                                            radios=RADIOS, caps=CAPS, after=after, dcfg=dcfg, p0=p0))
 
 
-@pytest.mark.parametrize("kw,why", [({"mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "identity is not empty"),
+@pytest.mark.parametrize("kw,why", [({"mtid": r"$'  node_name * = LabH2\n  node_short * = (empty)\n'"}, "identity is not empty"),
+                                    ({"mtid": r"$'  node_name * = (empty)\n  node_short * = LH2\n'"}, "identity is not empty"),
                                     ({"bad": "r4", "mtid": r"$'  node_name * = LabH2\n  node_short * = LH2\n'"}, "meshtastic@r4's identity is not empty"),
                                     ({"touch": "'meshtastic@r2 daemon@r4 '", "f0set": "'meshtastic@r2\\ndaemon@r4\\n'"},
                                      "the running set on the row radios differs from FW0"),
