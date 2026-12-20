@@ -149,7 +149,14 @@ def _ssh_sources(rows, port) -> list:
 
 def ssh_warning(after, ports) -> str:
     """The warning a change that limits SSH shows before its confirm."""
-    left = "; ".join(f"port {p}: " + (from_label([str(n) for n in _ssh_sources(after, p)]) or "nobody") for p in ports)
+    runs: list = []                                  # [first, last, who]: neighbouring ports with one answer are one
+    for p in ports:
+        who = from_label([str(n) for n in _ssh_sources(after, p)]) or "nobody"
+        if runs and runs[-1][1:] == [p - 1, who]:
+            runs[-1][1] = p
+        else:
+            runs.append([p, p, who])
+    left = "; ".join(f"port {a}: {who}" if a == b else f"ports {a}-{b}: {who}" for a, b, who in runs)
     return (f"WARNING: this limits SSH. New logins on the affected ports are then allowed only from: {left}. You may "
             "lock yourself out. Existing logins can also end if a stack blocks SSH's port. Make sure local access is "
             f"available before confirming. Confirm to save and apply it ({SSH_CLOSE_CONFIRM}).")
@@ -203,8 +210,12 @@ def status_part(cfg, mode, etc_root) -> tuple[str, bool]:
 
 def ssh_ports(fwcfg, etc_root) -> set[int]:
     """sshd's ports (22 when sshd_config names none) and those of the switched-on SSH rows."""
-    return (sshd_config_ports(etc_root) or {22}) | {p for r in rows_of(fwcfg, etc_root) if r["on"] and is_ssh(r)
-                                                    for p in parse_port(r["port"])}
+    ports = set(sshd_config_ports(etc_root) or {22})
+    for row in rows_of(fwcfg, etc_root):
+        if row["on"] and is_ssh(row):
+            lo, hi = parse_port(row["port"])
+            ports.update(range(lo, hi + 1))
+    return ports
 
 
 def write_once(paths, cfg, etc_root) -> bool:
