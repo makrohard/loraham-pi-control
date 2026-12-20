@@ -123,7 +123,7 @@ def test_a_stack_port_that_is_sshs_is_saved_only_with_the_confirm(tmp_path):
     def save(port, **kw):
         return svc.save_config_bundle("kiss", values={"kiss_port": port}, **kw)
     for confirm, saved in ((False, False), (True, True), (False, True)):        # already there: not asked again
-        r = save("2222", confirm_ssh_port=confirm)
+        r = save("2222", **({"confirm_ssh_port": True} if confirm else {}))
         assert r.ok is saved and (saved or "port 2222 is this box's SSH port" in r.details[0]), r
         assert (2222 in listeners.stack_listeners(svc)) is saved
     assert save("2223").ok                                                      # any other port: no question
