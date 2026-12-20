@@ -1063,8 +1063,8 @@ def save_params(svc, target: str, rid: str, values: dict, shown: dict | None = N
     """DEC-W384az: save `target`'s daemon settings on radio `rid`, never applied live. The daemon's own: rid's row (its
     dp_* fields only, under the list's lock, W217). A client stack's: its instance set `dp_<PARAM>` in
     `<sid>@<rid>.toml` (locked merge; other keys survive): only what differs from what the card shows; a changed
-    value equal to what it inherits (the row, else the default) clears. A radio value that changes what a running stack
-    started with sets its restart-required marker first, as the Config page does."""
+    value equal to what it inherits (the row, else the default) clears. A radio value that changes for a running stack
+    sets its restart-required marker first, as the Config page does."""
     sid, is_daemon, band, why = dp_target(svc, target, rid)
     if why:
         return ActionResult(False, f"Cannot save the daemon settings of {target} on {rid}: {why}")

@@ -177,7 +177,7 @@ daemon, one before 1.5.0, a radio that is not ready) the panel shows the saved o
 and `lhpc config chat@r3 --daemon-param …` save chat@r3's own set (`config/stacks/chat@r3.toml`), which chat@r3's start uses. *Save* changes
 only what differs from what the panel shows; a changed value equal to what the stack would get anyway clears. *Reset* gives
 the stack's defaults back, with the `POWER` saved for the radio (MeshCore and Voice: their own default); the reset of the stack's
-Settings leaves the panel's values. A changed radio value, but not a listen-before-talk one, marks a running stack restart required. The CLI:
+Settings leaves the panel's values. A changed radio value, but not a listen-before-talk one, marks a running stack restart required (Reticulum: see above). The CLI:
 
 ```
 lhpc config <stack>@<rid> --daemon-param KEY=VALUE [--daemon-param ...]   # persist

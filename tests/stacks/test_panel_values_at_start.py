@@ -425,3 +425,22 @@ def test_apply_live_leaves_the_rows_a_stack_puts_back_to_its_next_start(box, mon
     assert "CADWAIT" in sent and not sent & held
     assert set(res.data["at_start"]) == held and f"FREQ: takes effect at the next start of {sid}@r1" in res.details
     assert {n for n, r in b.rows().items() if r["at_start"]} == held
+
+
+def test_reset_of_a_changed_value_marks_the_running_stack(box):
+    b = _running(box, "kiss", dp_SF="9")
+    assert b.svc.reset_daemon_params("kiss", rid="r1").ok and _mark(b) == ["dp_SF"]
+
+
+def test_a_power_of_its_own_over_the_radios_marks_the_running_stack(box):
+    b = _running(box, "kiss")
+    b.radio(POWER="5")
+    assert b.save_card(POWER=b.rows()["POWER"]["default"]).ok and _mark(b) == ["dp_POWER"]
+
+
+def test_the_same_stack_on_another_radio_gets_no_mark(box):
+    b = box("meshcore")
+    radios_fixture.write(b.tmp, (radios.Radio("r1", "a", "uputronics", "868", ce="ce0"), radios.Radio("r2", "b", "uputronics", "868", ce="ce1")))
+    b.svc._invalidate_config()
+    b.fake.cmdlines_data[555] = [a.format(root=b.tmp).replace("/r1/", "/r2/") for a in RUNS["meshcore"]]
+    assert b.save_card(POWER="9").ok and _mark(b) == []
