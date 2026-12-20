@@ -831,7 +831,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     assert main(["self-update", "--apply", "--yes"]) == 0, capsys.readouterr().out
     assert {kind: (units / kind).read_text() for kind in U.ALL_UNITS} == new
     assert [a for a in started if "_units-repair" in a] == [
-        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root]]
+        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root, "--admitted"]]   # under the update's admission
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
     calls = log.read_text().splitlines()
@@ -1135,6 +1135,53 @@ def test_the_line_goes_with_the_repair_which_never_writes_the_status_file(after_
     assert units_repair(svc)[0] == 0
     assert _line(svc) == "" and _cache(svc) == before
     assert svc.self_update_status()["last_apply"]["finished_at"] == at
+
+
+def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(after_the_button, units_repair,
+                                                                            monkeypatch):
+    """The repair holds task admission from its record check through the clear: an update from a shell that starts
+    just before the clear is refused as busy and records nothing, so the repair clears only the state it repaired."""
+    import threading
+    svc, _fake, _ud = after_the_button()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    monkeypatch.delenv("INVOCATION_ID")
+    recorded, real_clear, competitor = svc.self_update_incomplete(), svc._incomplete_clear, []
+
+    def clear(state):
+        shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
+        shell.start()
+        shell.join(30)
+        assert competitor and svc.self_update_incomplete() == recorded
+        return real_clear(state)
+    monkeypatch.setattr(svc, "_incomplete_clear", clear)
+    assert units_repair(svc)[0] == 0
+    assert not competitor[0].ok and competitor[0].data.get("contended"), competitor[0].summary
+    assert svc.self_update_incomplete() == ("", "")
+
+
+def test_the_repair_after_the_button_waits_for_no_other_task(after_the_button, units_repair, monkeypatch):
+    """Another task holds admission: the repair does nothing and says so; the state and the units stay for later."""
+    import threading
+    svc, fake, ud = after_the_button()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    held, done = threading.Event(), threading.Event()
+
+    def other_task():
+        with svc._admission_guard("other-task"):
+            held.set()
+            done.wait(30)
+    other = threading.Thread(target=other_task)
+    other.start()
+    try:
+        assert held.wait(30)
+        recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+        del fake.calls[:]
+        code, out = units_repair(svc)
+    finally:
+        done.set()
+        other.join(30)
+    assert code == 1 and len(out) == 1 and "busy" in out[0], out
+    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
 def test_the_line_stays_while_the_repair_fails_and_goes_with_the_shells_update(after_the_button, units_repair,

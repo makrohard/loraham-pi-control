@@ -542,7 +542,7 @@ class SelfUpdateOpsMixin:
         if self._incomplete_mark("units-stale", "the unit refresh has not finished"):
             return False, stale                           # no record, no repair: `_incomplete_outcome` says why
         try:
-            rep = selfupdate.run_within([py, "-m", "lhpc", "_units-repair", "--root", root], 120)
+            rep = selfupdate.run_within([py, "-m", "lhpc", "_units-repair", "--root", root, "--admitted"], 120)
         except (OSError, subprocess.SubprocessError) as exc:
             return False, f"the unit repair could not run or did not finish ({type(exc).__name__})"
         said = ((rep.stdout or rep.stderr or "").strip().splitlines() or ["no output"])[-1][:300]

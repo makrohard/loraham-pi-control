@@ -800,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
     # calls it, so its name and its arguments stay as they are.
     p_ur = sub.add_parser("_units-repair")
     p_ur.add_argument("--root", required=True, help=argparse.SUPPRESS)
+    p_ur.add_argument("--admitted", action="store_true", help=argparse.SUPPRESS)   # the shell update's own child
 
     p_help = sub.add_parser("help", help="Detailed help on a topic")
     p_help.add_argument("topic", nargs="?", help="safety | resources | profiles")
@@ -1176,6 +1177,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _units_repair(svc) -> int:
+    """`lhpc _units-repair`: the repair while *units-stale* is recorded; exit 1 when it did not finish."""
+    if not svc.units_stale():
+        print("unit repair: nothing to do")
+        return 0
+    try:
+        res = svc.self_update_repair_integration(restart=False)
+    except OSError as exc:                                   # a full disk, a read-only unit folder
+        print(f"unit repair: not finished: {exc}")
+        return 1
+    print(f"unit repair: {' '.join(res.summary.split())}")
+    return 0 if res.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry. Fail-closed boundary: a malformed/unreadable stored configuration surfaces as a
     clean typed failure (rc 1) with the offending file left untouched — never a traceback, and never
@@ -1320,16 +1335,17 @@ def _run(argv: list[str] | None = None) -> int:
 
         from lhpc.core.paths import Paths as _Paths
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
-        if not svc.units_stale():
-            print("unit repair: nothing to do")
-            return 0
+        if args.admitted:                                    # its parent, the shell update, holds task admission
+            return _units_repair(svc)
+        from lhpc.core import reslock
+        from lhpc.core.service_base import AdmissionRefused
         try:
-            res = svc.self_update_repair_integration(restart=False)
-        except OSError as exc:                               # a full disk, a read-only unit folder
-            print(f"unit repair: not finished: {exc}")
+            with svc._admission_guard("unit-repair"):       # from the record check through its clear
+                return _units_repair(svc)
+        except (AdmissionRefused, reslock.ResourceBusy) as exc:
+            why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
+            print(f"unit repair: busy: {' '.join(why.split())}; units-stale stays")
             return 1
-        print(f"unit repair: {' '.join(res.summary.split())}")
-        return 0 if res.ok else 1
     if args.command == "bootstrap":
         return _apply_flow(lambda apply: svc.bootstrap(apply=apply), yes=args.yes)
     if args.command == "install":

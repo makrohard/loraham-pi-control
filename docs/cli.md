@@ -569,8 +569,10 @@ it renders the nginx config, applies it when it differs from the deployed one, a
 *Apply needed* stays ([deployment](deployment.md)).
 
 ### _units-repair
-Internal — `lhpc _units-repair --root <dir>`: while *units-stale* is recorded it reinstalls the managed units like
-`lhpc self-update --repair-integration`, without restarting the console; exits 1 when that did not finish.
+Internal — `lhpc _units-repair --root <dir> [--admitted]`: while *units-stale* is recorded it reinstalls the managed
+units like `lhpc self-update --repair-integration`, without restarting the console; exits 1 when that did not finish.
+It holds task admission from its check of the record through the record's clear, and exits 1 while another task holds
+it. `--admitted` is for the shell update's own repair, which runs under that update's admission.
 
 ### _controller-uninstall-prep
 Internal — `lhpc _controller-uninstall-prep [--root <dir>]`: `uninstall.sh`'s quiescence gate; exit
