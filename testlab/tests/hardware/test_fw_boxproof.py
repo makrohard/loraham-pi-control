@@ -73,12 +73,12 @@ def test_a_page_counts_as_reachable_only_when_it_answers(tmp_path, code, ok):
     assert p.stdout.split() == (["REACHABLE"] if ok else ["NOT"]), p.stderr
 
 
-CANNED = """X() {{ local f=$1; shift; XRC=0; case $f in
+CANNED = """X() {{ local f=$1; shift; XRC=0; echo "$*" >> "$EVD/CMDS.txt"; case $f in
   *-maxpower.txt) printf '  max_power = {mp}\\n';; *-ftx0.txt) printf 'SIZE {size0}\\n3\\n';; *-start.txt) printf 'start\\n'; XRC={start};;
   *-txpower.txt) printf 'SIZE {size1}\\nCOUNT {count}\\n... Final Tx power: {power} dBm\\n'; XRC={read};;
   *-radios.txt) printf '{radios}';; *-caps.txt) printf '{caps}';; *-runset.txt) printf '{runset}';;
   *-status.txt) printf '{status}'; XRC={statusrc};; *-bootset.txt) printf '{bootset}';; *-dcfg.txt) printf '{dcfg}';;
-  F6-r4-fw.txt) printf '{fw}';;
+  F6-r4-fw.txt) printf '{fw}'; XRC={fwrc};;
   *) printf 'ok\\n';; esac > "$EVD/$f"; [ "$XRC" != 255 ] || stop "$f: ssh transport rc 255"; }}
 sshx() {{ local n r; n=$(( $(cat "$EVD/../stops" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$EVD/../stops"   # a file: capture runs it in a pipe
   r={stop1}; [ "$n" = 1 ] || r={stop2}; echo "stop rc $r"; return "$r"; }}
@@ -94,11 +94,11 @@ APPLIED = "Firewall: Active — Secure default\\n"
 
 
 def canned(tmp_path, count="4", power="10", start="0", read="0", stop1="0", stop2="0", body="r2start F6-r2", mp="10",
-           size0="500", size1="600", radios=RADIOS, caps=CAPS, runset="meshtastic@r2\\n", fw=APPLIED,
+           size0="500", size1="600", radios=RADIOS, caps=CAPS, runset="meshtastic@r2\\n", fw=APPLIED, fwrc="0",
            status="POWER=10 HIGHPOWER=0\\n", statusrc="0", bootset="", dcfg="POWER 10\\nHP False\\n"):
     return proof(tmp_path, CANNED.format(count=count, power=power, start=start, read=read, stop1=stop1, stop2=stop2,
                                          body=body, mp=mp, size0=size0, size1=size1, radios=radios, caps=caps,
-                                         runset=runset, fw=fw, status=status, statusrc=statusrc, bootset=bootset,
+                                         runset=runset, fw=fw, fwrc=fwrc, status=status, statusrc=statusrc, bootset=bootset,
                                          dcfg=dcfg))
 
 
@@ -332,12 +332,24 @@ def test_the_changed_radio_started_above_17_dbm_stops_the_proof(tmp_path):
     assert (evd / "SAFESTOP-meshtastic@r4-1.txt").exists()
 
 
+def test_a_failed_firewall_read_is_no_pass(tmp_path):
+    p, evd = canned(tmp_path, body="r4runs", runset=BOTH, mp="14", fwrc="1")
+    assert p.returncode == 2 and "STOP: F6-r4-fw.txt: rc 1" in p.stdout and "PASS" not in p.stdout, p.stdout + p.stderr
+    assert (evd / "SAFESTOP-meshtastic@r4-1.txt").exists()
+
+
+def test_a_start_reads_only_its_own_radios_log(tmp_path):
+    p, evd = canned(tmp_path, body="r4runs", runset=BOTH, mp="14")
+    logs = re.findall(r"start-meshtastic-868-(r\d)\.log", (evd / "CMDS.txt").read_text())
+    assert logs and set(logs) == {"r4"}, p.stdout + p.stderr
+
+
 def test_the_lab_identitys_undo_touches_only_the_two_names(tmp_path):
     """A reset of all settings would also drop a stored max_power, and the next start would take the default."""
     p, _ = proof(tmp_path, 'X() { XRC=0; printf "  node_name * = $LABNAME\\n  node_short * = $LABSHORT\\n" > "$EVD/$1"; }; '
-                           'labid F5 r4; printf "%s\\n" "${UNDOS[@]}"')
-    undo = p.stdout.splitlines()[-1]
-    assert "meshtastic@r4 node_name ''" in undo and "meshtastic@r4 node_short ''" in undo and "--reset" not in undo, p.stdout + p.stderr
+                           'labid F5 r4; printf "IS %s\\n" "$LH" "${UNDOS[@]}"')
+    lhpc, undo = (line[3:] for line in p.stdout.splitlines() if line.startswith("IS "))
+    assert undo == " && ".join(f"{lhpc} config meshtastic@r4 {name} '' < /dev/null" for name in ("node_name", "node_short")), p.stderr
 
 
 def test_each_radios_start_log_is_its_own(tmp_path):

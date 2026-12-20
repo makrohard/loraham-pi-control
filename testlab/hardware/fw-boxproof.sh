@@ -160,7 +160,7 @@ page_ok() { [[ "$1" =~ ^[23][0-9][0-9]$ ]]; }   # a page answers 2xx or 3xx; 000
 lan() { local cert=(); [ -z "${LANCERT:-}" ] || cert=(--cert "$LANCERT")   # the client cert (LAN_CERT) only when set
   if [ "$MODE" = dry ]; then echo "  [dry] PC > $1: curl -sk ${cert[*]:+${cert[*]} }https://$HOSTIP:$2/"; LANCODE=200; return 0; fi
   LANCODE=$(curl -sk "${cert[@]}" --max-time 10 -o /dev/null -w '%{http_code}' "https://$HOSTIP:$2/" 2>/dev/null); echo "$LANCODE" > "$EVD/$1"; }   # 000 = not reachable
-fwstate() { X "$1" "$LH firewall"; }
+fwstate() { must "$1" "$LH firewall"; }
 ROWRID='^r[24]$'   # the radios this proof's rows use: r2 (meshtastic@r2 starts) and r4 (FW3 off, FW5 on, FW6's start)
 pwrok() {   # pwrok <tag> <key>: rc 0 when the unit's power reads within min(17, its radio model's cap) and its radio has one row with no
   # high-power grant; else WHY = the reason. Reads only and never STOPs (the recovery uses it too). The cap table is CAPS_PY's
