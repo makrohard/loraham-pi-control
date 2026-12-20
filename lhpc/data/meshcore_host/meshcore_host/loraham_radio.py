@@ -101,6 +101,9 @@ CAD_PROBE_OVERHEAD_S = 0.100
 # that way it cost ~46 % of received frames at SF12/BW125 (measured on a Zero 2 W).
 NOISE_POLL_INTERVAL_S = 5.0
 
+# CRC and LDRO in a `GET RADIO` reply (LDRO can be AUTO too).
+_LIVE_FLAG = {"1": True, "0": False}
+
 # Daemon live-RSSI sentinel (config_status_live_rssi_dbm) returned when the radio is
 # TX-busy or its mutex is contended — not a real measurement, so it is never cached.
 LIVE_RSSI_UNAVAILABLE_DBM = -200.0
@@ -212,6 +215,8 @@ class LoRaHAMRadio(_LoRaRadioBase):
         self._noise_poll_interval = noise_poll_interval
 
         self._validate_config()
+        # Built once: every (re)connect sends the configured values, not those followed since.
+        self._config_command = self._format_config_command()
 
         # The RF log is opened before the daemon link: a path that cannot be
         # opened fails startup, like every other LoRaHAM writer. Empty = off.
@@ -251,6 +256,10 @@ class LoRaHAMRadio(_LoRaRadioBase):
         # Optional observer: called with (connected: bool, tx_ready: bool) on every
         # connection state change, for host-level readiness reporting.
         self.on_link_state: Callable[[bool, bool], None] | None = None
+        # Optional observer: called after the radio values here changed to what the daemon reports.
+        self.on_radio_change: Callable[[], None] | None = None
+        # Whether the connected daemon answers GET RADIO (1.5.0; its STATUS has RADIOERR= since then).
+        self._reports_radio = False
 
     # ------------------------------------------------------------------
     # Config validation
@@ -491,7 +500,8 @@ class LoRaHAMRadio(_LoRaRadioBase):
         return self._noise_floor
 
     async def refresh_noise_floor(self) -> float | None:
-        """Ask the daemon (GET CHANNEL NOSCAN) for a fresh channel read — never runs a CAD scan.
+        """Ask the daemon (GET CHANNEL NOSCAN) for a fresh channel read — never runs a CAD scan. A daemon that
+        answers GET RADIO is asked for the radio values in effect too (`_maybe_follow_radio`).
 
         Best-effort: the reply is parsed and cached by the config reader loop
         (LIVERSSI). Mirrors the TCP radio's refresh/get pair; the noise poller
@@ -500,7 +510,8 @@ class LoRaHAMRadio(_LoRaRadioBase):
         writer = self._config_writer
         if writer is not None and not writer.is_closing():
             try:
-                await self._write_config_command("GET CHANNEL NOSCAN\n")
+                await self._write_config_command(
+                    "GET CHANNEL NOSCAN\n" + ("GET RADIO\n" if self._reports_radio else ""))
             except Exception as exc:
                 logger.debug("Noise-floor refresh failed: %s", exc)
         return self._noise_floor
@@ -525,6 +536,43 @@ class LoRaHAMRadio(_LoRaRadioBase):
         if value <= LIVE_RSSI_UNAVAILABLE_DBM:
             return
         self._noise_floor = value
+
+    def _maybe_follow_radio(self, line: str) -> None:
+        """Take over the radio values of a `RADIO …` reply: a change made on LHPC's Daemon radio page reaches
+        openHop's airtime numbers and the values its nodes show.
+
+        They describe the chip only with RADIO=READY in the same reply. A reply in FSK, with a field missing or
+        with one that does not parse changes nothing.
+        """
+        if not line.startswith("RADIO "):
+            return
+        fields = self._parse_key_value_fields(line)
+        if fields.get("RADIO") != "READY" or fields.get("MODE") != "LORA":
+            return
+        try:
+            live = {
+                "frequency": round(float(fields["FREQ"]) * 1_000_000),
+                "bandwidth": round(float(fields["BW"]) * 1000),
+                "spreading_factor": int(fields["SF"]),
+                "coding_rate": int(fields["CR"]),
+                "preamble_length": int(fields["PREAMBLE"]),
+                "syncword": int(fields["SYNC"], 16),
+                "crc": _LIVE_FLAG[fields["CRC"]],
+                "ldro": None if fields["LDRO"] == "AUTO" else _LIVE_FLAG[fields["LDRO"]],
+                "txpower": int(fields["POWER"]),
+            }
+        except (KeyError, ValueError):
+            return
+        if all(getattr(self, name) == value for name, value in live.items()):
+            return
+        for name, value in live.items():
+            setattr(self, name, value)
+        logger.info("The daemon's radio values changed: %s", line)
+        if self.on_radio_change is not None:
+            try:
+                self.on_radio_change()
+            except Exception:
+                logger.exception("on_radio_change observer failed")
 
     def check_radio_health(self) -> bool:
         """Periodic health probe (called by openHop's maintenance loop in a thread).
@@ -644,9 +692,8 @@ class LoRaHAMRadio(_LoRaRadioBase):
         )
 
     async def _send_config(self) -> None:
-        command = self._format_config_command()
-        logger.info("Applying LoRaHAM radio config: %s", command.strip())
-        await self._write_config_command(command)
+        logger.info("Applying LoRaHAM radio config: %s", self._config_command.strip())
+        await self._write_config_command(self._config_command)
 
     async def _write_config_command(self, command: str) -> None:
         writer = self._config_writer
@@ -725,6 +772,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
                 # never gate TX readiness.
                 self._cadpoll_ms = self._positive_int(fields.get("CADPOLL"), DEFAULT_CADPOLL_MS)
                 self._cadsym = self._positive_int(fields.get("CADSYM"), DEFAULT_CADSYM)
+                self._reports_radio = "RADIOERR" in fields
 
                 if not self.enable_tx:
                     return False
@@ -754,6 +802,7 @@ class LoRaHAMRadio(_LoRaRadioBase):
                 decoded = line.decode(errors="replace").rstrip("\r")
                 logger.debug("LoRaHAM config socket: %s", decoded)
                 self._maybe_update_noise_floor(decoded)
+                self._maybe_follow_radio(decoded)
             if len(buffer) > 4096:
                 logger.warning("Discarding oversized LoRaHAM config socket buffer")
                 buffer.clear()
@@ -995,10 +1044,10 @@ class LoRaHAMRadio(_LoRaRadioBase):
                 self.coding_rate,
                 preamble_symbols=self.preamble_length,
                 crc_enabled=self.crc,
-                low_dr_opt=self.ldro or None,
+                low_dr_opt=self.ldro,
             )
         symbol_time = (2 ** self.spreading_factor) / self.bandwidth  # pragma: no cover
-        low_data_rate = 1 if self.ldro else 0
+        low_data_rate = int(symbol_time >= 0.016 if self.ldro is None else self.ldro)
         crc_enabled = 1 if self.crc else 0
         payload_symbols = 8 + max(
             math.ceil(

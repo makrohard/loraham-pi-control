@@ -92,6 +92,9 @@ class FakeLoRaHAMDaemon:
         # lets a test suppress the reply entirely.
         self.live_rssi = -108.0
         self.respond_to_channel = True
+        # The radio values in effect, as GET RADIO reports them (daemon 1.5.0, whose STATUS has RADIOERR=); a SET
+        # changes them. None = an older daemon.
+        self.live = None
 
         self.data_server = None
         self.config_server = None
@@ -154,8 +157,11 @@ class FakeLoRaHAMDaemon:
             f"CAD={1 if self.cad else 0} GETRSSI=0 TXRESULT={self.txresult} "
             f"TXMODE={self.txmode} TXQUEUE=1 "
             f"{cadwait}CADIDLE=250 {cadpoll}"
-            f"CADTXAFTERTIMEOUT=0{cadsym}\n"
+            f"CADTXAFTERTIMEOUT=0{cadsym}{'' if self.live is None else ' RADIOERR=retry'}\n"
         )
+
+    def _radio_line(self):
+        return f"RADIO RADIO={self.radio} MODE=LORA " + " ".join(f"{k}={v}" for k, v in self.live.items()) + "\n"
 
     def _channel_line(self):
         return (
@@ -269,6 +275,10 @@ class FakeLoRaHAMDaemon:
                                                 .replace("CADSTATE=FREE", "CADSTATE=NOTSCANNED"))
                     elif command == "GET CHANNEL" and self.respond_to_channel:
                         await self._send_config_line(self._channel_line())
+                    elif command == "GET RADIO" and self.live is not None:
+                        await self._send_config_line(self._radio_line())
+                    elif command.startswith("SET MODE=") and self.live is not None:
+                        self.live = dict(t.split("=") for t in command.split()[2:])
         finally:
             if self.config_writer is writer:
                 self.config_writer = None

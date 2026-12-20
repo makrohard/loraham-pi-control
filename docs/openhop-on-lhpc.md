@@ -44,7 +44,7 @@ repeater is stopped: a running openHop rewrites the whole file on its next save.
 
 | setting | owner | change it in |
 |---|---|---|
-| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel |
+| radio (frequency, bandwidth, SF, CR, TX power, radio type); CAD | LHPC | LHPC Settings (MeshCore): the preset, and the Daemon radio parameters panel. A value applied live on the Daemon page (daemon 1.5.0 or later) reaches openHop and the chat node within about 5 s and holds until the next start or reconnect; the radio text openHop sends over MQTT changes at its next start |
 | HTTP bind (`127.0.0.1:8000`, reached through LHPC's proxy), storage paths | LHPC | — |
 | GPS while `use_gps` is on; time sync (always off) | LHPC | LHPC GPS / Settings |
 | LHPC's chat node (`chat+repeater`): its companion entry, name, advert name and location | LHPC | LHPC Settings (MeshCore) |

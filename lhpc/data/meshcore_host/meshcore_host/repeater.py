@@ -253,7 +253,20 @@ class _Host:
         daemon.radio_status = "degraded"                   # until the link reports otherwise
         self.radio.on_link_state = lambda connected, tx_ready: setattr(
             daemon, "radio_status", radio_status(connected, tx_ready, self.cfg.enable_tx))
+        self.radio.on_radio_change = lambda: self._follow_radio(daemon)
         return daemon
+
+    def _follow_radio(self, daemon) -> None:
+        """openHop's radio block takes the radio's values, then upstream renews its airtime numbers from it. Upstream
+        sets nothing on the radio: the radio object already has the values. The hosted companions read them there."""
+        radio = self.radio
+        daemon.config["radio"].update({
+            "frequency": radio.frequency, "bandwidth": radio.bandwidth,
+            "spreading_factor": radio.spreading_factor, "coding_rate": radio.coding_rate,
+            "preamble_length": radio.preamble_length, "tx_power": radio.txpower, "sync_word": radio.syncword,
+        })
+        if daemon.config_manager is not None:              # None until upstream's initialize() has built it
+            daemon.config_manager.live_update_daemon(["radio"])
 
     def _chat_bridge(self, daemon):
         """LHPC's chat node among the hosted companions (user companions may run beside it),
@@ -267,6 +280,7 @@ class _Host:
     def _after_initialize(self, daemon) -> None:
         bridge = self._chat_bridge(daemon) if self.cfg.companion_on else None
         listener = self.nmea.set_position if self.nmea is not None else None
+        self._follow_radio(daemon)                          # a change reported while upstream was starting
         if bridge is not None:
             bridge.prefs.node_name = self.cfg.name          # LHPC-owned, reasserted
         if self.cfg.gps_mode == "fixed":

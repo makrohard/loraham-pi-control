@@ -105,7 +105,15 @@ class HostApp:
                 socket_path=cfg.gps_socket,
                 stale_after_s=cfg.gps_stale_s,
             )
+        self.radio.on_radio_change = self._follow_radio
         self._stopped = asyncio.Event()
+
+    def _follow_radio(self) -> None:
+        """The chat node shows the values the radio uses now; its reply timeouts are computed from them too."""
+        radio, prefs = self.radio, self.companion.prefs
+        prefs.frequency_hz, prefs.bandwidth_hz = radio.frequency, radio.bandwidth
+        prefs.spreading_factor, prefs.coding_rate = radio.spreading_factor, radio.coding_rate
+        prefs.tx_power_dbm = radio.txpower
 
     @property
     def public_key_hex(self) -> str:
