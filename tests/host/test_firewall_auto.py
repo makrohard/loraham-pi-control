@@ -431,10 +431,12 @@ def test_rules_changed_by_hand_are_reported_and_not_put_back(box):
 
 
 def test_a_drift_with_nothing_saved_asks_for_nothing(box):
+    assert _line(box) == "LHPC applies changes itself."
     box.nft.loaded = None
     box.check()
     box.go()
     assert box.asked == [] and box.status()["reason"] == "unverified"
+    assert "the live rules are not verified. Run the apply command" in _line(box)       # it does not say LHPC applies
 
 
 def test_a_drift_with_kept_rules_left_asks_for_no_cleanup(box):
@@ -703,6 +705,22 @@ def test_a_refused_cleanup_is_kept_for_that_transition_only(box):
     box.nft.sshd = SSHD_22
     box.go()
     assert not box.snapshot()["transitional"] and box.refusal() == ""
+
+
+# --- what the page and the command say ----------------------------------------------------------------------
+
+def _line(box):
+    return box.svc().firewall_settings_view()["auto_line"]
+
+
+def test_the_page_says_who_applies_a_change(quiet):
+    """Without the socket the command comes first; with it LHPC applies, and a refusal is said with its reason."""
+    assert _line(quiet).startswith("Run the apply command once")  # rule-10: the three cases differ in their first words
+    with quiet.serving():
+        assert _line(quiet) == "LHPC applies changes itself."
+        quiet.save(open_ports=[])
+        quiet.go()
+        assert _line(quiet) == f"Not applied automatically: {quiet.refusal()}. Run the apply command." and quiet.refusal()
 
 
 # --- the helper of a released LHPC, and any other ---------------------------------------------------------------

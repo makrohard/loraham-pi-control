@@ -1196,6 +1196,9 @@ class FirewallOpsMixin:
         scripts = self._fw_script_paths()             # paths only — GET must not write files
         recommend_compat = bool(st.get("foreign"))
         return {
+            "enabled": fwcfg.enabled,
+            "auto_line": firewall_auto.line(self, st),
+            "off_note": firewall_auto.OFF_NOTE,
             "mode": cand["mode"],
             "endpoints": rows,
             "proxy_ingress": cand["proxy_ingress"],           # locked/informational

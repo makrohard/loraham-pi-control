@@ -14,8 +14,8 @@ the same service layer ([architecture](architecture.md#package-layout)).
   `uninstall`, `clean`, `daemon --set`) print a **dry-run plan** and apply only after a `[y/N]`
   confirmation, or at once with `--yes`.
 - Setting commands (`config <stack> <param> <value>`, `hardware`, `gps`, `autostart on|off`) apply at
-  once; `firewall` and `webserver` save at once and take effect with their own apply step
-  ([firewall](#firewall), [webserver](#webserver)).
+  once; `firewall` and `webserver` save at once: the firewall is applied by LHPC or its command
+  ([firewall](#firewall)), the webserver by its own apply step ([webserver](#webserver)).
 - Read-only commands (`list`, `status`, `explain`, `doctor`, `config <stack>`) change nothing;
   `source-check` writes only its cache, `state/stackupdates.json`.
 - Fast and bounded (no build, no RF; no mutation except rolling an oversized Meshtastic trace when
@@ -298,16 +298,18 @@ lhpc network --ap-cidr 10.43.0.0/24 --confirm-phrase change-ap-subnet   # a priv
 lhpc network --ap-cidr default --confirm-phrase change-ap-subnet        # back to 10.42.0.0/24
 ```
 The firewall's AP subnet moves with the setting when it equals the old setting; one set apart with
-`lhpc firewall --ap-cidr` stays, and the switch to AP is refused until the two agree. Apply the firewall, then
+`lhpc firewall --ap-cidr` stays, and the switch to AP is refused until the two agree. Once the firewall is applied,
 switch to AP mode.
 
 ### firewall
-Managed **nftables firewall**: `lhpc` renders the ruleset, you apply it with one sudo command.
+Managed **nftables firewall**: `lhpc` renders the ruleset. You run its apply command once; then LHPC applies
+its own changes, and the status says when it needs the command again.
 Model, modes and the Config/Boot/Live dimensions: [firewall](firewall.md). Web: the controller
 row's **Firewall** panel on the Apps page.
 
 ```
-lhpc firewall                 # status: mode + Config/Boot/Live dimensions + foreign-table note
+lhpc firewall                 # status: mode + Config/Boot/Live dimensions, who applies changes, foreign-table note
+lhpc firewall on|off          # off: LHPC no longer filters incoming connections; the settings are kept
 lhpc firewall --script        # print the apply script (run it yourself with sudo)
 lhpc firewall --reset-script  # print the reset script (removes only lhpc-owned artifacts)
 
@@ -317,7 +319,7 @@ lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24   # AP DHCP/DN
 lhpc firewall --allow-endpoints "id1,id2"  # "" = no direct-access exceptions
 lhpc firewall --recommended                # safe preset; not combinable with the flags above
 
-# open ports (SSH is a row too); each change saves, then apply the firewall
+# open ports (SSH is a row too); each change is saved and applied as above
 lhpc firewall open-port list
 lhpc firewall open-port add Waev 8792                    # tcp, from home (private networks)
 lhpc firewall open-port add Outpost 8000-8010 --proto udp --from anywhere   # or --from 192.168.1.0/24

@@ -152,3 +152,28 @@ def test_the_table_shows_the_rows_and_warns_on_an_open_to_anywhere_row(tmp_path,
     red = [el.text for el in doc.find("span", class_="pill-bad") if el.text.startswith(("SSH", "Waev", "Outpost"))]
     assert red == ["Outpost open to anywhere", "Outpost tcp/8010 (anywhere)"]     # status chip + Policy pill; SSH not
     assert doc.find("input", type="checkbox", name="confirm_close_ssh")
+
+
+def test_the_switch_saves_only_the_switch_and_the_page_shows_the_saved_one(tmp_path, web, csrf):
+    """Off and on again keep the other settings; the script the operator would run carries the switch."""
+    client = web()
+    _configure(client, csrf, mode="secure-default", **{"allow_meshtastic.tcp-4403": "on"})
+    rules = _applied(tmp_path)
+    page = client.get("/stacks").get_data(as_text=True)
+    assert 'name="switch" value="off"' in page and 'name="switch" value="on"' not in page
+    _configure(client, csrf, switch="off")
+    assert '"off": true' in (tmp_path / SCRIPT).read_text()
+    page = client.get("/stacks").get_data(as_text=True)
+    assert 'name="switch" value="on"' in page and 'name="switch" value="off"' not in page
+    assert "<th>Switch</th><td>off" in page                        # the policy table lists rules that do not count now
+    _configure(client, csrf, switch="on")
+    assert _applied(tmp_path) == rules and '"off": true' not in (tmp_path / SCRIPT).read_text()
+    assert "<th>Switch</th>" not in client.get("/stacks").get_data(as_text=True)
+
+
+def test_an_unknown_switch_position_changes_nothing(tmp_path, web, csrf):
+    client = web()
+    _configure(client, csrf, mode="secure-default")
+    before = (tmp_path / SCRIPT).read_text()
+    r = client.post("/firewall/configure", data={"_csrf": csrf(client), "switch": "false"})
+    assert r.status_code == 400 and (tmp_path / SCRIPT).read_text() == before

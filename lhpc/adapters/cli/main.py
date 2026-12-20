@@ -958,7 +958,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Safe preset: secure-default, no direct access, AP off, only switched-on SSH rows kept")
     # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
-    p_op = p_fw.add_subparsers(dest="fw_cmd").add_parser(
+    p_fws = p_fw.add_subparsers(dest="fw_cmd")
+    p_fws.add_parser("on", help="Switch the firewall on, with the saved settings")
+    p_fws.add_parser("off", help="Switch it off: LHPC no longer filters incoming connections")
+    p_op = p_fws.add_parser(
         "open-port", help="List, add, switch on/off or remove an open port (SSH is one)")
     p_op.add_argument("op_action", choices=("list", "add", "on", "off", "remove"), metavar="list|add|on|off|remove")
     p_op.add_argument("op_name", nargs="?", metavar="NAME", help='the row\'s name, e.g. Waev or "SSH 2222"')
@@ -1749,17 +1752,23 @@ def _run(argv: list[str] | None = None) -> int:
         import json as _json
 
         from lhpc.core import firewall as _fw_mod
+        from lhpc.core import firewall_auto as _fw_auto
         # POLICY settings first: the same fields the console's firewall panel writes, with the
         # SAME semantics — an omitted flag leaves the value alone, a given list REPLACES it, and
         # an empty string clears it (the panel's blank field). `firewall_configure` validates,
         # re-renders the scripts and persists under one lock; it never runs anything privileged.
         _fw_set = {k: getattr(args, k, None) for k in
                    ("mode", "ap", "ap_interface", "ap_cidr", "allow_endpoints")}
-        if args.fw_cmd == "open-port":
+        if args.fw_cmd:
             if args.recommended or args.script or args.reset_script or any(v is not None for v in _fw_set.values()):
-                print("open-port takes no other firewall flag — run them one after the other.")
+                print(f"{args.fw_cmd} takes no other firewall flag — run them one after the other.")
                 return 2
-            return _cmd_open_port(svc, args)
+            if args.fw_cmd == "open-port":
+                return _cmd_open_port(svc, args)
+            rc = _render(svc.firewall_configure(enabled=args.fw_cmd == "on"))
+            if not rc and args.fw_cmd == "off":
+                print(_fw_auto.OFF_NOTE)
+            return rc
         if args.recommended or any(v is not None for v in _fw_set.values()):
             if args.recommended and any(v is not None for v in _fw_set.values()):
                 print("--recommended resets every firewall setting — do not combine it with the "
@@ -1796,7 +1805,9 @@ def _run(argv: list[str] | None = None) -> int:
         print(f"  Config {'ok' if st['config_ok'] else 'pending'} · "
               f"Boot {'ok' if st['boot_ok'] else 'off'} · "
               f"Live {'verified' if st['live_ok'] else 'unverified'}")
-        for line in svc.firewall_settings_view(st)["port_conflicts"]:
+        view = svc.firewall_settings_view(st)
+        print(f"  {view['auto_line']}")
+        for line in view["port_conflicts"]:
             print(f"WARN  {line}")
         if st["foreign"]:
             print(f"  foreign firewall tables present: {', '.join(st['foreign'])} "

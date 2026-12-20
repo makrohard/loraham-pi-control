@@ -388,8 +388,8 @@ install. Swap is not counted. The page still returns at once.
 
 **Maintenance pass.** While the console runs, it does the box's housekeeping every 60 s (300 s on
 a box without the access point and with no web-server Apply or PKI normalisation pending): it
-finishes an Apply the firewall gate deferred, rebuilds an expired client-CA CRL, normalises
-certificates minted under an unverified clock, cuts the run logs and the controller's own logs
+brings the firewall to the saved settings, finishes an Apply the firewall gate deferred, rebuilds an
+expired client-CA CRL, normalises certificates minted under an unverified clock, cuts the run logs and the controller's own logs
 over their trigger and rolls the Meshtastic trace. Each task's last success and last failure (UTC
 time and message) are kept in `state/maintenance.json`; `lhpc doctor` lists every task, and a task
 whose last run failed is shown on the dashboard until a later run succeeds. A record that cannot be

@@ -125,8 +125,9 @@ Flags: [CLI](cli.md#webserver).
    credential and asks for the passphrase):
    [per-platform steps](#install-the-client-certificate-in-a-browser).
 6. **Firewall.** On a box with the access point, enable its AP rules first
-   ([scenarios](firewall.md#scenarios)); then apply the
-   [managed firewall](firewall.md#the-managed-firewall-one-command), or open `8443` in your own.
+   ([scenarios](firewall.md#scenarios)); then run the
+   [managed firewall](firewall.md#the-managed-firewall-one-command)'s command if `lhpc firewall` asks for it, or
+   open `8443` in your own.
 7. **Prove it:** `lhpc webserver verify`, browse to `https://192.168.0.10:8443/` from the remote
    machine and pick the `lhpc-laptop-<hostname>` certificate. Then delete the bundle on the Pi:
    `lhpc webserver cert discard-export lhpc-laptop-<hostname> && rm ~/lhpc-laptop-<hostname>.p12`
@@ -179,7 +180,7 @@ lhpc webserver apply
 **every** page in one confirmed action (**LHPC Webserver** is the console's own). Existing ports
 are kept; a page without one gets its suggested default. The whole set is validated first, and
 any problem (confirmation, CIDRs, http + cert-auth, a port that cannot be assigned) refuses the
-whole action. Activation is one apply behind the firewall gate. Per-stack panels still take
+whole action. Activation is one Webserver Apply, behind the firewall gate. Per-stack panels still take
 individual exceptions; a later bulk Apply overwrites the shared fields again.
 
 ## Certificates and the two-CA PKI

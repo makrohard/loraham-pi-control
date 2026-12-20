@@ -40,9 +40,9 @@ command when it is missing.
 - **Allow console from that network** (checkbox, default on): the helper adds the joined subnet
   to the console allow-list and the joined address and names to the server certificate
   (re-issued; [clock gate](webserver.md#the-clock-gate)), then applies. With the managed
-  firewall's AP rules **off**, the new CIDR changes the ruleset, so the apply waits for the shown
-  sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the watchdog
-  then completes it; with the AP rules on it completes at once. A join whose console would be
+  firewall's AP rules **off**, the new CIDR changes the ruleset: LHPC applies it itself, or the apply waits
+  for the shown sudo command (over SSH, while its [open port](firewall.md#open-ports) is on) and the
+  watchdog then completes it; with the AP rules on it completes at once. A join whose console would be
   blocked by an unverified firewall is refused *before* the AP drops. With the checkbox off the
   console is not allowed from there; SSH and the other switched-on
   [open ports](firewall.md#open-ports) still are, as far as their From allows.
@@ -80,11 +80,11 @@ DNS on that interface (the Lite image sets them at first boot):
 
 ```bash
 lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # the path lhpc firewall prints
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only if `lhpc firewall` asks for it
 ```
 
 Until they are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
-mode** is refused (it saves the AP rules, the apply above makes them live). AP rules that are live
+mode** is refused (it saves the AP rules; they are live once the firewall is applied). AP rules that are live
 but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
 on …` that keeps them; the switch then goes on and saves them. What the AP rules open:
 [firewall scenarios](firewall.md#scenarios).

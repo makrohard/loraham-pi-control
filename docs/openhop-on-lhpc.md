@@ -127,7 +127,7 @@ secure-default mode until you add an [open port](firewall.md#open-ports) for it:
 
 ```
 lhpc firewall open-port add Outpost 8010
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only if `lhpc firewall` asks for it
 ```
 
 ## Waev companion
@@ -143,7 +143,7 @@ lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr <lan-cidr> --sc
      --access-mode no-auth --confirm-phrase enable-remote-danger
 lhpc webserver apply
 lhpc firewall open-port add Waev 8792
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only if `lhpc firewall` asks for it
 ```
 
 Back to https:
@@ -153,7 +153,7 @@ lhpc webserver proxy meshcore-meshcore-node@r1 --mode lan --cidr <lan-cidr> --sc
      --access-mode local-open-remote-auth --confirm-phrase enable-remote
 lhpc webserver apply
 lhpc firewall open-port remove Waev
-sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh
+sudo bash ~/loraham-pi-control/config/files/firewall/firewall-apply.sh   # only if `lhpc firewall` asks for it
 ```
 
 ## Glass

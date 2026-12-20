@@ -3685,6 +3685,10 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         f = request.form
         if f.get("recommended") == "yes":
             r = service.firewall_configure(recommended=True)
+        elif "switch" in f:                                     # this form carries no other setting
+            if f["switch"] not in ("on", "off"):
+                abort(400)
+            r = service.firewall_configure(enabled=f["switch"] == "on")
         else:
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]

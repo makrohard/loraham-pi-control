@@ -2,7 +2,7 @@
 
 `lhpc` gates its **own** console (bind + source CIDR + client certificate), but some stacks open
 ports on **all interfaces** with no authentication. Either let `lhpc` render an nftables ruleset
-in its own `table inet lhpc` and apply it with **one sudo command** (the managed firewall), or
+in its own `table inet lhpc` and install it with **one sudo command** (the managed firewall), or
 lift the raw `nft` rules into your own firewall. `bootstrap-deps.sh` installs nftables.
 
 ## Contents
@@ -53,7 +53,7 @@ them by default, and the web UI's sanctioned path is its mTLS-gated
 
 On the **Apps** page, open the controller row's **Firewall** panel (the Home page's Firewall
 line links there; CLI: `lhpc firewall`). Pick a mode, tick any direct-access exceptions, then run
-the two shown commands — the root script, then the Webserver Apply that activates the listeners
+the two shown commands once — the root script, then the Webserver Apply that activates the listeners
 the firewall was gating:
 
 ```bash
@@ -64,6 +64,22 @@ lhpc webserver apply
 The script (rendered by `lhpc`, run by you) installs a root-owned helper and five systemd
 units, applies the ruleset and runs a live check. **Until you run it, nothing is filtered**, and
 `lhpc firewall` and the Home page say *setup required*.
+
+**After that LHPC applies its own changes**: it sends the saved settings to the root helper when you save the
+firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
+console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
+`lhpc firewall` say whether LHPC applies changes itself or why it did not. You need the command again:
+
+- after an LHPC update that changed the firewall helper;
+- when the live rules are not the ones applied last;
+- for a change that would let less in on an SSH port than the live rules do, or that sets a stack listener to such a
+  port. The SSH ports are the ones sshd names, and always 22. This includes switching the firewall on again, and the
+  step from compatibility mode to the recommended settings, while the SSH row is narrower than `anywhere`. With sshd
+  moved to 2222, switching on again needs the command unless both 2222 and 22 are open from `anywhere`;
+- when sshd cannot name its ports (OpenSSH before 9.3).
+
+**Switch it off and on** on the panel or with `lhpc firewall off` and `lhpc firewall on`. Off: LHPC no longer
+filters incoming connections; other firewalls and network restrictions may still apply. Your settings are kept.
 
 To verify on demand:
 
@@ -79,6 +95,8 @@ The Home page's Firewall line then reads, for example:
 - `Firewall: Transition cleanup pending · Secure default`
 - `Firewall: Update required — re-apply the firewall after the update · Config ✓ · Boot ✓ · Live ?`
 - `Firewall: Changes pending · Config ✗ · Boot ✓ · Live ?`
+- `Firewall: Off — LHPC blocks nothing`
+- `Firewall: Still off — LHPC blocks nothing; switching on is not applied yet`
 - `Firewall: Verification unavailable — setup required`
 - `Firewall: Live rules missing or mismatched — LHPC protection unverified · Live ✗`
 
@@ -91,6 +109,7 @@ Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's
 `/etc/nftables.d/`, foreign tables/chains, or their service enabled-state. It uses only:
 
 - its own `table inet lhpc` (flushing or deleting it cannot touch your tables);
+- its request socket `/run/lhpc-firewall/request.sock`, which only root and the user LHPC runs as can use;
 - root-owned files under `/etc/lhpc/` with an ownership record: a random installation ID stored
   in metadata **and** as the table's comment. Before replacing, rolling back or deleting the
   live table it reads that comment back; a table it cannot prove is its own is refused
@@ -133,12 +152,14 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 | `anywhere` | every IPv4 and IPv6 address |
 | CIDRs | a comma list, such as `192.168.1.0/24,2001:db8::/32` |
 
-**SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the firewall no longer
-reads sshd: after you move sshd to another port, change the row.
+**SSH is a row**: `SSH`, tcp 22 from anywhere, on. Once the list is written, the rules follow the row, not
+sshd: after you move sshd to another port, change the row. Before a change LHPC applies itself, the helper asks sshd
+for its ports ([when the command is needed](#the-managed-firewall-one-command)).
 
 A secure-default save that switches off (or removes) the last switched-on row whose name starts
 with `SSH` is not saved until you confirm it; when nothing else is open the warning says that only
-the box's screen and keyboard reach it after the apply. **Use recommended settings** keeps the
+the box's screen and keyboard reach it after the apply. LHPC does not apply it itself: run the command.
+**Use recommended settings** keeps the
 switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.
@@ -165,8 +186,8 @@ check. Freshness uses the boot id plus `CLOCK_BOOTTIME`, so a clock change or su
 it.
 
 **Exposure is gated on a valid current-boot receipt.** A webserver or proxy Apply that would
-expose something the firewall has not applied is refused with *Firewall changes pending* and the
-command to run; that refused Apply completes automatically once Config and Live are verified (a
+expose something the firewall has not applied, and LHPC could not apply itself, is refused with *Firewall changes
+pending* and the command to run; that refused Apply completes automatically once Config and Live are verified (a
 later edit needs its own Apply). At boot, nginx binds a remote port only once the firewall is
 verified; otherwise it starts **loopback-only** — recover over an [SSH tunnel](ssh-tunnel.md)
 (the SSH open port must be on) and re-apply.
@@ -190,14 +211,14 @@ is the [remote exposure runbook](webserver.md#remote-exposure-runbook).
 **Local only** (default): nothing exposed; use an [SSH tunnel](ssh-tunnel.md) (the SSH open port
 must be on).
 
-**Your LAN**: expose the console to a CIDR, then apply the firewall. The rule mirrors the CIDR
+**Your LAN**: expose the console to a CIDR; the firewall follows. The rule mirrors the CIDR
 (`ip saddr 192.168.0.0/24 tcp dport 8443 accept`); with the AP rules enabled the console and stack proxy rules are
 unscoped (`meta nfproto ipv4 tcp dport 8443 accept`) and nginx's allow-list keeps the CIDR.
 
 **Public internet**: forward only 8443 at your router (the exposure needs the elevated confirm
 phrase). Never forward 4403/9443/8001/5000/7000/8000.
 
-**Pi Wi-Fi AP + phone**: switch on the [AP rules](wifi-access-point.md#creating-lhpc-ap-by-hand) and apply
+**Pi Wi-Fi AP + phone**: switch on the [AP rules](wifi-access-point.md#creating-lhpc-ap-by-hand) and have them applied
 BEFORE the radio becomes an AP, or the phone gets no DHCP lease and cannot reach the console.
 
 ## Reset / undo
@@ -253,7 +274,7 @@ a narrowing, widening, tick or untick takes effect with the next apply, and the 
 *Changes pending* until then. Narrowing to other networks also blocks further traffic on connections
 already open from the removed networks (unless an open-port row, a proxy page or another row on the
 same port allows them); narrowing to the box only takes full effect when the stack restarts.
-Refused until the apply:
+While the firewall is off and applied, it refuses nothing. Refused when LHPC could not apply the saved settings itself:
 
 - a mode change, an open-ports edit or an invalid saved configuration: *"Firewall changes
   pending — the listener was NOT started. Apply the firewall first, then start '<target>' again."*
@@ -278,8 +299,9 @@ shows the same refusal.
 
 A non-loopback TCP listener with no firewall metadata is treated as exposed and gated.
 
-**Across updates.** After an update replaces the firewall helper, the Home page shows *Update required*
-until you re-apply, and the next boot starts the console loopback-only: re-apply **before you reboot**
+**Across updates.** After an update replaces the firewall helper, LHPC applies no changes itself until you run
+the command. The helper of LHPC 0.16.12 to 0.16.14 still counts as verified; with any other the Home page shows
+*Update required* until you re-apply, and the next boot starts the console loopback-only: re-apply **before you reboot**
 (`lhpc doctor` and `lhpc firewall` say so with the commands). A self-update that
 would let remote web come up ungated (a foreign nginx unit while remote access is configured)
 stops first and directs you to `lhpc self-update --repair-integration`.
@@ -287,7 +309,7 @@ stops first and directs you to `lhpc self-update --repair-integration`.
 Out of scope:
 
 - **Open ports are not bound to an address**: a row lets its sources in on every address of the
-  box, and SSH follows its row, not sshd's `Port` or `ListenAddress`.
+  box, and the SSH rule follows its row, not sshd's `Port` or `ListenAddress`.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"

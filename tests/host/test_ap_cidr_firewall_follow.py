@@ -50,6 +50,16 @@ def test_the_apply_re_renders_the_firewall_with_the_subnet_it_moves(tmp_path, sa
 
 # ---- the recovery path from a bad stored value (follow-up of W17: a recovery command works from the broken state) ----
 
+@pytest.mark.parametrize("live", [True, False])
+def test_the_apply_asks_for_the_firewall_only_while_the_new_subnet_is_not_applied(tmp_path, monkeypatch, live):
+    svc = _svc(tmp_path)
+    assert svc.firewall_configure(ap_enabled=True, ap_interface="wlan0", ap_cidr="10.42.0.0/24").ok
+    status = svc.firewall_status
+    monkeypatch.setattr(svc, "firewall_status", lambda: {**status(), "live_ok": live})      # LHPC applied it itself
+    details = " ".join(svc.network_set_ap_cidr("10.43.0.0/24", type(svc).AP_CIDR_CONFIRM).details)
+    assert "10.42.0.0/24 -> 10.43.0.0/24" in details and ("apply the firewall" in details) is not live
+
+
 def _bad_stored(tmp_path):
     p = tmp_path / "config" / "local.toml"
     p.parent.mkdir(parents=True, exist_ok=True)

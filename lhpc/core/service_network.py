@@ -919,7 +919,7 @@ class NetworkOpsMixin:
         if (refusal := ap_network.ap_start_gate(self)) is not None:     # the candidate subnet first
             return refusal
         # An AP its clients cannot join strands the operator. Save the AP rules for this
-        # profile (unprivileged); they go live only with the root apply, so refuse until then.
+        # profile; they are live once the firewall is applied (by LHPC or the command), so refuse until then.
         gap = self.ap_firewall_gap()
         if gap is not None and not gap["saved"] and gap["interface"] and gap["cidr"]:
             self.firewall_configure(ap_enabled=True, ap_interface=gap["interface"],

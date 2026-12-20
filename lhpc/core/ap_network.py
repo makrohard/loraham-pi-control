@@ -92,8 +92,8 @@ def set_ap_cidr(svc, value: str, confirm: str) -> ActionResult:
             return ActionResult(False, f"Not changed: the firewall's AP subnet could not follow ({res.summary}); the "
                                        f"AP subnet stays {previous}", details=res.details,
                                 data={"reason": "firewall-not-followed"})
-        details.append(f"  [firewall] the AP subnet follows: {previous} -> {stored} (apply the firewall to make it "
-                       "live)")
+        details.append(f"  [firewall] the AP subnet follows: {previous} -> {stored}"
+                       + ("" if svc.firewall_status().get("live_ok") else " (apply the firewall to make it live)"))
     elif fw.ap_cidr:
         details.append(f"  [firewall] the AP subnet {fw.ap_cidr} was chosen apart from the setting and is kept; the "
                        "AP start refuses until they agree")

@@ -1080,6 +1080,21 @@ def _rows(rt):                       # the saved rows, else the seeded ones (no 
     return {r["name"]: r for r in rows_of(_fw_cfg(rt), None)}
 
 
+@pytest.mark.safety("firewall-fail-closed")
+def test_the_firewall_is_switched_off_and_on_by_a_command(tmp_path, monkeypatch, capsys):
+    """Off says what it means; neither position touches another setting or takes another flag."""
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["firewall", "--mode", "compatibility"]) == 0
+    capsys.readouterr()
+    for word, enabled in (("off", False), ("on", True)):
+        assert main(["firewall", word]) == 0
+        assert ("no longer filters incoming connections" in capsys.readouterr().out) is not enabled
+        saved = _fw_cfg(tmp_path)
+        assert (saved.enabled, saved.mode) == (enabled, "compatibility")
+        assert main(["firewall", "--mode", "secure-default", word]) == 2
+    assert main(["firewall"]) == 0 and "Run the apply command once" in capsys.readouterr().out
+
+
 @pytest.mark.contract
 def test_firewall_cli_open_port_add_switch_remove_list(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))

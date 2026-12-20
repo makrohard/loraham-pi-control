@@ -214,7 +214,7 @@ unsynchronised, tick **Accept unverified clock** ([clock gate](webserver.md#the-
    ```
    lhpc webserver tls-renew
    ```
-4. **Apply the managed firewall** on the Pi: run the two commands the panel shows
+4. **Apply the managed firewall** on the Pi: run the two commands the panel shows, once
    ([firewall](firewall.md#scenarios)).
 5. **Apply** (the button, or `lhpc webserver apply`).
 

@@ -1,4 +1,5 @@
 {% from "_menu.html" import page_actions -%}
+{% from "_macros.html" import result_slot -%}
 {# Managed Firewall — a sub-section INSIDE the LHPC controller row, SIBLING to Webserver. The anchor id="firewall-row" MUST sit on a
    <details class="advcfg"> (never a wrapping div) so the hash-open JS (closest('details')) opens it
    when a dashboard link targets #firewall-row. `firewall_view` is a top-level render var (fail-safe
@@ -11,8 +12,17 @@
       {%- if firewall_view.mode == 'secure-default' %}{% for r in firewall_view.open_ports if r.on and r['from'] == 'anywhere' and r is not ssh_row %}
       <span class="pill pill-bad fw-anywhere">{{ r.name }} open to anywhere</span>{% endfor %}{% endif %}</summary>
     <div class="body">
-      <p class="muted">lhpc writes the ruleset; you apply it with one sudo command. It never edits
-        your own firewall configuration; a foreign firewall chain may still drop what lhpc allows.</p>
+      <p class="muted">LHPC writes the ruleset. It never edits
+        your own firewall configuration; a foreign firewall chain may still drop what LHPC allows.</p>
+      <form method="post" action="{{ url_for('firewall_configure') }}" class="cfgreset">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
+        <input type="hidden" name="switch" value="{{ 'off' if firewall_view.enabled else 'on' }}">
+        The firewall is switched <b>{{ 'on' if firewall_view.enabled else 'off' }}</b>.
+        <button type="submit" name="_slot" value="slot-fw-switch">Switch {{ 'off' if firewall_view.enabled else 'on' }}</button>
+        <span class="muted">{{ firewall_view.off_note }}</span>
+      </form>
+      {{ result_slot('slot-fw-switch') }}
+      <p class="muted">{{ firewall_view.auto_line }}</p>
 
       {# ---- Policy: read-only view of the EFFECTIVE config right now ---- #}
       <div class="stackrow-wrap">

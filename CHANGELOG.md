@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Firewall: LHPC applies its own changes, and there is an on/off switch (Firewall page, `lhpc firewall on|off`). To get
+  it, run the apply command on the Firewall page once; until then the firewall works as before.
+
 ## 0.16.15
 
 - MeshCom-Firmware: 507e59991 -> 9890d4c05 (v4.41a.12.20.P-4-g9890d4c0), used by meshcom-firmware

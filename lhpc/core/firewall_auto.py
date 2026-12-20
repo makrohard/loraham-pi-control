@@ -14,6 +14,8 @@ from . import runtime_fs
 from .paths import PathContainmentError
 
 _ANSWER_WAIT_S = 15.0      # the helper waits up to 10 s for its lock; nginx gives a web request 60 s
+OFF_NOTE = ("Off: LHPC no longer filters incoming connections. Other firewalls and network restrictions may still "
+            "apply.")
 _WORK_S = 3.0              # the part of it kept for the helper's work after its last look at the clock
 _REFUSED = ("state", "firewall-auto.json")
 _DRIFT = "the live rules are not the ones applied last"          # the helper's answer to rules somebody changed
@@ -131,6 +133,16 @@ def _kept_ports_in_use(svc, record) -> bool:
                                                   for sc in svc.listener_scopes(e["port"], live)) for e in kept)
     except Exception:
         return True
+
+
+def line(svc, st) -> str:
+    """Who applies a change, for the Firewall page and `lhpc firewall`."""
+    if not ready(svc):
+        return "Run the apply command once, then LHPC applies changes itself."
+    why = refusal(svc, st)
+    if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
+        why = "the live rules are not verified"
+    return f"Not applied automatically: {why}. Run the apply command." if why else "LHPC applies changes itself."
 
 
 def refusal_note(svc, st) -> str:
