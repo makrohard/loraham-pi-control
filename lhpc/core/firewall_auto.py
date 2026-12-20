@@ -163,7 +163,7 @@ def line(svc, st) -> str:
     if why:
         return f"Not applied automatically: {why}. Run the apply command."
     if not st.get("config_ok"):
-        return "Not applied yet: LHPC asks for it in its next maintenance pass. Or run the apply command."
+        return "Not applied yet: LHPC asks for it in its next maintenance pass."
     return "LHPC applies changes itself."
 
 

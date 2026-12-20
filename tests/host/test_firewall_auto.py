@@ -795,7 +795,8 @@ def test_the_page_says_who_applies_a_change(quiet):
     with quiet.serving(lambda conn: conn.makefile("rb").read()):                # no answer is no refusal
         quiet.radios((R1, R2, R3))
         quiet.go()
-        assert _line(quiet).startswith("Not applied yet: LHPC asks for it")
+        # the saved script may be an older one until that pass (a radio was saved): no word of the apply command
+        assert _line(quiet) == "Not applied yet: LHPC asks for it in its next maintenance pass."
 
 
 # --- the helper of a released LHPC, and any other ---------------------------------------------------------------
