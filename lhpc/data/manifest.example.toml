@@ -1213,7 +1213,8 @@ summary = "Native meshtasticd (433 or 868), run ROOTLESS by lhpc as a user proce
 main = "meshtastic"
 
   # Prebuilt-binary channel: replaces the multi-hour PlatformIO native build. The artifact
-  # ships build/tools/meshtasticd (binary + web assets) and the source-local build marker.
+  # ships build/tools/meshtasticd (the binary and its recorded build inputs) and the source-local
+  # build marker; the web client is the component meshtastic-web.
   [stack.binary]
   index_url = "https://github.com/makrohard/lhpc-binaries/releases/download/binaries/index-v3.json"
   covers = ["meshtastic"]
@@ -1461,7 +1462,7 @@ main = "meshtastic"
     exec_name = "meshtasticd"
 
     [[stack.component.require]]
-    # curl + ca-certificates fetch the web UI release for this checkout (HTTPS, sha256-verified).
+    # curl + ca-certificates fetch the web client's release (HTTPS, sha256-verified).
     cmd = "curl"
     install = "sudo apt install -y ca-certificates curl"
     note = "TLS certs + curl — used to fetch the sha256-verified Meshtastic web UI archive."
