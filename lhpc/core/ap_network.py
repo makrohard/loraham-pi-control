@@ -164,7 +164,8 @@ def ap_start_gate(svc) -> ActionResult | None:
         iface = _ap_interface(svc)
         # Off lets the AP's clients in without rules; switching on again would cut them off, so they are saved too.
         off = (svc._fw_applied_candidate() or {}).get("off")
-        if (iface and (not cfg.firewall.ap_cidr or (off and cfg.firewall.ap_cidr == cand))
+        if (iface and (not cfg.firewall.ap_cidr
+                       or (cfg.firewall.ap_cidr == cand and (off or svc._fw_ap_live(iface, cand))))
                 and (refused := save_ap_rules(svc, iface, cand)) is not None):
             return refused
         fw = svc.config().firewall

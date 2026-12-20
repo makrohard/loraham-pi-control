@@ -343,29 +343,77 @@ def test_nothing_is_asked_for_before_the_script_carries_the_settings(box, monkey
     assert _applied(box) is not refused and bool(box.refusal()) is refused
 
 
-@pytest.mark.parametrize("applied", [False, True], ids=["not answered", "applied before"])
-def test_a_refusal_ends_when_other_settings_take_its_place(quiet, applied):
-    """The script is written for the others, so it has to be written again when the refused settings come back."""
-    refused, others = ((R1, R2, R3), (R1, R2)) if applied else ((R1, R2), (R1, R2, R3))
+def _refuse(conn):
+    conn.makefile("rb").read()
+    conn.sendall(f"too wide\n{fw.ANSWER_END}\n".encode())
 
-    def refuse(conn):
-        conn.makefile("rb").read()
-        conn.sendall(f"too wide\n{fw.ANSWER_END}\n".encode())
-    if not applied:
-        quiet.save(open_ports=_ssh("192.168.178.0/24"))
-    quiet.radios(refused)
-    with quiet.serving(refuse):
+
+@pytest.mark.parametrize("answer", [_refuse, lambda conn: None], ids=["refused", "no answer"])
+def test_the_script_follows_a_radio_that_comes_and_goes(quiet, answer):
+    with quiet.serving(answer):
+        quiet.radios((R1, R2, R3))
         quiet.go(background=True)
-    assert quiet.refusal() == "too wide"
-    quiet.radios(others)
-    with quiet.serving(lambda conn: None):                                     # no answer
-        assert quiet.svc().firewall_render().ok
+        assert not _applied(quiet) and _script(quiet) == quiet.svc().firewall_candidate()
+        quiet.radios((R1, R2))
         quiet.go(background=True)
-    assert _applied(quiet) is applied
-    quiet.radios(refused)
-    with quiet.serving(refuse):
-        quiet.go(background=True)
-    assert _script(quiet) == quiet.svc().firewall_candidate() and quiet.refusal() == "too wide"
+    assert _applied(quiet) and _script(quiet) == quiet.svc().firewall_candidate()
+
+
+def _moved(box, *listening):
+    box.console(9443)
+    box.go()
+    box.listen(*listening)
+
+
+def _unverified(box):
+    box.nft.loaded = None
+    box.check()
+
+
+def _asked_and_refused(box):
+    box.save(open_ports=_ssh("192.168.178.0/24"))
+    box.go()
+
+
+# What a pass finds, and whether it then asks the helper: every way out of a pass.
+PASSES = {
+    "nothing owed": (lambda box: None, 0),
+    "applied": (lambda box: box.radios((R1, R2, R3)), 1),
+    "refused": (lambda box: box.save(open_ports=_ssh("192.168.178.0/24")), 1),
+    "refused before": (_asked_and_refused, 0),
+    "live rules not verified": (_unverified, 0),
+    "no receipt": (lambda box: os.unlink(fw.RECEIPT_PATH), 0),
+    "apply interrupted": (lambda box: box.write(fw.JOURNAL_DEST, {}), 0),
+    "old port in use": (lambda box: _moved(box, 8443), 0),
+    "cleanup": (_moved, 1)}
+
+
+@pytest.mark.parametrize("finds, asks", PASSES.values(), ids=PASSES)
+def test_every_pass_brings_the_script_to_the_saved_settings(box, finds, asks):
+    finds(box)
+    cand, asked = box.svc().firewall_candidate(), len(box.asked)
+    box.svc().firewall_scripts(candidate={**cand, "mode": "compatibility"})
+    box.go(background=True)
+    assert len(box.asked) == asked + asks and _script(box) == cand
+    path = box.root / "config/files/firewall/firewall-apply.sh"
+    written = path.stat().st_ino
+    box.go(background=True)
+    assert path.stat().st_ino == written                                       # the same text is not written again
+    path.symlink_to(path.rename(box.root / "elsewhere.sh"))
+    box.go(background=True)
+    assert not path.is_symlink() and _script(box) == cand
+
+
+def test_a_cleanup_does_not_need_the_script(box, monkeypatch):
+    _moved(box)
+    assert box.snapshot()["transitional"]
+
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    monkeypatch.setattr(sf, "_atomic_write_script", full)
+    (box.root / "config/files/firewall/firewall-apply.sh").unlink()
+    box.go(background=True)
+    assert "cleanup" in box.asked[-1] and not box.snapshot()["transitional"]
 
 
 def test_a_refused_webserver_apply_says_why(box, monkeypatch):
@@ -947,7 +995,7 @@ def test_back_to_ap_is_refused_when_the_ap_rules_cannot_be_saved(box, monkeypatc
             bad = _unreadable(box)
         res = box.svc().network_ap_now(apply=True)
     assert not res.ok and res.data.get("reason") == "ap-rules-not-saved" and why in res.summary
-    assert enabled or not [argv for argv in calls if "modify" in argv]          # the profile is left as it was
+    assert not [argv for argv in calls if "modify" in argv]                     # the profile is left as it was
     if why != "no space left":
         bad.unlink()
     assert "busy" in box.svc().network_ap_now(apply=True).summary               # saved: the switch goes on

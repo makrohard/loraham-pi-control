@@ -91,8 +91,7 @@ def run_pass(svc, background=False) -> None:
                     if time.monotonic() >= end - 2 * _WORK_S:      # too little left for a request of its own
                         return
                     time.sleep(0.1)
-            if ready(svc):        # in its turn: an apply at work has its journal on the disk
-                _locked(svc, background, end)
+            _locked(svc, background, end)
     except (OSError, PathContainmentError):
         return
 
@@ -101,9 +100,11 @@ def _locked(svc, background, end) -> None:
     st = svc.firewall_status()
     if st["candidate"] is None:
         return
-    why = refusal(svc, st)
-    if not why:            # one for other settings is over: the script may have been written for others since
-        runtime_fs.unlink(svc._paths, svc._paths.under(*_REFUSED))
+    # First, whatever comes of this pass: a radio or a port can be saved without writing the apply script, and the
+    # status and the page name that command.
+    rendered = svc.firewall_render()
+    if not ready(svc):            # in its turn: an apply at work has its journal on the disk
+        return
     if not st["config_ok"]:
         key, request = st["intent_hash"], {"candidate": st["candidate"]}
     elif st["live_ok"] and st["transitional"]:
@@ -114,11 +115,10 @@ def _locked(svc, background, end) -> None:
         request = {"cleanup": key}
     else:
         return
-    if background and why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those are verified again
+    if "candidate" in request and not rendered.ok:      # a refusal would name a command that is old
         return
-    # A radio or a port can be saved without writing the apply script. It is written before the request: a kept
-    # refusal names that command, and no later pass comes back for the script once the rules are applied.
-    if not svc.firewall_render().ok:
+    why = refusal(svc, st) if background else ""
+    if why and not (why == _DRIFT and svc._fw_applied_candidate()):      # those rules are verified again
         return
     answer = " ".join(ask(request, wait_s=end - time.monotonic()).split())[:500]
     after = svc.firewall_status()
@@ -140,6 +140,14 @@ def _kept_ports_in_use(svc, record) -> bool:
             for e in kept)
     except Exception:
         return True
+
+
+def script_holds(svc, path, text) -> bool:
+    """The operator script at `path` is already this text: a pass writes nothing to the disk then."""
+    try:
+        return runtime_fs.read_text_regular(svc._paths, path) == text
+    except (OSError, PathContainmentError):
+        return False
 
 
 def shown_candidate(svc, st) -> tuple:

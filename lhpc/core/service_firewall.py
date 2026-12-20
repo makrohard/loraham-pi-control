@@ -1334,11 +1334,9 @@ class FirewallOpsMixin:
 
     @invalidates_snapshot
     def firewall_scripts(self, candidate=None) -> dict:
-        """Render the three operator scripts into the runtime config dir (never executed by
-        lhpc). WRITES files — call only from a mutation (configure/render), never a GET. Each
-        file is written through a same-directory temp file + fsync + atomic rename, so an operator
-        running a script never sees a truncated/half-written file. `candidate` (a prospective one)
-        lets `firewall_configure` render the PROSPECTIVE scripts without first persisting config."""
+        """Render the three operator scripts into the runtime config dir (never executed by lhpc). WRITES the
+        files whose text changed: call only from a mutation or a pass, never a GET. `candidate` (a prospective
+        one) lets `firewall_configure` render the PROSPECTIVE scripts without first persisting config."""
         if candidate is None:
             candidate = self.firewall_candidate()
         cj = json.dumps(candidate, sort_keys=True)
@@ -1349,7 +1347,9 @@ class FirewallOpsMixin:
         os.makedirs(base, exist_ok=True)
         out = {}
         for name, text in texts.items():                    # all rendered in memory ABOVE first
-            out[name] = _atomic_write_script(os.path.join(base, name), text)
+            out[name] = path = os.path.join(base, name)
+            if not firewall_auto.script_holds(self, path, text):
+                _atomic_write_script(path, text)
         return out
 
 

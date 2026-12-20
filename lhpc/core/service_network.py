@@ -918,13 +918,9 @@ class NetworkOpsMixin:
             return ActionResult(False, "no AP profile found on this box")
         if (refusal := ap_network.ap_start_gate(self)) is not None:     # the candidate subnet first
             return refusal
-        # An AP its clients cannot join strands the operator. Save the AP rules for this
-        # profile; they are live once the firewall is applied (by LHPC or the command), so refuse until then.
+        # An AP its clients cannot join strands the operator: refuse until its firewall rules are live,
+        # which takes an apply (by LHPC or the command).
         gap = self.ap_firewall_gap()
-        if gap is not None and not gap["saved"] and gap["interface"] and gap["cidr"]:
-            if (refusal := ap_network.save_ap_rules(self, gap["interface"], gap["cidr"])) is not None:
-                return refusal
-            gap = self.ap_firewall_gap()
         if gap is not None and not gap["live"]:
             return ActionResult(False, f"Cannot switch to AP: {gap['line']} — the box stays on "
                                        "its current network",
