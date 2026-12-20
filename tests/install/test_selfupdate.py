@@ -839,7 +839,7 @@ def test_an_apply_finding_the_checkout_current_syncs_a_venv_it_cannot_verify(op_
 @pytest.mark.parametrize("state", ["venv-unsynced", "units-stale"])
 def test_a_named_state_whose_record_cannot_be_written_fails_with_the_command_to_run(
         op_svc, monkeypatch, state):
-    """No record, no state: `status` cannot show it and `--apply` cannot resume from it. So the
+    """This update is not recorded: `--apply` cannot resume from it. So the
     update is not said to be in that state — it fails with the cause, where the checkout is, and
     what resolves it without the record: for a failed venv sync the sync AND the unit refresh it
     skipped, in that order (never the sync alone); for stale units the repair."""
@@ -865,6 +865,7 @@ def test_a_named_state_whose_record_cannot_be_written_fails_with_the_command_to_
     assert r.ok is False and "state" not in r.data, r.data
     assert r.summary.startswith("recovery-required: the update was applied"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
     assert "No space left on device" in r.summary and "abc1234" in r.summary, r.summary
+    assert "earlier state" in r.summary, r.summary          # an earlier record may still stand
     assert r.next_commands == cmds, r.summary
     if state == "venv-unsynced":
         assert "in this order" in r.summary, r.summary

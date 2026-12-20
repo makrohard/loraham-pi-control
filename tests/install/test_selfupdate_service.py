@@ -1048,7 +1048,7 @@ def test_a_record_nobody_can_read_is_never_replaced(updated_box, route, right):
     assert res.ok is right, res.summary
     if not right:
         assert "recovery-required" in res.summary and str(svc._incomplete_path()) in res.summary
-        assert "cannot show it" not in res.summary and res.next_commands == [_REPAIR]
+        assert "earlier state" not in res.summary and res.next_commands == [_REPAIR]
 
 
 def test_a_failed_venv_sync_keeps_a_record_nobody_can_read_and_names_both_commands(updated_box, monkeypatch):

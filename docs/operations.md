@@ -141,7 +141,7 @@ have removed it the next lhpc source command puts the old tree back; a transacti
 could not record why an archived prior is kept; a self-update state record that cannot be read
 (`lhpc status` shows *recovery-required* on the controller row with the steps by hand; no
 self-update command clears or replaces it); a self-update whose state record cannot be written at all — it
-leaves no state, so it fails *recovery-required* with the cause, where the checkout is, and what
+may leave an earlier state or no state, so it fails *recovery-required* with the cause, where the checkout is, and what
 to run: for a failed venv sync the sync and then `lhpc self-update --repair-integration` (the unit
 refresh it skipped; `--apply` cannot resume it without the record), for stale units
 `lhpc self-update --repair-integration`. These are resolved by hand.

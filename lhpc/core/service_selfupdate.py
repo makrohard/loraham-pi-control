@@ -1598,8 +1598,8 @@ class SelfUpdateOpsMixin:
     #     update's own repair clears it too).
     # A record that cannot be read or names no such state is `recovery-required` (which step
     # failed is unknown: never read as one of the two, never replaced or cleared by either command). A record
-    # that cannot be WRITTEN leaves no state at all, so that update fails with the cause and the
-    # command to run by hand (`_incomplete_outcome`).
+    # that cannot be WRITTEN does not record this update (an earlier record may stay), so that
+    # update fails with the cause and the command to run by hand (`_incomplete_outcome`).
 
     _INCOMPLETE_REMEDY: ClassVar[dict[str, str]] = {
         "venv-unsynced": "lhpc self-update --apply",
@@ -1707,7 +1707,7 @@ class SelfUpdateOpsMixin:
         return (self._with_cleanup_note(
                     res, f"recovery-required: the update was applied, but {what}; the "
                          f"self-update state record could not be written ({err})"
-                         + ("" if kept else ", so `lhpc status` cannot show it")
+                         + ("" if kept else "; `lhpc status` may still show an earlier state")
                          + f". The checkout is at {head}. {how}."),
                 cmds, {"state_record_error": err})
 
