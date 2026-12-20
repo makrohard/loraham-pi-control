@@ -692,6 +692,28 @@ def test_a_socket_under_a_long_lab_root_is_probed_like_a_short_one(monkeypatch, 
     assert af_unix_hits == []
 
 
+def test_a_socket_that_cannot_be_made_leaves_no_folder_open(monkeypatch, tmp_path):
+    import errno
+    import os
+
+    import lhpc_testlab.release as rel
+
+    def none_left(*a):
+        raise OSError(errno.ENFILE, "no socket left")
+
+    def folder_open():
+        return [fd for fd in os.listdir("/proc/self/fd") if os.path.realpath(f"/proc/self/fd/{fd}") == str(tmp_path)]
+
+    held = os.open(tmp_path, os.O_PATH)
+    assert len(folder_open()) == 1                    # an open folder shows here
+    os.close(held)
+    with monkeypatch.context() as m:
+        m.setattr(rel.socket, "socket", none_left)
+        with pytest.raises(OSError, match="no socket left"):
+            rel.unix_connection(str(tmp_path / "d.sock"), 1)
+    assert folder_open() == []
+
+
 def test_an_answer_that_cannot_rule_out_a_holder_is_a_leftover(monkeypatch):
     import lhpc_testlab.release as rel
 

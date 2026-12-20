@@ -357,13 +357,14 @@ def unix_connection(path: str, timeout: float) -> socket.socket:
     address is short whatever the length of the lab root, which lies under pytest's basetemp (tests/README.md, C9)."""
     folder, name = os.path.split(path)
     fd = os.open(folder, os.O_PATH | os.O_DIRECTORY)
-    s = socket.socket(socket.AF_UNIX)
     try:
-        s.settimeout(timeout)
-        s.connect(f"/proc/self/fd/{fd}/{name}")
-    except BaseException:
-        s.close()
-        raise
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.settimeout(timeout)
+            s.connect(f"/proc/self/fd/{fd}/{name}")
+        except BaseException:
+            s.close()
+            raise
     finally:
         os.close(fd)
     return s
