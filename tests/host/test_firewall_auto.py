@@ -298,6 +298,32 @@ def test_the_background_asks_once_for_refused_settings_and_a_start_asks_again(bo
     assert not (box.root / "state" / "firewall-auto.json").exists()             # an old reason holds back no later ask
 
 
+def _script(box):
+    """The settings the apply command on the page carries."""
+    text = (box.root / "config/files/firewall/firewall-apply.sh").read_text()
+    held, = (line for line in text.splitlines() if line.startswith("{") and '"endpoints"' in line)
+    return json.loads(held)
+
+
+def test_the_command_applies_a_change_saved_elsewhere_that_was_refused(box):
+    box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"))           # refused: it narrows SSH
+    box.radios((R1, R2, R3))
+    box.go(background=True)
+    assert len(box.asked) == 2 and box.refusal() and not _applied(box)
+    box.command(_script(box))
+    assert _applied(box) and box.refusal() == ""
+
+
+@pytest.mark.parametrize("answer", [None, lambda conn: None], ids=["applied", "no-answer"])
+def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, answer):
+    quiet.svc().firewall_render()
+    with quiet.serving(answer):
+        quiet.radios((R1, R2, R3))
+        quiet.go(background=True)
+    assert _applied(quiet) is (answer is None)
+    assert _script(quiet) == quiet.svc().firewall_candidate()
+
+
 def test_a_refused_webserver_apply_says_why(box, monkeypatch):
     box.save(open_ports=[])
     box.console(9444)

@@ -121,6 +121,8 @@ def _locked(svc, background, wait_s) -> None:
     elif answer and not answer.startswith(tuple(w.strip() for w in _fw.NOT_NOW)):
         runtime_fs.atomic_write(svc._paths, svc._paths.under(*_REFUSED),
                                 json.dumps({"for": key, "why": answer}), 0o600)
+    # A radio or a port can be saved without writing the apply script: the command the page names has to carry it too.
+    svc.firewall_render()
 
 
 def _kept_ports_in_use(svc, record) -> bool:
