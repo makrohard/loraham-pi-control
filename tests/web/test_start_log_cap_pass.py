@@ -13,7 +13,7 @@ import pytest
 from lhpc.adapters.web.app import network_watch_pass
 
 
-_UNITS = ["apply-complete", "crl-heal", "clock-normalise", "disk", "cap", "cap-controller", "roll-trace"]
+_UNITS = ["firewall", "apply-complete", "crl-heal", "clock-normalise", "disk", "cap", "cap-controller", "roll-trace"]
 
 
 def _ran_every_unit_once(calls, *, tick):
@@ -45,6 +45,9 @@ class _Svc:
         self.calls.append(name)
         if name in self.raises:
             raise RuntimeError(f"{name} exploded")
+
+    def firewall_auto_pass(self, background=False):
+        self._unit("firewall")
 
     def disk_health(self):
         self._unit("disk")
