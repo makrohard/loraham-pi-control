@@ -15,7 +15,9 @@ import pytest
 
 from htmlq import parse
 from lhpc.core import firewall_helper as fh
+from lhpc.core.config import load_config, save_firewall_config
 from lhpc.core.firewall_auto import OFF_NOTE
+from lhpc.core.paths import Paths
 
 pytestmark = [pytest.mark.contract, pytest.mark.safety("firewall-fail-closed")]
 
@@ -236,3 +238,38 @@ def test_an_unknown_switch_position_changes_nothing(tmp_path, web, csrf):
     before = (tmp_path / SCRIPT).read_text()
     r = client.post("/firewall/configure", data={"_csrf": csrf(client), "switch": "false"})
     assert r.status_code == 400 and (tmp_path / SCRIPT).read_text() == before
+
+
+def _confirming_form(page, what):
+    """What the named form of the rendered page sends as it stands, and its confirm checkbox."""
+    doc = parse(page)
+    form, = (f for f in doc.find("form") if (f["action"] or "").endswith("/firewall/configure")
+             and any(b.text.strip() == what for b in doc.within(f).find("button")))
+    own = doc.within(form)
+    box, = own.find("input", name="confirm_close_ssh")
+    assert box["type"] == "checkbox" and not box.has_attr("checked") and "Yes, limit or close SSH" in form.text
+    sent = {el["name"]: "on" if el["value"] is None else el["value"] for el in own.find("input")
+            if el["name"] and (el["type"] != "checkbox" or el.has_attr("checked"))}
+    for select in own.find("select"):
+        options = doc.within(select).find("option")
+        sent[select["name"]] = next((o for o in options if o.has_attr("selected")), options[0])["value"]
+    return form, sent
+
+
+@pytest.mark.parametrize("button, saved", [
+    ("Switch on", {"enabled": False, "mode": "secure-default"}),
+    ("Use recommended settings", {"enabled": False, "mode": "secure-default"}),
+    ("Use recommended settings", {"enabled": True, "mode": "compatibility"}),
+    ("Save firewall settings", {"enabled": True, "mode": "compatibility"})])
+def test_each_form_that_starts_to_limit_ssh_asks_and_takes_the_confirm(tmp_path, web, button, saved):
+    client, paths = web(), Paths(runtime_root=tmp_path)
+    row = {"name": "SSH", "port": "22", "proto": "tcp", "from": "home", "on": True}
+    save_firewall_config(paths, open_ports=[row], **saved)
+    form, sent = _confirming_form(client.get("/stacks").get_data(as_text=True), button)
+    if button.startswith("Save"):
+        sent["mode"] = "secure-default"
+    for confirm in ({}, {"confirm_close_ssh": "on"}):
+        page = client.post(form["action"], data={**sent, **confirm}, follow_redirects=True).get_data(as_text=True)
+        now = load_config(paths).firewall
+        assert (now.enabled and now.mode == "secure-default") is bool(confirm)
+        assert ("this limits SSH" in page and "port 22: home" in page) is not bool(confirm)

@@ -1227,7 +1227,7 @@ class FirewallOpsMixin:
         """Save `[firewall]` intent and regenerate the apply/reset scripts. `recommended`
         applies the safe preset: switched on, secure-default, no direct-access exceptions, AP off — the
         one-click 'Use recommended settings' (it keeps only the switched-on SSH rows). `open_ports` REPLACES
-        the rows; closing the last SSH row needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
+        the rows; limiting or closing SSH needs `confirm_close_ssh`. Then `firewall_auto_pass` asks for the apply."""
         from . import config as _cfg
         if recommended:
             mode, enabled, allow_endpoints, ap_enabled = "secure-default", True, [], False
@@ -1275,7 +1275,7 @@ class FirewallOpsMixin:
                 if errs:
                     return ActionResult(False, "firewall settings invalid (not saved): "
                                         + "; ".join(errs[:5]))
-                if warn := _op.guard(prospective.mode, confirm_close_ssh, before, rows, bool(cand["proxy_ingress"])):
+                if warn := _op.guard(confirm_close_ssh, cur, prospective, self._system.etc_root):
                     return ActionResult(False, warn)               # warn + confirm, BEFORE any write
                 try:
                     self.firewall_scripts(candidate=cand)

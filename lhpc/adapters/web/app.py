@@ -3683,12 +3683,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if not _csrf_ok():
             abort(400)
         f = request.form
+        close_ssh = f.get("confirm_close_ssh") in ("on", "yes", "1")
         if f.get("recommended") == "yes":
-            r = service.firewall_configure(recommended=True)
+            r = service.firewall_configure(recommended=True, confirm_close_ssh=close_ssh)
         elif "switch" in f:                                     # this form carries no other setting
             if f["switch"] not in ("on", "off"):
                 abort(400)
-            r = service.firewall_configure(enabled=f["switch"] == "on")
+            r = service.firewall_configure(enabled=f["switch"] == "on", confirm_close_ssh=close_ssh)
         else:
             allow = [k[len("allow_"):] for k in f if k.startswith("allow_")
                      and f.get(k) in ("on", "yes", "1")]
@@ -3696,7 +3697,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 mode=(f.get("mode") or None),
                 allow_endpoints=allow,
                 open_ports=_fw_open_port_rows(f),
-                confirm_close_ssh=(f.get("confirm_close_ssh") in ("on", "yes", "1")),
+                confirm_close_ssh=close_ssh,
                 ap_enabled=(f.get("ap_enabled") in ("on", "yes", "1")),
                 ap_interface=(f.get("ap_interface") or ""),
                 ap_cidr=(f.get("ap_cidr") or ""))

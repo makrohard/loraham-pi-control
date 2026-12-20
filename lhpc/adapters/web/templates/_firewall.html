@@ -19,6 +19,7 @@
         <input type="hidden" name="switch" value="{{ 'off' if firewall_view.enabled else 'on' }}">
         Saved setting: <b>{{ 'on' if firewall_view.enabled else 'off' }}</b>.
         <button type="submit" name="_slot" value="slot-fw-switch">Switch {{ 'off' if firewall_view.enabled else 'on' }}</button>
+        {% if not firewall_view.enabled %}<label><input type="checkbox" name="confirm_close_ssh"> Yes, limit or close SSH</label>{% endif %}
         <span class="muted">{{ firewall_view.off_note }}</span>
       </form>
       {{ result_slot('slot-fw-switch') }}

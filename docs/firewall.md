@@ -158,16 +158,20 @@ or `udp`, a source and an on/off switch; a switched-off row lets nothing in.
 sshd: after you move sshd to another port, change the row. Before a change LHPC applies itself, the helper asks sshd
 for its ports ([when the command is needed](#the-managed-firewall-one-command)).
 
-A secure-default save that switches off (or removes) the last switched-on row whose name starts
-with `SSH` is not saved until you confirm it; when no other row is on and LHPC serves no page to
-the network, the warning adds that you may need the box's screen and keyboard. LHPC does not close an SSH port it
-can see by itself: that takes the command, with the firewall on.
+A change after which the rows let less in over SSH than before is not saved until you confirm it: a row,
+switching on, the mode or the recommended settings. Off and compatibility mode count as everyone let in. LHPC looks
+at the ports sshd's configuration names (22 when it names none) and at those of the switched-on rows whose name starts
+with `SSH`. The warning looks at the rows only: if SSH's port is open only because LHPC opened it for a web page,
+closing it there gives no warning. LHPC does not close an SSH port it can see by itself: that takes the command, with
+the firewall on.
+
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
 other than SSH (`· open: Waev 8792 (home network)`) and `· SSH off`; a row other than SSH open from
 anywhere turns it to a warning.
 
 Web: **Firewall › Configure**, the **Open ports** table; its last row adds one, **Remove** drops a
-row at **Save firewall settings**, and **Yes, close SSH** is the confirm. A switched-on row other
+row at **Save firewall settings**, and **Yes, limit or close SSH** is the confirm, also beside **Switch on** and
+**Use recommended settings**. A switched-on row other
 than SSH that is open from anywhere is marked red (`open to anywhere`) in the table and the Policy
 view, and in secure-default mode next to the status. CLI: `lhpc firewall open-port`
 ([cli](cli.md#firewall)).

@@ -3790,22 +3790,23 @@ def test_closing_ssh_unconfirmed_saves_and_renders_nothing(tmp_path):
     script = tmp_path / "config" / "files" / "firewall" / "firewall-apply.sh"
     before = script.read_bytes()
     r = svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), _WAEV_ROW])
-    assert not r.ok and "This leaves no SSH row on" in r.summary and "screen and keyboard" not in r.summary
-    assert "may then be refused" in r.summary and "apply command" in r.summary
+    assert not r.ok and "this limits SSH" in r.summary and "port 22: nobody" in r.summary
     assert script.read_bytes() == before
     assert _saved_open_ports(tmp_path) == [_SSH_ROW, _WAEV_ROW]
     r = svc.firewall_configure(open_ports=[])
-    assert not r.ok and "screen and keyboard" in r.summary and "Nothing else is open" not in r.summary
+    assert not r.ok and "local access" in r.summary
     assert svc.firewall_configure(open_ports=[], confirm_close_ssh=True).ok
     assert _saved_open_ports(tmp_path) == [] and script.read_bytes() != before
     assert svc.firewall_configure(open_ports=[_WAEV_ROW]).ok     # SSH already off: no confirm again
 
 
-def test_switching_off_ssh_while_another_ssh_row_stays_on_needs_no_confirm(tmp_path):
+def test_switching_off_one_of_two_ssh_rows_needs_the_confirm_for_its_port(tmp_path):
     svc = _svc(tmp_path)
     ssh2222 = dict(_SSH_ROW, name="SSH 2222", port="2222")
     assert svc.firewall_configure(mode="secure-default", open_ports=[_SSH_ROW, ssh2222]).ok
-    assert svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), ssh2222]).ok
+    r = svc.firewall_configure(open_ports=[dict(_SSH_ROW, on=False), ssh2222])
+    assert not r.ok and "port 22: nobody" in r.summary and "2222" not in r.summary
+    assert _saved_open_ports(tmp_path) == [_SSH_ROW, ssh2222]
 
 
 def test_compatibility_mode_closes_ssh_without_a_confirm(tmp_path):
@@ -3827,7 +3828,7 @@ def test_the_post_update_reconcile_writes_the_first_rows_once(tmp_path, monkeypa
     svc._fw_mark_post_update()
     svc.firewall_post_update_reconcile()
     assert _saved_open_ports(tmp_path) == [_SSH_ROW, ssh_2222]
-    assert svc.firewall_configure(open_ports=[_SSH_ROW, dict(ssh_2222, on=False)]).ok
+    assert svc.firewall_configure(open_ports=[_SSH_ROW, dict(ssh_2222, on=False)], confirm_close_ssh=True).ok
     svc._fw_mark_post_update()
     svc.firewall_post_update_reconcile()
     assert _saved_open_ports(tmp_path) == [_SSH_ROW, dict(ssh_2222, on=False)]

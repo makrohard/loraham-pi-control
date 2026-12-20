@@ -325,7 +325,8 @@ lhpc firewall open-port list
 lhpc firewall open-port add Waev 8792                    # tcp, from home (private networks)
 lhpc firewall open-port add Outpost 8000-8010 --proto udp --from anywhere   # or --from 192.168.1.0/24
 lhpc firewall open-port on|off|remove Waev
-lhpc firewall open-port off SSH --confirm-phrase close-ssh   # the last SSH row needs the phrase
+lhpc firewall open-port off SSH --confirm-phrase close-ssh   # a change that lets less in over SSH needs the
+                                                             # phrase, also `on`, --mode and --recommended
 ```
 Rows, the home network and the SSH row: [open ports](firewall.md#open-ports).
 

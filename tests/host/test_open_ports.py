@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import FakeSystem
 from lhpc.core.services import ControllerService
@@ -82,3 +84,49 @@ def test_first_rows_group_the_old_extra_allow_per_port(tmp_path):
     toml = f"[firewall]\nextra_allow = '{json.dumps(extra)}'\n"
     assert _first_rows(tmp_path, toml, None) == [
         ("SSH", "22", "tcp", "anywhere", True), ("port 8792 tcp", "8792", "tcp", "anywhere", True)]
+
+
+# --- the one SSH rule: a save after which less gets in over SSH than before it asks for one confirm ------------
+
+ON = {"enabled": True, "mode": "secure-default"}
+OFF = {"enabled": False, "mode": "secure-default"}
+COMPAT = {"enabled": True, "mode": "compatibility"}
+HOME = {**SSH, "from": "home"}
+SSH_2222 = {**SSH, "name": "SSH 2222", "port": "2222"}
+
+
+@pytest.mark.parametrize("sshd, start, rows, change, left", [
+    # the save that starts to limit: off and compatibility mode let everyone in
+    ("2222", OFF, [SSH], {"enabled": True}, "port 2222: nobody"),
+    ("2222", OFF, [SSH], {"recommended": True}, "port 2222: nobody"),
+    ("2222", COMPAT, [SSH], {"mode": "secure-default"}, "port 2222: nobody"),
+    ("2222", COMPAT, [SSH], {"recommended": True}, "port 2222: nobody"),
+    ("2222", OFF, [SSH, SSH_2222], {"enabled": True}, ""),
+    ("2222", OFF, [{**SSH, "name": "range", "port": "2000-3000"}], {"enabled": True}, ""),
+    ("", OFF, [SSH], {"enabled": True}, ""),
+    ("", OFF, [HOME], {"enabled": True}, "port 22: home"),
+    ("", OFF, [SSH], {"open_ports": [HOME]}, ""),
+    ("", COMPAT, [SSH], {"open_ports": []}, ""),
+    # a row of a firewall that limits
+    ("", ON, [SSH], {"open_ports": [HOME]}, "port 22: home"),
+    ("", ON, [SSH], {"open_ports": [{**SSH, "from": "0.0.0.0/0"}]}, "port 22: 0.0.0.0/0"),       # IPv6 dropped
+    ("", ON, [SSH], {"open_ports": [{**SSH, "on": False}]}, "port 22: nobody"),
+    ("", ON, [SSH, SSH_2222], {"open_ports": [SSH]}, "port 2222: nobody"),
+    ("", ON, [{**SSH, "name": "door"}], {"recommended": True}, "port 22: nobody"),                # not an SSH row by name
+    ("", ON, [SSH], {"open_ports": [HOME, {**SSH, "name": "all", "port": "1-1023"}]}, ""),        # another row covers it
+    ("", ON, [HOME], {"open_ports": [SSH]}, ""),
+    ("", ON, [HOME], {"recommended": True}, ""),
+    ("", ON, [HOME], {"enabled": False}, ""),
+    ("", ON, [HOME], {"mode": "compatibility"}, ""),
+    ("2222", ON, [SSH], {"ap_enabled": False}, ""),                                               # closed before the save
+])
+def test_a_save_that_lets_less_in_over_ssh_is_not_saved_until_confirmed(tmp_path, sshd, start, rows, change, left):
+    svc = _svc(tmp_path, etc_root=_etc(tmp_path, f"Port {sshd}\n" if sshd else ""))
+    assert svc.firewall_configure(open_ports=rows, confirm_close_ssh=True, **start).ok
+    before = svc.config().firewall
+    r = svc.firewall_configure(**change)
+    assert r.ok is not bool(left), r.summary
+    if left:
+        assert "this limits SSH" in r.summary and f"{left}." in r.summary and "(close-ssh)" in r.summary
+        assert svc.config().firewall == before
+        assert svc.firewall_configure(confirm_close_ssh=True, **change).ok and svc.config().firewall != before

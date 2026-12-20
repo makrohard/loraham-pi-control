@@ -312,7 +312,7 @@ def _script(box):
 
 
 def test_the_command_applies_a_change_saved_elsewhere_that_was_refused(box):
-    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok                # saved, then refused
+    assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"), confirm_close_ssh=True).ok    # then refused
     box.radios((R1, R2, R3))
     box.go(background=True)
     assert len(box.asked) == 2 and box.refusal() and not _applied(box)
@@ -334,7 +334,7 @@ def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, an
 def test_nothing_is_asked_for_before_the_script_carries_the_settings(box, monkeypatch, refused):
     """A candidate request waits until its apply script has been written successfully."""
     if refused:
-        assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok
+        assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24"), confirm_close_ssh=True).ok
     asked = len(box.asked)
     box.radios((R1, R2, R3))
 
@@ -752,7 +752,7 @@ def test_a_request_leaves_the_helper_time_for_its_work(box):
 
 def test_an_off_nobody_waits_for_any_longer_changes_nothing(box):
     """SSH only from home: "Off" reaches the helper after its sender gave up and "On" was saved again."""
-    assert box.svc().firewall_configure(open_ports=_ssh("home")).ok
+    assert box.svc().firewall_configure(open_ports=_ssh("home"), confirm_close_ssh=True).ok
     box.command()
     before = box.snapshot()
     box.save(enabled=False)

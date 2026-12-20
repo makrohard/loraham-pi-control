@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import sys
 
 from lhpc.core import commands, known_bands
@@ -331,6 +332,14 @@ def _config_list(svc, stack: str, inst=None) -> int:
     return 0
 
 
+def _ssh_confirm(r: ActionResult, command: str) -> ActionResult:
+    """A save its SSH warning stopped names `command` with the confirm as the next one; any other result as it is."""
+    from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
+    if r.ok or SSH_CLOSE_CONFIRM not in r.summary:
+        return r
+    return ActionResult(False, r.summary, next_commands=[f"{command} --confirm-phrase {SSH_CLOSE_CONFIRM}"])
+
+
 def _cmd_open_port(svc, args) -> int:
     """`lhpc firewall open-port`: the console's Open ports table. A change saves the whole row list through
     `firewall_configure` (row checks, the SSH guard, the scripts), as the console's Save does."""
@@ -357,10 +366,7 @@ def _cmd_open_port(svc, args) -> int:
     else:
         rows[hit[0]] = {**rows[hit[0]], "on": act == "on"}
     r = svc.firewall_configure(open_ports=rows, confirm_close_ssh=args.confirm_phrase == _op.SSH_CLOSE_CONFIRM)
-    if not r.ok and _op.SSH_CLOSE_CONFIRM in r.summary:
-        r = ActionResult(False, r.summary, next_commands=[
-            f'lhpc firewall open-port {act} "{name}" --confirm-phrase {_op.SSH_CLOSE_CONFIRM}'])
-    return _render(r)
+    return _render(_ssh_confirm(r, f'lhpc firewall open-port {act} "{name}"'))
 
 
 def _cmd_config(svc, args) -> int:
@@ -960,7 +966,10 @@ def build_parser() -> argparse.ArgumentParser:
     # Open ports: the ports the box accepts from outside (SSH is a row too), the console's Open ports table.
     from lhpc.core.open_ports import SSH_CLOSE_CONFIRM
     p_fws = p_fw.add_subparsers(dest="fw_cmd")
-    p_fws.add_parser("on", help="Switch the firewall on, with the saved settings")
+    p_on = p_fws.add_parser("on", help="Switch the firewall on, with the saved settings")
+    ssh_help = f"Type '{SSH_CLOSE_CONFIRM}' for a change that lets less in over SSH"
+    p_fw.add_argument("--confirm-phrase", default="", help=ssh_help)
+    p_on.add_argument("--confirm-phrase", default=argparse.SUPPRESS, help=ssh_help)     # keeps one given before `on`
     p_fws.add_parser("off", help="Switch it off: LHPC no longer filters incoming connections")
     p_op = p_fws.add_parser(
         "open-port", help="List, add, switch on/off or remove an open port (SSH is one)")
@@ -970,8 +979,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_op.add_argument("--proto", choices=("tcp", "udp"), default="tcp", help="add: tcp (default) or udp")
     p_op.add_argument("--from", dest="source", default="home", metavar="home|anywhere|CIDR,..",
                       help="add: who may connect; home (default) = private networks")
-    p_op.add_argument("--confirm-phrase", default="",
-                      help=f"Type '{SSH_CLOSE_CONFIRM}' to switch off or remove the last SSH row")
+    p_op.add_argument("--confirm-phrase", default=argparse.SUPPRESS, help=ssh_help)
 
     # NA: the AP subnet setting, the console's Network panel field; the recovery path when a subnet change leaves
     # the console unreachable. The one apply (network_set_ap_cidr) checks the phrase first, then the value.
@@ -1754,19 +1762,22 @@ def _run(argv: list[str] | None = None) -> int:
 
         from lhpc.core import firewall as _fw_mod
         from lhpc.core import firewall_auto as _fw_auto
+        from lhpc.core import open_ports as _fw_op
         # POLICY settings first: the same fields the console's firewall panel writes, with the
         # SAME semantics — an omitted flag leaves the value alone, a given list REPLACES it, and
         # an empty string clears it (the panel's blank field). `firewall_configure` validates,
         # re-renders the scripts and persists under one lock, then asks the root helper to apply.
         _fw_set = {k: getattr(args, k, None) for k in
                    ("mode", "ap", "ap_interface", "ap_cidr", "allow_endpoints")}
+        close_ssh = getattr(args, "confirm_phrase", "") == _fw_op.SSH_CLOSE_CONFIRM
         if args.fw_cmd:
             if args.recommended or args.script or args.reset_script or any(v is not None for v in _fw_set.values()):
                 print(f"{args.fw_cmd} takes no other firewall flag — run them one after the other.")
                 return 2
             if args.fw_cmd == "open-port":
                 return _cmd_open_port(svc, args)
-            rc = _render(svc.firewall_configure(enabled=args.fw_cmd == "on"))
+            rc = _render(_ssh_confirm(svc.firewall_configure(
+                enabled=args.fw_cmd == "on", confirm_close_ssh=close_ssh), f"lhpc firewall {args.fw_cmd}"))
             if not rc and args.fw_cmd == "off" and svc.firewall_status()["reason"] == "off":
                 print(_fw_auto.OFF_NOTE)
             return rc
@@ -1778,13 +1789,13 @@ def _run(argv: list[str] | None = None) -> int:
             def _split(v):                      # accepts "22,2222" or "22 2222"; "" clears
                 return None if v is None else [x for x in v.replace(",", " ").split() if x]
             r = svc.firewall_configure(
-                recommended=args.recommended,
+                recommended=args.recommended, confirm_close_ssh=close_ssh,
                 mode=args.mode,
                 allow_endpoints=_split(args.allow_endpoints),
                 ap_enabled=(None if args.ap is None else args.ap == "on"),
                 ap_interface=args.ap_interface,
                 ap_cidr=args.ap_cidr)
-            rc = _render(r)
+            rc = _render(_ssh_confirm(r, f"lhpc {shlex.join(raw)}"))
             if rc or not (args.script or args.reset_script):
                 return rc
         if args.script or args.reset_script:

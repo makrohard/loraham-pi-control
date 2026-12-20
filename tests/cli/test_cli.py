@@ -1141,7 +1141,7 @@ def test_firewall_cli_open_port_ssh_off_needs_the_confirm_phrase(tmp_path, monke
     for extra in ([], ["--confirm-phrase", "yes"]):
         assert main(["firewall", "open-port", "off", "SSH", *extra]) == 1
         out = capsys.readouterr().out
-        assert "This leaves no SSH row on" in out
+        assert "this limits SSH" in out and "port 22: nobody" in out
         assert 'lhpc firewall open-port off "SSH" --confirm-phrase close-ssh' in out
         assert _rows(tmp_path)["SSH"]["on"] is True
     assert main(["firewall", "open-port", "off", "SSH", "--confirm-phrase", "close-ssh"]) == 0
@@ -1784,3 +1784,33 @@ def test_the_changelog_upgrade_sequence_runs_in_its_printed_order(box, tmp_path,
     assert rc == 0, out
     assert ("rns", "", "r2") in launches, launches          # one band (868): the launch carries none, its radio r2
     assert "rnode_framing = yes" in (tmp_path / "state" / "reticulum" / "config").read_text().split("[[LoRa r2]]", 1)[1]
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("cmd, saved", [
+    (["on"], ["--mode", "secure-default"]), (["--recommended"], ["--mode", "compatibility"]),
+    (["--mode", "secure-default"], ["--mode", "compatibility"])])
+def test_firewall_cli_starts_to_limit_ssh_only_with_the_confirm_phrase(tmp_path, monkeypatch, capsys, cmd, saved):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["firewall", "open-port", "add", "SSH home", "22"]) == 0
+    assert main(["firewall", "open-port", "off", "SSH", "--confirm-phrase", "close-ssh"]) == 0
+    assert main(["firewall", *saved]) == 0 and (cmd != ["on"] or main(["firewall", "off"]) == 0)
+    before = _fw_cfg(tmp_path)
+    capsys.readouterr()
+    assert main(["firewall", *cmd]) == 1 and _fw_cfg(tmp_path) == before
+    out = capsys.readouterr().out
+    assert "port 22: home." in out
+    command = out.splitlines()[-1].split()                                    # the next command it names works as it is
+    assert command == ["lhpc", "firewall", *cmd, "--confirm-phrase", "close-ssh"]
+    assert main(command[1:]) == 0
+    now = _fw_cfg(tmp_path)
+    assert (now.enabled, now.mode) == (True, "secure-default")
+
+
+@pytest.mark.contract
+def test_the_confirm_phrase_counts_before_the_word_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["firewall", "off"]) == 0
+    assert main(["firewall", "open-port", "off", "SSH"]) == 0                 # off: nothing is limited yet
+    assert main(["firewall", "on"]) == 1 and not _fw_cfg(tmp_path).enabled
+    assert main(["firewall", "--confirm-phrase", "close-ssh", "on"]) == 0 and _fw_cfg(tmp_path).enabled

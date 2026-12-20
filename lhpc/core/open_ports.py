@@ -140,18 +140,19 @@ def initial_rows(old_ssh_ports, old_extra, sshd_ports) -> list[dict]:
     return rows
 
 
-def closes_ssh(before, after) -> bool:
-    """The change switches off (or removes) the last switched-on SSH row."""
-    return any(r["on"] and is_ssh(r) for r in before) and not any(r["on"] and is_ssh(r) for r in after)
+def _ssh_sources(rows, port) -> list:
+    """The networks the switched-on rows let in on TCP `port`; for None (no rule limits them) every one."""
+    return [ipaddress.ip_network(c) for c in ANYWHERE] if rows is None else [
+        ipaddress.ip_network(c) for r in rows if r["on"] and r["proto"] == "tcp"
+        and parse_port(r["port"])[0] <= port <= parse_port(r["port"])[1] for c in sources(r["from"])]
 
 
-def ssh_warning(after, remote_console: bool) -> str:
-    """The warning a change that closes SSH shows before its confirm."""
-    text = ("This leaves no SSH row on: with the firewall on, new SSH logins may then be refused (a login already open "
-            "stays up). LHPC leaves that to the apply command where it can tell the SSH port.")
-    if not remote_console and not any(r["on"] for r in after):
-        text += (" You may then need the box's screen and keyboard.")
-    return text + f" Confirm to save it anyway ({SSH_CLOSE_CONFIRM})."
+def ssh_warning(after, ports) -> str:
+    """The warning a change that limits SSH shows before its confirm."""
+    left = "; ".join(f"port {p}: " + (from_label([str(n) for n in _ssh_sources(after, p)]) or "nobody") for p in ports)
+    return (f"WARNING: this limits SSH. New logins on the affected ports are then allowed only from: {left}. You may "
+            "lock yourself out. Existing logins can also end if a stack blocks SSH's port. Make sure local access is "
+            f"available before confirming. Confirm to save and apply it ({SSH_CLOSE_CONFIRM}).")
 
 
 def recommended_rows(rows) -> list[dict]:
@@ -179,12 +180,18 @@ def rows_of(fwcfg, etc_root) -> list[dict]:
                         sshd_config_ports(etc_root))
 
 
-def guard(mode, confirmed, before, after, remote_console: bool) -> str:
-    """The not-saved message of a change that closes SSH unconfirmed in secure-default, else "" (warn + confirm:
-    a confirmed change is never refused)."""
-    if mode != "secure-default" or confirmed or not closes_ssh(before, after):
+def guard(confirmed, now, new, etc_root) -> str:
+    """The not-saved message of an unconfirmed save after which the open-port rows let in less over SSH than before it,
+    whatever does it (a row, switching on, the mode), else "". `now`, `new`: the [firewall] settings before and after.
+    Only the rows count: an SSH port that is open as a web page's port too gives no warning."""
+    before, after = (rows_of(c, etc_root) if c.enabled and c.mode == "secure-default" else None for c in (now, new))
+    if confirmed or after is None:
         return ""
-    return "not saved — " + ssh_warning(after, remote_console)
+    ports = ssh_ports(now, etc_root) | ssh_ports(new, etc_root)
+    less = [p for p in sorted(ports) if any(
+        not any(o.version == n.version and o.subnet_of(n) for n in _ssh_sources(after, p))
+        for o in _ssh_sources(before, p))]
+    return "not saved — " + ssh_warning(after, less) if less else ""
 
 
 def status_part(cfg, mode, etc_root) -> tuple[str, bool]:
@@ -192,6 +199,12 @@ def status_part(cfg, mode, etc_root) -> tuple[str, bool]:
     if mode != "secure-default":
         return "", False
     return status_text(rows_of(cfg.firewall, etc_root))
+
+
+def ssh_ports(fwcfg, etc_root) -> set[int]:
+    """sshd's ports (22 when sshd_config names none) and those of the switched-on SSH rows."""
+    return (sshd_config_ports(etc_root) or {22}) | {p for r in rows_of(fwcfg, etc_root) if r["on"] and is_ssh(r)
+                                                    for p in parse_port(r["port"])}
 
 
 def write_once(paths, cfg, etc_root) -> bool:
