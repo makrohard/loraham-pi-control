@@ -158,13 +158,13 @@ sshd: after you move sshd to another port, change the row.
 
 A change after which the rows let less in over SSH than before is not saved until you confirm it: a row,
 switching on, the mode or the recommended settings. Off and compatibility mode count as everyone let in. LHPC looks
-at the ports sshd's configuration names (22 when it names none) and at those of the switched-on rows whose name starts
-with `SSH`. The warning looks at the rows only: if SSH's port is open only because LHPC opened it for a web page,
-closing it there gives no warning.
+at the `Port` lines of `sshd_config` and `sshd_config.d/*.conf` (22 when there is none) and at the ports of the
+switched-on rows whose name starts with `SSH`. The warning looks at the rows only: if SSH's port is open only because
+LHPC opened it for a web page, closing it there gives no warning.
 
-A stack's port and SSH's must differ: the firewall can block the stack's port, for open logins too. After the
-stack has left the port, SSH stays blocked until LHPC removes that block in a maintenance pass, normally the next one.
-If it stays blocked, run the cleanup command on the Firewall page. LHPC warns and asks for a confirm when you save such
+A stack's port and SSH's must differ: the firewall can block the port of a stack others can reach, for open logins too,
+at the latest when the stack leaves it. LHPC removes that block in a maintenance pass, normally the next one.
+If SSH stays blocked, run the cleanup command on the Firewall page. LHPC warns and asks for a confirm when you save such
 a port for a stack, not when the two meet in another way.
 
 **Use recommended settings** switches the firewall on, keeps the switched-on SSH rows and removes every other row. The status line names the switched-on rows
@@ -319,9 +319,9 @@ Out of scope:
 
 - **Open ports are not bound to an address**: a row lets its sources in on every address of the
   box, and the SSH rule follows its row, not sshd's `Port` or `ListenAddress`.
-- **SSH ports LHPC cannot see**: one given only on sshd's command line or in a systemd socket, the port sshd still
-  listens on after its configuration names another, until sshd is restarted, and an SSH server other than OpenSSH on
-  another port than 22. A change that limits such a port gives no warning.
+- **SSH ports LHPC cannot see**: one given only in a `ListenAddress` line, on sshd's command line or in a systemd
+  socket, the port sshd still listens on after its configuration names another, until sshd is restarted, and an SSH
+  server other than OpenSSH on another port than 22. A change that limits such a port gives no warning.
 - **Hostname binds** are treated as wildcard.
 - **DHCP client replies** are accepted on any interface unless an earlier stack rule blocks them.
 - **Foreign-firewall detection** comes from the root receipt, so the "Compatibility recommended"

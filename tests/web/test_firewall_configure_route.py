@@ -104,7 +104,7 @@ def test_the_page_names_the_settings_file_the_rules_cannot_be_built_without(tmp_
     assert web().get("/stacks/controller/menu/firewall-row--configure").status_code == 404
 
 
-# --- Open ports table: the posted rows are the saved rows; closing the last SSH row needs the confirm box -----------
+# --- Open ports table: the posted rows are the saved rows; less let in over SSH needs the confirm box ---------------
 
 SSH_ROW = {"name": "SSH", "port": "22", "proto": "tcp", "from": "anywhere", "on": True}
 WAEV = {"name": "Waev", "port": "8792", "proto": "tcp", "from": "home", "on": True}
