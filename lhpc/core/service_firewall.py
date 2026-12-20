@@ -724,8 +724,8 @@ class FirewallOpsMixin:
                     + ("" if rendered.ok else f" Also: {rendered.summary}."),
                     self._fw_apply_commands(rendered))
         st = self.firewall_status()
-        # config_ok + live_ok: the receipt's intent is the CURRENT saved one and loaded this boot, so the
-        # script is current. Otherwise the saved intent DIFFERS from the receipt and the apply script no
+        # config_ok + live_ok: the receipt's intent is the CURRENT saved one and loaded this boot, so no
+        # command is named. Otherwise the saved intent DIFFERS from the receipt and the apply script no
         # longer embeds it: regenerate before returning on ANY path — otherwise the operator runs a stale
         # firewall-apply.sh that can never satisfy the new intent — including when the LAST remote
         # listener is being closed. The decision itself is `_fw_nginx_decision`'s, never a fast pass here.
@@ -1326,8 +1326,8 @@ class FirewallOpsMixin:
 
     def _fw_script_paths(self) -> dict:
         """Just the on-disk paths of the operator scripts — NO writes (GET-safe). The settings
-        view and dashboard use these for the cmdboxes; the files themselves are (re)written by
-        `firewall_scripts()` on MUTATION only."""
+        view and dashboard use these for the cmdboxes; the files themselves are written by
+        `firewall_scripts()` during a mutation or a firewall pass."""
         base = self._paths.under("config/files/firewall")
         return {name: os.path.join(base, name)
                 for name in ("firewall-apply.sh", "firewall-reset.sh", "firewall-cleanup.sh")}

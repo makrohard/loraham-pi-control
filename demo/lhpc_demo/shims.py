@@ -1,7 +1,10 @@
 """Browser shims installed BEFORE lhpc is imported. Pyodide lacks a few POSIX modules that
-lhpc imports at module load (fcntl, grp); in a single browser tab their real behaviour is meaningless."""
+lhpc imports at module load (fcntl, grp); in a single browser tab their real behaviour is meaningless. Its socket
+module reads no IPv6 address, which the check of the firewall settings needs."""
 from __future__ import annotations
 
+import ipaddress
+import socket
 import sys
 import types
 
@@ -28,3 +31,11 @@ def install() -> None:
         g.getgrgid = g.getgrnam = _unknown
         g.getgrall = list
         sys.modules["grp"] = g
+    # IPv6 addresses as text: Pyodide is built without IPv6, so its socket refuses them, and with them the default
+    # firewall settings. On a Python with IPv6 the real functions stay.
+    if not socket.has_ipv6:
+        pton, ntop = socket.inet_pton, socket.inet_ntop
+        socket.inet_pton = lambda family, text: (
+            ipaddress.IPv6Address(text).packed if family == socket.AF_INET6 else pton(family, text))
+        socket.inet_ntop = lambda family, packed: (
+            str(ipaddress.IPv6Address(packed)) if family == socket.AF_INET6 else ntop(family, packed))

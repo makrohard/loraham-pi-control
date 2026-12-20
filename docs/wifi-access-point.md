@@ -75,8 +75,8 @@ sudo nmcli connection up lhpc-ap
 `ipv4.method shared` gives the box `10.42.0.1/24`. Use WPA2: the Pi's chip has inconsistent WPA3
 AP support. Remove the AP with `sudo nmcli connection delete lhpc-ap` (the panel disappears).
 
-With the managed firewall, the AP's clients get an address only once its AP rules allow DHCP and
-DNS on that interface (the Lite image sets them at first boot):
+While the managed firewall is on, AP clients need its DHCP and DNS rules on that interface (the Lite image sets them
+at first boot):
 
 ```bash
 lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
@@ -85,13 +85,15 @@ lhpc firewall --ap on --ap-interface wlan0 --ap-cidr 10.42.0.0/24
 Then run the [managed firewall](firewall.md#the-managed-firewall-one-command)'s command, only if `lhpc firewall`
 asks for it.
 
-Until the AP rules are live, `lhpc doctor`, `lhpc firewall` and the Network panel say so, and **Back to AP
-mode** goes on only with them live. AP rules that are live
-but not saved (the next firewall apply would drop them) are named too, with the `lhpc firewall --ap
-on …` that keeps them; the switch then goes on and saves them. While the firewall is off, the
-switch also switches saved AP rules for its subnet on, so that the AP's clients still get an address and DNS when you
-switch the firewall on again. What the AP rules open:
-[firewall scenarios](firewall.md#scenarios).
+While the firewall is on, `lhpc doctor`, `lhpc firewall` and the Network panel say when the AP rules are not live. They
+also name AP rules that are live but not saved (the next firewall apply would drop them), with the `lhpc firewall --ap
+on …` that keeps them.
+
+With the managed firewall installed, **Back to AP mode** goes on only with the AP rules live, also while the firewall
+is off. If the matching rules are live but not saved, it saves them before it changes the AP profile. While the firewall
+is off, it also switches the AP rules for its subnet on and saves them, so that the AP's clients still get an address
+and DNS when you switch the firewall on again. If a necessary save fails, the switch stops.
+What the AP rules open: [firewall scenarios](firewall.md#scenarios).
 
 ## Reaching the console over the AP
 

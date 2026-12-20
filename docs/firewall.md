@@ -68,7 +68,8 @@ units, applies the ruleset and runs a live check. **Until you run it, nothing is
 **After that LHPC applies its own changes**: it sends the saved settings to the root helper when you save the
 firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
-`lhpc firewall` say whether LHPC applies changes itself or why it did not. You need the command again:
+`lhpc firewall` say whether LHPC applies changes itself or why it did not, and not to run the command yet while its
+script is missing or out of date. You need the command again:
 
 - after an LHPC update that changed the firewall helper;
 - when the live rules are not the ones applied last;
@@ -220,7 +221,7 @@ unscoped (`meta nfproto ipv4 tcp dport 8443 accept`) and nginx's allow-list keep
 phrase). Never forward 4403/9443/8001/5000/7000/8000.
 
 **Pi Wi-Fi AP + phone**: switch on the [AP rules](wifi-access-point.md#creating-lhpc-ap-by-hand) and have them applied
-BEFORE the radio becomes an AP, or the phone gets no DHCP lease and cannot reach the console.
+BEFORE the radio becomes an AP, or, while the firewall is on, the phone gets no DHCP lease and cannot reach the console.
 
 ## Reset / undo
 

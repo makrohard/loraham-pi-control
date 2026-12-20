@@ -16,6 +16,8 @@ from .paths import PathContainmentError
 _ANSWER_WAIT_S = 15.0      # the helper waits up to 10 s for its lock; nginx gives a web request 60 s
 OFF_NOTE = ("Off: LHPC no longer filters incoming connections. Other firewalls and network restrictions may still "
             "apply.")
+OLD_SCRIPT = ("Do not run the apply command yet: its script is missing or out of date. Wait for the next maintenance "
+              "pass, or run lhpc firewall --script.")
 _WORK_S = 3.0              # the part of it kept for the helper's work after its last look at the clock
 _REFUSED = ("state", "firewall-auto.json")
 _DRIFT = "the live rules are not the ones applied last"          # the helper's answer to rules somebody changed
@@ -77,8 +79,9 @@ def run_pass(svc, background=False) -> None:
     """Bring the applied firewall to the saved settings where that is owed and LHPC can ask for it. One pass at
     a time on this box (console, start jobs, commands): the settings are read in its turn, so what it asks for is
     never older than what the pass before it asked for. A `background` pass does not ask again for what the
-    helper refused. It never raises over its own files: the caller's gate decides on the receipt."""
-    if not svc._system.fs.exists(_fw.REQUEST_SOCKET):
+    helper refused, and it writes the apply script also where no request socket is: the command is the way there.
+    It never raises over its own files: the caller's gate decides on the receipt."""
+    if not background and not svc._system.fs.exists(_fw.REQUEST_SOCKET):
         return
     end = time.monotonic() + _ANSWER_WAIT_S
     try:
@@ -143,7 +146,7 @@ def _kept_ports_in_use(svc, record) -> bool:
 
 
 def script_holds(svc, path, text) -> bool:
-    """The operator script at `path` is already this text: a pass writes nothing to the disk then."""
+    """Whether the regular file at `path` is already exactly this text."""
     try:
         return runtime_fs.read_text_regular(svc._paths, path) == text
     except (OSError, PathContainmentError):
@@ -164,15 +167,17 @@ def line(svc, st) -> str:
     if error := st.get("settings_error"):
         return (f"LHPC cannot build the rules from the saved settings: {error}. Fix that first; until then LHPC "
                 "applies no change.")
+    text = _fw.render_apply_script(json.dumps(st.get("candidate"), sort_keys=True))
+    held = script_holds(svc, svc._fw_script_paths()["firewall-apply.sh"], text)
     if not ready(svc):
-        return "Run the apply command once, then LHPC applies changes itself."
+        return "Run the apply command once, then LHPC applies changes itself." if held else OLD_SCRIPT
     why = refusal(svc, st)
     if not why and st.get("config_ok") and not st.get("live_ok"):      # a pass asks for nothing then
         why = "the live rules are not verified"
     if why and st.get("config_ok") and st.get("live_ok"):              # only the cleanup is left
         return f"Old openings are not removed automatically: {why}. Run the cleanup command on the Firewall page."
     if why:
-        return f"Not applied automatically: {why}. Run the apply command."
+        return f"Not applied automatically: {why}. " + ("Run the apply command." if held else OLD_SCRIPT)
     if not st.get("config_ok"):
         return "Not applied yet: LHPC asks for it in its next maintenance pass."
     return "LHPC applies changes itself."

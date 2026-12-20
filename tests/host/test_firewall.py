@@ -2690,7 +2690,7 @@ def test_uninstall_detects_partial_firewall_integration():
 
 def test_settings_view_writes_no_scripts_on_get(tmp_path):
     # rendering the Firewall settings section must NOT write the operator scripts (a GET
-    # side effect). The files are (re)written only on a mutation (configure/render).
+    # side effect). The files are written during a mutation or a firewall pass.
     svc = _svc(tmp_path)
     svc.firewall_status()
     svc.firewall_settings_view()

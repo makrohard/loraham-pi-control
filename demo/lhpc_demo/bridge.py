@@ -77,6 +77,7 @@ def boot(state_json: str = "") -> str:
         _svc._write_logs()              # its running instances' logs, as their starts wrote them
     else:
         _svc.seed_all_installed()       # fresh or stale-schema: a fully installed, not-running box
+    _svc.firewall_render()              # the apply script, as a box's bootstrap writes it: its page names the command
     return "ok"
 
 

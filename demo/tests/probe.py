@@ -499,6 +499,7 @@ try:
     _action(op="start", target="kiss@r1")
     assert _off in _txt(_card("r1")), "optional: a daemon-stop cascade clears it (kiss back without it)"
     _br.boot("")
+    assert "Run the apply command once" in json.loads(_br.handle("GET", "/stacks/loraham-pi-control"))["body"]
     assert _br._svc.start("kiss", apply=True, band="433").ok and _br._svc.start("loraham-kiss-serial", apply=True).ok
     _br.boot(_br.dump_state())
     _home = json.loads(_br.handle("GET", "/"))["body"]

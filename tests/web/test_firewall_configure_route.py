@@ -220,12 +220,12 @@ def test_the_panel_says_the_saved_switch_what_off_means_and_who_applies(web):
     for now, then in (("on", "off"), ("off", "on")):
         form, sent = _switch_form(page)
         assert f"Saved setting: {now} ." in form.text and OFF_NOTE in form.text and sent["switch"] == then
-        text = _firewall(page).text
-        assert "Run the apply command once" in text and "LHPC applies changes itself" in text
         assert form["method"] == "post"
         page = client.post(form["action"], follow_redirects=True, data=sent).get_data(as_text=True)
         result, = _firewall(page).find("div", class_="panel-result")
         assert "firewall settings saved" in result.text
+        text = _firewall(page).text                                             # the save wrote the script
+        assert "Run the apply command once" in text and "LHPC applies changes itself" in text
     assert _switch_form(page)[1]["switch"] == "off"                             # on again
 
 

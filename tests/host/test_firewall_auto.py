@@ -289,6 +289,12 @@ def test_the_background_asks_once_for_refused_settings_and_a_start_asks_again(bo
     for _ in range(3):
         box.go(background=True)
     assert len(box.asked) == 1
+    box.save(open_ports=_ssh("anywhere"))                                       # the applied settings again
+    box.go(background=True)
+    assert _applied(box) and box.refusal() == ""
+    box.save(open_ports=[])                                                     # and the refused ones again
+    box.go(background=True)
+    assert len(box.asked) == 1 and "it would close SSH (port 22)" in box.refusal()
     box.go()
     assert len(box.asked) == 2
     box.save(open_ports=_ssh("anywhere"))
@@ -326,7 +332,7 @@ def test_the_command_is_never_older_than_what_the_background_asked_for(quiet, an
 
 @pytest.mark.parametrize("refused", [True, False], ids=["refused", "applied"])
 def test_nothing_is_asked_for_before_the_script_carries_the_settings(box, monkeypatch, refused):
-    """No later pass writes the script of settings that were refused or are applied, so it would stay old."""
+    """A candidate request waits until its apply script has been written successfully."""
     if refused:
         assert box.svc().firewall_configure(open_ports=_ssh("192.168.178.0/24")).ok
     asked = len(box.asked)
@@ -354,9 +360,42 @@ def test_the_script_follows_a_radio_that_comes_and_goes(quiet, answer):
         quiet.radios((R1, R2, R3))
         quiet.go(background=True)
         assert not _applied(quiet) and _script(quiet) == quiet.svc().firewall_candidate()
+        assert quiet.refusal() == ("too wide" if answer is _refuse else "")
         quiet.radios((R1, R2))
         quiet.go(background=True)
-    assert _applied(quiet) and _script(quiet) == quiet.svc().firewall_candidate()
+    assert _applied(quiet) and _script(quiet) == quiet.svc().firewall_candidate() and quiet.refusal() == ""
+
+
+def test_without_the_socket_a_pass_still_writes_the_script(quiet):
+    """A box whose apply command last ran with a helper of before the request socket."""
+    assert quiet.svc().firewall_render().ok
+    script = quiet.root / "config/files/firewall/firewall-apply.sh"
+    script.write_text(script.read_text().replace(fw.REQUEST_SOCKET_UNIT, "other.unit"))   # an older version's script
+    assert _script(quiet) == quiet.svc().firewall_candidate() and _line(quiet) == auto.OLD_SCRIPT
+    quiet.go(background=True)
+    assert _line(quiet) == "Run the apply command once, then LHPC applies changes itself."
+    for radios in ((R1, R2, R3), (R1, R2)):
+        quiet.radios(radios)
+        assert _line(quiet) == auto.OLD_SCRIPT
+        quiet.go(background=True)
+        assert _script(quiet) == quiet.svc().firewall_candidate()
+        assert _line(quiet) == "Run the apply command once, then LHPC applies changes itself."
+
+
+def test_the_line_names_the_apply_command_only_while_its_script_holds_the_settings(box, monkeypatch):
+    _asked_and_refused(box)
+    box.save(open_ports=_ssh("anywhere"))                                       # the applied settings again
+
+    def full(*args, **kwargs):
+        raise OSError("no space left")
+    _unverified(box)
+    with monkeypatch.context() as disk:
+        disk.setattr(sf, "_atomic_write_script", full)
+        box.go(background=True)
+    assert _script(box) != box.svc().firewall_candidate()
+    assert _line(box) == f"Not applied automatically: the live rules are not verified. {auto.OLD_SCRIPT}"
+    box.go(background=True)
+    assert _line(box) == "Not applied automatically: the live rules are not verified. Run the apply command."
 
 
 def _moved(box, *listening):
@@ -375,7 +414,7 @@ def _asked_and_refused(box):
     box.go()
 
 
-# What a pass finds, and whether it then asks the helper: every way out of a pass.
+# What a pass with a request socket, a lock and a buildable candidate finds, and how often it then asks the helper.
 PASSES = {
     "nothing owed": (lambda box: None, 0),
     "applied": (lambda box: box.radios((R1, R2, R3)), 1),
@@ -866,6 +905,7 @@ def _line(box):
 
 def test_the_page_says_who_applies_a_change(quiet):
     """Without the socket the command comes first; with it LHPC applies, and a refusal is said with its reason."""
+    quiet.go(background=True)
     assert _line(quiet).startswith("Run the apply command once")  # rule-10: the three cases differ in their first words
     with quiet.serving():
         assert _line(quiet) == "LHPC applies changes itself."
