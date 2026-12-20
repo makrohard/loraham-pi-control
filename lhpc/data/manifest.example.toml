@@ -2498,8 +2498,8 @@ main = "meshcom-qemu"
     # EXTERNAL_RADIO_HOST/PORT/PASSWORD are the firmware's build surface.
     # The setup step fetches from this remote (--src), and a repo test keeps the two identical.
     path = "src/MeshCom-Firmware"
-    pin_commit = "546716e6e33959c8cecee1f296cea207344253e6"
-    pin_tag = "v4.41a-2-g546716e"
+    pin_commit = "507e5999148cbbb58c13f8ed76716a1da5d86aae"
+    pin_tag = "v4.41a.12.19.PA"
     remote = "https://github.com/icssw-org/MeshCom-Firmware.git"
     branch = "dev"
 
@@ -2906,8 +2906,8 @@ main = "meshcore-node"
     # openhop_core — so what is known-working is the upstream revision itself.
     [stack.component.source]
     path = "src/openhop-core"
-    pin_commit = "95fd8f0aa719a648e5ad13fe009313530b8d6748"
-    pin_tag = "v1.1.4-1-g95fd8f0"
+    pin_commit = "9475888ee320771d071a5767d408c1c8db9d49e6"
+    pin_tag = "v1.1.4-67-g9475888"
     remote = "https://github.com/openhop-dev/openhop_core.git"
     branch = "dev"
 
@@ -3240,8 +3240,8 @@ main = "meshcore-node"
     path = "src/openhop-repeater"
     remote = "https://github.com/openhop-dev/openhop_repeater.git"
     branch = "dev"
-    pin_commit = "12e3569b8e0a8c7ba93cb290feabbe9f2aa40038"
-    pin_tag = "1.1.5-2-g12e3569"
+    pin_commit = "8f99be8f68399628d3e855ab0222fd943f501042"
+    pin_tag = "1.1.5-200-g8f99be8"
 
 [[stack]]
 id = "reticulum"
