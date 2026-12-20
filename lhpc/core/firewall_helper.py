@@ -1317,12 +1317,13 @@ def _let_in(model, port):
 
 def request_refusal(live, model, endpoints, ports):
     """Why an automatic request may not be applied ("" = it may): on an SSH port it never lets in less than the
-    live rules do, whatever rule lets it in, and no stack listener may name the port (22 always counts); nor does it block the DHCP client's ports."""
+    live rules do, whatever rule lets it in, and no stack listener may name the port (22 always counts). Nor may one
+    name a port of the box's DHCP client: if not these rules, the next ones could close it (a kept drop)."""
     if ports is None:
         return "the SSH port of this box could not be read"
+    listeners = endpoints + [r for r in model["rules"] if r["action"] == "drop"]      # closed now or by a later apply
     for port in sorted(ports | {22}):
-        if any(e.get("proto") == "tcp" and e.get("port") == port
-               for e in endpoints + [r for r in model["rules"] if r["action"] == "drop"]):
+        if any(e.get("proto") == "tcp" and e.get("port") == port for e in listeners):
             return f"it could close SSH (port {port}): a stack listener is, or was until now, set to that port"
         new = [(addr, ipaddress.ip_network(c)) for addr, c in _let_in(model, port)]
         for addr, c in _let_in(live, port):
@@ -1330,8 +1331,8 @@ def request_refusal(live, model, endpoints, ports):
             if not any(a in ("*", addr) and n.version == net.version and net.subnet_of(n) for a, n in new):
                 return f"it would close SSH (port {port}) for {c}"
     for port in (68, 546):                     # the drops stand before the rules that let the answers in
-        if any(r["action"] == "drop" and r.get("proto") == "udp" and r["port"] == port for r in model["rules"]):
-            return f"it would block the DHCP answers this box gets its address from (UDP port {port})"
+        if any(e.get("proto") == "udp" and e.get("port") == port for e in listeners):
+            return f"it could block the DHCP answers this box gets its address from (UDP port {port})"
     return ""
 
 

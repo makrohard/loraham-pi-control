@@ -249,9 +249,17 @@ def test_switching_on_again_with_ssh_not_open_to_anywhere_needs_sudo(box, ssh, w
 @pytest.mark.parametrize("family,port", [("ipv4", 68), ("ipv6", 546), ("dual", 68)])
 def test_a_request_does_not_block_the_boxs_own_dhcp(box, family, port):
     assert box.sudo(_rules()) == fh.EXIT_OK
-    _refused(box, f"it would block the DHCP answers this box gets its address from (UDP port {port})", box.ask,
+    _refused(box, f"it could block the DHCP answers this box gets its address from (UDP port {port})", box.ask,
              _rules(endpoints=[_ep(), _stack(port, proto="udp", family=family)]))
     assert box.ask(_rules(endpoints=[_ep(), _stack(port, family=family)]))[0] == fh.EXIT_OK       # TCP is no DHCP
+
+
+@pytest.mark.parametrize("state", [{"off": True}, {}], ids=["off", "on"])
+@pytest.mark.parametrize("port", [68, 546])
+def test_a_request_does_not_save_a_dhcp_port_the_next_apply_would_block(box, port, state):
+    assert box.sudo(_rules()) == fh.EXIT_OK
+    stack = _stack(port, proto="udp", family="dual", deny_default=False)    # no drop in these rules, one in the next
+    _refused(box, "it could block the DHCP answers", box.ask, _rules(endpoints=[_ep(), stack], **state))
 
 
 # --- who may ask, when, and in which form ---------------------------------------------------------------------
@@ -333,7 +341,7 @@ def test_no_text_with_a_tail_gets_into_the_rules_root_loads(box, tail):
 
 
 @pytest.mark.parametrize("net", ["192.168.178.0/255.255.255.0", "192.168.178.0/024", "10.0.0.0/08", "FD00::/8",
-                                 "0:0:0:0:0:0:0:1", "::ffff:a00:1", "1:2:3:4:5:6:1.2.3.4"])
+                                 "0:0:0:0:0:0:0:1", "::ffff:a00:1", "1:2:3:4:5:6:1.2.3.4", "10.1.2.3/8"])
 def test_a_network_nft_spells_another_way_is_refused_also_while_off(box, net):
     """Off puts no port into the rules, so nft would meet it first at the next On, the sudo command's too."""
     assert box.sudo(_rules()) == fh.EXIT_OK
