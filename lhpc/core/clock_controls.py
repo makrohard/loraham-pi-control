@@ -163,7 +163,9 @@ def _set(svc, row: str, value: str) -> ActionResult:
         # nginx refuses every client while its CRL is out of date. Checked after every tried set: one that timed out
         # may have set the clock all the same.
         crl = svc._crl_refresh()
-    back = _flip(svc, True) if why and was_on else ""
+    # The switch back waits for timedate1 5 s at most (its call 7 s), so the whole request stays within nginx's 60 s;
+    # after a timeout the answer says that the switch may still change.
+    back = _flip(svc, True, wait=5) if why and was_on else ""
     state = _switch_text(_switch(svc))
     if back:                                                 # a time daemon that is still ending reads as "on"
         state += f" Switching it on again failed: {back}. Reload the page in a moment: this may still change."
@@ -179,7 +181,7 @@ def _save(svc) -> str:
     shutdown). "" or what the answer adds."""
     if not svc._system.fs.exists("/usr/sbin/fake-hwclock"):
         return ""
-    res = svc._system.runner.run(["systemctl", "start", "--no-ask-password", deps.CLOCK_SAVE_UNIT], 10.0)
+    res = svc._system.runner.run(["systemctl", "start", "--no-ask-password", deps.CLOCK_SAVE_UNIT], 8.0)
     if res.timed_out:              # a start that timed out may have saved all the same
         what = "The saved time could not be confirmed (no answer in time)"
     elif res.returncode != 0:
@@ -190,9 +192,10 @@ def _save(svc) -> str:
             "Install or repair on the Time page again.")
 
 
-def _flip(svc, on: bool) -> str:
-    """`SetNTP`; after a switch-off wait until the time daemon has ended. "" or why the call failed."""
-    why = _call(svc, 15, "SetNTP", "bb", "true" if on else "false", "false")
+def _flip(svc, on: bool, wait: int = 15) -> str:
+    """`SetNTP`, waiting up to `wait` s for its answer; after a switch-off wait until the time daemon has ended. ""
+    or why the call failed."""
+    why = _call(svc, wait, "SetNTP", "bb", "true" if on else "false", "false")
     if not on:
         for _ in range(_STOP_WAIT_S):
             _forget(svc)

@@ -1,12 +1,13 @@
 """The Time page's two actions: the switch "Use NTP/GPS if available" and setting the clock from one row."""
 import datetime
+import inspect
 import os
 import subprocess
 import time
 
 import pytest
 
-from lhpc.core import clock_controls, deps, pki, reslock
+from lhpc.core import clock_controls, deps, gps, pki, reslock, webserver
 from lhpc.core.paths import Paths
 from lhpc.core.probes.backends import CommandResult, FakeSystem
 from lhpc.core.services import ControllerService
@@ -27,11 +28,13 @@ TIMEOUT = CommandResult(-15, "", "", timed_out=True)
 class Box:
     """A box whose system holds the clock and the switch: `busctl` acts on both, time passes only by `sleep` and by what
     a call takes. `ntp_answers` / `time_answers` / `save_answers`: what the next calls answer (the last one stays).
-    `order`: every busctl method, "systemctl" and "crl-refresh" in the order they came."""
+    `order`: every busctl method, "systemctl" and "crl-refresh" in the order they came; `asks`: the bound of each
+    pkcheck call (every right is granted)."""
 
     def __init__(self, tmp_path, monkeypatch, clock, on=True):
         clock.epoch = NOW
         self.clock, self.on, self.calls, self.order, self.saves, self.save_answers = clock, on, [], [], [], [OK]
+        self.asks = []
         self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, "current"
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
@@ -66,6 +69,9 @@ class Box:
     def run(self, argv, timeout, cwd=None, env=None):
         if argv[0] == "chronyc":
             return CommandResult(0, f"C0A8B201,{self.source},3,1790461010.9,0,0,0.001\n", "")
+        if argv[0] == "pkcheck":
+            self.asks.append(timeout)
+            return OK
         if argv[0] == "systemctl":
             self.order.append("systemctl")
             self.saves.append((argv, timeout))
@@ -312,6 +318,27 @@ def test_a_time_daemon_that_does_not_end_is_waited_for_five_seconds_only(box):
     assert b.set_to() == NOW + 5 and b.sent[-1] == ("SetNTP", "true")
 
 
+@pytest.mark.parametrize("set_answer", [TIMEOUT, OK])
+def test_a_set_ends_within_the_60_seconds_nginx_waits(box, monkeypatch, set_answer):
+    """The whole apply request, every wait at its bound: the route's rights check asks polkit again (its memo has
+    expired), the GNSS row reads gpsd for its whole budget, every call times out, the time daemon does not end, the
+    CRL check takes its nginx reload's bound. A failed set (switch back on) and a set that worked (with the save) stay
+    within the 60 s nginx waits."""
+    b = box()
+    b.fake.paths.update({FHC, UNIT, "/usr/bin/pkcheck"})
+    monkeypatch.setattr(ControllerService, "gps_monitor", lambda s: _gps())
+    b.chrony_ends_after = 60.0
+    b.time_answers, b.ntp_answers, b.save_answers = [set_answer], [OK, TIMEOUT], [TIMEOUT]
+    start = b.clock.now
+    assert b.svc.clock_supported()                                      # the route's check (app.py, clock_action)
+    b.svc.clock_use("gnss", apply=True)
+    gpsd = inspect.signature(gps.gpsd_snapshot).parameters["timeout"].default
+    waits = [*b.asks, gpsd, *(t for _a, t in b.calls + b.saves), b.clock.now - start, webserver._NGINX_VALIDATE_TIMEOUT_S]
+    assert len(b.asks) == len(clock_controls.ACTIONS) and b.order[-1] == (
+        "SetNTP" if set_answer is TIMEOUT else "crl-refresh"), b.order
+    assert sum(waits) <= 60, waits
+
+
 def test_a_switch_that_was_off_stays_off_after_a_failed_set(box):
     b = box(on=False)
     b.time_answers = [REFUSED]
@@ -424,7 +451,7 @@ def test_a_set_saves_the_clock_for_fake_hwclock_before_the_crl_check(box):
     b.fake.paths.add(FHC)
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
     assert res.ok and "saved time" not in res.summary, res.summary
-    assert b.saves == [(["systemctl", "start", "--no-ask-password", "lhpc-clock-save.service"], 10.0)]
+    assert b.saves == [(["systemctl", "start", "--no-ask-password", "lhpc-clock-save.service"], 8.0)]
     assert b.order == ["SetNTP", "SetTime", "systemctl", "crl-refresh"]
 
 
