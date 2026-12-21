@@ -316,3 +316,36 @@ def test_a_repair_cut_at_any_write_stays_recorded_and_the_next_one_finishes(unit
     assert svc.self_update_repair_integration(restart=False).ok
     assert svc.self_update_incomplete() == ("", "") and svc.self_update_status()["last_apply"]["ok"] is True
     assert set(svc.updater_integration()["per_unit"].values()) == {"ok"}
+
+
+def test_a_repair_stopped_in_any_check_of_the_units_stays_recorded(unit_box, monkeypatch):
+    """Ctrl-C in each check the repair makes of the units it wrote (which file systemd loaded, the checkout's own
+    check), one run each: the record stays byte for byte, the line about the failed run stays, and the next repair
+    finishes."""
+    svc, _fake, _ud = unit_box()
+    runner, checks, stop = svc._system.runner, [], [0]
+
+    def counted(real):
+        def run(argv, *a, **k):
+            if "FragmentPath" in argv or "verify-set" in argv:
+                checks.append(argv)
+                if len(checks) == stop[0]:
+                    raise KeyboardInterrupt
+            return real(argv, *a, **k)
+        return run
+    monkeypatch.setattr(runner, "run", counted(runner.run))
+    monkeypatch.setattr(selfupdate, "run_within", counted(selfupdate.run_within))
+    assert svc.self_update_repair_integration(restart=False).ok
+    count = len(checks)
+    assert count >= len(U.ALL_UNITS), checks
+    for n in range(1, count + 1):
+        assert svc._incomplete_mark("units-stale", "the unit refresh has not finished") == ""
+        _button_run(svc)
+        record = svc._paths.under("state", "selfupdate.incomplete").read_bytes()
+        checks[:], stop[0] = [], n
+        with pytest.raises(KeyboardInterrupt):
+            svc.self_update_repair_integration(restart=False)
+        assert svc._paths.under("state", "selfupdate.incomplete").read_bytes() == record, n
+        assert svc.self_update_status()["last_apply"]["ok"] is False, n
+        stop[0] = 0
+        assert svc.self_update_repair_integration(restart=False).ok and svc.self_update_incomplete() == ("", ""), n
