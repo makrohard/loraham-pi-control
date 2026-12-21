@@ -91,6 +91,9 @@ def _applying_routes():
 
 
 def test_every_form_that_can_apply_or_reload_shows_that_it_works():
+    """A whole-console invariant no driven path can prove for every form, so it reads the routes' and the service's
+    source (tests/README.md rule 1, exception). Its behavioural twin:
+    test_a_switched_radio_shows_that_it_works_and_takes_no_second_click (testlab/tests/browser/test_hardware_page.py)."""
     routes = _applying_routes()
     assert {"webserver_configure", "webserver_reset", "stack_web_configure", "stack_webs_configure", "webserver_cert"} <= routes
     seen, plain = set(), []
