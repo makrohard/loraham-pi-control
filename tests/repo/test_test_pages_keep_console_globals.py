@@ -16,7 +16,8 @@ ASSIGN = re.compile(r"\bwindow\.([A-Za-z_$][\w$]*)\s*=(?!=)")
 
 
 def _assigned(paths):
-    return {(name, str(p.relative_to(repo_paths.REPO))) for p in paths for name in ASSIGN.findall(p.read_text())}
+    return {(name, str(p.relative_to(repo_paths.REPO)))
+            for p in paths for name in ASSIGN.findall(p.read_text(encoding="utf-8"))}
 
 
 def test_console_globals_are_found():
