@@ -352,6 +352,7 @@ _EMPTY = {"ok": False, "error": "", "state": "unavailable", "devices": [], "devi
 
 
 def test_an_early_answer_keeps_its_own_state_and_error_through_the_monitor(tmp_path, fake_gpsd):
+    """A control: green on the parent, red when gpsd_snapshot's first dict lacks the key."""
     srv = fake_gpsd(json_lines=[VERSION, DEV_NONE])
     m = _svc(tmp_path, source="gpsd", host="127.0.0.1", port=srv.port).gps_monitor()
     assert m["state"] == "no-device" and m["error"] == ""

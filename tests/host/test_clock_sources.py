@@ -63,5 +63,6 @@ def test_the_receivers_time_counts_only_with_a_fix_and_a_date(gps, expect):
 
 @pytest.mark.parametrize("age, expect", [(1.2, 1797779822.2), (None, 1797779821.0), ("1.2", 1797779821.0)])
 def test_the_receivers_time_is_counted_on_by_its_age_only_when_that_is_a_number(age, expect):
+    """The `None` and `"1.2"` rows are controls: green on the parent too (no age is added for them)."""
     gps = {"state": "3d", "time": "2026-12-20T15:17:01.000Z", "time_has_date": True, "time_age": age}
     assert clock_sources.gnss_epoch(gps) == pytest.approx(expect, abs=1e-6)

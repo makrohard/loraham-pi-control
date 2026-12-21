@@ -47,7 +47,7 @@
     var fix = d && (d.state === "2d" || d.state === "3d");
     var ms = fix && d.time_has_date ? Date.parse(String(d.time).replace(" ", "T").replace(/Z?$/, "Z")) : NaN;
     var pill = row.querySelector('[data-src="gnss"] [data-state]');       // none while GNSS is in use
-    if (isFinite(ms)) ahead.gnss = ms - Date.now();
+    if (isFinite(ms)) ahead.gnss = ms + 1000 * (typeof d.time_age === "number" ? d.time_age : 0) - Date.now();
     else { delete ahead.gnss; cell("gnss").textContent = ""; }
     draw();
     if (pill) pill.textContent = isFinite(ms) ? "available" : fix ? "no date" : (d && d.label) || "not known";

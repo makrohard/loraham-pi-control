@@ -8,8 +8,8 @@ PAGE = "/stacks/controller/menu/time-row"
 SAVED = {"/etc/fake-hwclock.data": "2026-10-08 17:17:01\n"}
 
 
-def _gps(state="3d", label="3D fix", at="2026-07-01T12:00:00.000Z", dated=True):
-    return {"state": state, "label": label, "time": at, "time_has_date": dated}
+def _gps(state="3d", label="3D fix", at="2026-07-01T12:00:00.000Z", dated=True, age=None):
+    return {"state": state, "label": label, "time": at, "time_has_date": dated, "time_age": age}
 
 
 @pytest.fixture
@@ -76,6 +76,13 @@ def test_the_gnss_row_shows_the_receivers_time_and_drops_it_with_the_fix(panel):
         api["/api/gps"] = _gps()
         page.clock.run_for(10_000)
         _wait_state(page, "gnss", "available")
+
+
+def test_the_gnss_row_counts_the_receivers_time_on_by_its_age(panel):
+    page, _api = panel(_gps(age=2.2))
+    _wait_state(page, "gnss", "available")
+    page.clock.run_for(1000)
+    assert _time(page, "gnss") == "Wed 01 Jul 2026, 14:00:03"         # 12:00:00, 2.2 s old when read, 1 s later
 
 
 def test_a_failed_request_clears_the_gnss_row_and_the_next_one_fills_it_again(panel):
