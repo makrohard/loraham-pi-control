@@ -154,7 +154,7 @@ def _set(svc, row: str, value: str) -> ActionResult:
     if why := _refusal(svc, row, at):
         return ActionResult(False, why)
     was_on = _switch(svc) == "on"
-    why = _flip(svc, False) if was_on else ""
+    why = off = _flip(svc, False) if was_on else ""
     crl = saved = ""
     if not why:
         usec = round((at + time.monotonic() - read) * 1e6)
@@ -165,7 +165,7 @@ def _set(svc, row: str, value: str) -> ActionResult:
         crl = svc._crl_refresh()
     # The switch back waits for timedate1 7 s at most (its call 9 s), so the configured waits fit within nginx's 60 s;
     # after a timeout the answer says that the switch may still change.
-    back = _flip(svc, True, wait=7) if why and was_on else ""
+    back = _flip(svc, True, wait=7) if why and was_on and off not in _REFUSED else ""
     state = _switch_text(_switch(svc))
     if back:                                                 # a time daemon that is still ending reads as "on"
         state += f" Switching it on failed: {back}. Reload the page in a moment: this may still change."
@@ -193,16 +193,21 @@ def _save(svc) -> str:
 
 
 def _flip(svc, on: bool, wait: int = 15) -> str:
-    """`SetNTP`, waiting up to `wait` s for its answer; after a switch-off wait until the time daemon has ended. ""
-    or why the call failed."""
+    """`SetNTP`, waiting up to `wait` s for its answer; after a switch-off that was not refused, wait up to
+    `_STOP_WAIT_S` s for the time daemon to end. "" or why the call failed."""
     why = _call(svc, wait, "SetNTP", "bb", "true" if on else "false", "false")
-    if not on:
+    if not on and why not in _REFUSED:
         for _ in range(_STOP_WAIT_S):
             _forget(svc)
             if not svc._time_daemons(svc._system.fs):
                 break
             time.sleep(1)
     return why
+
+
+# timedated's answer when polkit wants a password, which `_call` never allows; it asks polkit before it acts, so
+# nothing changed.
+_REFUSED = ("Interactive authentication required",)
 
 
 def _call(svc, timeout: int, method: str, signature: str, *args: str) -> str:

@@ -23,6 +23,9 @@ BUS = ["busctl", "--allow-interactive-authorization=no", "--timeout={}", "call",
        "/org/freedesktop/timedate1", "org.freedesktop.timedate1"]
 OK, REFUSED = CommandResult(0, "", ""), CommandResult(1, "", "Call failed: Access denied\n")
 TIMEOUT = CommandResult(-15, "", "", timed_out=True)
+ASKED = CommandResult(1, "", "Call failed: Interactive authentication required.\n")   # polkit wants a password
+BUS_TIMEOUT = CommandResult(1, "", "Call failed: Connection timed out\n")            # busctl's own --timeout
+LONGER = CommandResult(1, "", "Call failed: Interactive authentication required for this call.\n")   # not that text
 
 
 class Box:
@@ -291,7 +294,7 @@ def test_a_time_by_hand_is_in_the_boxs_zone(box, monkeypatch):
 
 # --- failures ------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("answer", [REFUSED, TIMEOUT])
+@pytest.mark.parametrize("answer", [REFUSED, TIMEOUT, ASKED])
 def test_a_failed_set_turns_the_switch_back_on_and_is_not_tried_again(box, answer):
     b = box()
     b.time_answers = [answer]
@@ -301,13 +304,25 @@ def test_a_failed_set_turns_the_switch_back_on_and_is_not_tried_again(box, answe
     assert b.repairs == 1 and res.data["crl"] == "current"          # a tried set is followed by the CRL check
 
 
-@pytest.mark.parametrize("answer, said", [(REFUSED, "Access denied"), (TIMEOUT, "no answer in time")])
-def test_a_failed_switch_off_sets_nothing_and_turns_the_switch_on(box, answer, said):
+def test_a_refused_switch_off_sets_nothing_waits_for_nothing_and_switches_nothing_back(box):
+    b = box()
+    b.ntp_answers = [ASKED, OK]
+    start = b.clock.now
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert not res.ok and "Interactive authentication required" in res.summary and "is on" in res.summary
+    assert b.sent == [("SetNTP", "false")] and b.clock.now == start
+    assert "Switching it on" not in res.summary
+
+
+@pytest.mark.parametrize("answer, said", [(REFUSED, "Access denied"), (TIMEOUT, "no answer in time"),
+                                          (BUS_TIMEOUT, "Connection timed out"), (LONGER, "for this call")])
+def test_a_switch_off_that_may_have_acted_sets_nothing_and_turns_the_switch_on(box, answer, said):
     b = box()
     b.ntp_answers = [answer, OK]
+    start = b.clock.now
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
     assert not res.ok and said in res.summary and "is on" in res.summary
-    assert b.sent == [("SetNTP", "false"), ("SetNTP", "true")]
+    assert b.sent == [("SetNTP", "false"), ("SetNTP", "true")] and b.clock.now - start == 5
 
 
 def test_a_time_daemon_that_does_not_end_is_waited_for_five_seconds_only(box):
@@ -417,6 +432,15 @@ def test_a_failed_switch_tells_what_it_reads_and_why(box, on):
     b.ntp_answers = [REFUSED]
     res = b.svc.clock_sync(on)
     assert not res.ok and "is on" in res.summary and "Access denied" in res.summary
+
+
+def test_a_refused_switch_off_answers_at_once(box):
+    b = box()
+    b.ntp_answers = [ASKED]
+    start = b.clock.now
+    res = b.svc.clock_sync(False)
+    assert not res.ok and "is on" in res.summary and "Interactive authentication required" in res.summary
+    assert b.clock.now == start
 
 
 def test_a_switch_off_is_not_called_done_while_the_time_daemon_still_ends(box):
