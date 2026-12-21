@@ -628,8 +628,7 @@ class SelfUpdateOpsMixin:
             # Only now is the update finished: `venv-unsynced` stays recorded until the units are refreshed
             # too, so an interruption in between leaves a record the next `--apply` resumes from (`_resumes_sync`).
             # `units-stale` is not cleared here: only a successful repair does that.
-            if (err := self._incomplete_clear("venv-unsynced")):
-                res = self._uncleared(res, "venv-unsynced", err)
+            res = self._incomplete_clear(res, "venv-unsynced")
         return res
 
     def _with_stack_updates(self, res: ActionResult) -> ActionResult:
@@ -1583,12 +1582,11 @@ class SelfUpdateOpsMixin:
             with self._admission_guard("unit-repair"):         # as every writer of the record: one at a time
                 res = self._repair_integration_steps(restart=restart)
                 if res.ok:
-                    if (err := self._incomplete_clear("units-stale")):
-                        res = self._uncleared(res, "units-stale", err)
-                    elif (state := self.self_update_incomplete())[0]:
-                        res = _dc.replace(res, summary=(
-                            f"{res.summary} Still recorded, not cleared by this repair — {state[0]}: {state[1]}. "
-                            f"Resolve it with: {self._incomplete_remedy(state[0])}"))
+                    res = self._incomplete_clear(res, "units-stale")
+                if res.ok and (state := self.self_update_incomplete())[0]:
+                    res = _dc.replace(res, summary=(
+                        f"{res.summary} Still recorded, not cleared by this repair — {state[0]}: {state[1]}. "
+                        f"Resolve it with: {self._incomplete_remedy(state[0])}"))
             return res
         except AdmissionRefused as refused:
             return admission_refusal(refused)
@@ -1666,31 +1664,30 @@ class SelfUpdateOpsMixin:
         except (OSError, PathContainmentError, ValueError) as exc:
             return f"{type(exc).__name__}: {' '.join(str(exc).split())}"
 
-    def _incomplete_clear(self, state: str) -> str:
-        """Clear the record when it names `state` (a later step's success clears only its own):
-        "" when cleared, not recorded or another state's, else the cause (also a record it cannot
-        read) — the record remains, so the step that asked has not finished (`_uncleared`)."""
-        from . import runtime_fs
+    def _incomplete_clear(self, res: ActionResult, state: str) -> ActionResult:
+        """`res` once the record is removed, absent or another state's (a later step's success clears only its own).
+        Otherwise the record stays and `res` becomes recovery-required: a record it cannot read is kept for a check
+        (its state is unknown); a record of `state` it cannot remove is named to remove by hand."""
+        import dataclasses as _dc
+
+        from . import runtime_fs, updater_units
+        path = self._paths.runtime_root.joinpath(*updater_units.SELFUPDATE_INCOMPLETE_REL)    # named, not resolved
         try:
             if self.self_update_incomplete(strict=True)[0] != state:
-                return ""
-            runtime_fs.unlink(self._paths, self._incomplete_path())
+                return res
         except (OSError, PathContainmentError, ValueError) as exc:
-            return f"{type(exc).__name__}: {' '.join(str(exc).split())}"
-        return ""
-
-    def _uncleared(self, res: ActionResult, state: str, cause: str) -> ActionResult:
-        """The result of a step that succeeded but could not remove its state record: not a
-        success — `status` keeps showing `state`, so the operator removes the record by hand."""
-        import dataclasses as _dc
-        path = self._incomplete_path()
-        return _dc.replace(
-            res, ok=False, next_commands=[],
-            summary=(f"recovery-required: {res.summary} — but its state record could not be "
-                     f"removed ({cause}); `lhpc status` still shows {state}"),
-            details=[*res.details, f"  nothing to run here — remove {path} by hand, then "
-                                   "`lhpc status` shows the update as finished"],
-            data={**res.data, "record_not_cleared": True})
+            why = f"could not be read ({type(exc).__name__}: {' '.join(str(exc).split())}); it was kept"
+            then = f"  make {path} readable again, then `lhpc status` names what to run"
+        else:
+            try:
+                runtime_fs.unlink(self._paths, self._incomplete_path())
+                return res
+            except (OSError, PathContainmentError, ValueError) as exc:
+                why = (f"could not be removed ({type(exc).__name__}: {' '.join(str(exc).split())}); `lhpc status` "
+                       f"still shows {state}")
+                then = f"  nothing to run here — remove {path} by hand, then `lhpc status` shows the update as finished"
+        return _dc.replace(res, ok=False, next_commands=[], summary=f"recovery-required: {res.summary} — but its state "
+                           f"record {why}", details=[*res.details, then], data={**res.data, "record_not_cleared": True})
 
     def _incomplete_outcome(self, res: ActionResult, state: str,
                             what: str) -> tuple[str, list, dict]:

@@ -926,13 +926,16 @@ def test_a_record_with_an_unhashable_state_is_recovery_required(op_svc, monkeypa
     assert any("recovery-required" in d for d in svc.status().details)
 
 
-@pytest.mark.parametrize("fault, says", [("unlink", "Read-only file system"), ("read", "Input/output error")],
-                         ids=["removal refused", "the clear cannot read it"])
-@pytest.mark.parametrize("path", ["apply", "repair"])
-def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, path, fault, says):
+@pytest.mark.parametrize("path, fault, state", [
+    ("apply", "unlink", "venv-unsynced"), ("apply", "read", "venv-unsynced"), ("repair", "unlink", "units-stale"),
+    ("repair", "read", "units-stale"), ("repair", "read", "venv-unsynced")],
+    ids=["apply, removal refused", "apply, cannot read", "repair, removal refused", "repair, cannot read",
+         "repair, cannot read another state"])
+def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, path, fault, state):
     """A step that succeeded but could not remove its state record, or could not read it to see whose it is, has not
-    finished: `status` still shows the state. The result is recovery-required and names the record to remove by
-    hand — never ok while the record remains."""
+    finished: the record stays byte for byte and the result is recovery-required, never ok. A record of its own state
+    that cannot be removed is named to remove by hand; one it cannot read is not (it may hold another step's state):
+    it is to be made readable, and `status` then names its own remedy."""
     import json
     from lhpc.core import runtime_fs
     from lhpc.core.probes.backends import CommandResult as CR
@@ -946,8 +949,8 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
                         lambda self, *, restart=True: ActionResult(True, "repaired"))
     rec = svc._incomplete_path()
     rec.parent.mkdir(parents=True, exist_ok=True)
-    state = "venv-unsynced" if path == "apply" else "units-stale"      # each step clears its own
-    rec.write_text(json.dumps({"state": state, "detail": "x"}))
+    rec.write_text(json.dumps({"state": state, "detail": "x"}))      # each step clears its own
+    kept = rec.read_bytes()
     name = {"unlink": "unlink", "read": "read_text_regular"}[fault]
     real, real_clear, fired = getattr(runtime_fs, name), svc._incomplete_clear, []
 
@@ -957,16 +960,22 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
             raise OSError(30, "Read-only file system") if fault == "unlink" else OSError(5, "Input/output error")
         return real(paths, p, *a, **kw)
 
-    def clear(state):                                     # the fault hits only the clear's own reads and removal
+    def clear(*args):                                     # the fault hits only the clear's own reads and removal
         with monkeypatch.context() as m:
             m.setattr(runtime_fs, name, refused)
-            return real_clear(state)
+            return real_clear(*args)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     r = (svc.self_update_apply_operator() if path == "apply"
          else svc.self_update_repair_integration(restart=False))
     assert fired and r.ok is False and r.summary.startswith("recovery-required:"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
-    assert says in r.summary and str(rec) in " ".join(r.details), r
+    said = " ".join(r.details)
+    assert str(rec) in said and rec.read_bytes() == kept, r
+    if fault == "unlink":
+        assert "Read-only file system" in r.summary and "by hand" in said, r
+    else:
+        assert "Input/output error" in r.summary and "by hand" not in said and "readable" in said, r
     assert svc.self_update_incomplete()[0] == state
+    assert any(f"resolve it with: {svc._incomplete_remedy(state)}" in d for d in svc.status().details)
 
 
 def test_the_repair_does_not_clear_venv_unsynced(op_svc, monkeypatch):

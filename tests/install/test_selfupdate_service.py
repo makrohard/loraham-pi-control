@@ -1190,12 +1190,12 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
     monkeypatch.delenv("INVOCATION_ID")
     records, real_clear, competitor = _records(svc), svc._incomplete_clear, []
 
-    def clear(state):
+    def clear(*args):
         shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
         shell.start()
         shell.join(30)
         assert competitor and _records(svc) == records
-        return real_clear(state)
+        return real_clear(*args)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     if route == "hidden command":
         assert units_repair(svc)[0] == 0
@@ -1330,10 +1330,10 @@ def test_no_route_reports_a_repair_whose_clear_cannot_read_the_record(after_the_
             raise OSError(5, "Input/output error")
         return real_read(paths, p, *a, **kw)
 
-    def clear(state):                                     # the fault hits only the clear's own read
+    def clear(*args):                                     # the fault hits only the clear's own read
         with monkeypatch.context() as m:
             m.setattr(runtime_fs, "read_text_regular", eio)
-            return real_clear(state)
+            return real_clear(*args)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     records = _records(svc)
     if route == "shell":
@@ -1352,6 +1352,21 @@ def test_no_route_reports_a_repair_whose_clear_cannot_read_the_record(after_the_
     monkeypatch.setattr(svc, "_incomplete_clear", real_clear)
     capsys.readouterr()
     assert svc.self_update_repair_integration(restart=False).ok and svc.self_update_incomplete() == ("", "")
+
+
+def test_a_record_that_points_out_of_the_root_is_no_repaired_state(unit_box, tmp_path_factory):
+    """The state record is a link to a file outside the runtime root: the shared repair's units are written, but its
+    clear cannot read the record, so the result is recovery-required, never a finished repair, and the link and its
+    file stay as they are."""
+    svc, _fake, _ud = unit_box()
+    rec = svc._incomplete_path()
+    outside, before = tmp_path_factory.mktemp("outside") / "selfupdate.incomplete", rec.read_bytes()
+    outside.write_bytes(before)
+    rec.unlink()
+    rec.symlink_to(outside)
+    res = svc.self_update_repair_integration(restart=False)
+    assert res.ok is False and res.summary.startswith("recovery-required: ") and "could not be read" in res.summary
+    assert rec.is_symlink() and rec.readlink() == outside and outside.read_bytes() == before, res.summary
 
 
 def _admission_free(paths):
