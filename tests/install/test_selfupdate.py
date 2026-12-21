@@ -973,9 +973,11 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
     if fault == "unlink":
         assert "Read-only file system" in r.summary and "by hand" in said, r
     else:
-        assert "Input/output error" in r.summary and "by hand" not in said and "readable" in said, r
+        assert "Input/output error" in r.summary and "readable" in said, r
+        assert "remove" not in f"{r.summary} {said}", r          # it may hold another step's state
     assert svc.self_update_incomplete()[0] == state
-    assert any(f"resolve it with: {svc._incomplete_remedy(state)}" in d for d in svc.status().details)
+    own = {"venv-unsynced": "lhpc self-update --apply", "units-stale": "lhpc self-update --repair-integration"}[state]
+    assert any(f"resolve it with: {own}" in d for d in svc.status().details)
 
 
 def test_the_repair_does_not_clear_venv_unsynced(op_svc, monkeypatch):
