@@ -7,7 +7,6 @@ Known gaps reviewed and left for a later change.
 - [SX1262 on 868 — not run on hardware](#sx1262-on-868--not-run-on-hardware)
 - [On-air coverage](#on-air-coverage)
 - [Independent review](#independent-review)
-- [Contract gaps](#contract-gaps)
 - [Safety invariant IDs](#safety-invariant-ids)
 - [No `--live` interface](#no---live-interface)
 - [Gates that still fetch at test time](#gates-that-still-fetch-at-test-time)
@@ -33,14 +32,6 @@ proven about range. Never exercised:
 
 Nobody outside the project has reviewed the [safety model](architecture.md#safety-model); the
 tests named next to each guarantee are the only evidence.
-
-## Contract gaps
-
-Promises whose widest-seam case is missing — the next test-quality pass ([markers](../tests/README.md#markers)):
-
-1. no render/CSRF sweep of the route table in lhpc's own suite (`tests/web/test_web.py` sweeps it
-   for systemd calls only); that sweep is the lab's `test_http_smoke.py`
-   ([testlab](testlab.md#running-the-verification-lanes)).
 
 ## Safety invariant IDs
 
