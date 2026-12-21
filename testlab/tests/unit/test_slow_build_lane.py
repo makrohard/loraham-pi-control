@@ -331,7 +331,7 @@ def test_the_helper_runtime_has_the_units_its_verification_requires(tmp_path):
     assert env["HOME"] == str(tmp_path / "home") and env["LHPC_RUNTIME_ROOT"] == str(root)
     before = _verify_set(root, env)
     assert before.returncode == 1 and "lhpc-boot-restore.service: missing" in before.stdout
-    kinds = lane._install_units(Path(sys.executable), root, env)
+    kinds, _source = lane._install_units(Path(sys.executable), root, env)
     from lhpc.core import updater_units
     assert tuple(kinds) == updater_units.ALL_UNITS
     after = _verify_set(root, env)

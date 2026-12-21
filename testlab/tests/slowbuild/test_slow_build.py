@@ -450,25 +450,38 @@ def _box_env(root: Path, home: Path) -> dict:
     return {**lab_env(root), "HOME": str(home), "XDG_CACHE_HOME": cache}
 
 
-def _install_units(python: Path, root: Path, env: dict) -> list[str]:
+def _install_units(python: Path, root: Path, env: dict) -> tuple[list[str], str]:
     """The managed systemd units of a box, installed the way install.sh installs them: each unit
     of the installed release's `updater_units.ALL_UNITS`, rendered by that release's own
     `python -m lhpc.core.updater_units render <kind> <root> <checkout> <venv>` into
     $HOME/.config/systemd/user. No `systemctl --user` (the container has no user manager): the
     helper never calls it either — it is sandboxed and, after the update, only VERIFIES these
-    files (`updater_units verify-set`, file reads), which is what the lane must exercise."""
+    files (`updater_units verify-set`, file reads), which is what the lane must exercise. Returns the units and the
+    file of the `updater_units` that rendered them."""
     def py(*args: str) -> str:
-        return subprocess.run([str(python), *args], env=env, capture_output=True, text=True,
+        # cwd=root: `python -c` puts the cwd first on sys.path, and the lane's cwd is THIS commit's checkout.
+        return subprocess.run([str(python), *args], env=env, cwd=str(root), capture_output=True, text=True,
                               check=True, timeout=600).stdout
-    kinds, (r, checkout, venv) = json.loads(py(
+    kinds, (r, checkout, venv), source = json.loads(py(
         "-c", "import json, sys; from lhpc.core import updater_units as u; "
-        "print(json.dumps([u.ALL_UNITS, u.deployment_paths(sys.argv[1])]))", str(root)))
+        "print(json.dumps([u.ALL_UNITS, u.deployment_paths(sys.argv[1]), u.__file__]))", str(root)))
     unit_dir = Path(env["HOME"]) / ".config" / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     for kind in kinds:
         (unit_dir / kind).write_text(py("-m", "lhpc.core.updater_units", "render", kind, r,
                                         checkout, venv))
-    return kinds
+    return kinds, source
+
+
+def _assert_prev_units(prev: str, env: dict) -> None:
+    """Each installed unit is `prev`'s own: its `deploy/<unit>` read from the tag (the render for the default root
+    `%h/loraham-pi-control`, that root replaced by this box's). No import, so it cannot repeat the installer's."""
+    root = env["LHPC_RUNTIME_ROOT"]
+    unit_dir = Path(env["HOME"]) / ".config" / "systemd" / "user"
+    for unit in sorted(unit_dir.iterdir()):
+        want = subprocess.run(["git", "-C", str(REPO), "show", f"{prev}:deploy/{unit.name}"], check=True,
+                              capture_output=True, text=True, timeout=600).stdout
+        assert unit.read_text() == want.replace("%h/loraham-pi-control", root), f"{unit.name} is not {prev}'s"
 
 
 def _prev_tag() -> str:
@@ -533,6 +546,7 @@ def test_slow_build_selfupdate(tmp_path):
     cand = _git("-C", str(REPO), "rev-parse", "HEAD")
     prev = _prev_tag()
     root, env, co, venv = _box_at(tmp_path, prev, cand)
+    _assert_prev_units(prev, env)
     (root / "state" / "selfupdate.request").write_text("normal\n")
     seconds, out = _helper(venv / "bin" / "lhpc", env)
     assert _git("-C", str(co), "rev-parse", "HEAD") == cand, f"{prev} was not updated to {cand}"
@@ -576,8 +590,11 @@ def _box_at(tmp_path: Path, prev: str, cand: str) -> tuple[Path, dict, Path, Pat
     pip = [str(venv / "bin" / "python"), "-m", "pip", "install", "-q"]
     for target in (co, co / "testlab"):          # release-1 and its own lab provider
         subprocess.run([*pip, "-e", str(target)], check=True, timeout=HARNESS_S)
-    _install_units(venv / "bin" / "python", root, env)
-    _release1_overlay(venv / "bin" / "python", root, env)
+    # The release's own package first: a local lab lane's PYTHONPATH names THIS commit's checkout (tests/README.md G3).
+    prev_env = {**env, "PYTHONPATH": str(co)}
+    _kinds, source = _install_units(venv / "bin" / "python", root, prev_env)
+    assert Path(source).is_relative_to(co), f"the units were rendered by {source}, not by {prev} at {co}"
+    _release1_overlay(venv / "bin" / "python", root, prev_env)
     if WHEELS:
         env = _offline(_local_pip(env, tmp_path / "pipconf"))
     return root, env, co, venv
