@@ -827,7 +827,8 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
         started.append([str(x) for x in argv])
         done = real_run(argv, *a, **k)
         if "_units-repair" in started[-1]:                    # the update still holds admission after its child
-            after.append(_admission_free(env["paths"]))
+            after.append((_admission_free(env["paths"]),
+                          (reslock.read_owner(env["paths"], "controller-task-admission") or {}).get("operation")))
         return done
     monkeypatch.setattr(subprocess, "run", run)
     gitrepo.upstream_commit(env["up"])
@@ -836,7 +837,7 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     repairs = [a for a in started if "_units-repair" in a]          # under the update's admission, inherited
     assert len(repairs) == 1 and repairs[0][:7] == [sys.executable, "-m", "lhpc", "_units-repair", "--root", root,
                                                     "--lock-fd"], repairs
-    assert after == [False]
+    assert after == [(False, "self-update-operator")]
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
     calls = log.read_text().splitlines()
@@ -1252,8 +1253,9 @@ def _admission_free(paths):
 def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_parent_is_gone(after_the_button,
                                                                                           units_repair, monkeypatch):
     """The shell update's own repair holds admission through the descriptor it inherited. Its parent killed (the
-    descriptor closes, nothing unlocks): the lock stays with the repair, so an update started meanwhile is refused;
-    the repair never unlocks it either, and it is free once the last descriptor closes."""
+    descriptor closes, nothing unlocks): the lock stays with the repair, and an update started meanwhile is refused
+    with the repair named as the holder; the repair never unlocks it either, and it is free once the last descriptor
+    closes."""
     import fcntl
     import os
     import threading
@@ -1262,10 +1264,11 @@ def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_pare
     monkeypatch.delenv("INVOCATION_ID")
     parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(parent, fcntl.LOCK_EX)                    # the shell update holds admission
-    child, real, competitor = os.dup(parent), svc._repair_integration_steps, []
+    child, real, competitor, owner = os.dup(parent), svc._repair_integration_steps, [], []
 
     def steps(**kw):
         os.close(parent)                                  # the parent is killed in the middle of its repair
+        owner.append(reslock.read_owner(svc._paths, svc.ADMISSION_KEY))
         shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
         shell.start()
         shell.join(30)
@@ -1275,25 +1278,37 @@ def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_pare
         code, out = units_repair(svc, "--lock-fd", str(child))
         assert code == 0 and svc.self_update_incomplete() == ("", ""), out
         assert not competitor[0].ok and competitor[0].data.get("contended"), competitor[0].summary
+        assert "unit-repair" in competitor[0].summary and owner[0]["pid"] == os.getpid(), (competitor[0].summary, owner)
         assert not _admission_free(svc._paths)            # the repair let nothing go
+        assert reslock.read_owner(svc._paths, svc.ADMISSION_KEY) is None   # the record before it: none
     finally:
         os.close(child)
     assert _admission_free(svc._paths)
 
 
-@pytest.mark.parametrize("given", ["fresh", "other file", "closed", "fresh, lock free"])
+@pytest.mark.parametrize("given", ["fresh", "other file", "closed", "fresh, lock free", "fresh, freed at the check"])
 def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_button, units_repair, monkeypatch,
                                                                      tmp_path, given):
     """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other while another task
-    holds admission: busy, nothing repaired. While nobody holds admission, the plain admission runs with every gate:
-    a pending shutdown refuses it."""
+    holds admission: busy, nothing repaired. While nobody holds admission, also when its holder lets it go just before
+    the check, the plain admission runs with every gate: a pending shutdown refuses it."""
     import contextlib
+    import fcntl
     import os
     svc, fake, ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
-    free = given == "fresh, lock free"
+    free = given.startswith("fresh, ")
     if free:
         monkeypatch.setattr(svc, "_power_pending_blocked", lambda: ("a shutdown is pending", "power-pending"))
+    if given == "fresh, freed at the check":
+        holder = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(holder, fcntl.LOCK_EX)                # another process holds it, and lets it go at the check
+        real = reslock.owns
+
+        def owns(*a):
+            os.close(holder)
+            return real(*a)
+        monkeypatch.setattr(reslock, "owns", owns)
     path = tmp_path / "other.lock" if given == "other file" else reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY)
     fd = 999_999 if given == "closed" else os.open(path, os.O_RDWR | os.O_CREAT, 0o600)   # no open file there
     try:

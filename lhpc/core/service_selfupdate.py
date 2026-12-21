@@ -10,7 +10,7 @@ from os.path import exists as _op_exists
 from os.path import join as _op_join
 from typing import ClassVar
 
-from . import proxy_rerender, stackupdates
+from . import proxy_rerender, reslock, stackupdates
 from .paths import ENV_RUNTIME_ROOT, PathContainmentError
 from .service_base import ActionResult, _proc_ceased, _proc_start_time, _StopRun
 from .snapshot_memo import invalidates_snapshot
@@ -497,28 +497,6 @@ class SelfUpdateOpsMixin:
     _UNITS_REPAIRED = "systemd units installed again: "      # the detail of a refresh that repaired them
     _UNITS_CHECKED = "units not canonical: "                 # the check's own list of verdicts
 
-    @contextlib.contextmanager
-    def _admission_inherited(self, fd: int, op: str):
-        """Task admission through a descriptor this process inherited from its holder (the shell update's own unit
-        repair, its child). Taken only while admission is held: when nobody holds it, the plain admission guard
-        runs instead, every gate included. Else the descriptor must hold the admission flock, or
-        `reslock.ResourceBusy`; this thread then counts admission as held for the `with` body. It never unlocks the
-        descriptor: the lock is its holder's, and the kernel drops it when the last process with it ends."""
-        from . import reslock
-        if reslock.is_free(self._paths, self.ADMISSION_KEY):
-            with self._admission_guard(op):
-                yield
-            return
-        if not reslock.holds(self._paths, self.ADMISSION_KEY, fd):
-            key = reslock.canonical_key(self.ADMISSION_KEY)
-            raise reslock.ResourceBusy(key, reslock.read_owner(self._paths, key))
-        counts = self._held_counts()
-        counts[self.ADMISSION_KEY] = counts.get(self.ADMISSION_KEY, 0) + 1
-        try:
-            yield
-        finally:
-            self._admit_release()
-
     def _refresh_units_post_update(self):
         """The managed units after an update, judged and repaired by the NEW checkout in its own process: the
         running interpreter still holds the PRE-update `updater_units`. Returns (ok, detail).
@@ -563,12 +541,10 @@ class SelfUpdateOpsMixin:
             return False, stale                           # `_incomplete_outcome` names it; the helper only verifies
         if self._incomplete_mark("units-stale", "the unit refresh has not finished"):
             return False, stale                           # no record, no repair: `_incomplete_outcome` says why
-        argv, fds = [py, "-m", "lhpc", "_units-repair", "--root", root], ()
-        if (held := getattr(self._lock_state, "admission_fd", None)) is not None:
-            fds = (held,)                                 # the child runs under this update's admission
-            argv += ["--lock-fd", str(fds[0])]
+        fd = getattr(self._lock_state, "admission_fd", None)  # the child runs under this update's admission
+        argv = [py, "-m", "lhpc", "_units-repair", "--root", root] + ([] if fd is None else ["--lock-fd", str(fd)])
         try:
-            rep = selfupdate.run_within(argv, 120, pass_fds=fds)
+            rep = selfupdate.run_within(argv, 120, pass_fds=() if fd is None else (fd,))
         except (OSError, subprocess.SubprocessError) as exc:
             return False, f"the unit repair could not run or did not finish ({type(exc).__name__})"
         said = ((rep.stdout or rep.stderr or "").strip().splitlines() or ["no output"])[-1][:300]
@@ -1593,18 +1569,16 @@ class SelfUpdateOpsMixin:
 
     @invalidates_snapshot
     def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:
-        """The one command that resolves `units-stale` (`units_stale`): its success clears that
-        record and no other — a state it did not verify (`venv-unsynced`, `recovery-required`)
-        stays recorded and is named in its result; see `_repair_integration_steps`. It holds task
-        admission from its steps through the clear; while another task holds it, nothing is changed.
-        `bus_check` (a web caller): a console that cannot reach the user bus is refused before any write."""
+        """The one command that resolves `units-stale` (`units_stale`): its success clears that record and no other — a
+        state it did not verify (`venv-unsynced`, `recovery-required`) stays recorded and is named in its result; see
+        `_repair_integration_steps`. It holds task admission from its steps through the clear, and changes nothing
+        while another task holds it. `bus_check` (a web caller): without the user bus, refused before any write."""
         import dataclasses as _dc
         if bus_check and not self._user_bus_ok():
             return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing "
                                 "was changed. From a shell on this machine run `lhpc self-update "
                                 "--repair-integration`.", data={"bus_unavailable": True},
                                 next_commands=["lhpc self-update --repair-integration"])
-        from . import reslock
         from .service_base import AdmissionRefused, admission_refusal
         try:
             with self._admission_guard("unit-repair"):         # as every writer of the record: one at a time
@@ -1621,9 +1595,8 @@ class SelfUpdateOpsMixin:
         except AdmissionRefused as refused:
             return admission_refusal(refused)
         except reslock.ResourceBusy as busy:
-            return ActionResult(False, "Nothing was repaired: " + busy.message("a task is starting right now")
-                                + ". Run the repair again after it.", data={"contended": True},
-                                next_commands=["lhpc self-update --repair-integration"])
+            return ActionResult(False, f"Nothing was repaired: {busy.message('a task is starting right now')}.",
+                                data={"contended": True}, next_commands=["lhpc self-update --repair-integration"])
 
     # ---- the named states an applied self-update can leave -------------------------------------
     # The checkout moved, but a step after it failed. Undoing the update is not one existing

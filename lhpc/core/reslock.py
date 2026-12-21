@@ -79,34 +79,48 @@ def lock_file_path(paths: Paths, resource_key: str):
     return paths.under("state", "locks", canonical_key(resource_key) + ".lock")
 
 
-def is_free(paths: Paths, resource_key: str) -> bool:
-    """True when no process holds the lock of `resource_key`: a fresh descriptor takes it, and closing that
-    descriptor lets it go at once."""
-    try:
-        probe = os.open(lock_file_path(paths, resource_key), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except FileNotFoundError:
-        return True
-    try:
-        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
-    except BlockingIOError:
-        return False
-    finally:
-        os.close(probe)
-
-
-def holds(paths: Paths, resource_key: str, fd: int) -> bool:
-    """True when `fd` is a descriptor of the lock file of `resource_key` whose flock is held: the kernel grants it
-    again at once to every descriptor of the holding open file (one a child inherited), and to any descriptor
-    while nobody holds it, so a caller checks `is_free` first. Never unlocks."""
+def owns(paths: Paths, resource_key: str, fd: int) -> bool:
+    """True when `fd` is a descriptor of the lock file of `resource_key` whose own open file holds its exclusive
+    flock (one a child inherited from the holder): the kernel lists that lock in /proc/self/fdinfo/<fd>. Takes no
+    lock; anything unreadable is False."""
     try:
         st, lock = os.fstat(fd), os.lstat(lock_file_path(paths, resource_key))
         if (st.st_dev, st.st_ino) != (lock.st_dev, lock.st_ino):
             return False
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return True
+        with open(f"/proc/self/fdinfo/{fd}") as info:
+            return any(ln.startswith("lock:") and " FLOCK " in ln and " WRITE " in ln for ln in info)
     except OSError:
         return False
+
+
+@contextmanager
+def named_owner(paths: Paths, resource_key: str, operation: str):
+    """The owner record of `resource_key` names this process for the body, for a lock it holds through a descriptor
+    it inherited (`owns`): a contender is told who holds it, also once the holder that passed it on is gone. The
+    record before it comes back at the end. Takes and releases no lock."""
+    key = canonical_key(resource_key)
+    try:
+        before = runtime_fs.read_text(paths, _owner_path(paths, key))
+    except OSError:
+        before = None
+    runtime_fs.write_marker(paths, _owner_path(paths, key), _owner(key, operation, "", None))
+    try:
+        yield
+    finally:
+        if before is None:
+            runtime_fs.unlink(paths, _owner_path(paths, key))
+        else:
+            runtime_fs.write_marker(paths, _owner_path(paths, key), before)
+
+
+def _owner(key: str, operation: str, target: str, stamp: float | None) -> str:
+    """The owner record of a lock this process takes or holds."""
+    return json.dumps({
+        "resource": key, "operation": operation, "target": target,
+        "pid": os.getpid(), "acquired": stamp if stamp is not None else time.time(),
+        # the holder's own process identity, so a reader can tell it from a later process at the same pid
+        "ident": procident.proc_identity(os.getpid()),
+    })
 
 
 def _owner_path(paths: Paths, key: str):
@@ -156,12 +170,7 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
     except OSError as exc:
         raise LockOpenError(exc.errno, f"lock {key!r}: {exc.strerror or exc}") from exc
     pub = _publish_lock(key)
-    owner = json.dumps({
-        "resource": key, "operation": operation, "target": target,
-        "pid": os.getpid(), "acquired": stamp if stamp is not None else time.time(),
-        # the holder's own process identity, so a reader can tell it from a later process at the same pid
-        "ident": procident.proc_identity(os.getpid()),
-    })
+    owner = _owner(key, operation, target, stamp)
     try:
         if blocking:
             # A BLOCKING flock may wait for a holder that needs `pub` to release — so it is

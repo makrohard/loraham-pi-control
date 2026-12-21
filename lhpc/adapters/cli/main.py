@@ -1337,12 +1337,18 @@ def _run(argv: list[str] | None = None) -> int:
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
         from lhpc.core import reslock
         from lhpc.core.service_base import AdmissionRefused
-        if args.lock_fd is None:
-            held = svc._admission_guard("unit-repair")
-        else:                                                # the shell update's own child, under its admission
-            held = svc._admission_inherited(args.lock_fd, "unit-repair")
         try:
-            with held:                                       # from the record check through its clear
+            if args.lock_fd is not None and reslock.owns(svc._paths, svc.ADMISSION_KEY, args.lock_fd):
+                # The shell update's own child: it holds that update's admission through the inherited descriptor
+                # and never unlocks it; this thread counts it as held, and the owner record names this process.
+                counts = svc._held_counts()
+                counts[svc.ADMISSION_KEY] = 1
+                try:
+                    with reslock.named_owner(svc._paths, svc.ADMISSION_KEY, "unit-repair"):
+                        return _units_repair(svc)
+                finally:
+                    counts.pop(svc.ADMISSION_KEY, None)
+            with svc._admission_guard("unit-repair"):         # from the record check through its clear
                 return _units_repair(svc)
         except (AdmissionRefused, reslock.ResourceBusy) as exc:
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
