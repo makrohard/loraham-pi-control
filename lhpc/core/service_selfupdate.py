@@ -1568,6 +1568,7 @@ class SelfUpdateOpsMixin:
 
     # ---- integration repair (operator shell, HAS bus) ----------------------------------------
 
+    @invalidates_snapshot
     def self_update_start_repair(self) -> str:
         """nginx's pre-start, after the firewall gate: while *units-stale* is recorded, start the unit repair (the repair
         unit's command and [Service] lines) as a transient user unit, without waiting, after a starting boot restore
@@ -1593,6 +1594,7 @@ class SelfUpdateOpsMixin:
         except Exception as exc:
             return f"unit repair: not started: {type(exc).__name__}: {' '.join(str(exc).split())[:160]}"
 
+    @invalidates_snapshot
     def self_update_request_repair(self) -> str:
         """The console's start: while *units-stale* is recorded, leave the nginx-restart request (a queued one counts),
         so nginx's pre-start starts the unit repair. The line to print, "" without the record; a failed write raises."""
