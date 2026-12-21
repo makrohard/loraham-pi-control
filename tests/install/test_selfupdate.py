@@ -1025,23 +1025,28 @@ def test_the_repair_reads_the_record_once(op_svc, monkeypatch, state):
     words = f"{r.summary} {' '.join(r.details)}"
     assert r.ok and reads and "recovery-required" not in words and "by hand" not in words, r
     if state == "venv-unsynced":
-        assert "Still recorded" in r.summary and "Resolve it with: lhpc self-update --apply" in r.summary, r.summary
+        assert "Still recorded" in r.summary and "venv-unsynced: x" in r.summary, r.summary   # from the one read
+        assert "Resolve it with: lhpc self-update --apply" in r.summary, r.summary
         assert rec.exists()
     else:
         assert r.summary == "repaired" and not rec.exists(), r
 
 
 def test_the_update_does_not_name_a_record_it_keeps(op_svc, monkeypatch):
-    """The update's clear keeps another state's record and leaves its result as it is: naming that record is the
+    """An update that finishes keeps another state's record and leaves its result as it is: naming that record is the
     repair's (`name_other`), and `lhpc status` names it with its command."""
     import json
-    from lhpc.core.services import ActionResult
-    svc, _fake, _root = _op_inactive(op_svc, monkeypatch, ActionResult(True, "advanced", data={}))
+    from lhpc.core.probes.backends import CommandResult as CR
+    from lhpc.core.services import ActionResult, ControllerService
+    svc, _fake, _root = _op_inactive(op_svc, monkeypatch, ActionResult(True, "advanced", data={}),
+                                     pip=CR(0, "", ""))
+    monkeypatch.setattr(ControllerService, "_refresh_units_post_update",
+                        lambda self: (True, "units canonical"))
     rec = svc._incomplete_path()
     rec.parent.mkdir(parents=True, exist_ok=True)
     rec.write_text(json.dumps({"state": "units-stale", "detail": "x"}))
-    res = ActionResult(True, "advanced")
-    assert svc._incomplete_clear(res, "venv-unsynced") is res and rec.exists()
+    r = svc.self_update_apply_operator()
+    assert r.ok and "advanced" in r.summary and "Still recorded" not in r.summary and rec.exists(), r
 
 
 def test_operator_admission_held_across_apply_and_sync(op_svc, monkeypatch):
