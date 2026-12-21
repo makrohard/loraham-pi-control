@@ -1,13 +1,21 @@
-"""The ✕ of an UNSAFE banner hides that item; it never starts, recovers or cancels anything.
+"""The ✕ of an UNSAFE banner hides that item; it never starts, recovers or cancels anything. Also which
+finished jobs have a ✕ (`closable`).
 
 Plain functions over the service's banner feed and its existing capped dismiss store (state/task_dismissed.json,
 the last 50 keys). An unsafe item hides under the key `unsafe:<kind>:<run_id>:<attempt_id>`, so a new
 run or attempt of the same task shows again, and an entry the cap evicts shows again too (never lose the
 unsafe state). The dismiss is idempotent: it succeeds when the item is hidden after the call, including an
-item hidden before; an item that is no longer listed as unsafe falls through to the failed-banner rules, so a
+item hidden before; an item that is no longer listed as unsafe falls through to `task_dismiss`'s own rules, so a
 task that has gone away is still refused (409).
 """
 from __future__ import annotations
+
+START_OPS = ("start", "restart")
+
+
+def closable(op: str, state: str) -> bool:
+    """A finished start or restart has a ✕ too, as a failed job has."""
+    return state == "done" and op in START_OPS
 
 
 def unsafe_key(kind: str, run_id: str, attempt_id: str = "") -> str:

@@ -928,6 +928,7 @@ class MaintenanceOpsMixin:
         ("build", "done"): "Next: Test.",
         ("test", "done"): "Ready.",
         ("build", "failed"): "Build failed — open the log to see the error.",
+        ("start", "starting"): "not confirmed running yet", ("restart", "starting"): "not confirmed running yet",
         ("*", "incomplete"): "Ended unexpectedly — check the log.",
         ("*", "unsafe"): "It may still be running — check its processes (ps).",
     }
@@ -938,8 +939,7 @@ class MaintenanceOpsMixin:
         one is unsafe. Read-only."""
         from . import webjob_gate
         op, st = rec.get("op", ""), rec.get("state")
-        # for a start or restart the operation's own summary
-        _detail = rec.get("detail", "") if op in ("start", "restart") else None
+        _detail = rec.get("detail", "") if op in task_hide.START_OPS else None      # the operation's own summary
         if st == "done":
             if op == "install" and self.on_binary_channel(rec.get("target", "")):
                 return "done", "Next: Start."          # a binary install has no Build step
@@ -956,9 +956,9 @@ class MaintenanceOpsMixin:
             return "unsafe", self._JOB_HINT.get(("*", "unsafe"))
         # starting/running: this attempt's child may still be in its gate, a normal startup
         live = webjob_gate.is_live_attempt(self._paths, log, rec.get("attempt_id", ""))
-        if rec.get("startup_unverified"):
-            return ("running", None) if live else ("unsafe", self._JOB_HINT.get(("*", "unsafe")))
-        return ("running", None) if live else ("failed", self._JOB_HINT.get(("*", "incomplete")))
+        if rec.get("startup_unverified") and not live:
+            return "unsafe", self._JOB_HINT.get(("*", "unsafe"))
+        return ("running", self._JOB_HINT.get((op, st))) if live else ("failed", self._JOB_HINT.get(("*", "incomplete")))
 
     def install_log(self, comp_id: str) -> str:
         """The file name of a component's newest clone, build or test log, or ""."""
@@ -1111,7 +1111,7 @@ class MaintenanceOpsMixin:
                     # `admitted`: the child passed `mark_running`, so a failed start or restart may have stopped
                     # something.
                     "admitted": bool(rec.get("admitted")),
-                    "href": f"/logs/{target}?job={log}", "state": state, **extra}
+                    "href": f"/logs/{target}?job={log}", "state": state, **extra, "closable": task_hide.closable(rec.get("op"), state)}
             if hint:
                 item["hint"] = hint
             out.append(item)
@@ -1143,7 +1143,7 @@ class MaintenanceOpsMixin:
 
     @invalidates_snapshot
     def task_dismiss(self, kind: str, run_id: str, attempt_id: str = "") -> bool:
-        """Dismiss a failed banner, or hide an unsafe one (task_hide). True after a confirmed write or removal."""
+        """Dismiss a failed banner or a finished start's, or hide an unsafe one (task_hide). True once written or removed."""
         from . import jobresult
         if (hid := task_hide.dismiss_unsafe(self, kind, run_id, attempt_id)) is not None or not run_id:
             return bool(hid)
@@ -1152,7 +1152,7 @@ class MaintenanceOpsMixin:
             if rec is None or rec.get("attempt_id") != attempt_id:
                 return False
             state, _ = self._project_job(rec, run_id)      # includes a projected incomplete result
-            if state != "failed":
+            if state != "failed" and not task_hide.closable(rec.get("op"), state):
                 return False
             return jobresult.remove(self._paths, run_id, attempt_id)
         if kind == "auto-install":

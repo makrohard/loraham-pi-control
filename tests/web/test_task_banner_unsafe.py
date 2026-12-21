@@ -135,6 +135,11 @@ def test_an_unsafe_hmac_banner_on_the_dashboard_offers_dismiss(tmp_path, monkeyp
     assert len(c["dismiss"]) == 1 and len(c["view"]) == 1
 
 
+def test_a_closable_finished_task_has_a_dismiss(web):
+    (_, scope), = _items(_render(web(), [_task("job", "done", closable=True)]), state="done")
+    assert len(_controls(scope)["dismiss"]) == 1
+
+
 @pytest.mark.parametrize("no_dismiss, shown", [(True, 0), (False, 1)])
 def test_failed_banner_dismiss_follows_no_dismiss(web, no_dismiss, shown):
     """X3 (a control, unchanged): a failed banner has the dismiss unless `no_dismiss` is set."""

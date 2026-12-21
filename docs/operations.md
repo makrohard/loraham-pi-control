@@ -370,11 +370,12 @@ GPS, radio mode, firewall exposure, resource conflicts, identity), and then:
 remedy, and asks where the console shows a confirmation page ([stack](cli.md#stack)).
 
 **A web Start/Restart is detached**: the page returns at once and the start runs as a tracked job,
-log `logs/web-start-<stack>[-<rid>].log` (`web-restart-…`), reachable from the banner's *view →*. While it
-runs, the stack's row and dashboard card show *starting…*; when it ends the page reloads once and
-the banner turns green (result) or red (refusal, dismissed with ✕). An *unsafe* banner (the job
-could not be tracked) needs *Recover*. A second Start while one runs is refused; a pending
-self-update, or another task starting at that moment, refuses it before anything is spawned. The CLI and boot restore
+log `logs/web-start-<stack>[-<rid>].log` (`web-restart-…`), reachable from the *view →* of the task banner on Home,
+Apps and an app's own pages. While it runs, the stack's row and card show *starting…*; when it ends and may have
+changed something, the page reloads once (not while a field has the focus). The banner turns green (gone after a
+minute, or with its ✕) or red (failed: stays until its ✕). An *unsafe* banner (the job could not be tracked) needs
+*Recover*. A second Start while one runs is refused; a pending self-update, or another task starting at that moment,
+refuses it before anything is spawned. The CLI and boot restore
 start synchronously.
 
 **A web Build on a small box builds one job at a time.** A stack's Build starts one detached job per

@@ -2749,7 +2749,7 @@ def _chat_ready(web, tmp_path):
 
 def test_routine_start_runs_with_no_page_between(tmp_path, monkeypatch, web, csrf):
     # Click Start -> the plan finds no consequential choice -> the start is spawned as a tracked
-    # job -> back where the operator came from at once, "follow it in the banner" flashed. No
+    # job -> back where the operator came from at once, without a flash (the task banner shows it). No
     # confirmation page, no per-launch inputs, no synchronous run.
     c = _chat_ready(web, tmp_path)
     calls = _spy_actions(monkeypatch)
@@ -2758,8 +2758,7 @@ def test_routine_start_runs_with_no_page_between(tmp_path, monkeypatch, web, csr
     r = c.post("/action", data={"_csrf": tok, "op": "start", "target": "chat@r1", "from": "dash"})
     assert r.status_code == 302 and r.headers["Location"].endswith("/")
     assert spawns == [("start", "chat", "", False, False, "r1")] and calls == []       # W2: chat@r1, no band
-    page = c.get("/").get_data(as_text=True)
-    assert "Starting &#39;chat&#39; — follow it in the banner" in page
+    assert not parse(c.get("/").get_data(as_text=True)).find("p", class_="flash")
 
 
 def test_routine_restart_runs_with_no_page_between(tmp_path, monkeypatch, web, csrf):
@@ -2773,7 +2772,7 @@ def test_routine_restart_runs_with_no_page_between(tmp_path, monkeypatch, web, c
     r = c.post("/action", data={"_csrf": tok, "op": "restart", "target": "chat@r1"})
     assert r.status_code == 302                                # no stage-1 page
     assert spawns == [("restart", "chat", "", False, False, "r1")]
-    assert "Restarting &#39;chat&#39;" in c.get("/stacks").get_data(as_text=True)
+    assert not parse(c.get("/stacks").get_data(as_text=True)).find("p", class_="flash")
 
 
 def test_a_crafted_post_with_the_old_launch_fields_changes_nothing(tmp_path, monkeypatch, web, csrf):
@@ -2968,7 +2967,7 @@ def test_the_removed_settings_panel_stays_removed(web):
         assert srcs and not any(s.split("?")[0].endswith("stackparams.js") for s in srcs), path
 
 
-def test_a_blocked_or_pending_spawn_flashes_and_returns(tmp_path, monkeypatch, web, csrf):
+def test_a_blocked_spawn_flashes_and_a_pending_one_does_not(tmp_path, monkeypatch, web, csrf):
     c = _chat_ready(web, tmp_path)
     tok = csrf(c)
     _spy_spawns(monkeypatch, admission="blocked", reason="a start of 'chat' is already in progress")
@@ -2977,7 +2976,7 @@ def test_a_blocked_or_pending_spawn_flashes_and_returns(tmp_path, monkeypatch, w
     assert "already in progress" in c.get("/").get_data(as_text=True)
     _spy_spawns(monkeypatch, admission="pending")
     c.post("/action", data={"_csrf": tok, "op": "start", "target": "chat@r1", "from": "dash"})
-    assert "requested — not confirmed running yet; follow it in the banner." in c.get("/").get_data(as_text=True)
+    assert not parse(c.get("/").get_data(as_text=True)).find("p", class_="flash")      # the task banner says it
 
 
 def test_a_pending_build_flashes_admission_not_yet_confirmed(monkeypatch, web, csrf):

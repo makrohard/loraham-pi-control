@@ -2594,8 +2594,8 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             if op == "join":                        # Connect = the intent, then the ordinary start joins the node:
                 # a detached start like Start's (`_stack-start --join` saves the intent, drops it on a failed start)
                 job, _admission, reason = service.spawn_start_job("start", target, rid=rid, join=True)
-                flash(f"Connecting '{target}': follow it in the banner." if job is not None
-                      else reason or "Connect could not start.", "ok" if job is not None else "warn")
+                if job is None:                     # an admitted one shows in the task banner
+                    flash(reason or "Connect could not start.", "warn")
                 return redirect(url_for("dashboard"))
         elif "rid" in request.form:                 # install, update, build, clean are stack-wide: no radio
             abort(400)
@@ -2693,18 +2693,13 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
         if op in ("start", "restart"):
             # DETACHED: the start/restart runs as a tracked job (the hidden `_stack-start` verb); the
             # page returns at once and the task banner follows it — a stack row shows "starting"
-            # while the job runs and the page reloads once when it ends. Blocked = typed refusal.
-            job, admission, reason = service.spawn_start_job(op, target, stop_owners=stop_owners,
+            # while the job runs and the page reloads once when it ends. Blocked = typed refusal; a
+            # started job flashes nothing: the banner says it all, also that it is not confirmed yet.
+            job, _admission, reason = service.spawn_start_job(op, target, stop_owners=stop_owners,
                                                              cascade=cascade, rid=rid,
                                                              plan_hash=request.form.get("plan_hash", "") if confirmed else None)
             if job is None:                             # blocked, or admission_blocked (typed)
                 flash(reason or f"{op} could not start.", "warn")
-            elif admission == "pending":
-                flash(f"{op.capitalize()} of '{target}' requested — not confirmed running yet; "
-                      "follow it in the banner.", "warn")
-            else:
-                flash(f"{'Restarting' if op == 'restart' else 'Starting'} '{target}' — follow it "
-                      "in the banner.", "ok")
             return _redirect_for(target, rid)
         with _netbudget.patient():                  # the confirmed operation keeps its retries (only reads fail fast)
             result = service.run_action(op, target, apply=True, source=source,

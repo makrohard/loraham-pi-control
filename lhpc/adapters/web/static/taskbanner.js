@@ -1,8 +1,9 @@
 /* Running-task indicator: polls the read-only /api/tasks — 2 s while a job is RUNNING, 15 s otherwise
  * (auto-install + HMAC + build/test/install
  * + detached start/restart jobs). The SERVER owns visibility (done expires after 60 s; failed/unsafe
- * STAY) — the client renders whatever the server returns, keyed by kind+run_id. A `failed` item gets a
- * ✕ (dismiss); an `unsafe` JOB gets a Recover button — both POST (CSRF) to /api/tasks/{dismiss,recover}.
+ * STAY) — the client renders whatever the server returns, keyed by kind+run_id. A `failed` item and a
+ * finished start (`closable`) get a ✕ (dismiss); an `unsafe` JOB gets a Recover button — both POST (CSRF) to
+ * /api/tasks/{dismiss,recover}.
  * Every task of a stack marks the stack's main node (marks() below), and when a
  * start/restart job turns terminal the page reloads ONCE so the server-rendered state becomes current. CSP-safe: template clones / textContent / setAttribute only. */
 (function () {
@@ -137,7 +138,7 @@
   }
 
   // Every row is a clone of the server's inert <template> row (_task_banner.html): this script builds no row
-  // markup of its own; it fills the fields and toggles the ✕ (failed, or unsafe of every kind) and
+  // markup of its own; it fills the fields and toggles the ✕ (failed, unsafe of every kind, or `closable`) and
   // Recover (an unsafe JOB) with `hidden`. The ✕ only hides the item.
   var template = document.getElementById("task-row-template");
 
@@ -173,7 +174,7 @@
       // nothing here re-introduces the style attribute the CSP blocks.
       hint.classList.toggle("is-empty", !t.hint);
       row.querySelector(".ti-view").setAttribute("href", t.href || "#");
-      row.querySelector(".dismiss").hidden = !(t.state === "unsafe" || (t.state === "failed" && !t.no_dismiss));
+      row.querySelector(".dismiss").hidden = !(t.state === "unsafe" || t.closable || (t.state === "failed" && !t.no_dismiss));
       row.querySelector(".ti-recover").hidden = !(t.state === "unsafe" && t.kind === "job");
     });
   }

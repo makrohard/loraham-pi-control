@@ -63,7 +63,7 @@ def test_an_instance_target_starts_that_instance_only(tmp_path, monkeypatch, web
 
 def test_connect_runs_as_the_detached_start_and_never_in_the_page_request(tmp_path, monkeypatch, web, csrf):
     # A box without internet: Connect's start may wait on the network, so the page spawns `_stack-start --join` (the
-    # job saves the intent, starts, drops it on a failure) and returns at once; the banner follows the job.
+    # job saves the intent, starts, drops it on a failure) and returns at once; the task banner alone shows the job.
     # red-before (parent): the route saved the join and ran the start inline, spawning nothing
     from lhpc.core import reticulum_members
     _box(tmp_path, monkeypatch)
@@ -73,9 +73,84 @@ def test_connect_runs_as_the_detached_start_and_never_in_the_page_request(tmp_pa
     monkeypatch.setattr(ControllerService, "start", lambda self, *a, **k: inline.append(a) or ActionResult(True, "x"))
     monkeypatch.setattr(reticulum_members, "save_join", lambda svc, sid, inst: (True, ""))
     c = web()
-    page = " ".join(_post(c, csrf, op="join", target="reticulum@r2").get_data(as_text=True).split())
+    page = _post(c, csrf, op="join", target="reticulum@r2").get_data(as_text=True)
     assert (spawns, inline) == ([("start", "reticulum", "r2", True)], []), (spawns, inline)
-    assert "Connecting &#39;reticulum&#39;: follow it in the banner." in page, page[-2000:]
+    assert _flashes(page) == []
+
+
+_OWN = "/stacks/kiss/menu/stackrow-kiss"
+
+
+def _flashes(body):
+    from htmlq import parse
+    return [d.text for d in parse(body).find("p", class_="flash")]
+
+
+def _rows(body):
+    """The task banner's rows: (class, label, hint, the view link)."""
+    from htmlq import parse
+    doc = parse(body)
+    banner = doc.by_id("task-banner")
+    assert banner is not None, "no task banner on the page"
+    return [(r["class"].split()[-1], doc.within(r).find("strong")[0].text, doc.within(r).find("span", class_="ti-hint")[0].text,
+             doc.within(r).find("a", class_="ti-view")[0]["href"])
+            for r in doc.within(banner).find("div", class_="taskitem")]
+
+
+@pytest.fixture
+def child(monkeypatch):
+    """The start job's child: a live process that marks its attempt `running`, or also ended as `state[0]`; no state
+    leaves it unconfirmed."""
+    import subprocess
+    import sys
+
+    from lhpc.core import jobresult
+    from lhpc.core.lifecycle import Lifecycle
+    state, procs = ["running"], []
+
+    def spawn(self, name, argv, cwd, env=None):
+        procs.append(subprocess.Popen([sys.executable, "-c", "import signal; signal.pause()"], start_new_session=True))
+        log, aid = argv[argv.index("--web-result") + 1], argv[argv.index("--attempt-id") + 1]
+        if state:
+            assert jobresult.mark_gate_passed(self.paths, log, aid) and jobresult.mark_running(self.paths, log, aid)
+        if state and state[0] != "running":
+            assert jobresult.terminalize(self.paths, log, aid, state[0], detail="the end")
+        return name + ".log", procs[-1].pid
+    monkeypatch.setattr(Lifecycle, "spawn_job", spawn)
+    yield state
+    for p in procs:
+        p.kill()
+        p.wait()
+
+
+@pytest.mark.needs_session                 # the job marker carries the child's identity
+@pytest.mark.parametrize("state, cls, hint", [
+    ("", "taskitem-running", "not confirmed running yet"), ("running", "taskitem-running", ""),
+    ("done", "taskitem-done", "the end"), ("failed", "taskitem-failed", "the end")])
+@pytest.mark.parametrize("op, target, came_from, job", [
+    ("start", "kiss@r1", {"from": "dash"}, "start kiss"), ("restart", "kiss@r1", {}, "restart kiss"),
+    ("start", "kiss@r1", {"return": _OWN}, "start kiss"), ("join", "reticulum@r2", {}, "start reticulum")])
+def test_a_spawned_start_shows_in_the_task_banner_alone(tmp_path, monkeypatch, web, csrf, child, op, target, came_from, job,
+                                                        state, cls, hint):
+    # red-before (a8aaf3777): Home and Apps showed the banner's row and a flash for one start, an own page the flash only
+    _box(tmp_path, monkeypatch)
+    monkeypatch.setattr(ControllerService, "_web_admit_timeout", lambda self: 0.0)      # no wait for a child not admitted
+    child[:] = [state] if state else []
+    c = web()
+    got = _post(c, csrf, op=op, target=target, **came_from)
+    assert got.request.path == ("/" if op == "join" or "from" in came_from else came_from.get("return", "/stacks"))
+    verb, sid = job.split()
+    log = f"web-{verb}-{sid}-{target[-2:]}.log"
+    body = got.get_data(as_text=True)
+    assert (_rows(body), _flashes(body)) == ([(cls, job, hint, f"/logs/{sid}?job={log}")], [])
+
+
+@pytest.mark.needs_session                 # the job marker carries the child's identity
+def test_a_refused_start_still_says_why(tmp_path, monkeypatch, web, csrf, child):
+    _box(tmp_path, monkeypatch)
+    c = web()
+    first, second = (_flashes(_post(c, csrf, op="start", target="kiss@r1").get_data(as_text=True)) for _ in range(2))
+    assert first == [] and len(second) == 1 and "already in progress" in second[0], (first, second)
 
 
 # W2, the confirm's freshness: the confirm page carries the core's plan hash; the detached `_stack-start` recomputes it

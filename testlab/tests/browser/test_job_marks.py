@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 _INSTALL = {"kind": "job", "run_id": "install-kiss.log", "attempt_id": "a" * 32, "label": "install kiss",
             "op": "install", "stack": "kiss", "target": "loraham-kiss-tnc", "log": "install-kiss.log",
             "state": "running", "href": "/logs/loraham-kiss-tnc?job=install-kiss.log"}
@@ -279,3 +281,59 @@ def test_a_real_home_card_of_the_stack_is_marked_and_another_stacks_card_is_not(
     feed["tasks"] = [job, hmac]
     page.goto(page.url.rsplit("/", 1)[0] + "/stacks")
     _wait_marks(page, "#stackrow-meshcom > summary .col-status", ["⏳ install", "⏳ HMAC enable"])
+
+
+_START = dict(_INSTALL, run_id="web-start-kiss-r1.log", attempt_id="d" * 32, label="start kiss", op="start",
+              log="web-start-kiss-r1.log", admitted=True, href="/logs/kiss?job=web-start-kiss-r1.log")
+_POLL = 15000                                                              # taskbanner.js's slow poll
+
+
+def test_the_script_shows_a_failed_start_red_and_the_dismiss_of_a_finished_one(flask_page):
+    feed = {"tasks": [dict(_START, state="failed", admitted=False), dict(_BUILD, state="failed"),
+                      dict(_START, state="done", closable=True, run_id="r2", attempt_id="e" * 32),
+                      dict(_BUILD, state="done", run_id="b2")]}
+    page = _open(flask_page, feed)
+    page.wait_for_selector("#task-banner > .taskitem-failed")
+    got = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('#task-banner > [data-key]')].map("
+                        "r => [r.dataset.run, [r.className, r.querySelector('.dismiss').hidden]]))")
+    row = "depnote taskitem taskitem-"
+    assert got == {_START["run_id"]: [row + "failed", False], _BUILD["run_id"]: [row + "failed", False],
+                   "r2": [row + "done", False], "b2": [row + "done", True]}
+
+
+def _reloads(flask_page, path):
+    """`path` with an empty feed and a paused clock: (page, feed, the page loads from now on, poll). `poll` moves the
+    page to its next poll and returns once the answer was handled."""
+    feed = {"tasks": []}
+    page, _posts = flask_page(path=path, installed=("kiss",))
+    now = page.evaluate("() => Date.now()") / 1000
+    page.clock.install(time=now - 60)
+    page.clock.pause_at(now + 1)
+    page.route("**/api/tasks", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"tasks": feed["tasks"]})))
+    with page.expect_response("**/api/tasks"):
+        page.reload()
+    page.evaluate("() => 1")
+    loads = []
+    page.on("request", lambda r: loads.append(r) if r.is_navigation_request() else None)
+
+    def poll():
+        with page.expect_response("**/api/tasks"):
+            page.clock.run_for(_POLL)
+        page.evaluate("() => new Promise(done => { const c = new MessageChannel();"      # the answer's handlers ran
+                      " c.port1.onmessage = () => done(1); c.port2.postMessage(0); })")
+    return page, feed, loads, poll
+
+
+@pytest.mark.parametrize("path", ["/stacks?open=kiss&cfg=kiss", "/stacks/kiss/menu/stack-settings-kiss"])
+def test_an_ended_start_reloads_apps_and_an_own_page_once_and_not_while_a_field_has_the_focus(flask_page, path):
+    page, feed, loads, poll = _reloads(flask_page, path)
+    page.locator(".stacklist input[type='text']:visible").first.focus()
+    feed["tasks"] = [dict(_START, state="done")]
+    poll()
+    assert loads == []
+    page.evaluate("() => document.activeElement.blur()")
+    with page.expect_navigation():
+        page.clock.run_for(_POLL)
+    poll()
+    assert len(loads) == 1                                                  # once per attempt

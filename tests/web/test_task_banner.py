@@ -304,6 +304,66 @@ def test_job_items_carry_op_and_stack_and_start_hints_are_the_summary(tmp_path):
     assert tb["hint"] == "Next: Test." and tb["op"] == "build"
 
 
+def test_only_a_finished_start_or_restart_is_closable(tmp_path, monkeypatch):
+    _manifest_ok(monkeypatch)
+    svc = _svc(tmp_path)
+    want = {}
+    for op in ("start", "restart", "build"):
+        for state in ("failed", "done", "unsafe"):
+            _job(svc, state, log=f"{op}-{state}.log", op=op)
+            want[f"{op}-{state}.log"] = state == "done" and op != "build"
+    assert {t["run_id"]: t["closable"] for t in svc.running_tasks() if t["kind"] == "job"} == want
+
+
+@pytest.mark.parametrize("op", ["start", "restart"])
+@pytest.mark.parametrize("state, colour, cross, after_a_minute", [
+    ("running", "taskitem-running", False, True),          # yellow, no ✕
+    ("failed", "taskitem-failed", True, True),             # red, stays until closed
+    ("done", "taskitem-done", True, False)])               # green, gone after a minute or when closed
+def test_a_starts_banner_is_yellow_running_red_failed_and_green_finished(tmp_path, monkeypatch, web, op, state, colour, cross,
+                                                                         after_a_minute):
+    from htmlq import parse
+    _manifest_ok(monkeypatch)
+    _live(monkeypatch, True)
+    svc = _svc(tmp_path)
+
+    def shown():
+        doc = parse(web(service_factory=lambda: svc).get("/").get_data(as_text=True))
+        return [(r["class"].split()[-1], not doc.within(r).find("span", class_="dismiss")[0].has_attr("hidden"))
+                for r in doc.within(doc.by_id("task-banner")).find("div", class_="taskitem")]
+    _job(svc, state, op=op)
+    assert shown() == [(colour, cross)]
+    assert svc.task_dismiss("job", _JLOG, _JA) is cross and shown() == ([] if cross else [(colour, cross)])
+    _job(svc, state, op=op, finished_at=_utc(-61))
+    assert shown() == ([(colour, cross)] if after_a_minute else [])
+
+
+def test_a_finished_start_is_dismissed_and_a_running_one_or_a_finished_build_is_not(tmp_path, monkeypatch):
+    _manifest_ok(monkeypatch)
+    _live(monkeypatch, True)
+    svc = _svc(tmp_path)
+    for op, state, taken in (("start", "done", True), ("restart", "done", True), ("start", "running", False), ("build", "done", False)):
+        _job(svc, state, op=op)
+        assert svc.task_dismiss("job", _JLOG, _JA) is taken, (op, state)
+        assert (jobresult.read_one(svc._paths, _JLOG) is None) is taken, (op, state)
+
+
+def test_only_a_start_not_admitted_yet_says_that_it_is_not_confirmed(tmp_path, monkeypatch):
+    _manifest_ok(monkeypatch)
+    _live(monkeypatch, True)
+    svc = _svc(tmp_path)
+    hints = {}
+    for op in ("start", "restart", "build"):
+        for state in ("starting", "running"):
+            _job(svc, state, op=op, startup_unverified=state == "starting")
+            hints[op, state] = _only_job(svc).get("hint")
+    assert hints == {("start", "starting"): "not confirmed running yet", ("restart", "starting"): "not confirmed running yet",
+                     ("start", "running"): None, ("restart", "running"): None, ("build", "starting"): None, ("build", "running"): None}
+    _live(monkeypatch, False)                                        # its child died before it was admitted
+    _job(svc, "starting", op="start")
+    assert _only_job(svc)["state"] == "failed"
+
+
 def test_job_items_expose_the_admitted_flag_for_the_reload_decision(tmp_path):
     # a FAILED start/restart that was admitted may have mutated lifecycle state, so the
     # Apps page must refresh for it; a failed non-admitted one changed nothing. The banner feed
