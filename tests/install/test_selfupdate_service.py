@@ -1186,13 +1186,13 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
     svc, _fake, _ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
     monkeypatch.delenv("INVOCATION_ID")
-    recorded, real_clear, competitor = svc.self_update_incomplete(), svc._incomplete_clear, []
+    records, real_clear, competitor = _records(svc), svc._incomplete_clear, []
 
     def clear(state):
         shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
         shell.start()
         shell.join(30)
-        assert competitor and svc.self_update_incomplete() == recorded
+        assert competitor and _records(svc) == records
         return real_clear(state)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     if route == "hidden command":
@@ -1233,11 +1233,11 @@ def test_the_repair_runs_beside_no_other_task(after_the_button, units_repair, mo
     svc, fake, ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
     with _held_elsewhere(svc, operation):
-        recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+        records, units = _records(svc), _unit_bytes(ud)
         del fake.calls[:]
         code, out = units_repair(svc)
     assert code == 1 and len(out) == 1 and "busy" in out[0], out
-    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+    assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
 @pytest.mark.parametrize("before", ["the shell update's", "none"])
@@ -1293,21 +1293,20 @@ def test_no_route_repairs_while_another_task_holds_admission(after_the_button, u
     def run():
         if route == "shell":
             monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
-            return cli.main(["self-update", "--repair-integration"]) == 0, capsys.readouterr().out
+            return cli.main(["self-update", "--repair-integration"]), capsys.readouterr().out
         if route == "repair unit":
-            code, out = units_repair(svc)
-            return code == 0, out
+            return units_repair(svc)
         if route == "console repair":                     # what the console's repair button calls
             r = svc.self_update_repair_integration(restart=False, bus_check=True)
         else:                                             # what the console's update calls on old units
             r = svc.self_update_repair_and_trigger(queue=False)
         return r.ok, r.summary
     with _held_elsewhere(svc, "other-task"):
-        recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+        records, units = _records(svc), _unit_bytes(ud)
         del fake.calls[:]
-        ok, said = run()
-    assert not ok and "other-task" in str(said), said
-    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+        result, said = run()
+    assert (result == 1 if route in ("shell", "repair unit") else result is False) and "other-task" in str(said), said
+    assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
 def _admission_free(paths):
@@ -1395,14 +1394,14 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
         fcntl.flock(fd, fcntl.LOCK_EX)                    # it holds a flock, but on another file
     try:
         with contextlib.nullcontext() if free else _held_elsewhere(svc, "other-task"):
-            recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+            records, units = _records(svc), _unit_bytes(ud)
             del fake.calls[:]
             code, out = units_repair(svc, "--lock-fd", str(fd))
     finally:
         if given not in ("closed", "too large"):
             os.close(fd)
     assert code == 1 and len(out) == 1 and "busy" in out[0], out
-    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+    assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
 @pytest.mark.parametrize("flag", ["--admitted", "--adm"])
