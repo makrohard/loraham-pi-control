@@ -39,6 +39,7 @@ from lhpc_testlab.release import external_unavailable, on_binary
 from lhpc_testlab.testing import LabServer, lab_env, lab_logs, run_lhpc
 
 from lhpc.core import slow_target as stt
+from lhpc.core import updater_units
 from lhpc.core.manifest import default_manifest_path, load_manifest, parse_controller
 from lhpc.version import __version__
 
@@ -283,16 +284,34 @@ def _cli_venv(r) -> None:
     _record(stt.CLI_VENV_COMPONENT, "cli-venv", max(map(float, venv)))
 
 
-def _helper(lhpc: Path, env: dict) -> tuple[float, str]:
+# How an update that changes a managed unit ends when the previous release's helper runs it: that helper only
+# verifies the units against the new checkout and has no repair unit to start, so it records *units-stale*, exit 1.
+_UNITS_STALE_RC, _UNITS_STALE_MARK = 1, "units-stale"
+
+
+def _judged_units_stale(what: str, r) -> str:
+    """The verdict on a helper run expected to end *units-stale*: no rejection marker, exit status
+    `_UNITS_STALE_RC` and the state's word in its output; anything else FAILS the case."""
+    out = f"{r.stdout or ''}\n{r.stderr or ''}"
+    _reject(what, out)
+    if r.returncode != _UNITS_STALE_RC or _UNITS_STALE_MARK not in out:
+        pytest.fail(f"{what} failed (rc {r.returncode}), expected the {_UNITS_STALE_MARK} ending "
+                    f"(rc {_UNITS_STALE_RC}) — not evidence: {out[-2000:]}", pytrace=False)
+    return out
+
+
+def _helper(lhpc: Path, env: dict, units_stale: bool = False) -> tuple[float, str]:
     """The self-update helper body, timed whole: (seconds, stdout + stderr). It runs the way
     its systemd unit runs it: `--run-service` is unit plumbing, refused (rc 2) without the
-    systemd invocation marker `INVOCATION_ID`."""
+    systemd invocation marker `INVOCATION_ID`. `units_stale`: the run must end *units-stale*
+    (`_judged_units_stale`), else it must succeed (`_judged`)."""
     t0 = time.monotonic()  # wallclock: the lane times a real operation against its budget
     r = subprocess.run([str(lhpc), "self-update", "--run-service"],
                        env={**env, "INVOCATION_ID": "slow-build-lane"},
                        capture_output=True, text=True, timeout=HARNESS_S, check=False)
     seconds = time.monotonic() - t0  # wallclock: the lane times a real operation against its budget
-    return seconds, _judged("the self-update helper", r)
+    judge = _judged_units_stale if units_stale else _judged
+    return seconds, judge("the self-update helper", r)
 
 
 def _calibrate() -> str:
@@ -484,6 +503,35 @@ def _assert_prev_units(prev: str, env: dict) -> None:
         assert unit.read_text() == want.replace("%h/loraham-pi-control", root), f"{unit.name} is not {prev}'s"
 
 
+def _deploy_units(rev: str) -> dict[str, str]:
+    """The managed units at `rev`: each `deploy/<unit>` (the exact render for the default root,
+    tests/host/test_updater_units.py), by file name."""
+    names = _git("-C", str(REPO), "ls-tree", "--name-only", f"{rev}:deploy").split()
+    return {n: _git("-C", str(REPO), "show", f"{rev}:deploy/{n}") for n in names}
+
+
+def _units_changed(prev_units: dict[str, str], cand_units: dict[str, str]) -> bool:
+    """True when the update adds, drops or changes a managed unit: the previous helper then ends
+    *units-stale* and the lane runs the repair a box runs (`_units_after_helper`)."""
+    return prev_units != cand_units
+
+
+def _units_after_helper(lhpc: Path, root: Path, env: dict, changed: bool) -> None:
+    """After the helper: on a unit change the repair a box runs, the same `_units-repair` command as
+    the transient repair unit (the container has no user manager to start that unit); then every
+    managed unit is this commit's (`updater_units verify-set` prints `ok`) and no state is recorded."""
+    if changed:
+        _judged("the unit repair", subprocess.run(
+            [str(lhpc), "_units-repair", "--root", str(root)], env=env, capture_output=True, text=True,
+            timeout=HARNESS_S, check=False))
+    out = _judged("verify-set", subprocess.run(
+        [str(lhpc.parent / "python"), "-m", "lhpc.core.updater_units", "verify-set", str(root)], env=env,
+        capture_output=True, text=True, timeout=600, check=False))
+    assert out.split() == ["ok"], f"the units are not this commit's after the update: {out.strip()}"
+    record = root.joinpath(*updater_units.SELFUPDATE_INCOMPLETE_REL)
+    assert not record.exists(), f"a state is still recorded after the update: {record.read_text()!r}"
+
+
 def _prev_tag() -> str:
     """The release tag before this commit: the one a one-click update starts from."""
     cand = _git("-C", str(REPO), "rev-parse", "HEAD")
@@ -540,7 +588,9 @@ def test_slow_build_selfupdate(tmp_path):
     The runtime is laid out as a box: the checkout at <root>/src/loraham-pi-control, the venv at
     <root>/venv/lhpc and the release's canonical units in $HOME (`_install_units`), so the
     helper's own post-update unit verification runs as on a box instead of failing on units no
-    box lacks. The throttle (cpus <= 1) is already tighter than the unit's CPUQuota=150%. On the
+    box lacks; an update that changes a unit ends *units-stale* under the previous helper, and the
+    lane then runs the repair a box runs (`_units_after_helper`). The throttle (cpus <= 1) is
+    already tighter than the unit's CPUQuota=150%. On the
     release that introduces the pip sync line the previous tag's helper cannot print it: L4 then
     has no evidence, by name (L4_INTRODUCING), and the budget case says so."""
     cand = _git("-C", str(REPO), "rev-parse", "HEAD")
@@ -548,8 +598,10 @@ def test_slow_build_selfupdate(tmp_path):
     root, env, co, venv = _box_at(tmp_path, prev, cand)
     _assert_prev_units(prev, env)
     (root / "state" / "selfupdate.request").write_text("normal\n")
-    seconds, out = _helper(venv / "bin" / "lhpc", env)
+    changed = _units_changed(_deploy_units(prev), _deploy_units(cand))
+    seconds, out = _helper(venv / "bin" / "lhpc", env, units_stale=changed)
     assert _git("-C", str(co), "rev-parse", "HEAD") == cand, f"{prev} was not updated to {cand}"
+    _units_after_helper(venv / "bin" / "lhpc", root, env, changed)
     _record(stt.SELFUPDATE_COMPONENT, "selfupdate-helper", seconds)
     sync = _PIP_SYNC.findall(out)
     if not sync and _introducing(prev):

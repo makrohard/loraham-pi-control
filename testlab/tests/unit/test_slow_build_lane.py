@@ -65,11 +65,12 @@ def _paths(tmp_path):
         "deb-fetch": lambda: lane._deb_fetch(_Svc(), GRAYWOLF, tmp_path),
         "cli-venv": lambda: lane._cli_venv(lane.run_lhpc(env)),   # the real shape: env first
         "self-update": lambda: lane._helper(tmp_path / "lhpc", env),
+        "self-update-units-stale": lambda: lane._helper(tmp_path / "lhpc", env, units_stale=True),
         "calibrate": lane._calibrate,
     }
 
 
-PATHS = ("install", "build", "deb-fetch", "cli-venv", "self-update", "calibrate")
+PATHS = ("install", "build", "deb-fetch", "cli-venv", "self-update", "self-update-units-stale", "calibrate")
 
 
 @pytest.mark.parametrize("path", PATHS)
@@ -92,6 +93,49 @@ def test_a_non_zero_status_fails_every_path(step, path, tmp_path):
     step[0] = _done(rc=124, stdout="", stderr="killed\n")
     with pytest.raises(pytest.fail.Exception, match=r"failed \(rc 124\)"):
         _paths(tmp_path)[path]()
+
+
+@pytest.mark.parametrize("rc, stdout, ok", [
+    (1, "Update applied — units-stale: the managed systemd units could NOT be refreshed\n", True),
+    (0, "Update applied — units-stale: the managed systemd units could NOT be refreshed\n", False),
+    (1, "Update failed: the checkout could not be fetched\n", False),
+])
+def test_a_helper_expected_units_stale_passes_only_on_that_ending(step, tmp_path, rc, stdout, ok):
+    step[0] = _done(rc=rc, stdout=stdout)
+    run = _paths(tmp_path)["self-update-units-stale"]
+    if ok:
+        assert "units-stale" in run()[1]
+    else:
+        with pytest.raises(pytest.fail.Exception, match=r"expected the units-stale ending"):
+            run()
+
+
+def test_the_lane_repairs_only_on_a_unit_change():
+    units = {"lhpc-web.service": "[Unit]\n", "lhpc-selfupdate.service": "OnFailure=lhpc-web.service\n"}
+    assert not lane._units_changed(units, dict(units))
+    assert lane._units_changed(units, {**units, "lhpc-selfupdate.service": "OnFailure=lhpc-unit-repair.service\n"})
+    assert lane._units_changed(units, {**units, "lhpc-unit-repair.service": "[Unit]\n"})
+
+
+@pytest.mark.parametrize("changed, steps", [(False, ["verify-set"]), (True, ["_units-repair", "verify-set"])])
+def test_after_the_helper_the_repair_runs_only_on_a_unit_change(monkeypatch, tmp_path, changed, steps):
+    argv = []
+    monkeypatch.setattr(lane, "subprocess", types.SimpleNamespace(
+        run=lambda a, **k: argv.append(a) or _done(), CompletedProcess=subprocess.CompletedProcess))
+    lhpc = tmp_path / "venv" / "bin" / "lhpc"
+    lane._units_after_helper(lhpc, tmp_path, {}, changed)
+    assert [next(w for w in a if w in ("_units-repair", "verify-set")) for a in argv] == steps
+    assert all(a[-1] == str(tmp_path) for a in argv)
+
+
+def test_a_state_left_after_the_repair_fails_the_lane(monkeypatch, tmp_path):
+    monkeypatch.setattr(lane, "subprocess", types.SimpleNamespace(
+        run=lambda a, **k: _done(), CompletedProcess=subprocess.CompletedProcess))
+    record = tmp_path.joinpath(*lane.updater_units.SELFUPDATE_INCOMPLETE_REL)
+    record.parent.mkdir(parents=True)
+    record.write_text("units-stale\n")
+    with pytest.raises(AssertionError, match="a state is still recorded"):
+        lane._units_after_helper(tmp_path / "lhpc", tmp_path, {}, True)
 
 
 def test_the_deb_fetch_times_the_pinned_release_and_asks_github_nothing(monkeypatch, tmp_path):
