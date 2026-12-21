@@ -226,6 +226,21 @@ def test_a_row_asks_first_and_then_sets_what_was_asked(clock):
     assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
 
 
+def test_a_set_that_renewed_the_crl_answers_itself_and_goes_on_later(clock, monkeypatch):
+    """nginx reloads the renewed CRL after the answer: a redirect's new connection could still meet the old one."""
+    from lhpc.core.service_base import ActionResult
+    post, _calls = clock
+    monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
+        True, "The clock is set: Sat 30 Jan 2027, 04:01:00.", data={"crl_renewed": True}))
+    done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
+    assert done.status_code == 200, done.status_code
+    delay, url = done.headers["Refresh"].split(";")
+    assert int(delay) >= 3 and url.strip() == "url=/stacks?open=time#time-row"
+    doc = parse(done.get_data(as_text=True))
+    assert "The clock is set: Sat 30 Jan 2027, 04:01:00." in doc.text
+    assert any(a["href"] == "/stacks?open=time#time-row" for a in doc.find("a"))
+
+
 def test_the_saved_row_sends_back_the_time_it_showed(clock):
     post, calls = clock
     doc = parse(post("/clock/use/saved").get_data(as_text=True))

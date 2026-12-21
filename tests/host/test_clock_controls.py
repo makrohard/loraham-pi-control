@@ -28,7 +28,7 @@ class Box:
     def __init__(self, tmp_path, monkeypatch, clock, on=True):
         clock.epoch = NOW
         self.clock, self.on, self.calls = clock, on, []
-        self.ntp_takes, self.chrony_ends_after, self.repairs = 0.0, 0.0, 0
+        self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, False
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
         self._ended = None if on else 0.0
@@ -44,6 +44,7 @@ class Box:
 
     def _repair(self):
         self.repairs += 1
+        return self.renews                                      # True: a rebuilt CRL, nginx reloaded
 
     def pass_time(self, seconds):
         self.clock.advance(seconds)
@@ -146,7 +147,7 @@ def test_the_switch_goes_off_before_the_clock_is_set_and_no_call_may_ask_for_a_p
     assert ntp == ([*[a.format(15) for a in BUS], "SetNTP", "bb", "false", "false"], 17.0)
     assert clock == ([*[a.format(5) for a in BUS], "SetTime", "xbb", str(int((NOW + DAY) * 1e6)), "false", "false"], 7.0)
     assert "Mon 21 Dec 2026, 12:00:00" in res.summary and "is off" in res.summary
-    assert b.repairs == 1
+    assert b.repairs == 1 and res.data["crl_renewed"] is False
 
 
 @pytest.mark.parametrize("row, value, want", [
@@ -296,6 +297,14 @@ def test_a_box_without_a_sync_service_says_so(box):
     b.ntp_answers = [CommandResult(1, "", "Call failed: NTP not supported\n")]
     res = b.svc.clock_sync(True)
     assert not res.ok and "No time sync service is installed" in res.summary
+
+
+def test_a_set_that_renews_the_crl_says_so(box):
+    """The web answer waits for nginx's reload then (`clock_action`)."""
+    b = box()
+    b.renews = True
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert res.ok and res.data["crl_renewed"] is True, res
 
 
 def test_two_clicks_at_once_do_not_mix(box):

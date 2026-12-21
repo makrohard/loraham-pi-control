@@ -158,8 +158,8 @@ def _set(svc, row: str, value: str) -> ActionResult:
     if why:
         # A call that timed out may have set the clock all the same, so the text gives what the clock reads now.
         return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}")
-    svc.crl_refresh_if_expired()                             # nginx refuses every client while its CRL is out of date
-    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}")
+    renewed = svc.crl_refresh_if_expired()                   # nginx refuses every client while its CRL is out of date
+    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}", data={"crl_renewed": renewed})
 
 
 def _flip(svc, on: bool) -> str:
