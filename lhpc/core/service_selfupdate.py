@@ -1595,24 +1595,35 @@ class SelfUpdateOpsMixin:
     def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:
         """The one command that resolves `units-stale` (`units_stale`): its success clears that
         record and no other — a state it did not verify (`venv-unsynced`, `recovery-required`)
-        stays recorded and is named in its result; see `_repair_integration_steps`. `bus_check`
-        (a web caller): a console that cannot reach the user bus is refused before any write."""
+        stays recorded and is named in its result; see `_repair_integration_steps`. It holds task
+        admission from its steps through the clear; while another task holds it, nothing is changed.
+        `bus_check` (a web caller): a console that cannot reach the user bus is refused before any write."""
         import dataclasses as _dc
         if bus_check and not self._user_bus_ok():
             return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing "
                                 "was changed. From a shell on this machine run `lhpc self-update "
                                 "--repair-integration`.", data={"bus_unavailable": True},
                                 next_commands=["lhpc self-update --repair-integration"])
-        res = self._repair_integration_steps(restart=restart)
-        if res.ok:
-            if (err := self._incomplete_clear("units-stale")):
-                return self._uncleared(res, "units-stale", err)
-            state, what = self.self_update_incomplete()
-            if state:
-                res = _dc.replace(res, summary=(
-                    f"{res.summary} Still recorded, not cleared by this repair — {state}: {what}. "
-                    f"Resolve it with: {self._incomplete_remedy(state)}"))
-        return res
+        from . import reslock
+        from .service_base import AdmissionRefused, admission_refusal
+        try:
+            with self._admission_guard("unit-repair"):         # as every writer of the record: one at a time
+                res = self._repair_integration_steps(restart=restart)
+                if res.ok:
+                    if (err := self._incomplete_clear("units-stale")):
+                        return self._uncleared(res, "units-stale", err)
+                    state, what = self.self_update_incomplete()
+                    if state:
+                        res = _dc.replace(res, summary=(
+                            f"{res.summary} Still recorded, not cleared by this repair — {state}: {what}. "
+                            f"Resolve it with: {self._incomplete_remedy(state)}"))
+                return res
+        except AdmissionRefused as refused:
+            return admission_refusal(refused)
+        except reslock.ResourceBusy as busy:
+            return ActionResult(False, "Nothing was repaired: " + busy.message("a task is starting right now")
+                                + ". Run the repair again after it.", data={"contended": True},
+                                next_commands=["lhpc self-update --repair-integration"])
 
     # ---- the named states an applied self-update can leave -------------------------------------
     # The checkout moved, but a step after it failed. Undoing the update is not one existing

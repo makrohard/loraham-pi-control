@@ -282,9 +282,12 @@ def test_an_interrupted_restart_is_recovered_and_the_next_restart_runs(restart_b
 # --- the repair of the units (`lhpc _units-repair`) ---------------------------------------------
 
 UNIT_WRITES = [(U, "os.replace")]
-# Its durable writes, in order: the log folder (best effort), the unit files, the runtime root's marker, the state's end.
-REPAIR_POINTS = [("mkdir", "logs"), *(("os.replace", f".{kind}") for kind in U.ALL_UNITS),
-                 ("write_marker", ".lhpc-root"), ("unlink", "selfupdate.incomplete")]
+# Its durable writes, in order: the task admission's owner record, the log folder (best effort), the unit files, the
+# runtime root's marker, the state's end, the admission's release.
+ADMISSION = "controller-task-admission.owner"
+REPAIR_POINTS = [("write_marker", ADMISSION), ("mkdir", "logs"), *(("os.replace", f".{kind}") for kind in U.ALL_UNITS),
+                 ("write_marker", ".lhpc-root"), ("unlink", "selfupdate.incomplete"), ("unlink", ADMISSION)]
+CUT_POINTS = range(2, len(REPAIR_POINTS) - 1)  # the repair's own writes after the logs, through the clear
 
 
 def _button_run(svc):
@@ -302,7 +305,7 @@ def test_the_repairs_durable_writes(unit_box):
 
 
 @pytest.mark.parametrize("failure", sorted(FAILURES))
-@pytest.mark.parametrize("point", range(1, len(REPAIR_POINTS)), ids=[name for _op, name in REPAIR_POINTS[1:]])
+@pytest.mark.parametrize("point", CUT_POINTS, ids=[REPAIR_POINTS[i][1] for i in CUT_POINTS])
 def test_a_repair_cut_at_any_write_stays_recorded_and_the_next_one_finishes(unit_box, point, failure):
     """The state goes last, and the console's line about that run goes with it."""
     svc, _fake, ud = unit_box()

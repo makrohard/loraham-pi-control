@@ -1201,6 +1201,40 @@ def test_the_repair_runs_beside_no_other_task(after_the_button, units_repair, mo
     assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
+@pytest.mark.parametrize("route", ["shell", "repair unit", "console repair", "console update"])
+def test_no_route_repairs_while_another_task_holds_admission(after_the_button, units_repair, monkeypatch, capsys,
+                                                              route):
+    """Every route runs the one shared repair, which holds task admission from its steps through the clear: while
+    another task holds it, each refuses and changes nothing."""
+    from lhpc.adapters.cli import main as cli
+    svc, fake, ud = after_the_button()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    monkeypatch.setattr(svc, "_user_bus_ok", lambda: True)
+    if route == "shell":
+        monkeypatch.delenv("INVOCATION_ID", raising=False)
+    else:
+        monkeypatch.setenv("INVOCATION_ID", "x")
+
+    def run():
+        if route == "shell":
+            monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+            return cli.main(["self-update", "--repair-integration"]) == 0, capsys.readouterr().out
+        if route == "repair unit":
+            code, out = units_repair(svc)
+            return code == 0, out
+        if route == "console repair":                     # what the console's repair button calls
+            r = svc.self_update_repair_integration(restart=False, bus_check=True)
+        else:                                             # what the console's update calls on old units
+            r = svc.self_update_repair_and_trigger(queue=False)
+        return r.ok, r.summary
+    with _held_elsewhere(svc, "other-task"):
+        recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+        del fake.calls[:]
+        ok, said = run()
+    assert not ok and "other-task" in str(said), said
+    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+
+
 def _admission_free(paths):
     """True when a fresh descriptor can take the admission flock (it is let go at once)."""
     import fcntl
