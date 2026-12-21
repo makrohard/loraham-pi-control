@@ -1190,12 +1190,12 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
     monkeypatch.delenv("INVOCATION_ID")
     records, real_clear, competitor = _records(svc), svc._incomplete_clear, []
 
-    def clear(*args):
+    def clear(*args, **kw):
         shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
         shell.start()
         shell.join(30)
         assert competitor and _records(svc) == records
-        return real_clear(*args)
+        return real_clear(*args, **kw)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     if route == "hidden command":
         assert units_repair(svc)[0] == 0
@@ -1337,13 +1337,13 @@ def test_no_route_reports_a_repair_whose_clear_fails(after_the_button, units_rep
             raise OSError(5, "Input/output error")
         return real_read(paths, p, *a, **kw)
 
-    def clear(*args):                                     # the fault hits only the clear
+    def clear(*args, **kw):                               # the fault hits only the clear
         if fault == "its result cannot be built":
             fired.append(args)
             raise PathContainmentError("path escapes runtime root via symlink: 'state/selfupdate.incomplete'")
         with monkeypatch.context() as m:
             m.setattr(runtime_fs, "read_text_regular", eio)
-            return real_clear(*args)
+            return real_clear(*args, **kw)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     records, parent = _records(svc), None
     try:

@@ -1571,7 +1571,6 @@ class SelfUpdateOpsMixin:
         state it did not verify (`venv-unsynced`, `recovery-required`) stays recorded and is named in its result; see
         `_repair_integration_steps`. It holds task admission from its steps through the clear, and changes nothing
         while another task holds it. `bus_check` (a web caller): without the user bus, refused before any write."""
-        import dataclasses as _dc
         if bus_check and not self._user_bus_ok():
             return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing was "
                                 "changed. From a shell on this machine run `lhpc self-update --repair-integration`.",
@@ -1582,11 +1581,7 @@ class SelfUpdateOpsMixin:
             with self._admission_guard("unit-repair"):         # as every writer of the record: one at a time
                 res = self._repair_integration_steps(restart=restart)
                 if res.ok:
-                    res = self._incomplete_clear(res, "units-stale")
-                if res.ok and (state := self.self_update_incomplete())[0]:
-                    res = _dc.replace(res, summary=(
-                        f"{res.summary} Still recorded, not cleared by this repair — {state[0]}: {state[1]}. "
-                        f"Resolve it with: {self._incomplete_remedy(state[0])}"))
+                    res = self._incomplete_clear(res, "units-stale", name_other=True)
                 done = res
             return done
         except AdmissionRefused as refused:
@@ -1665,8 +1660,9 @@ class SelfUpdateOpsMixin:
         except (OSError, PathContainmentError, ValueError) as exc:
             return f"{type(exc).__name__}: {' '.join(str(exc).split())}"
 
-    def _incomplete_clear(self, res: ActionResult, state: str) -> ActionResult:
-        """`res` once the record is removed, absent or another state's (a later step's success clears only its own).
+    def _incomplete_clear(self, res: ActionResult, state: str, *, name_other: bool = False) -> ActionResult:
+        """`res` once the record is removed, absent or another state's (a later step's success clears only its own);
+        with `name_other`, another state's record is named in the summary with its remedy, from this one read.
         Otherwise the record stays and `res` becomes recovery-required: a record it cannot read is kept for a check
         (its state is unknown); a record of `state` it cannot remove is named to remove by hand."""
         import dataclasses as _dc
@@ -1674,12 +1670,16 @@ class SelfUpdateOpsMixin:
         from . import runtime_fs, updater_units
         path = self._paths.runtime_root.joinpath(*updater_units.SELFUPDATE_INCOMPLETE_REL)    # named, not resolved
         try:
-            if self.self_update_incomplete(strict=True)[0] != state:
-                return res
+            got, detail = self.self_update_incomplete(strict=True)
         except (OSError, PathContainmentError, ValueError) as exc:
             why = f"could not be read ({type(exc).__name__}: {' '.join(str(exc).split())}); it was kept"
             then = f"  make {path} readable again, then `lhpc status` names what to run"
         else:
+            if got != state:
+                if not (name_other and got):
+                    return res
+                return _dc.replace(res, summary=f"{res.summary} Still recorded, not cleared by this repair — {got}: "
+                                   f"{detail}. Resolve it with: {self._incomplete_remedy(got)}")
             try:
                 runtime_fs.unlink(self._paths, self._incomplete_path())
                 return res

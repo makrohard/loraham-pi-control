@@ -960,10 +960,10 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
             raise OSError(30, "Read-only file system") if fault == "unlink" else OSError(5, "Input/output error")
         return real(paths, p, *a, **kw)
 
-    def clear(*args):                                     # the fault hits only the clear's own reads and removal
+    def clear(*args, **kw):                               # the fault hits only the clear's own reads and removal
         with monkeypatch.context() as m:
             m.setattr(runtime_fs, name, refused)
-            return real_clear(*args)
+            return real_clear(*args, **kw)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
     r = (svc.self_update_apply_operator() if path == "apply"
          else svc.self_update_repair_integration(restart=False))
@@ -991,6 +991,55 @@ def test_the_repair_does_not_clear_venv_unsynced(op_svc, monkeypatch):
     r = svc.self_update_repair_integration(restart=False)
     assert r.ok and svc.self_update_incomplete()[0] == "venv-unsynced"
     assert "Still recorded" in r.summary and "lhpc self-update --apply" in r.summary, r.summary
+
+
+@pytest.mark.parametrize("state", ["venv-unsynced", "units-stale", None], ids=["another state", "its own state",
+                                                                         "no record"])
+def test_the_repair_reads_the_record_once(op_svc, monkeypatch, state):
+    """The repair decides from its first read of the state record: a later read that fails cannot turn its result into
+    a wrong instruction. Another state's record is named with that state's own command; its own record is removed;
+    without a record the result is the repair's own."""
+    import json
+    from lhpc.core import runtime_fs
+    from lhpc.core.services import ActionResult, ControllerService
+    svc, _fake, _root = _op_inactive(op_svc, monkeypatch, ActionResult(True, "advanced", data={}))
+    monkeypatch.setattr(ControllerService, "_repair_integration_steps",
+                        lambda self, *, restart=True: ActionResult(True, "repaired"))
+    rec = svc._incomplete_path()
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    if state:
+        rec.write_text(json.dumps({"state": state, "detail": "x"}))
+    real, reads = runtime_fs.read_text_regular, []
+
+    def first_read_only(paths, p, *a, **kw):
+        if p == rec:
+            reads.append(p)
+            if len(reads) > 1:
+                raise OSError(5, "Input/output error")
+        return real(paths, p, *a, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(runtime_fs, "read_text_regular", first_read_only)
+        r = svc.self_update_repair_integration(restart=False)
+    words = f"{r.summary} {' '.join(r.details)}"
+    assert r.ok and reads and "recovery-required" not in words and "by hand" not in words, r
+    if state == "venv-unsynced":
+        assert "Still recorded" in r.summary and "Resolve it with: lhpc self-update --apply" in r.summary, r.summary
+        assert rec.exists()
+    else:
+        assert r.summary == "repaired" and not rec.exists(), r
+
+
+def test_the_update_does_not_name_a_record_it_keeps(op_svc, monkeypatch):
+    """The update's clear keeps another state's record and leaves its result as it is: naming that record is the
+    repair's (`name_other`), and `lhpc status` names it with its command."""
+    import json
+    from lhpc.core.services import ActionResult
+    svc, _fake, _root = _op_inactive(op_svc, monkeypatch, ActionResult(True, "advanced", data={}))
+    rec = svc._incomplete_path()
+    rec.parent.mkdir(parents=True, exist_ok=True)
+    rec.write_text(json.dumps({"state": "units-stale", "detail": "x"}))
+    res = ActionResult(True, "advanced")
+    assert svc._incomplete_clear(res, "venv-unsynced") is res and rec.exists()
 
 
 def test_operator_admission_held_across_apply_and_sync(op_svc, monkeypatch):
