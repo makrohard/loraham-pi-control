@@ -38,9 +38,7 @@ tests named next to each guarantee are the only evidence.
 
 Promises whose widest-seam case is missing — the next test-quality pass ([markers](../tests/README.md#markers)):
 
-1. `tests/core/test_boot_restore.py` is `needs_session` at module scope — no isolation-safe case
-   (split out the pure route-toggle tests);
-2. no render/CSRF sweep of the route table in lhpc's own suite (`tests/web/test_web.py` sweeps it
+1. no render/CSRF sweep of the route table in lhpc's own suite (`tests/web/test_web.py` sweeps it
    for systemd calls only); that sweep is the lab's `test_http_smoke.py`
    ([testlab](testlab.md#running-the-verification-lanes)).
 
