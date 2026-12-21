@@ -93,10 +93,12 @@ def test_every_post_route_refuses_without_csrf(client, app_rules):
     subst = {"<sid>": "meshcom", "<stack_id>": "meshcore", "<target>": "daemon",
              "<band>": "433", "<rid>": "r1", "<label>": "labx", "<action>": "enable",
              "<op>": "start", "<kind>": "reboot", "<name>": "x", "<key>": "TXMODE"}
+    # A placeholder that serves different values on different routes: the clock route's <op> is sync or use.
+    whole = {"/clock/<op>/<what>": "/clock/sync/on"}
     failures = []
     skipped = []
     for rule in _post_rules(app_rules):
-        path = rule
+        path = whole.get(rule, rule)
         for k, v in subst.items():
             path = path.replace(k, v)
         if "<" in path:                      # an unknown converter: record it, never silently skip
