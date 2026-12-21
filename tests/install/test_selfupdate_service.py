@@ -1253,7 +1253,7 @@ def test_the_shell_updates_repair_ends_ok_when_the_record_before_it_cannot_be_pu
     import os
     from contextlib import ExitStack
     from lhpc.core import runtime_fs
-    svc, _fake, ud = after_the_button()
+    svc, _fake, _ud = after_the_button()
     fired = []
 
     def full_disk(real):
@@ -1459,7 +1459,7 @@ def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the
 
 def test_a_finished_repair_stands_when_the_lock_owner_record_cannot_be_removed(after_the_button, monkeypatch):
     from lhpc.core import runtime_fs
-    svc, _fake, ud = after_the_button()
+    svc, _fake, _ud = after_the_button()
     real, failed = runtime_fs.unlink, []
 
     def full_disk(paths, path, *a, **kw):
