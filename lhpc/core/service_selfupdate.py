@@ -1574,10 +1574,9 @@ class SelfUpdateOpsMixin:
         while another task holds it. `bus_check` (a web caller): without the user bus, refused before any write."""
         import dataclasses as _dc
         if bus_check and not self._user_bus_ok():
-            return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing "
-                                "was changed. From a shell on this machine run `lhpc self-update "
-                                "--repair-integration`.", data={"bus_unavailable": True},
-                                next_commands=["lhpc self-update --repair-integration"])
+            return ActionResult(False, "This console cannot reach systemd, so it cannot rewrite the units; nothing was "
+                                "changed. From a shell on this machine run `lhpc self-update --repair-integration`.",
+                                data={"bus_unavailable": True}, next_commands=["lhpc self-update --repair-integration"])
         from .service_base import AdmissionRefused, admission_refusal
         res = None
         try:
