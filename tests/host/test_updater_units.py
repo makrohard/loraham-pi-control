@@ -512,7 +512,7 @@ def test_a_box_updated_from_0_16_15_restores_at_boot_and_needs_the_repair_once(t
     assert {k: v for k, v in integ["per_unit"].items() if v != U.OK} == {
         U.HELPER_UNIT: U.COMPATIBLE, U.UNIT_REPAIR_UNIT: U.MISSING}
     assert U.boot_restore_runs(integ["per_unit"][U.WEB_UNIT])
-    assert "lhpc self-update --repair-integration" in U.update_refusal(integ)
+    assert U.update_refusal(integ).split("`")[1] == "lhpc self-update --repair-integration"
     U.write_set(ud, ROOT)
     assert U.integration(ud, ROOT)["status"] == "ok"
 
