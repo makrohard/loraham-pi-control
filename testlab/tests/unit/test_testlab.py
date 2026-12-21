@@ -270,6 +270,15 @@ def test_systemctl_sim_loads_a_user_unit_from_the_user_unit_folder(tmp_path, mon
     assert runner.run(show, 5.0).stdout == f"FragmentPath={unit}\nDropInPaths=\n"
 
 
+def test_systemctl_sim_enables_the_nginx_restart_watcher_without_nginx(tmp_path, monkeypatch):
+    # No rendered nginx config: starting nginx would fail; the watcher is only a unit state.
+    runner = build_lab_system(make_lab_root(tmp_path, monkeypatch)).runner
+    en = runner.run(["systemctl", "--user", "enable", "--now", "lhpc-nginx-restart.path"], 5.0)
+    assert en.returncode == 0, en.stderr
+    assert runner.run(["systemctl", "--user", "is-active", "lhpc-nginx-restart.path"], 5.0).returncode == 0
+    assert runner.run(["systemctl", "--user", "start", "lhpc-nginx.service"], 5.0).returncode == 1
+
+
 def test_power_auth_scenario_flag(tmp_path, monkeypatch):
     paths = make_lab_root(tmp_path, monkeypatch)
     runner = build_lab_system(paths).runner

@@ -91,7 +91,7 @@ def simulate_systemctl(paths, argv: list) -> CommandResult:
                 supervisor.set_unit(paths, u, active=True)
             elif verb == "stop":
                 supervisor.set_unit(paths, u, active=False)
-            wants_nginx = u.startswith("lhpc-nginx")
+            wants_nginx = u.startswith("lhpc-nginx") and not u.endswith(".path")   # a .path watcher is no nginx
             if wants_nginx:
                 action = {"enable": "start" if now else "", "disable": "stop" if now
                           else "", "start": "start", "restart": "restart",
