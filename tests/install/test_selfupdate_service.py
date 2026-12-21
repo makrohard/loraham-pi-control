@@ -1076,15 +1076,16 @@ def test_units_of_someone_else_are_left_alone_and_an_open_repair_stays_recorded(
     assert svc.units_stale() == "earlier"
 
 
+@pytest.mark.parametrize("check", [_TIMEOUT, CommandResult(1, "", "Traceback")], ids=["timed out", "crashed"])
 @pytest.mark.parametrize("route", ["shell", "button"])
 @pytest.mark.parametrize("spoil", [_foreign, _unsafe])
 def test_a_unit_of_someone_else_under_a_name_the_old_release_does_not_know_stops_the_repair(
-        updated_box, units_repair, monkeypatch, route, spoil):
+        updated_box, units_repair, monkeypatch, route, spoil, check):
     """The updating process checks the units it knows; when the new checkout's check gives no answer the repair runs
     (from the shell at once; after the button, once the helper has exited), meets the unit under the new unit's name
     first and writes nothing."""
     U = updater_units
-    svc, _fake, ud, update, repairs = updated_box(route, check=CommandResult(1, "", "Traceback"))
+    svc, _fake, ud, update, repairs = updated_box(route, check=check)
     spoil(ud, U.UNIT_REPAIR_UNIT)
     before = _unit_bytes(ud)
     import subprocess
