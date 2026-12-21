@@ -1313,10 +1313,10 @@ def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_pare
 @pytest.mark.parametrize("given", ["fresh", "other file", "closed", "fresh, lock free", "fresh, freed at the check"])
 def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_button, units_repair, monkeypatch,
                                                                      tmp_path, given):
-    """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other while another task
-    holds admission: busy, nothing repaired. While nobody holds admission, the plain admission runs with every gate:
-    a pending shutdown refuses it. A holder that lets go the moment a first try to take the lock finds it busy: the
-    check of the descriptor takes no lock, so the plain admission decides."""
+    """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other (also a flock on
+    another file) while another task holds admission: busy, nothing repaired. While nobody holds admission, the plain
+    admission runs with every gate: a pending shutdown refuses it. A holder that lets go the moment a first try to take
+    the lock finds it busy: the check of the descriptor takes no lock, so the plain admission decides."""
     import contextlib
     import fcntl
     import os
@@ -1340,6 +1340,8 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
         monkeypatch.setattr(fcntl, "flock", flock)
     path = tmp_path / "other.lock" if given == "other file" else reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY)
     fd = 999_999 if given == "closed" else os.open(path, os.O_RDWR | os.O_CREAT, 0o600)   # no open file there
+    if given == "other file":
+        fcntl.flock(fd, fcntl.LOCK_EX)                    # it holds a flock, but on another file
     try:
         with contextlib.nullcontext() if free else _held_elsewhere(svc, "other-task"):
             recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)

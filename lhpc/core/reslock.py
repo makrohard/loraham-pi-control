@@ -97,8 +97,8 @@ def owns(paths: Paths, resource_key: str, fd: int) -> bool:
 def named_owner(paths: Paths, resource_key: str, operation: str):
     """The owner record of `resource_key` names this process for the body, for a lock it holds through a descriptor
     it inherited (`owns`): a contender is told who holds it, also once the holder that passed it on is gone. The
-    record before it comes back at the end, as far as it can be written: the holder's own release removes the record
-    anyway. Takes and releases no lock."""
+    record before it comes back at the end, as far as it can be written; otherwise the holder's release removes it, or
+    the next holder's record replaces it. Takes and releases no lock."""
     key = canonical_key(resource_key)
     try:
         before = runtime_fs.read_text(paths, _owner_path(paths, key))
