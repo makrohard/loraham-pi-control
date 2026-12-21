@@ -926,10 +926,12 @@ def test_a_record_with_an_unhashable_state_is_recovery_required(op_svc, monkeypa
     assert any("recovery-required" in d for d in svc.status().details)
 
 
+@pytest.mark.parametrize("fault, says", [("unlink", "Read-only file system"), ("read", "Input/output error")],
+                         ids=["removal refused", "the clear cannot read it"])
 @pytest.mark.parametrize("path", ["apply", "repair"])
-def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, path):
-    """A step that succeeded but could not remove its state record has not finished: `status`
-    still shows the state. The result is recovery-required and names the record to remove by
+def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, path, fault, says):
+    """A step that succeeded but could not remove its state record, or could not read it to see whose it is, has not
+    finished: `status` still shows the state. The result is recovery-required and names the record to remove by
     hand — never ok while the record remains."""
     import json
     from lhpc.core import runtime_fs
@@ -946,17 +948,24 @@ def test_a_record_that_cannot_be_cleared_fails_the_step(op_svc, monkeypatch, pat
     rec.parent.mkdir(parents=True, exist_ok=True)
     state = "venv-unsynced" if path == "apply" else "units-stale"      # each step clears its own
     rec.write_text(json.dumps({"state": state, "detail": "x"}))
-    real = runtime_fs.unlink
+    name = {"unlink": "unlink", "read": "read_text_regular"}[fault]
+    real, real_clear, fired = getattr(runtime_fs, name), svc._incomplete_clear, []
 
     def refused(paths, p, *a, **kw):
         if p == rec:
-            raise OSError(30, "Read-only file system")
+            fired.append(fault)
+            raise OSError(30, "Read-only file system") if fault == "unlink" else OSError(5, "Input/output error")
         return real(paths, p, *a, **kw)
-    monkeypatch.setattr(runtime_fs, "unlink", refused)
+
+    def clear(state):                                     # the fault hits only the clear's own reads and removal
+        with monkeypatch.context() as m:
+            m.setattr(runtime_fs, name, refused)
+            return real_clear(state)
+    monkeypatch.setattr(svc, "_incomplete_clear", clear)
     r = (svc.self_update_apply_operator() if path == "apply"
          else svc.self_update_repair_integration(restart=False))
-    assert r.ok is False and r.summary.startswith("recovery-required:"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
-    assert "Read-only file system" in r.summary and str(rec) in " ".join(r.details), r
+    assert fired and r.ok is False and r.summary.startswith("recovery-required:"), r.summary    # rule-10: a sentence's opening; the result carries no typed field
+    assert says in r.summary and str(rec) in " ".join(r.details), r
     assert svc.self_update_incomplete()[0] == state
 
 

@@ -1633,15 +1633,16 @@ class SelfUpdateOpsMixin:
         from . import updater_units
         return self._paths.under(*updater_units.SELFUPDATE_INCOMPLETE_REL)
 
-    def self_update_incomplete(self) -> tuple[str, str]:
-        """`(state, detail)` of the recorded named state, or `("", "")` (GET-safe: one read)."""
+    def self_update_incomplete(self, *, strict: bool = False) -> tuple[str, str]:
+        """`(state, detail)` of the recorded state or `("", "")` (GET-safe: one read); `strict`: unreadable raises."""
         from . import runtime_fs
         try:
-            raw = runtime_fs.read_text_regular(self._paths, self._incomplete_path(),
-                                               max_bytes=4096)
+            raw = runtime_fs.read_text_regular(self._paths, self._incomplete_path(), max_bytes=4096)
         except FileNotFoundError:
             return "", ""
         except (OSError, PathContainmentError, ValueError):
+            if strict:
+                raise
             return "recovery-required", "the self-update state record is unreadable"
         try:
             d = json.loads(raw)
@@ -1668,12 +1669,12 @@ class SelfUpdateOpsMixin:
 
     def _incomplete_clear(self, state: str) -> str:
         """Clear the record when it names `state` (a later step's success clears only its own):
-        "" when cleared or not recorded, else the cause — the record remains, so the step that
-        asked has not finished (`_uncleared`)."""
+        "" when cleared, not recorded or another state's, else the cause (also a record it cannot
+        read) — the record remains, so the step that asked has not finished (`_uncleared`)."""
         from . import runtime_fs
-        if self.self_update_incomplete()[0] != state:
-            return ""
         try:
+            if self.self_update_incomplete(strict=True)[0] != state:
+                return ""
             runtime_fs.unlink(self._paths, self._incomplete_path())
         except (OSError, PathContainmentError, ValueError) as exc:
             return f"{type(exc).__name__}: {' '.join(str(exc).split())}"
