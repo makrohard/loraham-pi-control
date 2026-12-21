@@ -2640,6 +2640,11 @@ def test_an_unresolved_fallback_row_never_hides_a_verified_public_listener(tmp_p
     assert svc.security_pill(svc.dashboard_webservers())["level"] == "bad"     # the status, not only the box
 
 
+def _is_grey(pill):
+    """Grey, as the "offline" pill is, and not yellow."""
+    return {"pill-off", "pill-warn"} & pill.classes == {"pill-off"}
+
+
 def _r2_public_proxy(svc):
     """meshcom@r2's page behind an enabled public proxy on :8578."""
     assert svc.stack_web_configure("meshcom@r2", mode="public", port=8578, cidrs=["0.0.0.0/0"],
@@ -2666,8 +2671,8 @@ def test_a_stopped_instance_whose_proxy_still_listens_keeps_its_line_marked_inst
     href, line = by_name["MeshCom (QEMU) @r2"]
     assert href == "/stacks?open=meshcom&radio=r2#stack-webserver-meshcom@r2"     # the link names its radio
     one = box.within(line)
-    assert [p.text.strip() for p in one.find("span", class_="pill", **{"data-state": "instance-stopped"})] \
-        == ["instance stopped"]
+    [stopped] = one.find("span", class_="pill", **{"data-state": "instance-stopped"})
+    assert stopped.text.strip() == "instance stopped" and _is_grey(stopped)
     assert [a["href"] for a in one.find("a", class_="wsurl")] == ["https://localhost:8578"]   # the live proxy address
     # the r1 line of the running instance carries no stopped pill
     assert not box.within(by_name["MeshCom (QEMU) @r1"][1]).find("span", **{"data-state": "instance-stopped"})
@@ -2686,7 +2691,8 @@ def test_a_stopped_instances_disable_pending_proxy_keeps_its_line_and_the_box_pi
     assert svc.stack_web_configure("meshcom@r2", port=0, confirm=True).ok          # the Disable, saved, no Apply
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     [r2] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
-    assert "disable pending" in r2.text and "instance stopped" in r2.text
+    pills = {p.text.strip(): p for p in box.within(r2).find("span", class_="pill")}
+    assert _is_grey(pills["instance stopped"]) and "pill-warn" in pills["disable pending"].classes
     assert _box_pill(box) == "review"           # the applied policy (public, authenticated) still served: never "secure"
 
 
@@ -3022,17 +3028,19 @@ def test_a_stack_missing_from_the_snapshot_still_shows_what_listens(tmp_path, mo
     assert _box_pill(box) == "exposed"
 
 
-@pytest.mark.parametrize("off,serving", [("disabled", True), ("removed", True), ("disabled", False), ("all-off", True)])
+@pytest.mark.parametrize("off,serving", [("disabled", True), ("removed", True), ("on another band", True),
+                                         ("disabled", False), ("all-off", True)])
 def test_a_page_of_a_radio_no_longer_listed_keeps_its_line_while_nginx_serves_it(tmp_path, monkeypatch, web, off,
                                                                                   serving):
     # SWEEP-CLASS-UI-U3-LISTENER-v2 H5: meshcom@r2's public proxy :8578 is configured; r2 is then disabled (or
-    # removed) in the hardware list, and nginx still serves the page until Apply. Its line stays, says why, and
-    # the box pill is not "secure"; once nothing listens, no line. red on d9436671: no r2 line
+    # removed, or moved to another band) in the hardware list, and nginx still serves the page until Apply. Its line
+    # stays, says why, and the box pill is not "secure"; once nothing listens, no line. red on d9436671: no r2 line
     import dataclasses
     svc = _meshcom_box(tmp_path, monkeypatch, [_R2_PROXY] if serving else [])
     _r2_public_proxy(svc)
     radios_fixture.write(tmp_path, (dataclasses.replace(radios_fixture.R1, enabled=off != "all-off"),) + (
-        () if off == "removed" else (dataclasses.replace(radios_fixture.R2, enabled=False),)))
+        () if off == "removed" else (radios_fixture.R2_868,) if off == "on another band"
+        else (dataclasses.replace(radios_fixture.R2, enabled=False),)))
     off = "disabled" if off == "all-off" else off                          # every radio off: no page is listed
     _doc, box, lines = _box_lines(web(service_factory=lambda: svc))
     if not serving:
@@ -3040,7 +3048,7 @@ def test_a_page_of_a_radio_no_longer_listed_keeps_its_line_while_nginx_serves_it
         return
     [line] = [line for n, _h, line in lines if n == "MeshCom (QEMU) @r2"]
     [pill] = box.within(line).find("span", **{"data-state": "radio-off"})
-    assert pill.text.strip() == f"radio {off} — page still served until Apply"
+    assert pill.text.strip() == f"radio {off} — page still served until Apply" and _is_grey(pill)
     assert _box_pill(box) == "exposed"
 
 

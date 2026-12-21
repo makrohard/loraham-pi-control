@@ -77,13 +77,16 @@ def test_r3_the_stopped_web_ui_reads_web_ui_stopped(web, tmp_path, monkeypatch, 
     """RED before: "listener absent" (direct) or the proxy's link alone (proxied) while the component was stopped."""
     doc = _dash(web, tmp_path, monkeypatch, {"meshcore-node": UP, "meshcore-gps": UP, "meshcore-webui": STOP},
                 proxied=proxied)
-    assert [el.tag for el in _stopped(doc)] == (["span"] if proxied else ["a"])
+    [mark] = _stopped(doc)
+    assert mark.tag == ("span" if proxied else "a")
+    assert {"pill-off", "pill-warn"} & mark.classes == {"pill-off"}           # grey, not yellow
 
 
 def test_r4_control_a_running_web_ui_without_its_listener_keeps_listener_absent(web, tmp_path, monkeypatch):
     doc = _dash(web, tmp_path, monkeypatch, {"meshcore-node": UP, "meshcore-gps": UP, "meshcore-webui": UP})
     assert _stopped(doc) == []
-    assert [a for a in doc.find("a", class_="wsurl") if a.text.strip() == "listener absent"]
+    [absent] = [a for a in doc.find("a", class_="wsurl") if a.text.strip() == "listener absent"]
+    assert "pill-warn" in absent.classes
 
 
 def test_r5_control_everything_running_carries_no_note(web, tmp_path, monkeypatch):

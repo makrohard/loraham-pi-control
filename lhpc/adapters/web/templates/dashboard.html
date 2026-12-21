@@ -520,7 +520,7 @@
             {% if w.addr %}{{ webserver_pills(w.posture, w.addr, link=true) }}{% if w.mode_note %} <span class="pill" title="{{ w.mode_note }}">not served in this mode</span>{% endif %}
             {% else %}{{ webserver_pills(w.posture, '', link=false) }} <a class="pill wsurl" href="{{ wl }}" title="Open it on the Pi, or Apply/expose it in this stack's Settings">{{ 'proxy not active — Apply' if w.listen_scope == 'absent' else 'local only' }}</a>{% endif %}
             {% if w.pending_disable %}<span class="pill pill-warn" title="Disabled in the saved settings — nginx still serves this proxy until Apply runs">disable pending</span>{% endif %}
-            {% if w.comp_state == 'stopped' %}<span class="pill pill-warn" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</span>{% endif %}
+            {% if w.comp_state == 'stopped' %}<span class="pill pill-off" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</span>{% endif %}
           {% elif w.direct_port %}
             {# Not-proxied web UI. Link the DIRECT listener only where it's up for this viewer
                (w.direct_addr set by the adapter); ABSENT is its own state (down, not local-only). #}
@@ -530,7 +530,7 @@
               <a class="pill wsurl" href="{{ wl }}" title="{{ w.mode_note }}">not served in this mode</a> <span class="pill">not proxied</span>
             {% elif w.comp_state == 'stopped' %}
               {# The page's own component is stopped (its stack runs): say that, not a bare "listener absent". #}
-              <a class="pill pill-warn wsurl" href="{{ wl }}" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</a> <span class="pill">not proxied</span>
+              <a class="pill pill-off wsurl" href="{{ wl }}" title="The component serving this page is stopped — start it on its stack's page." data-state="web-ui-stopped">web UI stopped</a> <span class="pill">not proxied</span>
             {% elif w.direct_scope == 'absent' %}
               <a class="pill pill-warn wsurl" href="{{ wl }}" title="The web-UI listener is not running — check its logs or restart it.">listener absent</a> <span class="pill">not proxied</span>
             {% elif w.foreign %}
@@ -540,8 +540,8 @@
               <a class="pill wsurl" href="{{ wl }}" title="Reachable only on the Pi (127.0.0.1) — open it there, or expose it">{{ w.direct_scheme }} · local only · not proxied</a>
             {% endif %}
           {% else %}<a class="pill wsurl" href="{{ wl }}">not proxied</a>{% endif %}
-          {% if w.stopped %}<span class="pill pill-warn" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
-          {% if w.radio_off %}<span class="pill pill-warn" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}{{ '' if w.foreign else ' — page still served until Apply' }}</span>{% endif %}
+          {% if w.stopped %}<span class="pill pill-off" title="This radio's instance is stopped{{ '.' if w.foreign else ', but its page still listens — start the instance, or disable its proxy and Apply.' }}" data-state="instance-stopped">instance stopped</span>{% endif %}
+          {% if w.radio_off %}<span class="pill pill-off" title="This radio is {{ w.radio_off }} in the hardware list{{ '.' if w.foreign else ', but its page still listens until Apply.' }}" data-state="radio-off">radio {{ w.radio_off }}{{ '' if w.foreign else ' — page still served until Apply' }}</span>{% endif %}
           {% if w.raw %}{{ raw_pills(w.raw) }}{% endif %}
         </div>
         </div>

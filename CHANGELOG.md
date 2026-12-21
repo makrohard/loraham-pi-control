@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Webserver box: a page's colour follows the addresses it allows, not its mode's name.
+- Webserver box: a page's colour follows the addresses it allows, not its mode's name. A stopped web UI or instance
+  and a radio that is disabled, removed or on another band read grey.
 
 ## 0.17.0
 
