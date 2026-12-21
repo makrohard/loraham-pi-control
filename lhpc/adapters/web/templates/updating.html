@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Restarting — LoRaHAM Pi Control{% endblock %}
 {% block content %}
-  {# Static page (no script): the console stops itself to update, so it cannot reliably run JS or
+  {# Static page (no script): the console stops itself to update or restart, so it cannot reliably run JS or
      reconnect on its own. The operator clicks the link below once the console is back. During the
      brief outage nginx serves the same branded page on 502 (see webserver._UPDATING_PAGE_HTML). #}
   <div class="card">
     <header><h2>Restarting <span class="pill">LoRaHAM Pi Control</span></h2></header>
     <div class="body">
-      <p class="depnote depnote-warn"><strong>The console is stopping to update itself.</strong>
+      <p class="depnote depnote-warn"><strong>{{ "Restart requested — the console stops and comes back shortly." if restart
+        else "The console is stopping to update itself." }}</strong>
         It will be back shortly — usually well under a minute.</p>
       <p><a class="act" href="/"><button type="button">Return to the console &rarr;</button></a></p>
       <p class="muted">This page does <strong>not</strong> refresh on its own — click the button when
@@ -15,7 +16,7 @@
       <p class="muted">Still stuck? <code>tail -n 50 ~/loraham-pi-control/logs/lhpc-selfupdate.log</code> shows what
         happened; <code>systemctl --user start lhpc-web</code> starts the console manually.</p>
       <p class="muted">If the console did not stop at all, the reason is at the end of
-        <code>~/loraham-pi-control/logs/lhpc-web.log</code>.</p>
+        <code>~/loraham-pi-control/logs/lhpc-web.log</code>{% if restart %}; then click Restart console again{% endif %}.</p>
     </div>
   </div>
 {% endblock %}

@@ -1035,19 +1035,41 @@ class SelfUpdateOpsMixin:
         from . import selfupdate
         return str(selfupdate.local_state(self._system).get("branch") or "main")
 
+    def console_restart_supported(self) -> bool:
+        """True when this console is the managed web unit (`INVOCATION_ID`), the first gate of
+        `self_update_trigger`: only then can the helper unit stop and start it. One environment read,
+        for Home's Restart console button."""
+        return bool(os.environ.get("INVOCATION_ID"))
+
     # ---- web trigger: write the exclusive request marker (NO systemctl, NO bus) ---------------
 
     @invalidates_snapshot
-    def self_update_trigger(self, *, overwrite: bool = False, queue: bool = True) -> ActionResult:
+    def self_update_trigger(self, *, overwrite: bool = False, queue: bool = True,
+                            restart: bool = False) -> ActionResult:
         """The web side: admit exactly one update request by EXCLUSIVELY creating the in-root
-        request marker (payload `normal`|`overwrite` — a 1-bit selector the helper re-validates).
+        request marker (payload `normal`|`overwrite`|`restart` — a selector the helper re-validates).
         A static .path unit consumes it. Refuses unless this process is the MANAGED web unit
-        (INVOCATION_ID) with a byte-exact integration, no active job, an available+safe checkout,
-        and no pending/in-flight/uninstall evidence — so a foreground console or a tampered unit
-        never writes a request nobody safely consumes. `queue=False` is the preflight: every gate
-        runs the same way, and it returns just before the marker would be written (nothing is)."""
+        (INVOCATION_ID) with a byte-exact integration, no active job and an available+safe checkout
+        (an update only, see `restart` below), and no pending/in-flight/uninstall evidence — so a
+        foreground console or a tampered unit never writes a request nobody safely consumes. `queue=False` is the
+        preflight: every gate runs the same way, and it returns just before the marker would be written (nothing is).
+        `restart=True` is Home's Restart console: payload `restart`, which the helper serves by
+        applying nothing while its unit stops and starts the console. It skips the three update-only
+        gates (git checkout, controller identity, running work: a restart changes no code, and stacks
+        and detached jobs keep running, `KillMode=process`) and uses its own words."""
         from . import runtime_fs, updater_units
-        if not os.environ.get("INVOCATION_ID"):
+        noun = "restart" if restart else "update"
+        pending_msg = ("The console is already about to restart (an update or restart request is pending)."
+                       if restart else "An update request is already pending — the console is about "
+                       "to update.")
+        if not self.console_restart_supported() and restart:
+            return ActionResult(
+                False, "Restart console needs the managed web service (systemd). This console is "
+                "running in the foreground.",
+                details=["  lhpc self-update --repair-integration   "
+                         "# installs + enables + starts the service, and enables boot autostart"],
+                next_commands=["lhpc self-update --repair-integration"], data={"not_managed": True})
+        if not self.console_restart_supported():
             return ActionResult(
                 False, "One-click update needs the managed web service (systemd). This console is "
                 "running in the foreground.",
@@ -1061,6 +1083,11 @@ class SelfUpdateOpsMixin:
             return ActionResult(False, "A previous update needs recovery first — run "
                                 "`lhpc self-update --recover-request`.", data={"recovery_required": True},
                                 next_commands=["lhpc self-update --recover-request"])
+        if integ["status"] != "ok" and restart:
+            return ActionResult(False, "Restart console is unavailable — the web/updater units are "
+                                f"not the canonical managed set ({integ['status']}). Run `lhpc "
+                                "self-update --repair-integration`.", data={"integration": integ["status"]},
+                                next_commands=["lhpc self-update --repair-integration"])
         if integ["status"] != "ok":
             return ActionResult(False, "One-click update is unavailable — the web/updater units are "
                                 f"not the canonical managed set ({integ['status']}). Run `lhpc "
@@ -1069,7 +1096,7 @@ class SelfUpdateOpsMixin:
                                 next_commands=["lhpc self-update --repair-integration",
                                                "lhpc self-update --apply"])
         st = self.self_update_status()
-        if not st.get("available"):
+        if not restart and not st.get("available"):
             return ActionResult(False, "Self-update is unavailable — lhpc is not running from a "
                                 "git checkout.", data={"unavailable": True},
                                 details=["  nothing to run here — lhpc is installed without git "
@@ -1077,13 +1104,13 @@ class SelfUpdateOpsMixin:
                                          "install.sh can self-update — the box's operator "
                                          "reinstalls it that way"])
         idv = st.get("identity")
-        if isinstance(idv, dict) and idv.get("status") == "unsafe":
+        if not restart and isinstance(idv, dict) and idv.get("status") == "unsafe":
             cmds, why = _identity_remedy(str(idv.get("reason", "")), self._paths.runtime_root,
                                          self.controller())
             return ActionResult(False, "Self-update blocked: unsafe controller identity "
                                 f"({idv.get('reason', '')}).", data={"identity_unsafe": True},
                                 next_commands=cmds, details=why)
-        mode = "overwrite" if overwrite else "normal"
+        mode = "restart" if restart else ("overwrite" if overwrite else "normal")
         import contextlib
 
         from . import reslock
@@ -1096,6 +1123,11 @@ class SelfUpdateOpsMixin:
             try:
                 self._acquire_key(adm, self.ADMISSION_KEY, "self-update-trigger", "")
             except reslock.ResourceBusy as busy:
+                if restart:
+                    return ActionResult(False, busy.message("A task is starting right now — retry the "
+                                        "restart."), data={"contended": True},
+                                        details=["  nothing to run here — click Restart console again "
+                                                 "in a moment"])
                 return ActionResult(False, busy.message("A task is starting right now — retry "
                                     "the update."), data={"contended": True},
                                     next_commands=["lhpc self-update --apply"])
@@ -1104,15 +1136,15 @@ class SelfUpdateOpsMixin:
                 # reboot/shutdown in flight must not admit a self-update it would kill.
                 return admission_refusal(_adm)
             if self.uninstall_guard_blocks():
-                return ActionResult(False, "A controller uninstall is in progress — cannot self-update.",
+                return ActionResult(False, "A controller uninstall is in progress — cannot "
+                                    + ("restart the console." if restart else "self-update."),
                                     data={"uninstalling": True},
                                     next_commands=["lhpc self-update --recover-request"])
             if self.classify_request() != "absent":
-                return ActionResult(False, "An update request is already pending — the console is about "
-                                    "to update.", data={"already_pending": True},
+                return ActionResult(False, pending_msg, data={"already_pending": True},
                                     details=["  nothing to run here — the queued update starts by "
                                              "itself; wait for the console to come back"])
-            blk = self._self_update_blockers()
+            blk = None if restart else self._self_update_blockers()
             if blk:
                 return ActionResult(False, f"Self-update blocked: {blk[0]}.",
                                     data={f"blocked_by_{blk[1]}": True},
@@ -1120,7 +1152,7 @@ class SelfUpdateOpsMixin:
                                              "its page in the console), then retry"],
                                     next_commands=["lhpc self-update --apply"])
             if not queue:
-                return ActionResult(True, "Update can be queued.", data={"preflight": True,
+                return ActionResult(True, f"{noun.capitalize()} can be queued.", data={"preflight": True,
                                                                           "mode": mode})
             try:
                 m = runtime_fs.open_marker_excl(self._paths,
@@ -1128,17 +1160,19 @@ class SelfUpdateOpsMixin:
                                                 mode + "\n")
                 m.close()
             except FileExistsError:
-                return ActionResult(False, "An update request is already pending — the console is about "
-                                    "to update.", data={"already_pending": True},
+                return ActionResult(False, pending_msg, data={"already_pending": True},
                                     details=["  nothing to run here — the queued update starts by "
                                              "itself; wait for the console to come back"])
             except Exception as exc:                           # containment / fs error
-                return ActionResult(False, f"Could not queue the update request: {exc}",
+                return ActionResult(False, f"Could not queue the {noun} request: {exc}",
                                     data={"trigger_failed": True},
                                     details=["  nothing to run here — the error named above "
                                              "kept lhpc from creating state/selfupdate.request; "
                                              "the box's operator fixes what it names, then "
                                              "retries"])
+        if restart:
+            return ActionResult(True, "Restart queued — the console stops and comes back automatically.",
+                                data={"triggered": True, "mode": mode})
         return ActionResult(True, "Update queued — the console will stop, update itself and come "
                             "back automatically.", data={"triggered": True, "mode": mode})
 
@@ -1193,9 +1227,11 @@ class SelfUpdateOpsMixin:
         # Read mode, then overwrite the in-flight record with a process-identity claim.
         try:
             mode = runtime_fs.read_text_regular(self._paths, inflight, max_bytes=4096).strip()
-        except Exception:
-            mode = ""
-        if mode not in ("normal", "overwrite"):
+        except Exception as exc:        # a failed read writes nothing: the claimed marker and outcome record stay
+            return ActionResult(False, f"Could not read the claimed update request: {exc} — recovery required.",
+                                data={"read_failed": True},
+                                next_commands=["lhpc self-update --recover-request"])
+        if mode not in ("normal", "overwrite", "restart"):
             runtime_fs.write_marker(self._paths, inflight,
                                     json.dumps({"mode": None, "error": "malformed-request"}))
             selfupdate.record_last_apply_strict(self._paths, ok=False,
@@ -1208,13 +1244,24 @@ class SelfUpdateOpsMixin:
         # PROVE this exact helper owns the in-flight record it just wrote (durable PID + /proc start time) against
         # a clobber between claim and write and a foreign/forged/PID-reused owner. Unproven -> block, keep evidence.
         if not self._helper_owns_inflight():
-            selfupdate.record_last_apply_strict(
-                self._paths, ok=False,
-                summary="In-flight update ownership could not be proven — recovery required.")
+            if mode != "restart":
+                selfupdate.record_last_apply_strict(
+                    self._paths, ok=False,
+                    summary="In-flight update ownership could not be proven — recovery required.")
             return ActionResult(False, "In-flight update ownership could not be proven — recovery "
                                 "required (`lhpc self-update --recover-request`).",
                                 data={"ownership_unproven": True},
                                 next_commands=["lhpc self-update --recover-request"])
+        if mode == "restart":
+            # Restart console: nothing to apply or record; a failed unlink keeps the proven identity record.
+            try:
+                runtime_fs.unlink(self._paths, inflight)
+            except Exception as exc:
+                return ActionResult(False, f"Console restart: in-flight marker cleanup FAILED: {exc} — "
+                                    "recovery required", data={"cleanup_failed": True},
+                                    next_commands=["lhpc self-update --recover-request"])
+            return ActionResult(True, "Console restart requested — nothing to apply.",
+                                data={"restart": True})
 
         res = ActionResult(False, "Self-update service did not run.", data={},
                            next_commands=["lhpc self-update --recover-request"])
@@ -1494,6 +1541,10 @@ class SelfUpdateOpsMixin:
                     or runtime_fs.read_text_regular(self._paths, inflight, max_bytes=4096) != record):
                 return ActionResult(False, "The update record has just changed — look again before you clear it.",
                                     data={"state": "changed"}, next_commands=["lhpc self-update --recover-request"])
+            if rec.get("mode") == "restart":        # a console restart applied nothing: no outcome to record
+                runtime_fs.unlink(self._paths, inflight)
+                return ActionResult(True, "Cleared a console restart's in-flight record (its helper had stopped).",
+                                    data={"cleared": "in_flight"})
             # Record the interrupted outcome DURABLY *before* removing the evidence — if the strict
             # write fails, keep the in-flight marker so recovery can be retried (never silently clear).
             from . import selfupdate as _su

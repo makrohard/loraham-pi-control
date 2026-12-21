@@ -194,6 +194,120 @@ def test_run_service_noop_without_request(tmp_path, monkeypatch, op_svc):
     assert res.ok and res.data.get("noop")
 
 
+@pytest.mark.parametrize(("update_gate", "refusal"), [("no_checkout", "unavailable"),
+                                                      ("unsafe_identity", "identity_unsafe"),
+                                                      ("active_job", "blocked_by_jobs")])
+def test_restart_skips_the_update_only_gates_that_refuse_an_update(tmp_path, monkeypatch, op_svc, update_gate,
+                                                                   refusal):
+    """Restart console changes no code: with no git checkout, an unsafe identity or a running job the
+    update is refused while `restart` queues; a second request and a foreground console are refused,
+    and the trigger never calls systemctl."""
+    from lhpc.core.services import ControllerService
+    req = tmp_path / "state" / "selfupdate.request"
+    svc, fake = op_svc(units=True, invocation=True)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    if update_gate == "unsafe_identity":
+        _seed_available(tmp_path, ok=False, status="unsafe", reason="bad", checked_at=1)
+    elif update_gate == "active_job":
+        _seed_available(tmp_path, ok=True, status="ok", reason="ok", checked_at=1)
+        monkeypatch.setattr(ControllerService, "active_jobs", lambda self, *a, **k: [{"id": "build"}])
+    upd = svc.self_update_trigger()
+    assert not upd.ok and upd.data.get(refusal) is True and not req.exists(), upd
+    assert svc.self_update_trigger(restart=True, queue=False).ok and not req.exists()   # preflight
+    r = svc.self_update_trigger(restart=True)
+    assert r.ok and r.data["mode"] == "restart" and req.read_text() == "restart\n"
+    again = svc.self_update_trigger(restart=True)
+    assert not again.ok and again.data.get("already_pending") and "about to restart" in again.summary
+    assert not any(c and c[0] == "systemctl" for c in fake.calls)
+    req.unlink()
+    fg, _fake = op_svc(units=True, invocation=False)
+    assert not fg.console_restart_supported()
+    r = fg.self_update_trigger(restart=True)
+    assert not r.ok and r.data.get("not_managed") and not req.exists()
+
+
+def test_run_service_restart_mode_applies_nothing_and_records_nothing(tmp_path, monkeypatch, op_svc):
+    """A `restart` request: the helper claims and releases it, never applies, and leaves the update
+    outcome record byte for byte (the unit's OnSuccess= starts the console again)."""
+    from lhpc.core.services import ControllerService
+    svc, fake = op_svc(units=True, invocation=True)
+    _write_request(tmp_path, "restart")
+    selfupdate.record_last_apply_strict(svc._paths, ok=True, summary="Update applied.", now=7)
+    record = (tmp_path / "state" / "selfupdate.json").read_bytes()
+
+    def _no_apply(self, **_kw):
+        raise AssertionError("a restart must not apply an update")
+    monkeypatch.setattr(ControllerService, "self_update_apply", _no_apply)
+    res = svc.self_update_run_service()
+    assert res.ok and res.data.get("restart"), res
+    assert not (tmp_path / "state" / "selfupdate.request").exists()
+    assert not (tmp_path / "state" / "selfupdate.inflight").exists()
+    assert (tmp_path / "state" / "selfupdate.json").read_bytes() == record
+
+
+def test_run_service_restart_unlink_failure_leaves_a_recoverable_in_flight_record(tmp_path, monkeypatch,
+                                                                                   op_svc):
+    """The restart branch runs after the identity record is written and proven: a failed release leaves an
+    in-flight record recovery recognises, never one it calls malformed."""
+    from lhpc.core import runtime_fs
+    svc, fake = op_svc(units=True, invocation=True)
+    _write_request(tmp_path, "restart")
+    real_unlink = runtime_fs.unlink
+
+    def _unlink(paths, path, *a, **k):
+        if path.name == "selfupdate.inflight":
+            raise OSError("read-only")
+        return real_unlink(paths, path, *a, **k)
+    monkeypatch.setattr(runtime_fs, "unlink", _unlink)
+    res = svc.self_update_run_service()
+    assert not res.ok and res.data.get("cleanup_failed"), res
+    assert svc.classify_request() == "in_flight"
+
+
+
+
+@pytest.mark.parametrize("exit_path", ["unreadable_request", "ownership_unproven", "cleanup_failed", "released",
+                                       "recover_request", "boot_restore"])
+def test_a_restart_never_rewrites_the_last_update_outcome(tmp_path, monkeypatch, op_svc, exit_path):
+    """Every way a `restart` request leaves the helper or its recovery keeps `state/selfupdate.json` byte for
+    byte (a restart is no update): an unreadable claimed request and an unproven owner keep their evidence for
+    recovery; recovery of a stopped restart helper (the command or boot restore) clears it without a record."""
+    from lhpc.core import runtime_fs, service_selfupdate
+    from lhpc.core.services import ControllerService
+    svc, fake = op_svc(units=True, invocation=True)
+    _write_request(tmp_path, "restart")
+    selfupdate.record_last_apply_strict(svc._paths, ok=True, summary="Update applied.", now=7)
+    record = (tmp_path / "state" / "selfupdate.json").read_bytes()
+    inflight = tmp_path / "state" / "selfupdate.inflight"
+    if exit_path == "unreadable_request":
+        def _unreadable(paths, path, *a, **k):
+            raise OSError(5, "Input/output error")
+        monkeypatch.setattr(runtime_fs, "read_text_regular", _unreadable)
+        res = svc.self_update_run_service()
+        assert not res.ok and res.data.get("read_failed") and inflight.read_text() == "restart\n", res
+    elif exit_path == "ownership_unproven":
+        monkeypatch.setattr(ControllerService, "_helper_owns_inflight", lambda self: False)
+        res = svc.self_update_run_service()
+        assert not res.ok and res.data.get("ownership_unproven") and svc.classify_request() == "in_flight", res
+    elif exit_path == "released":
+        assert svc.self_update_run_service().data.get("restart") and not inflight.exists()
+    else:
+        real_unlink = runtime_fs.unlink
+
+        def _unlink(paths, path, *a, **k):
+            if path.name == "selfupdate.inflight":
+                raise OSError("read-only")
+            return real_unlink(paths, path, *a, **k)
+        monkeypatch.setattr(runtime_fs, "unlink", _unlink)
+        assert svc.self_update_run_service().data.get("cleanup_failed")
+        monkeypatch.setattr(runtime_fs, "unlink", real_unlink)
+        if exit_path != "cleanup_failed":
+            # the helper is its own process on a box; here it is this test, so its end is stubbed
+            monkeypatch.setattr(service_selfupdate, "_proc_ceased", lambda pid, start: True)
+            res = svc.self_update_recover_request() if exit_path == "recover_request" else svc.boot_restore_run()
+            assert res.ok and not inflight.exists(), res
+    assert (tmp_path / "state" / "selfupdate.json").read_bytes() == record
+
 def test_run_service_malformed_request_is_recovery(tmp_path, monkeypatch, op_svc):
     svc, fake = op_svc(units=True, invocation=True)
     _write_request(tmp_path, "wat")

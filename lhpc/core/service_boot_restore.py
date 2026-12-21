@@ -242,9 +242,9 @@ class BootRestoreOpsMixin:
 
         Before admission, an IN-FLIGHT self-update record whose helper is proven dead (pid + start
         time ceased — always so after a reboot) is cleared by the code `lhpc self-update
-        --recover-request` runs, recording the interrupted update; it would otherwise refuse
-        every boot until someone runs that command. A PENDING request is left alone: its path
-        unit services it at boot and admission defers the restore to that update."""
+        --recover-request` runs, recording the interrupted update (none for a console restart); it would otherwise
+        refuse every boot until someone runs that command. A PENDING request is left alone: its path unit services
+        it at boot and admission defers the restore to that update."""
         note = self._boot_recover_dead_update()
         res = self._boot_restore_run_guarded()
         return dataclasses.replace(res, details=(note, *res.details)) if note else res

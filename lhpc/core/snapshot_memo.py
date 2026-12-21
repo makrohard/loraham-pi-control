@@ -111,6 +111,7 @@ SNAPSHOT_NEUTRAL: dict[str, str] = {
     "config_param_fields": "read-only",
     "config_param_groups": "read-only",
     "config_view": "read-only",
+    "console_restart_supported": "read-only",
     "controller": "read-only",
     "controller_identity_live": "read-only",
     "controller_log_tail": "read-only",

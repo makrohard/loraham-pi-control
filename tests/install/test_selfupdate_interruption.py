@@ -213,3 +213,64 @@ def test_a_render_marker_that_cannot_be_written_stops_the_update_before_it_moves
     assert "state/webserver-render.pending" in res.details[0]
     assert gitrepo.git(work, "rev-parse", "HEAD") == head
     _kept_as_saved(svc, rt, work)
+
+
+# Home's Restart console: the helper claims a `restart` request, publishes its identity record and releases it
+# (nothing is applied). Each write, with the state recovery finds when that write fails.
+RESTART_POINTS = [
+    ("write_marker", "state/locks/controller-task-admission.owner", "pending"),
+    ("rename_leaf", "state/selfupdate.request", "pending"),     # the claim: request -> in-flight
+    ("write_marker", "state/selfupdate.inflight", "malformed"),  # the identity record over the raw request
+    ("unlink", "state/selfupdate.inflight", "in_flight"),        # the release
+    ("unlink", "state/locks/controller-task-admission.owner", "absent"),
+]
+
+
+@pytest.fixture
+def restart_box(op_svc, tmp_path):
+    """A managed console with a recorded update outcome; returns (service, runtime root, that record)."""
+    svc, _fake = op_svc(units=True, invocation=True)
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    selfupdate.record_last_apply_strict(svc._paths, ok=True, summary="Update applied.", now=7)
+    return svc, tmp_path, (tmp_path / "state" / "selfupdate.json").read_bytes()
+
+
+def _queue_restart(rt):
+    (rt / "state" / "selfupdate.request").write_text("restart\n")
+
+
+def test_a_restart_writes_exactly_the_pinned_points(restart_box):
+    svc, rt, _record = restart_box
+    _queue_restart(rt)
+    with durable_writes(rt) as log:
+        assert svc.self_update_run_service().data.get("restart")
+    assert log == [(w, p) for w, p, _left in RESTART_POINTS], log
+
+
+RESTART_CASES = [pytest.param(k, f, id=f"{w}:{p}-{f}")
+                 for k, (w, p, _left) in enumerate(RESTART_POINTS) for f in sorted(FAILURES)]
+
+
+@pytest.mark.parametrize(("point", "failure"), RESTART_CASES)
+def test_an_interrupted_restart_is_recovered_and_the_next_restart_runs(restart_box, monkeypatch, point, failure):
+    """Recovery clears what the interrupted restart left (an in-flight record without its identity is the
+    operator's documented removal), the next restart runs, and the update outcome record never changes."""
+    from lhpc.core import service_selfupdate
+    svc, rt, record = restart_box
+    _queue_restart(rt)
+    run_interrupted(rt, svc.self_update_run_service, fail_at=point, exc=FAILURES[failure])
+    left = RESTART_POINTS[point][2]
+    assert svc.classify_request() == left
+    # the helper is its own process on a box; here it is this test, so its end is stubbed
+    monkeypatch.setattr(service_selfupdate, "_proc_ceased", lambda pid, start: True)
+    res = svc.self_update_recover_request()
+    if left == "malformed":
+        assert not res.ok, res
+        (rt / "state" / "selfupdate.inflight").unlink()
+    else:
+        assert res.ok, res
+    assert svc.classify_request() == "absent"
+    _queue_restart(rt)
+    assert svc.self_update_run_service().data.get("restart")
+    assert svc.classify_request() == "absent"
+    assert (rt / "state" / "selfupdate.json").read_bytes() == record

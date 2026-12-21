@@ -62,7 +62,8 @@ naming the official repo when it is another one.
   identity), applies (exclusive lock, live identity check, dirty refusal), syncs the venv, and
   records the outcome. Console stop/restart is declarative (`Conflicts`/`After` +
   `OnSuccess`/`OnFailure=lhpc-web.service`). The "Restarting" page does not reload itself; its
-  button returns to the console.
+  button returns to the console. A `restart` request (Home's **Restart console**) is claimed and released at once:
+  nothing is applied and no outcome is recorded; the console stops and starts by the same unit settings.
 - **Canonical units are the contract.** One-click is offered only when the console is the managed
   unit (`INVOCATION_ID`) and the units are byte-for-byte canonical; a foreign, drop-in or masked
   unit is left for manual resolution (a drop-in anywhere systemd reads one counts, including
@@ -104,9 +105,9 @@ naming the official repo when it is another one.
   only after proving the helper process has stopped (a missing/unreadable identity is never
   auto-cleared; the answer says what to check). Only the command clears a never-claimed request.
   One-click is blocked until then. After a reboot, boot restore clears a dead helper's in-flight
-  record itself (the same proof, the update recorded as interrupted) before it restores;
-  `--recover-request` remains for a stuck record without a reboot, a pending request and a
-  malformed record.
+  record itself (the same proof; an update is recorded as interrupted, a console restart without a
+  record) before it restores; `--recover-request` remains for a stuck record without a reboot,
+  a pending request and a malformed record.
 
 ## Run it under systemd
 

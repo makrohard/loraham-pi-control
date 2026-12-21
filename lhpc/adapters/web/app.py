@@ -91,7 +91,7 @@ from lhpc.version import __version__
 
 _RUNNING = ("running", "degraded")
 
-# The one-click update's request marker is written this long after the "Restarting" response is
+# The one-click update's (and Restart console's) request marker is written this long after the "Restarting" response is
 # closed (time for any remaining output to flush): the marker starts the updater, which stops this console
 # (Conflicts=).
 _UPDATE_QUEUE_DELAY_S = 1.0
@@ -886,6 +886,7 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
             # box shows nothing, and the dep panel offers the copybox.
             power_ok={"reboot": service.power_supported("reboot"),
                       "poweroff": service.power_supported("poweroff")},
+            console_restart_ok=service.console_restart_supported(),
             network_row=_network_row_safe(service),
             autostart=_autostart_dash_safe(service),
             dash_sig=service.dash_signature(restart_required=restart_required))
@@ -2218,6 +2219,31 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                                        plan=res.data)
         flash(res.summary, "ok" if res.ok else "warn")
         return redirect(url_for("stacks_overview", open="time") + "#time-row")
+
+    @app.route("/console/restart", methods=["GET", "POST"])
+    def console_restart():
+        # Home's Restart console: a routine restart, so it runs directly (no confirm page). Every gate
+        # runs now (a refusal flashes on Home); the "Restarting" page is answered first and the request
+        # marker, which makes the update helper unit stop and start this console, is written only after
+        # the response was closed — the same deferred call as the one-click update.
+        if request.method != "POST":                    # GET and its automatic HEAD never restart
+            return redirect(url_for("dashboard"))          # reload / Back through the outage
+        if not _csrf_ok():
+            abort(400)
+        res = service.self_update_trigger(restart=True, queue=False)
+        if not res.ok:
+            flash(res.summary, "warn")
+            return redirect(url_for("dashboard"))
+
+        def _queue_restart() -> None:
+            late = service.self_update_trigger(restart=True)
+            if not late.ok:
+                print(f"WARN console restart not queued after the Restarting page: {late.summary}",
+                      file=sys.stderr, flush=True)
+
+        resp = Response(render_template("updating.html", version=__version__, restart=True))
+        resp.call_on_close(lambda: _defer(_UPDATE_QUEUE_DELAY_S, _queue_restart))
+        return resp
 
     @app.post("/graywolf/upstream-check/<target>")
     def graywolf_upstream_check(target: str):

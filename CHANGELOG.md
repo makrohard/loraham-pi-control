@@ -22,6 +22,8 @@
   longer blocks them. Run `lhpc update voice --yes`, then `lhpc build voice --yes`.
 - MeshCore: the GPS file for openHop never takes over a file another account left at its temporary name. Run
   `lhpc build meshcore --yes`.
+- Home: **Restart console** on the system card restarts the web console only; the running stacks and jobs keep
+  running.
 
 ## 0.16.15
 

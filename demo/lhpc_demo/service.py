@@ -653,6 +653,9 @@ class DemoService(ControllerService):
     def power_supported(self, kind: str | None = None) -> bool:        # the core asks logind
         return True
 
+    def console_restart_supported(self) -> bool:                       # the core reads INVOCATION_ID
+        return True
+
     def power_action(self, kind: str, apply: bool = False, client: str = ""):
         word = {"reboot": "reboot", "poweroff": "shut down"}.get(kind, kind)
         return ActionResult(True, (f"{word.capitalize()} requested (simulated) — the demo box keeps running."

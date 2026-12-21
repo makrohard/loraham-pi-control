@@ -626,13 +626,21 @@
           </form>
         </section>
         </div>
-        {% if power_ok.reboot or power_ok.poweroff %}
-          {# Each button renders ONLY when logind authorizes ITS action (per-kind verdict —
-             a box may allow reboot but not power-off); an unauthorized box shows nothing
-             here and the System-dependencies panel offers the install copybox. Each POST
+        {% if console_restart_ok or power_ok.reboot or power_ok.poweroff %}
+          {# Restart console first: it renders only on the managed web unit (the update helper unit
+             stops and starts it; nothing else on the box stops) and runs directly, like a routine
+             restart. Each power button renders ONLY when logind authorizes ITS action (per-kind
+             verdict — a box may allow reboot but not power-off); an unauthorized box shows no power
+             button and the System-dependencies panel offers the install copybox. Each power POST
              lands on the dedicated confirm page first. #}
           <div class="sysgroup">
           <div class="actrow sys-power-actions">
+            {% if console_restart_ok %}
+              <form method="post" action="{{ url_for('console_restart') }}" class="act">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <button type="submit" class="act">Restart console</button>
+              </form>
+            {% endif %}
             {% if power_ok.reboot %}
               <form method="post" action="{{ url_for('power', kind='reboot') }}" class="act">
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

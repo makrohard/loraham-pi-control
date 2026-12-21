@@ -1755,6 +1755,49 @@ def test_a_refusal_after_the_page_is_logged_and_writes_nothing(tmp_path, monkeyp
            "already pending" in capsys.readouterr().err
 
 
+def test_restart_console_answers_the_restarting_page_then_queues_restart(tmp_path, monkeypatch, web,
+                                                                        csrf):
+    """Home's Restart console runs directly: the Restarting page first; the request marker, which the update
+    helper unit serves by stopping and starting this console, is written only by the call deferred from the
+    response's close callback."""
+    req, deferred = _managed_update_box(tmp_path, monkeypatch)
+    c = web()
+    tok = csrf(c, "/")
+    r = c.post("/console/restart", data={"_csrf": tok})
+    body = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Restart requested" in body and "click Restart console again" in body
+    assert "to update itself" not in body
+    assert not req.exists() and deferred == []                       # body returned, close callback not run
+    r.close()                                                        # the WSGI close, as waitress does
+    assert not req.exists() and [d for d, _fn in deferred] == [1.0]
+    deferred[0][1]()                                                 # the deferred call
+    assert req.read_text() == "restart\n"
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_restart_console_get_and_head_go_home_and_restart_nothing(tmp_path, monkeypatch, web, csrf, method):
+    """Only a POST restarts: a GET (reload / Back through the outage) and its automatic HEAD, even with a
+    valid CSRF token, are sent to Home; no Restarting page, no deferred request marker."""
+    req, deferred = _managed_update_box(tmp_path, monkeypatch)
+    c = web()
+    tok = csrf(c, "/")
+    r = c.open("/console/restart", method=method, data={"_csrf": tok})
+    assert (r.status_code, r.headers["Location"]) == (302, "/")
+    r.close()
+    assert deferred == [] and not req.exists()
+
+
+def test_restart_console_refused_flashes_on_home_and_defers_nothing(tmp_path, monkeypatch, web, csrf):
+    req, deferred = _managed_update_box(tmp_path, monkeypatch)
+    req.write_text("normal\n")                                       # an update already pending
+    c = web()
+    tok = csrf(c, "/")
+    r = c.post("/console/restart", data={"_csrf": tok}, follow_redirects=True)
+    body = r.get_data(as_text=True)
+    assert "already about to restart" in body and "Restart requested" not in body
+    assert deferred == [] and req.read_text() == "normal\n"
+
+
 def test_last_apply_outcome_renders_from_cache(tmp_path, web):
     """The updater records its outcome while the console is down; the returning /stacks page
     shows it CACHED-only (both success and failure)."""

@@ -10,6 +10,7 @@ Operational rules for `lhpc`. Internals and the safety model: [architecture.md](
 - [Secrets and passwords](#secrets-and-passwords)
 - [Backup & restore](#backup--restore)
 - [Operating the console](#operating-the-console)
+- [Restart console](#restart-console)
 - [Reboot / Shut down](#reboot--shut-down)
 - [Network](#network)
 - [Clock](#clock)
@@ -304,7 +305,7 @@ exposure: [webserver.md](webserver.md).
   running stack's heading linking its RF log and each component with a working web UI linking to it, a start
   control for the installed stacks ("No stacks installed" when there is none); a daemon running without a listed
   radio gets its own card with Stop. Also on Home: the banners (*Needs attention* among them), the Webserver box
-  and the System box (host metrics, Autostart, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
+  and the System box (host metrics, Autostart, Restart console, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
   Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
   keyboard: the card's **Move** button, then the arrow keys); this browser keeps the layout (a new radio's card then
   gets a row of its own at the end), and **Reset layout** below the cards restores the default.
@@ -401,6 +402,16 @@ starts, the Meshtastic trace when it starts or its log page is read, and the con
 not at all, until the console's next pass. The trigger sizes: [logs](logs.md).
 
 **RF logs** — one page for every stack's RF log: [logs → RF logs](logs.md#rf-logs).
+
+## Restart console
+
+**Restart console** on the dashboard's system card, before Reboot… / Shut down…, restarts only the web console
+(`lhpc-web.service`); the box, the running stacks and their build and test jobs keep running. It runs at once, with
+no confirm page, and shows the "Restarting" page; return to the console with its button. The self-update helper
+unit stops and starts the console ([deployment.md](deployment.md#self-update)). The button shows only on the
+managed web service; a click is refused while an update or restart request, a reboot or a shutdown is pending.
+Each restart is one start of the web service, and systemd allows five starts in 60 seconds; past that it refuses the
+start: start the console again with the [restart-limit recovery](deployment.md#run-it-under-systemd).
 
 ## Reboot / Shut down
 
