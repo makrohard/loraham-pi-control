@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 Breaking release!
 
@@ -44,6 +44,11 @@ Main features
   `lhpc build meshcore --yes`.
 - Home: **Restart console** on the system card restarts the web console only; the running stacks and jobs keep
   running.
+
+Components
+
+- LoRaHAM_Voice: 6a5670bbc -> e9c13fe9d (e9c13fe), used by loraham-voice, loraham-voice-cli
+- loraham-meshtastic-bridge: 66d18e27c -> 3ec8a5ca8 (v0.1.3-2-g3ec8a5c), used by meshtastic-bridge
 
 ## 0.16.15
 
