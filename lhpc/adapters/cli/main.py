@@ -1178,8 +1178,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _units_repair(svc) -> int:
-    """`lhpc _units-repair`: the repair while *units-stale* is recorded; exit 1 when it did not finish."""
-    if not svc.units_stale():
+    """`lhpc _units-repair`: the repair while *units-stale* is recorded; exit 1 when it did not finish or the record
+    cannot be read."""
+    state, detail = svc.self_update_incomplete()
+    if state == "recovery-required":
+        print(f"unit repair: not finished: {' '.join(detail.split())}")
+        return 1
+    if state != "units-stale":
         print("unit repair: nothing to do")
         return 0
     try:

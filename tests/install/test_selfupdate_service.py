@@ -750,7 +750,8 @@ def units_repair(unit_box, monkeypatch, capsys):
 @pytest.mark.parametrize("record", ["", '{"state": "venv-unsynced", "detail": "x"}', "{cut off"],
                          ids=["none", "venv", "unreadable"])
 def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded(unit_box, units_repair, record):
-    """Another record on disk is not units-stale either: the command leaves it and the units as they are."""
+    """Another record on disk is not units-stale either: the command leaves it and the units as they are; one it
+    cannot read is not finished (exit 1)."""
     svc, fake, ud = unit_box()
     code, out = units_repair(svc)
     assert code == 0 and len(out) == 1, out
@@ -761,7 +762,8 @@ def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded
     (ud / updater_units.HELPER_UNIT).unlink()
     units, records = _unit_bytes(ud), _records(svc)
     del fake.calls[:]
-    assert units_repair(svc)[0] == 0
+    code, out = units_repair(svc)
+    assert (code, "not finished" in out[0]) == ((1, True) if record == "{cut off" else (0, False)), out
     assert _unit_bytes(ud) == units and _records(svc) == records and not fake.calls
 
 
@@ -956,13 +958,44 @@ def test_the_shells_repair_is_given_two_minutes(updated_box, monkeypatch):
 @pytest.mark.parametrize("repair, says", [
     (CommandResult(1, "unit repair: not finished: No space left on device\n", ""), "No space left"),
     (_TIMEOUT, "did not finish"), (OSError(8, "Exec format error"), "could not run"),
-    (CommandResult(2, "", "lhpc: error: argument command: invalid choice: '_units-repair'\n"), "invalid choice")],
-    ids=["cannot write", "times out", "does not start", "unknown command"])
+    (CommandResult(2, "", "lhpc: error: argument command: invalid choice: '_units-repair'\n"), "invalid choice"),
+    (CommandResult(0, "unit repair: systemd units installed again\n", ""), "still reads units-stale")],
+    ids=["cannot write", "times out", "does not start", "unknown command", "done, but the record stays"])
 def test_a_failed_repair_leaves_units_stale_with_its_cause_and_the_command(updated_box, repair, says):
     svc, _fake, _ud, update, _repairs = updated_box("shell", repair=repair)
     res = update()
     assert not res.ok and says in res.summary and res.next_commands == [_REPAIR], res.summary
     assert says in svc.units_stale()
+
+
+def test_a_repair_that_cannot_read_the_record_is_no_success(updated_box, monkeypatch):
+    """The update wrote units-stale; its repair cannot read it back: not finished, nothing written, the record kept."""
+    import errno
+    import subprocess
+
+    from lhpc.core import runtime_fs
+    svc, _fake, ud, update, _repairs = updated_box("shell")
+    run, read, seen = subprocess.run, runtime_fs.read_text_regular, []
+
+    def child_cannot_read(argv, *a, **k):
+        if "_units-repair" not in [str(x) for x in argv]:
+            return run(argv, *a, **k)
+        seen.extend([svc.self_update_incomplete()[0], _unit_bytes(ud)])
+
+        def eio(paths, path, **kw):
+            if path == svc._incomplete_path():
+                raise OSError(errno.EIO, "Input/output error")
+            return read(paths, path, **kw)
+        with monkeypatch.context() as m:
+            m.setattr(runtime_fs, "read_text_regular", eio)
+            done = run(argv, *a, **k)
+        seen.append(done.returncode)
+        return done
+    monkeypatch.setattr(subprocess, "run", child_cannot_read)
+    res = update()
+    assert seen[0] == "units-stale" and seen[2] == 1 and _unit_bytes(ud) == seen[1], seen
+    assert not res.ok and "not finished" in res.summary and res.next_commands == [_REPAIR], res.summary
+    assert svc.self_update_incomplete()[0] == "units-stale"
 
 
 @pytest.mark.parametrize("check", [_TIMEOUT, CommandResult(1, "", "Traceback")], ids=["timed out", "crashed"])

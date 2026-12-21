@@ -548,6 +548,8 @@ class SelfUpdateOpsMixin:
         except (OSError, subprocess.SubprocessError) as exc:
             return False, f"the unit repair could not run or did not finish ({type(exc).__name__})"
         said = ((rep.stdout or rep.stderr or "").strip().splitlines() or ["no output"])[-1][:300]
+        if rep.returncode == 0 and (left := self.self_update_incomplete()[0]):    # its clear is the proof, not its exit
+            return False, f"the unit repair ended, but the record still reads {left}"
         return rep.returncode == 0, said if rep.returncode else self._UNITS_REPAIRED + said
 
     @staticmethod
