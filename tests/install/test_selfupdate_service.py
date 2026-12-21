@@ -1500,7 +1500,11 @@ def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the
     assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
-def test_a_finished_repair_stands_when_the_lock_owner_record_cannot_be_removed(after_the_button, monkeypatch):
+@pytest.mark.parametrize("route", ["shared repair", "hidden command"])
+def test_a_finished_repair_stands_when_the_lock_owner_record_cannot_be_removed(after_the_button, units_repair,
+                                                                               monkeypatch, route):
+    """A full disk when the lock's owner record is removed after the clear: the repair stands; the hidden command says
+    it in one line and exits 0."""
     from lhpc.core import runtime_fs
     svc, _fake, _ud = after_the_button()
     real, failed = runtime_fs.unlink, []
@@ -1511,8 +1515,12 @@ def test_a_finished_repair_stands_when_the_lock_owner_record_cannot_be_removed(a
             raise OSError(28, "No space left on device")
         return real(paths, path, *a, **kw)
     monkeypatch.setattr(runtime_fs, "unlink", full_disk)
-    res = svc.self_update_repair_integration(restart=False)
-    assert failed and res.ok and _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", ""), res.summary
+    if route == "hidden command":
+        code, out = units_repair(svc)
+        assert code == 0 and len(out) == 1, out
+    else:
+        assert svc.self_update_repair_integration(restart=False).ok
+    assert failed and _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", ""), failed
 
 
 def test_the_line_stays_while_the_repair_fails_and_goes_with_the_shells_update(after_the_button, units_repair,

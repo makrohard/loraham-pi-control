@@ -1343,6 +1343,7 @@ def _run(argv: list[str] | None = None) -> int:
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
         from lhpc.core import reslock
         from lhpc.core.service_base import AdmissionRefused
+        done = None                                           # the repair's exit code once it has run
         try:
             if args.lock_fd is not None and reslock.owns(svc._paths, svc.ADMISSION_KEY, args.lock_fd):
                 # The shell update's own child: it holds that update's admission through the inherited descriptor
@@ -1355,12 +1356,15 @@ def _run(argv: list[str] | None = None) -> int:
                 finally:
                     counts.pop(svc.ADMISSION_KEY, None)
             with svc._admission_guard("unit-repair"):         # from the record check through its clear
-                return _units_repair(svc)
+                done = _units_repair(svc)
+            return done
         except (AdmissionRefused, reslock.ResourceBusy) as exc:
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
             print(f"unit repair: busy: {' '.join(why.split())}")
             return 1
         except (OSError, PathContainmentError) as exc:       # the lock or its owner record: a full disk, a file
+            if done is not None:                              # the repair ran; only letting go of admission failed
+                return done
             print(f"unit repair: not finished: {' '.join(str(exc).split())}")
             return 1
     if args.command == "bootstrap":
