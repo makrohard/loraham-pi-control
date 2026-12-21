@@ -208,4 +208,5 @@ def _lock(svc, operation: str):
 
 
 def _busy(busy) -> ActionResult:
-    return ActionResult(False, f"The clock is being changed right now ({busy}); try again.")
+    doing = busy.holder.get("operation") or "another change"           # the clock lock names no target
+    return ActionResult(False, f"The clock is being changed right now ({doing}); try again.")

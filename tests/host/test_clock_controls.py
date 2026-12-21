@@ -303,6 +303,7 @@ def test_two_clicks_at_once_do_not_mix(box):
     with reslock.operation_lock(b.svc._paths, "clock", "set the clock"):
         results = [b.svc.clock_sync(False), b.svc.clock_use("browser", value=str(NOW), apply=True)]
     assert not any(r.ok for r in results) and all("try again" in r.summary for r in results)
+    assert all("(set the clock)" in r.summary and "''" not in r.summary for r in results), results
     assert b.calls == []
 
 
