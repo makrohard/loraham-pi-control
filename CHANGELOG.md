@@ -4,6 +4,7 @@
 
 - Webserver box: a page's colour follows the addresses it allows, not its mode's name. A stopped web UI or instance
   and a radio that is disabled, removed or on another band read grey.
+- Console: a button that applies web, radio, clock or firewall settings shows at once that it works.
 
 ## 0.17.0
 

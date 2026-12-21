@@ -22,12 +22,12 @@
             {% if hp[r.rid].warn %}<span class="note-bad">⚠ +20 dBm permission enabled on {{ r.rid }} ({{ r.band }} MHz)</span>{% endif %}
             {% if hp[r.rid].mismatch %}<span class="note-bad">⚠ high-power switch: {{ hp[r.rid].mismatch }}</span>{% endif %}</td>
           <td class="act">
-            <form method="post" action="{{ url_for('hardware_enabled') }}" class="inline">
+            <form method="post" action="{{ url_for('hardware_enabled') }}" class="inline" data-busy-form>
               <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
               <input type="hidden" name="rid" value="{{ r.rid }}">
               <input type="hidden" name="back" value="{{ hw_back|default(url_for('hardware_view')) }}">{{ menu_return_field() }}
               <input type="hidden" name="enabled" value="{{ 'off' if r.enabled else 'on' }}">
-              <button type="submit" name="_slot" value="slot-hw-{{ r.rid }}">{{ 'Disable' if r.enabled else 'Enable' }}</button>
+              <button type="submit" name="_slot" value="slot-hw-{{ r.rid }}" data-busy-label="{{ 'Disabling…' if r.enabled else 'Enabling…' }}">{{ 'Disable' if r.enabled else 'Enable' }}</button>
             </form></td>
         </tr>
         {%- set _hwr = result_slot('slot-hw-' ~ r.rid) %}{% if _hwr | trim %}

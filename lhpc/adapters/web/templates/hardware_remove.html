@@ -13,7 +13,7 @@
     {% elif plan.activity %}
       <p class="depnote depnote-warn">{{ plan.rid }} runs: {{ stop_first(plan.rid, plan.activity) }}.</p>
     {% else %}
-      <form method="post" action="{{ url_for('hardware_remove') }}" class="inline">
+      <form method="post" action="{{ url_for('hardware_remove') }}" class="inline" data-busy-form>
         <p>{% if plan.listed %}Remove {{ plan.rid }} ({{ plan.row.model }})?{% else %}Remove the old data of {{ plan.rid }}?{% endif %}</p>
         <p class="depnote depnote-bad"><strong>{{ plan.warning[0] }}</strong> {{ plan.warning[1:]|join(' ') }}</p>
         <dl class="remove-facts" id="remove-facts">
@@ -25,7 +25,7 @@
         <input type="hidden" name="rid" value="{{ plan.rid }}">
         <input type="hidden" name="revision" value="{{ plan.revision }}">
         <input type="hidden" name="confirm_phrase" value="remove-{{ plan.rid }}">
-        <button type="submit" class="danger">Remove</button>
+        <button type="submit" class="danger" data-busy-label="Removing…">Remove</button>
       </form>
     {% endif %}
     <a class="button" href="{{ url_for('hardware_view') }}">Cancel</a>

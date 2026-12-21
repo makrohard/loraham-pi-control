@@ -171,6 +171,15 @@ def test_the_switch_stands_last_and_names_its_other_state(page, monkeypatch):
     assert "Switching on can move the clock" not in _switch(on)[0]
 
 
+def test_only_a_button_that_acts_at_once_shows_that_it_works(page):
+    doc = page(commands=RIGHT, paths={CHRONY}, more={**RTC, **SAVED})
+    box = doc.within(doc.by_id("time-row"))
+    label = {f["action"]: (f.has_attr("data-busy-form"), box.within(f).find("button")[0]["data-busy-label"])
+             for f in box.find("form", method="post")}
+    assert label.pop("/clock/sync/on") == (True, "Switching…")
+    assert label and set(label.values()) == {(False, None)}                 # "Use this" opens the confirm page
+
+
 def test_without_a_sync_service_the_switch_links_the_dependencies(page):
     doc = page(commands=RIGHT)
     text, posts = _switch(doc)

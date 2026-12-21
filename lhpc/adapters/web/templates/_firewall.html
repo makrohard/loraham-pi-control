@@ -14,11 +14,11 @@
     <div class="body">
       <p class="muted">LHPC writes the ruleset. It never edits
         your own firewall configuration; a foreign firewall chain may still drop what LHPC allows.</p>
-      <form method="post" action="{{ url_for('firewall_configure') }}" class="cfgreset">
+      <form method="post" action="{{ url_for('firewall_configure') }}" class="cfgreset" data-busy-form>
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
         <input type="hidden" name="switch" value="{{ 'off' if firewall_view.enabled else 'on' }}">
         Saved setting: <b>{{ 'on' if firewall_view.enabled else 'off' }}</b>.
-        <button type="submit" name="_slot" value="slot-fw-switch">Switch {{ 'off' if firewall_view.enabled else 'on' }}</button>
+        <button type="submit" name="_slot" value="slot-fw-switch" data-busy-label="Switching {{ 'off' if firewall_view.enabled else 'on' }}…">Switch {{ 'off' if firewall_view.enabled else 'on' }}</button>
         {% if not firewall_view.enabled %}<label><input type="checkbox" name="confirm_close_ssh"> Yes, limit or close SSH</label>{% endif %}
         <span class="muted">{{ firewall_view.off_note }}</span>
       </form>

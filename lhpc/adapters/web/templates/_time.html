@@ -1,13 +1,14 @@
 {# Time: what sets the box's clock, and the times it could take (`clock_view`, None = no panel). time.js ticks the
    times that carry an epoch, and fills the browser's own time and the GNSS row (from /api/gps) while the panel is
    open. The saved time stands still, as it is stored. The "Use this" of the GNSS and the browser row is hidden
-   until time.js has their time; the browser's goes along in `shown_value`. Without the polkit rule no button, but the command for it. #}
+   until time.js has their time; the browser's goes along in `shown_value`. Without the polkit rule no button, but the command for it.
+   A switch (`sync`) works inside its POST, so its button shows that; a "Use this" (`use`) only opens the confirm page. #}
 {% from "_macros.html" import cmdbox, result_slot %}
 {% macro clock_form(op, what, label, slot, id='', hidden=False, now=False) %}
-<form method="post" action="{{ url_for('clock_action', op=op, what=what) }}" class="act"{% if id %} id="{{ id }}"{% endif %}{% if hidden %} data-use="{{ what }}" hidden{% endif %}{% if now %} data-now{% endif %}>
+<form method="post" action="{{ url_for('clock_action', op=op, what=what) }}" class="act"{% if id %} id="{{ id }}"{% endif %}{% if hidden %} data-use="{{ what }}" hidden{% endif %}{% if now %} data-now{% endif %}{% if op == 'sync' %} data-busy-form {% endif %}>
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ menu_return_field() }}
   {% if now %}<input type="hidden" name="shown_value" value="">{% endif %}
-  <button type="submit" name="_slot" value="{{ slot }}">{{ label }}</button></form>
+  <button type="submit" name="_slot" value="{{ slot }}"{% if op == 'sync' %} data-busy-label="Switching…"{% endif %}>{{ label }}</button></form>
 {% endmacro %}
 {% macro row_result(slot) %}{% set r = result_slot(slot) %}{% if r | trim %}<tr class="rowresult"><td colspan="4">{{ r }}</td></tr>{% endif %}{% endmacro %}
 {% if clock_view %}

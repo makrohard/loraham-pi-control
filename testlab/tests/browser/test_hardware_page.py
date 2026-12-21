@@ -120,3 +120,42 @@ def test_the_radios_line_sits_between_the_breadcrumb_and_the_card(flask_page):
         assert page.text_content("p.pagebar").strip() == "‹ The radios"
         assert crumb["y"] + crumb["height"] <= bar["y"] and bar["y"] + bar["height"] <= box["y"], (card, crumb, bar, box)
     page.context.close()
+
+
+SWITCH = "#hw-list tr[data-rid='r1'] td.act button"
+# Counts the submits and keeps each on the page, as a POST whose answer does not come (window comes after confirm.js).
+HOLD = "() => { window.sent = 0; window.addEventListener('submit', e => { window.sent += 1; e.preventDefault(); }); }"
+
+
+def _click_disable(page):
+    assert page.inner_text(SWITCH) == "Disable"
+    page.click(SWITCH)
+    page.wait_for_function("s => document.querySelector(s).disabled", arg=SWITCH)
+
+
+def test_a_switched_radio_shows_that_it_works_and_takes_no_second_click(flask_page):
+    page, posts = flask_page(path="/hardware")
+    page.evaluate(HOLD)
+    _click_disable(page)
+    assert page.inner_text(SWITCH) == "Disabling…"
+    page.evaluate("s => document.querySelector(s).click()", SWITCH)
+    assert page.evaluate("() => window.sent") == 1
+    page.reload()                                                             # without the hold: the POST itself
+    page.click(SWITCH)
+    page.wait_for_function("() => document.body.textContent === 'posted'")
+    assert [path for path, _data in posts] == ["/hardware/enabled"]
+    assert "enabled=off" in posts[0][1] and "_slot=slot-hw-r1" in posts[0][1]
+
+
+def test_back_to_a_busy_page_loads_it_again(flask_page):
+    # Playwright cannot follow a page restored by Back, so its event is sent by hand; a page with no busy form stays.
+    page, _posts = flask_page(path="/hardware")
+    restored = "() => { window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); }"
+    page.evaluate(HOLD)
+    page.evaluate(restored)
+    _click_disable(page)                                                      # the same page: the hold still works
+    assert page.evaluate("() => window.sent") == 1
+    page.evaluate(restored)
+    page.wait_for_function("s => window.sent === undefined && document.querySelector(s)?.textContent === 'Disable'",
+                           arg=SWITCH)
+    assert page.is_enabled(SWITCH)
