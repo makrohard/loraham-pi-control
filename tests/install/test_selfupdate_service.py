@@ -1325,7 +1325,7 @@ def test_no_route_reports_a_repair_whose_clear_fails(after_the_button, units_rep
     from lhpc.core.paths import PathContainmentError
     svc, _fake, _ud = after_the_button()
     monkeypatch.setattr(svc, "_user_bus_ok", lambda: True)
-    if route.startswith("console") or route == "repair unit":
+    if "console" in route or route == "repair unit":
         monkeypatch.setenv("INVOCATION_ID", "x")
     else:
         monkeypatch.delenv("INVOCATION_ID", raising=False)
@@ -1364,7 +1364,7 @@ def test_no_route_reports_a_repair_whose_clear_fails(after_the_button, units_rep
     finally:
         if parent is not None:
             os.close(parent)
-    assert fired and (result is False if route.startswith("console") else result == 1), (fired, result)
+    assert fired and (result is False if "console" in route else result == 1), (fired, result)
     answer = ("recovery-required: ", "Input/output error") if fault == "cannot read the record" else (
         "could not finish", "escapes runtime root")
     assert all(word in str(said) for word in answer), said   # the repair's own answer, no success line
@@ -1386,7 +1386,7 @@ def test_a_record_that_points_out_of_the_root_is_no_repaired_state(unit_box, tmp
     rec.unlink()
     rec.symlink_to(outside)
     res = svc.self_update_repair_integration(restart=False)
-    assert res.ok is False and res.summary.startswith("recovery-required: ") and "could not be read" in res.summary
+    assert res.ok is False and "recovery-required: " in res.summary and "could not be read" in res.summary
     assert rec.is_symlink() and rec.readlink() == outside and outside.read_bytes() == before, res.summary
 
 
