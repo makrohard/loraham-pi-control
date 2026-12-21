@@ -101,6 +101,7 @@ The Home page's Firewall line then reads, for example:
 - `Firewall: Off — LHPC blocks nothing`
 - `Firewall: Still off — LHPC blocks nothing; switching on is not applied yet`
 - `Firewall: Verification unavailable — setup required`
+- `Firewall: Operation incomplete — check again in a minute`
 - `Firewall: Live rules missing or mismatched — LHPC protection unverified · Live ✗`
 
 Its **logs** link (the Firewall row's **Log** panel) shows the firewall helper's log,

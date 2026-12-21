@@ -1006,6 +1006,22 @@ def test_the_partial_install_start_refusal_names_the_script_only_when_it_was_ren
     assert not ok and cmds == _apply_cmds(lab), cmds
 
 
+def test_a_journal_beside_every_installed_file_reads_as_an_operation_at_work(tmp_path, monkeypatch):
+    """An apply keeps its journal while it works: with every required file there the status says an operation is
+    incomplete, not that setup is required; the gate stays closed. A missing file is setup again, journal or not."""
+    lab = _box(tmp_path, monkeypatch, console=False)
+    lab.write(fw.JOURNAL_DEST, {"op": "apply", "phase": "begin"}, 0o600)
+    st = lab.svc().firewall_status()
+    assert "Operation incomplete" in st["line"] and "setup required" not in st["line"], st["line"]
+    assert st["operation_pending"] and not st["installed"] and st["reason"] == "setup-required", st
+    os.unlink(fw.HELPER_DEST)                                             # a required file missing
+    st = lab.svc().firewall_status()
+    assert "setup required" in st["line"] and not st["operation_pending"] and not st["installed"], st
+    os.unlink(fw.JOURNAL_DEST)                                            # and no journal: the same line
+    st = lab.svc().firewall_status()
+    assert "setup required" in st["line"] and not st["operation_pending"] and not st["installed"], st
+
+
 def test_an_error_receipt_published_after_the_status_read_refuses(tmp_path, monkeypatch):
     # G2 NOTE a: red on 254d9e10, where the fallback kept the green status read before an apply failed and voided
     # the evidence; the fallback now reads the receipt after the evidence

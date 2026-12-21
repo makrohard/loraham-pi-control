@@ -1073,6 +1073,14 @@ def test_an_unknown_helper_is_not_trusted_and_not_asked(box, monkeypatch):
     assert box.asked == [] and not box.svc().firewall_auto_ready()
 
 
+def test_an_operation_at_work_is_said_with_the_command_and_when_to_run_it(box):
+    """A journal beside every installed file: an operation is at work or was interrupted; the command comes with the
+    condition under which to run it."""
+    box.write(fw.JOURNAL_DEST, {})
+    said = _line(box)
+    assert "in progress or was interrupted" in said and "only if the operation has stopped" in said, said
+
+
 @pytest.mark.parametrize("gone", ["HELPER_DEST", "JOURNAL_DEST", "RECEIPT_PATH"])
 def test_an_incomplete_install_or_one_without_a_receipt_is_not_asked(box, gone):
     """A file the command installed is missing, an apply was interrupted (its journal is there) or no receipt of this

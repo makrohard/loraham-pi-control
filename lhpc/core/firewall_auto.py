@@ -172,6 +172,9 @@ def advice(svc, st) -> tuple[str, str]:
     if error := st.get("settings_error"):
         return (f"LHPC cannot build the rules from the saved settings: {error}. Fix that first; until then LHPC "
                 "applies no change. Do not run the apply command."), ""
+    if st.get("operation_pending"):
+        return ("A firewall operation is in progress or was interrupted. Run the apply command only if the operation "
+                "has stopped and this status persists."), svc._fw_apply_lines()[0]
     if not ready(svc):
         return "Run the apply command once, then LHPC applies changes itself.", svc._fw_apply_lines()[0]
     why = refusal(svc, st)

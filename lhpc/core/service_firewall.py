@@ -228,14 +228,17 @@ class FirewallOpsMixin:
 
         st = {"installed": installed, "mode": mode,
               "config_ok": False, "boot_ok": False, "live_ok": False,
-              "transitional": False, "helper_stale": False, "foreign": [], "reason": "",
+              "transitional": False, "helper_stale": False, "foreign": [], "reason": "", "operation_pending": False,
               "line": "",
               "level": "warn", "candidate": candidate, "intent_hash": intent, "settings_error": error}
 
         if not installed:
-            st.update(reason="setup-required",
-                      line="Firewall: Verification unavailable — setup required",
-                      level="warn")
+            # Every required artifact and the journal: an operation at work or interrupted (the status cannot tell which).
+            ex = self._system.fs.exists
+            pending = ex(_fw.JOURNAL_DEST) and all(ex(p) for p in self._fw_required_artifacts())
+            st.update(reason="setup-required", operation_pending=pending, level="warn",
+                      line=("Firewall: Operation incomplete — check again in a minute" if pending
+                            else "Firewall: Verification unavailable — setup required"))
             return st
         if receipt is None:
             st.update(reason="no-receipt",

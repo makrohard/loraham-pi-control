@@ -46,3 +46,17 @@ def test_home_says_what_the_firewall_panel_says_and_shows_the_command_only_when_
     said, = [p.text for p in panel.within(panel.by_id("firewall-row")).find("p", class_="muted") if says in p.text]
     assert said in home.text
     assert ("firewall-apply.sh" in home.text, "lhpc webserver apply" in home.text) == (command, command)
+
+
+def test_home_says_an_operation_at_work_with_its_command_not_setup(web, monkeypatch):
+    """An operation at work or interrupted (not installed, operation pending): Home shows the status line, the advice
+    and the apply command, not "Not set up yet"."""
+    real = ControllerService.firewall_status
+    monkeypatch.setattr(ControllerService, "firewall_status",
+                        lambda self: {**real(self), "installed": False, "operation_pending": True, "live_ok": False,
+                                      "line": "Firewall: Operation incomplete — check again in a minute"})
+    doc = parse(web().get("/").get_data(as_text=True))
+    box = doc.within(doc.by_id("wsbox"))
+    home = box.within(box.find("div", class_="wsgroup")[0])
+    assert "Operation incomplete" in home.text and "in progress or was interrupted" in home.text, home.text
+    assert "firewall-apply.sh" in home.text and "Not set up yet" not in home.text, home.text

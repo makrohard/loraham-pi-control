@@ -467,7 +467,7 @@
         {% if firewall.has_log %}<a class="logslink hdrlogs" href="{{ url_for('firewall_logs') }}">logs</a>{% endif %}
       </div>
       {% if not firewall.live_ok or firewall.transitional %}
-        {% if firewall.installed %}
+        {% if firewall.installed or firewall.operation_pending %}
           <div class="wsline"><span class="muted">{{ firewall.advice }}</span></div>
           {% if firewall.apply_cmd %}
           {{ cmdbox('fw-apply', firewall.apply_cmd) }}
