@@ -498,8 +498,8 @@ main = "loraham-voice"
 
     [stack.component.source]
     path = "src/LoRaHAM_Voice"
-    pin_commit = "6a5670bbc0590291aac7dc4e64b7edd567dae266"
-    pin_tag = "6a5670b"
+    pin_commit = "e9c13fe9d4cda732823bd0c3bcaa8be81558340f"
+    pin_tag = "e9c13fe"
     remote = "https://github.com/makrohard/LoRaHAM_Voice.git"
     branch = "main"
     local_dir = "LoRaHAM_Voice"
@@ -701,8 +701,8 @@ main = "loraham-voice"
 
     [stack.component.source]
     path = "src/LoRaHAM_Voice"
-    pin_commit = "6a5670bbc0590291aac7dc4e64b7edd567dae266"
-    pin_tag = "6a5670b"
+    pin_commit = "e9c13fe9d4cda732823bd0c3bcaa8be81558340f"
+    pin_tag = "e9c13fe"
     remote = "https://github.com/makrohard/LoRaHAM_Voice.git"
     branch = "main"
     local_dir = "LoRaHAM_Voice"

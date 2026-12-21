@@ -18,6 +18,8 @@
 - The web console clears a stuck update and renews a client certificate (**Renew** in the certificate table), and a
   remote browser with a valid client certificate can download the `.p12` files.
 - The Firewall page and `lhpc firewall` name an unreadable settings file when LHPC needs it to build the rules.
+- Voice: opening the settings or quitting while talking ends the transmission first, and a stalled microphone no
+  longer blocks them. Run `lhpc update voice --yes`, then `lhpc build voice --yes`.
 
 ## 0.16.15
 
