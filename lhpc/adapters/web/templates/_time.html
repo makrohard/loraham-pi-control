@@ -52,8 +52,8 @@
       </div>
       {% if clock_view.supported %}{# the same command repairs the rule or the save unit when a set says so #}
       <details class="advcfg" id="clk-repair"><summary>Install or repair</summary>
-        <section class="cfgsec"><p class="muted">If a set says the saved time was not updated every time, run this
-          once in a shell on the box:</p>
+        <section class="cfgsec"><p class="muted">If the saved time repeatedly cannot be updated or confirmed, run
+          this once in a shell on the box:</p>
           {{ cmdbox('clk-repair-cmd', clock_view.install) }}</section>
       </details>{% endif %}
     </div>

@@ -30,7 +30,8 @@ _UNREADABLE = {"gnss": "GNSS has no time with a date now", "rtc": "the hardware 
 def supported(svc) -> bool:
     """Two checked rights plus the unit installation prerequisite: LHPC's user may do both actions (asked from polkit,
     as the rule's folder is closed to that user; cached 60 s) and the save unit's file is there. Starting the unit is
-    not asked here: polkit answers that only to its own callers, so the start itself decides."""
+    not asked here: polkit answers that only to trusted callers (root or the action’s owner), so the start itself
+    decides."""
     if not svc._system.fs.exists("/usr/bin/pkcheck"):                         # no polkitd, so no rule works
         return False
     if not svc._system.fs.exists(deps.CLOCK_SAVE_UNIT_PATH):

@@ -185,7 +185,7 @@ def test_without_both_rights_the_page_has_the_command_and_no_button(page, web, c
     assert doc.within(doc.by_id("time-row")).find("form") == []
     assert "49-lhpc-clock.rules" in doc.by_id("clk-rule").text
     assert "49-lhpc-clock.rules" not in str(_switch(page(commands=RIGHT))[0])
-    client = web(system=FakeSystem(commands=commands, paths={"/usr/bin/pkcheck"}).system)
+    client = web(system=FakeSystem(commands=commands, paths={"/usr/bin/pkcheck", UNIT}).system)
     for url in ("/clock/sync/on", "/clock/use/hand"):
         assert client.post(url, data={"_csrf": csrf(client)}).status_code == 404
 
@@ -203,6 +203,7 @@ def test_with_both_rights_and_the_unit_the_command_waits_folded_under_install_or
     doc = page(commands=RIGHT, paths={CHRONY}, more={**RTC, **SAVED})
     assert doc.within(doc.by_id("time-row")).find("form") != [] and doc.by_id("clk-rule") is None
     repair = doc.by_id("clk-repair")
+    assert repair is not None
     assert repair.tag == "details" and not repair.has_attr("open") and "Install or repair" in repair.text
     cmd = doc.within(repair).by_id("clk-repair-cmd")
     assert UNIT in cmd.text and "49-lhpc-clock.rules" in cmd.text

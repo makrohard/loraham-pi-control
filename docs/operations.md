@@ -478,7 +478,7 @@ within 5 minutes; reload other open pages. While the clock is set back, an expir
 can work again: revoke what must end for good. Where fake-hwclock is installed, a set on the page saves
 the time at once; if that save fails, the answer says so with `sudo fake-hwclock save force`. After any
 other step back (a shell, NTP) that command saves it before fake-hwclock's hourly save; a power cut
-before a save brings back the later time.
+before a save can bring back the previously saved time.
 
 The buttons need `polkitd`, the rule `/etc/polkit-1/rules.d/49-lhpc-clock.rules` and the unit
 `/etc/systemd/system/lhpc-clock-save.service`: the page, Dependencies and `lhpc doctor` show the
