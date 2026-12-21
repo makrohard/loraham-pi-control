@@ -687,8 +687,8 @@ def test_slow_build_selfupdate_cut_from_0138(tmp_path):
     halfway through `lhpc/` and late; each time `status` names what is there (halfway: also an
     untracked file of the operator's at a path the new commit adds), the reset fails on the lock,
     the lock line and the reset again leave this commit checked out, clean, with no lock, while
-    another git runs elsewhere on the box; after the last cut `lhpc self-update --apply --yes`
-    syncs the venv."""
+    another git runs elsewhere on the box; after the last cut the unit repair writes this release's
+    units and `lhpc self-update --apply --yes` syncs the venv."""
     cand = _git("-C", str(REPO), "rev-parse", "HEAD")
     root, env, co, venv = _box_at(tmp_path, V0138, cand)
     old = _git("-C", str(co), "rev-parse", "HEAD")
@@ -756,6 +756,12 @@ def test_slow_build_selfupdate_cut_from_0138(tmp_path):
     # The lab's manifest overlay is a lab file rendered by the code installed: release-1 wrote it, and this commit's
     # parser no longer reads that release's manifest (a box has no overlay). Render it again with this commit's code.
     _release1_overlay(venv / "bin" / "python", root, env)
+    # The box holds 0.13.8's own units, another release's: this release's CHANGELOG has a box from 0.14.6 or older
+    # run `lhpc self-update --repair-integration` first, else `--apply` refuses them. The lane runs that repair
+    # without its console restart: the lab's systemctl marks lhpc-web running with no console behind it, so the
+    # update's console restart would wait for an answer that never comes.
+    run("python -c 'from lhpc.core.services import ControllerService as C; "
+        "r = C().self_update_repair_integration(restart=False); print(r.summary); raise SystemExit(not r.ok)'")
     run(steps[3])
     assert other.poll() is None, "the other git ended before the update ran again"
     other.kill()
