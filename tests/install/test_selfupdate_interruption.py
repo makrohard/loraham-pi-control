@@ -323,9 +323,9 @@ def test_a_repair_cut_at_any_write_stays_recorded_and_the_next_one_finishes(unit
 
 
 def test_a_repair_stopped_in_any_check_of_the_units_stays_recorded(unit_box, monkeypatch):
-    """Ctrl-C in each check the repair makes of the units it wrote (which file systemd loaded, the checkout's own
-    check), one run each: the record stays byte for byte, the line about the failed run stays, and the next repair
-    finishes."""
+    """Ctrl-C in each check the repair makes of the units it wrote (which file systemd loaded, and the checkout's own
+    check where a repair makes one), one run each: the record stays byte for byte, the line about the failed run
+    stays, and the next repair finishes."""
     svc, _fake, _ud = unit_box()
     runner, checks, stop = svc._system.runner, [], [0]
 
