@@ -25,7 +25,8 @@ OK, REFUSED = CommandResult(0, "", ""), CommandResult(1, "", "Call failed: Acces
 TIMEOUT = CommandResult(-15, "", "", timed_out=True)
 ASKED = CommandResult(1, "", "Call failed: Interactive authentication required.\n")   # polkit wants a password
 BUS_TIMEOUT = CommandResult(1, "", "Call failed: Connection timed out\n")            # busctl's own --timeout
-LONGER = CommandResult(1, "", "Call failed: Interactive authentication required for this call.\n")   # not that text
+# longer than the measured text: not a refusal
+LONGER = CommandResult(1, "", "Call failed: Interactive authentication required for this call.\n")
 
 
 class Box:
