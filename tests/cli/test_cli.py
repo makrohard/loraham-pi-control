@@ -1217,7 +1217,7 @@ def test_firewall_cli_prints_the_apply_command_only_when_the_advice_asks_for_it(
     real = ControllerService.firewall_status
     monkeypatch.setattr(ControllerService, "firewall_status", lambda self, *a, **k: {**real(self, *a, **k), **status})
     monkeypatch.setattr(firewall_auto, "ready", lambda svc: True)
-    monkeypatch.setattr(firewall_auto, "refusal", lambda svc, st: "")
+    monkeypatch.setattr(firewall_auto, "refusal", lambda svc, st=None: "")
     assert main(["firewall"]) == 0
     out = capsys.readouterr().out
     assert says in out and "Apply:" not in out, out

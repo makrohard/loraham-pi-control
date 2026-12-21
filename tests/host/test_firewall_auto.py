@@ -1073,7 +1073,7 @@ def test_an_unknown_helper_is_not_trusted_and_not_asked(box, monkeypatch):
     assert box.asked == [] and not box.svc().firewall_auto_ready()
 
 
-def test_an_operation_at_work_is_said_with_the_command_and_when_to_run_it(box):
+def test_an_incomplete_operation_is_said_with_the_command_and_when_to_run_it(box):
     """A journal beside every installed file: an operation is at work or was interrupted; the command comes with the
     condition under which to run it."""
     box.write(fw.JOURNAL_DEST, {})

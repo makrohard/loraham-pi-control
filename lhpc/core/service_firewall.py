@@ -1172,7 +1172,8 @@ class FirewallOpsMixin:
         id, resolved proto/port, deny flag, selection, whether it exposes non-loopback), the
         locked SSH + proxy-ingress rows, AP controls, foreign-firewall recommendation, and the
         three script paths for the cmdboxes. `st`: the page's own `firewall_status()`, if it has one. `apply_cmd` is
-        always the command (the page's box); `auto_cmd` is the advice's (empty where LHPC applies or must not be asked)."""
+        always the command (the page's box); `auto_cmd` is the advice's (empty where the advice asks for no apply
+        command)."""
         fwcfg = self.config().firewall
         st = self.firewall_status() if st is None else st
         cand, built = firewall_auto.shown_candidate(self, st)

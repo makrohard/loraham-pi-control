@@ -1006,7 +1006,7 @@ def test_the_partial_install_start_refusal_names_the_script_only_when_it_was_ren
     assert not ok and cmds == _apply_cmds(lab), cmds
 
 
-def test_a_journal_beside_every_installed_file_reads_as_an_operation_at_work(tmp_path, monkeypatch):
+def test_a_journal_beside_every_installed_file_reads_as_an_incomplete_operation(tmp_path, monkeypatch):
     """An apply keeps its journal while it works: with every required file there the status says an operation is
     incomplete, not that setup is required; the gate stays closed. A missing file is setup again, journal or not."""
     lab = _box(tmp_path, monkeypatch, console=False)

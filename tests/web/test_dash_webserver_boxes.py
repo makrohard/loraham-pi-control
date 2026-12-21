@@ -48,7 +48,7 @@ def test_home_says_what_the_firewall_panel_says_and_shows_the_command_only_when_
     assert ("firewall-apply.sh" in home.text, "lhpc webserver apply" in home.text) == (command, command)
 
 
-def test_home_says_an_operation_at_work_with_its_command_not_setup(web, monkeypatch):
+def test_home_says_an_incomplete_operation_with_its_command_not_setup(web, monkeypatch):
     """An operation at work or interrupted (not installed, operation pending): Home shows the status line, the advice
     and the apply command, not "Not set up yet"."""
     real = ControllerService.firewall_status
