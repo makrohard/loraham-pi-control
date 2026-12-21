@@ -2,7 +2,7 @@
 refuses a request without the CSRF token with 400, and the same POST with a valid token gets past that check.
 
 The rules come from the app's own url_map, so a new route is swept too. With a valid token the service stops
-the request at its first use (`_Reached`), so no action runs on the test host.
+the request at its first use after the read-only stack lookups (`_Reached`), so no action runs on the test host.
 """
 import pytest
 
@@ -29,6 +29,9 @@ _WHOLE = {"/clock/<op>/<what>": "/clock/sync/on"}
 _FORM = {
     "/attention/dismiss": {"set": "attention:" + "0" * 16},
     "/doctor/repair-integration": {"confirmed": "yes"},
+    "/stacks/<stack_id>/daemon-params": {"radio": "r1"},
+    "/stacks/<stack_id>/daemon-params/apply": {"radio": "r1"},
+    "/stacks/<stack_id>/daemon-params/reset": {"radio": "r1"},
     "/hardware/detect": {"kind": "radio", "rid": "r1"},
     "/webserver/cert": {"op": "issue", "label": "x"},
     "/webserver/reset": {"confirm_phrase": "reset"},
@@ -41,13 +44,14 @@ class _Reached(BaseException):
 
 
 class _Trip:
-    """The real service for GETs (the token's page); during a POST its first use raises `_Reached`."""
+    """The real service for GETs (the token's page); during a POST its first use after the read-only stack lookups
+    raises `_Reached`."""
 
     def __init__(self, svc):
         self._svc, self.armed = svc, False
 
     def __getattr__(self, name):
-        if self.armed:
+        if self.armed and name not in ("stack", "stack_of"):   # the read-only lookups before a CSRF check
             raise _Reached(name)
         return getattr(self._svc, name)
 
@@ -86,10 +90,12 @@ def test_every_get_route_without_arguments_renders(web):
 
 
 def test_every_post_route_refuses_a_request_without_the_csrf_token(web):
-    # exactly 400 for an empty form: a 404, a redirect or a form refusal would show a CSRF check placed behind
-    # the route's own checks
+    # exactly 400 for an empty form: a 404, a redirect or a form refusal other than 400 here shows a CSRF check
+    # placed behind the route's own checks (the stack lookups before it use a known id)
     c = web()
-    got = {r: c.post(_post_path(r)).status_code for r in _rules(c, "POST")}
+    rules = _rules(c, "POST")
+    assert set(_FORM) <= set(rules), "an entry of _FORM names no POST rule any more"
+    got = {r: c.post(_post_path(r)).status_code for r in rules}
     assert {r: s for r, s in got.items() if s != 400} == {}
 
 
