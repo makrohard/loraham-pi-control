@@ -83,7 +83,8 @@ naming the official repo when it is another one.
   units. The console's helper cannot write them: it records *units-stale*, and `lhpc-unit-repair.service` installs them
   before the console starts again. An older release's helper has no such unit: while *units-stale* is recorded, the
   console's start asks for one nginx restart, and nginx's pre-start starts the same repair as a transient unit (at
-  boot, after boot restore), so the page drops for a few seconds. The repair may run while the console starts.
+  boot, after boot restore), so the console may briefly become unavailable after the update. The repair may run while
+  the console starts.
   If the sync or the refresh fails, the
   checkout has moved and the update ends in a named state on the controller row or, where it cannot
   record one, *recovery-required*: [what happens when an update fails](operations.md#what-happens-when-an-update-fails).

@@ -21,7 +21,7 @@ Upgrading from 0.16.15:
 Main features
 
 - Self-update: an update to 0.17.0 from an older release installs the new units without a command where LHPC's nginx
-  front end runs; the page reloads once for a few seconds after the update.
+  front end runs; the console may briefly become unavailable after the update.
 - Self-update: an update that changes LHPC's systemd units installs them itself, from the shell and from the console.
   While units-stale remains recorded, `lhpc status` names the repair command.
 - Self-update: from 0.17.0 an update leaves an empty LHPC unit set empty (an install made with `--no-service`).

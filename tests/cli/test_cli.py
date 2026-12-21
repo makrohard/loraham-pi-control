@@ -1640,7 +1640,8 @@ def test_the_firewall_boot_gate_starts_the_unit_repair_after_it_and_keeps_its_ex
     order = []
     monkeypatch.setattr(ControllerService, "firewall_boot_gate",
                         lambda self: order.append("gate") or ActionResult(gate_ok, "gate"))
-    monkeypatch.setattr(ControllerService, "self_update_start_repair", lambda self: order.append("start") or start)
+    monkeypatch.setattr(ControllerService, "self_update_start_repair", lambda self: order.append("start") or start,
+                        raising=False)                     # the parent has no such method: its red is the order
     assert main(["webserver", "--firewall-boot-gate"]) == rc
     assert order == ["gate", "start"] and start in capsys.readouterr().out
 
