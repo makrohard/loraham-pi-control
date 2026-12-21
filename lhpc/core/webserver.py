@@ -335,7 +335,7 @@ def posture_for(desired: dict, applied: dict | None, live_scope: str,
         # left out on purpose: it softens "no authentication", and whether there is any is not known here.
         return posture(local=False, public=False, access_mode="unknown", has_cidrs=False,
                        scheme=desired["scheme"])
-    return posture(local=False, public=bool(applied.get("public")),
+    return posture(local=False, public=cidr_set_is_public(applied.get("allowed_cidrs")),
                    access_mode=applied.get("access_mode", "unknown"),
                    has_cidrs=bool(applied.get("allowed_cidrs")),
                    scheme=applied.get("scheme", desired["scheme"]),
@@ -355,6 +355,8 @@ def applied_snapshot_of(cfg: WebserverConfig, stack_webs=()) -> dict:
                      "remote": bool(p.swc.remote), "port": int(p.swc.port),
                      "scheme": p.swc.scheme, "access_mode": p.swc.access_mode,
                      "allowed_cidrs": list(p.swc.allowed_cidrs),
+                     # The mode's name, not the range (`posture_for` reads the range). It stays: an update and a
+                     # deferred Apply compare a stored policy as a whole with this form.
                      "public": p.swc.mode == "public"}
                     for p in stack_webs if p.swc.enabled],
         "at": _now_iso(),

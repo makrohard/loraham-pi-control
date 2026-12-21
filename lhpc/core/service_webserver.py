@@ -781,7 +781,7 @@ class WebserverOpsMixin:
             # Running: "offline" (the upstream does not listen), "local-only" (it does, nginx does not proxy it) or
             # "proxied".
             "posture": {
-                **_ws.posture_for({"local": swc.mode == "local", "public": swc.mode == "public",
+                **_ws.posture_for({"local": swc.mode == "local", "public": _ws.cidr_set_is_public(swc.allowed_cidrs),
                                    "access_mode": swc.access_mode,
                                    "has_cidrs": bool(swc.allowed_cidrs), "scheme": swc.scheme},
                                   ap, listen_scope, firewall_contained=contained),

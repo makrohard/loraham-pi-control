@@ -1767,6 +1767,54 @@ def test_a_saved_proxy_narrowing_cannot_improve_the_live_proxy(tmp_path):
                                    "meshtastic@r1")["access_mode"] == "no-auth"
 
 
+_HOME, _EVERY, _HALVES = ["192.168.0.0/24"], ["0.0.0.0/0"], ["0.0.0.0/1", "128.0.0.0/1"]
+
+
+@pytest.mark.parametrize("mode,cidrs,iface,level,box", [
+    ("public", _HOME, "LAN", "ok", "secure"),
+    ("lan", _EVERY, "All interfaces", "warn", "review"),
+    ("lan", _HALVES, "All interfaces", "warn", "review"),
+    ("public", _EVERY, "All interfaces", "warn", "review"),             # control: as before
+], ids=["public-home", "lan-every", "lan-halves", "public-every"])
+def test_a_live_proxy_is_coloured_by_its_applied_range_not_by_its_modes_name(tmp_path, mode, cidrs, iface, level, box):
+    svc = _proxy_applied(tmp_path, mode=mode, port=8445, scheme="https", access_mode="auth-everywhere",
+                         cidrs=cidrs, confirm=True, confirm_public=True)
+    p = svc.stack_web_view("meshtastic@r1")["posture"]
+    assert (p["iface"], p["iface_level"], p["sec_level"]) == (iface, level, level)
+    assert svc.security_pill()["label"] == box
+    # The stored flag keeps the form of older releases, the mode's name: so their records read right without a new
+    # Apply, and an update still finds the applied policy equal to the saved one.
+    assert webserver.applied_proxy(webserver.read_applied(svc._paths), "meshtastic@r1")["public"] is (mode == "public")
+
+
+@pytest.mark.parametrize("mode,cidrs,iface,level", [
+    ("public", _HOME, "LAN", "ok"),
+    ("lan", _EVERY, "All interfaces", "warn"),
+    ("local", _EVERY, "Local", "ok"),                                   # control: loopback, whatever the range
+], ids=["public-home", "lan-every", "local-every"])
+def test_a_proxy_that_does_not_listen_is_coloured_by_its_saved_range(tmp_path, mode, cidrs, iface, level):
+    svc = _svc(tmp_path)
+    assert svc.stack_web_configure("meshcom@r1", mode=mode, port=8444, cidrs=cidrs, confirm=True,
+                                   confirm_public=True).ok
+    view = svc.stack_web_view("meshcom@r1")
+    assert view["listen_scope"] == "absent"
+    assert (view["posture"]["iface"], view["posture"]["sec_level"]) == (iface, level)
+
+
+@pytest.mark.parametrize("mode,cidrs,iface,level,box", [
+    ("public", _HOME, "LAN", "warn", "lan-exposed"),
+    ("lan", _EVERY, "All interfaces", "bad", "exposed"),
+], ids=["public-home", "lan-every"])
+def test_a_verified_restriction_softens_a_no_auth_proxy_by_its_range(tmp_path, monkeypatch, mode, cidrs, iface, level,
+                                                                     box):
+    fw = _fw(ing=[_sc(8445, allow_cidrs=_HOME)])
+    svc = _proxy_applied(tmp_path, monkeypatch, fw, mode=mode, port=8445, scheme="https", access_mode="no-auth",
+                         cidrs=cidrs, confirm=True, confirm_public=True)
+    p = svc.stack_web_view("meshtastic@r1")["posture"]
+    assert (p["iface"], p["auth_level"], p["sec_level"]) == (iface, level, level)
+    assert svc.security_pill()["label"] == box
+
+
 def test_a_verified_source_restriction_makes_a_live_no_auth_proxy_yellow(tmp_path, monkeypatch):
     fw = _fw(ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])])
     svc = _proxy_applied(tmp_path, monkeypatch, fw, mode="lan", port=8445, scheme="https",
@@ -1776,6 +1824,7 @@ def test_a_verified_source_restriction_makes_a_live_no_auth_proxy_yellow(tmp_pat
     assert p["sec_level"] == "warn" and p["warn_reason"] == "restricted_noauth"
 
 
+@pytest.mark.parametrize("mode", ["lan", "public"])
 @pytest.mark.parametrize("name,fw", [
     ("compatibility CIDRs are not restrictions",
      _fw(mode="compatibility", ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])])),
@@ -1785,16 +1834,17 @@ def test_a_verified_source_restriction_makes_a_live_no_auth_proxy_yellow(tmp_pat
      _fw(ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])], live_ok=False)),
     ("an unrestricted allow is not a restriction", _fw(ing=[_sc(8445, allow_cidrs=[])])),
 ])
-def test_unproven_containment_never_softens_a_live_no_auth_proxy(tmp_path, monkeypatch, name, fw):
-    svc = _proxy_applied(tmp_path, monkeypatch, fw, mode="lan", port=8445, scheme="https",
+def test_unproven_containment_never_softens_a_live_no_auth_proxy(tmp_path, monkeypatch, name, fw, mode):
+    svc = _proxy_applied(tmp_path, monkeypatch, fw, mode=mode, port=8445, scheme="https",
                          access_mode="no-auth", cidrs=["192.168.0.0/24"], confirm=True,
                          confirm_public=True)
     assert svc.stack_web_view("meshtastic@r1")["posture"]["sec_level"] == "bad", name
 
 
-def test_remote_cleartext_http_proxy_stays_red_under_a_verified_restriction(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["lan", "public"])
+def test_remote_cleartext_http_proxy_stays_red_under_a_verified_restriction(tmp_path, monkeypatch, mode):
     fw = _fw(ing=[_sc(8445, allow_cidrs=["192.168.0.0/24"])])
-    svc = _proxy_applied(tmp_path, monkeypatch, fw, mode="lan", port=8445, scheme="http",
+    svc = _proxy_applied(tmp_path, monkeypatch, fw, mode=mode, port=8445, scheme="http",
                          access_mode="no-auth", cidrs=["192.168.0.0/24"], confirm=True,
                          confirm_public=True)
     p = svc.stack_web_view("meshtastic@r1")["posture"]

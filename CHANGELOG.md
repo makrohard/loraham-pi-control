@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Webserver box: a page's colour follows the addresses it allows, not its mode's name.
+
 ## 0.17.0
 
 Breaking release!
