@@ -350,7 +350,7 @@ def test_feed_the_set_time_is_the_receivers_time_plus_its_age(box, monkeypatch, 
     monkeypatch.setattr(ControllerService, "_gps_feed_monitor", lambda s, consumer, state_dir="": {
         **_receiver(b, 0.4), "ok": True})                           # the bridge answers 0.4 s after the fix came in
     m = b.svc.gps_monitor()
-    assert "via the meshcom GPS feed" in m["note"] and m["time_age"] == pytest.approx(0.4, abs=1e-9)
+    assert m["feed_state"] == "3d" and m["time_age"] == pytest.approx(0.4, abs=1e-9)
     assert b.svc.clock_use("gnss", apply=True).ok
     assert b.set_to() == pytest.approx(NOW + DAY + 0.4, abs=1e-5)
 

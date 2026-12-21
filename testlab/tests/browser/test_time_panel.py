@@ -86,6 +86,13 @@ def test_the_gnss_row_counts_the_receivers_time_on_by_its_age(panel):
     assert _time(page, "gnss") == "Wed 01 Jul 2026, 14:00:03"         # 12:00:00, 2.2 s old when read, 1 s later
 
 
+def test_the_gnss_row_adds_no_age_that_is_not_a_number(panel):
+    page, _api = panel(_gps(age="2.2"))                               # a control: green on the parent too
+    _wait_state(page, "gnss", "available")
+    page.clock.run_for(1000)
+    assert _time(page, "gnss") == "Wed 01 Jul 2026, 14:00:01"
+
+
 def test_a_failed_request_clears_the_gnss_row_and_the_next_one_fills_it_again(panel):
     page, _api = panel(_gps(), allowed_errors=(("Failed to load resource", r"/api/gps"),))
     _wait_state(page, "gnss", "available")
