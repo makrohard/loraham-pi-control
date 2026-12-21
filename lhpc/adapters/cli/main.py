@@ -1192,7 +1192,8 @@ def _units_repair(svc) -> int:
     except OSError as exc:                                   # one line for an OSError the shared repair does not answer
         print(f"unit repair: not finished: {exc}")
         return 1
-    print(f"unit repair: {' '.join(res.summary.split())}")
+    done = " units-stale is cleared — no command is needed for it." if res.ok else ""
+    print(f"unit repair: {' '.join(res.summary.split())}{done}")
     return 0 if res.ok else 1
 
 

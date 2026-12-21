@@ -759,6 +759,7 @@ def test_the_hidden_repair_installs_the_units_only_while_units_stale_is_recorded
     code, out = units_repair(svc)
     assert code == 0 and len(out) == 1, out
     assert _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", "")
+    assert out[0].endswith(" units-stale is cleared — no command is needed for it."), out
     assert not any(c[:3] == ["systemctl", "--user", "restart"] for c in fake.calls)
     if record:
         svc._incomplete_path().write_text(record)
@@ -774,7 +775,7 @@ def test_the_hidden_repair_names_a_failed_repair_in_one_line(unit_box, units_rep
     svc, _fake, _ud = unit_box({_RELOAD: _FAILED})
     code, out = units_repair(svc)
     assert code == 1 and len(out) == 1 and "daemon-reload failed" in out[0], out
-    assert svc.units_stale()
+    assert "units-stale is cleared" not in out[0] and svc.units_stale()
 
 
 def test_the_hidden_repair_names_units_it_cannot_write(unit_box, units_repair, monkeypatch):
