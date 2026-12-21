@@ -1343,7 +1343,8 @@ def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_pare
     assert _admission_free(svc._paths)
 
 
-@pytest.mark.parametrize("given", ["fresh", "other file", "closed", "fresh, lock free", "fresh, freed at the check"])
+@pytest.mark.parametrize("given", ["fresh", "other file", "closed", "too large", "fresh, lock free",
+                                   "fresh, freed at the check"])
 def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_button, units_repair, monkeypatch,
                                                                      tmp_path, given):
     """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other (also a flock on
@@ -1372,7 +1373,7 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
                 raise
         monkeypatch.setattr(fcntl, "flock", flock)
     path = tmp_path / "other.lock" if given == "other file" else reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY)
-    fd = 999_999 if given == "closed" else os.open(path, os.O_RDWR | os.O_CREAT, 0o600)   # no open file there
+    fd = {"closed": 999_999, "too large": 2**40}.get(given) or os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     if given == "other file":
         fcntl.flock(fd, fcntl.LOCK_EX)                    # it holds a flock, but on another file
     try:
@@ -1381,7 +1382,7 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
             del fake.calls[:]
             code, out = units_repair(svc, "--lock-fd", str(fd))
     finally:
-        if given != "closed":
+        if given not in ("closed", "too large"):
             os.close(fd)
     assert code == 1 and len(out) == 1 and "busy" in out[0], out
     assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls

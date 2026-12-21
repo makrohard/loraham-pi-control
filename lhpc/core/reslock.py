@@ -89,7 +89,7 @@ def owns(paths: Paths, resource_key: str, fd: int) -> bool:
             return False
         with open(f"/proc/self/fdinfo/{fd}") as info:
             return any(ln.startswith("lock:") and " FLOCK " in ln and " WRITE " in ln for ln in info)
-    except OSError:
+    except (OSError, OverflowError):                # OverflowError: a number no descriptor can have
         return False
 
 
