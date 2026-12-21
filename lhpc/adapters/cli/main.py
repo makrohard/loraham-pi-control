@@ -1895,8 +1895,8 @@ def _run(argv: list[str] | None = None) -> int:
             note = svc.firewall_reapply_notice(st)
             if note:
                 print(f"\n{note['text']}")
-            if view["auto_cmd"]:                # the command only where the advice asks for it (as on Home)
-                print("\nApply:\n  " + "\n  ".join(svc._fw_apply_lines()))
+        if view["auto_cmd"]:                    # the command wherever the advice asks for it, Live verified or not
+            print("\nApply:\n  " + "\n  ".join(svc._fw_apply_lines()))
         if svc.webserver_apply_pending():
             # The Webserver Apply the firewall gate deferred (the console's Firewall panel shows the
             # same box). Only the RUNNING console's watchdog completes it, so say so — and keep
