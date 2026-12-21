@@ -2009,9 +2009,8 @@ def _bulk_spies(svc, monkeypatch, apply_ok=True):
     saves, applies = [], []
     real = cfgmod2.save_stackweb_configs
     monkeypatch.setattr(cfgmod2, "save_stackweb_configs",
-                        lambda paths, updates, hold_lock=True:
-                        saves.append(dict(updates)) or real(paths, updates,
-                                                            hold_lock=hold_lock))
+                        lambda paths, updates, **kw:
+                        saves.append(dict(updates)) or real(paths, updates, **kw))
     monkeypatch.setattr(type(svc), "webserver_apply",
                         lambda self: applies.append(1) or ActionResult(
                             apply_ok, "applied" if apply_ok else "firewall gate pending",

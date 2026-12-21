@@ -536,6 +536,26 @@ def test_a_page_exposed_to_other_networks_passes_and_its_apply_sets_them(tmp_pat
     assert not svc.firewall_status()["config_ok"]                         # "Changes pending" says so
 
 
+def test_reticulums_page_keeps_its_one_firewall_row_when_its_node_changes_the_radio(tmp_path, monkeypatch):
+    import radios_fixture
+    from lhpc.core import webserver as _ws
+    lab = Lab(tmp_path, monkeypatch, radios_fixture.BOX_H)                # r2 and r4 are its 868 radios
+    _remote_console(lab)
+    svc = lab.svc()
+    page = next(p for p in svc._page_ports() if p.startswith("reticulum@"))
+    other = "r4" if page.endswith("@r2") else "r2"
+    assert svc.stack_web_configure(page, mode="lan", port=8460, cidrs=["10.1.0.0/16"], confirm=True).ok
+    policy = _ws.applied_snapshot_of(svc.config().webserver, svc._stack_web_proxies())
+    radios_fixture.launch_record(lab.root, "reticulum", "rns", other, "868", 200)
+    rec = lab.root / "state" / "owned" / f"rns__868__200__{other}.json"
+    rec.write_text(json.dumps({**json.loads(rec.read_text()), "node_owner": True}))
+    svc = lab.svc()
+    assert svc.web_page(f"reticulum@{other}") is not None and svc.web_page(page) is None
+    assert [cidrs for port, cidrs in _ingress(svc.firewall_candidate()) if port == 8460] == [("10.1.0.0/16",)]
+    now = _ws.applied_snapshot_of(svc.config().webserver, svc._stack_web_proxies())
+    assert {**now, "at": 0} == {**policy, "at": 0}
+
+
 def _server_block(text, port):
     return next(b for b in text.split("server {") if f":{port}" in b.split("\n", 3)[1])
 

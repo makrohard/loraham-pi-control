@@ -350,7 +350,8 @@ def remove_plan(svc, rid: str) -> dict:
             + (f" to the stick {row.usb_serial or 'on port ' + row.usb_port}" if row.usb_serial or row.usb_port else "")
             ] if listed else []
     goes += data.files
-    if data.page_keys:
+    kept = radio_data.pages_kept(svc, rid, state.radios)
+    if any(not k.startswith(tuple(f"{old}_" for old, _new, _name in kept)) for k in data.page_keys):
         goes.append("the settings of its web pages (config/local.toml)")
     goes += [f"its firewall tick {t} (config/local.toml)" for t in data.ticks]
     goes += [f"{stack} will not be restored at the next boot"
@@ -358,9 +359,9 @@ def remove_plan(svc, rid: str) -> dict:
     goes += [f"{other} no longer joins the Reticulum node of {rid}" for other in data.joined]
     stays = ["the box's Reticulum and MeshChat identity and MeshCom's password (one per box)",
              "the stick itself: plugged in, it shows up again as a new stick",
-             "the other radios and their stacks"]
+             "the other radios and their stacks", *(f"{name}'s page keeps its settings" for _old, _new, name in kept)]
     return {"rid": rid, "row": row, "listed": listed, "reason": "", "activity": radio_activity(svc, row), "goes": goes,
-            "stays": stays, "warning": _remove_warning(rid, listed), "state": state, "data": data,
+            "stays": stays, "warning": _remove_warning(rid, listed), "state": state, "data": data, "kept": kept,
             "facts": _remove_facts(row) if listed else {"state": "no longer in the hardware list"},
             "revision": revision}
 
@@ -419,7 +420,7 @@ def _remove_radio(svc, rid: str, confirm: str, revision: str | None):
     listed, data = plan["listed"], plan["data"]
     if listed and (reasons := radios.save(svc._paths, radios.without(plan["state"].radios, rid))):
         return ActionResult(False, f"Not removed: {'; '.join(reasons)}", data={"reason": "save-refused"})
-    failed, notes, commands_ = radio_data.delete(svc, rid, data), [], []
+    failed, notes, commands_ = radio_data.delete(svc, rid, data, plan["kept"]), [], []
     try:
         in_nginx = rid in proxy_rerender.radios_in_nginx(svc._paths)
     except ValueError:                                 # its config cannot be read: an Apply repairs that

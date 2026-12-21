@@ -432,8 +432,7 @@ def _abs(paths: Paths, parts) -> str:
 
 @dataclass(frozen=True)
 class StackWebProxy:
-    """One proxied web PAGE's reverse proxy: the operator's LISTENER policy (`swc`, whose
-    `stack_id` is the page id — a stack's first page keeps the stack id) plus the UPSTREAM, which
+    """One proxied web PAGE's reverse proxy: the operator's LISTENER policy (`swc`) plus the UPSTREAM, which
     is read from the manifest endpoint and is NEVER operator-settable.
 
     Keeping `swc.scheme` (listener) and `upstream_scheme` apart is deliberate: MeshCom's upstream is
@@ -444,6 +443,7 @@ class StackWebProxy:
     upstream_scheme: str             # "http" | "https"
     deny_paths: tuple = ()           # request paths this proxy refuses (rendered as 404 regex locations)
     deny_notice: bool = False        # refuse with a 200 + the backend's error shape (see below)
+    page_id: str = ""                # the page served; `swc.stack_id` is the id its settings are saved under
 
 
 def nginx_token(stack_id: str) -> str:

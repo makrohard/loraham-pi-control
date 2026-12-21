@@ -14,6 +14,7 @@ from .config import (
     _split_csv,
     _split_stackweb_key,
     _stack_config_path,
+    _stackweb_cleared,
     _write_local_tables,
     update_stack_config,
 )
@@ -91,9 +92,19 @@ def _ticks(local: dict) -> tuple:
     return tuple(_split_csv((local.get("firewall") or {}).get("allow_endpoints", "")))
 
 
-def delete(svc, rid: str, data: RadioData) -> list:
+def pages_kept(svc, rid: str, rows) -> list:
+    """(id under `rid`, new id, name) of each page that is not the radio's own (a fixed-port stack's) and uses the
+    settings saved under `rid`. They replace the page's next entry, else they move to the lowest other radio in `rows`,
+    the hardware list. [] without one."""
+    left = sorted((r.id for r in rows if r.id != rid), key=commands.rid_number)
+    ids = [(p, p.page_id.partition("@")[0]) for p in svc.web_pages() if instances.fixed_ports_only(svc.stack(p.stack_id))]
+    return [(old, [*svc._page_keys(p)[1:], f"{base}@{left[0]}"][0], p.name) for p, base in ids
+            if left and (old := f"{base}@{rid}") in svc.config().stackweb and svc._page_keys(p)[0] == old]
+
+
+def delete(svc, rid: str, data: RadioData, kept=()) -> list:
     """Delete `data` of radio `rid`, under the config lock the caller holds -> what could not be deleted, each with
-    its reason. One failure never stops the rest."""
+    its reason. One failure never stops the rest. `kept` (`pages_kept`): the pages whose settings move."""
     failed = []
 
     def attempt(what, fn, *args, **kw):
@@ -104,7 +115,7 @@ def delete(svc, rid: str, data: RadioData) -> list:
             failed.append(f"{what} ({exc})")
 
     if data.page_keys or data.ticks:
-        attempt("config/local.toml", _forget_local, svc._paths, data)
+        attempt("config/local.toml", _forget_local, svc._paths, data, kept)
     for rec in data.records:
         attempt(f"state/owned/{rec['_path'].rsplit('/', 1)[-1]}", svc._lifecycle()._remove_record, rec)
     for other in data.joined:
@@ -120,10 +131,15 @@ def delete(svc, rid: str, data: RadioData) -> list:
     return failed
 
 
-def _forget_local(paths, data: RadioData) -> None:
-    """The saved web pages and the firewall ticks, in one write; every other key stays."""
-    tables = {"stackweb": dict.fromkeys(data.page_keys)} if data.page_keys else {}
+def _forget_local(paths, data: RadioData, kept) -> None:
+    """The saved web pages and the firewall ticks, in one write; every other key stays. The settings of the `kept`
+    pages are saved under their new ids."""
+    local = _load_runtime_toml(paths, _local(paths))
+    moved = {new + key.removeprefix(old): local["stackweb"][key]
+             for old, new, _name in kept for key in data.page_keys if key.startswith(f"{old}_")}
+    gone = {**_stackweb_cleared(new for _old, new, _name in kept), **dict.fromkeys(data.page_keys)}
+    tables = {"stackweb": {**gone, **moved}} if data.page_keys else {}
     if data.ticks:
-        left = [t for t in _ticks(_load_runtime_toml(paths, _local(paths))) if t not in data.ticks]
+        left = [t for t in _ticks(local) if t not in data.ticks]
         tables["firewall"] = {"allow_endpoints": ",".join(left)}
     _write_local_tables(paths, _local(paths), tables)

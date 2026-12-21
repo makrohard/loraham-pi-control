@@ -240,7 +240,8 @@ for later, disable it instead. For a copy, run `lhpc backup` before you remove i
   records, and the other radios' link to its Reticulum node.
 - What stays: the stick (plugged in, it shows up again as a new stick), the other radios and their
   stacks, and what the box has once: the Reticulum and MeshChat identity and MeshCom's password. MeshCom's
-  console log in its source folder stays until its next start writes a new one.
+  console log in its source folder stays until its next start writes a new one. The settings that MeshChat's web page
+  uses move to another radio; they go with the last one.
 - nginx keeps a web page it has of the radio until `lhpc webserver apply`, and LHPC's firewall keeps its open
   ports until LHPC applies the change itself or you apply `lhpc firewall --script`. The result names the first while
   nginx may still have a page, the second when a radio of the list had firewall ticks and the firewall now has changes

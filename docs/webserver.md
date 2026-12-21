@@ -170,7 +170,7 @@ lhpc webserver apply
   further pages by `<stack>-<component>@<rid>`. Pages: graywolf, meshcom, meshtastic, reticulum
   (MeshChat) and meshcore (`meshcore@<rid>` = MeshCore Web UI, `meshcore-meshcore-node@<rid>` = openHop
   repeater dashboard); daemon, kiss, chat and voice have none. A new page is configured only when
-  you save its panel or the bulk form.
+  you save its panel or the bulk form. Reticulum's one page keeps its settings on whichever radio the node runs.
 - One port, one owner: a page's port and a stack's port setting (e.g. kiss `kiss_port`) are checked
   against every TCP listener LHPC would run, the console's port included. A save that would share a
   port, or leave 1024..65535, is refused and names the other owner. The MeshCom bridge's port 0 is

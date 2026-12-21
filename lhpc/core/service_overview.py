@@ -98,7 +98,7 @@ class OverviewOpsMixin:
         pages = self.stack_web_pages(stack_id) if stack_id else ()
         page = next((p for p in pages if p.component_id == status.component_id
                      and (not rid or p.page_id.rpartition("@")[2] == rid)), None)
-        swc = self.config().stackweb.get(page.page_id) if page is not None else None
+        swc = self._page_settings(page) if page is not None else None
         try:
             # One /proc read per request, for every component's links.
             snap = self._request_memo(("tcp-listeners",),
@@ -107,7 +107,7 @@ class OverviewOpsMixin:
             snap = []
         # The page's live proxy, by the Webserver panel's rule: its listener's port and scope, not the saved `swc.port`.
         # A saved Disable whose proxy still listens stays proxied until Apply.
-        lp = (self._page_live_proxy(page.page_id, swc, snap,
+        lp = (self._page_live_proxy(swc, snap,
                                     self._request_memo(("stackweb-applied",), lambda: _ws.read_applied(self._paths)))
               if swc is not None else None)
         out = []

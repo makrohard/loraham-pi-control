@@ -1739,26 +1739,32 @@ def _stackweb_table_patch(paths: Paths, stack_id: str, *, mode=None, port=None, 
     return {f"{sid}_{k}": v for k, v in patch.items()}
 
 
+def _stackweb_cleared(page_ids) -> dict:
+    """The patch that deletes the `[stackweb]` entries of `page_ids`."""
+    return {sid + field: None for sid in page_ids for field in _STACKWEB_FIELDS}
+
+
 def save_stackweb_config(paths: Paths, stack_id: str, *, mode=None, port=None, scheme=None,
-                         access_mode=None, allowed_cidrs=None, hold_lock=True) -> Path:
+                         access_mode=None, allowed_cidrs=None, hold_lock=True, drop=()) -> Path:
     """Persist DESIRED web-UI proxy exposure for ONE stack into `[stackweb]` (flat scalars,
     `<stack_id>_<field>`). Validated before any write; `None` = leave unchanged. INTENT only —
     activation is `webserver apply`. `hold_lock=False` skips the internal config_lock — the
-    CALLER already holds it (same contract as `save_webserver_config`)."""
+    CALLER already holds it (same contract as `save_webserver_config`). `drop`: page ids whose
+    entries go in the same write."""
     path = paths.runtime_root / "config" / "local.toml"
 
     def _write():
         # Built (and the http/cert check run) on the config read UNDER the lock.
         table = _stackweb_table_patch(paths, stack_id, mode=mode, port=port, scheme=scheme,
                                       access_mode=access_mode, allowed_cidrs=allowed_cidrs)
-        return _write_local_tables(paths, path, {"stackweb": table})
+        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop), **table}})
     if not hold_lock:
         return _write()
     with config_lock(paths):
         return _write()
 
 
-def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True) -> Path:
+def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True, drop=()) -> Path:
     """Persist DESIRED web-UI proxy exposure for SEVERAL stacks in ONE locked atomic
     `local.toml` write — the bulk-policy path: every eligible stack gets the identical policy
     in the same transaction, so a partial save can never leave the set divergent. `updates`
@@ -1766,7 +1772,7 @@ def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True) -> Path:
     validated (the shared `_stackweb_table_patch`) BEFORE any write; one bad entry refuses
     the whole set. `hold_lock=False` skips the internal config_lock — the CALLER already
     holds it (the bulk service op computes its candidates under that same lock, so the
-    validated snapshot and the written one are the same configuration)."""
+    validated snapshot and the written one are the same configuration). `drop`: as there."""
     path = paths.runtime_root / "config" / "local.toml"
 
     def _write():
@@ -1774,7 +1780,7 @@ def save_stackweb_configs(paths: Paths, updates: dict, hold_lock=True) -> Path:
         table: dict = {}
         for sid, fields in updates.items():
             table.update(_stackweb_table_patch(paths, sid, cfg=cfg, **fields))
-        return _write_local_tables(paths, path, {"stackweb": table})
+        return _write_local_tables(paths, path, {"stackweb": {**_stackweb_cleared(drop), **table}})
     if not hold_lock:
         return _write()
     with config_lock(paths):

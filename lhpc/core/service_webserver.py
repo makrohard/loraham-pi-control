@@ -123,9 +123,9 @@ class WebserverOpsMixin:
         # the standing warning for any upstream that answers around this proxy.
         proxies = []
         for p in self._stack_web_proxies():
-            v = self.stack_web_view(p.swc.stack_id, listeners=listeners, fw_status=fw_status,
+            v = self.stack_web_view(p.page_id, listeners=listeners, fw_status=fw_status,
                                     applied=applied)
-            proxies.append({"stack_id": p.swc.stack_id, "port": p.swc.port, "mode": p.swc.mode,
+            proxies.append({"stack_id": p.page_id, "port": p.swc.port, "mode": p.swc.mode,
                             "scheme": p.swc.scheme, "access_mode": p.swc.access_mode,
                             "upstream": p.upstream_address,
                             "bypassable": bool(v.get("bypassable"))})
@@ -567,15 +567,28 @@ class WebserverOpsMixin:
         manifest order."""
         return [p.page_id for p in self.web_pages()]
 
+    def _page_keys(self, page) -> list:
+        """The ids `page` has saved settings under, the one in use first; its own id when nothing is saved. A stack with
+        fixed ports has one page for whichever radio it runs on, so the settings saved under any radio are that page's:
+        enabled ones first, then the lowest radio."""
+        if not instances.fixed_ports_only(self.stack(page.stack_id)):
+            return [page.page_id]
+        saved = [(not c.enabled, commands.rid_number(rid), key) for key, c in self.config().stackweb.items()
+                 for base, _, rid in [key.partition("@")] if base == page.page_id.partition("@")[0] and commands.is_rid(rid)]
+        return [key for *_, key in sorted(saved)] or [page.page_id]
+
+    def _page_settings(self, page):
+        """The page's saved settings (`_page_keys`), or None."""
+        return self.config().stackweb.get(self._page_keys(page)[0])
+
     def _stack_web_proxies(self) -> list:
         """The `StackWebProxy` list for nginx rendering — only pages with a port set (enabled),
         in manifest order."""
-        cfgs = self.config().stackweb
         out = []
         for p in self.web_pages():
-            swc = cfgs.get(p.page_id)
+            swc = self._page_settings(p)
             if swc is not None and swc.enabled:
-                out.append(_ws.StackWebProxy(swc, p.address, p.scheme, p.deny_paths, p.deny_notice))
+                out.append(_ws.StackWebProxy(swc, p.address, p.scheme, p.deny_paths, p.deny_notice, p.page_id))
         return out
 
     def _stack_listen_scope(self, swc, listeners=None) -> str:
@@ -685,13 +698,13 @@ class WebserverOpsMixin:
                     "note": c.ui_password_note}
         return {}
 
-    def _page_live_proxy(self, page_id: str, swc, listeners=None, applied=None) -> dict:
+    def _page_live_proxy(self, swc, listeners=None, applied=None) -> dict:
         """The live proxy of one page, one rule for its Webserver panel, the Home box and the card's web link. A saved
         port becomes real at Apply, so the applied one is probed too. The proxy is reported while it has a listener:
         `eff` is the saved policy, or the applied record while a disabled proxy still listens. `pending`: a saved mode,
         port or Disable that the live listener does not match yet."""
         listeners = self._listeners(listeners)
-        ap = _ws.applied_proxy(_ws.read_applied(self._paths) if applied is None else applied, page_id)
+        ap = _ws.applied_proxy(_ws.read_applied(self._paths) if applied is None else applied, swc.stack_id)
         listen_scope, live_port = self._stack_listen_scope(swc, listeners), swc.port
         try:
             old_port = int(ap.get("port") or 0)
@@ -735,10 +748,10 @@ class WebserverOpsMixin:
         if page is None:
             return {}
         address, upstream_scheme = page.address, page.scheme
-        swc = self.config().stackweb.get(page_id) or StackWebConfig(stack_id=page_id)
-        ws = self.config().webserver
+        swc = self._page_settings(page) or StackWebConfig(stack_id=page_id)
+        ws, mine = self.config().webserver, self._page_keys(page)
         used = {c.port for sid, c in self.config().stackweb.items()
-                if sid != page_id and c.enabled}
+                if sid not in mine and c.enabled}
         suggested, suggested_note = (swc.port, "") if swc.port else next(     # no saved port: the page's row of the
             ((p, w) for sid, p, _k, w in self._stack_webs_candidates() if sid == page_id), None) or \
             self._default_stack_web_port(page_id)                             # walk the bulk form and Apply use
@@ -749,14 +762,14 @@ class WebserverOpsMixin:
         listeners = self._listeners(listeners)
         scope = (_ws.listener_scope(self._system, upstream_port, listeners)
                  if upstream_port else "absent")
-        lp = self._page_live_proxy(page_id, swc, listeners, applied)
+        lp = self._page_live_proxy(swc, listeners, applied)
         ap, listen_scope, live_port, live, eff = lp["ap"], lp["listen_scope"], lp["live_port"], lp["live"], lp["eff"]
         contained = (self._listener_restricted(live_port, listeners, fw_status)
                      if listen_scope == "exposed" else None)
         shown = eff.enabled
         plan = _ws.plan_stack_exposure(swc, ws.port, used)
         return {
-            # The page and the component behind it (`page_id` is the key of every saved policy).
+            # The page and the component behind it (`_page_keys`: the ids its policy is saved under).
             "page_id": page_id, "stack": page.stack_id, "component_id": page.component_id,
             "name": page.name, "label": page.label, "primary": page.primary, "rid": page_id.partition("@")[2], "heading": page.heading,
             "mode_note": self.page_mode_note(page),
@@ -1108,8 +1121,9 @@ class WebserverOpsMixin:
                             access_mode=None, cidrs=None, confirm=False,
                             confirm_public=False) -> ActionResult:
         """Save one page's proxy policy, with the two confirmations of `webserver_expose`. It is not active until
-        `webserver_apply`."""
-        if self.web_page(page_id) is None:
+        `webserver_apply`. The page keeps one entry (`_page_keys`): others of it go in the same write."""
+        page = self.web_page(page_id)
+        if page is None:
             return ActionResult(False, f"'{page_id}' names no web UI to proxy",
                                 details=["proxied pages: " + (", ".join(self.stack_web_eligible())
                                                               or "none")])
@@ -1118,8 +1132,9 @@ class WebserverOpsMixin:
         except ValueError:
             return ActionResult(False, f"invalid web-UI config: port {port!r} is not a number")
         ws = self.config().webserver
-        current = self.config().stackweb.get(page_id) or StackWebConfig(stack_id=page_id)
-        used = {c.port for sid, c in self.config().stackweb.items() if sid != page_id and c.enabled}
+        current = self._page_settings(page) or StackWebConfig(stack_id=page_id)
+        key, *others = self._page_keys(page)
+        used = {c.port for sid, c in self.config().stackweb.items() if sid not in (key, *others) and c.enabled}
         probe = StackWebConfig(
             stack_id=page_id,
             mode=current.mode if mode is None else mode,
@@ -1137,8 +1152,8 @@ class WebserverOpsMixin:
             return ActionResult(False, f"cannot configure '{page_id}' web UI — unmet "
                                 "requirement(s):", details=[f"  - {m}" for m in missing])
         try:
-            _config.save_stackweb_config(self._paths, page_id, mode=mode, port=port, scheme=scheme,
-                                         access_mode=access_mode, allowed_cidrs=cidrs)
+            _config.save_stackweb_config(self._paths, key, mode=mode, port=port, scheme=scheme,
+                                         access_mode=access_mode, allowed_cidrs=cidrs, drop=others)
         except (ValidationError, _config.ConfigError) as exc:
             return ActionResult(False, f"invalid web-UI config: {exc}")
         self._invalidate_config()
@@ -1163,10 +1178,10 @@ class WebserverOpsMixin:
         (`_default_stack_web_port`), not one given to an earlier page. The bulk form, its Apply and `_page_ports` share
         this, so the form shows the ports that an Apply assigns.
         [(page_id, port, keeps, why)] in `_page_positions()` order; port None with `why` when a page gets no default."""
-        cfgs = self.config().stackweb
+        pages = {p.page_id: p for p in self.web_pages()}
         out, assigned = [], []
         for sid in self._page_positions():
-            swc = cfgs.get(sid)
+            swc = self._page_settings(pages[sid])
             port, why = int(getattr(swc, "port", 0) or 0), ""
             if not port:
                 port, why = self._default_stack_web_port(sid, extra_taken=assigned)
@@ -1179,8 +1194,7 @@ class WebserverOpsMixin:
         """The policy the saved pages share, field by field; "" where they differ or nothing is saved. The bulk form
         preselects it. Without it the mode select would open on its first option, `local`, and an operator who only
         fills in CIDRs and the confirmation would take every exposed page back to loopback."""
-        cfgs = self.config().stackweb
-        saved = [cfgs[sid] for sid in self.stack_web_eligible() if sid in cfgs]
+        saved = [swc for p in self.web_pages() if (swc := self._page_settings(p))]
         if not saved:
             return {"mode": "", "scheme": "", "access_mode": "", "cidrs": ""}
         def one(get):
@@ -1226,6 +1240,7 @@ class WebserverOpsMixin:
                 self._invalidate_config()          # every read below: fresh + lock-consistent
                 ws = self.config().webserver
                 cfgs = self.config().stackweb
+                keys = {p.page_id: self._page_keys(p) for p in self.web_pages()}
                 keeps_port = {}
                 candidates: dict = {}
                 walk = self._stack_webs_candidates()       # a page without a port refuses the whole set
@@ -1240,7 +1255,7 @@ class WebserverOpsMixin:
                 # Saved pages outside this set (their stack is not eligible now) still hold their ports, as in a single
                 # save.
                 saved_other = {c.port for o, c in cfgs.items()
-                               if o not in candidates and c.enabled}
+                               if not any(o in ks for ks in keys.values()) and c.enabled}
                 if why := self._owners_unknown():
                     return ActionResult(False, "cannot configure the stack web UIs — unmet requirement(s):",
                                         details=[f"  - {why}"])
@@ -1260,9 +1275,10 @@ class WebserverOpsMixin:
                                                  for m in dict.fromkeys(missing_all)])
                 try:
                     _config.save_stackweb_configs(self._paths, {
-                        sid: {"mode": mode, "port": c.port, "scheme": scheme,
-                              "access_mode": access_mode, "allowed_cidrs": cidrs}
-                        for sid, c in candidates.items()}, hold_lock=False)
+                        keys[sid][0]: {"mode": mode, "port": c.port, "scheme": scheme,
+                                       "access_mode": access_mode, "allowed_cidrs": cidrs}
+                        for sid, c in candidates.items()}, hold_lock=False,
+                        drop=[k for ks in keys.values() for k in ks[1:]])
                 except (ValidationError, _config.ConfigError) as exc:
                     return ActionResult(False, f"invalid web-UI config: {exc}")
         except _config.ConfigRecoveryRequired as exc:

@@ -5,7 +5,10 @@ valid and the four shipped stacks render byte-identical (test_stackweb.py) — a
 `<stack_id>-<component_id>`, collision-checked at manifest load."""
 from __future__ import annotations
 
+import json
+
 import pytest
+import radios_fixture
 
 from lhpc.adapters.cli.main import main
 from lhpc.core import config as cfgmod
@@ -612,3 +615,111 @@ def test_the_apps_page_renders_and_a_page_panel_names_a_stack_file_that_does_not
     assert panel is not None
     assert (f"meshtastic@r1: the stack listeners are unknown: {bad}: Invalid value (at line 1, column 13)"
             in " ".join(doc.within(panel).text.split()))
+
+
+# --- a fixed-port stack has one page, on whichever radio it runs (Reticulum: MeshChat) -------------------------------
+
+_LAN = dict(mode="lan", scheme="https", access_mode="auth-everywhere")
+_NET = ["192.168.1.0/24"]
+
+
+def _node_box(tmp_path, *saved, node="r4"):
+    """Box H with Reticulum's node on `node` ("" = stopped) and its page saved as (radio, port): port 0 = off."""
+    (tmp_path / "config").mkdir()
+    radios_fixture.write(tmp_path, radios_fixture.BOX_H)
+    paths = Paths(runtime_root=tmp_path)
+    for rid, port in saved:
+        cfgmod.save_stackweb_config(paths, f"reticulum@{rid}", port=port, allowed_cidrs=_NET, **_LAN)
+    if node:
+        _node_on(tmp_path, node)
+    return ControllerService(system=FakeSystem().system, paths=paths)
+
+
+def _node_on(tmp_path, rid):
+    for old in (tmp_path / "state" / "owned").glob("rns__*"):
+        old.unlink()
+    radios_fixture.launch_record(tmp_path, "reticulum", "rns", rid, "868", 200)
+    rec = tmp_path / "state" / "owned" / f"rns__868__200__{rid}.json"
+    rec.write_text(json.dumps({**json.loads(rec.read_text()), "node_owner": True}))
+
+
+def _served(svc):
+    return [(p.page_id, p.swc.stack_id, p.swc.port) for p in svc._stack_web_proxies()]
+
+
+def _saved_ports(tmp_path):
+    return {key: c.port for key, c in _stackweb(tmp_path).items()}
+
+
+def test_reticulums_page_keeps_its_settings_on_every_radio(tmp_path):
+    svc = _node_box(tmp_path, ("r2", 8460), node="")
+    stopped = _served(svc)
+    assert [row[1:] for row in stopped] == [("reticulum@r2", 8460)]
+    _node_on(tmp_path, "r4")
+    assert _served(svc) == [("reticulum@r4", "reticulum@r2", 8460)]
+    view = svc.stack_web_view("reticulum@r4")
+    assert view["cfg"].port == 8460 and view["plan"]["problems"] == []         # its own port is not taken
+    assert svc._stack_webs_common()["mode"] == "lan"
+    assert svc.stack_web_configure("reticulum@r4", port=8470, confirm=True).ok
+    assert _saved_ports(tmp_path) == {"reticulum@r2": 8470}
+
+
+@pytest.mark.parametrize("saved, used", [((("r2", 0), ("r4", 8461)), "reticulum@r4"),
+                                         ((("r4", 8461), ("r2", 8460)), "reticulum@r2")])
+def test_of_two_saved_entries_the_enabled_one_and_then_the_lowest_radios_is_the_pages(tmp_path, saved, used):
+    svc = _node_box(tmp_path, *saved)
+    assert _served(svc) == [("reticulum@r4", used, dict(saved)[used[-2:]])]
+
+
+def test_a_disable_closes_the_page_that_has_two_saved_entries(tmp_path):
+    svc = _node_box(tmp_path, ("r2", 8460), ("r4", 8461))
+    assert svc.stack_web_configure("reticulum@r4", port=0).ok
+    assert _served(svc) == [] and _saved_ports(tmp_path) == {"reticulum@r2": 0}
+
+
+def test_a_page_may_be_saved_on_the_port_of_its_own_other_entry(tmp_path):
+    svc = _node_box(tmp_path, ("r2", 8460), ("r4", 8461))
+    r = svc.stack_web_configure("reticulum@r4", port=8461, confirm=True)
+    assert r.ok, r.details
+    assert _saved_ports(tmp_path) == {"reticulum@r2": 8461}
+
+
+def test_the_bulk_save_leaves_one_entry_of_the_page(tmp_path, monkeypatch):
+    svc = _node_box(tmp_path, ("r2", 8460), ("r4", 8461))
+    monkeypatch.setattr(type(svc), "webserver_apply", lambda self: service_webserver.ActionResult(True, "applied"))
+    r = svc.stack_webs_configure_apply(mode="local", scheme="https", access_mode="auth-everywhere", cidrs=[])
+    assert r.ok, r.details
+    assert {k: v for k, v in _saved_ports(tmp_path).items() if k.startswith("reticulum")} == {"reticulum@r2": 8460}
+    assert _stackweb(tmp_path)["reticulum@r2"].mode == "local"
+
+
+def test_a_page_of_one_radio_never_takes_another_radios_settings(tmp_path):
+    svc = _node_box(tmp_path)
+    cfgmod.save_stackweb_config(svc._paths, "meshtastic@r1", port=8445, allowed_cidrs=_NET, **_LAN)
+    assert _served(svc) == [("meshtastic@r1", "meshtastic@r1", 8445)]
+    assert svc.stack_web_configure("meshtastic@r3", port=8446, confirm=True).ok
+    assert _saved_ports(tmp_path) == {"meshtastic@r1": 8445, "meshtastic@r3": 8446}
+
+
+def test_the_monitor_warns_of_the_open_upstream_of_the_page_that_is_served(tmp_path):
+    svc = _node_box(tmp_path, ("r2", 8460))
+    upstream = int(svc.web_page("reticulum@r4").address.rsplit(":", 1)[1])
+    view = svc.webserver_monitor(listeners=[Listener("ipv4", "0.0.0.0", upstream, 9)]).data
+    assert [(p["stack_id"], p["bypassable"]) for p in view["stack_proxies"]] == [("reticulum@r4", True)]
+    assert any(w["text"].startswith("reticulum@r4: its own port") for w in view["warnings"])
+
+
+def test_the_card_links_to_the_proxy_wherever_the_node_runs(tmp_path):
+    svc = _node_box(tmp_path, ("r2", 8460))
+    svc._system = FakeSystem(listeners=[Listener("ipv4", "0.0.0.0", 8460, 9)]).system
+    page = svc.web_page("reticulum@r4")
+    (link,) = svc._client_interfaces(_Status(page.component_id, [_Obs(_Spec(page.address, page.scheme))]), "reticulum", "r4")
+    assert link["proxy_port"] == 8460
+
+
+def test_the_live_page_is_found_in_the_applied_record_by_its_saved_id(tmp_path, monkeypatch):
+    svc = _node_box(tmp_path, ("r2", 8470))                               # saved on a new port, not applied yet
+    monkeypatch.setattr(webserver, "read_applied", lambda paths: {
+        "proxies": [{"stack_id": "reticulum@r2", "port": 8460, "mode": "lan"}]})
+    view = svc.stack_web_view("reticulum@r4", listeners=[Listener("ipv4", "0.0.0.0", 8460, 9)])
+    assert (view["live_port"], view["pending"]) == (8460, True)

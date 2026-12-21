@@ -14,6 +14,7 @@
   source has the clock.
 - Home's RX-TX Monitor and `lhpc daemon <rid>` show the last received packet's RSSI and SNR (from the radio's RF log)
   and the count of receive errors.
+- Web pages: Reticulum's page keeps its settings when its node starts on another radio.
 
 ## 0.17.0
 
