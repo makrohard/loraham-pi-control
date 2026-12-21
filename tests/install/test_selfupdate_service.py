@@ -1376,8 +1376,9 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
     free = given.startswith("fresh, ")
     if given == "fresh, lock free":
         monkeypatch.setattr(svc, "_power_pending_blocked", lambda: ("a shutdown is pending", "power-pending"))
+    holder = []                                           # another process's descriptor, "freed at the check"
     if given == "fresh, freed at the check":
-        holder = [os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)]
+        holder.append(os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600))
         real_flock = fcntl.flock
         real_flock(holder[0], fcntl.LOCK_EX)              # another process holds it
 
@@ -1398,10 +1399,15 @@ def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_b
             records, units = _records(svc), _unit_bytes(ud)
             del fake.calls[:]
             code, out = units_repair(svc, "--lock-fd", str(fd))
+        left = list(holder)
     finally:
         if given not in ("closed", "too large"):
             os.close(fd)
-    assert code == 1 and len(out) == 1 and "busy" in out[0], out
+        for other in holder:
+            os.close(other)
+    assert code == 1 and len(out) == 1 and "busy" in out[0] and not left, (out, left)
+    if given == "fresh, lock free":
+        assert "a shutdown is pending" in out[0], out
     assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
