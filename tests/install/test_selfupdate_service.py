@@ -290,7 +290,8 @@ def test_a_restart_never_rewrites_the_last_update_outcome(tmp_path, monkeypatch,
         res = svc.self_update_run_service()
         assert not res.ok and res.data.get("ownership_unproven") and svc.classify_request() == "in_flight", res
     elif exit_path == "released":
-        assert svc.self_update_run_service().data.get("restart") and not inflight.exists()
+        res = svc.self_update_run_service()
+        assert res.ok and res.data.get("restart") and not inflight.exists(), res
     else:
         real_unlink = runtime_fs.unlink
 
@@ -302,6 +303,9 @@ def test_a_restart_never_rewrites_the_last_update_outcome(tmp_path, monkeypatch,
         assert svc.self_update_run_service().data.get("cleanup_failed")
         monkeypatch.setattr(runtime_fs, "unlink", real_unlink)
         if exit_path != "cleanup_failed":
+            live = svc.self_update_recover_request()        # the recorded helper (this test) still runs
+            assert not live.ok and live.data.get("state") == "running" and inflight.exists(), live
+            assert (tmp_path / "state" / "selfupdate.json").read_bytes() == record
             # the helper is its own process on a box; here it is this test, so its end is stubbed
             monkeypatch.setattr(service_selfupdate, "_proc_ceased", lambda pid, start: True)
             res = svc.self_update_recover_request() if exit_path == "recover_request" else svc.boot_restore_run()

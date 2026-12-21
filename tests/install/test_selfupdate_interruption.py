@@ -243,7 +243,8 @@ def test_a_restart_writes_exactly_the_pinned_points(restart_box):
     svc, rt, _record = restart_box
     _queue_restart(rt)
     with durable_writes(rt) as log:
-        assert svc.self_update_run_service().data.get("restart")
+        res = svc.self_update_run_service()
+    assert res.ok and res.data.get("restart"), res
     assert log == [(w, p) for w, p, _left in RESTART_POINTS], log
 
 
@@ -271,6 +272,7 @@ def test_an_interrupted_restart_is_recovered_and_the_next_restart_runs(restart_b
         assert res.ok, res
     assert svc.classify_request() == "absent"
     _queue_restart(rt)
-    assert svc.self_update_run_service().data.get("restart")
+    res = svc.self_update_run_service()
+    assert res.ok and res.data.get("restart"), res
     assert svc.classify_request() == "absent"
     assert (rt / "state" / "selfupdate.json").read_bytes() == record
