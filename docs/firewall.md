@@ -69,8 +69,8 @@ units, applies the ruleset and runs a live check. **Until you run it, nothing is
 firewall settings, before a start or a Webserver Apply goes on, after a change in the console, and in the
 console's [maintenance pass](operations.md). The helper checks them as it does for the command. The Firewall panel and
 `lhpc firewall` say whether LHPC applies changes itself or why it did not. While the live rules are not verified or a
-cleanup is pending, the Home page says the same, and shows the command only when it is needed. You need the command
-again:
+cleanup is pending, the Home page says the same; Home and `lhpc firewall` show the command only when it is needed. You
+need the command again:
 
 - after an LHPC update that changed the firewall helper;
 - when the live rules are not the ones applied last.

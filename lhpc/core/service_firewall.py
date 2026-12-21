@@ -1171,7 +1171,8 @@ class FirewallOpsMixin:
         """Everything the Firewall settings section renders: mode, per-listener rows (stable
         id, resolved proto/port, deny flag, selection, whether it exposes non-loopback), the
         locked SSH + proxy-ingress rows, AP controls, foreign-firewall recommendation, and the
-        three script paths for the cmdboxes. `st`: the page's own `firewall_status()`, if it has one."""
+        three script paths for the cmdboxes. `st`: the page's own `firewall_status()`, if it has one. `apply_cmd` is
+        always the command (the page's box); `auto_cmd` is the advice's (empty where LHPC applies or must not be asked)."""
         fwcfg = self.config().firewall
         st = self.firewall_status() if st is None else st
         cand, built = firewall_auto.shown_candidate(self, st)
@@ -1186,9 +1187,10 @@ class FirewallOpsMixin:
                          "family": e["family"], "deny": e["deny_default"],
                          "selected": e["selected"], "auth": e.get("auth", "none")})
         scripts = self._fw_script_paths()             # paths only — GET must not write files
+        auto_line, auto_cmd = firewall_auto.advice(self, st)
         return {
             "enabled": fwcfg.enabled, "built": built,
-            "auto_line": firewall_auto.advice(self, st)[0],
+            "auto_line": auto_line, "auto_cmd": auto_cmd,
             "off_note": firewall_auto.OFF_NOTE,
             "mode": cand["mode"],
             "endpoints": rows,

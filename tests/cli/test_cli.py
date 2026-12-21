@@ -1201,6 +1201,28 @@ def test_firewall_cli_status_prints_the_reapply_notice(tmp_path, monkeypatch, ca
     assert out.split("Apply:\n", 1)[1].split("\n")[0] == f"  lhpc firewall --script > /dev/null && sudo bash {script}"
 
 
+@pytest.mark.parametrize("status, says", [
+    ({"installed": True, "config_ok": False, "live_ok": False}, "Not applied yet"),
+    ({"installed": True, "config_ok": False, "live_ok": False, "settings_error": "port 0 is out of range"},
+     "Do not run the apply command"),
+], ids=["LHPC applies it", "settings LHPC cannot build"])
+def test_firewall_cli_prints_the_apply_command_only_when_the_advice_asks_for_it(tmp_path, monkeypatch, capsys,
+                                                                                 status, says):
+    """Live unverified: `lhpc firewall` says who applies the change, and the Apply block follows only where the
+    advice gives the command, as on Home."""
+    from lhpc.core import firewall_auto
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    assert main(["bootstrap", "--yes"]) == 0
+    capsys.readouterr()
+    real = ControllerService.firewall_status
+    monkeypatch.setattr(ControllerService, "firewall_status", lambda self, *a, **k: {**real(self, *a, **k), **status})
+    monkeypatch.setattr(firewall_auto, "ready", lambda svc: True)
+    monkeypatch.setattr(firewall_auto, "refusal", lambda svc, st: "")
+    assert main(["firewall"]) == 0
+    out = capsys.readouterr().out
+    assert says in out and "Apply:" not in out, out
+
+
 def test_a_failed_write_of_the_apply_script_ends_the_chain_before_the_old_one_runs(tmp_path, monkeypatch, capsys):
     """`lhpc firewall --script > /dev/null && sudo bash ...`: the script on disk is of older settings."""
     from lhpc.core import service_firewall
@@ -1255,7 +1277,7 @@ def test_the_cli_init_command_has_no_clock_override():
 
 @pytest.mark.contract
 def test_firewall_cli_points_at_the_deferred_webserver_apply(tmp_path, monkeypatch, capsys):
-    # The Apply block always ends with `lhpc webserver apply` (the line that activates the gated
+    # The Apply block ends with `lhpc webserver apply` (the line that activates the gated
     # listeners); the DEFERRED-apply note and its `Next:` appear only while one is actually pending.
     from lhpc.core.services import ControllerService
     monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
