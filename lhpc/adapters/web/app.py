@@ -2218,10 +2218,12 @@ def create_app(service_factory: ServiceFactory | None = None) -> Flask:
                 return render_template("clock_confirm.html", row=what, question=res.summary, details=res.details,
                                        plan=res.data)
         time_row = url_for("stacks_overview", open="time") + "#time-row"
-        if op == "use" and res.data.get("crl") in ("acted", "left"):
-            # A set was tried and the CRL check acted (nginx's reload may end after this answer) or left the CRL out of
-            # date or unreadable: a redirect's new connection could meet the old list and be refused, so this connection
-            # carries the result, a failure too; the Time page follows a moment later.
+        crl = res.data.get("crl") if op == "use" else ""            # "" = no set was tried: the clock did not move
+        if crl and (not res.ok or crl != "current"):
+            # A set was tried and did not end ok (a timed-out one may still set the clock later, after the CRL check),
+            # or the CRL check acted (nginx's reload may end after this answer) or left the CRL out of date or
+            # unreadable: a redirect's new connection could meet the old list and be refused, so this connection
+            # carries the result; the Time page follows a moment later.
             resp = Response(render_template("clock_set.html", summary=res.summary, time_row=time_row))
             resp.headers["Refresh"] = f"5; url={time_row}"
             return resp

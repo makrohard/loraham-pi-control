@@ -2,14 +2,14 @@
 {% block body_class %}narrow-page{% endblock %}{# a named narrow exception (1024 px) #}
 {% block title %}Set the clock — LoRaHAM Pi Control{% endblock %}
 {% block content %}
-  {# The answer of a tried set when the CRL check acted or left the CRL out of date or unreadable (clock_action,
-     _crl_refresh): no redirect, the Time page follows by the Refresh header. #}
+  {# The answer of a tried set that did not end ok, or after which the CRL check did not find the CRL current
+     (clock_action, _crl_refresh): no redirect, the Time page follows by the Refresh header. #}
   <div class="card">
     <header><h2>Set the clock</h2></header>
     <div class="body">
       <p>{{ summary }}</p>
       <p class="muted">The Time page opens in 5 seconds. If it shows a certificate error instead, open it again in a few
-        minutes: the web server first needs its revocation list renewed for the new time.</p>
+        minutes.</p>
       <a class="btnlink" href="{{ time_row }}">Open the Time page</a>
     </div>
   </div>

@@ -31,6 +31,7 @@ class Box:
         self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, "current"
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
+        self.set_lands_late, self._late, self.crl_end = False, None, None
         self._ended = None if on else 0.0
         self.fake = FakeSystem(files={"/proc/412/comm": "chronyd\n"})
         self.fake.paths.add(CHRONY)
@@ -44,6 +45,8 @@ class Box:
 
     def _repair(self):
         self.repairs += 1
+        if self.crl_end is not None:                            # the CRL's outcome follows the box's clock
+            return "left" if self.clock.time() > self.crl_end else "current"
         return self.renews                                      # "current", "acted" or "left" (_crl_refresh)
 
     def pass_time(self, seconds):
@@ -64,10 +67,14 @@ class Box:
         answers = self.ntp_answers if argv[7] == "SetNTP" else self.time_answers
         answer = answers.pop(0) if len(answers) > 1 else answers[0]
         if argv[7] == "SetNTP":
+            if self._late is not None:                          # a timed-out set lands while the switch goes back on
+                self.clock.epoch, self._late = self._late, None
             self.pass_time(self.ntp_takes)
             if answer is OK:
                 self.on = argv[9] == "true"
                 self._ended = None if self.on else self.clock.now + self.chrony_ends_after
+        elif answer is TIMEOUT and self.timed_out_set_works and self.set_lands_late:
+            self._late = int(argv[9]) / 1e6
         elif answer is OK or (answer is TIMEOUT and self.timed_out_set_works):
             self.clock.epoch = int(argv[9]) / 1e6
         self._files()
@@ -242,11 +249,22 @@ def test_a_failed_switch_back_is_told_also_while_the_time_daemon_still_ends(box,
 
 def test_a_set_that_timed_out_but_worked_shows_what_the_clock_reads(box):
     b = box()
-    b.time_answers, b.timed_out_set_works, b.renews = [TIMEOUT], True, "left"
+    b.time_answers, b.timed_out_set_works, b.crl_end = [TIMEOUT], True, NOW + 3600   # the CRL ends between the times
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
     assert not res.ok and "Mon 21 Dec 2026, 12:00:00" in res.summary and "Setting the clock failed" in res.summary
     assert b.sent[-1] == ("SetNTP", "true")
-    assert b.repairs == 1 and res.data["crl"] == "left"              # the jump is checked for its CRL too
+    assert b.repairs == 1 and res.data["crl"] == "left"              # the jump is checked for its CRL, after the set
+
+
+def test_a_timed_out_set_that_lands_after_the_crl_check_still_fails_and_names_the_new_time(box):
+    """The set lands while the switch goes back on, after the CRL check saw the old time: the answer stays a failure
+    (the Time page answers every failed tried set on its own page) and names the time the clock reads then."""
+    b = box()
+    b.time_answers, b.timed_out_set_works, b.set_lands_late, b.crl_end = [TIMEOUT], True, True, NOW + 3600
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert b.sent[-1] == ("SetNTP", "true") and b.clock.time() >= NOW + DAY
+    assert not res.ok and "Setting the clock failed" in res.summary and "Mon 21 Dec 2026, 12:00:00" in res.summary
+    assert res.data["crl"] == "current"                             # the check came before the set landed
 
 
 def test_a_failed_switch_off_tries_no_set_and_checks_no_crl(box):

@@ -1160,6 +1160,7 @@ def test_a_client_certificate_without_dates_raises(tmp_path):
 
 # --- what the check gives a clock set (_crl_refresh) ------------------------------------------------------------------
 
+@pytest.mark.wallclock("the CRL dates are set around the real now, which the CRL check reads")
 def test_a_stale_crl_the_busy_pki_cannot_rebuild_is_left(tmp_path, monkeypatch):
     """An operator holds the PKI: the CRL stays out of date for now. A clock set must not take that for current."""
     import contextlib
@@ -1180,6 +1181,7 @@ def test_a_stale_crl_the_busy_pki_cannot_rebuild_is_left(tmp_path, monkeypatch):
     assert svc.crl_refresh_if_expired() is False                  # the callers' bool is unchanged
 
 
+@pytest.mark.wallclock("the CRL dates are set around the real now, which the CRL check reads")
 def test_a_stale_provisional_crl_under_an_unverified_clock_is_left(tmp_path, monkeypatch):
     _init_pki(tmp_path)
     now = _dt.datetime.now(_dt.UTC)
@@ -1189,6 +1191,7 @@ def test_a_stale_provisional_crl_under_an_unverified_clock_is_left(tmp_path, mon
     assert svc._crl_refresh() == "left" and svc.crl_refresh_if_expired() is False
 
 
+@pytest.mark.wallclock("the CRL dates are set around the real now, which the CRL check reads")
 @pytest.mark.parametrize("make, outcome", [("none", "current"), ("fresh", "current"), ("stale", "acted"),
                                            ("empty", "left"), ("garbage", "left")])
 def test_the_crl_check_names_its_outcome(tmp_path, monkeypatch, make, outcome):

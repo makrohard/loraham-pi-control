@@ -246,12 +246,33 @@ def test_a_set_the_crl_check_did_not_find_current_answers_itself_and_goes_on_lat
     assert any(a["href"] == "/stacks?open=time#time-row" for a in doc.find("a"))
 
 
-@pytest.mark.parametrize("ok", [True, False])
-def test_a_set_with_a_current_crl_goes_back_to_the_time_page(clock, monkeypatch, ok):
+def test_a_set_that_worked_with_a_current_crl_goes_back_to_the_time_page(clock, monkeypatch):
     from lhpc.core.service_base import ActionResult
     post, _calls = clock
     monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
-        ok, "said", data={"crl": "current"}))
+        True, "said", data={"crl": "current"}))
+    done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
+    assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
+
+
+def test_a_tried_set_that_failed_answers_itself_also_with_a_current_crl(clock, monkeypatch):
+    """A timed-out set may still set the clock after the CRL check found the CRL current: the answer must not hang on a
+    redirect's new connection."""
+    from lhpc.core.service_base import ActionResult
+    post, _calls = clock
+    said = "Setting the clock failed: no answer in time. It reads Sat 30 Jan 2027, 04:01:00 now."
+    monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
+        False, said, data={"crl": "current"}))
+    done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
+    assert done.status_code == 200 and int(done.headers["Refresh"].split(";")[0]) == 5
+    assert said in parse(done.get_data(as_text=True)).text
+
+
+def test_a_failed_switch_off_tried_no_set_and_goes_back_to_the_time_page(clock, monkeypatch):
+    from lhpc.core.service_base import ActionResult
+    post, _calls = clock
+    monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
+        False, "Setting the clock failed: Access denied.", data={"crl": ""}))
     done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
     assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
 
