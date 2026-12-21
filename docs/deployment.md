@@ -73,8 +73,8 @@ naming the official repo when it is another one.
   [Doctor page](operations.md#operating-the-console)'s *Repair* do the same while the console still has
   bus access).
   Units of another release read `compatible`: boot restore runs on them
-  and `lhpc status` and `lhpc doctor` name them; only the shell repair rewrites them to this
-  version's ([maintenance](maintenance.md), *Changing a unit*).
+  and `lhpc status` and `lhpc doctor` name them; a successful unit repair installs this version's
+  files ([maintenance](maintenance.md), *Changing a unit*).
 - **Manual path.** `lhpc self-update --apply` from an operator shell (refused inside a managed
   unit): if the console is running it stops `lhpc-web`, applies, syncs the venv, then starts the
   console again.
