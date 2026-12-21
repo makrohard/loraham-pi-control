@@ -215,7 +215,7 @@ declare -A F=(
   # Meshtastic on the daemon: the bridge logs the daemon's answer to each frame meshtasticd queued (its TX_RESULT) as
   # `QueueStatus res=<n> free=..` (loraham-meshtastic-bridge 0.1.2 node.py:234) in that start's log (radio_start.start_log_name)
   [mt_qsn]="cat {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | wc -l"
-  [mt_qs]="tail -n +{from} {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | grep -oE 'QueueStatus res=-?[0-9]+ '"
+  [mt_qs]="tail -n +{from} {RT}/logs/start-meshtastic-bridge-{band}-{rid}.log 2>/dev/null | grep -aoE 'QueueStatus res=-?[0-9]+ '"
   # the installed bridge's version and whether it offers EU_433 (M0b: 0.1.2): "BRV <version> <True|False>"
   [mt_brv]="{RT}/src/loraham-meshtastic-bridge/.venv/bin/python -c 'import loraham_mt as m, loraham_mt.radio as r; print(\"BRV\", m.__version__, \"EU_433\" in [r.Region.Name(k) for k in r.REGIONS])'"
   [rt_get]="{LH} config reticulum@{rid} {k} | sed -n 's/^ *value *= *//p'"
@@ -229,25 +229,25 @@ declare -A F=(
   [rt_announce]="python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8790/api/v1/announce', timeout=30).read().decode()[:80])\""
   [chat_client]='{LH} stack start chat@{rid} --yes'
   [tx_text]="cd {RT} && python3 -c '$TXTEXT_PY' '{n}' {to}"
-  [rx_rf]="grep -hF -- '{n}' {RT}/logs/{rid}/rf-*.log 2>/dev/null | grep -F ' RX '"
-  [rx_mt]="{LH} rflog meshtastic@{rid} --decrypt 2>/dev/null | grep -F ' RX ' | grep -F -- '{n}'"
-  [rx_mc]="{LH} rflog meshcore@{rid} --decrypt 2>/dev/null | grep -F ' RX ' | grep -F -- '{n}'"
+  [rx_rf]="grep -ahF -- '{n}' {RT}/logs/{rid}/rf-*.log 2>/dev/null | grep -aF ' RX '"
+  [rx_mt]="{LH} rflog meshtastic@{rid} --decrypt 2>/dev/null | grep -aF ' RX ' | grep -aF -- '{n}'"
+  [rx_mc]="{LH} rflog meshcore@{rid} --decrypt 2>/dev/null | grep -aF ' RX ' | grep -aF -- '{n}'"
   # the word in Meshtastic on the box: a listener bounded on the box itself; its own end is a line too (LISTENER-RC 124 = its timeout)
   [rx_mt_app]="{ timeout -k 5 {s} {LH} meshtastic@{rid} --listen 2>&1; echo \"LISTENER-RC \$?\"; } | grep -m1 -F -e \"'text': '{n}'\" -e 'LISTENER-RC '"
   # the word in MeshCore on the box: sync_msgs POPS the node's queue (a read deletes it, no undo); each poll bounded
   [rx_mc_app]="timeout -k 2 10 {RT}/src/meshcore-cli/.venv/bin/meshcore-cli -j -t 127.0.0.1 -p {cport} sync_msgs 2>/dev/null | grep -F -- '{n}\"'"
   [rx_mchat]="grep -rlF -- '{n}' {RT}/state/meshchat 2>/dev/null"
   # a radio heard a destination: an RX line of its Reticulum RF log from line {from} on whose frame hex holds {n} (row 13)
-  [rt_rfseen]="tail -n +{from} {RT}/logs/{rid}/rf-reticulum.log 2>/dev/null | grep -F -- ' RX ' | grep -F -- '{hex}'"
+  [rt_rfseen]="tail -n +{from} {RT}/logs/{rid}/rf-reticulum.log 2>/dev/null | grep -aF -- ' RX ' | grep -aF -- '{hex}'"
   # MeshCom group text <src>>*:<text>, matched in the frame's hex: `>*:` (3e2a3a), the nonce ({nh}), its 0x00 terminator
   # (aprs_functions.cpp:1097; HW, MOD, FCS, FW, LH follow, so the ascii field never ends at the text). The line forms are the
   # daemon's RF-log writer's (daemon_rflog.cpp:153 RX, :167 TX); a TX counts only with outcome=ok (daemon_tx.cpp:222).
-  [rx_mcom]="grep -hE -- '^[^ ]+ RX rssi=[^ ]+ snr=[^ ]+ len=[0-9]+ .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
-  [tx_mcom]="grep -hE -- '^[^ ]+ TX rssi=- snr=- len=[0-9]+ outcome=ok .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
+  [rx_mcom]="grep -ahE -- '^[^ ]+ RX rssi=[^ ]+ snr=[^ ]+ len=[0-9]+ .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
+  [tx_mcom]="grep -ahE -- '^[^ ]+ TX rssi=- snr=- len=[0-9]+ outcome=ok .*hex=([0-9a-f]{2})*3e2a3a{nh}00' {RT}/logs/{rid}/rf-*.log 2>/dev/null"
   # inside MeshCom on the box: the node's own print of a text it ACCEPTED (after its dedup; --setinfo on only), source token
   # RX-LoRa2 (lora_functions.cpp:1819-1822, printBuffer_aprs loop_functions.cpp:3818), in its guest's UART log, the file LHPC
   # waits on at boot ({source}/.run/{instance_index_dir}uart-latest.log; {idx} = rN's N-1 dir, "" for r1)
-  [rx_mcom_app]="grep -hE -- '(^| )RX-LoRa2 [0-9]{3} : x[0-9A-Fa-f]{8} ([^ ]+ ){4}[^ >]+>[*]:{n} HW:' {RT}/src/meshcom-qemu-raspi/.run/{idx}uart-latest.log 2>/dev/null"
+  [rx_mcom_app]="grep -ahE -- '(^| )RX-LoRa2 [0-9]{3} : x[0-9A-Fa-f]{8} ([^ ]+ ){4}[^ >]+>[*]:{n} HW:' {RT}/src/meshcom-qemu-raspi/.run/{idx}uart-latest.log 2>/dev/null"
 )
 CHAT_READY='Ctrl-K: Konf'   # the chat client's footer
 # The forms each row needs (rt_send is optional in rows 5 and 12: their box -> peer is NOT RUN without it; row 13's member leg is
@@ -1629,7 +1629,7 @@ rnspid() { echo "p=\$(pgrep -f '[l]oraham-rns-node --config' | head -n 1); [ -n 
 RNSIF="cd {RT} && src/reticulum/.venv/bin/python -I -c '$RNSRPC_PY' state/reticulum interface_stats"
 mcready() { echo "for i in \$(seq 1 $1); do (exec 3<>/dev/tcp/127.0.0.1/8790) 2>/dev/null && { echo READY 8790; exit 0; }; sleep 1; done; echo NOT-READY 8790; exit 3"; }   # MeshChat's port, <= $1 s
 MCREADY=$(mcready 15)
-rnslog() { echo "for d in RX TX; do echo \"\$d \$(grep -cF -- \" \$d \" {RT}/logs/$1/rf-reticulum.log 2>/dev/null)\"; done"; }   # rnslog <rid>: its RF log's RX and TX lines
+rnslog() { echo "for d in RX TX; do echo \"\$d \$(grep -acF -- \" \$d \" {RT}/logs/$1/rf-reticulum.log 2>/dev/null)\"; done"; }   # rnslog <rid>: its RF log's RX and TX lines
 ifis() { local n u; n=$(body "$1" | grep -cE "^IF .*LoRa $2(]|\$)"); u=$(body "$1" | grep -cE "^IF up .*LoRa $2(]|\$)")   # ifis <file> <rid> <up|gone>
   case $3 in up) [ "$n" = 1 ] && [ "$u" = 1 ];; *) [ "$n" = 0 ];; esac; }
 rfgrew() { local d a c m; for d in RX TX; do a=$(body "$1" | sed -n "s/^$d //p"); c=$(body "$2" | sed -n "s/^$d //p")   # rfgrew <before> <after> [min TX]
@@ -1643,9 +1643,9 @@ rfheard() {   # rfheard <tag> <box> <rid> <hex> <from line>: rt_rfseen polled 20
   boxrx "$2" "$1.txt" rt_rfseen "$3" "$1" 20 hex="$4" from="$5"; local rc=$?
   if [ "$MODE" = dry ]; then case " ${DRY_UNHEARD:-} " in *" $1 "*) rc=1;; esac; fi
   [ "$rc" = 0 ] && return 0
-  must "$2" "$1-win.txt" "tail -n +$5 {RT}/logs/$3/rf-reticulum.log 2>/dev/null | grep -E -- ' (RX|TX) ' || true"; return 1; }
+  must "$2" "$1-win.txt" "tail -n +$5 {RT}/logs/$3/rf-reticulum.log 2>/dev/null | grep -aE -- ' (RX|TX) ' || true"; return 1; }
 rnsquiet() {   # rnsquiet <rid>: 2 s with no new TX line on its RF log, bounded 20 s: QUIET, or BUSY at the bound (the call goes then)
-  echo "f={RT}/logs/$1/rf-reticulum.log; c=\$(grep -cF ' TX ' \$f 2>/dev/null); q=0; for i in \$(seq 1 20); do sleep 1; n=\$(grep -cF ' TX ' \$f 2>/dev/null); if [ \"\$n\" = \"\$c\" ]; then q=\$((q + 1)); [ \$q -lt 2 ] || { echo QUIET; exit 0; }; else c=\$n; q=0; fi; done; echo BUSY"; }
+  echo "f={RT}/logs/$1/rf-reticulum.log; c=\$(grep -acF ' TX ' \$f 2>/dev/null); q=0; for i in \$(seq 1 20); do sleep 1; n=\$(grep -acF ' TX ' \$f 2>/dev/null); if [ \"\$n\" = \"\$c\" ]; then q=\$((q + 1)); [ \$q -lt 2 ] || { echo QUIET; exit 0; }; else c=\$n; q=0; fi; done; echo BUSY"; }
 rnsnode() {   # rnsnode <tag> <box> <member rid> <up|gone> [meshchat]: the node kept its pid and start time (13-pid0.txt), the
   # member's interface is up in it (or gone from it: the radio is free), and (meshchat) MeshChat still answers
   must "$2" "$1-pid.txt" "$(rnspid)"; must "$2" "$1-if.txt" "$RNSIF"; [ -z "${5:-}" ] || X "$2" "$1-meshchat.txt" "$MCREADY"; [ "$MODE" = dry ] && return 0
@@ -1876,7 +1876,7 @@ secret_scan() {
   if [ -s "${SCRATCH:-/nonexistent}/lxmf.list" ]; then local a; while IFS= read -r a; do [ -z "$a" ] || scan "the box's LXMF address" -F -- "$a"; done < "$SCRATCH/lxmf.list"; fi
   scan "full node id" -E -- '![0-9a-f]{8}'; coords; }
 coords() {   # a coordinate-shaped number in the evidence = FAIL, except a 'FREQ=' value (the daemon status line)
-  local o rc c; o=$(grep -rhoE -- '(FREQ=)?-?[0-9]{1,3}\.[0-9]{5,}' "$EVD"); rc=$?; [ $rc -le 1 ] || stop "RE: the coordinate scan failed (rc $rc)"
+  local o rc c; o=$(grep -arhoE -- '(FREQ=)?-?[0-9]{1,3}\.[0-9]{5,}' "$EVD"); rc=$?; [ $rc -le 1 ] || stop "RE: the coordinate scan failed (rc $rc)"
   c=$(printf '%s\n' "$o" | grep -c -v -e '^FREQ=' -e '^$'); [ "$c" = 0 ] && ok "RE: no coordinate-shaped number (FREQ= values excepted)" || fail "RE: $c coordinate-shaped number(s) in the evidence"; }
 row_RE() { [ "$MODE" = dry ] && { echo "  [dry] RE: secret and peer-data scans (grep 0 = hit = FAIL, 1 = clean, 2+ = STOP), SHA256SUMS, read-only"; return 0; }
   secret_scan

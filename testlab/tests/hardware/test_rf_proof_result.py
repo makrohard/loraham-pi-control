@@ -3,6 +3,7 @@ and dry: a row-6 direction passes only when its word is in the receiving radio's
 after a run one table for people: the verdict on top, one line per row with each direction's PASS / FAIL / NOT RUN. No box,
 no radio: the boxes are a shell with a fake tmux whose panes are files."""
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -217,3 +218,59 @@ def test_a_fail_after_a_reported_leg_is_the_next_directions(tmp_path):
     r, evd = stack_fail(tmp_path, 'leg "peer->box"; REPORT 3 meshtastic — — — "peer -> box" yes — PASS; fail "not heard: x"')
     assert (evd / "results.txt").read_text().splitlines() == ["3|peer -> box|PASS", "3|box -> peer|FAIL: not heard: x"], \
         r.stdout + r.stderr
+
+
+# ---- a box log with a NUL byte is still read: every grep over it reads it as text (-a) -----------------------------------
+# GNU grep calls a file or a stream with a NUL byte binary and then prints none of its matching lines (rc 0, "binary file
+# matches" on stderr only): a NUL line anywhere in an RF log turned a heard word into NOT-SEEN. Each NUL line below passes
+# every grep of its form but the last one, so each grep of the form meets it.
+
+NONCE = "rfkit 250b74dd"
+NH = NONCE.encode().hex()
+MCOM_RX = f"2026-11-17T18:33:54.126Z RX rssi=-53.00 snr=13.50 len=38 band=433 hex=3a4d3e2a3a{NH}00"
+MCOM_TX = f"2026-11-17T18:33:54.126Z TX rssi=- snr=- len=38 outcome=ok band=433 hex=3a4d3e2a3a{NH}00"
+UART_RX = f"18:33:54 RX-LoRa2 038 : x1A2B3C4D H02 S0 T0 M00 XX0XXX-1>*:{NONCE} HW:44 MOD:3/1 FCS:1234 FW:35:t LH:44"
+HEXDEST = "00112233445566778899aabbccddeeff"
+# form, its arguments, the log under the box runtime, the NUL line, the heard line (mt_qs prints its match only)
+LOG_FORMS = [
+    ("rx_rf", f"rid=r1 n='{NONCE}'", "logs/r1/rf-daemon.log", f"x\0 TX {NONCE}", f"2026-12-21T10:00:00.000Z RX rssi=-56.00 {NONCE}"),
+    ("rx_mt", f"rid=r1 n='{NONCE}'", "rflog.txt", "x\0 RX y", f"2026-12-21T10:00:00.000Z RX rssi=-56.00 text: {NONCE}"),
+    ("rx_mc", f"rid=r1 n='{NONCE}'", "rflog.txt", "x\0 RX y", f"2026-12-21T10:00:00.000Z RX rssi=-56.00 SENDER: {NONCE}"),
+    ("rt_rfseen", f"rid=r1 hex={HEXDEST} from=1", "logs/r1/rf-reticulum.log", "x\0 RX y",
+     f"2026-12-21T10:00:00.000Z RX rssi=-50 snr=9 len=236 hex=0071ab{HEXDEST}"),
+    ("mt_qs", "rid=r1 band=433 from=1", "logs/start-meshtastic-bridge-433-r1.log", "x\0y", "QueueStatus res=0 "),
+    ("rx_mcom", f"rid=r1 nh={NH}", "logs/r1/rf-daemon.log", "x\0y", MCOM_RX),
+    ("tx_mcom", f"rid=r1 nh={NH}", "logs/r1/rf-daemon.log", "x\0y", MCOM_TX),
+    ("rx_mcom_app", f"rid=r1 n='{NONCE}' idx=", "src/meshcom-qemu-raspi/.run/uart-latest.log", "x\0y", UART_RX),
+]
+
+
+@pytest.mark.parametrize(("name", "args", "log", "nul", "heard"), LOG_FORMS, ids=[f[0] for f in LOG_FORMS])
+def test_a_nul_line_in_the_box_log_still_shows_the_heard_line(tmp_path, name, args, log, nul, heard):
+    # red-before: rx_rf printed nothing for a log with a NUL line, so a heard word was NOT-SEEN
+    rt = tmp_path / "rt"
+    (rt / log).parent.mkdir(parents=True, exist_ok=True)
+    (rt / log).write_bytes(f"{nul}\n{heard}\n".encode())
+    lh = tmp_path / "lhpc"   # `lhpc rflog`: the RF log's lines as the product prints them
+    lh.write_text(f"#!/bin/sh\ncat '{rt / log}'\n")
+    lh.chmod(0o755)
+    r, _ = source_only(tmp_path, f'c=$(form {name} {args}); c=${{c//\\{{RT\\}}/{rt}}}; c=${{c//\\{{LH\\}}/{lh}}}; '
+                                 f'bash -c "$c"; echo "rc=$?"')
+    assert r.stdout.splitlines()[-1] == "rc=0" and heard in r.stdout, (r.stdout, r.stderr)
+
+
+def test_every_grep_over_a_box_log_reads_it_as_text():
+    # the guard of the test above: a new grep on a line that reads a box log (the RF and start logs under {RT}/logs, the
+    # MeshCom node's uart log, `lhpc rflog`) carries -a, or a NUL line hides what it looks for
+    reads_log = re.compile(r"\{RT\}/logs/|\{RT\}/src/meshcom-qemu-raspi/\.run/|\brflog\b")
+    lines = [(n, ln) for n, ln in enumerate((HW / "rf-proof.sh").read_text().splitlines(), 1) if reads_log.search(ln)]
+    greps = [(n, g) for n, ln in lines for g in re.findall(r"\bgrep\b(?: +-[A-Za-z]+)?", ln)]
+    assert len(greps) >= 16, greps   # the forms and helpers that read box logs today
+    assert [(n, g) for n, g in greps if not re.fullmatch(r"grep +-[A-Za-z]*a[A-Za-z]*", g)] == []
+
+
+def test_a_coordinate_in_evidence_with_a_nul_line_is_still_found(tmp_path):
+    # the evidence holds copies of box logs (a row's log window): the coordinate scan reads them as text too
+    r, _ = source_only(tmp_path, 'printf "x\\0y\\nlat 48.123456\\n" > "$EVD/13-win.txt"; ( coords ); echo "rc=$?"')
+    assert r.stdout.splitlines()[-1] == "rc=1" and "FAIL: RE: 1 coordinate-shaped number(s) in the evidence" in r.stderr, \
+        (r.stdout, r.stderr)

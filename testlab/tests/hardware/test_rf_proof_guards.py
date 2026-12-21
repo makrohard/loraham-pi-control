@@ -2067,7 +2067,7 @@ def test_row_1_the_tdecks_nonce_is_sent_only_by_the_tdeck(tmp_path):
     pc = [c for c in cmds if c.startswith("  [dry] PC > ")]
     assert len(pc) == 1 and "meshcom-send" in pc[0], cmds
     box = [c for c in cmds if not c.startswith("  [dry] PC > ")]
-    assert box and all(c.startswith("  [dry] H > 1-box-") and "grep -hE" in c and "python3" not in c and "::" not in c
+    assert box and all(c.startswith("  [dry] H > 1-box-") and "grep -ahE" in c and "python3" not in c and "::" not in c
                        for c in box), box
 
 
