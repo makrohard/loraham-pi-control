@@ -99,6 +99,8 @@ def test_a_non_zero_status_fails_every_path(step, path, tmp_path):
     (1, "Update applied — units-stale: the managed systemd units could NOT be refreshed\n", True),
     (0, "Update applied — units-stale: the managed systemd units could NOT be refreshed\n", False),
     (1, "Update failed: the checkout could not be fetched\n", False),
+    (1, "ERR Update failed in /tmp/units-stale-test/foo\n", False),
+    (1, "ERR Update failed in /tmp/units-stale:test/foo\n", False),
 ])
 def test_a_helper_expected_units_stale_passes_only_on_that_ending(step, tmp_path, rc, stdout, ok):
     step[0] = _done(rc=rc, stdout=stdout)
@@ -106,7 +108,7 @@ def test_a_helper_expected_units_stale_passes_only_on_that_ending(step, tmp_path
     if ok:
         assert "units-stale" in run()[1]
     else:
-        with pytest.raises(pytest.fail.Exception, match=r"expected the units-stale ending"):
+        with pytest.raises(pytest.fail.Exception, match=r"expected the 'units-stale:' ending"):
             run()
 
 

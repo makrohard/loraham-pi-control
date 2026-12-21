@@ -286,16 +286,16 @@ def _cli_venv(r) -> None:
 
 # How an update that changes a managed unit ends when the previous release's helper runs it: that helper only
 # verifies the units against the new checkout and has no repair unit to start, so it records *units-stale*, exit 1.
-_UNITS_STALE_RC, _UNITS_STALE_MARK = 1, "units-stale"
+_UNITS_STALE_RC, _UNITS_STALE_MARK = 1, "units-stale:"
 
 
 def _judged_units_stale(what: str, r) -> str:
     """The verdict on a helper run expected to end *units-stale*: no rejection marker, exit status
-    `_UNITS_STALE_RC` and the state's word in its output; anything else FAILS the case."""
+    `_UNITS_STALE_RC` and `_UNITS_STALE_MARK` as a whole word of its output; anything else FAILS the case."""
     out = f"{r.stdout or ''}\n{r.stderr or ''}"
     _reject(what, out)
-    if r.returncode != _UNITS_STALE_RC or _UNITS_STALE_MARK not in out:
-        pytest.fail(f"{what} failed (rc {r.returncode}), expected the {_UNITS_STALE_MARK} ending "
+    if r.returncode != _UNITS_STALE_RC or _UNITS_STALE_MARK not in out.split():
+        pytest.fail(f"{what} failed (rc {r.returncode}), expected the {_UNITS_STALE_MARK!r} ending "
                     f"(rc {_UNITS_STALE_RC}) — not evidence: {out[-2000:]}", pytrace=False)
     return out
 
