@@ -138,6 +138,32 @@ def test_a_state_left_after_the_repair_fails_the_lane(monkeypatch, tmp_path):
         lane._units_after_helper(tmp_path / "lhpc", tmp_path, {}, True)
 
 
+_PREV_UNITS = {"lhpc-web.service": "[Unit]\nDescription=web\n",
+               "lhpc-selfupdate.service": "[Service]\nExecStart=%h/loraham-pi-control/venv/lhpc/bin/lhpc\n"}
+
+
+@pytest.mark.parametrize("skip", [(), ("lhpc-selfupdate.service",), tuple(_PREV_UNITS)])
+def test_the_box_must_hold_exactly_the_previous_releases_units(monkeypatch, tmp_path, skip):
+    """The previous tag's deploy/<unit> files (here two, read through a fake git): the box passes with all of
+    them installed and fails with one or all of them missing."""
+    monkeypatch.setattr(lane, "_deploy_units", lambda rev: dict(_PREV_UNITS))
+    monkeypatch.setattr(lane, "subprocess", types.SimpleNamespace(
+        run=lambda a, **k: _done(stdout=_PREV_UNITS[a[-1].rsplit("/", 1)[1]]),
+        CompletedProcess=subprocess.CompletedProcess))
+    root, home = tmp_path / "runtime", tmp_path / "home"
+    unit_dir = home / ".config" / "systemd" / "user"
+    unit_dir.mkdir(parents=True)
+    for name, text in _PREV_UNITS.items():
+        if name not in skip:
+            (unit_dir / name).write_text(text.replace("%h/loraham-pi-control", str(root)))
+    env = {"LHPC_RUNTIME_ROOT": str(root), "HOME": str(home)}
+    if not skip:
+        lane._assert_prev_units("v0.0.1", env)
+    else:
+        with pytest.raises(AssertionError, match=r"are not v0\.0\.1's set"):
+            lane._assert_prev_units("v0.0.1", env)
+
+
 def test_the_deb_fetch_times_the_pinned_release_and_asks_github_nothing(monkeypatch, tmp_path):
     # The release the manifest pins, read from the build marker the fetch step stamps
     # (`.lhpc-built-<version>`), not from the step argv the lane parses.

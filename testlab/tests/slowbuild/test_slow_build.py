@@ -497,6 +497,8 @@ def _assert_prev_units(prev: str, env: dict) -> None:
     `%h/loraham-pi-control`, that root replaced by this box's). No import, so it cannot repeat the installer's."""
     root = env["LHPC_RUNTIME_ROOT"]
     unit_dir = Path(env["HOME"]) / ".config" / "systemd" / "user"
+    names = sorted(u.name for u in unit_dir.iterdir())
+    assert names == sorted(_deploy_units(prev)), f"the installed units are not {prev}'s set: {names}"
     for unit in sorted(unit_dir.iterdir()):
         want = subprocess.run(["git", "-C", str(REPO), "show", f"{prev}:deploy/{unit.name}"], check=True,
                               capture_output=True, text=True, timeout=600).stdout
