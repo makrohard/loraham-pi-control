@@ -497,6 +497,28 @@ class SelfUpdateOpsMixin:
     _UNITS_REPAIRED = "systemd units installed again: "      # the detail of a refresh that repaired them
     _UNITS_CHECKED = "units not canonical: "                 # the check's own list of verdicts
 
+    @contextlib.contextmanager
+    def _admission_inherited(self, fd: int, op: str):
+        """Task admission through a descriptor this process inherited from its holder (the shell update's own unit
+        repair, its child). Taken only while admission is held: when nobody holds it, the plain admission guard
+        runs instead, every gate included. Else the descriptor must hold the admission flock, or
+        `reslock.ResourceBusy`; this thread then counts admission as held for the `with` body. It never unlocks the
+        descriptor: the lock is its holder's, and the kernel drops it when the last process with it ends."""
+        from . import reslock
+        if reslock.is_free(self._paths, self.ADMISSION_KEY):
+            with self._admission_guard(op):
+                yield
+            return
+        if not reslock.holds(self._paths, self.ADMISSION_KEY, fd):
+            key = reslock.canonical_key(self.ADMISSION_KEY)
+            raise reslock.ResourceBusy(key, reslock.read_owner(self._paths, key))
+        counts = self._held_counts()
+        counts[self.ADMISSION_KEY] = counts.get(self.ADMISSION_KEY, 0) + 1
+        try:
+            yield
+        finally:
+            self._admit_release()
+
     def _refresh_units_post_update(self):
         """The managed units after an update, judged and repaired by the NEW checkout in its own process: the
         running interpreter still holds the PRE-update `updater_units`. Returns (ok, detail).
@@ -504,9 +526,9 @@ class SelfUpdateOpsMixin:
         Units that are not provably this deployment's are someone else's files: left alone, and the update is
         not blamed for them. No unit at all (`install.sh --no-service`): none is added. Right units with no state
         recorded: nothing is written. Else an operator's shell records `units-stale` FIRST, so a crash leaves it
-        visible, and starts `lhpc _units-repair`; only its success clears that record. The one-click helper cannot
-        write units: it ends `units-stale`, and `lhpc-unit-repair.service` runs that command next. A record nobody
-        can read is kept, nothing repaired."""
+        visible, and starts `lhpc _units-repair` under its own admission (the held lock's descriptor passed on);
+        only its success clears that record. The one-click helper cannot write units: it ends `units-stale`, and
+        `lhpc-unit-repair.service` runs that command next. A record nobody can read is kept, nothing repaired."""
         import subprocess
         import sys as _sys
 
@@ -541,8 +563,12 @@ class SelfUpdateOpsMixin:
             return False, stale                           # `_incomplete_outcome` names it; the helper only verifies
         if self._incomplete_mark("units-stale", "the unit refresh has not finished"):
             return False, stale                           # no record, no repair: `_incomplete_outcome` says why
+        argv, fds = [py, "-m", "lhpc", "_units-repair", "--root", root], ()
+        if (held := getattr(self._lock_state, "admission_fd", None)) is not None:
+            fds = (held,)                                 # the child runs under this update's admission
+            argv += ["--lock-fd", str(fds[0])]
         try:
-            rep = selfupdate.run_within([py, "-m", "lhpc", "_units-repair", "--root", root], 120)
+            rep = selfupdate.run_within(argv, 120, pass_fds=fds)
         except (OSError, subprocess.SubprocessError) as exc:
             return False, f"the unit repair could not run or did not finish ({type(exc).__name__})"
         said = ((rep.stdout or rep.stderr or "").strip().splitlines() or ["no output"])[-1][:300]

@@ -193,12 +193,12 @@ def clip(timeout: float) -> float:
     return timeout if end is None else max(0.0, min(timeout, end - time.monotonic()))
 
 
-def run_within(argv: list, timeout: float) -> subprocess.CompletedProcess:
+def run_within(argv: list, timeout: float, pass_fds: tuple = ()) -> subprocess.CompletedProcess:
     """`argv` run with its output captured as text and `timeout` clipped to the helper's budget; a spent budget
-    starts nothing."""
+    starts nothing. `pass_fds`: descriptors the child inherits."""
     if (t := clip(timeout)) <= 0:
         raise subprocess.SubprocessError("the update's time budget is spent")
-    return subprocess.run(argv, capture_output=True, text=True, timeout=t, check=False)
+    return subprocess.run(argv, capture_output=True, text=True, timeout=t, check=False, pass_fds=pass_fds)
 
 
 def _git(system: System, root: Path, args: list[str], timeout: float, net: bool = False):

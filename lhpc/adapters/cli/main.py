@@ -800,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
     # calls it, so its name and its arguments stay as they are.
     p_ur = sub.add_parser("_units-repair")
     p_ur.add_argument("--root", required=True, help=argparse.SUPPRESS)
+    p_ur.add_argument("--lock-fd", type=int, help=argparse.SUPPRESS)   # the parent's held admission, inherited
 
     p_help = sub.add_parser("help", help="Detailed help on a topic")
     p_help.add_argument("topic", nargs="?", help="safety | resources | profiles")
@@ -1336,14 +1337,14 @@ def _run(argv: list[str] | None = None) -> int:
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
         from lhpc.core import reslock
         from lhpc.core.service_base import AdmissionRefused
+        if args.lock_fd is None:
+            held = svc._admission_guard("unit-repair")
+        else:                                                # the shell update's own child, under its admission
+            held = svc._admission_inherited(args.lock_fd, "unit-repair")
         try:
-            with svc._admission_guard("unit-repair"):       # from the record check through its clear
+            with held:                                       # from the record check through its clear
                 return _units_repair(svc)
         except (AdmissionRefused, reslock.ResourceBusy) as exc:
-            if (isinstance(exc, reslock.ResourceBusy) and exc.key == svc.ADMISSION_KEY
-                    and exc.holder.get("pid") == os.getppid()
-                    and exc.holder.get("operation") == "self-update-operator"):
-                return _units_repair(svc)                    # the shell update's own child, under its admission
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
             print(f"unit repair: busy: {' '.join(why.split())}")
             return 1

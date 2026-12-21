@@ -334,7 +334,10 @@ class AdmissionOpsMixin:
         # process mid-publication or a corrupt record. Both are external conflicts and fail fast.
         while True:
             try:
-                stack.enter_context(reslock.operation_lock(self._paths, k, op, target))
+                held = stack.enter_context(reslock.operation_lock(self._paths, k, op, target))
+                if k == self.ADMISSION_KEY:        # its descriptor, for a child that runs under this admission
+                    self._lock_state.admission_fd = held.fileno()
+                    stack.callback(setattr, self._lock_state, "admission_fd", None)
                 # ONE CHOKE POINT for the power-pending gate: EVERY fresh interprocess
                 # admission acquisition passes through here (_admit, _admit_raw, the
                 # self-update trigger's and uninstall-prep's direct acquires, and any

@@ -79,6 +79,36 @@ def lock_file_path(paths: Paths, resource_key: str):
     return paths.under("state", "locks", canonical_key(resource_key) + ".lock")
 
 
+def is_free(paths: Paths, resource_key: str) -> bool:
+    """True when no process holds the lock of `resource_key`: a fresh descriptor takes it, and closing that
+    descriptor lets it go at once."""
+    try:
+        probe = os.open(lock_file_path(paths, resource_key), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return True
+    try:
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(probe)
+
+
+def holds(paths: Paths, resource_key: str, fd: int) -> bool:
+    """True when `fd` is a descriptor of the lock file of `resource_key` whose flock is held: the kernel grants it
+    again at once to every descriptor of the holding open file (one a child inherited), and to any descriptor
+    while nobody holds it, so a caller checks `is_free` first. Never unlocks."""
+    try:
+        st, lock = os.fstat(fd), os.lstat(lock_file_path(paths, resource_key))
+        if (st.st_dev, st.st_ino) != (lock.st_dev, lock.st_ino):
+            return False
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def _owner_path(paths: Paths, key: str):
     return paths.under("state", "locks", key + ".owner")
 
@@ -110,7 +140,7 @@ def _publish_lock(key: str) -> threading.Lock:
 @contextmanager
 def operation_lock(paths: Paths, resource_key: str, operation: str,
                    target: str = "", blocking: bool = False, stamp: float | None = None):
-    """Hold an exclusive controller lock on `resource_key` for one operation.
+    """Hold an exclusive controller lock on `resource_key` for one operation; yields the open lock file.
 
     Raises `ResourceBusy` (naming the holder) if another operation holds it and
     `blocking` is False. The lock is released — and the owner record cleared — on exit,
@@ -147,7 +177,7 @@ def operation_lock(paths: Paths, resource_key: str, operation: str,
                     raise ResourceBusy(key, read_owner(paths, key)) from exc
                 runtime_fs.write_marker(paths, _owner_path(paths, key), owner)
         try:
-            yield
+            yield fh
         finally:
             # Symmetric: the owner record disappears and the flock drops as one step, so a
             # contender never sees a held lock with no owner on the way out either.

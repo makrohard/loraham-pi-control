@@ -732,8 +732,8 @@ def test_a_unit_file_changed_after_the_write_fails_the_repair(unit_box):
 
 @pytest.fixture
 def units_repair(unit_box, monkeypatch, capsys):
-    """`units_repair(svc) -> (exit code, output lines)`: `lhpc _units-repair` on that box."""
-    def run(svc):
+    """`units_repair(svc, *args) -> (exit code, output lines)`: `lhpc _units-repair` on that box."""
+    def run(svc, *args):
         from lhpc.adapters.cli import main as cli
         root = str(svc._paths.runtime_root)
 
@@ -742,7 +742,7 @@ def units_repair(unit_box, monkeypatch, capsys):
             return svc
         with monkeypatch.context() as m:
             m.setattr(cli, "ControllerService", lambda *a, **k: same_box(**k) if k else svc)
-            code = cli.main(["_units-repair", "--root", root])
+            code = cli.main(["_units-repair", "--root", root, *args])
         return code, capsys.readouterr().out.splitlines()
     return run
 
@@ -821,17 +821,22 @@ def test_an_update_from_the_shell_installs_the_units_of_the_release_it_brought(e
     for kind in U.ALL_UNITS:                                  # the release before: the same units, one comment less
         monkeypatch.setitem(U._TEMPLATES, kind, U._TEMPLATES[kind].split("\n", 1)[1])
         (units / kind).write_text(U.render(kind, *U.deployment_paths(root)))
-    started, real_run = [], subprocess.run
+    started, real_run, after = [], subprocess.run, []
 
     def run(argv, *a, **k):
         started.append([str(x) for x in argv])
-        return real_run(argv, *a, **k)
+        done = real_run(argv, *a, **k)
+        if "_units-repair" in started[-1]:                    # the update still holds admission after its child
+            after.append(_admission_free(env["paths"]))
+        return done
     monkeypatch.setattr(subprocess, "run", run)
     gitrepo.upstream_commit(env["up"])
     assert main(["self-update", "--apply", "--yes"]) == 0, capsys.readouterr().out
     assert {kind: (units / kind).read_text() for kind in U.ALL_UNITS} == new
-    assert [a for a in started if "_units-repair" in a] == [
-        [sys.executable, "-m", "lhpc", "_units-repair", "--root", root]]
+    repairs = [a for a in started if "_units-repair" in a]          # under the update's admission, inherited
+    assert len(repairs) == 1 and repairs[0][:7] == [sys.executable, "-m", "lhpc", "_units-repair", "--root", root,
+                                                    "--lock-fd"], repairs
+    assert after == [False]
     assert "systemd units installed again" in capsys.readouterr().out
     assert not (env["paths"].runtime_root / "state" / "selfupdate.incomplete").exists()
     calls = log.read_text().splitlines()
@@ -1159,41 +1164,114 @@ def test_a_shell_update_cannot_start_while_the_repair_after_the_button_runs(afte
     assert svc.self_update_incomplete() == ("", "")
 
 
-@pytest.mark.parametrize("operation, parent, runs", [
-    ("other-task", False, False), ("self-update-operator", False, False),
-    ("other-task", True, False), ("self-update-operator", True, True)],
-    ids=["another task", "another update", "its parent's other task", "its parent's update"])
-def test_the_repair_runs_beside_no_task_but_the_update_that_started_it(after_the_button, units_repair, monkeypatch,
-                                                                       operation, parent, runs):
-    """Another task holds admission: the repair does nothing and says so; the state and the units stay for later. The
-    one exception is its parent process holding admission as a shell update (the update's own repair)."""
-    import os
+def _held_elsewhere(svc, operation):
+    """A context in which another thread holds task admission as `operation`."""
+    import contextlib
     import threading
+
+    @contextlib.contextmanager
+    def ctx():
+        held, done = threading.Event(), threading.Event()
+
+        def other_task():
+            with svc._admission_guard(operation):
+                held.set()
+                done.wait(30)
+        other = threading.Thread(target=other_task)
+        other.start()
+        try:
+            assert held.wait(30)
+            yield
+        finally:
+            done.set()
+            other.join(30)
+    return ctx()
+
+
+@pytest.mark.parametrize("operation", ["other-task", "self-update-operator"], ids=["another task", "an update"])
+def test_the_repair_runs_beside_no_other_task(after_the_button, units_repair, monkeypatch, operation):
+    """Another task holds admission: the repair does nothing and says so; the state and the units stay for later."""
     svc, fake, ud = after_the_button()
     monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
-    if parent:                                            # in one process, the holding thread stands for the parent
-        monkeypatch.setattr(os, "getppid", os.getpid)
-    held, done = threading.Event(), threading.Event()
-
-    def other_task():
-        with svc._admission_guard(operation):
-            held.set()
-            done.wait(30)
-    other = threading.Thread(target=other_task)
-    other.start()
-    try:
-        assert held.wait(30)
+    with _held_elsewhere(svc, operation):
         recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
         del fake.calls[:]
         code, out = units_repair(svc)
+    assert code == 1 and len(out) == 1 and "busy" in out[0], out
+    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+
+
+def _admission_free(paths):
+    """True when a fresh descriptor can take the admission flock (it is let go at once)."""
+    import fcntl
+    import os
+    fd = os.open(reslock.lock_file_path(paths, "controller-task-admission"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
     finally:
-        done.set()
-        other.join(30)
-    if runs:
-        assert code == 0 and _verdicts(svc) == {"ok"} and svc.self_update_incomplete() == ("", ""), out
-    else:
-        assert code == 1 and len(out) == 1 and "busy" in out[0], out
-        assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
+        os.close(fd)                                      # closing the only descriptor drops its lock
+
+
+def test_the_shell_updates_repair_keeps_the_admission_it_inherited_when_its_parent_is_gone(after_the_button,
+                                                                                          units_repair, monkeypatch):
+    """The shell update's own repair holds admission through the descriptor it inherited. Its parent killed (the
+    descriptor closes, nothing unlocks): the lock stays with the repair, so an update started meanwhile is refused;
+    the repair never unlocks it either, and it is free once the last descriptor closes."""
+    import fcntl
+    import os
+    import threading
+    svc, _fake, _ud = after_the_button()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    monkeypatch.delenv("INVOCATION_ID")
+    parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(parent, fcntl.LOCK_EX)                    # the shell update holds admission
+    child, real, competitor = os.dup(parent), svc._repair_integration_steps, []
+
+    def steps(**kw):
+        os.close(parent)                                  # the parent is killed in the middle of its repair
+        shell = threading.Thread(target=lambda: competitor.append(svc.self_update_apply_operator()))
+        shell.start()
+        shell.join(30)
+        return real(**kw)
+    monkeypatch.setattr(svc, "_repair_integration_steps", steps)
+    try:
+        code, out = units_repair(svc, "--lock-fd", str(child))
+        assert code == 0 and svc.self_update_incomplete() == ("", ""), out
+        assert not competitor[0].ok and competitor[0].data.get("contended"), competitor[0].summary
+        assert not _admission_free(svc._paths)            # the repair let nothing go
+    finally:
+        os.close(child)
+    assert _admission_free(svc._paths)
+
+
+@pytest.mark.parametrize("given", ["fresh", "other file", "closed", "fresh, lock free"])
+def test_the_repair_takes_no_descriptor_that_does_not_hold_admission(after_the_button, units_repair, monkeypatch,
+                                                                     tmp_path, given):
+    """`--lock-fd` names a descriptor of the admission lock file that holds its flock; any other while another task
+    holds admission: busy, nothing repaired. While nobody holds admission, the plain admission runs with every gate:
+    a pending shutdown refuses it."""
+    import contextlib
+    import os
+    svc, fake, ud = after_the_button()
+    monkeypatch.setattr(type(svc), "_SELF_LOCK_WAIT_S", 0.0)
+    free = given == "fresh, lock free"
+    if free:
+        monkeypatch.setattr(svc, "_power_pending_blocked", lambda: ("a shutdown is pending", "power-pending"))
+    path = tmp_path / "other.lock" if given == "other file" else reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY)
+    fd = 999_999 if given == "closed" else os.open(path, os.O_RDWR | os.O_CREAT, 0o600)   # no open file there
+    try:
+        with contextlib.nullcontext() if free else _held_elsewhere(svc, "other-task"):
+            recorded, units = svc.self_update_incomplete(), _unit_bytes(ud)
+            del fake.calls[:]
+            code, out = units_repair(svc, "--lock-fd", str(fd))
+    finally:
+        if given != "closed":
+            os.close(fd)
+    assert code == 1 and len(out) == 1 and "busy" in out[0], out
+    assert svc.self_update_incomplete() == recorded and _unit_bytes(ud) == units and not fake.calls
 
 
 @pytest.mark.parametrize("flag", ["--admitted", "--adm"])
@@ -1204,23 +1282,6 @@ def test_the_repair_takes_no_flag_that_skips_admission(tmp_path, monkeypatch, fl
         raise AssertionError("the command ran")
     monkeypatch.setattr(cli, "ControllerService", never)
     assert cli.main(["_units-repair", "--root", str(tmp_path), flag]) != 0       # refused before it runs
-
-
-def test_a_busy_lock_that_is_not_admission_lets_no_repair_run(after_the_button, units_repair, monkeypatch):
-    import contextlib
-    import os
-    from lhpc.core import reslock
-    svc, fake, _ud = after_the_button()
-
-    @contextlib.contextmanager
-    def busy(*_a, **_k):
-        raise reslock.ResourceBusy("another-lock", {"pid": os.getppid(), "operation": "self-update-operator"})
-        yield
-    monkeypatch.setattr(svc, "_admission_guard", busy)
-    recorded = svc.self_update_incomplete()
-    del fake.calls[:]
-    code, out = units_repair(svc)
-    assert code == 1 and svc.self_update_incomplete() == recorded and not fake.calls, out
 
 
 def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the_button, units_repair, monkeypatch):
