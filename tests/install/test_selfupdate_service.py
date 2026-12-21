@@ -1397,8 +1397,8 @@ def test_the_repair_takes_no_flag_that_skips_admission(tmp_path, monkeypatch, fl
     assert cli.main(["_units-repair", "--root", str(tmp_path), flag]) != 0       # refused before it runs
 
 
-@pytest.mark.parametrize("route, fault", [("hidden command", "full disk"), ("console or shell", "full disk"),
-                                          ("console or shell", "lock folder is a file")])
+@pytest.mark.parametrize("route", ["hidden command", "console or shell"])
+@pytest.mark.parametrize("fault", ["full disk", "lock folder is a file"])
 def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the_button, units_repair, monkeypatch,
                                                                        route, fault):
     """The shared repair the console, doctor and `--repair-integration` call: a result, not an exception."""
@@ -1422,7 +1422,8 @@ def test_a_full_disk_at_the_admission_lock_ends_the_repair_in_one_line(after_the
     del fake.calls[:]
     if route == "hidden command":
         code, out = units_repair(svc)
-        assert code == 1 and len(out) == 1 and "No space left on device" in out[0], out
+        assert code == 1 and len(out) == 1 and "not finished: " in out[0], out
+        assert ("No space left on device" in out[0]) == (fault == "full disk"), out
     else:
         res = svc.self_update_repair_integration(restart=False)
         assert not res.ok and "could not finish: " in res.summary, res.summary

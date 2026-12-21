@@ -1338,6 +1338,7 @@ def _run(argv: list[str] | None = None) -> int:
     if args.command == "_units-repair":
         from pathlib import Path as _Path
 
+        from lhpc.core.paths import PathContainmentError
         from lhpc.core.paths import Paths as _Paths
         svc = ControllerService(paths=_Paths(runtime_root=_Path(args.root)))
         from lhpc.core import reslock
@@ -1359,7 +1360,7 @@ def _run(argv: list[str] | None = None) -> int:
             why = exc.message("a task is starting") if isinstance(exc, reslock.ResourceBusy) else str(exc)
             print(f"unit repair: busy: {' '.join(why.split())}")
             return 1
-        except OSError as exc:                               # the lock or its owner record on a full disk
+        except (OSError, PathContainmentError) as exc:       # the lock or its owner record: a full disk, a file
             print(f"unit repair: not finished: {' '.join(str(exc).split())}")
             return 1
     if args.command == "bootstrap":
