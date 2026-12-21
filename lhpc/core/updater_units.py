@@ -533,6 +533,25 @@ def render(kind: str, root: str, checkout: str, venv: str) -> str:
     return _format(tmpl, root, checkout, venv)
 
 
+def transient_unit_args(kind: str, root: str, home: str) -> tuple[list[str], list[str]]:
+    """`(properties, command)` of `kind`'s [Service] section as `render` writes it for `root`, for `systemd-run
+    -p <property> ... -- <command>`: comment and blank lines dropped, `ExecStart=` is the command, not a property,
+    and `%h` is `home` (a transient unit's property takes no specifier)."""
+    import shlex
+    _r, checkout, venv = deployment_paths(root)
+    text = render(kind, root, checkout, venv).replace("%h", home)
+    service = text.split("\n[Service]\n", 1)[1].split("\n[", 1)[0]
+    props, command = [], []
+    for line in (ln.strip() for ln in service.splitlines()):
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("ExecStart="):
+            command = shlex.split(line[len("ExecStart="):])
+        else:
+            props.append(line)
+    return props, command
+
+
 def deployment_paths(root: str) -> tuple[str, str, str]:
     """Canonical (root, checkout, venv) for a self-hosted deployment rooted at `root`."""
     return root, f"{root}/src/loraham-pi-control", f"{root}/venv/lhpc"

@@ -2031,6 +2031,8 @@ def _run(argv: list[str] | None = None) -> int:
             # promoted remote config ahead of a verified firewall).
             r = svc.firewall_boot_gate()
             _render(r)
+            # After the gate, never deciding its exit code: an update that left units-stale starts the unit repair.
+            print(svc.self_update_start_repair())
             return 0 if r.ok else 1
         cmd = getattr(args, "ws_cmd", None)
         if cmd == "status":

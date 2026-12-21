@@ -1630,6 +1630,21 @@ def test_plumbing_flag_runs_with_invocation_id(argv, method, unit, use, tmp_path
     assert called == [1]
 
 
+@pytest.mark.parametrize("gate_ok, start, rc", [(True, "unit repair: not started: systemd-run exited 1: x", 0),
+                                                (False, "unit repair: started as lhpc-unit-repair-start", 1)])
+def test_the_firewall_boot_gate_starts_the_unit_repair_after_it_and_keeps_its_exit_code(
+        gate_ok, start, rc, tmp_path, monkeypatch, capsys):
+    from lhpc.core.services import ActionResult
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    monkeypatch.setenv("INVOCATION_ID", "test")
+    order = []
+    monkeypatch.setattr(ControllerService, "firewall_boot_gate",
+                        lambda self: order.append("gate") or ActionResult(gate_ok, "gate"))
+    monkeypatch.setattr(ControllerService, "self_update_start_repair", lambda self: order.append("start") or start)
+    assert main(["webserver", "--firewall-boot-gate"]) == rc
+    assert order == ["gate", "start"] and start in capsys.readouterr().out
+
+
 @pytest.mark.safety("config-transaction")
 def test_a_pending_config_journal_is_cleaned_up_when_lhpc_starts(capsys, monkeypatch):
     """EAGER CLEANUP, not the invariant (that is `config_lock`, tests/core/test_config.py): a

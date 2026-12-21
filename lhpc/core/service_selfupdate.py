@@ -16,6 +16,9 @@ from .service_base import ActionResult, _proc_ceased, _proc_start_time, _StopRun
 from .snapshot_memo import invalidates_snapshot
 
 _RETRY = "lhpc self-update --apply"
+# The transient unit nginx's pre-start runs the unit repair in; a fixed name, so a second start while one runs is
+# refused by systemd.
+_REPAIR_START_UNIT = "lhpc-unit-repair-start"
 _WRITABLE = " is group/other-writable"
 
 
@@ -1565,6 +1568,42 @@ class SelfUpdateOpsMixin:
 
     # ---- integration repair (operator shell, HAS bus) ----------------------------------------
 
+    def self_update_start_repair(self) -> str:
+        """nginx's pre-start, after the firewall gate: while *units-stale* is recorded, start the unit repair (the repair
+        unit's command and [Service] lines) as a transient user unit, without waiting, after a starting boot restore
+        (both take task admission). An older release has no repair unit; nginx reaches the user bus. One line, no raise."""
+        from . import updater_units as uu
+        try:
+            if self.self_update_incomplete()[0] != "units-stale":
+                return "unit repair: not started: units-stale is not recorded"
+            if not self._user_bus_ok(timeout=5.0):
+                return "unit repair: not started: the user's systemd cannot be reached"
+            props, command = uu.transient_unit_args(uu.UNIT_REPAIR_UNIT, str(self._paths.runtime_root),
+                                                    os.path.expanduser("~"))
+            argv = ["systemd-run", "--user", "--no-block", "--collect", f"--unit={_REPAIR_START_UNIT}",
+                    *(w for p in [f"After={uu.BOOT_RESTORE_UNIT}", *props] for w in ("-p", p)), "--", *command]
+            r = self._system.runner.run(argv, timeout=10.0)
+            if r.timed_out:
+                return (f"unit repair: start submitted, not confirmed: systemd-run did not answer in 10 s "
+                        f"(see `journalctl --user -u {_REPAIR_START_UNIT}`)")
+            if r.returncode != 0:
+                why = " ".join((r.stderr or r.stdout or "").split())[:160]
+                return f"unit repair: not started: systemd-run exited {r.returncode}: {why}"
+            return f"unit repair: started as {_REPAIR_START_UNIT}"
+        except Exception as exc:
+            return f"unit repair: not started: {type(exc).__name__}: {' '.join(str(exc).split())[:160]}"
+
+    def self_update_request_repair(self) -> str:
+        """The console's start: while *units-stale* is recorded, leave the nginx-restart request (a queued one counts),
+        so nginx's pre-start starts the unit repair. The line to print, "" without the record; a failed write raises."""
+        if self.self_update_incomplete()[0] != "units-stale":
+            return ""
+        from . import runtime_fs, updater_units
+        with contextlib.suppress(FileExistsError):
+            runtime_fs.open_marker_excl(self._paths, self._paths.under(*updater_units.NGINX_RESTART_REQUEST_REL),
+                                        "restart\n").close()
+        return "units-stale is recorded: asked for one nginx restart, which starts the unit repair"
+
     @invalidates_snapshot
     def self_update_repair_integration(self, *, restart: bool = True, bus_check: bool = False) -> ActionResult:
         """The one command that resolves `units-stale` (`units_stale`): its success clears that record and no other — a
@@ -1882,9 +1921,10 @@ class SelfUpdateOpsMixin:
         return ActionResult(True, "Web + one-click updater integration installed/repaired.",
                             details=tuple(details), data={"actions": dict(actions)})
 
-    def _user_bus_ok(self) -> bool:
+    def _user_bus_ok(self, timeout: float = 20.0) -> bool:
         """Cheap, read-only: can this process reach the user's systemd? The canonical web unit blocks its bus."""
-        return self._system.runner.run(["systemctl", "--user", "show", "-p", "Version"], timeout=20.0).returncode == 0
+        return self._system.runner.run(["systemctl", "--user", "show", "-p", "Version"],
+                                       timeout=timeout).returncode == 0
 
     def _enable_linger(self, timeout: float) -> str:
         """Boot autostart: a `systemctl --user` unit only starts at LOGIN unless the user lingers.

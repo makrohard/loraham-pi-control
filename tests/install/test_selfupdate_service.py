@@ -950,6 +950,80 @@ def test_an_update_repeats_a_repair_whose_reload_failed(updated_box):
 _TIMEOUT = __import__("subprocess").TimeoutExpired(["x"], 60)
 
 
+# ---- nginx's pre-start starts the unit repair while units-stale is recorded ---------------------------------------
+
+def _repair_start(unit_box, monkeypatch, answer=None, *, bus=True):
+    """(svc, probes, runs): a box with units-stale recorded; `probes` gets each bus probe's timeout, `runs` each
+    command with its timeout, answered by `answer` (a result or an exception; default: systemd-run started it)."""
+    svc, _fake, _ud = unit_box()
+    probes, runs = [], []
+    monkeypatch.setattr(svc, "_user_bus_ok", lambda timeout=20.0: probes.append(timeout) or bus)
+
+    def run(argv, timeout, cwd=None, env=None):
+        runs.append(([str(a) for a in argv], timeout))
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer or CommandResult(0, "", "Running as unit: lhpc-unit-repair-start.service\n")
+    monkeypatch.setattr(svc._system.runner, "run", run)
+    return svc, probes, runs
+
+
+def _properties(argv):
+    sep = argv.index("--")
+    flags = argv[5:sep]
+    assert flags[0::2] == ["-p"] * (len(flags) // 2), flags
+    return flags[1::2], argv[sep + 1:]
+
+
+def test_units_stale_starts_the_unit_repair_as_a_transient_unit_from_its_render(unit_box, monkeypatch):
+    svc, probes, runs = _repair_start(unit_box, monkeypatch)
+    root, home = str(svc._paths.runtime_root), os.path.expanduser("~")
+    assert svc.self_update_start_repair() == "unit repair: started as lhpc-unit-repair-start"
+    [(argv, timeout)] = runs
+    assert argv[:5] == ["systemd-run", "--user", "--no-block", "--collect", "--unit=lhpc-unit-repair-start"]
+    assert timeout == 10.0 and probes == [5.0]
+    props, command = _properties(argv)
+    assert command == [f"{root}/venv/lhpc/bin/lhpc", "_units-repair", "--root", root]
+    assert "After=lhpc-boot-restore.service" in props                   # never beside a boot restore that starts
+    assert f"ReadWritePaths={root} /tmp {home}/.config/systemd/user" in props
+    assert not [p for p in props if "%" in p or p.startswith("ExecStart=")]
+
+
+def test_the_transient_unit_takes_a_changed_property_of_the_repair_units_render(unit_box, monkeypatch):
+    svc, _probes, runs = _repair_start(unit_box, monkeypatch)
+    tmpl = updater_units._TEMPLATES[updater_units.UNIT_REPAIR_UNIT]
+    monkeypatch.setitem(updater_units._TEMPLATES, updater_units.UNIT_REPAIR_UNIT,
+                        tmpl.replace("TimeoutStartSec=120", "TimeoutStartSec=77"))
+    svc.self_update_start_repair()
+    props, _command = _properties(runs[0][0])
+    assert "TimeoutStartSec=77" in props and "TimeoutStartSec=120" not in props
+
+
+@pytest.mark.parametrize("state, bus, why", [("", True, "units-stale is not recorded"),
+                                             ("venv-unsynced", True, "units-stale is not recorded"),
+                                             ("units-stale", False, "the user's systemd cannot be reached")])
+def test_without_units_stale_or_the_bus_no_repair_is_started(unit_box, monkeypatch, state, bus, why):
+    svc, probes, runs = _repair_start(unit_box, monkeypatch, bus=bus)
+    if state != "units-stale":
+        svc._incomplete_path().unlink()
+        assert not state or svc._incomplete_mark(state, "earlier") == ""
+    assert svc.self_update_start_repair() == f"unit repair: not started: {why}"
+    assert runs == [] and probes == ([] if state != "units-stale" else [5.0])
+
+
+@pytest.mark.parametrize("answer, line", [
+    (CommandResult(1, "", "Unit lhpc-unit-repair-start.service already exists.\n"),
+     "unit repair: not started: systemd-run exited 1: Unit lhpc-unit-repair-start.service already exists."),
+    (CommandResult(-9, "", "", timed_out=True), "unit repair: start submitted, not confirmed:"),
+    (OSError("no systemd-run"), "unit repair: not started: OSError: no systemd-run"),
+])
+def test_a_failed_or_unanswered_start_is_one_line_and_never_raises(unit_box, monkeypatch, answer, line):
+    svc, _probes, _runs = _repair_start(unit_box, monkeypatch, answer)
+    got = svc.self_update_start_repair()
+    assert got.startswith(line), got
+    assert svc.units_stale()                                             # the record stays for the next start
+
+
 def test_the_shells_repair_is_given_two_minutes(updated_box, monkeypatch):
     """A repair that hangs (a stuck `systemctl`) must not hold the update: the process gets 120 s."""
     import subprocess

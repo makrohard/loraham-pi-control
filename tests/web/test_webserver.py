@@ -2317,6 +2317,60 @@ def test_socket_mode_keeps_its_temporary_files_on_the_runtime_disk(monkeypatch, 
     assert kw["unix_socket_perms"] == "600" and not {"host", "port", "listen"} & set(kw)
 
 
+def _console_start(monkeypatch, tmp_path: Path, *, stale: bool) -> tuple[Path, list]:
+    """A socket-mode start with a fake waitress and no watch loops: (the nginx-restart request, whether it was there
+    when the post-update reconcile ran)."""
+    import tempfile
+    import types
+    from lhpc.core import updater_units
+    fake = types.ModuleType("waitress")
+    fake.serve = lambda app, **kw: None
+    monkeypatch.setitem(sys.modules, "waitress", fake)
+    monkeypatch.setattr(tempfile, "tempdir", None)            # restored after the test
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    request, at_reconcile = tmp_path.joinpath(*updater_units.NGINX_RESTART_REQUEST_REL), []
+    monkeypatch.setattr(ControllerService, "firewall_post_update_reconcile",
+                        lambda self: at_reconcile.append(request.exists()) or [])
+    monkeypatch.setenv("LHPC_RUNTIME_ROOT", str(tmp_path))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "state" / "locks").mkdir(parents=True)
+    if stale:
+        assert _svc_webserver_service(tmp_path)._incomplete_mark("units-stale", "the update's reason") == ""
+    return request, at_reconcile
+
+
+def test_a_console_start_with_units_stale_asks_nginx_once_for_the_unit_repair(monkeypatch, tmp_path, capsys):
+    request, at_reconcile = _console_start(monkeypatch, tmp_path, stale=True)
+    assert run_server(socket=True) == 0
+    assert request.read_text() == "restart\n" and at_reconcile == [False]   # written after the reconcile
+    assert "INFO self-update: units-stale is recorded" in capsys.readouterr().out
+
+
+def test_a_console_start_without_units_stale_asks_nothing(monkeypatch, tmp_path):
+    request, _at = _console_start(monkeypatch, tmp_path, stale=False)
+    assert run_server(socket=True) == 0
+    assert not request.exists()
+
+
+def test_a_failed_repair_request_is_one_warning_and_the_console_starts(monkeypatch, tmp_path, capsys):
+    _request, _at = _console_start(monkeypatch, tmp_path, stale=True)
+
+    def refuse(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(runtime_fs, "open_marker_excl", refuse)
+    assert run_server(socket=True) == 0
+    out = capsys.readouterr().out
+    assert "WARN self-update: could not ask for the unit repair (OSError:" in out
+    assert _svc_webserver_service(tmp_path).units_stale()             # the record stays
+
+
+def test_a_refused_console_start_asks_nothing_even_with_units_stale(monkeypatch, tmp_path):
+    request, _at = _console_start(monkeypatch, tmp_path, stale=True)
+    monkeypatch.setitem(sys.modules, "waitress", None)
+    assert run_server(socket=True) == 1
+    assert not request.exists()
+
+
 def _svc_webserver_service(tmp_path: Path, fake: FakeSystem | None = None) -> ControllerService:
     return ControllerService(system=(fake or FakeSystem()).system,
                              paths=Paths(runtime_root=tmp_path))
