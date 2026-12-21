@@ -1577,7 +1577,7 @@ class SelfUpdateOpsMixin:
                                 "changed. From a shell on this machine run `lhpc self-update --repair-integration`.",
                                 data={"bus_unavailable": True}, next_commands=["lhpc self-update --repair-integration"])
         from .service_base import AdmissionRefused, admission_refusal
-        res = None
+        done = None                                            # the result, once the clear and its outcome are done
         try:
             with self._admission_guard("unit-repair"):         # as every writer of the record: one at a time
                 res = self._repair_integration_steps(restart=restart)
@@ -1587,14 +1587,15 @@ class SelfUpdateOpsMixin:
                     res = _dc.replace(res, summary=(
                         f"{res.summary} Still recorded, not cleared by this repair — {state[0]}: {state[1]}. "
                         f"Resolve it with: {self._incomplete_remedy(state[0])}"))
-            return res
+                done = res
+            return done
         except AdmissionRefused as refused:
             return admission_refusal(refused)
         except reslock.ResourceBusy as busy:
             return ActionResult(False, f"Nothing was repaired: {busy.message('a task is starting right now')}.",
                                 data={"contended": True}, next_commands=["lhpc self-update --repair-integration"])
         except (OSError, PathContainmentError) as exc:   # the lock, its owner record or a unit file, e.g. a full disk
-            return res or ActionResult(False, f"Unit repair could not finish: {' '.join(str(exc).split())}",
+            return done or ActionResult(False, f"Unit repair could not finish: {' '.join(str(exc).split())}",
                                        next_commands=["lhpc self-update --repair-integration"])
 
     # ---- the named states an applied self-update can leave -------------------------------------

@@ -1311,17 +1311,24 @@ def test_no_route_repairs_while_another_task_holds_admission(after_the_button, u
     assert _records(svc) == records and _unit_bytes(ud) == units and not fake.calls
 
 
-@pytest.mark.parametrize("route", ["shell", "repair unit", "console repair", "console update"])
-def test_no_route_reports_a_repair_whose_clear_cannot_read_the_record(after_the_button, units_repair, monkeypatch,
-                                                                      capsys, route):
-    """The record cannot be read while the repair's clear checks whose it is (EIO): no route reports success, the
-    record and the line about the failed run stay, the console's update starts nothing, and the next repair
-    finishes."""
+@pytest.mark.parametrize("fault", ["cannot read the record", "its result cannot be built"])
+@pytest.mark.parametrize("route", ["shell", "repair unit", "shell update's child", "console repair", "console update"])
+def test_no_route_reports_a_repair_whose_clear_fails(after_the_button, units_repair, monkeypatch, capsys, route, fault):
+    """The repair's clear fails after its steps succeeded: it cannot read the record (EIO), or anything raises before
+    its result is built (a path that escapes the root). No route reports success, the record and the line about the
+    failed run stay, the shell update's child keeps the lock it inherited, the console's update starts nothing, and
+    the next repair finishes."""
+    import fcntl
+    import os
     from lhpc.adapters.cli import main as cli
     from lhpc.core import runtime_fs
+    from lhpc.core.paths import PathContainmentError
     svc, _fake, _ud = after_the_button()
     monkeypatch.setattr(svc, "_user_bus_ok", lambda: True)
-    monkeypatch.setenv("INVOCATION_ID", "x") if route != "shell" else monkeypatch.delenv("INVOCATION_ID", raising=False)
+    if route.startswith("console") or route == "repair unit":
+        monkeypatch.setenv("INVOCATION_ID", "x")
+    else:
+        monkeypatch.delenv("INVOCATION_ID", raising=False)
     rec, real_read, real_clear, fired = svc._incomplete_path(), runtime_fs.read_text_regular, svc._incomplete_clear, []
 
     def eio(paths, p, *a, **kw):
@@ -1330,23 +1337,37 @@ def test_no_route_reports_a_repair_whose_clear_cannot_read_the_record(after_the_
             raise OSError(5, "Input/output error")
         return real_read(paths, p, *a, **kw)
 
-    def clear(*args):                                     # the fault hits only the clear's own read
+    def clear(*args):                                     # the fault hits only the clear
+        if fault == "its result cannot be built":
+            fired.append(args)
+            raise PathContainmentError("path escapes runtime root via symlink: 'state/selfupdate.incomplete'")
         with monkeypatch.context() as m:
             m.setattr(runtime_fs, "read_text_regular", eio)
             return real_clear(*args)
     monkeypatch.setattr(svc, "_incomplete_clear", clear)
-    records = _records(svc)
-    if route == "shell":
-        monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
-        result, said = cli.main(["self-update", "--repair-integration"]), capsys.readouterr().out
-    elif route == "repair unit":
-        result, said = units_repair(svc)
-    else:                                                 # the console's repair button, its update on old units
-        r = (svc.self_update_repair_integration(restart=False, bus_check=True) if route == "console repair"
-             else svc.self_update_repair_and_trigger(queue=False))
-        result, said = r.ok, r.summary
-    assert fired and (result == 1 if route in ("shell", "repair unit") else result is False), (fired, result)
-    assert "recovery-required: " in str(said) and "Input/output error" in str(said), said   # the repair's own answer
+    records, parent = _records(svc), None
+    try:
+        if route == "shell":
+            monkeypatch.setattr(cli, "ControllerService", lambda *a, **k: svc)
+            result, said = cli.main(["self-update", "--repair-integration"]), capsys.readouterr().out
+        elif route == "repair unit":
+            result, said = units_repair(svc)
+        elif route == "shell update's child":
+            parent = os.open(reslock.lock_file_path(svc._paths, svc.ADMISSION_KEY), os.O_RDWR | os.O_CREAT, 0o600)
+            fcntl.flock(parent, fcntl.LOCK_EX)            # the shell update holds admission and passes it on
+            result, said = units_repair(svc, "--lock-fd", str(parent))
+            assert reslock.owns(svc._paths, svc.ADMISSION_KEY, parent) and not _admission_free(svc._paths)
+        else:                                             # the console's repair button, its update on old units
+            r = (svc.self_update_repair_integration(restart=False, bus_check=True) if route == "console repair"
+                 else svc.self_update_repair_and_trigger(queue=False))
+            result, said = r.ok, r.summary
+    finally:
+        if parent is not None:
+            os.close(parent)
+    assert fired and (result is False if route.startswith("console") else result == 1), (fired, result)
+    answer = ("recovery-required: ", "Input/output error") if fault == "cannot read the record" else (
+        "could not finish", "escapes runtime root")
+    assert all(word in str(said) for word in answer), said   # the repair's own answer, no success line
     assert _records(svc) == records and svc.units_stale() and _REPAIR in _line(svc)
     assert svc.classify_request() == "absent"             # the console's update queued nothing
     monkeypatch.setattr(svc, "_incomplete_clear", real_clear)
