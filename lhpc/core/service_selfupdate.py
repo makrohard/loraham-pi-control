@@ -116,8 +116,7 @@ class SelfUpdateOpsMixin:
         successful repair clears `units-stale`."""
         from . import selfupdate
         view = selfupdate.status_view(self._paths)
-        last = view["last_apply"]
-        if last and last.get("after_units") and not self.self_update_incomplete()[0]:
+        if (last := view["last_apply"]) and last.get("after_units") and not self.self_update_incomplete()[0]:
             view["last_apply"] = {**last, **last["after_units"]}
         return view
 
@@ -1286,9 +1285,7 @@ class SelfUpdateOpsMixin:
         if res.data.get("firewall_reapply_required"):
             more += " Re-apply the firewall before you reboot: the installed firewall helper is not this version's."
         res = _dc.replace(res, summary=res.summary + more)
-        after = res.data.get("after_units")
-        if after:
-            after = {**after, "summary": after["summary"] + more}
+        after = (a := res.data.get("after_units")) and {**a, "summary": a["summary"] + more}
         # Record the outcome DURABLY, then release the in-flight record. If the STRICT record does
         # not persist, retain in-flight and report incomplete (one-click blocked until recovery) —
         # never delete the evidence on an unrecorded outcome.
@@ -1604,10 +1601,9 @@ class SelfUpdateOpsMixin:
                                        next_commands=["lhpc self-update --repair-integration"])
 
     # ---- the named states an applied self-update can leave -------------------------------------
-    # The checkout moved, but a step after it failed. Undoing the update is not one existing
-    # operation (the previous checkout and its venv would both
-    # have to come back), so the update ends in a NAMED state instead — journaled here, shown by
-    # `lhpc status` with its word, resolved by exactly one command, whose success clears it:
+    # The checkout moved, but a step after it failed. Undoing the update is not one existing operation (the previous
+    # checkout and its venv would both have to come back), so the update ends in a NAMED state instead — journaled
+    # here, shown by `lhpc status` with its word, resolved by exactly one command, whose success clears it:
     #   * `venv-unsynced` — the venv sync failed: `lhpc self-update --apply` (an apply finding the
     #     checkout current runs the sync and the unit refresh it skipped);
     #   * `units-stale` — the unit refresh failed: `lhpc self-update --repair-integration` (an
@@ -1717,8 +1713,7 @@ class SelfUpdateOpsMixin:
                 if state == "venv-unsynced" else [self._INCOMPLETE_REMEDY[state]])
         how = (f"Resolve it by hand, in this order: {cmds[0]}; then {cmds[1]} (the unit refresh "
                "this update skipped)" if state == "venv-unsynced" else f"Resolve it with: {cmds[0]}")
-        if kept:
-            how += f". Then remove {self._incomplete_path()}"
+        how += f". Then remove {self._incomplete_path()}" if kept else ""
         head = res.data.get("new_head_short") or "the new version"
         return (self._with_cleanup_note(
                     res, f"recovery-required: the update was applied, but {what}; the "
