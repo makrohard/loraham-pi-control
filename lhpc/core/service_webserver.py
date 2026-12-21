@@ -1700,8 +1700,13 @@ class WebserverOpsMixin:
 
     @invalidates_snapshot
     def crl_refresh_if_expired(self) -> bool:
-        """Rebuild the client CA's CRL when it is stale, then reload nginx. True when it acted (a rebuild, or a retried
-        reload); an error gives False.
+        """`_crl_refresh` for callers that only ask whether it acted: True for "acted"."""
+        return self._crl_refresh() == "acted"
+
+    def _crl_refresh(self) -> str:
+        """Rebuild the client CA's CRL when it is stale, then reload nginx. "acted" (a rebuild, or a retried reload),
+        "current" (no CRL, or one that is not stale) or "left" (stale or unreadable and not rebuilt now: the PKI is busy,
+        an unverified clock cannot improve a provisional one, or an error; the next maintenance pass tries again).
 
         Stale: nextUpdate is past (with a verified clock: less than a week away), or lastUpdate is in the future (made
         under a wrong clock). With an expired or a future CRL nginx refuses every client certificate though nothing is
@@ -1718,10 +1723,10 @@ class WebserverOpsMixin:
             pending = self._paths.under("state", "crl-reload-pending")
             p = self._paths.under("config", "tls", "client-ca", "crl.pem")
             if not p.exists():
-                return False
+                return "current"
             pem = runtime_fs.read_text_regular(self._paths, p, max_bytes=262144)
             if not pem:
-                return False
+                return "left"
             crl = x509.load_pem_x509_crl(pem.encode())
             nu = getattr(crl, "next_update_utc", None) or crl.next_update
             if nu.tzinfo is None:
@@ -1738,11 +1743,11 @@ class WebserverOpsMixin:
             if pending.exists() and not stale:
                 if self._nginx_reload_if_active():
                     self._safe_unlink(pending)
-                return True                  # acted (retried the reload)
+                return "acted"               # retried the reload
             if not stale:
-                return False
+                return "current"
             if not clock_ok and _pki.crl_is_provisional(self._paths):
-                return False                 # already provisional: a rebuild cannot improve it
+                return "left"                # already provisional: a rebuild cannot improve it
             try:
                 with self._pki_lock("crl-refresh"):
                     if clock_ok:
@@ -1751,14 +1756,14 @@ class WebserverOpsMixin:
                         _pki.mark_provisional(self._paths)          # BEFORE the material
                         _pki.build_crl(self._paths, validity=_pki.PROVISIONAL_VALIDITY)
             except ResourceBusy:
-                return False                 # an operator holds the PKI; next pass retries
+                return "left"                # an operator holds the PKI; next pass retries
             if self._nginx_reload_if_active():       # nginx must re-read the fresh CRL
                 self._safe_unlink(pending)           # a marker a revoke left is satisfied too
             else:
                 runtime_fs.atomic_write(self._paths, pending, "reload-pending\n", 0o600)
-            return True
+            return "acted"
         except Exception:
-            return False
+            return "left"
 
     def _nginx_reload_if_active(self) -> bool:
         """Reload a running nginx so that it reads the certificate and CRL files again. Not `webserver_apply`: from a

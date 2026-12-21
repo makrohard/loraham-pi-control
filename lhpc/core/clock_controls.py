@@ -148,18 +148,22 @@ def _set(svc, row: str, value: str) -> ActionResult:
         return ActionResult(False, why)
     was_on = _switch(svc) == "on"
     why = _flip(svc, False) if was_on else ""
+    crl = ""
     if not why:
         usec = round((at + time.monotonic() - read) * 1e6)
         why = _call(svc, 5, "SetTime", "xbb", str(usec), "false", "false")
+        # nginx refuses every client while its CRL is out of date. Checked after every tried set: one that timed out
+        # may have set the clock all the same.
+        crl = svc._crl_refresh()
     back = _flip(svc, True) if why and was_on else ""
     state = _switch_text(_switch(svc))
     if back:                                                 # a time daemon that is still ending reads as "on"
         state += f" Switching it on again failed: {back}. Reload the page in a moment: this may still change."
     if why:
         # A call that timed out may have set the clock all the same, so the text gives what the clock reads now.
-        return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}")
-    renewed = svc.crl_refresh_if_expired()                   # nginx refuses every client while its CRL is out of date
-    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}", data={"crl_renewed": renewed})
+        return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}",
+                            data={"crl": crl})
+    return ActionResult(True, f"The clock is set: {clock_text(time.time())}. {state}", data={"crl": crl})
 
 
 def _flip(svc, on: bool) -> str:

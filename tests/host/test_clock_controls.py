@@ -28,7 +28,7 @@ class Box:
     def __init__(self, tmp_path, monkeypatch, clock, on=True):
         clock.epoch = NOW
         self.clock, self.on, self.calls = clock, on, []
-        self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, False
+        self.ntp_takes, self.chrony_ends_after, self.repairs, self.renews = 0.0, 0.0, 0, "current"
         self.ntp_answers, self.time_answers = [OK], [OK]
         self.timed_out_set_works, self.source = False, "192.0.2.1"                     # chrony's source
         self._ended = None if on else 0.0
@@ -40,11 +40,11 @@ class Box:
         monkeypatch.setattr(time, "monotonic", clock.monotonic)
         monkeypatch.setattr(time, "time", clock.time)
         monkeypatch.setattr(time, "sleep", self.pass_time)
-        monkeypatch.setattr(ControllerService, "crl_refresh_if_expired", lambda s: self._repair())
+        monkeypatch.setattr(ControllerService, "_crl_refresh", lambda s: self._repair())
 
     def _repair(self):
         self.repairs += 1
-        return self.renews                                      # True: a rebuilt CRL, nginx reloaded
+        return self.renews                                      # "current", "acted" or "left" (_crl_refresh)
 
     def pass_time(self, seconds):
         self.clock.advance(seconds)
@@ -147,7 +147,7 @@ def test_the_switch_goes_off_before_the_clock_is_set_and_no_call_may_ask_for_a_p
     assert ntp == ([*[a.format(15) for a in BUS], "SetNTP", "bb", "false", "false"], 17.0)
     assert clock == ([*[a.format(5) for a in BUS], "SetTime", "xbb", str(int((NOW + DAY) * 1e6)), "false", "false"], 7.0)
     assert "Mon 21 Dec 2026, 12:00:00" in res.summary and "is off" in res.summary
-    assert b.repairs == 1 and res.data["crl_renewed"] is False
+    assert b.repairs == 1 and res.data["crl"] == "current"
 
 
 @pytest.mark.parametrize("row, value, want", [
@@ -201,7 +201,7 @@ def test_a_failed_set_turns_the_switch_back_on_and_is_not_tried_again(box, answe
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
     assert not res.ok and "is on" in res.summary
     assert [(m, v if m == "SetNTP" else "") for m, v in b.sent] == [("SetNTP", "false"), ("SetTime", ""), ("SetNTP", "true")]
-    assert b.repairs == 0
+    assert b.repairs == 1 and res.data["crl"] == "current"          # a tried set is followed by the CRL check
 
 
 @pytest.mark.parametrize("answer, said", [(REFUSED, "Access denied"), (TIMEOUT, "no answer in time")])
@@ -242,10 +242,18 @@ def test_a_failed_switch_back_is_told_also_while_the_time_daemon_still_ends(box,
 
 def test_a_set_that_timed_out_but_worked_shows_what_the_clock_reads(box):
     b = box()
-    b.time_answers, b.timed_out_set_works = [TIMEOUT], True
+    b.time_answers, b.timed_out_set_works, b.renews = [TIMEOUT], True, "left"
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
-    assert not res.ok and "Mon 21 Dec 2026, 12:00:00" in res.summary
+    assert not res.ok and "Mon 21 Dec 2026, 12:00:00" in res.summary and "Setting the clock failed" in res.summary
     assert b.sent[-1] == ("SetNTP", "true")
+    assert b.repairs == 1 and res.data["crl"] == "left"              # the jump is checked for its CRL too
+
+
+def test_a_failed_switch_off_tries_no_set_and_checks_no_crl(box):
+    b = box()
+    b.ntp_answers = [REFUSED, OK]
+    res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
+    assert not res.ok and b.repairs == 0 and res.data["crl"] == ""
 
 
 # --- the switch ----------------------------------------------------------------------------------------------------
@@ -299,12 +307,14 @@ def test_a_box_without_a_sync_service_says_so(box):
     assert not res.ok and "No time sync service is installed" in res.summary
 
 
-def test_a_set_that_renews_the_crl_says_so(box):
-    """The web answer then lets nginx's reload end before the Time page (`clock_action`)."""
+@pytest.mark.parametrize("outcome", ["acted", "left"])
+def test_a_set_says_what_the_crl_check_did(box, outcome):
+    """The web answer then lets nginx's reload end, or the CRL wait for maintenance, before the Time page
+    (`clock_action`)."""
     b = box()
-    b.renews = True
+    b.renews = outcome
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
-    assert res.ok and res.data["crl_renewed"] is True, res
+    assert res.ok and res.data["crl"] == outcome and b.repairs == 1, res
 
 
 def test_two_clicks_at_once_do_not_mix(box):

@@ -1156,3 +1156,52 @@ def test_a_client_certificate_without_dates_raises(tmp_path):
     pki._save_index(p, idx)
     with pytest.raises(pki.PKIError, match="phone"):
         _span_at(p)
+
+
+# --- what the check gives a clock set (_crl_refresh) ------------------------------------------------------------------
+
+def test_a_stale_crl_the_busy_pki_cannot_rebuild_is_left(tmp_path, monkeypatch):
+    """An operator holds the PKI: the CRL stays out of date for now. A clock set must not take that for current."""
+    import contextlib
+
+    from lhpc.core.reslock import ResourceBusy
+    _init_pki(tmp_path)
+    now = _dt.datetime.now(_dt.UTC)
+    _stale_crl(tmp_path, last_update=now - _dt.timedelta(days=60), next_update=now - _dt.timedelta(days=30))
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+
+    @contextlib.contextmanager
+    def busy(self, operation, target=""):
+        raise ResourceBusy("pki", {"operation": "cert-revoke"})
+        yield
+
+    monkeypatch.setattr(ControllerService, "_pki_lock", busy)
+    assert svc._crl_refresh() == "left"
+    assert svc.crl_refresh_if_expired() is False                  # the callers' bool is unchanged
+
+
+def test_a_stale_provisional_crl_under_an_unverified_clock_is_left(tmp_path, monkeypatch):
+    _init_pki(tmp_path)
+    now = _dt.datetime.now(_dt.UTC)
+    _stale_crl(tmp_path, last_update=now - _dt.timedelta(days=60), next_update=now - _dt.timedelta(days=30))
+    svc = _svc(tmp_path, synced=False, monkeypatch=monkeypatch)
+    monkeypatch.setattr(pki, "crl_is_provisional", lambda paths: True)   # a rebuild cannot improve it then
+    assert svc._crl_refresh() == "left" and svc.crl_refresh_if_expired() is False
+
+
+@pytest.mark.parametrize("make, outcome", [("none", "current"), ("fresh", "current"), ("stale", "acted"),
+                                           ("empty", "left")])
+def test_the_crl_check_names_its_outcome(tmp_path, monkeypatch, make, outcome):
+    _init_pki(tmp_path)
+    now = _dt.datetime.now(_dt.UTC)
+    crl = tmp_path / "config" / "tls" / "client-ca" / "crl.pem"
+    if make == "none":
+        crl.unlink()
+    elif make == "fresh":
+        _stale_crl(tmp_path, last_update=now - _dt.timedelta(days=1), next_update=now + _dt.timedelta(days=60))
+    elif make == "stale":
+        _stale_crl(tmp_path, last_update=now - _dt.timedelta(days=60), next_update=now - _dt.timedelta(days=30))
+    elif make == "empty":
+        crl.write_text("")
+    svc = _svc(tmp_path, monkeypatch=monkeypatch)
+    assert svc._crl_refresh() == outcome

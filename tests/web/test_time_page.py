@@ -226,21 +226,34 @@ def test_a_row_asks_first_and_then_sets_what_was_asked(clock):
     assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
 
 
-def test_a_set_that_renewed_the_crl_answers_itself_and_goes_on_later(clock, monkeypatch):
-    """nginx's reload of the renewed CRL may end after the answer: a redirect's new connection could still meet the old
-    list; the page says what to do if the Time page then shows a certificate error."""
+@pytest.mark.parametrize("ok, crl", [(True, "acted"), (True, "left"), (False, "acted"), (False, "left")])
+def test_a_set_the_crl_check_did_not_find_current_answers_itself_and_goes_on_later(clock, monkeypatch, ok, crl):
+    """After a tried set the CRL check acted (nginx's reload may end after the answer) or left the CRL out of date: a
+    redirect's new connection could meet the old list, so the answer carries the result, a failure too, and says what
+    to do if the Time page then shows a certificate error."""
     from lhpc.core.service_base import ActionResult
     post, _calls = clock
+    said = "The clock is set: Sat 30 Jan 2027, 04:01:00." if ok else "Setting the clock failed: no answer in time."
     monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
-        True, "The clock is set: Sat 30 Jan 2027, 04:01:00.", data={"crl_renewed": True}))
+        ok, said, data={"crl": crl}))
     done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
     assert done.status_code == 200, done.status_code
     delay, url = done.headers["Refresh"].split(";")
-    assert int(delay) >= 3 and url.strip() == "url=/stacks?open=time#time-row"
+    assert int(delay) == 5 and url.strip() == "url=/stacks?open=time#time-row"            # the page says 5 seconds
     doc = parse(done.get_data(as_text=True))
-    assert "The clock is set: Sat 30 Jan 2027, 04:01:00." in doc.text
+    assert said in doc.text and "5 seconds" in doc.text
     assert "certificate error" in doc.text and "again in a few minutes" in doc.text     # a failed or slow reload
     assert any(a["href"] == "/stacks?open=time#time-row" for a in doc.find("a"))
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_set_with_a_current_crl_goes_back_to_the_time_page(clock, monkeypatch, ok):
+    from lhpc.core.service_base import ActionResult
+    post, _calls = clock
+    monkeypatch.setattr(ControllerService, "clock_use", lambda self, row, value="", apply=False: ActionResult(
+        ok, "said", data={"crl": "current"}))
+    done = post("/clock/use/hand", confirmed="yes", shown_value="2027-01-30 04:01")
+    assert done.status_code == 302 and done.headers["Location"].endswith(PAGE + "#time-row")
 
 
 def test_the_saved_row_sends_back_the_time_it_showed(clock):
