@@ -226,9 +226,13 @@ def test_a_broken_or_outdated_layout_is_repaired(flask_page):
     page, _posts = flask_page(path="/", context_options=_TALL)
     for saved, want in (("not json{", DEFAULT),
                         (json.dumps([["card-sys", "nope", "card-sys"], [], ["radio-r3"]]),
-                         [["card-sys"], ["radio-r3"], ["radio-r1", "card-ws"]]),
+                         [["radio-r1", "card-sys"], ["radio-r3"], ["card-ws"]]),
                         (json.dumps([["card-ws", "card-sys"], ["radio-r1"]]),       # r3 is new to this layout
-                         [["card-ws", "card-sys"], ["radio-r1"], ["radio-r3"]])):
+                         [["radio-r3", "card-ws", "card-sys"], ["radio-r1"]]),
+                        (json.dumps([["card-sys"], ["card-ws"]]),                   # both radios are, in the server's order
+                         [["radio-r1", "radio-r3", "card-sys"], ["card-ws"]]),
+                        (json.dumps([]), DEFAULT),
+                        (json.dumps([[], ["card-ws", "card-sys"]]), DEFAULT)):  # kept with the no-radio card, now gone
         page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, saved])
         page.reload(wait_until="load")
         assert _rows(page) == want, saved

@@ -6,6 +6,7 @@
   and a radio that is disabled, removed or on another band read grey.
 - Console: a button that applies web, radio, clock or firewall settings shows at once that it works.
 - `lhpc webserver configure`, `init`, `disable-remote` and `tls-renew` name `lhpc webserver apply` as a next step.
+- Home: a new radio's card comes first in the first row, also when this browser keeps its own card layout.
 
 ## 0.17.0
 

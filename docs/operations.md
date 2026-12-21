@@ -308,7 +308,7 @@ exposure: [webserver.md](webserver.md).
   and the System box (host metrics, Autostart, Restart console, Reboot / Shut down); the radios' list is under *Apps › Daemon ›
   Hardware*. Drag a card by its header into any order and rows (on a phone: press and hold the header; by
   keyboard: the card's **Move** button, then the arrow keys); this browser keeps the layout (a new radio's card then
-  gets a row of its own at the end), and **Reset layout** below the cards restores the default.
+  comes first in the first row), and **Reset layout** below the cards restores the default.
 - **Apps** (`/stacks`) — the controller row, then every installed stack (its source or binary is on the box, or it
   runs; **Auto-install** in the controller row installs the others) with Install / Build / Start / Stop /
   Test / Update / Uninstall / Clean. Interactive (TUI) apps show the command to run yourself

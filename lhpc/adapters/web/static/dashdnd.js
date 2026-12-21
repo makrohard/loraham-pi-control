@@ -47,8 +47,11 @@
         seen[id] = 1; return true;
       });
     }).filter(function (r, i) { return r.length || i === 0; });   // an empty first row: the fixed card's own row
-    var miss = Object.keys(cards).filter(function (id) { return !seen[id]; });
-    if (miss.length) out.push(miss);                    // a card the layout does not know: a row of its own at the end
+    var miss = Object.keys(cards).filter(function (id) { return !seen[id]; });   // in the server's order
+    var isRadio = function (id) { return cards[id].hasAttribute("data-radio-rid"); };
+    var fresh = miss.filter(isRadio), other = miss.filter(function (id) { return !isRadio(id); });
+    if (fresh.length) out[0] = fresh.concat(out[0] || []);   // a radio the layout does not know: first in the first row
+    if (other.length) out.push(other);                  // any other card it does not know: a row of its own at the end
     return out;
   }
   function saved() { try { var raw = lsGet(); if (raw) return sanitize(JSON.parse(raw)); } catch (e) { /* unreadable */ } return null; }
