@@ -168,7 +168,7 @@ def _set(svc, row: str, value: str) -> ActionResult:
     back = _flip(svc, True, wait=7) if why and was_on else ""
     state = _switch_text(_switch(svc))
     if back:                                                 # a time daemon that is still ending reads as "on"
-        state += f" Switching it on again failed: {back}. Reload the page in a moment: this may still change."
+        state += f" Switching it on failed: {back}. Reload the page in a moment: this may still change."
     if why:
         # A call that timed out may have set the clock all the same, so the text gives what the clock reads now.
         return ActionResult(False, f"Setting the clock failed: {why}. It reads {clock_text(time.time())} now. {state}",

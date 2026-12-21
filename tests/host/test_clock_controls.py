@@ -352,7 +352,7 @@ def test_a_failed_switch_back_is_told_also_while_the_time_daemon_still_ends(box,
     b = box()
     b.chrony_ends_after, b.time_answers, b.ntp_answers = ends_after, [REFUSED], [OK, REFUSED]
     res = b.svc.clock_use("browser", value=str(NOW + DAY), apply=True)
-    assert not res.ok and reads in res.summary and "Switching it on again failed: " in res.summary
+    assert not res.ok and reads in res.summary and "Switching it on failed: " in res.summary
     assert b.sent[-1] == ("SetNTP", "true")
     b.pass_time(1)
     assert b.svc.clock_view()["sync"] == "off"
